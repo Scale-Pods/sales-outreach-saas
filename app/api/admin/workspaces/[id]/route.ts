@@ -18,7 +18,7 @@ export const GET = handle(async (_req, ctx: Ctx) => {
     await requirePlatformAdmin();
     const w = await workspace(ctx);
     const q = (path: string) => db.get<any[]>(path).catch(() => []);
-    const [members, users, settings, creds, agents, campaigns, calls, attempts, kb, appSettings, runs, tickets] = await Promise.all([
+    const [members, users, settings, creds, agents, campaigns, calls, attempts, kb, appSettings, runs, tickets, twNumbers, twBundles] = await Promise.all([
         q(`workspace_members?workspace_id=${eq(w.id)}&select=user_id,role,created_at`),
         auth.listUsers().catch(() => []),
         q(`workspace_voice_settings?workspace_id=${eq(w.id)}&select=*`),
@@ -31,6 +31,8 @@ export const GET = handle(async (_req, ctx: Ctx) => {
         q(`workspace_settings?workspace_id=${eq(w.id)}&select=key,value,updated_at&order=key.asc`),
         q(`voice_workflow_runs?workspace_id=${eq(w.id)}&select=workflow,event,status,call_id,summary,created_at&order=created_at.desc&limit=40`),
         q(`support_tickets?workspace_id=${eq(w.id)}&select=ticket_number,subject,status,priority,created_at&order=created_at.desc&limit=20`),
+        q(`twilio_phone_numbers?workspace_id=${eq(w.id)}&select=phone_number,country,number_type,purchased_via,status,bundle_sid,vapi_phone_id,purchased_at,last_seen_at&order=created_at.desc&limit=100`),
+        q(`twilio_compliance_bundles?workspace_id=${eq(w.id)}&select=bundle_sid,friendly_name,country,number_type,end_user_type,status,documents,problems,created_via,submitted_at,updated_at&order=updated_at.desc&limit=50`),
     ]);
     const email = new Map(users.map((u) => [u.id, u.email]));
     const keys = await Promise.all(
@@ -53,6 +55,8 @@ export const GET = handle(async (_req, ctx: Ctx) => {
         appSettings: appSettings.map((r) => ({ ...r, value: maskSecrets(r.value) })),
         runs,
         tickets,
+        twNumbers,
+        twBundles,
     };
 });
 

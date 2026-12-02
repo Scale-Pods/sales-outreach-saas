@@ -135,7 +135,7 @@ export default function VoiceCallLogsPage() {
             ) : data && data.calls.length === 0 ? (
                 <EmptyState icon={ListChecks} title="No calls yet" description="Calls appear here as soon as a campaign or a test call places them." />
             ) : (
-                <div className="glass overflow-x-auto rounded-2xl">
+                <div className="glass overflow-x-auto rounded-2xl" data-guide="results">
                     <table className="w-full min-w-[900px] text-left text-[12.5px]">
                         <thead>
                             <tr className="text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>

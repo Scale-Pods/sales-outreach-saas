@@ -45,6 +45,8 @@ export const PATCH = handle(async (req, ctx: Ctx) => {
 
     if (b.action === "launch") {
         if (!(await storedCredential(s.workspaceId, "vapi"))?.apiKey) throw new HttpError(400, "Connect your Vapi key first (Agent studio → Vapi setup).");
+        const aiKeys = await db.get<{ provider: string }[]>(`workspace_credentials?workspace_id=${eq(s.workspaceId)}&provider=in.(anthropic,openai)&status=eq.connected&select=provider&limit=1`);
+        if (!aiKeys.length) throw new HttpError(400, "Connect your Anthropic or OpenAI key first (Agent studio → Setup → “Connect your AI key for call analysis”). Every call is analysed with it.");
         const leads = await db.get<any[]>(`campaign_leads?campaign_id=${eq(id)}&select=id&limit=1`);
         if (!leads.length) throw new HttpError(400, "Upload leads before launching.");
         await db.update(`campaigns?id=${eq(id)}`, { status: "active" });

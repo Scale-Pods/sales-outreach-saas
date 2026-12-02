@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowRight, Download, FileSpreadsheet, Upload } from "lu
 import { Badge, Button, Callout, Checkbox, Field, Input, Select, Textarea, toast } from "@/components/saas/ui";
 import { ALIASES, normKey, parseCsv } from "@/lib/voice/csv";
 import { LEAD_VARIABLES, isStandardLeadVar, leadVariables } from "@/lib/voice/agent";
+import { useSetupFlags } from "@/lib/voice/guide-bus";
 
 type Result = { added: number; alreadyInCampaign: number; replyTracked: number; invalid: { row: number; reason: string }[]; scheduledCalls: number; missingVariables?: Record<string, number> };
 
@@ -169,6 +170,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
     };
 
     /** Excel template: the phone column is formatted as Text, so +919373329763 stays exactly as typed. */
+    const [, patchFlags] = useSetupFlags();
     const downloadTemplate = async () => {
         const cols = ["phone", "first_name", "last_name", "email", "company", "job_title", ...customVars];
         const ExcelJS = (await import("exceljs")).default;
@@ -189,6 +191,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
         a.download = `leads-template${agent ? `-${agent.name.replace(/\W+/g, "-").toLowerCase()}` : ""}.xlsx`;
         a.click();
         URL.revokeObjectURL(url);
+        patchFlags({ leadsTemplateDownloaded: true }); // the setup guide ticks this step
     };
     const phoneSample = map.phone ? body[0]?.[Number(map.phone)] ?? "" : "";
     const excelBroke = body.some((r) => map.phone && SCIENTIFIC.test(r[Number(map.phone)] ?? ""));
@@ -220,7 +223,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
 
     return (
         <div className="space-y-4">
-            <div className="glass-inset flex flex-col gap-3 rounded-xl p-4 md:flex-row md:items-center md:justify-between">
+            <div data-guide="leads-template leads-fill" className="glass-inset flex flex-col gap-3 rounded-xl p-4 md:flex-row md:items-center md:justify-between">
                 <div>
                     <p className="text-[13px] font-semibold text-white">1 · Download the template for {agent ? `“${agent.name}”` : "this campaign"}</p>
                     <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-3)" }}>

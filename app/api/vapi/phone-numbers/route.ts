@@ -1,4 +1,5 @@
 import { HttpError, handle, requireSession, vapi, resolveVapiKey, storedCredential, requireWorkspace } from "@/lib/vapi/server";
+import { db, eq } from "@/lib/supabase/admin";
 
 /** Phone numbers registered in the tenant's Vapi account. */
 export const GET = handle(async (req) => {
@@ -45,5 +46,8 @@ export const POST = handle(async (req) => {
             ...(name ? { name: String(name).slice(0, 40) } : {}),
         },
     });
+    // remember in Supabase which Twilio number is connected to Vapi (best effort; migration 8)
+    const ws = (await requireWorkspace()).workspaceId;
+    await db.update(`twilio_phone_numbers?workspace_id=${eq(ws)}&phone_number=${eq(e164)}`, { vapi_phone_id: created.id }).catch(() => null);
     return { id: created.id, number: created.number, assistantId: created.assistantId ?? null };
 });

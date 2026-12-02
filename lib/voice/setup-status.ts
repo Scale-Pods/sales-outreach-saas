@@ -1,5 +1,6 @@
 import { storedCredential, twilio, vapi } from "@/lib/vapi/server";
 import { db, eq } from "@/lib/supabase/admin";
+import { listVoiceNumbers } from "@/lib/twilio/records";
 
 /**
  * The workspace's real setup state, read from Supabase + the tenant's own Vapi / Twilio accounts.
@@ -36,16 +37,28 @@ export async function getSetupStatus(workspaceId: string) {
         db.get<{ error: string; updated_at: string }[]>(`voice_call_attempts?workspace_id=${ws}&error=not.is.null&updated_at=gte.${new Date(Date.now() - 3 * 86400_000).toISOString()}&select=error,updated_at&order=updated_at.desc&limit=50`).catch(() => []),
     ]);
     const apiKey = vapiCred?.apiKey;
-    const [numbers, tw] = await Promise.all([
+    const hasTwilio = !!(twilioCred?.accountSid && twilioCred?.authToken);
+    const [numbers, tw, twNumbers, bundles] = await Promise.all([
         apiKey ? vapi<any[]>(apiKey, "/phone-number", { query: { limit: 100 } }).catch(() => []) : [],
-        twilioCred?.accountSid && twilioCred?.authToken ? twilioBilling(twilioCred.accountSid, twilioCred.authToken) : null,
+        hasTwilio ? twilioBilling(twilioCred.accountSid, twilioCred.authToken) : null,
+        hasTwilio ? listVoiceNumbers(s.workspaceId, twilioCred.accountSid, twilioCred.authToken).catch(() => []) : [],
+        db.get<{ status: string | null }[]>(`twilio_compliance_bundles?workspace_id=${ws}&select=status`).catch(() => []),
     ]);
+    const inVapi = new Set((Array.isArray(numbers) ? numbers : []).map((n: any) => n.number));
     return {
         vapi: { connected: !!apiKey },
         flags: flagsRow[0]?.value ?? {},
         aiKey: aiRows[0]?.provider ?? null,
         vapiBillingIssue: billingErrors.find((e) => /credit|balance|billing|payment|insufficient|wallet|funds|subscription/i.test(e.error)) ?? null,
-        twilio: { connected: !!tw, ...(tw ?? {}) },
+        twilio: {
+            connected: !!tw,
+            ...(tw ?? {}),
+            numbers: twNumbers.length,
+            // bought on Twilio but not connected to Vapi yet (the guide offers to connect them)
+            notInVapi: twNumbers.filter((n) => !inVapi.has(n.number)).map((n) => n.number),
+            approvedBundles: bundles.filter((b) => /approved/.test(b.status ?? "")).length,
+            pendingBundles: bundles.filter((b) => /review/.test(b.status ?? "")).length,
+        },
         numbers: Array.isArray(numbers) ? numbers.length : 0,
         agents: agents.length,
         deployed: agents.filter((a) => a.vapi_assistant_id).length,

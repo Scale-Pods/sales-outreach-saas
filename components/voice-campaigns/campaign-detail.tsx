@@ -1,8 +1,10 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { ArrowLeft, CalendarClock, CheckCircle2, ChevronDown, ChevronRight, Pause, PhoneCall, PhoneOff, Play, Radio, RefreshCw, Trash2, Upload, Users } from "lucide-react";
-import { Badge, Button, Card, EmptyState, Modal, StatCard, fmtDate, toast } from "@/components/saas/ui";
+import Link from "next/link";
+import { ArrowLeft, Brain, CalendarClock, CheckCircle2, ChevronDown, ChevronRight, Pause, PhoneCall, PhoneOff, Play, Radio, RefreshCw, Trash2, Upload, Users } from "lucide-react";
+import { Badge, Button, Callout, Card, EmptyState, Modal, StatCard, fmtDate, toast } from "@/components/saas/ui";
+import { useCredentials } from "@/lib/saas/integrations";
 import { ScheduleEditor, scheduleSummary } from "./schedule-editor";
 import type { CallSchedule } from "./schedule-editor";
 import { LeadUpload } from "./lead-upload";
@@ -72,6 +74,8 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
     const [data, setData] = useState<Detail | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
+    const { records: aiCreds, loaded: credsLoaded } = useCredentials();
+    const hasAiKey = !!(aiCreds.anthropic || aiCreds.openai);
     const [showUpload, setShowUpload] = useState(false);
     const [editing, setEditing] = useState<CallSchedule | null>(null);
     const [open, setOpen] = useState<string | null>(null);
@@ -123,6 +127,7 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
 
     const { campaign: c, stats, leads } = data;
     const active = c.status === "active";
+    const needsAiKey = credsLoaded && !hasAiKey;
     const s = stats ?? {};
 
     return (
@@ -144,8 +149,13 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
                         <Button icon={Pause} loading={busy === "pause"} onClick={() => act("pause", { method: "PATCH", body: JSON.stringify({ action: "pause" }) }, "Campaign paused — calls already live will finish")}>
                             Pause
                         </Button>
-                    ) : leads.length === 0 ? null : (
+                    ) : leads.length === 0 ? null : needsAiKey ? (
+                        <Link href="/dashboard/voice/setup#setup" className="sp-btn sp-btn-primary">
+                            <Brain size={15} /> Connect AI key to launch
+                        </Link>
+                    ) : (
                         // Launch only appears once the campaign has leads
+                        <span data-guide="launch" className="inline-flex rounded-xl">
                         <Button
                             variant="success"
                             icon={Play}
@@ -154,11 +164,22 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
                         >
                             {c.status === "paused" ? "Resume" : "Launch"}
                         </Button>
+                        </span>
                     )}
                 </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            {needsAiKey && !active && (
+                <Callout tone="amber" icon={Brain} title="Connect your AI key before launching">
+                    After every call an AI reads the transcript and sets the lead stage, sentiment and note. It runs on your own Anthropic or OpenAI key (usually $0.01–0.05 per answered call).{" "}
+                    <Link href="/dashboard/voice/setup#setup" className="font-semibold underline">
+                        Connect it in Agent studio → Setup
+                    </Link>
+                    , then come back and press Launch.
+                </Callout>
+            )}
+
+            <div data-guide="watch" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
                 <StatCard label="Leads" value={s.leads ?? 0} icon={Users} accent={ACCENT} hint={`${s.scheduled ?? 0} calls queued`} />
                 <StatCard label="Live now" value={s.live ?? 0} icon={Radio} accent="#2DD4BF" hint={`${s.due_now ?? 0} due now`} />
                 <StatCard label="Dialed" value={s.dialed ?? 0} icon={PhoneCall} accent="#60A5FA" hint={`${s.no_answer ?? 0} no answer · ${s.voicemail ?? 0} voicemail`} />
@@ -168,6 +189,7 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
             </div>
 
             {(showUpload || !leads.length) && (
+                <div data-guide="leads-upload">
                 <Card title="Upload leads" description="Each lead gets its call_1…call_N scheduled the moment it is added." icon={Upload} accent={ACCENT}>
                     <LeadUpload
                         campaignId={c.id}
@@ -176,9 +198,11 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
                         onDone={() => {
                             setShowUpload(false);
                             load();
+                            window.dispatchEvent(new Event("sp:server-creds")); // the setup guide re-checks now
                         }}
                     />
                 </Card>
+                </div>
             )}
 
             {!active && leads.length > 0 && (
@@ -188,6 +212,7 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
                 </div>
             )}
 
+            <div data-guide="watch">
             <Card title={`Leads (${leads.length})`} description="Click a lead to see each call: status, duration, AI sentiment, the 5–6 line note and the recording." icon={Users} accent={ACCENT} bodyClassName="!px-0">
                 {leads.length === 0 ? (
                     <p className="px-5 pb-2 text-[12.5px]" style={{ color: "var(--text-3)" }}>No leads yet.</p>
@@ -259,6 +284,7 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
                     </div>
                 )}
             </Card>
+            </div>
 
             <div className="flex justify-end">
                 <Button

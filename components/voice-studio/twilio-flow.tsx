@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowRight, Check, Download, Phone, PhoneCall, RefreshCw, Search, ShoppingCart, Trash2, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, Download, LifeBuoy, Phone, PhoneCall, RefreshCw, Search, ShoppingCart, Trash2, ShieldCheck } from "lucide-react";
+import { openHelp } from "@/components/help/help-center";
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, SecretInput, Select, toast } from "@/components/saas/ui";
 import { useVoiceApi } from "@/lib/vapi/client";
 import type { VapiNumber } from "@/lib/vapi/client";
@@ -141,7 +142,7 @@ export function TwilioBuy({ onBought }: { onBought: (number: string) => void }) 
     const buy = async (n: FoundNumber) => {
         setBusy(true);
         try {
-            const r = await api.twilioCall<{ number: string }>("buy", { phoneNumber: n.number, ...(addressSid ? { addressSid } : {}), ...(bundleSid ? { bundleSid } : {}) });
+            const r = await api.twilioCall<{ number: string }>("buy", { phoneNumber: n.number, country, type, ...(addressSid ? { addressSid } : {}), ...(bundleSid ? { bundleSid } : {}) });
             toast("Number purchased", { description: `${r.number} is yours. Next: connect it to Vapi.` });
             setConfirm(null);
             setResults(null);
@@ -169,6 +170,26 @@ export function TwilioBuy({ onBought }: { onBought: (number: string) => void }) 
                 </Field>
                 <Button variant="primary" icon={Search} loading={busy && !confirm} onClick={search}>
                     Search
+                </Button>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2.5" style={{ background: "rgba(56,189,248,0.10)", border: "1px solid rgba(56,189,248,0.45)", boxShadow: "0 0 18px rgba(56,189,248,0.10)" }}>
+                <p className="text-[12.5px] text-white/80">
+                    <b className="text-[#7DD3FC]">Want us to get the number for you?</b> Our team can buy it and handle the documents with you.
+                </p>
+                <Button
+                    size="sm"
+                    variant="primary"
+                    icon={LifeBuoy}
+                    onClick={() =>
+                        openHelp({
+                            tab: "ticket",
+                            category: "phone_numbers",
+                            subject: `Please help me buy a phone number in ${countryName}`,
+                            message: `Country: ${countryName}\nNumber type: ${type}\nBusiness or individual:\nAnything else we should know:`,
+                        })
+                    }
+                >
+                    Ask ScalePods to help
                 </Button>
             </div>
             {country !== "US" && (

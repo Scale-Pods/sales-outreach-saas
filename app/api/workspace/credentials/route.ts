@@ -15,11 +15,19 @@ type Row = { provider: string; label: string; status: string; public_meta: Recor
 const PROVIDER = /^[a-z0-9_]{2,40}$/;
 
 /** Lists models with the key: proves it is valid without spending tokens. */
-async function verifyAiKey(provider: "anthropic" | "openai", apiKey: string) {
+async function verifyAiKey(provider: "anthropic" | "openai", apiKey: string, model = "") {
     if (provider === "anthropic") {
         try {
-            await new Anthropic({ apiKey, maxRetries: 0, timeout: 15_000 }).models.list({ limit: 1 });
+            const client = new Anthropic({ apiKey, maxRetries: 0, timeout: 15_000 });
+            await client.models.list({ limit: 1 });
+            if (model) {
+                await client.models.retrieve(model).catch((e: unknown) => {
+                    if (e instanceof Anthropic.NotFoundError) throw new HttpError(400, `Your Anthropic account can't use ${model}. Pick another model.`);
+                    throw e;
+                });
+            }
         } catch (e) {
+            if (e instanceof HttpError) throw e;
             if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new HttpError(400, "Anthropic rejected this key. Create one at console.anthropic.com → API keys.");
             if (e instanceof Anthropic.APIError) throw new HttpError(400, `Anthropic: ${e.message}`);
             throw new HttpError(502, "Could not reach Anthropic to check the key.");
@@ -30,6 +38,11 @@ async function verifyAiKey(provider: "anthropic" | "openai", apiKey: string) {
     if (!res) throw new HttpError(502, "Could not reach OpenAI to check the key.");
     if (res.status === 401 || res.status === 403) throw new HttpError(400, "OpenAI rejected this key. Create one at platform.openai.com → API keys.");
     if (!res.ok) throw new HttpError(400, `OpenAI returned HTTP ${res.status}`);
+    if (model) {
+        const list = (await res.json().catch(() => ({}))) as { data?: { id: string }[] };
+        const ids = (list.data ?? []).map((m) => m.id);
+        if (ids.length && !ids.includes(model)) throw new HttpError(400, `Your OpenAI account can't use ${model}. Pick another model.`);
+    }
 }
 const mask = (v: string) => (!v ? "" : v.length <= 8 ? "••••••••" : `${v.slice(0, 4)}••••••${v.slice(-4)}`);
 const cleanLabel = (l: unknown) => (typeof l === "string" && l.trim() ? l.trim().slice(0, 120) : "default");
@@ -73,7 +86,7 @@ export const POST = handle(async (req) => {
     // AI key for call analysis: check it really works before saving
     if (provider === "anthropic" || provider === "openai") {
         const apiKey = String(body.values?.apiKey || "").trim();
-        if (apiKey) await verifyAiKey(provider, apiKey);
+        if (apiKey) await verifyAiKey(provider, apiKey, String(body.values?.model || "").trim());
     }
 
     const label = cleanLabel(body.label);

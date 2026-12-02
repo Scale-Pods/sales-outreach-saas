@@ -35,8 +35,10 @@ export type SetupFlags = {
     twilioCreated: boolean;
     twilioBillingConfirmed: boolean;
     testCallPlaced: boolean;
+    leadsTemplateDownloaded: boolean;
+    leadsFilled: boolean;
 };
-export const DEFAULT_FLAGS: SetupFlags = { accountCreated: false, billingConfirmed: false, twilioCreated: false, twilioBillingConfirmed: false, testCallPlaced: false };
+export const DEFAULT_FLAGS: SetupFlags = { accountCreated: false, billingConfirmed: false, twilioCreated: false, twilioBillingConfirmed: false, testCallPlaced: false, leadsTemplateDownloaded: false, leadsFilled: false };
 
 /** Setup confirmations the user ticks (things no API can tell us), stored for the workspace. */
 export function useSetupFlags() {

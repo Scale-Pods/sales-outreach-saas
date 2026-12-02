@@ -1,4 +1,5 @@
 import { HttpError, handle, requireSession, requireWorkspace, storedCredential, twilio } from "@/lib/vapi/server";
+import { listVoiceNumbers, saveNumber } from "@/lib/twilio/records";
 
 /**
  * Twilio helper for the voice setup flow. Credentials travel in the request body and are
@@ -15,26 +16,23 @@ export const POST = handle(async (req) => {
     const extra = body as Record<string, string>;
     let sid = String(accountSid || "").trim();
     let token = String(authToken || "").trim();
+    const workspaceId = (await requireWorkspace()).workspaceId;
     if (!sid || !token) {
         // fall back to the Twilio keys saved for the workspace
-        const saved = await storedCredential((await requireWorkspace()).workspaceId, "twilio");
+        const saved = await storedCredential(workspaceId, "twilio");
         sid = sid || saved?.accountSid || "";
         token = token || saved?.authToken || "";
     }
 
     if (action === "verify") {
-        const [account, owned] = await Promise.all([
-            twilio<any>(sid, token, ".json"),
-            twilio<any>(sid, token, "/IncomingPhoneNumbers.json", { query: { PageSize: "100" } }),
-        ]);
+        // the account's numbers are also copied to Supabase (twilio_phone_numbers)
+        const [account, numbers] = await Promise.all([twilio<any>(sid, token, ".json"), listVoiceNumbers(workspaceId, sid, token)]);
         return {
             ok: true,
             friendlyName: account.friendly_name,
             type: account.type, // "Trial" | "Full"
             status: account.status,
-            numbers: (owned.incoming_phone_numbers ?? [])
-                .filter((n: any) => n.capabilities?.voice)
-                .map((n: any) => ({ sid: n.sid, number: n.phone_number, friendlyName: n.friendly_name })),
+            numbers,
         };
     }
 
@@ -82,6 +80,16 @@ export const POST = handle(async (req) => {
         if (bundleSid) form.BundleSid = bundleSid;
         try {
             const bought = await twilio<any>(sid, token, "/IncomingPhoneNumbers.json", { method: "POST", form });
+            await saveNumber(workspaceId, {
+                sid: bought.sid,
+                number: bought.phone_number,
+                friendlyName: bought.friendly_name,
+                country: String(extra.country || "").toUpperCase().slice(0, 2) || null,
+                type: String(extra.type || "") || null,
+                addressSid: addressSid || null,
+                bundleSid: bundleSid || null,
+                purchased: true,
+            });
             return { sid: bought.sid, number: bought.phone_number };
         } catch (e) {
             const msg = (e as Error).message || "";

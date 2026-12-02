@@ -138,9 +138,11 @@ export default function VoiceCampaignsPage() {
                 title="Voice campaigns"
                 description="Upload leads, choose the days, gaps and times of each call, and the AI agent calls them — up to your concurrency limit at once, the next call starting as soon as a line frees up."
                 actions={
-                    <Button variant="primary" icon={Plus} disabled={!ready} onClick={() => setCreating(true)}>
-                        New campaign
-                    </Button>
+                    <span data-guide="campaign" className="inline-flex rounded-xl">
+                        <Button variant="primary" icon={Plus} disabled={!ready} onClick={() => setCreating(true)}>
+                            New campaign
+                        </Button>
+                    </span>
                 }
             />
 

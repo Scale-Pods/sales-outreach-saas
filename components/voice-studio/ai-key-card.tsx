@@ -13,6 +13,15 @@ const ANTHROPIC_MODELS = [
     { value: "claude-haiku-5-5", label: "Claude Haiku 5.5 · lowest cost" },
 ];
 
+const OPENAI_MODELS = [
+    { value: "gpt-5", label: "GPT-5 · most accurate (recommended)" },
+    { value: "gpt-5-mini", label: "GPT-5 mini · balanced cost and accuracy" },
+    { value: "gpt-4.1-mini", label: "GPT-4.1 mini · low cost" },
+    { value: "gpt-4o-mini", label: "GPT-4o mini · lowest cost" },
+    { value: "custom", label: "Another model (type its name)" },
+];
+const OPENAI_DEFAULT = "gpt-5";
+
 /**
  * The customer's own Anthropic / OpenAI key for call analysis. After every call the n8n sentiment
  * workflow sends the transcript to this key (instead of ScalePods' shared key), so analysis is
@@ -23,13 +32,15 @@ export function AiKeyCard({ compact = false }: { compact?: boolean }) {
     const saved: Provider | null = records.anthropic ? "anthropic" : records.openai ? "openai" : null;
     const [provider, setProvider] = useState<Provider>(saved ?? "anthropic");
     const [key, setKey] = useState("");
-    const [model, setModel] = useState(provider === "openai" ? "gpt-4o-mini" : "claude-opus-5-5");
+    const [model, setModel] = useState(provider === "openai" ? OPENAI_DEFAULT : "claude-opus-5-5");
+    const [customModel, setCustomModel] = useState("");
+    const finalModel = provider === "openai" && model === "custom" ? customModel.trim() : model;
     const [busy, setBusy] = useState(false);
 
     const save = async () => {
         setBusy(true);
         try {
-            await connect(provider, { apiKey: key.trim(), model: model.trim() }, provider === "anthropic" ? "Claude" : "OpenAI");
+            await connect(provider, { apiKey: key.trim(), model: finalModel }, provider === "anthropic" ? "Claude" : "OpenAI");
             // only one AI key is used; remove the other so it's clear which one runs
             const other: Provider = provider === "anthropic" ? "openai" : "anthropic";
             if (records[other]) await disconnect(other).catch(() => undefined);
@@ -94,7 +105,7 @@ export function AiKeyCard({ compact = false }: { compact?: boolean }) {
                     <p className="text-[13.5px] font-semibold text-white">Anthropic (Claude)</p>
                     <p className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>Recommended. Best at reading real phone conversations.</p>
                 </ChoiceCard>
-                <ChoiceCard accent="#10A37F" selected={provider === "openai"} onClick={() => (setProvider("openai"), setModel("gpt-4o-mini"))}>
+                <ChoiceCard accent="#10A37F" selected={provider === "openai"} onClick={() => (setProvider("openai"), setModel(OPENAI_DEFAULT))}>
                     <p className="text-[13.5px] font-semibold text-white">OpenAI</p>
                     <p className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>Use it if you already pay for OpenAI.</p>
                 </ChoiceCard>
@@ -105,11 +116,18 @@ export function AiKeyCard({ compact = false }: { compact?: boolean }) {
                     <SecretInput value={key} onChange={setKey} placeholder={provider === "anthropic" ? "sk-ant-…" : "sk-…"} />
                 </Field>
                 <Field label="Model">
-                    {provider === "anthropic" ? <Select value={model} onChange={(e) => setModel(e.target.value)} options={ANTHROPIC_MODELS} /> : <Input mono value={model} onChange={(e) => setModel(e.target.value)} placeholder="gpt-4o-mini" />}
+                    {provider === "anthropic" ? (
+                        <Select value={model} onChange={(e) => setModel(e.target.value)} options={ANTHROPIC_MODELS} />
+                    ) : (
+                        <div className="space-y-2">
+                            <Select value={model} onChange={(e) => setModel(e.target.value)} options={OPENAI_MODELS} />
+                            {model === "custom" && <Input mono value={customModel} onChange={(e) => setCustomModel(e.target.value.trim())} placeholder="e.g. gpt-5.1" />}
+                        </div>
+                    )}
                 </Field>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-                <Button variant="primary" icon={ShieldCheck} loading={busy} disabled={key.trim().length < 10} onClick={save}>
+                <Button variant="primary" icon={ShieldCheck} loading={busy} disabled={key.trim().length < 10 || !finalModel} onClick={save}>
                     Verify &amp; connect
                 </Button>
                 <a className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[#C4B5FD] hover:underline" href={provider === "anthropic" ? "https://console.anthropic.com/settings/keys" : "https://platform.openai.com/api-keys"} target="_blank" rel="noreferrer">

@@ -26,6 +26,12 @@ const PAGES: Record<string, string> = {
     "/dashboard/billing": "Billing: plan and usage",
     "/dashboard/settings": "Settings: workspace, team, API keys",
     "/dashboard/support": "Help & support: the customer's support tickets and replies",
+    "/dashboard/email": "Email overview (sending launches after voice): stats and setup",
+    "/dashboard/email/messages": "Email → Sent & replies",
+    "/dashboard/email/settings": "Email settings: mailboxes, knowledge base, AI prompts, sending rules, n8n automation",
+    "/dashboard/whatsapp": "WhatsApp overview (sending launches after voice): stats and setup",
+    "/dashboard/whatsapp/messages": "WhatsApp → Conversations",
+    "/dashboard/whatsapp/settings": "WhatsApp settings: Meta connection, templates, knowledge base, AI prompts, n8n automation",
 };
 
 const SYSTEM = `You are the ScalePods help assistant inside the ScalePods web app. ScalePods lets a business run AI voice agents that call their leads: the customer connects their own Vapi account (AI voice engine) and Twilio account (phone numbers), builds an agent from a template, uploads leads into a campaign and the calls go out automatically. After each call an AI reads the transcript and sets the lead stage, sentiment and a short note.
@@ -43,7 +49,7 @@ ${Object.entries(PAGES)
     .map(([p, d]) => `- ${p} — ${d}`)
     .join("\n")}
 
-Setup order (the setup guide follows it): 1 create Vapi account → 2 paste Vapi PRIVATE key (Agent studio → Setup, card "Connect your Vapi private API key") → 3 add a card on Vapi + turn on Auto-reload (balance below $5 → recharge $10; Vapi doesn't let apps read billing, so the user confirms this) → 4 create Twilio account → 5 paste Twilio Account SID + Auth Token → 6 upgrade Twilio (add a card; trial accounts can only call verified numbers) → 7 get a phone number (Buy in any country Twilio offers, or import an existing Twilio number; it is added to Vapi automatically) → 8 connect the customer's own AI key (Anthropic recommended, or OpenAI) for call analysis → 9 pick a template → 10 edit and press "Deploy to Vapi" → 11 test call ("Call me") then the green Finish → 12 create a campaign, upload leads, Launch → 13 watch Call logs.
+Setup order (the setup guide follows it): 1 create Vapi account AND add a card on Vapi + turn on Auto-reload (balance below $5 → recharge $10); Vapi does not let apps read billing, so the user ticks both confirmations in the same step → 2 paste Vapi PRIVATE key (Agent studio → Setup, card "Connect your Vapi private API key") → 3 create Twilio account → 4 paste Twilio Account SID + Auth Token → 5 upgrade Twilio (add a card; trial accounts can only call verified numbers) → 6 get a phone number (Buy in any country Twilio offers, or import an existing Twilio number; it is added to Vapi automatically) → 7 connect the customer’s own AI key (Anthropic recommended, or OpenAI) for call analysis → 8 pick a template → 9 edit and press "Deploy to Vapi" → 10 test call ("Call me") then the green Finish → 11 create a campaign (agent, number, days, hours) → 12 inside the campaign press "Download template" (Excel made for the agent) → 13 fill one lead per row, phone with + and country code (the phone column is Text so Excel keeps every digit) → 14 drop the file on the upload box, check the column matching, press Upload → 15 press the green Launch (calls start within a minute inside calling hours, 4 at a time) → 16 watch the live cards and click a lead to see its calls → 17 Call logs + Automation runs. While the guide runs it greys out the page except the area for the current step; clicks elsewhere are blocked until the user minimises the guide.
 
 Common problems and fixes:
 - Campaign is live but no calls: check calling days/hours and timezone in the campaign schedule (calls only go out inside them), the campaign has leads and is not paused, the agent is deployed and has a phone number, Vapi has credits, Twilio is upgraded (trial accounts only call verified numbers). Up to 4 calls run at the same time; the next starts when one ends.

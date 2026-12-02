@@ -4,9 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
     Activity, AlertCircle, Lock, BarChart2, Bell, Bot, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, CreditCard, Inbox, KeyRound, LayoutDashboard, LifeBuoy, LogOut, Menu,
-    MessageSquare, Phone, Rocket, Search, Send, Settings, Settings2, ShieldCheck, UserMinus, Users, Wallet, X as XIcon,
+    Mail, MessageSquare, Phone, Rocket, Search, Send, Settings, Settings2, ShieldCheck, UserMinus, Users, Wallet, X as XIcon,
 } from "lucide-react";
-import { FaPhoneAlt } from "react-icons/fa";
+import { FaPhoneAlt, FaWhatsapp } from "react-icons/fa";
 import { useEffect, useMemo, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import { Logo, LogoMark } from "@/components/brand/logo";
@@ -20,7 +20,7 @@ import { logout } from "@/app/actions/auth";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type NavItem = { title: string; href: string; icon: ComponentType<any> };
-type NavGroup = { key: string; label: string; color: string; icon: NavItem["icon"]; base: string; items: NavItem[] };
+type NavGroup = { key: string; label: string; color: string; icon: NavItem["icon"]; base: string; items: NavItem[]; badge?: string };
 
 const OVERVIEW: NavItem[] = [
     { title: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
@@ -40,6 +40,32 @@ const GROUPS: NavGroup[] = [
             { title: "Agent studio", href: "/dashboard/voice/setup", icon: Bot },
             { title: "Call logs", href: "/dashboard/voice/logs", icon: Phone },
             { title: "Analytics", href: "/dashboard/voice/analytics", icon: BarChart2 },
+        ],
+    },
+    {
+        key: "email",
+        label: "Email",
+        color: "#60A5FA",
+        icon: Mail,
+        base: "/dashboard/email",
+        badge: "Soon",
+        items: [
+            { title: "Overview", href: "/dashboard/email", icon: LayoutDashboard },
+            { title: "Sent & replies", href: "/dashboard/email/messages", icon: Inbox },
+            { title: "Settings", href: "/dashboard/email/settings", icon: Settings2 },
+        ],
+    },
+    {
+        key: "whatsapp",
+        label: "WhatsApp",
+        color: "#25D366",
+        icon: FaWhatsapp,
+        base: "/dashboard/whatsapp",
+        badge: "Soon",
+        items: [
+            { title: "Overview", href: "/dashboard/whatsapp", icon: LayoutDashboard },
+            { title: "Conversations", href: "/dashboard/whatsapp/messages", icon: MessageSquare },
+            { title: "Settings", href: "/dashboard/whatsapp/settings", icon: Settings2 },
         ],
     },
 ];
@@ -274,6 +300,11 @@ function Shell({ children }: { children: ReactNode }) {
                                             <GIcon size={12} />
                                         </span>
                                         <span className="flex-1 text-left">{g.label}</span>
+                                        {g.badge && (
+                                            <span className="rounded-full px-1.5 py-[1px] text-[9.5px] font-bold uppercase tracking-wide" style={{ background: `${g.color}1F`, color: g.color }}>
+                                                {g.badge}
+                                            </span>
+                                        )}
                                         <ChevronDown size={14} className="text-white/35 transition-transform" style={{ transform: open ? "rotate(180deg)" : "none" }} />
                                     </button>
                                     {open && (

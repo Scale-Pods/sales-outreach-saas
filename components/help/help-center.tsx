@@ -9,7 +9,7 @@ import { useGuideStep } from "@/lib/voice/guide-bus";
 type Msg = { role: "user" | "assistant"; content: string; note?: string };
 
 /** Open the help panel from anywhere: window.dispatchEvent(new CustomEvent("sp:open-help", { detail: { tab, subject, message } })) */
-export function openHelp(detail: { tab?: "chat" | "ticket"; subject?: string; message?: string } = {}) {
+export function openHelp(detail: { tab?: "chat" | "ticket"; subject?: string; message?: string; category?: string; priority?: string } = {}) {
     window.dispatchEvent(new CustomEvent("sp:open-help", { detail }));
 }
 
@@ -35,10 +35,11 @@ export function HelpCenter() {
 
     useEffect(() => {
         const on = (e: Event) => {
-            const d = ((e as CustomEvent).detail ?? {}) as { tab?: "chat" | "ticket"; subject?: string; message?: string };
+            const d = ((e as CustomEvent).detail ?? {}) as { tab?: "chat" | "ticket"; subject?: string; message?: string; category?: string; priority?: string };
             setOpen(true);
             setTab(d.tab ?? "chat");
-            if (d.subject || d.message) setTicket((t) => ({ ...t, subject: d.subject ?? t.subject, message: d.message ?? t.message }));
+            if (d.subject || d.message || d.category || d.priority)
+                setTicket((t) => ({ ...t, subject: d.subject ?? t.subject, message: d.message ?? t.message, category: d.category ?? t.category, priority: d.priority ?? t.priority }));
             setSent(null);
         };
         window.addEventListener("sp:open-help", on);
@@ -104,6 +105,7 @@ export function HelpCenter() {
                 <button
                     type="button"
                     onClick={() => setOpen(true)}
+                    data-guide-allow
                     className="fixed bottom-5 right-5 z-[250] flex h-12 items-center gap-2 rounded-full px-4 text-[13px] font-semibold text-white shadow-2xl transition-transform hover:scale-[1.03]"
                     style={{ background: "linear-gradient(135deg,#8B5CF6,#3B82F6)", boxShadow: "0 12px 30px rgba(99,102,241,0.45)" }}
                     aria-label="Open help"

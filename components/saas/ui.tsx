@@ -683,10 +683,19 @@ export function ChoiceCard({
     accent?: string;
 }) {
     return (
-        <button
-            type="button"
+        <div
+            role="button"
+            tabIndex={0}
+            aria-pressed={selected}
             onClick={onClick}
-            className={cx("glass glass-hover relative flex w-full flex-col items-start justify-start rounded-2xl p-4 text-left", className)}
+            onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onClick?.();
+                }
+            }}
+            className={cx("glass glass-hover relative flex w-full cursor-pointer flex-col items-start justify-start rounded-2xl p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30", className)}
             style={selected ? { borderColor: `${accent}99`, boxShadow: `0 0 0 3px ${accent}26, inset 0 1px 0 rgba(255,255,255,0.08)` } : undefined}
         >
             {selected && (
@@ -695,7 +704,7 @@ export function ChoiceCard({
                 </span>
             )}
             {children}
-        </button>
+        </div>
     );
 }
 
@@ -728,7 +737,7 @@ export function Modal({
     }, [open, onClose]);
     if (!mounted || !open) return null;
     return createPortal(
-        <div className="fixed inset-0 z-[500] flex items-center justify-center p-4">
+        <div data-guide-allow className="fixed inset-0 z-[500] flex items-center justify-center p-4">
             <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
             <div role="dialog" aria-modal="true" className="glass-strong sp-rise relative flex max-h-[90dvh] w-full flex-col rounded-3xl" style={{ maxWidth: width }}>
                 <div className="flex items-start justify-between gap-4 px-6 pb-4 pt-6">
@@ -774,7 +783,7 @@ export function Toaster() {
         return () => window.removeEventListener("sp:toast", onToast);
     }, []);
     return (
-        <div className="pointer-events-none fixed bottom-5 left-1/2 z-[600] flex w-[min(380px,calc(100vw-32px))] -translate-x-1/2 flex-col gap-2">
+        <div data-guide-allow className="pointer-events-none fixed bottom-5 left-1/2 z-[600] flex w-[min(380px,calc(100vw-32px))] -translate-x-1/2 flex-col gap-2">
             {items.map((t) => {
                 const color = t.tone === "error" ? "#F87171" : t.tone === "info" ? "#93C5FD" : "#34D399";
                 const Icon = t.tone === "error" ? AlertTriangle : t.tone === "info" ? Info : CheckCircle2;

@@ -14,32 +14,33 @@ import { useGuideStep, useSetupFlags } from "@/lib/voice/guide-bus";
 import { useCredentials } from "@/lib/saas/integrations";
 import { AiKeyCard } from "./ai-key-card";
 
-/** setup-guide step id → the card on this page it is about */
-const GUIDE_CARD: Record<string, number> = {
-    "vapi-account": 1,
-    "vapi-billing": 1,
-    "vapi-key": 2,
-    "twilio-account": 3,
-    "twilio-key": 3,
-    "twilio-billing": 3,
-    number: 4,
-    "ai-key": 5,
-    template: 6,
-    deploy: 6,
-    test: 6,
+/** setup-guide step id → the card(s) on this page it is about (the guide spotlights them) */
+const GUIDE_CARD: Record<string, number[]> = {
+    "vapi-account": [1],
+    "vapi-key": [2],
+    "twilio-account": [3],
+    "twilio-key": [3],
+    "twilio-billing": [3],
+    number: [3, 4],
+    "ai-key": [5],
+    template: [6],
+    deploy: [6],
+    test: [6],
 };
+const guideIds = (n: number) => Object.keys(GUIDE_CARD).filter((k) => GUIDE_CARD[k].includes(n)).join(" ");
 
 const ACCENT = "#A78BFA";
 
-function Step({ n, title, done, active, icon: Icon, children, aside }: { n: number; title: string; done: boolean; active: boolean; icon: any; children: ReactNode; aside?: ReactNode }) {
+function Step({ n, title, done, active, scroll = true, icon: Icon, children, aside }: { n: number; title: string; done: boolean; active: boolean; scroll?: boolean; icon: any; children: ReactNode; aside?: ReactNode }) {
     const [open, setOpen] = useState(active);
     const ref = useRef<HTMLElement>(null);
     useEffect(() => {
         setOpen(active);
-        if (active) setTimeout(() => ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+        if (active && scroll) setTimeout(() => ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [active]);
     return (
-        <section ref={ref} className={cx("glass scroll-mt-4 rounded-2xl transition-colors")} style={active ? { borderColor: `${ACCENT}66`, boxShadow: `0 0 0 1px ${ACCENT}55, 0 0 28px ${ACCENT}22` } : undefined}>
+        <section ref={ref} data-guide={guideIds(n)} className={cx("glass scroll-mt-4 rounded-2xl transition-colors")} style={active ? { borderColor: `${ACCENT}66`, boxShadow: `0 0 0 1px ${ACCENT}55, 0 0 28px ${ACCENT}22` } : undefined}>
             <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-4 px-5 py-4 text-left">
                 <span
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[13px] font-bold"
@@ -125,7 +126,9 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
     const s5 = deployed.length > 0;
     const own = !(progress.accountCreated || api.vapiConnected) ? 1 : !s2 ? 2 : !s1 ? 1 : !s3 ? 3 : !s4 ? 4 : !sAi ? 5 : !s5 ? 6 : 7;
     // while the setup guide runs, the card it talks about is the open one
-    const current = guideStep && GUIDE_CARD[guideStep] ? GUIDE_CARD[guideStep] : own;
+    const focus = guideStep && GUIDE_CARD[guideStep] ? GUIDE_CARD[guideStep] : [own];
+    const current = focus[0];
+    const isActive = (n: number) => focus.includes(n);
     const doneCount = [s1, s2, s3, s4, sAi, s5].filter(Boolean).length;
 
     const connectVapi = async () => {
@@ -168,7 +171,7 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
                 </div>
             </div>
 
-            <Step n={1} title="Create your Vapi account and add billing" done={s1} active={current === 1} icon={CreditCard}>
+            <Step n={1} title="Create your Vapi account and add billing" done={s1} active={isActive(1)} icon={CreditCard}>
                 <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
                     <Steps
                         items={[
@@ -198,7 +201,7 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
                 </div>
             </Step>
 
-            <Step n={2} title="Connect your Vapi private API key" done={s2} active={current === 2} icon={KeyRound}>
+            <Step n={2} title="Connect your Vapi private API key" done={s2} active={isActive(2)} icon={KeyRound}>
                 <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                     <Steps
                         items={[
@@ -236,7 +239,7 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
                 </div>
             </Step>
 
-            <Step n={3} title="Connect Twilio and get a phone number" done={s3} active={current === 3} icon={TbBrandTwilio}>
+            <Step n={3} title="Connect Twilio and get a phone number" done={s3} active={isActive(3)} icon={TbBrandTwilio}>
                 <div className="space-y-5">
                     <div className="grid gap-5 lg:grid-cols-2">
                         <div>
@@ -270,7 +273,7 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
                 </div>
             </Step>
 
-            <Step n={4} title="Connect your phone number to Vapi" done={s4} active={current === 4} icon={PhoneCall}>
+            <Step n={4} title="Connect your phone number to Vapi" done={s4} active={isActive(4)} scroll={current === 4} icon={PhoneCall}>
                 <div className="space-y-4">
                     <Callout tone="blue" title="You do NOT need a SIP trunk for Twilio">
                         Vapi connects Twilio numbers through Twilio&apos;s API. When you press <b>Import into Vapi</b> below, we send your Twilio number, Account SID and Auth Token to Vapi —
@@ -320,11 +323,11 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
                 </div>
             </Step>
 
-            <Step n={5} title="Connect your AI key for call analysis" done={sAi} active={current === 5} icon={ShieldCheck}>
+            <Step n={5} title="Connect your AI key for call analysis" done={sAi} active={isActive(5)} icon={ShieldCheck}>
                 <AiKeyCard />
             </Step>
 
-            <Step n={6} title="Build and deploy your agent" done={s5} active={current === 6} icon={Rocket}>
+            <Step n={6} title="Build and deploy your agent" done={s5} active={isActive(6)} icon={Rocket}>
                 <div className="space-y-4">
                     <Steps
                         items={[

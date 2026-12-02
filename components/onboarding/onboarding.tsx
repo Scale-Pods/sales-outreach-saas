@@ -13,7 +13,7 @@
  *  - Pages not reached yet stay locked in the sidebar until the tour ends or is skipped.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { LifeBuoy, ArrowLeft, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronUp, Circle, ExternalLink, Loader2, PartyPopper, Sparkles, X } from "lucide-react";
 import { Checkbox, toast } from "@/components/saas/ui";
@@ -22,7 +22,7 @@ import { setGuideStep, useSetupFlags } from "@/lib/voice/guide-bus";
 import type { SetupFlags } from "@/lib/voice/guide-bus";
 
 /** null = could not be detected from the provider's API */
-type Live = { aiKey: boolean; vapi: boolean; twilio: boolean; numbers: number; agents: number; deployed: number; campaigns: number; vapiCard: boolean | null; vapiAutoReload: boolean | null; twilioUpgraded: boolean | null };
+type Live = { aiKey: boolean; vapi: boolean; twilio: boolean; numbers: number; agents: number; deployed: number; campaigns: number; vapiCard: boolean | null; vapiAutoReload: boolean | null; twilioUpgraded: boolean | null; twilioNumbers: number; notInVapi: string[]; approvedBundles: number; pendingBundles: number; hasLeads: boolean; liveCampaigns: number };
 type Step = {
     id: string;
     phase: "Welcome" | "Tour" | "Setup" | "Launch";
@@ -44,9 +44,13 @@ type Step = {
     confirm?: string;
     /** where that confirmation is saved (workspace setting shared with Agent studio) */
     flag?: keyof SetupFlags;
+    /** several confirmations in one step, all needed (auto = ticked by itself when detected) */
+    confirms?: { label: string; flag: keyof SetupFlags; auto?: (l: Live) => boolean }[];
     /** "Skip this step" allowed */
     optional?: boolean;
     modal?: boolean;
+    /** highlighted "we can do it for you" box that opens a support ticket */
+    support?: { title: string; body: string; subject: string; category: string };
 };
 
 const STUDIO = "/dashboard/voice/setup";
@@ -136,15 +140,24 @@ export const STEPS: Step[] = [
         href: STUDIO,
         hash: "setup",
         nav: STUDIO,
-        title: "1. Create your Vapi account",
+        title: "1. Create your Vapi account and add your card",
         lines: [
             "Vapi is the AI voice engine your agent runs on. You pay Vapi directly for call minutes (roughly $0.05 to $0.15 per minute).",
-            "Sign up for free. We'll add the card in step 3, once your account is connected.",
+            "Sign up for free, then open Billing, add your card and buy some credits ($10 is plenty to start).",
         ],
-        links: [{ label: "Sign up on Vapi", href: "https://dashboard.vapi.ai" }],
-        check: (l) => l.vapi,
-        confirm: "I've created my Vapi account",
-        flag: "accountCreated",
+        callout: {
+            title: "Important: turn on auto-recharge",
+            body: "On the same Billing page enable Auto-reload: when the balance drops below $5, recharge $10. Without it, calls stop the moment your credits run out.",
+        },
+        links: [
+            { label: "Sign up on Vapi", href: "https://dashboard.vapi.ai" },
+            { label: "Open Vapi billing", href: "https://dashboard.vapi.ai/org/billing" },
+        ],
+        // Vapi has no API to read the card or auto-reload, so both are confirmed here, together
+        confirms: [
+            { label: "I've created my Vapi account", flag: "accountCreated", auto: (l) => l.vapi },
+            { label: "I've added my card and turned on auto-recharge ($5 → $10)", flag: "billingConfirmed" },
+        ],
     },
     {
         id: "vapi-key",
@@ -162,29 +175,13 @@ export const STEPS: Step[] = [
         checkLabel: "Vapi connected",
     },
     {
-        id: "vapi-billing",
-        phase: "Setup",
-        href: STUDIO,
-        hash: "setup",
-        nav: STUDIO,
-        title: "3. Add a card on Vapi and turn on auto-recharge",
-        lines: ["In Vapi open Billing, add your card and buy some credits ($10 is plenty to start)."],
-        callout: {
-            title: "Important: turn on auto-recharge",
-            body: "On the same Billing page enable Auto-reload: when the balance drops below $5, recharge $10. Without it, calls stop the moment your credits run out.",
-        },
-        links: [{ label: "Open Vapi billing", href: "https://dashboard.vapi.ai/org/billing" }],
-        confirm: "I've added my card and turned on auto-recharge ($5 → $10)",
-        flag: "billingConfirmed",
-    },
-    {
         id: "twilio-account",
         phase: "Setup",
         href: STUDIO,
         hash: "setup",
         nav: STUDIO,
-        title: "4. Create your Twilio account",
-        lines: ["Twilio gives you the phone number your agent calls from. Sign up for free; you'll add a card in step 6."],
+        title: "3. Create your Twilio account",
+        lines: ["Twilio gives you the phone number your agent calls from. Sign up for free; you'll add a card in step 5."],
         links: [{ label: "Sign up on Twilio", href: "https://www.twilio.com/try-twilio" }],
         check: (l) => l.twilio,
         confirm: "I've created my Twilio account",
@@ -196,7 +193,7 @@ export const STEPS: Step[] = [
         href: STUDIO,
         hash: "setup",
         nav: STUDIO,
-        title: "5. Connect Twilio",
+        title: "4. Connect Twilio",
         lines: ["On the Twilio Console home page, copy the Account SID and the Auth Token.", "Paste both into “Connect Twilio” on this page."],
         links: [{ label: "Open Twilio Console", href: "https://console.twilio.com" }],
         check: (l) => l.twilio,
@@ -208,7 +205,7 @@ export const STEPS: Step[] = [
         href: STUDIO,
         hash: "setup",
         nav: STUDIO,
-        title: "6. Upgrade Twilio (add a card)",
+        title: "5. Upgrade Twilio (add a card)",
         lines: ["A free Twilio trial can only call numbers you verify. Upgrade the account by adding a card so your agent can call real leads."],
         callout: {
             title: "Recommended: auto-recharge on Twilio too",
@@ -221,6 +218,12 @@ export const STEPS: Step[] = [
         checks: [{ label: "Twilio account upgraded (card added)", ok: (l) => l.twilioUpgraded }],
         confirm: "I've added my card on Twilio",
         flag: "twilioBillingConfirmed",
+        support: {
+            title: "Want us to get the number for you?",
+            body: "Countries like the UK, EU and Australia need business documents. Our team can buy the number and handle the documents with you.",
+            subject: "Please help me buy a phone number",
+            category: "phone_numbers",
+        },
     },
     {
         id: "number",
@@ -228,13 +231,19 @@ export const STEPS: Step[] = [
         href: STUDIO,
         hash: "setup",
         nav: STUDIO,
-        title: "7. Get a phone number",
+        title: "6. Get a phone number",
         lines: [
-            "Under “Connect your phone number to Vapi”, buy a number in any country (US local ≈ $1.15/month; prices vary by country) or import one you already own.",
-            "We add it to Vapi for you, so it's ready to call from.",
+            "Search and buy a number in any country under “Need a number? Buy one in any country from here” (US local ≈ $1.15/month). Countries that need documents get a “Start compliance” button: fill in your details, upload the documents and submit; Twilio approves in 1–3 business days.",
+            "Already have numbers on Twilio? Connect one to Vapi with one click below, then you can move on.",
         ],
         check: (l) => l.numbers > 0,
         checkLabel: "Phone number connected to Vapi",
+        support: {
+            title: "Want us to get the number for you?",
+            body: "Countries like the UK, EU and Australia need business documents. Our team can buy the number and handle the documents with you.",
+            subject: "Please help me buy a phone number",
+            category: "phone_numbers",
+        },
     },
     {
         id: "ai-key",
@@ -242,7 +251,7 @@ export const STEPS: Step[] = [
         href: STUDIO,
         hash: "setup",
         nav: STUDIO,
-        title: "8. Connect your AI key for call analysis",
+        title: "7. Connect your AI key for call analysis",
         lines: [
             "After every call an AI reads the transcript and decides the lead stage, the sentiment and writes the short note you see in Call logs. It also decides who gets an alert e-mail.",
             "Add your own Anthropic (recommended) or OpenAI key so this runs on your account: usually $0.01–0.05 per answered call; voicemails and unanswered calls cost nothing.",
@@ -261,7 +270,7 @@ export const STEPS: Step[] = [
         href: STUDIO,
         hash: "templates",
         nav: STUDIO,
-        title: "9. Pick your agent template",
+        title: "8. Pick your agent template",
         lines: [
             "Choose the template closest to your business and press “Use template”.",
             "It comes with a full script, voice, gatekeeper and voicemail handling, and the matching call-analysis statuses.",
@@ -275,7 +284,7 @@ export const STEPS: Step[] = [
         href: STUDIO,
         hash: "agents",
         nav: STUDIO,
-        title: "10. Make it yours and deploy",
+        title: "9. Make it yours and deploy",
         lines: [
             "Go through the builder steps: put in your company name, read the script, choose a voice, add your website to the knowledge base, and pick your phone number.",
             "Then press “Deploy to Vapi” on the last step. This creates the agent in your Vapi account, and the guide moves on by itself.",
@@ -289,7 +298,7 @@ export const STEPS: Step[] = [
         href: STUDIO,
         hash: "agents",
         nav: STUDIO,
-        title: "11. Call yourself",
+        title: "10. Call yourself",
         lines: [
             "In the builder's last step (Deploy & test) type your own mobile number and press “Call me”. Listen to how it sounds and tweak the script or voice if you like.",
             "When you're happy, press the green “Finish” button in the builder. The guide moves on by itself.",
@@ -303,21 +312,89 @@ export const STEPS: Step[] = [
         phase: "Launch",
         href: "/dashboard/voice/campaigns",
         nav: "/dashboard/voice/campaigns",
-        title: "12. Create your first campaign",
+        title: "11. Create your first campaign",
         lines: [
-            "Press New campaign. Download the CSV template, fill in your leads and upload it.",
-            "Pick your agent and phone number, choose calling days and hours, then Launch.",
+            "Press “New campaign”. Give it a name, pick your agent and phone number, then choose the calling days, hours and how many times each lead is called.",
+            "Press Create. Your campaign opens and the guide shows you how to add your leads.",
         ],
         check: (l) => l.campaigns > 0,
         checkLabel: "Campaign created",
+    },
+    {
+        id: "leads-template",
+        phase: "Launch",
+        href: "/dashboard/voice/campaigns",
+        nav: "/dashboard/voice/campaigns",
+        title: "12. Download the leads template",
+        lines: [
+            "Inside your campaign, press “Download template”. It's an Excel file made for your agent: one column per detail the agent uses (name, company…).",
+            "Not inside the campaign? Click it in the Campaigns list first.",
+        ],
+        confirms: [{ label: "I downloaded the template", flag: "leadsTemplateDownloaded", auto: (l) => l.hasLeads }],
+    },
+    {
+        id: "leads-fill",
+        phase: "Launch",
+        href: "/dashboard/voice/campaigns",
+        nav: "/dashboard/voice/campaigns",
+        title: "13. Fill in your leads",
+        lines: [
+            "Open the file in Excel or Google Sheets and add one lead per row. Replace the example row.",
+            "Fill in at least the phone number and first name. The other columns make the call more personal: the agent says them out loud.",
+        ],
+        callout: {
+            title: "Phone numbers: always + and the country code",
+            body: "Type numbers like +919373329763 or +14155550123. The template's phone column is set to Text so Excel keeps every digit; if you paste from another sheet and see 9.19E+11, paste again into the template. Google Sheets: File → Download → Excel (.xlsx).",
+        },
+        confirms: [{ label: "My leads are filled in and saved", flag: "leadsFilled", auto: (l) => l.hasLeads }],
+    },
+    {
+        id: "leads-upload",
+        phase: "Launch",
+        href: "/dashboard/voice/campaigns",
+        nav: "/dashboard/voice/campaigns",
+        title: "14. Upload your leads",
+        lines: [
+            "Drop the saved file onto “Drop your Excel (.xlsx) or CSV file here” (or click it to choose the file).",
+            "Check that each column is matched (phone, first name…), pick the country for numbers without +, then press Upload. We show how many leads were added and if any row was skipped (and why).",
+        ],
+        check: (l) => l.hasLeads,
+        checkLabel: "Leads uploaded",
+    },
+    {
+        id: "launch",
+        phase: "Launch",
+        href: "/dashboard/voice/campaigns",
+        nav: "/dashboard/voice/campaigns",
+        title: "15. Launch the campaign",
+        lines: [
+            "Press the green “Launch” button at the top of your campaign.",
+            "Calls start within a minute when you're inside your calling days and hours, up to 4 at the same time. Outside those hours they wait and start by themselves.",
+        ],
+        check: (l) => l.liveCampaigns > 0,
+        checkLabel: "Campaign launched",
+    },
+    {
+        id: "watch",
+        phase: "Launch",
+        href: "/dashboard/voice/campaigns",
+        nav: "/dashboard/voice/campaigns",
+        title: "16. See how it works",
+        lines: [
+            "The cards at the top update live: Live now (calls ringing or talking), Dialed, Connected, and Positive (leads the AI marked interested).",
+            "Click any lead below to see each call: status, length, the AI's note and lead stage, and the recording. Real conversations are never called again; leads who didn't answer are retried on your schedule.",
+        ],
     },
     {
         id: "results",
         phase: "Launch",
         href: "/dashboard/voice/logs",
         nav: "/dashboard/voice/logs",
-        title: "13. Watch the results",
-        lines: ["As calls finish they appear here with the recording, transcript and lead status. Positive leads are flagged so you can follow up fast."],
+        title: "17. Watch the results in Call logs",
+        lines: [
+            "Every call from every campaign lands here with the recording, transcript, AI summary and lead stage. Positive leads are flagged so you can follow up fast.",
+            "Below the list, “Automation runs” shows each step the system took (call placed, analysed, alert sent), so you can always see what happened.",
+        ],
     },
     {
         id: "done",
@@ -377,7 +454,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
 }
 
 /** Real setup progress for the workspace — read on the server from Supabase, Vapi and Twilio (polled while a setup step is open). */
-const EMPTY: Live = { aiKey: false, vapi: false, twilio: false, numbers: 0, agents: 0, deployed: 0, campaigns: 0, vapiCard: null, vapiAutoReload: null, twilioUpgraded: null };
+const EMPTY: Live = { aiKey: false, vapi: false, twilio: false, numbers: 0, agents: 0, deployed: 0, campaigns: 0, vapiCard: null, vapiAutoReload: null, twilioUpgraded: null, twilioNumbers: 0, notInVapi: [], approvedBundles: 0, pendingBundles: 0, hasLeads: false, liveCampaigns: 0 };
 function useLive(enabled: boolean) {
     const [live, setLive] = useState<Live>(EMPTY);
     const [checking, setChecking] = useState(false);
@@ -401,6 +478,12 @@ function useLive(enabled: boolean) {
                 vapiCard: b?.known ? !!b.hasCard : null,
                 vapiAutoReload: ar && ar.threshold !== null && ar.amount !== null ? ar.threshold >= 5 && ar.amount >= 10 : null,
                 twilioUpgraded: typeof d.twilio?.upgraded === "boolean" ? d.twilio.upgraded : null,
+                twilioNumbers: d.twilio?.numbers ?? 0,
+                notInVapi: d.twilio?.notInVapi ?? [],
+                approvedBundles: d.twilio?.approvedBundles ?? 0,
+                pendingBundles: d.twilio?.pendingBundles ?? 0,
+                hasLeads: !!d.hasLeads,
+                liveCampaigns: d.liveCampaigns ?? 0,
             });
             setReady(true);
         }
@@ -433,18 +516,37 @@ function Coach({
     const pathname = usePathname();
     const idx = state.step;
     const step = STEPS[idx];
-    const isTask = !!(step.check || step.checks || step.confirm);
+    const confirms = step.confirms ?? (step.confirm && step.flag ? [{ label: step.confirm, flag: step.flag }] : []);
+    const isTask = !!(step.check || step.checks || confirms.length);
     const { live, checking, ready } = useLive(isTask);
     const [flags, patchFlags] = useSetupFlags();
-    const confirmed = step.flag ? !!flags[step.flag] : false;
-    const setConfirmed = (v: boolean) => step.flag && patchFlags({ [step.flag]: v } as Partial<SetupFlags>);
+    const isTicked = (c: { flag: keyof SetupFlags; auto?: (l: Live) => boolean }) => !!flags[c.flag] || !!c.auto?.(live);
+    const confirmed = confirms.length > 0 && confirms.every(isTicked);
     const [minimised, setMinimised] = useState(false);
+    const [spot, setSpot] = useState<Rect[]>([]);
+    const panel = useMovablePanel(spot, step.id);
     const [askSkip, setAskSkip] = useState(false);
     const [closing, setClosing] = useState(false);
 
     const results = (step.checks ?? []).map((c) => c.ok(live));
     const done = step.check ? step.check(live) : step.checks ? results.every((r) => r === true) : false;
-    const canNext = !isTask || done || (!!step.confirm && confirmed);
+    const canNext = !isTask || done || confirmed;
+
+    // a step made only of several confirmations moves on once they are all ticked (here or on the page)
+    const wasConfirmed = useRef(confirmed);
+    useEffect(() => {
+        if (step.confirms && confirmed && !wasConfirmed.current) {
+            wasConfirmed.current = true;
+            const t = setTimeout(() => go(idx + 1), 1400);
+            return () => clearTimeout(t);
+        }
+        wasConfirmed.current = confirmed;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [confirmed, step.id]);
+    useEffect(() => {
+        wasConfirmed.current = confirmed;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [step.id]);
 
     // tell the page which step the guide is on (Agent studio opens the matching card)
     useEffect(() => {
@@ -463,7 +565,7 @@ function Coach({
     // steps the app can detect move on by themselves, so there is never a second "Next" to hunt for
     const wasDone = useRef(done);
     useEffect(() => {
-        if (step.check && done && !wasDone.current) {
+        if ((step.check || step.checks) && done && !wasDone.current) {
             const t = setTimeout(() => go(idx + 1), 1400);
             wasDone.current = done;
             return () => clearTimeout(t);
@@ -472,7 +574,7 @@ function Coach({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [done, step.id]);
     useEffect(() => {
-        wasDone.current = step.check ? step.check(live) : false;
+        wasDone.current = step.check || step.checks ? done : false;
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [step.id]);
 
@@ -577,15 +679,24 @@ function Coach({
     const phaseColor = step.phase === "Tour" ? "#60A5FA" : step.phase === "Setup" ? "#A78BFA" : "#34D399";
 
     return (
+        <>
+        {!minimised && !askSkip ? <Spotlight id={step.id} tour={step.phase === "Tour"} nav={step.nav} onRects={setSpot} /> : <SpotReset onReset={() => setSpot([])} />}
         <div
+            ref={panel.ref}
             className="fixed bottom-4 left-4 right-4 z-[300] sm:bottom-auto sm:left-auto sm:right-6 sm:top-[76px] sm:w-[380px]"
             role="dialog"
             aria-label="Setup guide"
-            style={{ filter: "drop-shadow(0 24px 50px rgba(0,0,0,0.55))" }}
+            style={{ filter: "drop-shadow(0 24px 50px rgba(0,0,0,0.55))", ...panel.style }}
         >
             <div className="glass overflow-hidden rounded-2xl" style={{ boxShadow: "inset 0 0 0 1px rgba(167,139,250,0.3)", background: "rgba(13,15,23,0.96)" }}>
-                {/* header */}
-                <div className="flex items-center gap-2.5 border-b px-4 py-3" style={{ borderColor: "var(--line)" }}>
+                {/* header: drag it to move the guide */}
+                <div
+                    className={`flex select-none items-center gap-2.5 border-b px-4 py-3 ${panel.dragging ? "sm:cursor-grabbing" : "sm:cursor-grab"}`}
+                    style={{ borderColor: "var(--line)", touchAction: "none" }}
+                    onPointerDown={panel.onPointerDown}
+                    onDoubleClick={panel.reset}
+                    title="Drag to move. Double-click to put it back."
+                >
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: "linear-gradient(135deg,#8B5CF6,#3B82F6)" }}>
                         <Sparkles size={15} className="text-white" />
                     </span>
@@ -650,6 +761,28 @@ function Coach({
                                         ))}
                                     </div>
                                 )}
+                                {step.id === "number" && !done && <NumberHelper live={live} />}
+                                {step.support && (
+                                    <div className="mt-3 rounded-xl px-3.5 py-3" style={{ background: "rgba(56,189,248,0.10)", border: "1px solid rgba(56,189,248,0.45)", boxShadow: "0 0 18px rgba(56,189,248,0.12)" }}>
+                                        <p className="text-[12.5px] font-bold text-[#7DD3FC]">{step.support.title}</p>
+                                        <p className="mt-1 text-[12.5px] leading-relaxed text-white/85">{step.support.body}</p>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                openHelp({
+                                                    tab: "ticket",
+                                                    subject: step.support!.subject,
+                                                    category: step.support!.category,
+                                                    message: "Country you need a number in:\nNumber type (local / mobile / toll-free):\nBusiness or individual:\nAnything else we should know:",
+                                                })
+                                            }
+                                            className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-semibold text-white"
+                                            style={{ background: "linear-gradient(135deg,#0EA5E9,#6366F1)" }}
+                                        >
+                                            <LifeBuoy size={13} /> Ask ScalePods to help
+                                        </button>
+                                    </div>
+                                )}
                                 {step.callout && (
                                     <div className="mt-3 rounded-xl px-3.5 py-3" style={{ background: "rgba(245,158,11,0.10)", border: "1px solid rgba(245,158,11,0.45)", boxShadow: "0 0 18px rgba(245,158,11,0.12)" }}>
                                         <p className="text-[12.5px] font-bold text-[#FCD34D]">⚡ {step.callout.title}</p>
@@ -677,11 +810,16 @@ function Coach({
                                                 <span className={done ? "font-semibold text-[#6EE7B7]" : "text-white/60"}>{done ? step.checkLabel : `Waiting: ${step.checkLabel.toLowerCase()}`}</span>
                                             </div>
                                         )}
-                                        {step.confirm && !done && (
-                                            <div className="glass-inset rounded-xl px-3 py-2.5" style={confirmed ? { boxShadow: "inset 0 0 0 1px rgba(52,211,153,0.45)" } : undefined}>
-                                                <Checkbox checked={confirmed} onChange={(v) => setConfirmed(v)} label={step.confirm} />
-                                            </div>
-                                        )}
+                                        {!done &&
+                                            confirms.map((c) => {
+                                                const auto = !!("auto" in c && c.auto?.(live));
+                                                const on = isTicked(c);
+                                                return (
+                                                    <div key={c.flag} className="glass-inset rounded-xl px-3 py-2.5" style={on ? { boxShadow: "inset 0 0 0 1px rgba(52,211,153,0.45)" } : undefined}>
+                                                        <Checkbox checked={on} disabled={auto} onChange={(v) => patchFlags({ [c.flag]: v } as Partial<SetupFlags>)} label={c.label} />
+                                                    </div>
+                                                );
+                                            })}
                                     </div>
                                 )}
                                 <div className="mt-4 flex items-center gap-2">
@@ -719,6 +857,247 @@ function Coach({
                     </div>
                 )}
             </div>
+        </div>
+        </>
+    );
+}
+
+/**
+ * Greys out the page except the area(s) the current step is about — every element marked
+ * data-guide="<step id>" (space-separated ids allowed). Clicks outside those areas are blocked;
+ * the guide, the Help widget, dialogs, dropdowns and toasts stay usable. Scrolling still works.
+ * No marked element on screen → no overlay.
+ */
+type Rect = { x: number; y: number; w: number; h: number };
+
+function SpotReset({ onReset }: { onReset: () => void }) {
+    useEffect(() => {
+        onReset();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    return null;
+}
+
+const overlapArea = (a: Rect, b: Rect) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+
+/**
+ * The guide panel: starts docked top-right, can be dragged anywhere by its header (desktop),
+ * and slides out of the way by itself when it would cover the highlighted area of the step.
+ * The position lives only in memory for this visit (nothing is stored in the browser).
+ */
+function useMovablePanel(spot: Rect[], stepId: string) {
+    const ref = useRef<HTMLDivElement>(null);
+    const [pos, setPos] = useState<{ x: number; y: number } | null>(null); // null = docked top-right
+    const [dragging, setDragging] = useState(false);
+    const drag = useRef<{ dx: number; dy: number } | null>(null);
+    const moved = useRef(false); // the user placed it themselves
+    const desktop = () => typeof window !== "undefined" && window.innerWidth >= 640;
+
+    const clamp = (x: number, y: number) => {
+        const r = ref.current?.getBoundingClientRect();
+        const w = r?.width ?? 380;
+        const h = r?.height ?? 200;
+        return { x: Math.min(Math.max(8, x), window.innerWidth - w - 8), y: Math.min(Math.max(8, y), Math.max(8, window.innerHeight - Math.min(h, 120))) };
+    };
+
+    const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+        if (!desktop() || (e.target as Element).closest("button, a, input, label")) return;
+        const r = ref.current?.getBoundingClientRect();
+        if (!r) return;
+        drag.current = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+        setDragging(true);
+        const move = (ev: PointerEvent) => {
+            if (drag.current) setPos(clamp(ev.clientX - drag.current.dx, ev.clientY - drag.current.dy));
+        };
+        const up = () => {
+            drag.current = null;
+            moved.current = true;
+            setDragging(false);
+            window.removeEventListener("pointermove", move);
+            window.removeEventListener("pointerup", up);
+        };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+        e.preventDefault();
+    };
+    const reset = () => {
+        moved.current = false;
+        setPos(null);
+    };
+
+    // keep it on screen when the window is resized
+    useEffect(() => {
+        const onResize = () => (desktop() ? setPos((p) => (p ? clamp(p.x, p.y) : p)) : setPos(null));
+        window.addEventListener("resize", onResize);
+        return () => window.removeEventListener("resize", onResize);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    // a new step: back to the docked spot unless the user placed it
+    useEffect(() => {
+        if (!moved.current) setPos(null);
+    }, [stepId]);
+
+    // move out of the way of the highlighted area
+    useEffect(() => {
+        if (!desktop() || drag.current || !spot.length) return;
+        const el = ref.current?.getBoundingClientRect();
+        if (!el) return;
+        const W = window.innerWidth;
+        const H = window.innerHeight;
+        const w = el.width;
+        const h = el.height;
+        const view: Rect = { x: 0, y: 0, w: W, h: H };
+        const visible = spot.filter((r) => overlapArea(r, view) > 0);
+        const cover = (x: number, y: number) => visible.reduce((n, r) => n + overlapArea({ x: x - 12, y: y - 12, w: w + 24, h: h + 24 }, r), 0);
+        const docked = { x: W - w - 24, y: 76 };
+        const here = pos ?? docked;
+        if (cover(here.x, here.y) === 0) {
+            // the docked spot is free again: go back there (only if the user hasn't placed it)
+            if (pos && !moved.current && cover(docked.x, docked.y) === 0) setPos(null);
+            return;
+        }
+        const candidates = [
+            docked,
+            { x: W - w - 24, y: H - h - 24 },
+            { x: 12, y: H - h - 24 },
+            { x: 12, y: 76 },
+            ...visible.flatMap((r) => [
+                { x: r.x + r.w + 16, y: Math.max(76, r.y) },
+                { x: r.x - w - 16, y: Math.max(76, r.y) },
+                { x: W - w - 24, y: r.y + r.h + 16 },
+                { x: W - w - 24, y: r.y - h - 16 },
+            ]),
+        ]
+            .map((c) => clamp(c.x, c.y))
+            .filter((c) => c.y + Math.min(h, 160) <= H);
+        let best = candidates[0] ?? docked;
+        let bestCover = Infinity;
+        for (const c of candidates) {
+            const v = cover(c.x, c.y);
+            if (v < bestCover) [best, bestCover] = [c, v];
+            if (v === 0) break;
+        }
+        if (bestCover < cover(here.x, here.y)) setPos(best);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [spot]);
+
+    const style: CSSProperties = pos ? { left: pos.x, top: pos.y, right: "auto", bottom: "auto", transition: dragging ? "none" : "left 260ms ease, top 260ms ease" } : {};
+    return { ref, style, dragging, onPointerDown, reset };
+}
+
+function Spotlight({ id, tour, nav, onRects }: { id: string; tour?: boolean; nav?: string; onRects?: (r: Rect[]) => void }) {
+    const [rects, setRects] = useState<Rect[]>([]);
+    useEffect(() => {
+        // tour steps: the whole page content stays visible, plus the page's link in the sidebar
+        const sel = tour ? `[data-guide~="${id}"], main${nav ? `, aside a[href="${nav}"]` : ""}` : `[data-guide~="${id}"]`;
+        let raf = 0;
+        let last = "";
+        let lastToast = 0;
+        const tick = () => {
+            const mainEl = document.querySelector("main");
+            const main = mainEl?.getBoundingClientRect();
+            const found = Array.from(document.querySelectorAll<HTMLElement>(sel))
+                .map((e) => ({ e, r: e.getBoundingClientRect() }))
+                .filter(({ r }) => r.width > 0 && r.height > 0)
+                .map(({ e, r }) => {
+                    if (e === mainEl) return { e, rect: { x: r.left, y: r.top, w: r.width, h: r.height } };
+                    // keep holes for page content inside the scrolling area (not over the header)
+                    const inside = main && mainEl?.contains(e);
+                    const top = inside ? Math.max(r.top, main.top) : r.top;
+                    const bottom = inside ? Math.min(r.bottom, main.bottom) : r.bottom;
+                    return { e, rect: { x: r.left - 6, y: top - 6, w: r.width + 12, h: bottom - top + 12 } };
+                })
+                .filter(({ rect }) => rect.h > 12);
+            const rs = found.map((f) => f.rect);
+            const key = rs.map((r) => `${r.x | 0},${r.y | 0},${r.w | 0},${r.h | 0}`).join(";");
+            if (key !== last) {
+                last = key;
+                setRects(rs);
+                // the guide panel only steps aside for the specific highlighted parts, not the whole page
+                onRects?.(found.filter((f) => f.e !== mainEl).map((f) => f.rect));
+            }
+            raf = requestAnimationFrame(tick);
+        };
+        tick();
+        const allowed = `${sel}, [data-guide-allow], [role="dialog"], [role="listbox"], [role="menu"], [data-radix-popper-content-wrapper]`;
+        const block = (e: Event) => {
+            const t = e.target;
+            if (!(t instanceof Element) || !document.querySelector(sel) || t.closest(allowed)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.type === "click" && Date.now() - lastToast > 4000) {
+                lastToast = Date.now();
+                toast(tour ? "Take a look around this page" : "Finish this step first", {
+                    description: tour ? "Press Next in the guide to go on. Minimise the guide (the arrow at its top) to click anywhere." : "Use the highlighted area. Minimise the guide (the arrow at its top) to use the rest of the page.",
+                    tone: "info",
+                });
+            }
+        };
+        const evts = ["pointerdown", "mousedown", "click"];
+        evts.forEach((ev) => document.addEventListener(ev, block, true));
+        return () => {
+            cancelAnimationFrame(raf);
+            evts.forEach((ev) => document.removeEventListener(ev, block, true));
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [id, tour, nav]);
+
+    if (!rects.length) return null;
+    return (
+        <svg className="pointer-events-none fixed inset-0 z-[240] h-full w-full" aria-hidden="true">
+            <defs>
+                <mask id="sp-spotlight">
+                    <rect width="100%" height="100%" fill="white" />
+                    {rects.map((r, i) => (
+                        <rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} rx={20} fill="black" />
+                    ))}
+                </mask>
+            </defs>
+            <rect width="100%" height="100%" fill="rgba(3,5,10,0.72)" mask="url(#sp-spotlight)" />
+            {rects.map((r, i) => (
+                <rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} rx={20} fill="none" stroke="#A78BFA" strokeOpacity={0.85} strokeWidth={2} className="animate-pulse" />
+            ))}
+        </svg>
+    );
+}
+
+/** Number step: numbers already on the Twilio account can be connected to Vapi right from the guide. */
+function NumberHelper({ live }: { live: Live }) {
+    const [busy, setBusy] = useState<string | null>(null);
+    const connectNumber = async (n: string) => {
+        setBusy(n);
+        try {
+            const r = await fetch("/api/vapi/phone-numbers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ number: n, name: "ScalePods line" }) });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || "Could not connect the number");
+            toast("Number connected to Vapi", { description: n });
+            window.dispatchEvent(new Event("sp:server-creds")); // re-check setup now
+        } catch (e) {
+            toast("Could not connect", { description: (e as Error).message, tone: "error" });
+        } finally {
+            setBusy(null);
+        }
+    };
+    if (!live.twilioNumbers && !live.approvedBundles && !live.pendingBundles) return null;
+    return (
+        <div className="mt-3 space-y-2">
+            {live.notInVapi.length > 0 && (
+                <div className="glass-inset rounded-xl px-3 py-2.5">
+                    <p className="text-[12px] font-semibold text-white">You already have {live.twilioNumbers} number{live.twilioNumbers === 1 ? "" : "s"} on Twilio</p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                        {live.notInVapi.slice(0, 6).map((n) => (
+                            <button key={n} type="button" disabled={!!busy} onClick={() => connectNumber(n)} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-mono text-[11.5px] font-semibold text-[#C4B5FD] hover:bg-white/[0.06] disabled:opacity-50" style={{ border: "1px solid rgba(167,139,250,0.35)" }}>
+                                {busy === n ? <Loader2 size={12} className="animate-spin" /> : null} Connect {n}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
+            {(live.approvedBundles > 0 || live.pendingBundles > 0) && (
+                <p className="text-[11.5px] text-white/50">
+                    Compliance bundles: {live.approvedBundles} approved{live.pendingBundles ? `, ${live.pendingBundles} in review` : ""}. Approved bundles appear in the buy dialog.
+                </p>
+            )}
         </div>
     );
 }

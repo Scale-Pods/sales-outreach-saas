@@ -342,6 +342,30 @@ function WorkspaceDetail({ id, onBack, onViewAs }: { id: string; onBack: () => v
                     {(d.runs ?? []).map((r: any, i: number) => <Row key={i} cells={[fmtDate(r.created_at, true), r.workflow, r.event, r.status, r.summary ?? ""]} />)}
                 </Table>
             </Section>
+            <Section title={`Twilio numbers (${(d.twNumbers ?? []).length})`}>
+                <Table head={["Number", "Country / type", "How", "Status", "Bundle", "In Vapi", "Bought"]}>
+                    {(d.twNumbers ?? []).map((n: any) => (
+                        <Row key={n.phone_number} cells={[n.phone_number, [n.country, n.number_type].filter(Boolean).join(" · ") || "—", n.purchased_via === "scalepods" ? "Bought in ScalePods" : "Already on Twilio", n.status, n.bundle_sid ?? "—", n.vapi_phone_id ? "Yes" : "No", n.purchased_at ? fmtDate(n.purchased_at, true) : "—"]} />
+                    ))}
+                </Table>
+            </Section>
+            <Section title={`Compliance bundles (${(d.twBundles ?? []).length})`}>
+                <Table head={["Bundle", "Country / type", "Status", "Documents", "Problems", "Updated"]}>
+                    {(d.twBundles ?? []).map((b: any) => (
+                        <Row
+                            key={b.bundle_sid}
+                            cells={[
+                                b.friendly_name || b.bundle_sid,
+                                [b.country, b.number_type, b.end_user_type].filter(Boolean).join(" · ") || "—",
+                                b.status ?? "—",
+                                (b.documents ?? []).map((x: any) => `${x.name}${x.storage_path ? " (file saved)" : ""}`).join(", ") || "—",
+                                <span key="p" className="text-[#FCA5A5]">{(b.problems ?? []).join("; ")}</span>,
+                                fmtDate(b.updated_at, true),
+                            ]}
+                        />
+                    ))}
+                </Table>
+            </Section>
             <Section title={`Support tickets (${(d.tickets ?? []).length})`}>
                 <Table head={["#", "Subject", "Priority", "Status", "Created"]}>
                     {(d.tickets ?? []).map((t: any) => <Row key={t.ticket_number} cells={[`#${t.ticket_number}`, t.subject, t.priority, t.status, fmtDate(t.created_at, true)]} />)}

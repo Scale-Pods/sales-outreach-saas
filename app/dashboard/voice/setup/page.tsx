@@ -88,6 +88,7 @@ export default function VoiceStudioPage() {
     if (editing) {
         return (
             <Page width="max-w-6xl">
+                <div data-guide="deploy test">
                 <AgentWizard
                     key={editing.id}
                     initial={editing}
@@ -98,6 +99,7 @@ export default function VoiceStudioPage() {
                         go("setup");
                     }}
                 />
+                </div>
             </Page>
         );
     }
@@ -143,8 +145,9 @@ export default function VoiceStudioPage() {
             {tab === "setup" && <VapiSetup agents={asLegacy(list)} onGoToBuilder={() => go("agents")} />}
             {tab === "numbers" && <VapiNumbersPanel agents={asLegacy(list)} />}
 
-            {tab === "agents" &&
-                (agents === null ? (
+            {tab === "agents" && (
+                <div data-guide="deploy test">
+                {agents === null ? (
                     <p className="py-10 text-center text-[13px]" style={{ color: "var(--text-3)" }}>Loading agents…</p>
                 ) : list.length === 0 ? (
                     <div className="grid gap-3 md:grid-cols-2">
@@ -202,7 +205,9 @@ export default function VoiceStudioPage() {
                             <Plus size={18} /> New agent
                         </button>
                     </div>
-                ))}
+                )}
+                </div>
+            )}
 
             {tab === "templates" && <TemplatesGallery busy={busy} onUse={(id) => create(id)} />}
         </Page>
@@ -216,7 +221,7 @@ function TemplatesGallery({ busy, onUse }: { busy: string | null; onUse: (id: st
     const [open, setOpen] = useState<string | null>(null);
     const list = TEMPLATES.filter((t) => cat === "All" || t.category === cat);
     return (
-        <div className="space-y-4">
+        <div className="space-y-4" data-guide="template">
             <p className="text-[13px]" style={{ color: "var(--text-2)" }}>
                 Click <b className="text-white">Use template</b> and you get a complete agent: call script, first message, voicemail message, voice, tools and the matching call-analysis preset. Your company name is filled in from your workspace, and everything stays editable.
             </p>
