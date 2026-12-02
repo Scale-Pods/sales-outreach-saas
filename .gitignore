@@ -1,0 +1,50 @@
+**/node_modules/
+**/venv/
+**/*.sst
+**/*.meta
+# Dependencies (The big folders causing the 10k error)
+node_modules/
+jspm_packages/
+venv/
+env/
+.env
+.env.local
+/bin/
+**/venv/bin/
+**/venv/share/
+**/env/bin/
+**/env/share/
+supabase_concurrency.sql
+# Build and Output
+dist/
+build/
+out/
+.next/
+*.exe
+*.dll
+*.so
+SETUP_paced_calls.md 
+# Python specific
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Logs and databases
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.log
+*.sqlite
+.mcp.json
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+supabase/
+docs/

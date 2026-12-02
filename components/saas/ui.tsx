@@ -1,0 +1,819 @@
+"use client";
+
+import Link from "next/link";
+import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
+import type { ButtonHTMLAttributes, ComponentType, CSSProperties, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, Clock, Copy, Eye, EyeOff, Info, Loader2, Minus, Plus, X } from "lucide-react";
+import * as RSelect from "@radix-ui/react-select";
+import * as RCheckbox from "@radix-ui/react-checkbox";
+
+export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type IconType = ComponentType<any>;
+
+/* ───────────────────────── Layout ───────────────────────── */
+
+export function Page({ children, width = "max-w-6xl" }: { children: ReactNode; width?: string }) {
+    return <div className={cx("mx-auto w-full space-y-6 pb-12 sp-rise", width)}>{children}</div>;
+}
+
+export function PageHeader({
+    icon: Icon,
+    accent = "#6366F1",
+    eyebrow,
+    title,
+    description,
+    actions,
+}: {
+    icon?: IconType;
+    accent?: string;
+    eyebrow?: string;
+    title: string;
+    description?: ReactNode;
+    actions?: ReactNode;
+}) {
+    return (
+        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+            <div className="flex min-w-0 items-start gap-4">
+                {Icon && (
+                    <span
+                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"
+                        style={{
+                            color: accent,
+                            background: `linear-gradient(180deg, ${accent}26, ${accent}10)`,
+                            border: `1px solid ${accent}40`,
+                            boxShadow: `0 10px 30px -12px ${accent}80, inset 0 1px 0 rgba(255,255,255,0.08)`,
+                        }}
+                    >
+                        <Icon size={22} />
+                    </span>
+                )}
+                <div className="min-w-0">
+                    {eyebrow && <div className="sp-eyebrow mb-1.5" style={{ color: accent }}>{eyebrow}</div>}
+                    <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.03em] text-white md:text-[26px]">{title}</h1>
+                    {description && <p className="mt-1.5 max-w-2xl text-[13.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>{description}</p>}
+                </div>
+            </div>
+            {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+        </div>
+    );
+}
+
+export function Card({
+    title,
+    description,
+    icon: Icon,
+    accent = "#818CF8",
+    actions,
+    children,
+    className,
+    bodyClassName,
+    footer,
+}: {
+    title?: ReactNode;
+    description?: ReactNode;
+    icon?: IconType;
+    accent?: string;
+    actions?: ReactNode;
+    children?: ReactNode;
+    className?: string;
+    bodyClassName?: string;
+    footer?: ReactNode;
+}) {
+    const hasHeader = title || actions;
+    return (
+        <section className={cx("glass flex min-w-0 flex-col rounded-2xl", className)}>
+            {hasHeader && (
+                <header className="flex items-start justify-between gap-4 px-5 pb-4 pt-5">
+                    <div className="flex min-w-0 items-start gap-3">
+                        {Icon && (
+                            <span
+                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                                style={{ color: accent, background: `${accent}18`, border: `1px solid ${accent}33` }}
+                            >
+                                <Icon size={16} />
+                            </span>
+                        )}
+                        <div className="min-w-0 pt-0.5">
+                            {title && <h2 className="text-[14.5px] font-semibold tracking-[-0.015em] text-white">{title}</h2>}
+                            {description && <p className="mt-0.5 text-[12.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{description}</p>}
+                        </div>
+                    </div>
+                    {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+                </header>
+            )}
+            {children !== undefined && (
+                <div className={cx(hasHeader ? "px-5 pb-5" : "p-5", "min-w-0 flex-1", bodyClassName)}>{children}</div>
+            )}
+            {footer && (
+                <footer className="flex flex-wrap items-center justify-end gap-2 border-t px-5 py-3.5" style={{ borderColor: "var(--line)" }}>
+                    {footer}
+                </footer>
+            )}
+        </section>
+    );
+}
+
+export function Divider({ className }: { className?: string }) {
+    return <div className={cx("h-px w-full", className)} style={{ background: "var(--line)" }} />;
+}
+
+/* ───────────────────────── Buttons ───────────────────────── */
+
+type BtnVariant = "primary" | "secondary" | "ghost" | "danger" | "success";
+type BtnSize = "sm" | "md" | "lg";
+
+export function Button({
+    variant = "secondary",
+    size = "md",
+    icon: Icon,
+    iconRight: IconRight,
+    loading,
+    href,
+    className,
+    children,
+    ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+    variant?: BtnVariant;
+    size?: BtnSize;
+    icon?: IconType;
+    iconRight?: IconType;
+    loading?: boolean;
+    href?: string;
+}) {
+    const cls = cx("sp-btn", `sp-btn-${variant}`, size !== "md" && `sp-btn-${size}`, !children && "sp-btn-icon", className);
+    const inner = (
+        <>
+            {loading ? <Loader2 className="animate-spin" /> : Icon ? <Icon /> : null}
+            {children}
+            {IconRight && !loading && <IconRight />}
+        </>
+    );
+    if (href) {
+        return (
+            <Link href={href} className={cls}>
+                {inner}
+            </Link>
+        );
+    }
+    return (
+        <button type="button" className={cls} disabled={loading || rest.disabled} {...rest}>
+            {inner}
+        </button>
+    );
+}
+
+/* ───────────────────────── Forms ───────────────────────── */
+
+export function Field({
+    label,
+    hint,
+    required,
+    children,
+    className,
+    aside,
+}: {
+    label?: ReactNode;
+    hint?: ReactNode;
+    required?: boolean;
+    children: ReactNode;
+    className?: string;
+    aside?: ReactNode;
+}) {
+    return (
+        <div className={cx("min-w-0", className)}>
+            {(label || aside) && (
+                <div className="flex items-center justify-between gap-2">
+                    {label && (
+                        <label className="sp-label">
+                            {label}
+                            {required && <span style={{ color: "#F87171" }}> *</span>}
+                        </label>
+                    )}
+                    {aside && <div className="mb-1.5 text-[11px]" style={{ color: "var(--text-3)" }}>{aside}</div>}
+                </div>
+            )}
+            {children}
+            {hint && <p className="sp-hint">{hint}</p>}
+        </div>
+    );
+}
+
+export function Input({ className, mono, ...props }: InputHTMLAttributes<HTMLInputElement> & { mono?: boolean }) {
+    return <input className={cx("sp-input", mono && "mono", className)} {...props} />;
+}
+
+export function Textarea({ className, mono, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement> & { mono?: boolean }) {
+    return <textarea className={cx("sp-input", mono && "mono", className)} {...props} />;
+}
+
+type Opt = string | { value: string; label: string; hint?: string };
+const EMPTY = "__sp_empty__"; // Radix items can't use "" as a value
+
+/**
+ * Dropdown (Radix Select): keyboard + screen-reader friendly, styled popover, check mark on the
+ * chosen item. Same props as before — onChange receives { target: { value } } — so every caller works.
+ */
+export function Select({
+    options,
+    className,
+    value,
+    defaultValue,
+    onChange,
+    disabled,
+    placeholder,
+    ...rest
+}: Omit<SelectHTMLAttributes<HTMLSelectElement>, "onChange"> & {
+    options: Opt[];
+    placeholder?: string;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    onChange?: (e: any) => void;
+}) {
+    const norm = (v: unknown) => (v === undefined || v === null ? undefined : String(v) === "" ? EMPTY : String(v));
+    const list = options.map((o) => (typeof o === "string" ? { value: o, label: o } : o));
+    return (
+        <RSelect.Root
+            value={norm(value)}
+            defaultValue={norm(defaultValue)}
+            disabled={disabled}
+            onValueChange={(v) => {
+                const real = v === EMPTY ? "" : v;
+                onChange?.({ target: { value: real }, currentTarget: { value: real } });
+            }}
+        >
+            <RSelect.Trigger className={cx("sp-input flex items-center justify-between gap-2 text-left data-[placeholder]:text-white/40", disabled && "cursor-not-allowed opacity-50", className)} aria-label={rest["aria-label"] as string | undefined} id={rest.id}>
+                <span className="min-w-0 flex-1 truncate">
+                    <RSelect.Value placeholder={placeholder ?? "Select…"} />
+                </span>
+                <RSelect.Icon>
+                    <ChevronDown size={15} className="shrink-0 opacity-60" />
+                </RSelect.Icon>
+            </RSelect.Trigger>
+            <RSelect.Portal>
+                <RSelect.Content
+                    position="popper"
+                    sideOffset={6}
+                    className="z-[1000] max-h-[min(360px,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border p-1 shadow-2xl"
+                    style={{ background: "rgba(16,19,27,0.98)", borderColor: "var(--line-strong)", backdropFilter: "blur(20px)" }}
+                >
+                    <RSelect.Viewport className="p-0.5">
+                        {list.map((o) => (
+                            <RSelect.Item
+                                key={o.value}
+                                value={o.value === "" ? EMPTY : o.value}
+                                className="relative flex cursor-pointer select-none items-center gap-2 rounded-lg py-2 pl-8 pr-3 text-[13px] text-white/85 outline-none data-[highlighted]:bg-white/[0.07] data-[state=checked]:font-semibold data-[state=checked]:text-white"
+                            >
+                                <RSelect.ItemIndicator className="absolute left-2.5 flex items-center">
+                                    <Check size={14} style={{ color: "#A78BFA" }} />
+                                </RSelect.ItemIndicator>
+                                <span className="min-w-0 flex-1">
+                                    <RSelect.ItemText>{o.label}</RSelect.ItemText>
+                                    {o.hint && <span className="block text-[11px] font-normal text-white/40">{o.hint}</span>}
+                                </span>
+                            </RSelect.Item>
+                        ))}
+                    </RSelect.Viewport>
+                </RSelect.Content>
+            </RSelect.Portal>
+        </RSelect.Root>
+    );
+}
+
+/** Checkbox (Radix) with an optional label and description. */
+export function Checkbox({ checked, onChange, label, description, disabled, className }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; description?: ReactNode; disabled?: boolean; className?: string }) {
+    return (
+        <label className={cx("flex cursor-pointer items-start gap-2.5", disabled && "cursor-not-allowed opacity-50", className)}>
+            <RCheckbox.Root
+                checked={checked}
+                disabled={disabled}
+                onCheckedChange={(v) => onChange(v === true)}
+                className="mt-[1px] flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border transition-colors data-[state=checked]:border-transparent"
+                style={{ borderColor: "var(--line-strong)", background: checked ? "linear-gradient(135deg,#8B5CF6,#6366F1)" : "rgba(255,255,255,0.04)" }}
+            >
+                <RCheckbox.Indicator>
+                    <Check size={13} strokeWidth={3} className="text-white" />
+                </RCheckbox.Indicator>
+            </RCheckbox.Root>
+            {(label || description) && (
+                <span className="min-w-0 leading-tight">
+                    {label && <span className="block text-[13px] text-white/85">{label}</span>}
+                    {description && <span className="mt-0.5 block text-[11.5px]" style={{ color: "var(--text-3)" }}>{description}</span>}
+                </span>
+            )}
+        </label>
+    );
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+/** "HH:MM" picker (every 15 minutes), shown as 9:00 AM style. */
+export function TimeSelect({ value, onChange, step = 15, className, disabled }: { value: string; onChange: (v: string) => void; step?: number; className?: string; disabled?: boolean }) {
+    const opts: { value: string; label: string }[] = [];
+    for (let m = 0; m < 24 * 60; m += step) {
+        const h = Math.floor(m / 60);
+        const mm = m % 60;
+        opts.push({ value: `${pad(h)}:${pad(mm)}`, label: `${((h + 11) % 12) + 1}:${pad(mm)} ${h < 12 ? "AM" : "PM"}` });
+    }
+    if (value && !opts.some((o) => o.value === value)) {
+        const [h, mm] = value.split(":").map(Number);
+        opts.push({ value, label: `${((h + 11) % 12) + 1}:${pad(mm)} ${h < 12 ? "AM" : "PM"}` });
+        opts.sort((a, b) => a.value.localeCompare(b.value));
+    }
+    return (
+        <div className={cx("relative", className)}>
+            <Clock size={14} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-white/40" />
+            <Select className="pl-9" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} options={opts} />
+        </div>
+    );
+}
+
+/** Number with − / + buttons, clamped to [min, max]. */
+export function NumberStepper({ value, onChange, min = 0, max = 1_000_000, step = 1, suffix, className, disabled }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; suffix?: string; className?: string; disabled?: boolean }) {
+    const clamp = (v: number) => Math.min(max, Math.max(min, Number.isFinite(v) ? v : min));
+    const [text, setText] = useState(String(value));
+    useEffect(() => setText(String(value)), [value]);
+    const btn = "flex h-full w-9 shrink-0 items-center justify-center text-white/60 transition-colors hover:bg-white/[0.07] hover:text-white disabled:opacity-30";
+    return (
+        <div className={cx("sp-input flex h-10 items-stretch overflow-hidden p-0", disabled && "opacity-50", className)}>
+            <button type="button" className={btn} disabled={disabled || value <= min} onClick={() => onChange(clamp(value - step))} aria-label="Decrease">
+                <Minus size={14} />
+            </button>
+            <input
+                className="min-w-0 flex-1 bg-transparent text-center text-[13px] tabular-nums text-white outline-none"
+                inputMode="numeric"
+                value={text}
+                disabled={disabled}
+                onChange={(e) => setText(e.target.value.replace(/[^\d-]/g, ""))}
+                onBlur={() => {
+                    const v = clamp(parseInt(text, 10));
+                    setText(String(v));
+                    if (v !== value) onChange(v);
+                }}
+                onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+            />
+            {suffix && <span className="flex items-center pr-1 text-[12px] text-white/40">{suffix}</span>}
+            <button type="button" className={btn} disabled={disabled || value >= max} onClick={() => onChange(clamp(value + step))} aria-label="Increase">
+                <Plus size={14} />
+            </button>
+        </div>
+    );
+}
+
+export function SecretInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
+    const [show, setShow] = useState(false);
+    return (
+        <div className="relative">
+            <input
+                className="sp-input mono"
+                style={{ paddingRight: 40 }}
+                type={show ? "text" : "password"}
+                value={value}
+                placeholder={placeholder}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(e) => onChange(e.target.value)}
+            />
+            <button
+                type="button"
+                onClick={() => setShow((s) => !s)}
+                aria-label={show ? "Hide value" : "Show value"}
+                className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md transition-colors hover:bg-white/10"
+                style={{ color: "var(--text-3)" }}
+            >
+                {show ? <EyeOff size={14} /> : <Eye size={14} />}
+            </button>
+        </div>
+    );
+}
+
+export function CopyField({ value, label }: { value: string; label?: string }) {
+    const [copied, setCopied] = useState(false);
+    return (
+        <div className="min-w-0">
+            {label && <span className="sp-label">{label}</span>}
+            <div className="glass-inset flex h-10 items-center gap-2 rounded-[10px] pl-3 pr-1.5">
+                <span className="min-w-0 flex-1 truncate font-mono text-[12px]" style={{ color: "var(--text-2)" }} title={value}>
+                    {value}
+                </span>
+                <button
+                    type="button"
+                    onClick={() => {
+                        navigator.clipboard?.writeText(value);
+                        setCopied(true);
+                        setTimeout(() => setCopied(false), 1400);
+                    }}
+                    aria-label="Copy"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-white/10"
+                    style={{ color: copied ? "#34D399" : "var(--text-3)" }}
+                >
+                    {copied ? <Check size={14} /> : <Copy size={14} />}
+                </button>
+            </div>
+        </div>
+    );
+}
+
+export function Toggle({ checked, onChange, label, size = "md" }: { checked: boolean; onChange: (v: boolean) => void; label?: string; size?: "sm" | "md" }) {
+    const w = size === "sm" ? 32 : 38;
+    const h = size === "sm" ? 18 : 22;
+    const k = h - 4;
+    return (
+        <button
+            type="button"
+            role="switch"
+            aria-checked={checked}
+            aria-label={label}
+            onClick={() => onChange(!checked)}
+            className="relative shrink-0 rounded-full transition-colors"
+            style={{
+                width: w,
+                height: h,
+                background: checked ? "linear-gradient(135deg,#3B82F6,#6366F1)" : "rgba(255,255,255,0.12)",
+                border: "1px solid rgba(255,255,255,0.12)",
+                boxShadow: checked ? "0 0 14px -2px rgba(99,102,241,0.6)" : "none",
+            }}
+        >
+            <span
+                className="absolute top-1/2 rounded-full bg-white transition-transform"
+                style={{ width: k, height: k, left: 1, transform: `translate(${checked ? w - k - 4 : 1}px, -50%)`, boxShadow: "0 1px 3px rgba(0,0,0,0.4)" }}
+            />
+        </button>
+    );
+}
+
+export function ToggleRow({ title, description, checked, onChange }: { title: string; description?: string; checked: boolean; onChange: (v: boolean) => void }) {
+    return (
+        <div className="flex items-center justify-between gap-4 py-3">
+            <div className="min-w-0">
+                <p className="text-[13px] font-medium text-white">{title}</p>
+                {description && <p className="mt-0.5 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>{description}</p>}
+            </div>
+            <Toggle checked={checked} onChange={onChange} label={title} />
+        </div>
+    );
+}
+
+export function Slider({
+    value,
+    min,
+    max,
+    step = 1,
+    onChange,
+    format,
+}: {
+    value: number;
+    min: number;
+    max: number;
+    step?: number;
+    onChange: (v: number) => void;
+    format?: (v: number) => string;
+}) {
+    const pct = ((value - min) / (max - min)) * 100;
+    return (
+        <div className="flex items-center gap-3">
+            <input
+                type="range"
+                min={min}
+                max={max}
+                step={step}
+                value={value}
+                onChange={(e) => onChange(Number(e.target.value))}
+                className="h-1.5 flex-1"
+                style={{ background: `linear-gradient(90deg,#6366F1 ${pct}%, rgba(255,255,255,0.10) ${pct}%)`, borderRadius: 999 }}
+            />
+            <span className="glass-inset w-14 shrink-0 rounded-md py-1 text-center font-mono text-[11.5px]" style={{ color: "var(--text-2)" }}>
+                {format ? format(value) : value}
+            </span>
+        </div>
+    );
+}
+
+/* ───────────────────────── Status ───────────────────────── */
+
+type Tone = "blue" | "green" | "amber" | "red" | "violet" | "slate" | "teal";
+const TONES: Record<Tone, { fg: string; bg: string; bd: string }> = {
+    blue: { fg: "#93C5FD", bg: "rgba(59,130,246,0.12)", bd: "rgba(59,130,246,0.28)" },
+    green: { fg: "#6EE7B7", bg: "rgba(16,185,129,0.12)", bd: "rgba(16,185,129,0.28)" },
+    amber: { fg: "#FCD34D", bg: "rgba(245,158,11,0.12)", bd: "rgba(245,158,11,0.28)" },
+    red: { fg: "#FCA5A5", bg: "rgba(239,68,68,0.12)", bd: "rgba(239,68,68,0.28)" },
+    violet: { fg: "#C4B5FD", bg: "rgba(139,92,246,0.12)", bd: "rgba(139,92,246,0.28)" },
+    teal: { fg: "#5EEAD4", bg: "rgba(20,184,166,0.12)", bd: "rgba(20,184,166,0.28)" },
+    slate: { fg: "rgba(226,232,240,0.7)", bg: "rgba(255,255,255,0.06)", bd: "rgba(255,255,255,0.12)" },
+};
+
+export function Badge({ tone = "slate", children, dot, className }: { tone?: Tone; children: ReactNode; dot?: boolean; className?: string }) {
+    const t = TONES[tone];
+    return (
+        <span
+            className={cx("inline-flex h-[22px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[11px] font-semibold", className)}
+            style={{ color: t.fg, background: t.bg, border: `1px solid ${t.bd}` }}
+        >
+            {dot && <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.fg, boxShadow: `0 0 6px ${t.fg}` }} />}
+            {children}
+        </span>
+    );
+}
+
+export type ConnStatus = "connected" | "pending" | "disconnected" | "error";
+export function StatusBadge({ status }: { status: ConnStatus }) {
+    const map: Record<ConnStatus, { tone: Tone; label: string }> = {
+        connected: { tone: "green", label: "Connected" },
+        pending: { tone: "amber", label: "Pending" },
+        disconnected: { tone: "slate", label: "Not connected" },
+        error: { tone: "red", label: "Error" },
+    };
+    const m = map[status];
+    return (
+        <Badge tone={m.tone} dot>
+            {m.label}
+        </Badge>
+    );
+}
+
+/* ───────────────────────── Tabs ───────────────────────── */
+
+export function Tabs<T extends string>({
+    tabs,
+    value,
+    onChange,
+    className,
+}: {
+    tabs: { value: T; label: string; icon?: IconType; badge?: ReactNode }[];
+    value: T;
+    onChange: (v: T) => void;
+    className?: string;
+}) {
+    const ref = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const el = ref.current?.querySelector<HTMLElement>('[data-active="true"]');
+        const box = ref.current;
+        if (el && box && box.scrollWidth > box.clientWidth) box.scrollTo({ left: el.offsetLeft - 8, behavior: "smooth" });
+    }, [value]);
+    return (
+        <div ref={ref} className={cx("sp-tabs", className)} role="tablist">
+            {tabs.map((t) => {
+                const Icon = t.icon;
+                return (
+                    <button key={t.value} type="button" role="tab" aria-selected={value === t.value} data-active={value === t.value} className="sp-tab" onClick={() => onChange(t.value)}>
+                        {Icon && <Icon />}
+                        {t.label}
+                        {t.badge}
+                    </button>
+                );
+            })}
+        </div>
+    );
+}
+
+/* ───────────────────────── Stepper ───────────────────────── */
+
+export function Stepper({ steps, current, onStep }: { steps: string[]; current: number; onStep?: (i: number) => void }) {
+    return (
+        <ol className="flex w-full items-center gap-2 overflow-x-auto sp-scroll pb-1">
+            {steps.map((s, i) => {
+                const done = i < current;
+                const active = i === current;
+                return (
+                    <li key={s} className="flex min-w-0 flex-1 items-center gap-2">
+                        <button
+                            type="button"
+                            disabled={!onStep}
+                            onClick={() => onStep?.(i)}
+                            className="flex min-w-0 items-center gap-2.5"
+                            style={{ cursor: onStep ? "pointer" : "default" }}
+                        >
+                            <span
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11.5px] font-bold"
+                                style={{
+                                    color: done || active ? "#fff" : "var(--text-3)",
+                                    background: done ? "linear-gradient(135deg,#10B981,#14B8A6)" : active ? "linear-gradient(135deg,#3B82F6,#6366F1)" : "rgba(255,255,255,0.05)",
+                                    border: `1px solid ${done || active ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.10)"}`,
+                                    boxShadow: active ? "0 0 0 4px rgba(99,102,241,0.18)" : "none",
+                                }}
+                            >
+                                {done ? <Check size={13} /> : i + 1}
+                            </span>
+                            <span className="truncate text-[12.5px] font-semibold" style={{ color: active ? "#fff" : done ? "var(--text-2)" : "var(--text-3)" }}>
+                                {s}
+                            </span>
+                        </button>
+                        {i < steps.length - 1 && <span className="h-px min-w-[16px] flex-1" style={{ background: done ? "rgba(52,211,153,0.5)" : "var(--line)" }} />}
+                    </li>
+                );
+            })}
+        </ol>
+    );
+}
+
+/* ───────────────────────── Misc ───────────────────────── */
+
+export function ProviderTile({ icon: Icon, color, size = 40, text }: { icon?: IconType; color: string; size?: number; text?: string }) {
+    return (
+        <span
+            className="flex shrink-0 items-center justify-center rounded-xl font-bold"
+            style={{
+                width: size,
+                height: size,
+                color,
+                background: `linear-gradient(180deg, ${color}22, ${color}0D)`,
+                border: `1px solid ${color}38`,
+                fontSize: size * 0.36,
+                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.06)",
+            }}
+        >
+            {Icon ? <Icon size={Math.round(size * 0.46)} /> : text}
+        </span>
+    );
+}
+
+export function EmptyState({ icon: Icon, title, description, action }: { icon: IconType; title: string; description?: string; action?: ReactNode }) {
+    return (
+        <div className="glass-inset flex flex-col items-center justify-center rounded-2xl px-6 py-12 text-center" style={{ borderStyle: "dashed" }}>
+            <span className="flex h-12 w-12 items-center justify-center rounded-2xl" style={{ background: "rgba(99,102,241,0.12)", color: "#A5B4FC", border: "1px solid rgba(99,102,241,0.25)" }}>
+                <Icon size={20} />
+            </span>
+            <p className="mt-4 text-[14px] font-semibold text-white">{title}</p>
+            {description && <p className="mt-1 max-w-sm text-[12.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{description}</p>}
+            {action && <div className="mt-5">{action}</div>}
+        </div>
+    );
+}
+
+export function Callout({ tone = "blue", title, children, icon }: { tone?: Tone; title?: string; children: ReactNode; icon?: IconType }) {
+    const t = TONES[tone];
+    const Icon = icon ?? (tone === "amber" || tone === "red" ? AlertTriangle : Info);
+    return (
+        <div className="flex items-start gap-3 rounded-xl px-4 py-3" style={{ background: t.bg, border: `1px solid ${t.bd}` }}>
+            <Icon size={15} className="mt-0.5 shrink-0" style={{ color: t.fg }} />
+            <div className="min-w-0 text-[12.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+                {title && <p className="mb-0.5 font-semibold text-white">{title}</p>}
+                {children}
+            </div>
+        </div>
+    );
+}
+
+export function StatCard({ label, value, hint, icon: Icon, accent = "#818CF8" }: { label: string; value: ReactNode; hint?: ReactNode; icon?: IconType; accent?: string }) {
+    return (
+        <div className="glass relative overflow-hidden rounded-2xl p-4">
+            <div className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full" style={{ background: accent, opacity: 0.14, filter: "blur(30px)" }} />
+            <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] font-medium" style={{ color: "var(--text-3)" }}>{label}</span>
+                {Icon && <Icon size={15} style={{ color: accent }} />}
+            </div>
+            <div className="mt-2 text-[24px] font-semibold tabular-nums tracking-[-0.03em] text-white">{value}</div>
+            {hint && <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-3)" }}>{hint}</div>}
+        </div>
+    );
+}
+
+/** Selectable card used for radio-style choices (providers, templates, plans). */
+export function ChoiceCard({
+    selected,
+    onClick,
+    children,
+    className,
+    accent = "#6366F1",
+}: {
+    selected?: boolean;
+    onClick?: () => void;
+    children: ReactNode;
+    className?: string;
+    accent?: string;
+}) {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className={cx("glass glass-hover relative flex w-full flex-col items-start justify-start rounded-2xl p-4 text-left", className)}
+            style={selected ? { borderColor: `${accent}99`, boxShadow: `0 0 0 3px ${accent}26, inset 0 1px 0 rgba(255,255,255,0.08)` } : undefined}
+        >
+            {selected && (
+                <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full text-white" style={{ background: accent }}>
+                    <Check size={12} />
+                </span>
+            )}
+            {children}
+        </button>
+    );
+}
+
+/* ───────────────────────── Modal ───────────────────────── */
+
+export function Modal({
+    open,
+    onClose,
+    title,
+    description,
+    children,
+    footer,
+    width = 560,
+}: {
+    open: boolean;
+    onClose: () => void;
+    title: ReactNode;
+    description?: ReactNode;
+    children: ReactNode;
+    footer?: ReactNode;
+    width?: number;
+}) {
+    const [mounted, setMounted] = useState(false);
+    useEffect(() => setMounted(true), []);
+    useEffect(() => {
+        if (!open) return;
+        const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [open, onClose]);
+    if (!mounted || !open) return null;
+    return createPortal(
+        <div className="fixed inset-0 z-[500] flex items-center justify-center p-4">
+            <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+            <div role="dialog" aria-modal="true" className="glass-strong sp-rise relative flex max-h-[90dvh] w-full flex-col rounded-3xl" style={{ maxWidth: width }}>
+                <div className="flex items-start justify-between gap-4 px-6 pb-4 pt-6">
+                    <div className="min-w-0">
+                        <h3 className="text-[17px] font-semibold tracking-[-0.02em] text-white">{title}</h3>
+                        {description && <p className="mt-1 text-[12.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{description}</p>}
+                    </div>
+                    <button type="button" onClick={onClose} aria-label="Close" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/10" style={{ color: "var(--text-3)" }}>
+                        <X size={16} />
+                    </button>
+                </div>
+                <div className="sp-scroll min-h-0 flex-1 overflow-y-auto px-6 pb-6">{children}</div>
+                {footer && (
+                    <div className="flex flex-wrap items-center justify-end gap-2 border-t px-6 py-4" style={{ borderColor: "var(--line)" }}>
+                        {footer}
+                    </div>
+                )}
+            </div>
+        </div>,
+        document.body,
+    );
+}
+
+/* ───────────────────────── Toasts ───────────────────────── */
+
+type ToastItem = { id: number; title: string; description?: string; tone: "success" | "info" | "error" };
+
+export function toast(title: string, opts: { description?: string; tone?: ToastItem["tone"] } = {}) {
+    if (typeof window === "undefined") return;
+    window.dispatchEvent(new CustomEvent("sp:toast", { detail: { title, ...opts } }));
+}
+
+export function Toaster() {
+    const [items, setItems] = useState<ToastItem[]>([]);
+    useEffect(() => {
+        const onToast = (e: Event) => {
+            const d = (e as CustomEvent).detail;
+            const id = Date.now() + Math.random();
+            setItems((prev) => [...prev.slice(-3), { id, title: d.title, description: d.description, tone: d.tone ?? "success" }]);
+            setTimeout(() => setItems((prev) => prev.filter((t) => t.id !== id)), 3800);
+        };
+        window.addEventListener("sp:toast", onToast);
+        return () => window.removeEventListener("sp:toast", onToast);
+    }, []);
+    return (
+        <div className="pointer-events-none fixed bottom-5 left-1/2 z-[600] flex w-[min(380px,calc(100vw-32px))] -translate-x-1/2 flex-col gap-2">
+            {items.map((t) => {
+                const color = t.tone === "error" ? "#F87171" : t.tone === "info" ? "#93C5FD" : "#34D399";
+                const Icon = t.tone === "error" ? AlertTriangle : t.tone === "info" ? Info : CheckCircle2;
+                return (
+                    <div key={t.id} className="glass-strong sp-rise pointer-events-auto flex items-start gap-3 rounded-2xl px-4 py-3">
+                        <Icon size={16} className="mt-0.5 shrink-0" style={{ color }} />
+                        <div className="min-w-0">
+                            <p className="text-[13px] font-semibold text-white">{t.title}</p>
+                            {t.description && <p className="mt-0.5 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>{t.description}</p>}
+                        </div>
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
+/** Sticky save bar used by every settings page. */
+export function SaveBar({ onSave, onReset, saving, note }: { onSave: () => void; onReset?: () => void; saving?: boolean; note?: string }) {
+    return (
+        <div className="glass-strong sticky bottom-0 z-20 flex flex-col gap-3 rounded-2xl px-4 py-3 sm:flex-row sm:items-center sm:justify-between lg:mr-[76px]">
+            <p className="hidden text-[12px] sm:block" style={{ color: "var(--text-3)" }}>{note ?? "Changes apply to this workspace."}</p>
+            <div className="flex items-center justify-end gap-2">
+                {onReset && (
+                    <Button variant="ghost" size="sm" onClick={onReset}>
+                        Discard
+                    </Button>
+                )}
+                <Button variant="primary" size="sm" icon={Check} loading={saving} onClick={onSave}>
+                    Save changes
+                </Button>
+            </div>
+        </div>
+    );
+}
+
+/** Locale-stable date formatting (same output on server and client). */
+export function fmtDate(iso: string | number | Date, withTime = false) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "—";
+    return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}) });
+}

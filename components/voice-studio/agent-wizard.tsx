@@ -1,0 +1,673 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+    ArrowLeft, ArrowRight, Bot, Brain, CalendarCheck, Check, CheckCircle2, CloudUpload, ExternalLink, Loader2, PhoneCall, PhoneForwarded, PhoneOff, RefreshCw, Rocket, Search,
+    Plus, Settings2, Sparkles, Timer, UserCog, XCircle,
+} from "lucide-react";
+import { Badge, Button, Callout, Card, ChoiceCard, Field, Input, Select, Slider, Stepper, Textarea, Toggle, ToggleRow, fmtDate, toast } from "@/components/saas/ui";
+import { VAPI_BACKGROUND, VAPI_LANGUAGES, VAPI_MODELS } from "@/lib/vapi/catalog";
+import { useVoiceApi } from "@/lib/vapi/client";
+import type { VapiNumber } from "@/lib/vapi/client";
+import { LEAD_VARIABLES, extractVariables, fillAgentVariables, leadVariables } from "@/lib/voice/agent";
+import type { AgentAnalysis, AgentConfig, AgentRow } from "@/lib/voice/agent";
+import { agentApi } from "@/lib/voice/agents-client";
+import { ANALYSIS_PRESETS, presetAnalysis, presetById, customAnalysis } from "@/lib/voice/presets";
+import { VariableLegend, VariableTextarea } from "./variable-picker";
+import { VoiceLibrary } from "./voice-library";
+import { KnowledgePanel } from "./knowledge-panel";
+import { CustomPresetModal, PresetDetailsModal } from "./preset-details";
+import { useSetupFlags } from "@/lib/voice/guide-bus";
+
+/** Tells the setup guide the user finished the agent (it moves on by itself). */
+const announceFinished = () => window.dispatchEvent(new Event("sp:agent-finished"));
+
+const ACCENT = "#A78BFA";
+export const WIZARD_STEPS = ["Basics", "Voice", "Prompt & knowledge", "Behaviour & tools", "Phone number", "Call analysis", "Deploy & test"];
+const ANALYSIS_STEP = 5;
+
+type Row = AgentRow;
+
+/**
+ * Agent builder. Every edit is autosaved to Supabase (voice_agents) — nothing lives only in the
+ * browser. Order: basics → voice → prompt & knowledge → behaviour → number → call analysis
+ * (sentiment settings for this agent) → deploy to Vapi → test call with the prompt's variables.
+ */
+export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { initial: Row; onClose: () => void; onOpenSetup: () => void; onChanged: () => void }) {
+    const [row, setRow] = useState<Row>(initial);
+    const [step, setStep] = useState(Math.min(initial.step ?? 0, WIZARD_STEPS.length - 1));
+    const [saving, setSaving] = useState<"idle" | "saving" | "saved" | "error">("idle");
+    const dirty = useRef<Record<string, unknown>>({});
+    const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const flush = useCallback(async (extra: Record<string, unknown> = {}) => {
+        if (timer.current) clearTimeout(timer.current);
+        const patch = { ...dirty.current, ...extra };
+        dirty.current = {};
+        if (!Object.keys(patch).length) return true;
+        setSaving("saving");
+        try {
+            const r = await agentApi.save(initial.id, patch);
+            setRow((x) => ({ ...x, variables: r.agent.variables, updated_at: r.agent.updated_at, step: r.agent.step }));
+            setSaving("saved");
+            return true;
+        } catch (e) {
+            setSaving("error");
+            toast("Not saved", { description: (e as Error).message, tone: "error" });
+            return false;
+        }
+    }, [initial.id]);
+    const queue = (patch: Record<string, unknown>) => {
+        Object.assign(dirty.current, patch);
+        setSaving("saving");
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(() => flush(), 700);
+    };
+    useEffect(() => () => void flush(), [flush]);
+
+    const c = row.config;
+    const up = (p: Partial<AgentConfig>) => {
+        const config = { ...row.config, ...p };
+        setRow((x) => ({ ...x, config, variables: extractVariables(config) }));
+        queue({ config });
+    };
+    const upTools = (p: Partial<AgentConfig["tools"]>) => up({ tools: { ...c.tools, ...p } });
+    const upRow = (p: Partial<Pick<Row, "name" | "ring_timeout_seconds" | "phone_number_id">>) => {
+        setRow((x) => ({ ...x, ...p }));
+        queue(p);
+    };
+    const upAnalysis = (p: Partial<AgentAnalysis>) => {
+        const analysis = { ...row.analysis, ...p };
+        setRow((x) => ({ ...x, analysis }));
+        queue({ analysis });
+    };
+
+    const validate = (i: number): string | null => {
+        if (i === 0) {
+            if (!row.name.trim()) return "Give the agent a name";
+            if (!c.personaName.trim()) return "Enter the name the agent introduces itself with";
+            if (!c.businessName.trim()) return "Enter your company name";
+            if (!c.firstMessage.trim()) return "Write the first message";
+        }
+        if (i === 1 && !c.voice?.voiceId) return "Pick a voice";
+        if (i === 2 && c.systemPrompt.trim().length < 40) return "Write a system prompt (at least 40 characters)";
+        if (i === 4 && !row.phone_number_id) return "Pick the phone number this agent calls from";
+        if (i === ANALYSIS_STEP && (!row.analysis.sentiment_labels?.length || !row.analysis.lead_statuses?.length)) return "Add at least one sentiment and one lead status";
+        return null;
+    };
+    const go = async (to: number) => {
+        if (to > step) {
+            for (let i = step; i < to; i++) {
+                const err = validate(i);
+                if (err) {
+                    setStep(i);
+                    return toast(err, { tone: "error" });
+                }
+            }
+        }
+        const reached = Math.max(row.step ?? 0, to);
+        setStep(to);
+        setRow((x) => ({ ...x, step: reached }));
+        await flush({ step: reached });
+        onChanged();
+    };
+
+    return (
+        <div className="space-y-5">
+            <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                <div className="flex min-w-0 items-center gap-3">
+                    <Button variant="secondary" icon={ArrowLeft} aria-label="Back to agents" onClick={async () => (await flush(), onChanged(), onClose())} />
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="truncate text-[20px] font-semibold tracking-[-0.025em] text-white">{row.name || "Untitled agent"}</h1>
+                            {row.vapi_assistant_id ? <Badge tone="green" dot>Live in Vapi</Badge> : <Badge tone="slate" dot>Draft</Badge>}
+                        </div>
+                        <p className="text-[12.5px]" style={{ color: "var(--text-3)" }}>
+                            Step {step + 1} of {WIZARD_STEPS.length} · {WIZARD_STEPS[step]}
+                            {row.deployed_at && ` · deployed ${fmtDate(row.deployed_at, true)}`}
+                        </p>
+                    </div>
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-[12px]" style={{ color: saving === "error" ? "#FCA5A5" : "var(--text-3)" }}>
+                    {saving === "saving" ? <Loader2 size={13} className="animate-spin" /> : saving === "error" ? <XCircle size={13} /> : <CloudUpload size={13} />}
+                    {saving === "saving" ? "Saving…" : saving === "error" ? "Not saved" : "All changes saved to your workspace"}
+                </span>
+            </div>
+
+            <div className="glass rounded-2xl px-5 py-4">
+                <Stepper steps={WIZARD_STEPS} current={step} onStep={(i) => (i <= (row.step ?? 0) + 1 ? go(i) : toast("Finish the steps in order", { tone: "info" }))} />
+            </div>
+
+            {step === 0 && (
+                <Card title="Who is calling?" description="The agent's identity and how every call starts." icon={UserCog} accent={ACCENT}>
+                    <div className="grid gap-4 md:grid-cols-2">
+                        <Field label="Agent name (internal)" required hint="Shown in ScalePods and Vapi. Max 40 characters.">
+                            <Input maxLength={40} value={row.name} onChange={(e) => upRow({ name: e.target.value })} />
+                        </Field>
+                        <Field label="Use case">
+                            <Select value={c.useCase} onChange={(e) => up({ useCase: e.target.value })} options={["Sales", "Support", "Real estate", "Finance", "Customer success", "Recruiting", "Custom"]} />
+                        </Field>
+                        <Field label="Agent's name on the call" required hint="Fills {{agent_name}} — e.g. Sarah.">
+                            <Input maxLength={40} value={c.personaName} onChange={(e) => up({ personaName: e.target.value })} />
+                        </Field>
+                        <Field label="Your company" required hint="Fills {{business_name}} — the company the agent calls for.">
+                            <Input maxLength={80} value={c.businessName} placeholder="e.g. ScalePods" onChange={(e) => up({ businessName: e.target.value })} />
+                        </Field>
+                        <Field label="Call direction">
+                            <Select value={c.direction} onChange={(e) => up({ direction: e.target.value as AgentConfig["direction"] })} options={[{ value: "outbound", label: "Outbound — the agent calls leads" }, { value: "inbound", label: "Inbound — answers calls" }, { value: "both", label: "Both" }]} />
+                        </Field>
+                        <Field label="Conversation language">
+                            <Select value={c.language} onChange={(e) => up({ language: e.target.value })} options={VAPI_LANGUAGES.map((l) => l.label)} />
+                        </Field>
+                        <Field label="First message" className="md:col-span-2" hint="What the agent says the moment the call connects.">
+                            <VariableTextarea value={c.firstMessage} onChange={(v) => up({ firstMessage: v })} extra={row.variables} />
+                        </Field>
+                        <div className="md:col-span-2">
+                            <p className="mb-1 text-[11.5px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>A lead will hear</p>
+                            <p className="glass-inset rounded-xl px-3.5 py-3 text-[13.5px] text-white">
+                                “{fillAgentVariables(c.firstMessage, c).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => LEAD_VARIABLES.find((v) => v.key === k)?.sample ?? `[${k}]`)}”
+                            </p>
+                        </div>
+                    </div>
+                </Card>
+            )}
+
+            {step === 1 && <VoiceLibrary c={c} up={up} />}
+
+            {step === 2 && (
+                <div className="space-y-5">
+                    <Card title="Prompt" description="How the agent thinks and talks. Identity (name + company) and tool rules are added automatically." icon={Brain} accent={ACCENT}>
+                        <div className="grid gap-4 md:grid-cols-3">
+                            <Field label="LLM provider">
+                                <Select
+                                    value={c.llmProvider}
+                                    onChange={(e) => {
+                                        const p = VAPI_MODELS.find((x) => x.provider === e.target.value)!;
+                                        up({ llmProvider: p.provider, model: p.models[0] });
+                                    }}
+                                    options={VAPI_MODELS.map((p) => ({ value: p.provider, label: p.label }))}
+                                />
+                            </Field>
+                            <Field label="Model">
+                                <Select value={c.model} onChange={(e) => up({ model: e.target.value })} options={VAPI_MODELS.find((p) => p.provider === c.llmProvider)?.models ?? []} />
+                            </Field>
+                            <Field label="Temperature">
+                                <Slider value={c.temperature} min={0} max={1} step={0.1} onChange={(v) => up({ temperature: v })} format={(v) => v.toFixed(1)} />
+                            </Field>
+                            <Field label="System prompt" className="md:col-span-3" aside={`${c.systemPrompt.length} chars`}>
+                                <VariableTextarea
+                                    rows={14}
+                                    value={c.systemPrompt}
+                                    extra={row.variables}
+                                    placeholder={"# Goal\nQualify {{first_name}} at {{company}} and book a demo.\n\n# Conversation flow\n1. …\n\n# Rules\n- Keep answers under 2 sentences\n- Never invent prices — use the knowledge base"}
+                                    onChange={(v) => up({ systemPrompt: v })}
+                                />
+                            </Field>
+                            <div className="md:col-span-3">
+                                <VariableLegend vars={row.variables} />
+                            </div>
+                        </div>
+                    </Card>
+                    <KnowledgePanel agentId={row.id} />
+                </div>
+            )}
+
+            {step === 3 && (
+                <div className="grid gap-5 lg:grid-cols-2">
+                    <Card title="Call behaviour" icon={Settings2} accent={ACCENT}>
+                        <div className="space-y-5">
+                            <Field label="Ring timeout" hint="Twilio stops ringing after this many seconds and the call is saved as “no answer”. Used for campaign and test calls.">
+                                <Slider value={row.ring_timeout_seconds} min={10} max={60} onChange={(v) => upRow({ ring_timeout_seconds: v })} format={(v) => `${v}s`} />
+                            </Field>
+                            <Field label="Maximum call length">
+                                <Slider value={c.maxDurationMinutes} min={1} max={30} onChange={(v) => up({ maxDurationMinutes: v })} format={(v) => `${v} min`} />
+                            </Field>
+                            <Field label="Hang up after silence" hint="Ends the call when nobody speaks for this long.">
+                                <Slider value={c.silenceTimeoutSeconds} min={10} max={60} onChange={(v) => up({ silenceTimeoutSeconds: v })} format={(v) => `${v}s`} />
+                            </Field>
+                            <Field label="Interruption sensitivity" hint="Higher = the agent stops talking sooner when the lead speaks.">
+                                <Slider value={c.interruption} min={0} max={1} step={0.1} onChange={(v) => up({ interruption: v })} format={(v) => v.toFixed(1)} />
+                            </Field>
+                            <Field label="Background sound">
+                                <Select value={c.backgroundSound} onChange={(e) => up({ backgroundSound: e.target.value })} options={VAPI_BACKGROUND} />
+                            </Field>
+                            <Field label="End-call phrases" hint="Comma-separated. The call ends when the agent says one of these.">
+                                <Input value={c.endCallPhrases} onChange={(e) => up({ endCallPhrases: e.target.value })} />
+                            </Field>
+                        </div>
+                        <div className="mt-4 border-t" style={{ borderColor: "var(--line)" }}>
+                            <ToggleRow title="Voicemail detection" description="Detect answering machines." checked={c.voicemail} onChange={(v) => up({ voicemail: v })} />
+                            {c.voicemail && (
+                                <Field label="Voicemail message (optional — empty = hang up)" className="pb-3">
+                                    <Input value={c.voicemailMessage} placeholder="Hi {{first_name}}, it's {{agent_name}} from {{business_name}} — I'll try you again later." onChange={(e) => up({ voicemailMessage: e.target.value })} />
+                                </Field>
+                            )}
+                            <ToggleRow title="Record calls" description="Needed to play calls back in Call logs." checked={c.recording} onChange={(v) => up({ recording: v })} />
+                        </div>
+                    </Card>
+                    <Card title="Tools & actions" description="Real Vapi tools added to the assistant on deploy." icon={Sparkles} accent="#F59E0B">
+                        <div className="space-y-2.5">
+                            {[
+                                { k: "endCall" as const, icon: PhoneOff, t: "End call", d: "Vapi endCall tool — the agent hangs up when the conversation is done." },
+                                { k: "transfer" as const, icon: PhoneForwarded, t: "Transfer to a human", d: "Vapi transferCall tool — forwards the live call to your number." },
+                                { k: "knowledgeBase" as const, icon: Search, t: "Search knowledge base", d: "search_knowledge_base tool — looks up your website / FAQs / docs during the call (n8n)." },
+                                { k: "bookMeeting" as const, icon: CalendarCheck, t: "Offer a booking link", d: "The agent offers two slots and says it will send your booking link." },
+                            ].map((tool) => (
+                                <div key={tool.k} className="glass-inset flex items-center gap-3 rounded-xl px-3.5 py-3">
+                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ background: "rgba(245,158,11,0.12)", color: "#FCD34D" }}>
+                                        <tool.icon size={15} />
+                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                        <p className="text-[13px] font-medium text-white">{tool.t}</p>
+                                        <p className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{tool.d}</p>
+                                    </div>
+                                    <Toggle size="sm" checked={!!c.tools[tool.k]} onChange={(v) => upTools({ [tool.k]: v })} label={tool.t} />
+                                </div>
+                            ))}
+                            {c.tools.transfer && (
+                                <div className="grid gap-2 pt-1 md:grid-cols-2">
+                                    <Field label="Transfer to (with country code)">
+                                        <Input mono value={c.tools.transferNumber} placeholder="+14155550123" onChange={(e) => upTools({ transferNumber: e.target.value })} />
+                                    </Field>
+                                    <Field label="What the agent says before transferring">
+                                        <Input value={c.tools.transferMessage} onChange={(e) => upTools({ transferMessage: e.target.value })} />
+                                    </Field>
+                                </div>
+                            )}
+                            {c.tools.bookMeeting && (
+                                <Field label="Booking link" className="pt-1">
+                                    <Input value={c.tools.bookingLink} placeholder="https://cal.com/your-team/intro" onChange={(e) => upTools({ bookingLink: e.target.value })} />
+                                </Field>
+                            )}
+                            <Callout tone="slate">Sentiment, lead status and the call note are created after every call — you set them up in the <b>Call analysis</b> step.</Callout>
+                        </div>
+                    </Card>
+                </div>
+            )}
+
+            {step === 4 && <NumberStep row={row} upRow={upRow} onOpenSetup={onOpenSetup} />}
+            {step === 5 && <AnalysisStep row={row} upAnalysis={upAnalysis} />}
+            {step === 6 && <DeployStep row={row} setRow={setRow} flush={flush} onChanged={onChanged} up={up} onFinish={async () => (await flush(), onChanged(), announceFinished(), onClose())} />}
+
+            <div className="glass-strong sticky bottom-0 z-20 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 lg:mr-[76px]">
+                <Button variant="ghost" icon={ArrowLeft} disabled={step === 0} onClick={() => go(step - 1)}>
+                    Back
+                </Button>
+                <span className="hidden text-[12px] sm:block" style={{ color: "var(--text-3)" }}>
+                    {WIZARD_STEPS[step]}
+                </span>
+                {step < WIZARD_STEPS.length - 1 ? (
+                    <Button variant="primary" iconRight={ArrowRight} onClick={() => go(step + 1)}>
+                        Save & continue
+                    </Button>
+                ) : (
+                    <Button variant="success" icon={Check} onClick={async () => (await flush(), onChanged(), announceFinished(), onClose())}>
+                        Finish
+                    </Button>
+                )}
+            </div>
+        </div>
+    );
+}
+
+function NumberStep({ row, upRow, onOpenSetup }: { row: Row; upRow: (p: { phone_number_id: string | null }) => void; onOpenSetup: () => void }) {
+    const api = useVoiceApi();
+    const [numbers, setNumbers] = useState<VapiNumber[] | null>(null);
+    const [loading, setLoading] = useState(false);
+    const load = async () => {
+        setLoading(true);
+        try {
+            const n = (await api.listNumbers()).numbers;
+            setNumbers(n);
+            if (!row.phone_number_id && n.length === 1) upRow({ phone_number_id: n[0].id });
+        } catch (e) {
+            setNumbers([]);
+            toast("Could not load numbers", { description: (e as Error).message, tone: "error" });
+        } finally {
+            setLoading(false);
+        }
+    };
+    useEffect(() => {
+        load();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    return (
+        <Card
+            title="Phone number"
+            description="The number this agent calls leads from (and answers, for inbound). It is attached to the agent in Vapi when you deploy."
+            icon={PhoneCall}
+            accent={ACCENT}
+            actions={
+                <Button size="sm" variant="ghost" icon={RefreshCw} loading={loading} onClick={load}>
+                    Refresh
+                </Button>
+            }
+        >
+            {numbers === null ? (
+                <p className="py-6 text-center text-[13px]" style={{ color: "var(--text-3)" }}>Loading numbers from your Vapi account…</p>
+            ) : numbers.length === 0 ? (
+                <Callout tone="amber" title="No phone number in your Vapi account yet">
+                    Connect a number first in <b>Setup → step 4</b>: we import your Twilio number into Vapi for you (no SIP trunk needed). Then come back and press Refresh.{" "}
+                    <button type="button" className="font-semibold text-[#C4B5FD] hover:underline" onClick={onOpenSetup}>
+                        Open Setup →
+                    </button>
+                </Callout>
+            ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                    {numbers.map((n) => (
+                        <ChoiceCard key={n.id} accent={ACCENT} selected={row.phone_number_id === n.id} onClick={() => upRow({ phone_number_id: n.id })}>
+                            <p className="font-mono text-[15px] font-semibold text-white">{n.number}</p>
+                            <p className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>
+                                {n.name ?? "Unnamed"} · {n.provider}
+                            </p>
+                            {n.assistantId && n.assistantId !== row.vapi_assistant_id && <p className="mt-2 text-[11.5px]" style={{ color: "#FCD34D" }}>Attached to another agent — deploying moves it here.</p>}
+                        </ChoiceCard>
+                    ))}
+                </div>
+            )}
+        </Card>
+    );
+}
+
+const listText = (v?: string[]) => (v ?? []).join(", ");
+const toList = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 20);
+
+function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<AgentAnalysis>) => void }) {
+    const a = row.analysis;
+    const [rev, setRev] = useState(0); // remounts the editors after a preset is applied
+    const [advanced, setAdvanced] = useState(false);
+    const current = presetById(a.preset_id);
+    const [details, setDetails] = useState<string | null>(null);
+    const [customOpen, setCustomOpen] = useState(false);
+    const edit = (p: Partial<AgentAnalysis>) => upAnalysis({ ...p, preset_id: null });
+    const [emails, setEmails] = useState((a.alert_emails ?? []).join(", "));
+    const alertStatuses = a.alert_statuses ?? [];
+    const apply = (id: string) => {
+        upAnalysis(presetAnalysis(id, a));
+        setRev((r) => r + 1);
+        toast("Preset applied", { description: `${presetById(id)?.name}: labels, statuses and AI instructions are set. You can still edit them below.` });
+    };
+    return (
+        <div className="space-y-5">
+            <Card
+                title="1 · Pick what kind of calls this agent makes"
+                description="After every call our AI listens to the transcript and decides what happened: the sentiment, the lead stage (e.g. Site Visit Booked, Callback, Not Interested) and a short note. A preset is a ready-made set of those stages and instructions for your kind of business. Click a card to see exactly what it does, then press “Use”. Every preset already handles voicemail, AI call screeners, gatekeepers, no-answer, wrong numbers and do-not-call."
+                icon={Brain}
+                accent={ACCENT}
+            >
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    {ANALYSIS_PRESETS.map((p) => (
+                        <ChoiceCard key={p.id} accent={p.color} selected={a.preset_id === p.id} onClick={() => setDetails(p.id)}>
+                            <div className="flex items-start justify-between gap-2">
+                                <p className="text-[13.5px] font-semibold text-white">{p.name}</p>
+                                {a.preset_id === p.id ? <Badge tone="green">In use</Badge> : <span className="text-[11px] font-semibold text-[#C4B5FD]">Details →</span>}
+                            </div>
+                            <p className="mt-1 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>{p.description}</p>
+                            <div className="mt-2 flex flex-wrap gap-1">
+                                {p.analysis.lead_statuses.slice(0, 6).map((x) => (
+                                    <span key={x} className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10.5px]" style={{ color: "var(--text-2)" }}>{x}</span>
+                                ))}
+                                {p.analysis.lead_statuses.length > 6 && <span className="text-[10.5px]" style={{ color: "var(--text-3)" }}>+{p.analysis.lead_statuses.length - 6}</span>}
+                            </div>
+                            <div className="mt-3 flex gap-2" onClick={(e) => e.stopPropagation()}>
+                                <Button size="sm" variant="ghost" className="flex-1" onClick={() => setDetails(p.id)}>
+                                    See details
+                                </Button>
+                                <Button size="sm" variant={a.preset_id === p.id ? "secondary" : "primary"} className="flex-1" onClick={() => apply(p.id)}>
+                                    {a.preset_id === p.id ? "In use" : "Use"}
+                                </Button>
+                            </div>
+                        </ChoiceCard>
+                    ))}
+                    <ChoiceCard accent="#F59E0B" selected={!a.preset_id} onClick={() => setCustomOpen(true)}>
+                        <div className="flex items-start justify-between gap-2">
+                            <p className="text-[13.5px] font-semibold text-white">Build your own</p>
+                            {!a.preset_id && <Badge tone="amber">In use</Badge>}
+                        </div>
+                        <p className="mt-1 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>
+                            Your business doesn&apos;t fit a preset? Describe your calls and type your own lead stages. We write the AI instructions for you.
+                        </p>
+                        <div className="mt-3">
+                            <Button size="sm" variant="secondary" className="w-full" icon={Plus} onClick={(e) => (e.stopPropagation(), setCustomOpen(true))}>
+                                Customise
+                            </Button>
+                        </div>
+                    </ChoiceCard>
+                </div>
+                <PresetDetailsModal preset={details ? presetById(details) ?? null : null} open={!!details} onClose={() => setDetails(null)} onUse={apply} inUse={!!details && a.preset_id === details} />
+                <CustomPresetModal
+                    open={customOpen}
+                    onClose={() => setCustomOpen(false)}
+                    initialStatuses={a.lead_statuses ?? []}
+                    onCreate={(v) => {
+                        upAnalysis(customAnalysis(v, a));
+                        setRev((r) => r + 1);
+                        toast("Your setup is ready", { description: `${v.statuses.length} stages + voicemail, no-answer, gatekeeper, wrong number and DND.` });
+                    }}
+                />
+                <p className="mt-3 text-[12px]" style={{ color: "var(--text-3)" }}>
+                    {current ? <>Using <b className="text-white">{current.name}</b>.</> : <>Custom setup (edited by you). Click a preset to start over from it.</>}
+                </p>
+            </Card>
+
+            <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" key={rev}>
+                <Card title="2 · Review (optional)" description="Saved on this agent; the n8n sentiment workflow uses exactly these values for every call this agent makes." icon={Settings2} accent={ACCENT}>
+                    <AnalysisEditor a={a} edit={edit} advanced={advanced} setAdvanced={setAdvanced} />
+                </Card>
+                <Card title="3 · Alerts and integrations (optional)" description="Who hears about good calls, and where results are sent." icon={Sparkles} accent="#F59E0B">
+                    <div className="space-y-4">
+                        <div className="glass-inset space-y-3 rounded-xl p-3.5">
+                            <p className="text-[13px] font-semibold text-white">E-mail alerts</p>
+                            <Field label="Send to" hint="Comma-separated. The person responsible gets an e-mail with the lead, the stage, the AI note and the next step right after the call is analysed.">
+                                <Input
+                                    value={emails}
+                                    placeholder="owner@company.com, sales@company.com"
+                                    onChange={(e) => setEmails(e.target.value)}
+                                    onBlur={() => upAnalysis({ alert_emails: emails.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean) })}
+                                />
+                            </Field>
+                            <div>
+                                <p className="mb-1.5 text-[12px] font-medium text-white/70">E-mail me when the lead stage is</p>
+                                <div className="flex flex-wrap gap-1.5">
+                                    {(a.lead_statuses ?? []).map((st) => {
+                                        const on = alertStatuses.includes(st);
+                                        return (
+                                            <button
+                                                key={st}
+                                                type="button"
+                                                onClick={() => upAnalysis({ alert_statuses: on ? alertStatuses.filter((x) => x !== st) : [...alertStatuses, st] })}
+                                                className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] font-medium transition-colors"
+                                                style={on ? { background: "rgba(52,211,153,0.16)", color: "#6EE7B7", border: "1px solid rgba(52,211,153,0.45)" } : { background: "rgba(255,255,255,0.04)", color: "var(--text-2)", border: "1px solid var(--line)" }}
+                                            >
+                                                {on && <Check size={12} />}
+                                                {st}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                                <p className="mt-1.5 text-[11.5px]" style={{ color: "var(--text-3)" }}>
+                                    {alertStatuses.length ? `E-mails for: ${alertStatuses.join(", ")}.` : "None picked: every positive call is e-mailed."}
+                                    {!(a.alert_emails ?? []).length && " Add at least one address above to turn alerts on."}
+                                </p>
+                            </div>
+                        </div>
+                        <Field label="Positive-call alert webhook" hint="Fires right after a positive call.">
+                            <Input defaultValue={a.alert_webhook_url ?? ""} placeholder="https://hooks.zapier.com/…" onBlur={(e) => upAnalysis({ alert_webhook_url: e.target.value || null })} />
+                        </Field>
+                        <Field label="CRM webhook (every analysed call)">
+                            <Input defaultValue={a.crm_webhook_url ?? ""} placeholder="https://…" onBlur={(e) => upAnalysis({ crm_webhook_url: e.target.value || null })} />
+                        </Field>
+                        <Callout tone="slate">
+                            Each analysed call gets: <b>sentiment</b>, <b>lead status</b>, a <b>5–6 line note</b>, next action, interest score, voicemail / AI-screener / gatekeeper flags. A real answered call longer than the reply-track time marks the lead <b>call_reply_track</b> so it is never called again.
+                        </Callout>
+                    </div>
+                </Card>
+            </div>
+        </div>
+    );
+}
+
+function AnalysisEditor({ a, edit, advanced, setAdvanced }: { a: AgentAnalysis; edit: (p: Partial<AgentAnalysis>) => void; advanced: boolean; setAdvanced: (v: boolean) => void }) {
+    const [draft, setDraft] = useState({ s: listText(a.sentiment_labels), st: listText(a.lead_statuses), p: listText(a.positive_labels) });
+    const commit = (k: "s" | "st" | "p", key: "sentiment_labels" | "lead_statuses" | "positive_labels", prev?: string[]) => {
+        if (draft[k] !== listText(prev)) edit({ [key]: toList(draft[k]) });
+    };
+    return (
+        <div className="space-y-4">
+            <Field label="Lead statuses" hint="What the AI can set on the lead (your CRM stages). Keep Voicemail / No Answer / DND / Gatekeeper.">
+                <Input value={draft.st} onChange={(e) => setDraft((d) => ({ ...d, st: e.target.value }))} onBlur={() => commit("st", "lead_statuses", a.lead_statuses)} />
+            </Field>
+            <Field label="Sentiment labels" hint="Keep voicemail, gatekeeper, ai_screener, no_answer, dnd and neutral: they drive call_reply_track and the stop rules.">
+                <Input value={draft.s} onChange={(e) => setDraft((d) => ({ ...d, s: e.target.value }))} onBlur={() => commit("s", "sentiment_labels", a.sentiment_labels)} />
+            </Field>
+            <Field label="Which sentiments count as positive" hint="Positive calls trigger your alert webhook and can stop further calls.">
+                <Input value={draft.p} onChange={(e) => setDraft((d) => ({ ...d, p: e.target.value }))} onBlur={() => commit("p", "positive_labels", a.positive_labels)} />
+            </Field>
+            <Field label="Calls shorter than this are not analysed by AI" hint="Seconds. Very short calls are saved as no-answer / hang-up without an AI call.">
+                <Slider value={a.short_call_seconds ?? 10} min={0} max={60} onChange={(v) => edit({ short_call_seconds: v })} format={(v) => `${v}s`} />
+            </Field>
+            <ToggleRow title="Show the AI instructions" description="The exact prompt the sentiment workflow sends with every transcript. Edit only if you want different rules." checked={advanced} onChange={setAdvanced} />
+            {advanced && (
+                <Textarea
+                    rows={16}
+                    defaultValue={a.analysis_prompt ?? ""}
+                    placeholder="Empty = ScalePods' built-in instructions."
+                    onBlur={(e) => e.target.value !== (a.analysis_prompt ?? "") && edit({ analysis_prompt: e.target.value.trim() || null })}
+                />
+            )}
+        </div>
+    );
+}
+
+function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row; setRow: (f: (r: Row) => Row) => void; flush: () => Promise<boolean>; onChanged: () => void; up: (p: Partial<AgentConfig>) => void; onFinish: () => void }) {
+    const [, patchFlags] = useSetupFlags();
+    const c = row.config;
+    const [deploying, setDeploying] = useState(false);
+    const [calling, setCalling] = useState(false);
+    const [to, setTo] = useState("");
+    const [lastCall, setLastCall] = useState<string | null>(null);
+    const needed = leadVariables(row.variables);
+    const vars = { ...Object.fromEntries(needed.map((k) => [k, ""])), ...c.testVariables };
+
+    const checks = [
+        { ok: !!(row.name.trim() && c.personaName.trim() && c.businessName.trim() && c.firstMessage.trim()), t: "Basics: names + first message" },
+        { ok: !!c.voice?.voiceId, t: `Voice: ${c.voice?.name ?? "—"} (${c.voice?.provider ?? ""})` },
+        { ok: c.systemPrompt.trim().length >= 40, t: "System prompt written" },
+        { ok: !!row.phone_number_id, t: "Phone number chosen" },
+        { ok: !!(row.analysis.sentiment_labels?.length && row.analysis.lead_statuses?.length), t: "Call analysis configured" },
+        { ok: (row.kb?.ready ?? 0) > 0 || !c.tools.knowledgeBase, t: c.tools.knowledgeBase ? "Knowledge base has content (optional)" : "Knowledge base search off", optional: true },
+    ];
+    const ready = checks.filter((x) => !x.optional).every((x) => x.ok);
+
+    const deploy = async () => {
+        setDeploying(true);
+        try {
+            await flush();
+            const r = await agentApi.deploy(row.id);
+            setRow((x) => ({ ...x, vapi_assistant_id: r.assistantId, deployed_at: r.agent.deployed_at, status: "live", last_error: null }));
+            onChanged();
+            toast(row.vapi_assistant_id ? "Agent updated in Vapi" : "Agent created in Vapi", {
+                description: `Number attached${r.knowledgeBase ? ", knowledge base connected" : ""}${r.sentimentWebhook ? ", call analysis connected" : ""}.`,
+            });
+        } catch (e) {
+            toast("Deploy failed", { description: (e as Error).message, tone: "error" });
+        } finally {
+            setDeploying(false);
+        }
+    };
+    const call = async () => {
+        setCalling(true);
+        try {
+            const r = await agentApi.testCall(row.id, to, vars);
+            setLastCall(r.id);
+            patchFlags({ testCallPlaced: true });
+            toast("Calling you now…", { description: "Pick up — after the call, open Call logs for the recording, sentiment and note." });
+        } catch (e) {
+            toast("Call failed", { description: (e as Error).message, tone: "error" });
+        } finally {
+            setCalling(false);
+        }
+    };
+
+    return (
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_400px]">
+            <Card title="Deploy to Vapi" description="Creates (or updates) the assistant in your Vapi account with everything above." icon={Rocket} accent={ACCENT}>
+                <div className="space-y-2">
+                    {checks.map((x) => (
+                        <div key={x.t} className="flex items-center gap-2.5 text-[13px]">
+                            {x.ok ? <CheckCircle2 size={16} color="#34D399" /> : x.optional ? <Timer size={16} color="#FCD34D" /> : <XCircle size={16} color="#F87171" />}
+                            <span style={{ color: x.ok ? "var(--text-1)" : "var(--text-3)" }}>{x.t}</span>
+                        </div>
+                    ))}
+                </div>
+                {row.last_error && (
+                    <Callout tone="red" title="Last deploy failed">
+                        {row.last_error}
+                    </Callout>
+                )}
+                <div className="mt-5 flex flex-wrap gap-2">
+                    <Button variant="success" icon={Rocket} disabled={!ready} loading={deploying} onClick={deploy}>
+                        {row.vapi_assistant_id ? "Update in Vapi" : "Deploy to Vapi"}
+                    </Button>
+                    {row.vapi_assistant_id && (
+                        <Button variant="ghost" icon={ExternalLink} onClick={() => window.open(`https://dashboard.vapi.ai/assistants/${row.vapi_assistant_id}`, "_blank")}>
+                            Open in Vapi
+                        </Button>
+                    )}
+                </div>
+                {row.vapi_assistant_id && <p className="sp-hint mt-2">Changed something later? Edit any step, then press “Update in Vapi”.</p>}
+            </Card>
+
+            <Card title="Test call" description="Your phone rings from the agent's number — exactly like a campaign call." icon={PhoneCall} accent={ACCENT}>
+                {!row.vapi_assistant_id ? (
+                    <Callout tone="slate">Deploy first, then test.</Callout>
+                ) : (
+                    <div className="space-y-3">
+                        {needed.length > 0 && (
+                            <div className="space-y-2">
+                                <p className="text-[11.5px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>
+                                    Values for this test (from your prompt)
+                                </p>
+                                {needed.map((k) => (
+                                    <Field key={k} label={`{{${k}}}`} hint={LEAD_VARIABLES.find((v) => v.key === k)?.label}>
+                                        <Input value={vars[k] ?? ""} placeholder={LEAD_VARIABLES.find((v) => v.key === k)?.sample ?? ""} onChange={(e) => up({ testVariables: { ...vars, [k]: e.target.value } })} />
+                                    </Field>
+                                ))}
+                            </div>
+                        )}
+                        <Field label="Your phone (with country code)">
+                            <Input mono value={to} placeholder="+919876543210" onChange={(e) => setTo(e.target.value)} />
+                        </Field>
+                        <Button className="w-full" variant="primary" icon={PhoneCall} loading={calling} disabled={!to || needed.some((k) => !String(vars[k] ?? "").trim())} onClick={call}>
+                            Call me
+                        </Button>
+                        {lastCall && (
+                            <div className="space-y-3 rounded-xl p-4" style={{ background: "rgba(52,211,153,0.08)", border: "1px solid rgba(52,211,153,0.35)" }}>
+                                <p className="flex items-center gap-2 text-[13.5px] font-semibold text-[#6EE7B7]">
+                                    <CheckCircle2 size={16} /> Test call placed
+                                </p>
+                                <p className="text-[12.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+                                    After you hang up, the recording, sentiment and note appear in{" "}
+                                    <a className="font-semibold text-white underline" href="/dashboard/voice/logs?source=test">
+                                        Call logs
+                                    </a>{" "}
+                                    (about a minute). Happy with it?
+                                </p>
+                                <Button className="w-full" variant="success" icon={Check} onClick={onFinish}>
+                                    Finish setup: back to my agents
+                                </Button>
+                            </div>
+                        )}
+                        <p className="sp-hint">Twilio trial accounts can only call numbers verified in Twilio. Ring timeout: {row.ring_timeout_seconds}s.</p>
+                    </div>
+                )}
+            </Card>
+            <div className="lg:col-span-2">
+                <Callout tone="blue" icon={Bot}>
+                    Next: <b>Voice → Campaigns → New campaign</b>, pick this agent, set the call schedule and upload leads. The CSV columns are mapped onto this agent&apos;s variables
+                    {needed.length ? `: ${needed.map((v) => `{{${v}}}`).join(", ")}` : ""}.
+                </Callout>
+            </div>
+        </div>
+    );
+}

@@ -1,0 +1,29 @@
+import { HttpError, handle } from "@/lib/vapi/server";
+import { SupabaseError, db, eq } from "@/lib/supabase/admin";
+import { requirePlatformAdmin } from "@/lib/admin/server";
+
+/** Developer admin: every ticket from every workspace. */
+export const GET = handle(async () => {
+    await requirePlatformAdmin();
+    try {
+        const tickets = await db.get<any[]>(`support_tickets?select=*,workspaces(name)&order=created_at.desc&limit=300`);
+        return { configured: true, tickets };
+    } catch (e) {
+        if (e instanceof SupabaseError && (e.status === 404 || e.code === "PGRST205")) return { configured: false, tickets: [] };
+        throw e;
+    }
+});
+
+/** PATCH { id, status?, reply? } — change status and/or add a reply the customer sees on their Help page. */
+export const PATCH = handle(async (req) => {
+    const admin = await requirePlatformAdmin();
+    const { id, status, reply } = (await req.json().catch(() => ({}))) as { id?: string; status?: string; reply?: string };
+    if (!id) throw new HttpError(400, "Missing ticket id");
+    const cur = (await db.get<{ replies: unknown[] }[]>(`support_tickets?id=${eq(id)}&select=replies`))[0];
+    if (!cur) throw new HttpError(404, "Ticket not found");
+    const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (status && ["open", "in_progress", "waiting", "resolved"].includes(status)) patch.status = status;
+    if (reply && reply.trim()) patch.replies = [...(Array.isArray(cur.replies) ? cur.replies : []), { from: "ScalePods support", by: admin.email, text: reply.trim().slice(0, 4000), at: new Date().toISOString() }];
+    await db.update(`support_tickets?id=${eq(id)}`, patch);
+    return { ok: true };
+});

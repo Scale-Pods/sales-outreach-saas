@@ -1,0 +1,149 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { BarChart3, Bot, CheckCircle2, Clock, DollarSign, Phone, PhoneMissed, Rocket, Sparkles, Voicemail } from "lucide-react";
+import { Button, Card, EmptyState, Select, StatCard } from "@/components/saas/ui";
+
+type Group = { name: string; calls: number; connected: number; positive: number; replyTracked: number };
+type Stats = {
+    totals: { calls: number; connected: number; noAnswer: number; voicemail: number; positive: number; replyTracked: number; avgDuration: number; talkMinutes: number; cost: number };
+    live: { active_calls: number; max_concurrent: number; dialed_today: number; due_now: number } | null;
+    campaigns: { total: number; active: number };
+    agents: { total: number; live: number };
+    sentiment: { name: string; value: number }[];
+    perDay: { day: string; calls: number; connected: number }[];
+    byCampaign: Group[];
+    byAgent: Group[];
+};
+
+const ACCENT = "#A78BFA";
+const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
+
+function Bars({ items }: { items: { name: string; value: number }[] }) {
+    const max = Math.max(1, ...items.map((i) => i.value));
+    return (
+        <div className="space-y-2">
+            {items.map((i) => (
+                <div key={i.name} className="grid grid-cols-[120px_1fr_44px] items-center gap-3 text-[12.5px]">
+                    <span className="truncate capitalize" style={{ color: "var(--text-2)" }}>{i.name.replace(/_/g, " ")}</span>
+                    <span className="h-2 rounded-full bg-white/[0.06]">
+                        <span className="block h-2 rounded-full" style={{ width: `${(i.value / max) * 100}%`, background: ACCENT }} />
+                    </span>
+                    <span className="text-right tabular-nums text-white">{i.value}</span>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+/** Real numbers from Supabase (voice_call_log) for Voice → Overview and Voice → Analytics. */
+export function VoiceStats({ detailed = false }: { detailed?: boolean }) {
+    const [days, setDays] = useState("30");
+    const [s, setS] = useState<Stats | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    useEffect(() => {
+        let live = true;
+        const load = () =>
+            fetch(`/api/voice/stats?days=${days}`, { cache: "no-store" })
+                .then(async (r) => {
+                    const d = await r.json();
+                    if (!r.ok) throw new Error(d.error || "Could not load stats");
+                    if (live) (setS(d), setError(null));
+                })
+                .catch((e) => live && setError(e.message));
+        load();
+        const t = setInterval(load, 15000);
+        return () => {
+            live = false;
+            clearInterval(t);
+        };
+    }, [days]);
+
+    if (error) return <EmptyState icon={BarChart3} title="Could not load voice stats" description={error} />;
+    if (!s) return <p className="py-10 text-center text-[13px]" style={{ color: "var(--text-3)" }}>Loading…</p>;
+    const t = s.totals;
+    const maxDay = Math.max(1, ...s.perDay.map((d) => d.calls));
+
+    return (
+        <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-[12.5px]" style={{ color: "var(--text-3)" }}>
+                    Live now: <b className="text-white">{s.live?.active_calls ?? 0}/{s.live?.max_concurrent ?? 4}</b> lines · {s.live?.due_now ?? 0} due · {s.campaigns.active} active campaign{s.campaigns.active === 1 ? "" : "s"} · {s.agents.live} live agent{s.agents.live === 1 ? "" : "s"}
+                </p>
+                <Select className="w-[160px]" value={days} onChange={(e) => setDays(e.target.value)} options={[{ value: "1", label: "Today" }, { value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }, { value: "90", label: "Last 90 days" }, { value: "0", label: "All time" }]} />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <StatCard label="Calls placed" value={t.calls} icon={Phone} accent={ACCENT} hint={`${t.talkMinutes} talk minutes`} />
+                <StatCard label="Connected" value={t.connected} icon={CheckCircle2} accent="#34D399" hint={`${pct(t.connected, t.calls)} of calls · avg ${t.avgDuration}s`} />
+                <StatCard label="call_reply_track" value={t.replyTracked} icon={Sparkles} accent="#F59E0B" hint="Real conversations — never called again" />
+                <StatCard label="Positive" value={t.positive} icon={Sparkles} accent="#F472B6" hint={pct(t.positive, t.connected) + " of connected"} />
+                <StatCard label="No answer" value={t.noAnswer} icon={PhoneMissed} accent="#94A3B8" />
+                <StatCard label="Voicemail" value={t.voicemail} icon={Voicemail} accent="#60A5FA" />
+                <StatCard label="Avg. connected call" value={`${t.avgDuration}s`} icon={Clock} accent="#5EEAD4" />
+                <StatCard label="Vapi cost" value={`$${t.cost.toFixed(2)}`} icon={DollarSign} accent="#FCD34D" />
+            </div>
+
+            {t.calls === 0 ? (
+                <EmptyState
+                    icon={Rocket}
+                    title="No calls in this period"
+                    description="Launch a campaign (Voice → Campaigns) or place a test call from an agent's last step."
+                    action={<Button variant="primary" href="/dashboard/voice/campaigns">Open campaigns</Button>}
+                />
+            ) : (
+                <div className="grid gap-5 lg:grid-cols-2">
+                    <Card title="Calls per day" icon={BarChart3} accent={ACCENT} description="Bar = calls placed · green = connected">
+                        <div className="flex h-40 items-end gap-1">
+                            {s.perDay.slice(-45).map((d) => (
+                                <div key={d.day} className="group relative flex flex-1 flex-col justify-end" title={`${d.day}: ${d.calls} calls, ${d.connected} connected`}>
+                                    <div className="flex flex-col justify-end rounded-t" style={{ height: `${(d.calls / maxDay) * 140}px`, background: "rgba(167,139,250,0.35)" }}>
+                                        <div className="rounded-t" style={{ height: `${(d.connected / Math.max(1, d.calls)) * 100}%`, background: "#34D399" }} />
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </Card>
+                    <Card title="AI sentiment" icon={Sparkles} accent={ACCENT}>
+                        {s.sentiment.length ? <Bars items={s.sentiment} /> : <p className="text-[13px]" style={{ color: "var(--text-3)" }}>No analysed calls yet.</p>}
+                    </Card>
+                    {detailed && (
+                        <>
+                            <GroupTable title="By campaign" icon={Rocket} rows={s.byCampaign} />
+                            <GroupTable title="By agent" icon={Bot} rows={s.byAgent} />
+                        </>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
+function GroupTable({ title, icon, rows }: { title: string; icon: typeof Rocket; rows: Group[] }) {
+    return (
+        <Card title={title} icon={icon} accent={ACCENT} bodyClassName="!px-0">
+            <table className="w-full text-left text-[12.5px]">
+                <thead>
+                    <tr className="text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>
+                        <th className="px-5 py-2 font-semibold">Name</th>
+                        <th className="px-3 py-2 text-right font-semibold">Calls</th>
+                        <th className="px-3 py-2 text-right font-semibold">Connected</th>
+                        <th className="px-3 py-2 text-right font-semibold">Positive</th>
+                        <th className="px-5 py-2 text-right font-semibold">Reply track</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {rows.map((r) => (
+                        <tr key={r.name} className="border-t" style={{ borderColor: "var(--line)" }}>
+                            <td className="truncate px-5 py-2 text-white">{r.name}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">{r.calls}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">{r.connected} <span style={{ color: "var(--text-3)" }}>({pct(r.connected, r.calls)})</span></td>
+                            <td className="px-3 py-2 text-right tabular-nums">{r.positive}</td>
+                            <td className="px-5 py-2 text-right tabular-nums">{r.replyTracked}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </Card>
+    );
+}

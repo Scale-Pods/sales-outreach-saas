@@ -1,0 +1,355 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { ArrowUpRight, Check, CreditCard, KeyRound, PhoneCall, PhoneOutgoing, Rocket, ShieldCheck, Waves } from "lucide-react";
+import { TbBrandTwilio } from "react-icons/tb";
+import { Badge, Button, Callout, Field, Input, SecretInput, Select, cx, toast } from "@/components/saas/ui";
+import { useVoiceApi } from "@/lib/vapi/client";
+import type { VapiNumber } from "@/lib/vapi/client";
+import { usePersistentState } from "@/lib/saas/store";
+import type { VoiceAgent } from "@/lib/saas/voice";
+import { TwilioBuy, TwilioConnect, TwilioImport } from "./twilio-flow";
+import { useGuideStep, useSetupFlags } from "@/lib/voice/guide-bus";
+import { useCredentials } from "@/lib/saas/integrations";
+import { AiKeyCard } from "./ai-key-card";
+
+/** setup-guide step id → the card on this page it is about */
+const GUIDE_CARD: Record<string, number> = {
+    "vapi-account": 1,
+    "vapi-billing": 1,
+    "vapi-key": 2,
+    "twilio-account": 3,
+    "twilio-key": 3,
+    "twilio-billing": 3,
+    number: 4,
+    "ai-key": 5,
+    template: 6,
+    deploy: 6,
+    test: 6,
+};
+
+const ACCENT = "#A78BFA";
+
+function Step({ n, title, done, active, icon: Icon, children, aside }: { n: number; title: string; done: boolean; active: boolean; icon: any; children: ReactNode; aside?: ReactNode }) {
+    const [open, setOpen] = useState(active);
+    const ref = useRef<HTMLElement>(null);
+    useEffect(() => {
+        setOpen(active);
+        if (active) setTimeout(() => ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+    }, [active]);
+    return (
+        <section ref={ref} className={cx("glass scroll-mt-4 rounded-2xl transition-colors")} style={active ? { borderColor: `${ACCENT}66`, boxShadow: `0 0 0 1px ${ACCENT}55, 0 0 28px ${ACCENT}22` } : undefined}>
+            <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-4 px-5 py-4 text-left">
+                <span
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[13px] font-bold"
+                    style={{
+                        color: "#fff",
+                        background: done ? "linear-gradient(135deg,#10B981,#14B8A6)" : active ? "linear-gradient(135deg,#8B5CF6,#6366F1)" : "rgba(255,255,255,0.06)",
+                        border: "1px solid rgba(255,255,255,0.14)",
+                    }}
+                >
+                    {done ? <Check size={15} /> : n}
+                </span>
+                <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
+                        <Icon size={15} style={{ color: done ? "#34D399" : ACCENT }} />
+                        <span className="text-[14.5px] font-semibold text-white">{title}</span>
+                    </span>
+                </span>
+                {aside}
+                {done ? <Badge tone="green">Done</Badge> : active ? <Badge tone="violet">Next</Badge> : <Badge tone="slate">To do</Badge>}
+            </button>
+            {open && <div className="border-t px-5 pb-5 pt-4" style={{ borderColor: "var(--line)" }}>{children}</div>}
+        </section>
+    );
+}
+
+function Steps({ items }: { items: ReactNode[] }) {
+    return (
+        <ol className="space-y-2.5">
+            {items.map((s, i) => (
+                <li key={i} className="flex gap-3 text-[13px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10.5px] font-bold" style={{ background: `${ACCENT}22`, color: "#C4B5FD" }}>
+                        {i + 1}
+                    </span>
+                    <span>{s}</span>
+                </li>
+            ))}
+        </ol>
+    );
+}
+
+const A = ({ href, children }: { href: string; children: ReactNode }) => (
+    <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-semibold text-[#C4B5FD] hover:underline">
+        {children}
+        <ArrowUpRight size={12} />
+    </a>
+);
+
+export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onGoToBuilder: () => void }) {
+    const api = useVoiceApi();
+    const [progress, patchProgress] = useSetupFlags();
+    const guideStep = useGuideStep();
+    const [key, setKey] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [vapiInfo, setVapiInfo] = useState<{ assistants: number; phoneNumbers: number; analysisWebhookConfigured: boolean } | null>(null);
+    const [numbers, setNumbers] = useState<VapiNumber[]>([]);
+    const [twilioNums, setTwilioNums] = useState<string[]>([]);
+
+    const deployed = agents.filter((a) => a.externalId);
+
+    const refreshNumbers = async () => {
+        try {
+            const r = await api.listNumbers();
+            setNumbers(r.numbers);
+        } catch {
+            /* surfaced elsewhere */
+        }
+    };
+
+    useEffect(() => {
+        if (!api.vapiConnected) return;
+        api.verifyVapi(api.vapiKey).then(setVapiInfo).catch(() => setVapiInfo(null));
+        refreshNumbers();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [api.vapiConnected]);
+
+    // card + auto-recharge can't be read from Vapi (its billing API needs a dashboard login), so step 1 is the user's confirmation
+    const s1 = (progress.accountCreated || api.vapiConnected) && progress.billingConfirmed;
+    const s2 = api.vapiConnected;
+    const s3 = api.twilioConnected;
+    const s4 = numbers.length > 0;
+    const { records: creds } = useCredentials();
+    const sAi = !!(creds.anthropic || creds.openai);
+    const s5 = deployed.length > 0;
+    const own = !(progress.accountCreated || api.vapiConnected) ? 1 : !s2 ? 2 : !s1 ? 1 : !s3 ? 3 : !s4 ? 4 : !sAi ? 5 : !s5 ? 6 : 7;
+    // while the setup guide runs, the card it talks about is the open one
+    const current = guideStep && GUIDE_CARD[guideStep] ? GUIDE_CARD[guideStep] : own;
+    const doneCount = [s1, s2, s3, s4, sAi, s5].filter(Boolean).length;
+
+    const connectVapi = async () => {
+        setBusy(true);
+        try {
+            const info = await api.verifyVapi(key.trim());
+            await api.connect("vapi", { apiKey: key.trim() }, `${info.assistants} assistants · ${info.phoneNumbers} numbers`);
+            patchProgress({ accountCreated: true });
+            setVapiInfo(info);
+            setKey("");
+            toast("Vapi connected", { description: `${info.assistants} assistants and ${info.phoneNumbers} numbers found` });
+        } catch (e) {
+            toast("Vapi key rejected", { description: (e as Error).message, tone: "error" });
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <div className="space-y-4">
+            <div className="glass relative overflow-hidden rounded-2xl p-5">
+                <div className="pointer-events-none absolute -right-10 -top-20 h-56 w-56 rounded-full" style={{ background: ACCENT, opacity: 0.16, filter: "blur(60px)" }} />
+                <div className="relative flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                    <div>
+                        <p className="sp-eyebrow mb-1" style={{ color: ACCENT }}>
+                            Go live in ~15 minutes
+                        </p>
+                        <p className="text-[18px] font-semibold tracking-[-0.02em] text-white">Connect Vapi + Twilio and place your first AI call</p>
+                        <p className="mt-1 max-w-2xl text-[13px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+                            Your agents, phone numbers and call recordings live in <b>your own</b> Vapi and Twilio accounts — you pay them directly for minutes. ScalePods builds and manages everything through their APIs and runs sentiment analysis on every call.
+                        </p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                        <p className="text-[28px] font-semibold tabular-nums text-white">{doneCount}/6</p>
+                        <p className="text-[12px]" style={{ color: "var(--text-3)" }}>steps complete</p>
+                    </div>
+                </div>
+                <div className="relative mt-4 h-1.5 overflow-hidden rounded-full bg-white/10">
+                    <div className="h-full rounded-full transition-all" style={{ width: `${(doneCount / 6) * 100}%`, background: "linear-gradient(90deg,#8B5CF6,#14B8A6)" }} />
+                </div>
+            </div>
+
+            <Step n={1} title="Create your Vapi account and add billing" done={s1} active={current === 1} icon={CreditCard}>
+                <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+                    <Steps
+                        items={[
+                            <>Go to <A href="https://dashboard.vapi.ai">dashboard.vapi.ai</A> and sign up with your work email (Google sign-in works too). Verify the email Vapi sends you.</>,
+                            <>Create or name your organization when asked — use your company name.</>,
+                            <>Open <A href="https://dashboard.vapi.ai/org/billing">Billing</A> → <b>Add payment method</b> → add a card, then add some credits ($10 is plenty to start).</>,
+                            <>
+                                <span className="rounded-md px-1.5 py-0.5 font-semibold text-[#FCD34D]" style={{ background: "rgba(245,158,11,0.14)", border: "1px solid rgba(245,158,11,0.4)" }}>
+                                    Turn on Auto-reload: when the balance drops below $5, recharge $10.
+                                </span>{" "}
+                                Without it calls stop the moment your credits run out.
+                            </>,
+                            <>Optional: choose a paid plan if you need more than the free tier&apos;s concurrent-call limit.</>,
+                        ]}
+                    />
+                    <div className="space-y-3">
+                        <Callout tone="amber" title="Has to be done by you">
+                            Vapi has no API for creating accounts or adding cards — signing up and entering card details must happen on vapi.ai. This keeps your billing private to you.
+                        </Callout>
+                        <Button variant={progress.accountCreated || api.vapiConnected ? "secondary" : "primary"} icon={Check} onClick={() => patchProgress({ accountCreated: true })} className="w-full">
+                            {progress.accountCreated || api.vapiConnected ? "Vapi account created" : "I've created my Vapi account"}
+                        </Button>
+                        <Button variant={progress.billingConfirmed ? "secondary" : "primary"} icon={Check} onClick={() => patchProgress({ billingConfirmed: !progress.billingConfirmed })} className="w-full">
+                            {progress.billingConfirmed ? "Card + auto-recharge added" : "I've added my card + auto-recharge ($5 → $10)"}
+                        </Button>
+                    </div>
+                </div>
+            </Step>
+
+            <Step n={2} title="Connect your Vapi private API key" done={s2} active={current === 2} icon={KeyRound}>
+                <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                    <Steps
+                        items={[
+                            <>In the Vapi dashboard open <b>Organization settings → API Keys</b> (or <A href="https://dashboard.vapi.ai/keys">dashboard.vapi.ai/keys</A>).</>,
+                            <>Copy the <b>Private key</b>. Do <b>not</b> use the Public key — it can&apos;t create assistants or place calls.</>,
+                            <>Paste it here and click <b>Verify</b>. We check it live against the Vapi API.</>,
+                        ]}
+                    />
+                    <div className="space-y-3">
+                        {s2 ? (
+                            <div className="glass-inset space-y-2 rounded-xl p-4">
+                                <Badge tone="green" dot>
+                                    Vapi connected
+                                </Badge>
+                                {vapiInfo && (
+                                    <p className="text-[12.5px]" style={{ color: "var(--text-2)" }}>
+                                        {vapiInfo.assistants} assistants · {vapiInfo.phoneNumbers} phone numbers in your account
+                                    </p>
+                                )}
+                                {vapiInfo && !vapiInfo.analysisWebhookConfigured && (
+                                    <Callout tone="amber">Call sentiment isn&apos;t enabled on this server yet (N8N_VOICE_WEBHOOK_URL is missing). Agents will still work; analysis will start once it&apos;s set.</Callout>
+                                )}
+                            </div>
+                        ) : (
+                            <>
+                                <Field label="Vapi private API key">
+                                    <SecretInput value={key} onChange={setKey} placeholder="Paste your private key" />
+                                </Field>
+                                <Button variant="primary" icon={ShieldCheck} loading={busy} disabled={key.trim().length < 10} onClick={connectVapi}>
+                                    Verify & connect
+                                </Button>
+                            </>
+                        )}
+                    </div>
+                </div>
+            </Step>
+
+            <Step n={3} title="Connect Twilio and get a phone number" done={s3} active={current === 3} icon={TbBrandTwilio}>
+                <div className="space-y-5">
+                    <div className="grid gap-5 lg:grid-cols-2">
+                        <div>
+                            <p className="sp-eyebrow mb-2">Create & upgrade your Twilio account</p>
+                            <Steps
+                                items={[
+                                    <>Sign up at <A href="https://www.twilio.com/try-twilio">twilio.com/try-twilio</A>. Verify your email and your personal phone number (Twilio sends a code).</>,
+                                    <>In the Console click <b>Upgrade account</b> (top banner): add your business profile, address and a <b>card</b>, and load a starting balance. Trial accounts can only call verified numbers.</>,
+                                    <>On the Console home page find <b>Account Info</b> → copy the <b>Account SID</b> and click to reveal the <b>Auth Token</b>.</>,
+                                ]}
+                            />
+                        </div>
+                        <div>
+                            <p className="sp-eyebrow mb-2">Or buy the number manually</p>
+                            <Steps
+                                items={[
+                                    <>Console → <b>Phone Numbers → Manage → Buy a number</b>.</>,
+                                    <>Country <b>United States</b>, tick <b>Voice</b>, search by area code, click <b>Buy</b>.</>,
+                                    <>You can also buy it right here after connecting — same number, same Twilio account.</>,
+                                ]}
+                            />
+                        </div>
+                    </div>
+                    <TwilioConnect onVerified={(s) => setTwilioNums(s.numbers.map((n) => n.number))} />
+                    {s3 && (
+                        <div>
+                            <p className="sp-eyebrow mb-2">Need a number? Buy one in any country from here</p>
+                            <TwilioBuy onBought={(n) => setTwilioNums((p) => [n, ...p])} />
+                        </div>
+                    )}
+                </div>
+            </Step>
+
+            <Step n={4} title="Connect your phone number to Vapi" done={s4} active={current === 4} icon={PhoneCall}>
+                <div className="space-y-4">
+                    <Callout tone="blue" title="You do NOT need a SIP trunk for Twilio">
+                        Vapi connects Twilio numbers through Twilio&apos;s API. When you press <b>Import into Vapi</b> below, we send your Twilio number, Account SID and Auth Token to Vapi —
+                        exactly what Vapi&apos;s own <i>Phone Numbers → Create Phone Number → Import Twilio</i> screen does — and Vapi sets up the number&apos;s voice webhook in Twilio automatically.
+                        The number then appears in <b>Vapi → Phone Numbers</b> and in the agent builder&apos;s <b>Phone number</b> step.
+                    </Callout>
+                    <div className="grid gap-5 lg:grid-cols-2">
+                        <div>
+                            <p className="sp-eyebrow mb-2">Done for you here (recommended)</p>
+                            <Steps
+                                items={[
+                                    <>Finish step 3 (Twilio connected). Your Twilio numbers are listed below automatically.</>,
+                                    <>Pick the number and press <b>Import into Vapi</b>. Leave the agent as “Assign later” — you choose the agent in the builder.</>,
+                                    <>Done — the number shows as connected below and in the <b>Phone numbers</b> tab.</>,
+                                ]}
+                            />
+                        </div>
+                        <div>
+                            <p className="sp-eyebrow mb-2">Or do it yourself in Vapi</p>
+                            <Steps
+                                items={[
+                                    <>Open <A href="https://dashboard.vapi.ai/phone-numbers">dashboard.vapi.ai → Phone Numbers</A> → <b>Create Phone Number</b> → <b>Import Twilio</b>.</>,
+                                    <>Twilio Phone Number: your number with country code (e.g. +14156021922). Paste the Twilio <b>Account SID</b> and <b>Auth Token</b>, add a label.</>,
+                                    <>Click <b>Import from Twilio</b>, then press <b>Refresh</b> in the Phone numbers tab here.</>,
+                                    <>Only for non-Twilio carriers (Plivo, Exotel, your own PBX): use Vapi&apos;s <b>BYO SIP Trunk Number</b> — that is the only case that needs a SIP trunk.</>,
+                                ]}
+                            />
+                        </div>
+                    </div>
+                    {!s3 ? (
+                        <Callout tone="amber">Connect Twilio in step 3 first.</Callout>
+                    ) : (
+                        <TwilioImport agents={[]} twilioNumbers={twilioNums.filter((n) => !numbers.some((x) => x.number === n))} onImported={refreshNumbers} />
+                    )}
+                    {numbers.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                            {numbers.map((n) => (
+                                <Badge key={n.id} tone="green" dot>
+                                    {n.number} · in Vapi{n.assistantId ? " · agent attached" : ""}
+                                </Badge>
+                            ))}
+                        </div>
+                    )}
+                    <Callout tone="slate">
+                        Calling outside the US (e.g. India)? In Twilio open <b>Voice → Settings → Geo permissions</b> and enable that country. Trial accounts can only call numbers you verified in Twilio.
+                    </Callout>
+                </div>
+            </Step>
+
+            <Step n={5} title="Connect your AI key for call analysis" done={sAi} active={current === 5} icon={ShieldCheck}>
+                <AiKeyCard />
+            </Step>
+
+            <Step n={6} title="Build and deploy your agent" done={s5} active={current === 6} icon={Rocket}>
+                <div className="space-y-4">
+                    <Steps
+                        items={[
+                            <>Open <b>Agents</b> and create one (or use a template). Seven steps: basics, voice, prompt &amp; knowledge, behaviour &amp; tools, phone number, call analysis, deploy &amp; test.</>,
+                            <>Everything is saved to your workspace as you go — you can leave and continue later.</>,
+                            <>On the last step press <b>Deploy to Vapi</b>, then <b>Call me</b> to hear it. Then create a campaign.</>,
+                        ]}
+                    />
+                    <Button variant="primary" icon={Waves} onClick={onGoToBuilder}>
+                        Go to Agents
+                    </Button>
+                </div>
+            </Step>
+
+            {current === 6 && (
+                <div className="glass flex items-center gap-4 rounded-2xl p-5" style={{ borderColor: "rgba(52,211,153,0.4)" }}>
+                    <Rocket size={22} style={{ color: "#34D399" }} />
+                    <div>
+                        <p className="text-[14.5px] font-semibold text-white">You&apos;re live</p>
+                        <p className="text-[12.5px]" style={{ color: "var(--text-3)" }}>Every call is now recorded, transcribed and scored automatically.</p>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+

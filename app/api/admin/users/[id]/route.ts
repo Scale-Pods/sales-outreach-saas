@@ -1,0 +1,15 @@
+import { HttpError, handle } from "@/lib/vapi/server";
+import { auth, db, eq } from "@/lib/supabase/admin";
+import { requirePlatformAdmin } from "@/lib/admin/server";
+
+type Ctx = { params: Promise<{ id: string }> };
+
+/** Deletes a login (their workspace stays — delete it separately if needed). */
+export const DELETE = handle(async (_req, ctx: Ctx) => {
+    const admin = await requirePlatformAdmin();
+    const id = (await ctx.params).id;
+    if (id === admin.userId) throw new HttpError(400, "You can't delete your own login.");
+    await db.remove(`workspace_members?user_id=${eq(id)}`).catch(() => {});
+    await auth.deleteUser(id);
+    return { ok: true };
+});

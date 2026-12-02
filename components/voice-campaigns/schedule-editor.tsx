@@ -1,0 +1,188 @@
+"use client";
+
+import { useMemo } from "react";
+import { CalendarDays, Check, Clock, Plus, Trash2 } from "lucide-react";
+import { Button, Field, NumberStepper, Select, TimeSelect, cx } from "@/components/saas/ui";
+
+export type CallSchedule = {
+    timezone: string;
+    days: string[];
+    windowStart: string;
+    windowEnd: string;
+    calls: { gapDays: number; time: string | null }[];
+};
+
+export const DAY_LABELS: [string, string][] = [
+    ["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"],
+];
+
+export function defaultSchedule(maxCalls = 3): CallSchedule {
+    const tz = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" : "UTC";
+    const calls = [
+        { gapDays: 0, time: null },
+        { gapDays: 2, time: "15:00" },
+        { gapDays: 3, time: "11:00" },
+        { gapDays: 4, time: "16:00" },
+        { gapDays: 5, time: "11:00" },
+        { gapDays: 7, time: "15:00" },
+    ].slice(0, Math.max(1, Math.min(maxCalls, 3)));
+    return { timezone: tz, days: ["mon", "tue", "wed", "thu", "fri"], windowStart: "10:00", windowEnd: "18:00", calls };
+}
+
+const TIMEZONES = (() => {
+    try {
+        const list = (Intl as any).supportedValuesOf?.("timeZone") as string[] | undefined;
+        if (list?.length) return list;
+    } catch {
+        /* older browsers */
+    }
+    return ["UTC", "Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Europe/London", "Europe/Berlin", "America/New_York", "America/Chicago", "America/Los_Angeles", "Australia/Sydney"];
+})();
+
+export function scheduleSummary(s: CallSchedule) {
+    const days = DAY_LABELS.filter(([d]) => s.days?.includes(d)).map(([, l]) => l);
+    const dayText = days.length === 7 ? "Every day" : days.length === 5 && !s.days.includes("sat") && !s.days.includes("sun") ? "Mon–Fri" : days.join(", ");
+    return `${s.calls.length} call${s.calls.length === 1 ? "" : "s"} · ${dayText} · ${s.windowStart}–${s.windowEnd} (${s.timezone})`;
+}
+
+/** Lets the user choose preferred days, calling hours, and for each call the gap after the previous call and its time. */
+export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: CallSchedule; onChange: (v: CallSchedule) => void; maxCalls: number; maxDays: number }) {
+    const set = (p: Partial<CallSchedule>) => onChange({ ...value, ...p });
+    const setCall = (i: number, p: Partial<CallSchedule["calls"][number]>) => set({ calls: value.calls.map((c, j) => (j === i ? { ...c, ...p } : c)) });
+    const toggleDay = (d: string) => set({ days: value.days.includes(d) ? value.days.filter((x) => x !== d) : [...value.days, d] });
+
+    const timeline = useMemo(() => {
+        let day = 0;
+        return value.calls.map((c, i) => {
+            day += i === 0 ? Math.max(0, c.gapDays) : Math.max(0, c.gapDays);
+            return day;
+        });
+    }, [value.calls]);
+    const lastDay = timeline[timeline.length - 1] ?? 0;
+    const tooLong = lastDay >= maxDays;
+
+    const dayPreset = (days: string[]) => set({ days });
+    const tzOptions = (TIMEZONES.includes(value.timezone) ? TIMEZONES : [value.timezone, ...TIMEZONES]).map((t) => ({ value: t, label: t.replace(/_/g, " ") }));
+    const badWindow = value.windowStart >= value.windowEnd;
+
+    return (
+        <div className="space-y-6">
+            {/* when calls may happen */}
+            <div className="glass-inset rounded-2xl p-4">
+                <p className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-white">
+                    <Clock size={15} className="text-[#A78BFA]" /> Calling hours
+                </p>
+                <div className="grid gap-4 sm:grid-cols-3">
+                    <Field label="Timezone" hint="Calling hours are in this timezone.">
+                        <Select value={value.timezone} onChange={(e) => set({ timezone: e.target.value })} options={tzOptions} />
+                    </Field>
+                    <Field label="From">
+                        <TimeSelect value={value.windowStart} onChange={(v) => set({ windowStart: v })} />
+                    </Field>
+                    <Field label="Until">
+                        <TimeSelect value={value.windowEnd} onChange={(v) => set({ windowEnd: v })} />
+                    </Field>
+                </div>
+                {badWindow && <p className="mt-2 text-[12px] text-[#FCA5A5]">“Until” must be later than “From”.</p>}
+
+                <div className="mt-5">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[12.5px] font-semibold text-white">Preferred calling days</p>
+                        <div className="flex gap-1.5">
+                            {[
+                                ["Weekdays", ["mon", "tue", "wed", "thu", "fri"]],
+                                ["Every day", DAY_LABELS.map(([d]) => d)],
+                                ["Mon–Sat", ["mon", "tue", "wed", "thu", "fri", "sat"]],
+                            ].map(([l, d]) => (
+                                <button key={l as string} type="button" onClick={() => dayPreset(d as string[])} className="rounded-md px-2 py-1 text-[11.5px] font-medium text-white/55 hover:bg-white/[0.06] hover:text-white">
+                                    {l as string}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-7 gap-1.5">
+                        {DAY_LABELS.map(([d, l]) => {
+                            const on = value.days.includes(d);
+                            return (
+                                <button
+                                    key={d}
+                                    type="button"
+                                    aria-pressed={on}
+                                    onClick={() => toggleDay(d)}
+                                    className={cx("flex h-10 items-center justify-center gap-1 rounded-lg text-[12.5px] font-semibold transition-colors")}
+                                    style={on ? { background: "rgba(167,139,250,0.18)", border: "1px solid rgba(167,139,250,0.55)", color: "#EDE9FE" } : { background: "rgba(255,255,255,0.03)", border: "1px solid var(--line)", color: "var(--text-3)" }}
+                                >
+                                    {on && <Check size={12} />} {l}
+                                </button>
+                            );
+                        })}
+                    </div>
+                    <p className="mt-1.5 text-[11.5px]" style={{ color: "var(--text-3)" }}>
+                        {value.days.length === 0 ? <span className="text-[#FCA5A5]">Pick at least one day.</span> : "A call that falls on another day moves to the next preferred day."}
+                    </p>
+                </div>
+            </div>
+
+            {/* the call sequence */}
+            <div>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <p className="flex items-center gap-2 text-[13px] font-semibold text-white">
+                        <CalendarDays size={15} className="text-[#A78BFA]" /> Calls per lead
+                    </p>
+                    <span className="text-[11.5px]" style={{ color: "var(--text-3)" }}>
+                        Your plan: up to {maxCalls} calls within {maxDays} days
+                    </span>
+                </div>
+
+                <ol className="relative space-y-3 border-l pl-5" style={{ borderColor: "rgba(167,139,250,0.3)" }}>
+                    {value.calls.map((c, i) => (
+                        <li key={i} className="relative">
+                            <span className="absolute -left-[31px] top-4 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ background: "linear-gradient(135deg,#8B5CF6,#6366F1)" }}>
+                                {i + 1}
+                            </span>
+                            <div className="glass-inset rounded-xl p-3.5">
+                                <div className="mb-3 flex items-center justify-between gap-2">
+                                    <p className="text-[13px] font-semibold text-white">
+                                        Call {i + 1} <span className="font-normal text-white/40">· day {timeline[i]}</span>
+                                    </p>
+                                    {value.calls.length > 1 && (
+                                        <button type="button" onClick={() => set({ calls: value.calls.filter((_, j) => j !== i) })} className="flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] text-white/45 hover:bg-red-500/10 hover:text-red-300" aria-label={`Remove call ${i + 1}`}>
+                                            <Trash2 size={12} /> Remove
+                                        </button>
+                                    )}
+                                </div>
+                                <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)_150px]">
+                                    <Field label={i === 0 ? "Days after the lead is added" : `Days after call ${i}`}>
+                                        <NumberStepper value={c.gapDays} min={0} max={i === 0 ? Math.max(0, maxDays - 1) : 60} onChange={(v) => setCall(i, { gapDays: v })} suffix={c.gapDays === 1 ? "day" : "days"} />
+                                    </Field>
+                                    <Field label="When">
+                                        <Select
+                                            value={c.time ? "at" : "asap"}
+                                            onChange={(e) => setCall(i, { time: e.target.value === "at" ? c.time || value.windowStart : null })}
+                                            options={[
+                                                { value: "asap", label: i === 0 && c.gapDays === 0 ? "Right away" : "As soon as calling hours start", hint: i === 0 && c.gapDays === 0 ? "Within seconds of upload, inside calling hours" : "First free line in the calling window" },
+                                                { value: "at", label: "At a set time", hint: "Pick the exact time below" },
+                                            ]}
+                                        />
+                                    </Field>
+                                    <Field label="Time">
+                                        {c.time ? <TimeSelect value={c.time} onChange={(v) => setCall(i, { time: v })} /> : <div className="sp-input flex h-10 items-center text-[12.5px] text-white/35">Automatic</div>}
+                                    </Field>
+                                </div>
+                            </div>
+                        </li>
+                    ))}
+                </ol>
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                    <Button size="sm" variant="secondary" icon={Plus} disabled={value.calls.length >= maxCalls} onClick={() => set({ calls: [...value.calls, { gapDays: 2, time: null }] })}>
+                        Add call {value.calls.length + 1}
+                    </Button>
+                    <span className="text-[11.5px]" style={{ color: tooLong ? "#FCA5A5" : "var(--text-3)" }}>
+                        {tooLong ? `Last call on day ${lastDay}: must be before day ${maxDays}` : `Sequence length: ${lastDay + 1} day${lastDay ? "s" : ""}`}
+                    </span>
+                </div>
+            </div>
+        </div>
+    );
+}

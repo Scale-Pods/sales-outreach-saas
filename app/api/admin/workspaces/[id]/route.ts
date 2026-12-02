@@ -1,0 +1,109 @@
+import { HttpError, handle } from "@/lib/vapi/server";
+import { SupabaseError, auth, db, eq, storage } from "@/lib/supabase/admin";
+import { mask, maskSecrets, requirePlatformAdmin } from "@/lib/admin/server";
+
+type Ctx = { params: Promise<{ id: string }> };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function workspace(ctx: Ctx) {
+    const id = (await ctx.params).id;
+    if (!UUID.test(id)) throw new HttpError(404, "Workspace not found");
+    const w = (await db.get<any[]>(`workspaces?id=${eq(id)}&select=*`))[0];
+    if (!w) throw new HttpError(404, "Workspace not found");
+    return w;
+}
+
+/** Everything about one workspace: members, keys (masked), settings, agents, campaigns, recent calls and errors. */
+export const GET = handle(async (_req, ctx: Ctx) => {
+    await requirePlatformAdmin();
+    const w = await workspace(ctx);
+    const q = (path: string) => db.get<any[]>(path).catch(() => []);
+    const [members, users, settings, creds, agents, campaigns, calls, attempts, kb, appSettings, runs, tickets] = await Promise.all([
+        q(`workspace_members?workspace_id=${eq(w.id)}&select=user_id,role,created_at`),
+        auth.listUsers().catch(() => []),
+        q(`workspace_voice_settings?workspace_id=${eq(w.id)}&select=*`),
+        q(`workspace_credentials?workspace_id=${eq(w.id)}&select=provider,label,status,verified_at,last_error,updated_at`),
+        q(`voice_agents?workspace_id=${eq(w.id)}&select=id,name,status,step,vapi_assistant_id,phone_number_id,ring_timeout_seconds,variables,deployed_at,last_error,updated_at&order=updated_at.desc`),
+        q(`campaigns?workspace_id=${eq(w.id)}&select=id,name,status,voice_enabled,voice_assistant_id,voice_phone_number_id,created_at,updated_at&order=created_at.desc&limit=100`),
+        q(`voice_call_log?workspace_id=${eq(w.id)}&select=call_id,campaign_name,lead_name,phone,call_no,source,agent_name,status,attempt_outcome,ended_reason,sentiment,lead_status,duration_seconds,cost_usd,analysis_status,started_at&order=started_at.desc&limit=30`),
+        q(`voice_call_attempts?workspace_id=${eq(w.id)}&select=id,campaign_id,call_no,status,scheduled_for,attempts,vapi_call_id,error,updated_at&order=updated_at.desc&limit=40`),
+        q(`voice_kb_sources?workspace_id=${eq(w.id)}&select=id,agent_id,kind,title,url,status,pages,chunks,error,updated_at&order=updated_at.desc&limit=50`),
+        q(`workspace_settings?workspace_id=${eq(w.id)}&select=key,value,updated_at&order=key.asc`),
+        q(`voice_workflow_runs?workspace_id=${eq(w.id)}&select=workflow,event,status,call_id,summary,created_at&order=created_at.desc&limit=40`),
+        q(`support_tickets?workspace_id=${eq(w.id)}&select=ticket_number,subject,status,priority,created_at&order=created_at.desc&limit=20`),
+    ]);
+    const email = new Map(users.map((u) => [u.id, u.email]));
+    const keys = await Promise.all(
+        creds.map(async (c) => ({
+            ...c,
+            values: maskSecrets(await db.rpc<Record<string, unknown> | null>("voice_get_credential", { p_workspace_id: w.id, p_provider: c.provider, p_label: c.label ?? "default" }).catch(() => null)),
+        })),
+    );
+    const s = settings[0] ?? null;
+    return {
+        workspace: { ...w, owner_email: email.get(w.owner_id) ?? null },
+        members: members.map((m) => ({ ...m, email: email.get(m.user_id) ?? null })),
+        settings: s ? { ...s, webhook_token: s.webhook_token ? mask(String(s.webhook_token)) : null } : null,
+        credentials: keys,
+        agents,
+        campaigns,
+        calls,
+        attempts,
+        kb,
+        appSettings: appSettings.map((r) => ({ ...r, value: maskSecrets(r.value) })),
+        runs,
+        tickets,
+    };
+});
+
+/** { name?, plan_id?, voice: { enabled?, paused? } } — concurrency stays a database-only change. */
+export const PATCH = handle(async (req, ctx: Ctx) => {
+    await requirePlatformAdmin();
+    const w = await workspace(ctx);
+    const b = (await req.json().catch(() => ({}))) as { name?: string; plan_id?: string; voice?: { enabled?: boolean; paused?: boolean } };
+    const patch: Record<string, unknown> = {};
+    if (typeof b.name === "string" && b.name.trim()) patch.name = b.name.trim().slice(0, 80);
+    if (typeof b.plan_id === "string" && b.plan_id.trim()) patch.plan_id = b.plan_id.trim();
+    if (Object.keys(patch).length) await db.update(`workspaces?id=${eq(w.id)}`, patch);
+    const v: Record<string, unknown> = {};
+    if (typeof b.voice?.enabled === "boolean") v.enabled = b.voice.enabled;
+    if (typeof b.voice?.paused === "boolean") v.paused = b.voice.paused;
+    if (Object.keys(v).length) await db.update(`workspace_voice_settings?workspace_id=${eq(w.id)}`, v);
+    return { ok: true };
+});
+
+/**
+ * Permanently deletes the workspace and all its data (+ recordings, + Vault keys).
+ * ?users=1 also deletes the logins that belong to no other workspace.
+ */
+export const DELETE = handle(async (req, ctx: Ctx) => {
+    const admin = await requirePlatformAdmin();
+    const w = await workspace(ctx);
+    if (w.id === admin.homeWorkspaceId || w.id === admin.workspaceId) throw new HttpError(400, "You can't delete the workspace you are signed in to (or viewing). Switch back first.");
+    const alsoUsers = new URL(req.url).searchParams.get("users") === "1";
+
+    const members = await db.get<{ user_id: string }[]>(`workspace_members?workspace_id=${eq(w.id)}&select=user_id`).catch(() => []);
+    const recordings = await storage.removeFolder("voice-recordings", w.id).catch(() => 0);
+    let result: { ok: boolean; deleted?: Record<string, number>; error?: string };
+    try {
+        result = await db.rpc("platform_delete_workspace", { p_workspace_id: w.id });
+    } catch (e) {
+        if (e instanceof SupabaseError && /platform_delete_workspace|schema cache|does not exist/i.test(e.message))
+            throw new HttpError(503, "Run supabase/migrations/20261128_platform_admin.sql in the Supabase SQL editor first.");
+        throw e;
+    }
+    if (!result?.ok) throw new HttpError(400, result?.error || "Could not delete the workspace");
+
+    let usersDeleted = 0;
+    if (alsoUsers) {
+        for (const m of members) {
+            if (m.user_id === admin.userId) continue;
+            const other = await db.get<any[]>(`workspace_members?user_id=${eq(m.user_id)}&select=workspace_id&limit=1`).catch(() => [1]);
+            if (other.length) continue;
+            const owns = await db.get<any[]>(`workspaces?owner_id=${eq(m.user_id)}&select=id&limit=1`).catch(() => [1]);
+            if (owns.length) continue;
+            await auth.deleteUser(m.user_id).then(() => usersDeleted++).catch(() => {});
+        }
+    }
+    return { ok: true, deleted: result.deleted ?? {}, recordings, usersDeleted };
+});
