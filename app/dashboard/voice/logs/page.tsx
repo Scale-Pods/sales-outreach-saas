@@ -127,7 +127,7 @@ export default function VoiceCallLogsPage() {
                 />
                 <Select value={f.sentiment} onChange={(e) => set({ sentiment: e.target.value })} options={[{ value: "", label: "Any sentiment" }, ...Object.keys(SENT_TONE).map((s) => ({ value: s, label: label(s) }))]} />
                 <Select value={f.range} onChange={(e) => set({ range: e.target.value })} options={RANGES} />
-                <Select value={f.replyTrack} onChange={(e) => set({ replyTrack: e.target.value })} options={[{ value: "", label: "All calls" }, { value: "1", label: "call_reply_track only" }]} />
+                <Select value={f.replyTrack} onChange={(e) => set({ replyTrack: e.target.value })} options={[{ value: "", label: "All calls" }, { value: "1", label: "Real conversations only" }]} />
             </div>
 
             {error ? (
@@ -165,7 +165,7 @@ export default function VoiceCallLogsPage() {
                                         <td className="px-4 py-3" style={{ color: "var(--text-2)" }}>{c.agent_name || "—"}</td>
                                         <td className="px-4 py-3">
                                             <Badge tone={outcome(c) === "completed" ? "green" : outcome(c) === "failed" ? "red" : "slate"}>{label(outcome(c))}</Badge>
-                                            {c.call_reply_track && <Badge tone="amber" className="ml-1">reply track</Badge>}
+                                            {c.call_reply_track && <Badge tone="amber" className="ml-1">contacted</Badge>}
                                         </td>
                                         <td className="px-4 py-3">{c.sentiment ? <Badge tone={SENT_TONE[c.sentiment] ?? "violet"}>{label(c.sentiment)}</Badge> : c.analysis_status === "pending" && c.status === "ended" ? <span style={{ color: "var(--text-3)" }}>analysing…</span> : "—"}</td>
                                         <td className="px-4 py-3 tabular-nums" style={{ color: "var(--text-2)" }}>{c.duration_seconds != null ? `${Math.round(Number(c.duration_seconds))}s` : "—"}</td>

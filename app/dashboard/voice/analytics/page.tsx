@@ -8,7 +8,7 @@ import { VoiceStats } from "@/components/voice-campaigns/voice-stats";
 export default function VoiceAnalyticsPage() {
     return (
         <Page>
-            <PageHeader icon={BarChart3} accent="#A78BFA" eyebrow="Voice · Analytics" title="Voice analytics" description="Connection rate, sentiment and call_reply_track per campaign and per agent." />
+            <PageHeader icon={BarChart3} accent="#A78BFA" eyebrow="Voice · Analytics" title="Voice analytics" description="Connection rate, sentiment and real conversations per campaign and per agent." />
             <VoiceStats detailed />
         </Page>
     );

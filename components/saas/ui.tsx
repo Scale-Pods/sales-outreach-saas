@@ -4,7 +4,7 @@ import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, ComponentType, CSSProperties, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, Clock, Copy, Eye, EyeOff, Info, Loader2, Minus, Plus, X } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, Copy, Eye, EyeOff, Info, Loader2, Minus, Plus, X } from "lucide-react";
 import * as RSelect from "@radix-ui/react-select";
 import * as RCheckbox from "@radix-ui/react-checkbox";
 
@@ -205,6 +205,37 @@ export function Input({ className, mono, ...props }: InputHTMLAttributes<HTMLInp
     return <input className={cx("sp-input", mono && "mono", className)} {...props} />;
 }
 
+/** Whole-number field with − and + buttons. Typing works too; the value stays between min and max. */
+export function NumberInput({ value, onChange, min = 0, max = Number.MAX_SAFE_INTEGER, step = 1, className, disabled, "aria-label": ariaLabel }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; className?: string; disabled?: boolean; "aria-label"?: string }) {
+    const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n)));
+    const btn = "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-white/70 transition-colors hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-30";
+    return (
+        <div className={cx("sp-input flex items-center gap-1 !px-1 focus-within:!border-indigo-500/75", disabled && "opacity-50", className)}>
+            <button type="button" className={btn} aria-label="Decrease" disabled={disabled || value <= min} onClick={() => onChange(clamp(value - step))}>
+                <Minus size={14} />
+            </button>
+            <input
+                inputMode="numeric"
+                aria-label={ariaLabel}
+                disabled={disabled}
+                value={Number.isFinite(value) ? String(value) : ""}
+                onChange={(e) => {
+                    const d = e.target.value.replace(/\D/g, "");
+                    onChange(d === "" ? min : clamp(Number(d)));
+                }}
+                onKeyDown={(e) => {
+                    if (e.key === "ArrowUp") (e.preventDefault(), onChange(clamp(value + step)));
+                    if (e.key === "ArrowDown") (e.preventDefault(), onChange(clamp(value - step)));
+                }}
+                className="h-full w-full min-w-0 bg-transparent text-center text-[13.5px] tabular-nums text-white outline-none"
+            />
+            <button type="button" className={btn} aria-label="Increase" disabled={disabled || value >= max} onClick={() => onChange(clamp(value + step))}>
+                <Plus size={14} />
+            </button>
+        </div>
+    );
+}
+
 export function Textarea({ className, mono, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement> & { mono?: boolean }) {
     return <textarea className={cx("sp-input", mono && "mono", className)} {...props} />;
 }
@@ -322,8 +353,7 @@ export function TimeSelect({ value, onChange, step = 15, className, disabled }: 
     }
     return (
         <div className={cx("relative", className)}>
-            <Clock size={14} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-white/40" />
-            <Select className="pl-9" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} options={opts} />
+            <Select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} options={opts} />
         </div>
     );
 }
@@ -772,6 +802,8 @@ export function toast(title: string, opts: { description?: string; tone?: ToastI
 
 export function Toaster() {
     const [items, setItems] = useState<ToastItem[]>([]);
+    const [mounted, setMounted] = useState(false);
+    useEffect(() => setMounted(true), []);
     useEffect(() => {
         const onToast = (e: Event) => {
             const d = (e as CustomEvent).detail;
@@ -782,7 +814,8 @@ export function Toaster() {
         window.addEventListener("sp:toast", onToast);
         return () => window.removeEventListener("sp:toast", onToast);
     }, []);
-    return (
+    if (!mounted) return null;
+    return createPortal(
         <div data-guide-allow className="pointer-events-none fixed bottom-5 left-1/2 z-[600] flex w-[min(380px,calc(100vw-32px))] -translate-x-1/2 flex-col gap-2">
             {items.map((t) => {
                 const color = t.tone === "error" ? "#F87171" : t.tone === "info" ? "#93C5FD" : "#34D399";
@@ -797,7 +830,8 @@ export function Toaster() {
                     </div>
                 );
             })}
-        </div>
+        </div>,
+        document.body,
     );
 }
 

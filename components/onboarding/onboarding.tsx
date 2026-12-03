@@ -1020,9 +1020,23 @@ function Spotlight({ id, tour, nav, onRects }: { id: string; tour?: boolean; nav
         };
         tick();
         const allowed = `${sel}, [data-guide-allow], [role="dialog"], [role="listbox"], [role="menu"], [data-radix-popper-content-wrapper]`;
+        const OPEN_POPUP = '[data-radix-popper-content-wrapper], [role="listbox"], [role="menu"]';
+        let dismissing = false;
         const block = (e: Event) => {
             const t = e.target;
             if (!(t instanceof Element) || !document.querySelector(sel) || t.closest(allowed)) return;
+            // a dropdown is open: let this press reach it so it closes, then swallow the click quietly
+            if (e.type === "pointerdown" && document.querySelector(OPEN_POPUP)) {
+                dismissing = true;
+                return;
+            }
+            if (dismissing) {
+                if (e.type === "mousedown") return;
+                dismissing = false;
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
             e.preventDefault();
             e.stopPropagation();
             if (e.type === "click" && Date.now() - lastToast > 4000) {

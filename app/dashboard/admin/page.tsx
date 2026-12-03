@@ -293,7 +293,7 @@ function WorkspaceDetail({ id, onBack, onViewAs }: { id: string; onBack: () => v
                     <div className="grid gap-2 text-[12px] sm:grid-cols-3 lg:grid-cols-4">
                         {["enabled", "paused", "max_concurrent", "concurrency_unlocked", "daily_cap", "timezone", "call_days", "call_window_start", "call_window_end", "ring_timeout_seconds", "max_call_seconds", "reply_track_seconds", "short_call_seconds", "stop_on_positive", "stop_on_dnd", "stop_on_reply_track"].map((k) => (
                             <div key={k} className="glass-inset rounded-lg px-3 py-2">
-                                <p className="text-[10.5px] uppercase tracking-[0.06em]" style={{ color: "var(--text-3)" }}>{k}</p>
+                                <p className="text-[10.5px] uppercase tracking-[0.06em]" style={{ color: "var(--text-3)" }}>{k === "reply_track_seconds" ? "real_conversation_seconds" : k === "stop_on_reply_track" ? "stop_on_contacted" : k}</p>
                                 <p className="mt-0.5 truncate text-white">{Array.isArray(s[k]) ? s[k].join(", ") : String(s[k] ?? "—")}</p>
                             </div>
                         ))}

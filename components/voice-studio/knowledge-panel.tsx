@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookOpen, FileText, Globe, HelpCircle, Loader2, Plus, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
-import { Badge, Button, Callout, Card, Field, Input, Textarea, fmtDate, toast } from "@/components/saas/ui";
+import { BookOpen, ChevronDown, FileText, Globe, HelpCircle, Loader2, Plus, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
+import { Badge, Button, Callout, Card, Field, Input, NumberInput, Textarea, fmtDate, toast } from "@/components/saas/ui";
 import { api } from "@/lib/voice/agents-client";
 
 const ACCENT = "#A78BFA";
@@ -16,7 +16,8 @@ const TONE = { queued: "slate", crawling: "amber", ready: "green", error: "red" 
  * Websites are crawled by the n8n "Knowledge base" workflow; during a call the agent's
  * search_knowledge_base tool searches these chunks (n8n webhook -> Postgres full-text search).
  */
-export function KnowledgePanel({ agentId }: { agentId: string }) {
+export function KnowledgePanel({ agentId, deployedAt }: { agentId: string; deployedAt?: string | null }) {
+    const [howOpen, setHowOpen] = useState(false);
     const [sources, setSources] = useState<Source[] | null>(null);
     const [mode, setMode] = useState<"website" | "faq" | "text" | "file" | null>(null);
     const [busy, setBusy] = useState(false);
@@ -88,6 +89,8 @@ export function KnowledgePanel({ agentId }: { agentId: string }) {
     };
 
     const ready = (sources ?? []).filter((s) => s.status === "ready");
+    // the search tool is attached to the live agent at deploy time, only if knowledge was ready then
+    const needsRedeploy = !!deployedAt && ready.length > 0 && ready.every((s) => new Date(s.created_at) > new Date(deployedAt));
 
     return (
         <Card
@@ -97,13 +100,45 @@ export function KnowledgePanel({ agentId }: { agentId: string }) {
             accent={ACCENT}
             actions={<Badge tone={ready.length ? "green" : "slate"}>{ready.length} ready · {ready.reduce((n, s) => n + s.chunks, 0)} passages</Badge>}
         >
+            <div className="glass-inset mb-3 rounded-xl">
+                <button type="button" onClick={() => setHowOpen((v) => !v)} className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left">
+                    <span className="text-[12.5px] font-semibold text-white">How the agent uses this knowledge</span>
+                    <ChevronDown size={15} className={`shrink-0 text-white/50 transition-transform ${howOpen ? "rotate-180" : ""}`} />
+                </button>
+                {howOpen && (
+                    <div className="space-y-2 border-t px-3.5 pb-3.5 pt-3 text-[12.5px] leading-relaxed" style={{ borderColor: "var(--line)", color: "var(--text-2)" }}>
+                        <p>
+                            <b className="text-white">All four go to the same place.</b> Whatever you add (website, FAQs, a document or pasted text) is split into short passages and saved in your workspace for this agent only. Nothing goes into the prompt, so it can be as long as you like.
+                        </p>
+                        <p>
+                            <b className="text-white">During a call</b>, when a lead asks a factual question (“How much is it?”, “Do you work in Dubai?”, “What&apos;s your refund policy?”), the agent says “One moment, let me check that”, searches these passages and answers in its own words from the best matches. If nothing matches, it says it will check with the team instead of guessing.
+                        </p>
+                        <ul className="list-disc space-y-1 pl-5">
+                            <li><b className="text-white">Website</b>: your public pages (services, about, pricing). Use ↻ to read it again after you change the site.</li>
+                            <li><b className="text-white">FAQs</b>: the exact answers you want given to common questions and objections. Best for short, precise facts.</li>
+                            <li><b className="text-white">Document</b>: brochures, price lists, product sheets, policies (PDF, TXT, MD, CSV).</li>
+                            <li><b className="text-white">Paste text</b>: anything not on your site, like current offers, internal pricing or delivery times.</li>
+                        </ul>
+                        <p>
+                            How to behave on the call (tone, steps, what to ask) belongs in the <b className="text-white">system prompt</b> above. Facts the lead might ask about belong here. Use <i>Test it</i> below to see exactly what the agent would receive.
+                        </p>
+                    </div>
+                )}
+            </div>
+
+            {needsRedeploy && (
+                <div className="mb-3"><Callout tone="amber" title="Deploy the agent again to switch this on">
+                    The agent went live before it had any knowledge, so it doesn&apos;t search yet. Press Deploy in the last step once. After that, anything you add here is used straight away.
+                </Callout></div>
+            )}
+
             <div className="grid gap-2 sm:grid-cols-4">
                 {(
                     [
                         { k: "website", icon: Globe, t: "Crawl a website", d: "Reads your site's pages" },
-                        { k: "faq", icon: HelpCircle, t: "Add FAQs", d: "Question + answer pairs" },
-                        { k: "file", icon: Upload, t: "Upload a document", d: "PDF, TXT, MD, CSV" },
-                        { k: "text", icon: FileText, t: "Paste text", d: "Pricing, policies, scripts" },
+                        { k: "faq", icon: HelpCircle, t: "Add FAQs", d: "Exact answers to common questions" },
+                        { k: "file", icon: Upload, t: "Upload a document", d: "Brochures, price lists · PDF, TXT, MD, CSV" },
+                        { k: "text", icon: FileText, t: "Paste text", d: "Offers, pricing, policies" },
                     ] as const
                 ).map((o) => (
                     <button
@@ -124,16 +159,19 @@ export function KnowledgePanel({ agentId }: { agentId: string }) {
             </div>
 
             {mode === "website" && (
-                <div className="glass-inset mt-3 grid gap-3 rounded-xl p-3.5 md:grid-cols-[1fr_140px_auto] md:items-end">
-                    <Field label="Website" hint="We follow links on the same site, starting from this page.">
-                        <Input value={url} placeholder="https://yourcompany.com" onChange={(e) => setUrl(e.target.value)} />
-                    </Field>
-                    <Field label="Max pages">
-                        <Input type="number" min={1} max={50} value={maxPages} onChange={(e) => setMaxPages(Number(e.target.value))} />
-                    </Field>
-                    <Button variant="primary" icon={Globe} loading={busy} disabled={!url.trim()} onClick={() => add({ kind: "website", url, maxPages }, () => setUrl(""))}>
-                        Crawl
-                    </Button>
+                <div className="glass-inset mt-3 rounded-xl p-3.5">
+                    <div className="grid gap-3 md:grid-cols-[1fr_150px_auto] md:items-end">
+                        <Field label="Website">
+                            <Input value={url} placeholder="https://yourcompany.com" onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && url.trim() && !busy && add({ kind: "website", url, maxPages }, () => setUrl(""))} />
+                        </Field>
+                        <Field label="Max pages">
+                            <NumberInput min={1} max={50} value={maxPages} onChange={setMaxPages} aria-label="Max pages" />
+                        </Field>
+                        <Button variant="primary" icon={Globe} loading={busy} disabled={!url.trim()} onClick={() => add({ kind: "website", url, maxPages }, () => setUrl(""))} className="h-10">
+                            Crawl
+                        </Button>
+                    </div>
+                    <p className="sp-hint">We start from this page and follow links on the same site, up to {maxPages} page{maxPages === 1 ? "" : "s"} (1–50). Usually done in under a minute.</p>
                 </div>
             )}
             {mode === "faq" && (

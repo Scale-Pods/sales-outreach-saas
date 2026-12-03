@@ -17,7 +17,7 @@ type Row = {
 };
 
 const connected = (r: Row) =>
-    (r.attempt_outcome ?? r.outcome_status) === "completed" && !r.is_voicemail && !["voicemail", "no_answer", "ai_screener"].includes(r.sentiment ?? "");
+    (r.attempt_outcome ?? r.outcome_status) === "completed" && r.call_reply_track !== null && !r.is_voicemail && !["voicemail", "no_answer", "ai_screener", "gatekeeper"].includes(r.sentiment ?? "");
 
 /** Voice overview + analytics for the workspace (real calls only), ?days=7|30|90|0 */
 export const GET = handle(async (req) => {

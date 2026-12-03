@@ -331,7 +331,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
             {result && (
                 <Callout tone={result.invalid.length ? "amber" : "green"} title={`${result.added} added · ${result.scheduledCalls} calls queued`}>
                     {result.alreadyInCampaign > 0 && <p>{result.alreadyInCampaign} were already in this campaign.</p>}
-                    {result.replyTracked > 0 && <p>{result.replyTracked} already had a real call before (call_reply_track) — they are kept but will not be called again.</p>}
+                    {result.replyTracked > 0 && <p>{result.replyTracked} already had a real conversation before — they are kept but will not be called again.</p>}
                     {result.invalid.length > 0 && (
                         <p>
                             Skipped {result.invalid.length}: {result.invalid.slice(0, 5).map((x) => `row ${x.row} (${x.reason})`).join(", ")}

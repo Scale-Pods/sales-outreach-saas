@@ -76,7 +76,7 @@ export function VoiceStats({ detailed = false }: { detailed?: boolean }) {
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard label="Calls placed" value={t.calls} icon={Phone} accent={ACCENT} hint={`${t.talkMinutes} talk minutes`} />
                 <StatCard label="Connected" value={t.connected} icon={CheckCircle2} accent="#34D399" hint={`${pct(t.connected, t.calls)} of calls · avg ${t.avgDuration}s`} />
-                <StatCard label="call_reply_track" value={t.replyTracked} icon={Sparkles} accent="#F59E0B" hint="Real conversations — never called again" />
+                <StatCard label="Real conversations" value={t.replyTracked} icon={Sparkles} accent="#F59E0B" hint="Contacted · never called again" />
                 <StatCard label="Positive" value={t.positive} icon={Sparkles} accent="#F472B6" hint={pct(t.positive, t.connected) + " of connected"} />
                 <StatCard label="No answer" value={t.noAnswer} icon={PhoneMissed} accent="#94A3B8" />
                 <StatCard label="Voicemail" value={t.voicemail} icon={Voicemail} accent="#60A5FA" />
@@ -129,7 +129,7 @@ function GroupTable({ title, icon, rows }: { title: string; icon: typeof Rocket;
                         <th className="px-3 py-2 text-right font-semibold">Calls</th>
                         <th className="px-3 py-2 text-right font-semibold">Connected</th>
                         <th className="px-3 py-2 text-right font-semibold">Positive</th>
-                        <th className="px-5 py-2 text-right font-semibold">Reply track</th>
+                        <th className="px-5 py-2 text-right font-semibold">Real conversations</th>
                     </tr>
                 </thead>
                 <tbody>

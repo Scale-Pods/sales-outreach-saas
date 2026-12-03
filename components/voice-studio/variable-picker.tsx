@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Braces, Plus } from "lucide-react";
+import { Braces, ChevronDown, Plus } from "lucide-react";
 import { cx } from "@/components/saas/ui";
 import { AGENT_VARIABLES, LEAD_VARIABLES } from "@/lib/voice/agent";
 
@@ -92,8 +92,10 @@ export function VariableTextarea({
 
 /** Legend explaining the two kinds of variables. */
 export function VariableLegend({ vars }: { vars: string[] }) {
+    const [open, setOpen] = useState(false);
     const agentVars = vars.filter((v) => AGENT_VARIABLES.some((a) => a.key === v));
     const leadVars = vars.filter((v) => !AGENT_VARIABLES.some((a) => a.key === v));
+    const ownVars = leadVars.filter((v) => !LEAD_VARIABLES.some((l) => l.key === v));
     return (
         <div className="glass-inset rounded-xl px-3.5 py-3 text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
             <p>
@@ -105,6 +107,29 @@ export function VariableLegend({ vars }: { vars: string[] }) {
                     Used now: {agentVars.map((v) => <code key={v} className="mr-1 text-[#C4B5FD]">{`{{${v}}}`}</code>)}
                     {leadVars.map((v) => <code key={v} className="mr-1 text-[#5EEAD4]">{`{{${v}}}`}</code>)}
                 </p>
+            )}
+            <button type="button" onClick={() => setOpen((v) => !v)} className="mt-2 inline-flex items-center gap-1 text-[12px] font-semibold text-[#A5B4FC] hover:text-white">
+                <ChevronDown size={13} className={open ? "rotate-180 transition-transform" : "transition-transform"} /> How variables work (and what happens when you add one)
+            </button>
+            {open && (
+                <ol className="mt-2 list-decimal space-y-1.5 pl-5">
+                    <li>
+                        <b className="text-white">Your text is a template and is never rewritten.</b> Each <code>{"{{variable}}"}</code> is a blank that gets filled for every call. <i>“Hi {"{{first_name}}"}, I&apos;m calling from {"{{business_name}}"}”</i> becomes <i>“Hi Jane, I&apos;m calling from ScalePods”</i> for one lead and <i>“Hi Ravi…”</i> for the next.
+                    </li>
+                    <li>
+                        <b className="text-white">Adding your own variable</b> (type a name in “own variable…” and press Enter, e.g. <code>{"{{city}}"}</code> or <code>{"{{product}}"}</code>) adds a matching column to the leads template of every campaign that uses this agent.
+                        {ownVars.length > 0 && <> Yours now: {ownVars.map((v) => <code key={v} className="mr-1 text-[#FCD34D]">{v}</code>)}.</>}
+                    </li>
+                    <li>
+                        <b className="text-white">When a call is placed</b>, ScalePods sends that lead&apos;s row to the agent and every blank is filled with the lead&apos;s value. The agent also knows the values while it talks, so it can use them in answers.
+                    </li>
+                    <li>
+                        <b className="text-white">Empty cell = the blank is left out.</b> Write sentences that still sound right without it, or fill the column for every lead. When uploading, you&apos;ll see a warning for any variable no column was matched to.
+                    </li>
+                    <li>
+                        <b className="text-white">After adding a variable:</b> download the template again so it has the new column. Leads already uploaded keep the details they came with, so for them this blank stays empty. Add new variables before you upload leads. Then press <b className="text-white">Deploy</b> in the last step: changes here save to your workspace right away, but the live agent only updates when you deploy.
+                    </li>
+                </ol>
             )}
         </div>
     );

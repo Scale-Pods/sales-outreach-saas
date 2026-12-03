@@ -13,7 +13,7 @@ export default function VoiceOverviewPage() {
                 accent="#A78BFA"
                 eyebrow="Voice · Overview"
                 title="Voice overview"
-                description="Calls placed by your AI agents, how many connected, call_reply_track and AI sentiment — updated every 15 seconds."
+                description="Calls placed by your AI agents, how many connected, real conversations and AI sentiment — updated every 15 seconds."
                 actions={
                     <>
                         <Button variant="secondary" icon={Wand2} href="/dashboard/voice/setup#agents">Agent studio</Button>

@@ -51,6 +51,10 @@ export function cleanAnalysis(a: any): AgentAnalysis {
         if (bad) throw new HttpError(400, `"${bad}" is not a valid e-mail address`);
         out.alert_emails = [...new Set(list)].slice(0, 10) as string[];
     }
+    if (a.not_picked_labels !== undefined) {
+        const ok = ["voicemail", "gatekeeper", "ai_screener"];
+        out.not_picked_labels = [...new Set((Array.isArray(a.not_picked_labels) ? a.not_picked_labels : []).map(String).filter((x: string) => ok.includes(x)))] as AgentAnalysis["not_picked_labels"];
+    }
     if (a.alert_statuses !== undefined) out.alert_statuses = (Array.isArray(a.alert_statuses) ? a.alert_statuses : []).map((x: unknown) => String(x).slice(0, 60)).slice(0, 30);
     return out;
 }

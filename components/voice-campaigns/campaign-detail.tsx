@@ -184,7 +184,7 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
                 <StatCard label="Live now" value={s.live ?? 0} icon={Radio} accent="#2DD4BF" hint={`${s.due_now ?? 0} due now`} />
                 <StatCard label="Dialed" value={s.dialed ?? 0} icon={PhoneCall} accent="#60A5FA" hint={`${s.no_answer ?? 0} no answer · ${s.voicemail ?? 0} voicemail`} />
                 <StatCard label="Connected" value={s.connected ?? 0} icon={CheckCircle2} accent="#34D399" hint={`${s.failed ?? 0} failed`} />
-                <StatCard label="call_reply_track" value={s.reply_tracked ?? 0} icon={CheckCircle2} accent="#F59E0B" hint="Real conversations · never called again" />
+                <StatCard label="Real conversations" value={s.reply_tracked ?? 0} icon={CheckCircle2} accent="#F59E0B" hint="Contacted · never called again" />
                 <StatCard label="Positive" value={s.positive ?? 0} icon={CheckCircle2} accent="#F472B6" hint="AI sentiment" />
             </div>
 
@@ -224,7 +224,7 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
                                     <th className="px-5 py-2 font-semibold">Lead</th>
                                     <th className="px-3 py-2 font-semibold">Calls</th>
                                     <th className="px-3 py-2 font-semibold">Sentiment</th>
-                                    <th className="px-3 py-2 font-semibold">Reply track</th>
+                                    <th className="px-3 py-2 font-semibold">Contacted</th>
                                     <th className="px-3 py-2 font-semibold">Next call</th>
                                 </tr>
                             </thead>
@@ -266,7 +266,7 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
                                                     )}
                                                 </td>
                                                 <td className="px-3 py-2.5" style={{ color: "var(--text-2)" }}>
-                                                    {l.next_call_at ? (!active ? `${fmtDate(l.next_call_at, true)} · after launch` : new Date(l.next_call_at).getTime() <= Date.now() + 15000 ? "now (waiting for a free line / calling hours)" : fmtDate(l.next_call_at, true)) : l.voice_stop_reason ? `stopped (${l.voice_stop_reason})` : l.call_reply_track ? "done (reply tracked)" : "—"}
+                                                    {l.next_call_at ? (!active ? `${fmtDate(l.next_call_at, true)} · after launch` : new Date(l.next_call_at).getTime() <= Date.now() + 15000 ? "now (waiting for a free line / calling hours)" : fmtDate(l.next_call_at, true)) : l.voice_stop_reason ? `stopped (${l.voice_stop_reason})` : l.call_reply_track ? "done (contacted)" : "—"}
                                                 </td>
                                             </tr>
                                             {isOpen && (
@@ -339,7 +339,7 @@ function LeadCalls({ lead }: { lead: LeadRow }) {
                 <span>First connected: {lead.first_connected_at ? fmtDate(lead.first_connected_at, true) : "—"}</span>
                 <span>Lead status: {lead.voice_lead_status || "—"}</span>
                 <span>CRM: {label(lead.crm_status)}</span>
-                {lead.call_reply_track && <span>Reply tracked: {lead.call_reply_tracked_at ? fmtDate(lead.call_reply_tracked_at, true) : "yes"}</span>}
+                {lead.call_reply_track && <span>Contacted: {lead.call_reply_tracked_at ? fmtDate(lead.call_reply_tracked_at, true) : "yes"}</span>}
             </div>
             {lead.calls.map((x) => (
                 <div key={x.call_no} className="rounded-lg border px-3 py-2.5" style={{ borderColor: "var(--line)" }}>
@@ -347,7 +347,7 @@ function LeadCalls({ lead }: { lead: LeadRow }) {
                         <span className="font-bold text-white">call_{x.call_no}</span>
                         <Badge tone={STATUS_TONE[x.status] ?? "slate"} dot={LIVE.includes(x.status)}>{label(x.status)}</Badge>
                         {x.sentiment && <Badge tone="violet">{label(x.sentiment)}</Badge>}
-                        {x.call_reply_track && <Badge tone="amber">call_reply_track</Badge>}
+                        {x.call_reply_track && <Badge tone="amber">contacted</Badge>}
                         <span style={{ color: "var(--text-3)" }}>
                             {x.started_at ? fmtDate(x.started_at, true) : `planned ${fmtDate(x.scheduled_for, true)}`}
                             {x.duration_seconds != null ? ` · ${Math.round(Number(x.duration_seconds))}s` : ""}
@@ -360,7 +360,7 @@ function LeadCalls({ lead }: { lead: LeadRow }) {
             ))}
             {!lead.calls.length && (
                 <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
-                    No calls planned{lead.call_reply_track ? " — this lead already had a real call (call_reply_track), so it is not called again." : "."}
+                    No calls planned{lead.call_reply_track ? " — this lead already had a real conversation, so it is not called again." : "."}
                 </p>
             )}
         </div>

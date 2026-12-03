@@ -5,11 +5,11 @@ import {
     ArrowLeft, ArrowRight, Bot, Brain, CalendarCheck, Check, CheckCircle2, CloudUpload, ExternalLink, Loader2, PhoneCall, PhoneForwarded, PhoneOff, RefreshCw, Rocket, Search,
     Plus, Settings2, Sparkles, Timer, UserCog, XCircle,
 } from "lucide-react";
-import { Badge, Button, Callout, Card, ChoiceCard, Field, Input, Select, Slider, Stepper, Textarea, Toggle, ToggleRow, fmtDate, toast } from "@/components/saas/ui";
+import { Badge, Button, Callout, Card, ChoiceCard, Field, Input, Select, Slider, Stepper, Textarea, Toggle, ToggleRow, fmtDate, toast, Checkbox } from "@/components/saas/ui";
 import { VAPI_BACKGROUND, VAPI_LANGUAGES, VAPI_MODELS } from "@/lib/vapi/catalog";
 import { useVoiceApi } from "@/lib/vapi/client";
 import type { VapiNumber } from "@/lib/vapi/client";
-import { LEAD_VARIABLES, extractVariables, fillAgentVariables, leadVariables } from "@/lib/voice/agent";
+import { LEAD_VARIABLES, extractVariables, fillAgentVariables, leadVariables, DEFAULT_NOT_PICKED, NOT_PICKED_OPTIONS } from "@/lib/voice/agent";
 import type { AgentAnalysis, AgentConfig, AgentRow } from "@/lib/voice/agent";
 import { agentApi } from "@/lib/voice/agents-client";
 import { ANALYSIS_PRESETS, presetAnalysis, presetById, customAnalysis } from "@/lib/voice/presets";
@@ -208,7 +208,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                             </div>
                         </div>
                     </Card>
-                    <KnowledgePanel agentId={row.id} />
+                    <KnowledgePanel agentId={row.id} deployedAt={row.deployed_at} />
                 </div>
             )}
 
@@ -497,12 +497,42 @@ function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<A
                         <Field label="CRM webhook (every analysed call)">
                             <Input defaultValue={a.crm_webhook_url ?? ""} placeholder="https://…" onBlur={(e) => upAnalysis({ crm_webhook_url: e.target.value || null })} />
                         </Field>
+                        <NotPickedSection a={a} upAnalysis={upAnalysis} />
                         <Callout tone="slate">
-                            Each analysed call gets: <b>sentiment</b>, <b>lead status</b>, a <b>5–6 line note</b>, next action, interest score, voicemail / AI-screener / gatekeeper flags. A real answered call longer than the reply-track time marks the lead <b>call_reply_track</b> so it is never called again.
+                            Each analysed call gets: <b>sentiment</b>, <b>lead status</b>, a <b>5–6 line note</b>, next action, interest score, voicemail / AI-screener / gatekeeper flags. A real conversation (picked up by the lead and longer than your set time) marks the lead as <b>contacted</b>, so it is never called again.
                         </Callout>
                     </div>
                 </Card>
             </div>
+        </div>
+    );
+}
+
+/** Which answered calls are NOT a picked-up call: those leads are not marked contacted and stay in the queue. */
+function NotPickedSection({ a, upAnalysis }: { a: AgentAnalysis; upAnalysis: (p: Partial<AgentAnalysis>) => void }) {
+    const picked = a.not_picked_labels ?? DEFAULT_NOT_PICKED;
+    return (
+        <div className="glass-inset rounded-xl p-3.5">
+            <p className="text-[13px] font-semibold text-white">Calls that don&apos;t count as picked up</p>
+            <p className="mt-0.5 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>
+                When the AI finds one of these answered the call, it is not counted as connected, the lead is not marked as contacted, and the lead stays in the queue for its next call.
+            </p>
+            <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
+                {NOT_PICKED_OPTIONS.map((o) => (
+                    <Checkbox
+                        key={o.key}
+                        checked={picked.includes(o.key)}
+                        onChange={(v) => upAnalysis({ not_picked_labels: v ? [...picked.filter((x) => x !== o.key), o.key] : picked.filter((x) => x !== o.key) })}
+                        label={o.label}
+                        description={o.hint}
+                    />
+                ))}
+            </div>
+            {picked.length < 3 && (
+                <p className="mt-2.5 text-[11.5px]" style={{ color: "#FCD34D" }}>
+                    Unticked types count as a real conversation when they last longer than your set time, and that lead is not called again.
+                </p>
+            )}
         </div>
     );
 }
@@ -517,7 +547,7 @@ function AnalysisEditor({ a, edit, advanced, setAdvanced }: { a: AgentAnalysis; 
             <Field label="Lead statuses" hint="What the AI can set on the lead (your CRM stages). Keep Voicemail / No Answer / DND / Gatekeeper.">
                 <Input value={draft.st} onChange={(e) => setDraft((d) => ({ ...d, st: e.target.value }))} onBlur={() => commit("st", "lead_statuses", a.lead_statuses)} />
             </Field>
-            <Field label="Sentiment labels" hint="Keep voicemail, gatekeeper, ai_screener, no_answer, dnd and neutral: they drive call_reply_track and the stop rules.">
+            <Field label="Sentiment labels" hint="Keep voicemail, gatekeeper, ai_screener, no_answer, dnd and neutral: they decide which calls count as picked up and drive the stop rules.">
                 <Input value={draft.s} onChange={(e) => setDraft((d) => ({ ...d, s: e.target.value }))} onBlur={() => commit("s", "sentiment_labels", a.sentiment_labels)} />
             </Field>
             <Field label="Which sentiments count as positive" hint="Positive calls trigger your alert webhook and can stop further calls.">

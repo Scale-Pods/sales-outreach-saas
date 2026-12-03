@@ -181,7 +181,7 @@ export default function VoiceCampaignsPage() {
                                                 ["Leads", s.leads ?? 0],
                                                 ["Live", s.live ?? 0],
                                                 ["Connected", s.connected ?? 0],
-                                                ["Reply track", s.reply_tracked ?? 0],
+                                                ["Real conversations", s.reply_tracked ?? 0],
                                             ].map(([l, v]) => (
                                                 <div key={l as string} className="glass-inset rounded-lg px-2 py-1.5">
                                                     <p className="text-[15px] font-bold text-white">{v}</p>
@@ -367,7 +367,7 @@ function LivePanel({ live }: { live: Live }) {
                                     {x.duration_seconds != null ? ` · ${Math.round(Number(x.duration_seconds))}s` : ""}
                                 </span>
                                 <span className="flex shrink-0 gap-1">
-                                    {x.call_reply_track && <Badge tone="amber">reply</Badge>}
+                                    {x.call_reply_track && <Badge tone="amber">contacted</Badge>}
                                     <Badge tone={STATUS_TONE[x.outcome_status ?? ""] ?? "slate"}>{(x.sentiment || x.outcome_status || "…").replace(/_/g, " ")}</Badge>
                                 </span>
                             </div>
@@ -447,7 +447,7 @@ function SettingsCard({ settings, limits, onSaved }: { settings: Record<string, 
                 <Field label="Ring timeout (s)" hint="Hang up if not answered.">
                     <NumberStepper min={10} max={60} suffix="s" value={d.ring_timeout_seconds} onChange={(v) => setD({ ...d, ring_timeout_seconds: v })} />
                 </Field>
-                <Field label="call_reply_track after (s)" hint="A real call longer than this marks the lead as contacted.">
+                <Field label="Real conversation after (s)" hint="A call picked up by the lead (not voicemail, a gatekeeper or an AI screener) that lasts longer than this marks the lead as contacted.">
                     <NumberStepper min={5} max={600} suffix="s" value={d.reply_track_seconds} onChange={(v) => setD({ ...d, reply_track_seconds: v })} />
                 </Field>
                 <Field label="Max call length (s)">
@@ -458,7 +458,7 @@ function SettingsCard({ settings, limits, onSaved }: { settings: Record<string, 
                 </Field>
             </div>
             <div className="mt-2 grid gap-x-8 md:grid-cols-2">
-                <ToggleRow title="Never call reply-tracked leads again" description="After a real conversation the lead's remaining calls are cancelled, in every campaign." checked={d.stop_on_reply_track} onChange={(v) => setD({ ...d, stop_on_reply_track: v })} />
+                <ToggleRow title="Never call contacted leads again" description="After a real conversation the lead's remaining calls are cancelled, in every campaign." checked={d.stop_on_reply_track} onChange={(v) => setD({ ...d, stop_on_reply_track: v })} />
                 <ToggleRow title="Stop calling positive leads" description="When the AI rates a call positive." checked={d.stop_on_positive} onChange={(v) => setD({ ...d, stop_on_positive: v })} />
                 <ToggleRow title="Stop calling on DND" description="When the lead asks not to be called." checked={d.stop_on_dnd} onChange={(v) => setD({ ...d, stop_on_dnd: v })} />
                 <ToggleRow title="Stop emails for positive leads" description="Marks the lead replied so email sequences stop." checked={d.stop_email_on_positive} onChange={(v) => setD({ ...d, stop_email_on_positive: v })} />
@@ -570,7 +570,7 @@ function CreateCampaign({
                     <>
                         <ScheduleEditor value={schedule} onChange={setSchedule} maxCalls={limits.max_calls_per_lead} maxDays={limits.max_cadence_days} />
                         <Callout tone="blue" icon={Users}>
-                            A lead whose call lasts longer than your call_reply_track time (18 s by default) and isn&apos;t a voicemail is marked call_reply_track and is never called again — in this or any other campaign.
+                            A lead who picks up and talks for longer than your set time (18 s by default) is marked as contacted and is never called again, in this or any other campaign. Voicemail, gatekeepers and AI call screeners don&apos;t count: those leads stay in the queue.
                         </Callout>
                     </>
                 )}

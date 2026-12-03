@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Bot, ChevronDown, Clock, FlaskConical, GripVertical, Plus, ShieldCheck, Sparkles, Trash2, Wand2, Zap } from "lucide-react";
-import { Badge, Button, Card, Field, Input, SaveBar, Select, Slider, Textarea, Toggle, ToggleRow, cx, toast } from "./ui";
+import { Badge, Button, Card, Field, Input, SaveBar, NumberInput, Select, Slider, Textarea, Toggle, ToggleRow, cx, toast } from "./ui";
 import { useDraft, uid } from "@/lib/saas/store";
 import { AI_PROVIDERS, INTENTS, TRIGGER_ACTIONS, defaultAiConfig } from "@/lib/saas/channels";
 import type { AiConfig, Channel, ReplyTrigger } from "@/lib/saas/channels";
@@ -201,7 +201,7 @@ function TriggerRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyT
                         <Select value={t.action} onChange={(e) => onChange({ action: e.target.value })} options={TRIGGER_ACTIONS} />
                     </Field>
                     <Field label="Delay before acting (minutes)">
-                        <Input type="number" min={0} value={t.delayMinutes} onChange={(e) => onChange({ delayMinutes: Math.max(0, Number(e.target.value)) })} />
+                        <NumberInput min={0} max={10080} value={t.delayMinutes} onChange={(v) => onChange({ delayMinutes: v })} />
                     </Field>
                     <Field label="Instruction for this trigger" className="md:col-span-2" hint="Appended to the system prompt when this trigger fires.">
                         <Textarea rows={3} value={t.prompt} onChange={(e) => onChange({ prompt: e.target.value })} />

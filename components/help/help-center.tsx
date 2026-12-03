@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowRight, Bot, CheckCircle2, LifeBuoy, Loader2, MessageCircleQuestion, Send, Ticket, X } from "lucide-react";
 import { Button, Field, Input, Select, Tabs, Textarea, toast } from "@/components/saas/ui";
@@ -24,6 +25,8 @@ export function HelpCenter() {
     const pathname = usePathname();
     const guideStep = useGuideStep();
     const [open, setOpen] = useState(false);
+    const [mounted, setMounted] = useState(false);
+    useEffect(() => setMounted(true), []);
     const [tab, setTab] = useState<"chat" | "ticket">("chat");
     const [msgs, setMsgs] = useState<Msg[]>([]);
     const [draft, setDraft] = useState("");
@@ -99,7 +102,9 @@ export function HelpCenter() {
         }
     };
 
-    return (
+    // rendered on <body> so it always sits above the setup guide's grey-out
+    if (!mounted) return null;
+    return createPortal(
         <>
             {!open && (
                 <button
@@ -226,6 +231,7 @@ export function HelpCenter() {
                     )}
                 </div>
             )}
-        </>
+        </>,
+        document.body,
     );
 }

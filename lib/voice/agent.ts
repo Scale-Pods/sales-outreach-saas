@@ -69,7 +69,17 @@ export type AgentAnalysis = {
     alert_emails?: string[];
     /** lead statuses that trigger the e-mail; empty = every positive call */
     alert_statuses?: string[];
+    /** call types that do NOT count as a picked-up call (lead stays in the queue). Default: all three. */
+    not_picked_labels?: NotPickedLabel[];
 };
+
+export type NotPickedLabel = "voicemail" | "gatekeeper" | "ai_screener";
+export const NOT_PICKED_OPTIONS: { key: NotPickedLabel; label: string; hint: string }[] = [
+    { key: "voicemail", label: "Voicemail", hint: "An answering machine or voicemail greeting picked up." },
+    { key: "gatekeeper", label: "Gatekeeper", hint: "A receptionist, assistant or colleague answered instead of the lead." },
+    { key: "ai_screener", label: "AI call screener", hint: "An automatic screener (e.g. Google Call Screen, an AI assistant) answered." },
+];
+export const DEFAULT_NOT_PICKED: NotPickedLabel[] = ["voicemail", "gatekeeper", "ai_screener"];
 
 export type AgentRow = {
     id: string;
