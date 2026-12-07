@@ -1,6 +1,6 @@
 /**
  * Support tickets: saved in Supabase (support_tickets) and e-mailed to the developer team by the
- * platform mailer (SMTP). Developers answer from Developer admin → Support.
+ * platform mailer (n8n Gmail webhook or SMTP, see lib/platform/mailer.ts). Developers answer from Developer admin → Support.
  */
 import { HttpError } from "@/lib/platform/api";
 import { SupabaseError, db, eq } from "@/lib/supabase/admin";
@@ -103,7 +103,7 @@ export async function createTicket(s: { workspaceId: string; userId: string | nu
             fromName: "ScalePods Support",
         });
     } else if (hook) {
-        // transition only (no SMTP set yet): the old n8n Gmail webhook
+        // transition only (no mailer configured): the old n8n support webhook
         const secret = webhookSecret();
         try {
             const r = await fetch(hook, {
