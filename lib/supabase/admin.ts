@@ -59,6 +59,22 @@ export const db = {
     update: <T = any[]>(q: string, patch: unknown) => call<T>(`/rest/v1/${q}`, { method: "PATCH", body: patch, headers: { Prefer: "return=representation" } }),
     remove: (q: string) => call(`/rest/v1/${q}`, { method: "DELETE" }),
     rpc: <T = any>(fn: string, args: Record<string, unknown> = {}) => call<T>(`/rest/v1/rpc/${fn}`, { method: "POST", body: args }),
+    /** Exact row count for a filter, without downloading rows: db.count("messages?workspace_id=eq.x&direction=eq.inbound") */
+    count: async (q: string): Promise<number> => {
+        if (!supabaseConfigured()) throw new SupabaseError(503, "Supabase is not configured on the server (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY).");
+        const sep = q.includes("?") ? "&" : "?";
+        const res = await fetch(`${URL_()}/rest/v1/${q}${q.includes("select=") ? "" : `${sep}select=id`}`, {
+            method: "HEAD",
+            headers: headers({ Prefer: "count=exact", Range: "0-0" }),
+            cache: "no-store",
+            signal: AbortSignal.timeout(20_000),
+        }).catch(() => {
+            throw new SupabaseError(502, "Could not reach Supabase.");
+        });
+        if (!res.ok && res.status !== 206) throw new SupabaseError(res.status, `Supabase HTTP ${res.status} counting ${q.split("?")[0]}`);
+        const total = res.headers.get("content-range")?.split("/")[1];
+        return total && total !== "*" ? Number(total) : 0;
+    },
 };
 
 /** Supabase Storage (private buckets; files are served through short-lived signed URLs). */

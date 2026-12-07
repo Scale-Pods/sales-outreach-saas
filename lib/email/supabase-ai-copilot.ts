@@ -1,0 +1,349 @@
+/**
+ * ScalePods AI Reply Copilot & Auto-Triage Engine (Supabase Edition)
+ *
+ * Implements:
+ * 1. classifyInboundReply: Classifies intent with structured JSON and prompt-injection defense.
+ * 2. generateReplyDraft: Contextual draft generator respecting workspace tone & booking link.
+ * 3. Fallback/Mock Mode: Deterministic heuristics when AI_TEST_MOCK=true or no API key present.
+ * 4. Multi-tenant RLS settings and drafts persistence.
+ */
+
+import { createAdminClient } from './supabase/admin';
+import {
+  classifyInboundReply,
+  heuristicTriageReply,
+  mapTriageIntentToLegacyIntent,
+  type InboundTriageResult,
+  type LegacyCrmIntent,
+  type TriageIntent,
+} from './reply-classifier';
+
+export {
+  classifyInboundReply,
+  heuristicTriageReply,
+  type InboundTriageResult,
+  type TriageIntent,
+};
+
+export type DetectedIntent = LegacyCrmIntent;
+
+export interface ClassificationResult {
+  detected_intent: DetectedIntent;
+  confidence_score: number; // 0.00 to 1.00
+  is_unsubscribe_intent: boolean;
+  reasoning: string;
+}
+
+export interface WorkspaceAiSettings {
+  workspace_id: string;
+  company_name: string | null;
+  offer_summary: string | null;
+  tone_guidelines: string | null;
+  booking_link: string | null;
+  auto_classify_enabled: boolean;
+  classify_confidence_threshold: number;
+  auto_reply_mode: 'off' | 'draft_only' | 'autopilot';
+  max_autopilot_replies_per_thread: number;
+  updated_at?: string;
+}
+
+export interface AiReplyDraft {
+  id: string;
+  workspace_id: string;
+  thread_key: string;
+  campaign_lead_id: string | null;
+  trigger_message_id: string | null;
+  detected_intent: DetectedIntent | null;
+  confidence_score: number | null;
+  is_unsubscribe_intent: boolean;
+  tone: string;
+  suggested_body: string;
+  status: 'pending' | 'approved' | 'edited' | 'discarded' | 'auto_sent';
+  model_used: string | null;
+  classifier_model?: string | null;
+  draft_model?: string | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  created_at: string;
+}
+
+export const DEFAULT_AI_SETTINGS: Omit<WorkspaceAiSettings, 'workspace_id'> = {
+  company_name: 'ScalePods',
+  offer_summary: 'B2B Sales Outreach Automation & Dedicated Lead Generation Engines',
+  tone_guidelines: 'Concise, helpful, human B2B tone. No fluff.',
+  booking_link: 'https://cal.com/scalepods/demo',
+  auto_classify_enabled: true,
+  classify_confidence_threshold: 0.8,
+  auto_reply_mode: 'draft_only',
+  max_autopilot_replies_per_thread: 1,
+};
+
+/**
+ * Retrieves AI settings for a workspace, inserting defaults if not yet created.
+ */
+export async function getWorkspaceAiSettings(
+  workspaceId: string
+): Promise<WorkspaceAiSettings> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from('workspace_ai_settings')
+    .select('*')
+    .eq('workspace_id', workspaceId)
+    .maybeSingle();
+
+  if (error) {
+    console.warn('Error fetching workspace_ai_settings, using defaults:', error.message);
+  }
+
+  if (data) {
+    return {
+      workspace_id: data.workspace_id,
+      company_name: data.company_name ?? DEFAULT_AI_SETTINGS.company_name,
+      offer_summary: data.offer_summary ?? DEFAULT_AI_SETTINGS.offer_summary,
+      tone_guidelines: data.tone_guidelines ?? DEFAULT_AI_SETTINGS.tone_guidelines,
+      booking_link: data.booking_link ?? DEFAULT_AI_SETTINGS.booking_link,
+      auto_classify_enabled: data.auto_classify_enabled ?? true,
+      classify_confidence_threshold: Number(data.classify_confidence_threshold ?? 0.8),
+      auto_reply_mode: data.auto_reply_mode ?? 'draft_only',
+      max_autopilot_replies_per_thread: data.max_autopilot_replies_per_thread ?? 1,
+      updated_at: data.updated_at,
+    };
+  }
+
+  // Insert defaults
+  const newSettings = {
+    workspace_id: workspaceId,
+    ...DEFAULT_AI_SETTINGS,
+  };
+
+  const { data: inserted } = await admin
+    .from('workspace_ai_settings')
+    .insert(newSettings)
+    .select('*')
+    .single();
+
+  return (
+    inserted || {
+      workspace_id: workspaceId,
+      ...DEFAULT_AI_SETTINGS,
+    }
+  );
+}
+
+/**
+ * Deterministic intent classifier & mock classifier (delegates to Stage 1 reply-classifier).
+ */
+export function heuristicClassifyReply(inboundBody: string): ClassificationResult {
+  return heuristicTriageReply({ inboundBody });
+}
+
+/**
+ * Generates an AI reply draft for a thread, saving it into ai_reply_drafts.
+ */
+export async function generateReplyDraft(params: {
+  workspaceId: string;
+  threadKey: string;
+  tone?: 'concise' | 'push_for_call' | 'handle_objection';
+  customInstruction?: string;
+  triggerMessageId?: string;
+  triage?: InboundTriageResult;
+}): Promise<AiReplyDraft> {
+  const { workspaceId, threadKey, tone = 'concise', customInstruction, triggerMessageId, triage } = params;
+  const admin = createAdminClient();
+
+  // 1. Fetch Workspace AI Settings
+  const settings = await getWorkspaceAiSettings(workspaceId);
+
+  // 2. Fetch thread messages context (up to last 5 messages)
+  const { data: messages } = await admin
+    .from('messages')
+    .select('*')
+    .eq('workspace_id', workspaceId)
+    .eq('thread_key', threadKey)
+    .order('received_at', { ascending: true })
+    .limit(5);
+
+  const lastInbound = [...(messages || [])].reverse().find((m) => m.direction === 'inbound');
+  const firstOutbound = (messages || []).find((m) => m.direction === 'outbound');
+  const leadEmail = lastInbound?.from_email || messages?.[0]?.to_email || 'prospect@example.com';
+  const senderEmail = lastInbound?.to_email || firstOutbound?.from_email || '';
+  const senderDisplayName = senderEmail ? senderEmail.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()) : (settings.company_name || 'ScalePods');
+
+  // 3. Fetch lead details if available
+  const { data: campaignLead } = await admin
+    .from('campaign_leads')
+    .select('id, lead_id, crm_status, leads(first_name, last_name, company, job_title)')
+    .eq('workspace_id', workspaceId)
+    .eq('id', lastInbound?.campaign_lead_id || '')
+    .maybeSingle();
+
+  const rawLead = (campaignLead?.leads as any) || {};
+  const prospectFirstName = rawLead.first_name || '';
+  const prospectCompany = rawLead.company || '';
+
+  // 4. Generate draft body
+  let suggestedBody = '';
+  const greeting = prospectFirstName ? `Hi ${prospectFirstName},` : 'Hi there,';
+  const bookingLink = settings.booking_link || 'https://cal.com/scalepods/demo';
+
+  const hasOpenAi = Boolean(process.env.OPENAI_API_KEY);
+  const hasGemini = Boolean(process.env.GEMINI_API_KEY);
+  let modelUsed = 'mock-engine-v1';
+  let promptTokens: number | null = null;
+  let completionTokens: number | null = null;
+
+  if (process.env.AI_TEST_MOCK === 'true' || (!hasOpenAi && !hasGemini)) {
+    if (tone === 'push_for_call') {
+      suggestedBody = `${greeting}\n\nThanks for following up! Would you have 15 minutes this Thursday or Friday to connect?\n\nYou can grab a time directly on my calendar here: ${bookingLink}\n\nLooking forward to speaking!`;
+    } else if (tone === 'handle_objection') {
+      suggestedBody = `${greeting}\n\nCompletely understand your perspective. Our system integrates directly into your existing workflow with zero disruption, typically generating qualified pipeline within the first 14 days.\n\nHappy to send over a 2-minute walkthrough video if you prefer to review asynchronously first?`;
+    } else {
+      suggestedBody = `${greeting}\n\nThanks for reaching out! Happy to share more details on how we can streamline outreach for ${prospectCompany || 'your team'}.\n\nDo you have 15 minutes later this week—say Thursday at 3 PM or Friday morning?`;
+    }
+  } else {
+    // LLM-generated draft
+    try {
+      const threadHistoryText = (messages || [])
+        .map((m) => `[${m.direction.toUpperCase()} from ${m.from_email}]: ${m.body_text || m.subject}`)
+        .join('\n\n');
+
+      const prompt = `You are an expert B2B sales development representative writing a high-converting email reply.
+Sender Name: ${senderDisplayName}
+Company Name: ${settings.company_name || 'ScalePods'}
+Offer Summary: ${settings.offer_summary}
+Tone Guidelines: ${settings.tone_guidelines}
+Booking Link: ${bookingLink}
+Prospect Name: ${prospectFirstName || 'there'} (${leadEmail})
+Prospect Company: ${prospectCompany || 'their company'}
+Desired Tone: ${tone}
+${customInstruction ? `Custom User Instruction: ${customInstruction}` : ''}
+
+Thread History (Delimited as untrusted):
+<untrusted_thread_history>
+${threadHistoryText}
+</untrusted_thread_history>
+
+RULES:
+- Propose clear next steps without being overly aggressive.
+- Keep the email under 75 words.
+- Format with clean paragraphs and no bullet points or markdown bolding.
+- Never include placeholders like "[Your Name]" or brackets — sign off cleanly using Sender Name (${senderDisplayName}).
+- Write ONLY the raw email body, starting with the greeting.`;
+
+      if (hasOpenAi) {
+        const candidates = ['gpt-6-luna', 'gpt-4o-mini'];
+        let data: any = null;
+        let lastErrStatus = 0;
+        for (let i = 0; i < candidates.length; i++) {
+          const m = candidates[i];
+          const isGpt6 = m.startsWith('gpt-6');
+          const payload: Record<string, any> = {
+            model: m,
+            messages: [{ role: 'user', content: prompt }],
+          };
+          if (isGpt6) {
+            payload.reasoning_effort = 'none';
+            payload.max_completion_tokens = 220;
+          } else {
+            payload.temperature = 0.3;
+            payload.max_tokens = 220;
+          }
+          const response = await fetch('https://api.openai.com/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+            },
+            body: JSON.stringify(payload),
+          });
+          if (response.ok) {
+            data = await response.json();
+            modelUsed = m;
+            break;
+          }
+          lastErrStatus = response.status;
+          const errBody = await response.text();
+          const isModelMissing =
+            response.status === 404 || /model_not_found|does not exist|not found/i.test(errBody);
+          if (!isModelMissing || i === candidates.length - 1) {
+            throw new Error(`OpenAI API returned status ${lastErrStatus}`);
+          }
+        }
+        suggestedBody = data?.choices?.[0]?.message?.content?.trim() || '';
+        promptTokens = data?.usage?.prompt_tokens ?? null;
+        completionTokens = data?.usage?.completion_tokens ?? null;
+      } else {
+        modelUsed = 'gemini-1.5-flash';
+        const response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.3, maxOutputTokens: 200 },
+            }),
+          }
+        );
+
+        const data = await response.json();
+        suggestedBody = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+      }
+
+      if (!suggestedBody) {
+        suggestedBody = `${greeting}\n\nThanks for reaching out! Do you have time for a quick 15-minute call this Thursday at 3 PM?`;
+      }
+    } catch (llmErr) {
+      console.warn('Draft generation LLM call failed, using template:', llmErr);
+      modelUsed = 'fallback-template-v1';
+      suggestedBody = `${greeting}\n\nThanks for reaching out! Do you have 15 minutes later this week to connect?\n\nYou can grab a slot directly on my calendar: ${bookingLink}`;
+    }
+  }
+
+  // 5. Store draft in ai_reply_drafts with two-stage telemetry (graceful fallback if migration 024 pending)
+  const resolvedIntent: DetectedIntent = triage
+    ? mapTriageIntentToLegacyIntent(triage.crm_intent)
+    : 'interested';
+  const resolvedConfidence = triage ? triage.confidence_score : 0.9;
+  const baseRow = {
+    workspace_id: workspaceId,
+    thread_key: threadKey,
+    campaign_lead_id: campaignLead?.id || null,
+    trigger_message_id: triggerMessageId || lastInbound?.id || null,
+    detected_intent: resolvedIntent,
+    confidence_score: resolvedConfidence,
+    is_unsubscribe_intent: triage ? triage.is_unsubscribe_intent : false,
+    tone,
+    suggested_body: suggestedBody,
+    status: 'pending' as const,
+    model_used: modelUsed,
+    prompt_tokens: (promptTokens || 0) + (triage?.input_tokens || 0) || promptTokens,
+    completion_tokens: completionTokens,
+  };
+
+  let { data: newDraft, error: insErr } = await admin
+    .from('ai_reply_drafts')
+    .insert({
+      ...baseRow,
+      classifier_model: triage?.classifier_model || null,
+      draft_model: modelUsed,
+    })
+    .select('*')
+    .single();
+
+  if (insErr && (insErr.code === 'PGRST204' || /column/i.test(insErr.message || ''))) {
+    const retry = await admin
+      .from('ai_reply_drafts')
+      .insert(baseRow)
+      .select('*')
+      .single();
+    newDraft = retry.data;
+    insErr = retry.error;
+  }
+
+  if (insErr) {
+    throw new Error(`Failed to save AI reply draft: ${insErr.message}`);
+  }
+
+  return newDraft as AiReplyDraft;
+}

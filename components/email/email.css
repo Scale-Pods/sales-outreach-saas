@@ -1,0 +1,438 @@
+/* Email channel styles (from the email app globals.css), scoped to .email-app so voice pages are untouched.
+   Keyframes and sp-/animate- helper classes are prefixed and safe globally. */
+
+.email-app {
+  --background: #09090B;
+  --surface: #101013;
+  --elevated: #16161A;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --foreground: #f4f4f5;
+}
+
+.email-app {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  min-height: 100vh;
+  overflow-x: hidden;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth GPU-accelerated transitions without sticky transform trapping fixed overlays */
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes tabEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes modalEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes popoverEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes drawerIn {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+/* Curated ScalePods Pod Emblem GPU-only animations (transform / opacity / stroke-dashoffset only) */
+@keyframes spOrbitSpringCw {
+  0% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(192deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes spOrbitSpringCcw {
+  0% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-192deg);
+  }
+  100% {
+    transform: rotate(-360deg);
+  }
+}
+
+@keyframes spRadialBreathe {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+}
+
+@keyframes spCorePulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.92;
+  }
+  45% {
+    transform: scale(1.14);
+    opacity: 1;
+  }
+}
+
+@keyframes spMicroSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes spMicroPulse {
+  0%,
+  100% {
+    opacity: 0.28;
+    transform: scale(0.76);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.14);
+  }
+}
+
+@keyframes spMicroTick {
+  0%,
+  100% {
+    opacity: 0.22;
+  }
+  20% {
+    opacity: 1;
+  }
+}
+
+@keyframes spMicroBounce {
+  0%,
+  80%,
+  100% {
+    transform: translateY(0) scale(0.85);
+    opacity: 0.35;
+  }
+  40% {
+    transform: translateY(-2.5px) scale(1.1);
+    opacity: 1;
+  }
+}
+
+@keyframes spCheckDraw {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes spStatusBreathe {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.68;
+  }
+  70% {
+    transform: scale(2.05);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.05);
+    opacity: 0;
+  }
+}
+
+@keyframes spStarPop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.26);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes spCaretBlink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0.15;
+  }
+}
+
+.sp-ring-inner-harmonic {
+  transform-origin: 30px 30px;
+  animation: spOrbitSpringCw 4.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.sp-ring-outer-harmonic {
+  transform-origin: 30px 30px;
+  animation: spOrbitSpringCcw 6.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.sp-breathe-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: spRadialBreathe 2.2s ease-in-out infinite;
+}
+
+.sp-breathe-core {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: spCorePulse 2.2s ease-in-out infinite;
+}
+
+.sp-micro-orbit {
+  transform-origin: 12px 12px;
+  animation: spMicroSpin 1.15s linear infinite;
+}
+
+.sp-radar-sweep {
+  transform-origin: 30px 30px;
+  animation: spMicroSpin 1.8s linear infinite;
+}
+
+.sp-micro-pulse-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: spMicroPulse 1.2s ease-in-out infinite;
+}
+
+.sp-micro-tick-dot {
+  animation: spMicroTick 0.96s linear infinite;
+}
+
+.sp-micro-think-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: spMicroBounce 1.1s ease-in-out infinite;
+}
+
+.sp-check-draw {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+  animation: spCheckDraw 280ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.sp-status-breathe {
+  animation: spStatusBreathe 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.sp-star-pop {
+  animation: spStarPop 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sp-caret-blink {
+  animation: spCaretBlink 1s step-end infinite;
+}
+
+/* Native HTML5 Accordion smooth disclosure (Instantly-style Settings groups) */
+.sp-accordion summary {
+  list-style: none;
+}
+.sp-accordion summary::-webkit-details-marker {
+  display: none;
+}
+.sp-accordion .sp-accordion-chevron {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.sp-accordion[open] .sp-accordion-chevron {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sp-accordion {
+    interpolate-size: allow-keywords;
+  }
+  .sp-accordion::details-content {
+    contain: layout;
+    overflow: hidden;
+    block-size: 0;
+    opacity: 0;
+    transition-property: block-size, opacity, content-visibility;
+    transition-duration: 210ms;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    transition-behavior: allow-discrete;
+  }
+  .sp-accordion[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+  }
+}
+
+.animate-page-enter {
+  animation: pageEnter 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-tab-enter {
+  animation: tabEnter 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-modal-enter {
+  animation: modalEnter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-popover-enter {
+  animation: popoverEnter 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-drawer-in {
+  animation: drawerIn 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, #111113 25%, #1c1c21 50%, #111113 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite linear;
+}
+
+.email-app button:focus-visible,
+.email-app a:focus-visible,
+.email-app input:focus-visible,
+.email-app select:focus-visible,
+.email-app textarea:focus-visible,
+.email-app [role="button"]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .email-app *,
+  .email-app *::before,
+  .email-app *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+  .animate-page-enter,
+  .animate-tab-enter,
+  .animate-modal-enter,
+  .animate-popover-enter,
+  .animate-drawer-in,
+  .skeleton-shimmer,
+  .animate-spin,
+  .animate-pulse,
+  .sp-ring-inner-harmonic,
+  .sp-ring-outer-harmonic,
+  .sp-breathe-dot,
+  .sp-breathe-core,
+  .sp-micro-orbit,
+  .sp-radar-sweep,
+  .sp-micro-pulse-dot,
+  .sp-micro-tick-dot,
+  .sp-micro-think-dot,
+  .sp-check-draw,
+  .sp-status-breathe,
+  .sp-star-pop,
+  .sp-caret-blink {
+    animation: none !important;
+  }
+}
+
+/* Crisp dark scrollbars */
+.email-app ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.email-app ::-webkit-scrollbar-track {
+  background: #09090B;
+}
+.email-app ::-webkit-scrollbar-thumb {
+  background: #27272A;
+  border-radius: 3px;
+}
+.email-app ::-webkit-scrollbar-thumb:hover {
+  background: #3F3F46;
+}
+
+/* Scoped contrast-safe reset for external HTML emails rendered inside Unibox light reader */
+.unibox-email-html {
+  color: #18181b;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.unibox-email-html a {
+  color: #2563eb !important;
+  text-decoration: underline;
+}
+.unibox-email-html img {
+  max-width: 100%;
+  height: auto;
+}
+.unibox-email-html table {
+  max-width: 100%;
+  border-collapse: collapse;
+}
+.unibox-email-html blockquote {
+  border-left: 2px solid #d4d4d8;
+  padding-left: 12px;
+  margin-left: 0;
+  color: #52525b;
+}

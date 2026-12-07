@@ -31,17 +31,17 @@ const features = [
         icon: FaEnvelope,
         color: BLUE,
         tag: "01 / EMAIL",
-        title: "Sequenced email outreach",
+        title: "Cold email that lands",
         description:
-            "Build multi-step campaigns, track opens and replies, and move every prospect to the next follow-up automatically.",
+            "Connect Gmail and SMTP inboxes, run multi-step campaigns with sub-sequences, track opens and clicks, and handle every reply in one AI-sorted Unibox with a built-in sales CRM.",
     },
     {
         icon: FaWhatsapp,
         color: GREEN,
-        tag: "02 / WHATSAPP",
+        tag: "02 / WHATSAPP · SOON",
         title: "Conversations that convert",
         description:
-            "Reach opted-in leads at scale, then manage every reply in one organised inbox with response-time tracking.",
+            "Coming soon: reach opted-in leads on WhatsApp and manage every reply next to your email and call results.",
     },
     {
         icon: FaPhoneAlt,
@@ -49,15 +49,15 @@ const features = [
         tag: "03 / VOICE",
         title: "AI agents that call",
         description:
-            "Qualify inbound and outbound leads with natural voice agents that book meetings and log every call for review.",
+            "Build an AI voice agent on your own knowledge base, call lead lists on a schedule, and get every call recorded, transcribed and scored for interest.",
     },
     {
         icon: FaRobot,
         color: "#A78BFA",
         tag: "04 / AUTOMATION",
-        title: "Follow-ups on autopilot",
+        title: "AI that works the pipeline",
         description:
-            "Smart nudges, routing rules and next-best actions keep your pipeline moving without another manual spreadsheet.",
+            "AI reply drafts, reply triage, deliverability checks and call analysis keep every lead moving, with alerts the moment someone is interested.",
     },
 ];
 
@@ -254,7 +254,7 @@ export default function LandingPage() {
                     </div>
 
                     <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[12px] lg:justify-start" style={{ color: "rgba(235,238,245,0.38)" }}>
-                        {["Three channels, one inbox", "AI-assisted follow-ups", "Live performance analytics"].map((item) => (
+                        {["Email + AI voice in one workspace", "AI reply copilot & call analysis", "Live performance analytics"].map((item) => (
                             <span key={item} className="inline-flex items-center gap-1.5">
                                 <Check size={13} style={{ color: GREEN }} /> {item}
                             </span>
@@ -365,8 +365,12 @@ export default function LandingPage() {
                         { label: "Documentation", href: "/docs" },
                     ]} />
                     <FooterLinks title="Resources" links={[
+                        { label: "Help center", href: "/help" },
+                        { label: "Security", href: "/security" },
                         { label: "Privacy", href: "/privacy" },
+                        { label: "Privacy center", href: "/privacy-center" },
                         { label: "Terms", href: "/terms" },
+                        { label: "Refund policy", href: "/refund-policy" },
                     ]} />
                     <div>
                         <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/60">Contact</div>

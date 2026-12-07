@@ -93,7 +93,7 @@ export const DELETE = handle(async (req, ctx: Ctx) => {
         result = await db.rpc("platform_delete_workspace", { p_workspace_id: w.id });
     } catch (e) {
         if (e instanceof SupabaseError && /platform_delete_workspace|schema cache|does not exist/i.test(e.message))
-            throw new HttpError(503, "Run supabase/migrations/20261128_platform_admin.sql in the Supabase SQL editor first.");
+            throw new HttpError(503, "Run supabase/migrations/shared/20261128_platform_admin.sql in the Supabase SQL editor first.");
         throw e;
     }
     if (!result?.ok) throw new HttpError(400, result?.error || "Could not delete the workspace");

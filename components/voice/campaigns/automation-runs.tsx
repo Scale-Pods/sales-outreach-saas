@@ -56,7 +56,7 @@ export function AutomationRuns() {
             }
         >
             {!configured ? (
-                <EmptyState icon={Activity} title="Run log not set up yet" description="Run supabase/migrations/20261202_support_runs_ai_key.sql in Supabase to start recording automation runs." />
+                <EmptyState icon={Activity} title="Run log not set up yet" description="Run supabase/migrations/shared/20261202_support_runs_ai_key.sql in Supabase to start recording automation runs." />
             ) : runs && runs.length === 0 ? (
                 <EmptyState icon={Activity} title="No runs yet" description="Runs appear here as soon as a campaign places a call or a call is analysed." />
             ) : (

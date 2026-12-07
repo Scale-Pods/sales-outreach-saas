@@ -94,7 +94,7 @@ Reply with JSON only: {"systemPrompt": "<the full new system prompt>", "summary"
 export const POST = handle(async (req, ctx: { params: Promise<{ id: string }> }) => {
     const s = await requireRealWorkspace();
     const agent = await getAgent(s.workspaceId, (await ctx.params).id);
-    const key = process.env.IMPROVE_VOICE_AGENT_PROMPT_API_KEY;
+    const key = process.env.IMPROVE_VOICE_AGENT_PROMPT_API_KEY || process.env.OPENAI_API_KEY;
     if (!key) throw new HttpError(503, "AI prompt writing is not configured on the server (IMPROVE_VOICE_AGENT_PROMPT_API_KEY missing).");
 
     const b = (await req.json().catch(() => ({}))) as { instruction?: string };

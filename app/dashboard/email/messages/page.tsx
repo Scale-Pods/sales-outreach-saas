@@ -1,7 +1,6 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { ChannelMessages } from "@/components/channels/channel-pages";
-
-export default function EmailMessagesPage() {
-    return <ChannelMessages channel="email" />;
+/** Old link (Sent & replies) → the Unibox. */
+export default function EmailMessagesRedirect() {
+    redirect("/dashboard/email?tab=unibox");
 }

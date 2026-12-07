@@ -1,21 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
-    Activity, AlertCircle, Lock, BarChart2, Bell, Bot, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, CreditCard, Inbox, KeyRound, LayoutDashboard, LifeBuoy, LogOut, Menu,
+    Activity, AlertCircle, Briefcase, Sparkles, Lock, BarChart2, Bell, Bot, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, CreditCard, Inbox, KeyRound, LayoutDashboard, LifeBuoy, LogOut, Menu,
     Mail, MessageSquare, Phone, Rocket, Search, Send, Settings, Settings2, ShieldCheck, UserMinus, Users, Wallet, X as XIcon,
 } from "lucide-react";
 import { FaPhoneAlt, FaWhatsapp } from "react-icons/fa";
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import { Logo, LogoMark } from "@/components/brand/logo";
 import { Toaster, cx, toast } from "@/components/saas/ui";
 import { OnboardingProvider, useOnboarding } from "@/components/onboarding/onboarding";
 import { HelpCenter } from "@/components/help/help-center";
-import { useSubscription } from "@/lib/saas/subscription";
+import { useWorkspacePlan } from "@/lib/platform/use-workspace-plan";
 import { usePersistentState } from "@/lib/saas/store";
-import { getPlan } from "@/lib/saas/plans";
 import { logout } from "@/app/actions/auth";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -48,11 +47,17 @@ const GROUPS: NavGroup[] = [
         color: "#60A5FA",
         icon: Mail,
         base: "/dashboard/email",
-        badge: "Soon",
+        // sections of the email app (components/email/EmailApp.tsx), chosen with ?tab=
         items: [
-            { title: "Overview", href: "/dashboard/email", icon: LayoutDashboard },
-            { title: "Sent & replies", href: "/dashboard/email/messages", icon: Inbox },
-            { title: "Settings", href: "/dashboard/email/settings", icon: Settings2 },
+            { title: "Email accounts", href: "/dashboard/email", icon: Mail },
+            { title: "Campaigns", href: "/dashboard/email?tab=campaigns", icon: Send },
+            { title: "Leads", href: "/dashboard/email?tab=leads", icon: Users },
+            { title: "Unibox", href: "/dashboard/email?tab=unibox", icon: Inbox },
+            { title: "Sales CRM", href: "/dashboard/email?tab=crm", icon: Briefcase },
+            { title: "Reports", href: "/dashboard/email?tab=reports", icon: BarChart2 },
+            { title: "AI agents", href: "/dashboard/email?tab=agents", icon: Bot },
+            { title: "AI copilot", href: "/dashboard/email?tab=ai-settings", icon: Sparkles },
+            { title: "Settings", href: "/dashboard/email?tab=settings", icon: Settings2 },
         ],
     },
     {
@@ -80,17 +85,26 @@ const WORKSPACE: NavItem[] = [
 export default function DashboardLayout({ children }: { children: ReactNode }) {
     return (
         <OnboardingProvider>
-            <Shell>{children}</Shell>
+            {/* useSearchParams (email ?tab= sections) needs a Suspense boundary */}
+            <Suspense fallback={null}>
+                <Shell>{children}</Shell>
+            </Suspense>
         </OnboardingProvider>
     );
 }
 
-function isActive(pathname: string, href: string) {
-    return pathname === href;
+/** Exact page match; links with ?tab= (email sections) also compare the tab. */
+function isActive(pathname: string, href: string, tab: string | null) {
+    const [path, query] = href.split("?");
+    if (pathname !== path) return false;
+    const want = new URLSearchParams(query ?? "").get("tab");
+    if (path === "/dashboard/email") return want ? tab === want : !tab || tab === "fleet";
+    return true;
 }
 
 function Shell({ children }: { children: ReactNode }) {
     const pathname = usePathname();
+    const tab = useSearchParams().get("tab");
     const [mobileOpen, setMobileOpen] = useState(false);
     const [ui, patchUi] = usePersistentState<{ sidebarCollapsed: boolean }>("ui.layout", { sidebarCollapsed: false });
     const collapsed = ui.sidebarCollapsed;
@@ -98,7 +112,7 @@ function Shell({ children }: { children: ReactNode }) {
     const [adminInfo, setAdminInfo] = useState<{ admin: boolean; viewingAs: string | null }>({ admin: false, viewingAs: null });
     const activeGroup = GROUPS.find((g) => pathname.startsWith(g.base))?.key;
     const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-    const { sub, trialDaysLeft } = useSubscription();
+    const plan = useWorkspacePlan(); // real subscription from Supabase (billing engine)
     const tour = useOnboarding();
 
     useEffect(() => {
@@ -151,7 +165,7 @@ function Shell({ children }: { children: ReactNode }) {
     const toggleCollapsed = () => patchUi((p) => ({ sidebarCollapsed: !p.sidebarCollapsed }));
 
     const renderLink = (item: NavItem, color?: string) => {
-        const active = isActive(pathname, item.href);
+        const active = isActive(pathname, item.href, tab);
         const Icon = item.icon;
         const pointed = tour.highlight === item.href && !active;
         if (tour.isLocked(item.href)) {
@@ -201,8 +215,6 @@ function Shell({ children }: { children: ReactNode }) {
 
     const sectionLabel = (c: ReactNode) =>
         narrow ? <div className="mx-auto my-3 h-px w-6 bg-white/10" /> : <div className="px-3 pb-1.5 pt-4 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white/30">{c}</div>;
-
-    const plan = getPlan(sub.planId);
 
     return (
         <div className="app-canvas flex h-[100dvh] overflow-hidden">
@@ -330,17 +342,12 @@ function Shell({ children }: { children: ReactNode }) {
                         <Link href="/dashboard/billing" className="glass glass-hover block rounded-xl p-3">
                             <div className="flex items-center justify-between gap-2">
                                 <span className="text-[12.5px] font-semibold text-white">{plan.name} plan</span>
-                                <span className="rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ background: sub.status === "trial" ? "rgba(245,158,11,0.16)" : "rgba(16,185,129,0.16)", color: sub.status === "trial" ? "#FCD34D" : "#6EE7B7" }}>
-                                    {sub.status === "trial" ? `${trialDaysLeft}d trial` : "Active"}
+                                <span className="rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ background: !plan.paid ? "rgba(245,158,11,0.16)" : "rgba(16,185,129,0.16)", color: !plan.paid ? "#FCD34D" : "#6EE7B7" }}>
+                                    {!plan.loaded ? "…" : plan.paid ? (plan.status === "pending" ? "Payment due" : "Active") : "Free"}
                                 </span>
                             </div>
-                            {sub.status === "trial" && (
-                                <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/10">
-                                    <div className="h-full rounded-full" style={{ width: `${Math.max(6, ((14 - trialDaysLeft) / 14) * 100)}%`, background: "linear-gradient(90deg,#3B82F6,#6366F1)" }} />
-                                </div>
-                            )}
                             <span className="mt-2.5 flex h-8 items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold text-white" style={{ background: "linear-gradient(135deg,#3B82F6,#6366F1)", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.2)" }}>
-                                <Rocket size={13} /> {sub.status === "trial" ? "Upgrade now" : "Manage plan"}
+                                <Rocket size={13} /> {plan.paid ? "Manage plan" : "Upgrade now"}
                             </span>
                         </Link>
                     ) : (
@@ -389,7 +396,7 @@ function Shell({ children }: { children: ReactNode }) {
                     </div>
                     <div className="flex items-center gap-2">
                         <Link href="/dashboard/billing" className="sp-btn sp-btn-primary sp-btn-sm">
-                            <Rocket /> {sub.status === "trial" ? "Upgrade" : plan.name}
+                            <Rocket /> {plan.paid ? plan.name : "Upgrade"}
                         </Link>
                     </div>
                 </header>

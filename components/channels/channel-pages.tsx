@@ -129,7 +129,7 @@ export function ChannelOverview({ channel }: { channel: ChannelKey }) {
             />
             <SoonBanner channel={channel} />
             {error && <Callout tone="red" icon={TriangleAlert} title="Could not load">{error}</Callout>}
-            {d && !d.configured && <Callout tone="amber" title="One database step left">Run supabase/migrations/20261203_channel_messages.sql in Supabase to store {m.label} messages for your workspace.</Callout>}
+            {d && !d.configured && <Callout tone="amber" title="One database step left">Run supabase/migrations/shared/20261203_channel_messages.sql in Supabase to store {m.label} messages for your workspace.</Callout>}
 
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
                 <StatCard label="Sent (30 days)" value={t ? t.sent.toLocaleString("en-US") : "—"} icon={Send} accent={m.color} />
@@ -282,7 +282,7 @@ export function ChannelMessages({ channel }: { channel: ChannelKey }) {
                 }
             />
             <SoonBanner channel={channel} />
-            {d && !d.configured && <Callout tone="amber" title="One database step left">Run supabase/migrations/20261203_channel_messages.sql in Supabase.</Callout>}
+            {d && !d.configured && <Callout tone="amber" title="One database step left">Run supabase/migrations/shared/20261203_channel_messages.sql in Supabase.</Callout>}
             {error && <Callout tone="red" icon={TriangleAlert} title="Could not load">{error}</Callout>}
 
             <div className="flex flex-col gap-3 md:flex-row md:items-center">

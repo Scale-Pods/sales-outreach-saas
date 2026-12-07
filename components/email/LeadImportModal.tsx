@@ -1,0 +1,1234 @@
+'use client';
+
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import {
+  FileSpreadsheet,
+  Globe,
+  RefreshCw,
+  CheckCircle2,
+  AlertCircle,
+  AlertTriangle,
+  ShieldCheck,
+  X,
+  UploadCloud,
+  Sparkles,
+  FileCheck2,
+  Database,
+} from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, Checkbox, Select } from '@/components/email/ui';
+import { ScalePodsMicroLoader } from '@/components/email/ui/animations';
+import {
+  autoMapImportHeaders,
+  MAX_CUSTOM_VARIABLES,
+  parseLeadImportFile,
+  STANDARD_LEAD_FIELDS,
+} from '@/lib/email/lead-importer';
+import { formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from '@/lib/email/billing/format';
+
+export interface LeadQuotaInfo {
+  current_leads: number;
+  max_leads: number;
+  remaining_leads: number;
+  plan_tier?: string;
+}
+
+export interface LeadQuotaPreviewInfo extends LeadQuotaInfo {
+  existing_leads: number;
+  attempted_new_leads: number;
+  existing_emails: string[];
+  exceeds_quota: boolean;
+}
+
+export interface LeadImportModalProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  mode: 'campaign' | 'workspace';
+  campaignId?: string;
+  campaignName?: string;
+  initialCreditBalance?: number | null;
+  onToast?: (type: 'success' | 'error', message: string) => void;
+  onImported?: (result: {
+    imported: number;
+    duplicates: number;
+    blocked_dnc: number;
+    invalid: number;
+    leadIds?: string[];
+    quota?: LeadQuotaInfo;
+  }) => Promise<void> | void;
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function LeadImportModal({
+  open,
+  onOpenChange,
+  mode,
+  campaignId,
+  campaignName,
+  initialCreditBalance = null,
+  onToast,
+  onImported,
+}: LeadImportModalProps) {
+  const [tab, setTab] = useState<'csv' | 'sheets' | 'manual'>('csv');
+  const [manualText, setManualText] = useState('');
+  const [singleEmail, setSingleEmail] = useState('');
+  const [singleFirstName, setSingleFirstName] = useState('');
+  const [singleLastName, setSingleLastName] = useState('');
+  const [singleCompany, setSingleCompany] = useState('');
+
+  const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
+  const [csvPreviewRows, setCsvPreviewRows] = useState<string[][]>([]);
+  const [parsedImportRows, setParsedImportRows] = useState<string[][]>([]);
+  const [importFileName, setImportFileName] = useState<string>('');
+  const [importFileFormat, setImportFileFormat] = useState<string>('');
+  const [importFileSize, setImportFileSize] = useState<number>(0);
+
+  const [sheetUrl, setSheetUrl] = useState<string>('');
+  const [isFetchingSheet, setIsFetchingSheet] = useState(false);
+  const [csvColumnMap, setCsvColumnMap] = useState<Record<string, string>>({});
+
+  const [isDragOver, setIsDragOver] = useState(false);
+  const dragDepthRef = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [isParsingFile, setIsParsingFile] = useState(false);
+  const [parseError, setParseError] = useState<string | null>(null);
+
+  const [isImporting, setIsImporting] = useState(false);
+  const [verifyOnUpload, setVerifyOnUpload] = useState(false);
+  const [creditBalance, setCreditBalance] = useState<number | null>(initialCreditBalance);
+
+  const [quotaInfo, setQuotaInfo] = useState<LeadQuotaInfo | null>(null);
+  const [quotaPreview, setQuotaPreview] = useState<LeadQuotaPreviewInfo | null>(null);
+  const [isCheckingQuota, setIsCheckingQuota] = useState(false);
+
+  const [uploadProgress, setUploadProgress] = useState<{
+    active: boolean;
+    stage: string;
+    percent: number;
+  } | null>(null);
+
+  const [uploadSummary, setUploadSummary] = useState<{
+    imported: number;
+    duplicates: number;
+    blocked_dnc: number;
+    invalid: number;
+    total: number;
+    error?: string;
+  } | null>(null);
+
+  const notify = (type: 'success' | 'error', message: string) => {
+    onToast?.(type, message);
+  };
+
+  const fetchQuotaStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/email/workspace/quotas');
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setQuotaInfo({
+          current_leads: data.current_leads,
+          max_leads: data.max_leads,
+          remaining_leads: data.remaining_leads,
+          plan_tier: data.plan_tier,
+        });
+      }
+    } catch {
+      // ignore transient fetch errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    setUploadProgress(null);
+    setUploadSummary(null);
+    setParseError(null);
+    fetchQuotaStatus();
+    fetch('/api/email/credits')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && d.wallet) setCreditBalance(d.wallet.balance);
+      })
+      .catch(() => {});
+  }, [open, fetchQuotaStatus]);
+
+  const applyParsedTable = (
+    headers: string[],
+    rows: string[][],
+    sourceName: string,
+    format = 'csv',
+    sizeBytes = 0
+  ) => {
+    setCsvHeaders(headers);
+    setParsedImportRows(rows);
+    setCsvPreviewRows(rows.slice(0, 5));
+    setImportFileName(sourceName);
+    setImportFileFormat(format.toUpperCase());
+    setImportFileSize(sizeBytes);
+    setCsvColumnMap(autoMapImportHeaders(headers));
+    setUploadSummary(null);
+    setUploadProgress(null);
+    setParseError(null);
+  };
+
+  const resetLoadedFile = () => {
+    setCsvHeaders([]);
+    setParsedImportRows([]);
+    setCsvPreviewRows([]);
+    setImportFileName('');
+    setImportFileFormat('');
+    setImportFileSize(0);
+    setCsvColumnMap({});
+    setQuotaPreview(null);
+    setParseError(null);
+    setUploadSummary(null);
+    setUploadProgress(null);
+  };
+
+  const processSelectedFile = async (file: File) => {
+    setIsParsingFile(true);
+    setParseError(null);
+    setUploadSummary(null);
+    setUploadProgress(null);
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const parsed = await parseLeadImportFile({
+        buffer,
+        filename: file.name,
+        mimeType: file.type,
+      });
+
+      applyParsedTable(
+        parsed.headers,
+        parsed.rows,
+        file.name,
+        parsed.detectedFormat,
+        parsed.fileSizeBytes
+      );
+      notify('success', `Validated & parsed ${parsed.rowCount.toLocaleString()} rows (${parsed.detectedFormat.toUpperCase()}).`);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed parsing uploaded file.';
+      setParseError(msg);
+      setCsvHeaders([]);
+      setParsedImportRows([]);
+      setCsvPreviewRows([]);
+      setImportFileName('');
+      setQuotaPreview(null);
+      notify('error', msg);
+    } finally {
+      setIsParsingFile(false);
+    }
+  };
+
+  const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await processSelectedFile(file);
+  };
+
+  const handleDragEnter = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current += 1;
+    setIsDragOver(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isDragOver) setIsDragOver(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragOver(false);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setIsDragOver(false);
+
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    await processSelectedFile(file);
+  };
+
+  const handleLoadGoogleSheet = async () => {
+    if (!sheetUrl.trim()) return;
+    setIsFetchingSheet(true);
+    setParseError(null);
+    setUploadSummary(null);
+    try {
+      const res = await fetch('/api/email/leads/import-sheet', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: sheetUrl.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to fetch Google Sheet');
+      }
+      applyParsedTable(data.headers, data.rows, 'Google Sheet', 'SHEETS', 0);
+      notify('success', `Loaded ${data.totalRows} rows from Google Sheets.`);
+    } catch (err: any) {
+      const msg = err?.message || 'Could not import Google Sheet';
+      setParseError(msg);
+      notify('error', msg);
+    } finally {
+      setIsFetchingSheet(false);
+    }
+  };
+
+  const handleColumnMapChange = (header: string, nextTarget: string) => {
+    setCsvColumnMap((prev) => {
+      if (nextTarget === 'custom' && prev[header] !== 'custom') {
+        const currentCustomCount = Object.values(prev).filter((v) => v === 'custom').length;
+        if (currentCustomCount >= MAX_CUSTOM_VARIABLES) {
+          notify('error', `Maximum of ${MAX_CUSTOM_VARIABLES} custom variables allowed per import.`);
+          return prev;
+        }
+      }
+      const updated: Record<string, string> = { ...prev };
+      if ((STANDARD_LEAD_FIELDS as readonly string[]).includes(nextTarget)) {
+        for (const key of Object.keys(updated)) {
+          if (key !== header && updated[key] === nextTarget) {
+            updated[key] = 'skip';
+          }
+        }
+      }
+      updated[header] = nextTarget;
+      return updated;
+    });
+  };
+
+  // Build normalized candidate leads from current tab inputs
+  const candidateLeads = useMemo(() => {
+    const out: Array<Record<string, any>> = [];
+    const seen = new Set<string>();
+
+    if (tab === 'manual') {
+      if (singleEmail.trim() && singleEmail.includes('@')) {
+        const clean = singleEmail.trim().toLowerCase();
+        seen.add(clean);
+        out.push({
+          email: clean,
+          first_name: singleFirstName.trim() || undefined,
+          last_name: singleLastName.trim() || undefined,
+          company: singleCompany.trim() || undefined,
+        });
+      }
+      if (manualText.trim()) {
+        const lines = manualText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        for (const line of lines) {
+          const parts = line.split(/[,\t;|]/).map((p) => p.trim());
+          const email = (parts[0] || '').toLowerCase();
+          if (email && email.includes('@') && !seen.has(email)) {
+            seen.add(email);
+            out.push({
+              email,
+              first_name: parts[1] || undefined,
+              last_name: parts[2] || undefined,
+              company: parts[3] || undefined,
+            });
+          }
+        }
+      }
+      return out;
+    }
+
+    const emailIdx = csvHeaders.findIndex((h) => csvColumnMap[h] === 'email');
+    if (emailIdx === -1) return out;
+
+    for (const parts of parsedImportRows) {
+      const email = String(parts[emailIdx] || '').toLowerCase().trim();
+      if (!email || !email.includes('@') || seen.has(email)) continue;
+      seen.add(email);
+
+      const leadObj: Record<string, any> = { email };
+      const customVars: Record<string, string> = {};
+
+      csvHeaders.forEach((h, idx) => {
+        const target = csvColumnMap[h] || 'skip';
+        const val = parts[idx] ?? '';
+        if (!val || target === 'skip' || target === 'email') return;
+        if (['first_name', 'last_name', 'company', 'job_title', 'phone', 'website'].includes(target)) {
+          leadObj[target] = val;
+        } else if (target === 'custom') {
+          const cleanKey = h
+            .toLowerCase()
+            .replace(/[^a-z0-9_]+/g, '_')
+            .replace(/^_+|_+$/g, '');
+          if (cleanKey) customVars[cleanKey] = val;
+        }
+      });
+
+      if (Object.keys(customVars).length > 0) {
+        leadObj.custom_variables = customVars;
+      }
+      out.push(leadObj);
+    }
+
+    return out;
+  }, [tab, singleEmail, singleFirstName, singleLastName, singleCompany, manualText, csvHeaders, csvColumnMap, parsedImportRows]);
+
+  // Preview deduplicated net-new lead count vs remaining workspace quota
+  useEffect(() => {
+    if (!open || candidateLeads.length === 0) {
+      setQuotaPreview(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        setIsCheckingQuota(true);
+        const res = await fetch('/api/email/workspace/quotas', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({ emails: candidateLeads.map((l) => l.email) }),
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          setQuotaPreview(data);
+          setQuotaInfo({
+            current_leads: data.current_leads,
+            max_leads: data.max_leads,
+            remaining_leads: data.remaining_leads,
+            plan_tier: data.plan_tier,
+          });
+        }
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          // fallback silently
+        }
+      } finally {
+        setIsCheckingQuota(false);
+      }
+    }, 150);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, candidateLeads]);
+
+  const executeImport = async (sliceToRemainingQuota = false) => {
+    if (mode === 'campaign' && !campaignId) return;
+    if (candidateLeads.length === 0) {
+      setUploadSummary({
+        imported: 0,
+        duplicates: 0,
+        blocked_dnc: 0,
+        invalid: 0,
+        total: 0,
+        error:
+          tab === 'manual'
+            ? 'Please enter at least one valid email address.'
+            : 'Please upload a file and map a column to Email *.',
+      });
+      return;
+    }
+
+    const customKeysCount = Object.values(csvColumnMap).filter((v) => v === 'custom').length;
+    if (tab !== 'manual' && customKeysCount > MAX_CUSTOM_VARIABLES) {
+      setUploadSummary({
+        imported: 0,
+        duplicates: 0,
+        blocked_dnc: 0,
+        invalid: 0,
+        total: candidateLeads.length,
+        error: `Maximum ${MAX_CUSTOM_VARIABLES} custom variables allowed.`,
+      });
+      return;
+    }
+
+    let payloadLeads = candidateLeads;
+    if (sliceToRemainingQuota && quotaPreview) {
+      const rem = Math.max(0, quotaPreview.remaining_leads);
+      const existingSet = new Set((quotaPreview.existing_emails || []).map((e) => e.toLowerCase()));
+      let takenNew = 0;
+      payloadLeads = candidateLeads.filter((l) => {
+        if (existingSet.has(l.email.toLowerCase())) return true;
+        if (takenNew < rem) {
+          takenNew++;
+          return true;
+        }
+        return false;
+      });
+    }
+
+    setUploadSummary(null);
+    setIsImporting(true);
+    setUploadProgress({
+      active: true,
+      stage: 'Checking duplicates & blocklist...',
+      percent: 45,
+    });
+
+    try {
+      const endpoint = mode === 'campaign' ? `/api/email/campaigns/${campaignId}/leads` : '/api/email/leads';
+      const IMPORT_BATCH_SIZE = 500;
+      const batches: any[][] = [];
+      for (let i = 0; i < payloadLeads.length; i += IMPORT_BATCH_SIZE) {
+        batches.push(payloadLeads.slice(i, i + IMPORT_BATCH_SIZE));
+      }
+
+      let totalImported = 0;
+      let totalDuplicates = 0;
+      let totalBlockedDnc = 0;
+      let totalInvalid = 0;
+      let totalSubmitted = 0;
+      const allLeadIds: string[] = [];
+      let lastData: any = null;
+
+      for (let idx = 0; idx < batches.length; idx++) {
+        const batch = batches[idx];
+        const pct = Math.min(95, 45 + Math.round(((idx + 1) / Math.max(1, batches.length)) * 50));
+        setUploadProgress({
+          active: true,
+          stage:
+            batches.length > 1
+              ? `Importing batch ${idx + 1} of ${batches.length} (${Math.min((idx + 1) * IMPORT_BATCH_SIZE, payloadLeads.length).toLocaleString()}/${payloadLeads.length.toLocaleString()} leads)...`
+              : `Saving ${payloadLeads.length.toLocaleString()} leads...`,
+          percent: pct,
+        });
+
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ leads: batch }),
+        });
+        const data = await res.json();
+
+        if (!res.ok || !data.success) {
+          if (data.code === 'LEAD_QUOTA_EXCEEDED') {
+            setQuotaInfo({
+              current_leads: data.current_leads,
+              max_leads: data.max_leads,
+              remaining_leads: data.remaining_leads,
+            });
+          }
+          setUploadProgress(null);
+          setUploadSummary({
+            imported: totalImported,
+            duplicates: totalDuplicates,
+            blocked_dnc: totalBlockedDnc,
+            invalid: totalInvalid,
+            total: payloadLeads.length,
+            error: data.error || 'Failed to import leads',
+          });
+          return;
+        }
+
+        totalImported += data.imported || 0;
+        totalDuplicates += data.duplicates || 0;
+        totalBlockedDnc += data.blocked_dnc || 0;
+        totalInvalid += data.invalid || 0;
+        totalSubmitted += data.total_submitted || batch.length;
+        if (Array.isArray(data.leadIds)) {
+          allLeadIds.push(...data.leadIds);
+        }
+        lastData = data;
+      }
+
+      const summaryData = {
+        ...(lastData || {}),
+        imported: totalImported,
+        duplicates: totalDuplicates,
+        blocked_dnc: totalBlockedDnc,
+        invalid: totalInvalid,
+        total_submitted: totalSubmitted,
+        leadIds: allLeadIds,
+      };
+
+      await Promise.all([
+        summaryData.quota ? Promise.resolve() : fetchQuotaStatus(),
+        Promise.resolve(onImported?.(summaryData)).catch(() => {}),
+      ]);
+
+      if (summaryData.quota) {
+        setQuotaInfo(summaryData.quota);
+      }
+
+      setUploadProgress({
+        active: false,
+        stage: `Saved ${payloadLeads.length.toLocaleString()} leads`,
+        percent: 100,
+      });
+      setUploadSummary({
+        imported: totalImported,
+        duplicates: totalDuplicates,
+        blocked_dnc: totalBlockedDnc,
+        invalid: totalInvalid,
+        total: totalSubmitted || payloadLeads.length,
+      });
+
+      notify(
+        'success',
+        `Added ${totalImported} leads (${totalDuplicates} duplicates skipped, ${totalBlockedDnc} blocked)`
+      );
+
+      setManualText('');
+      setSingleEmail('');
+      setSingleFirstName('');
+      setSingleLastName('');
+      setSingleCompany('');
+      setCsvHeaders([]);
+      setCsvPreviewRows([]);
+      setParsedImportRows([]);
+      setImportFileName('');
+      setImportFileFormat('');
+      setCsvColumnMap({});
+      setQuotaPreview(null);
+
+      if (verifyOnUpload && allLeadIds.length > 0) {
+        try {
+          const verRes = await fetch('/api/email/verification/jobs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              leadIds: allLeadIds,
+              ...(campaignId ? { campaignId } : {}),
+            }),
+          });
+          const verData = await verRes.json();
+          if (verRes.ok && verData.success) {
+            if (typeof verData.balanceAfter === 'number') {
+              setCreditBalance(verData.balanceAfter);
+            }
+            window.dispatchEvent(new CustomEvent('scalepods:data-mutated'));
+            notify('success', `Started Reoon verification for ${allLeadIds.length} lead(s)...`);
+          }
+        } catch {
+          // non-fatal
+        }
+      }
+    } catch (err: any) {
+      setUploadProgress(null);
+      setUploadSummary({
+        imported: 0,
+        duplicates: 0,
+        blocked_dnc: 0,
+        invalid: 0,
+        total: payloadLeads.length,
+        error: err?.message || 'Network error importing leads',
+      });
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const quotaUsedPct =
+    quotaInfo ? getQuotaProgressPercent(quotaInfo.current_leads, quotaInfo.max_leads) : 0;
+
+  const isUnlimitedLeads = Boolean(quotaInfo && isUnlimitedQuota(quotaInfo.max_leads));
+  const isQuotaBlockedAll = Boolean(quotaInfo && !isUnlimitedLeads && quotaInfo.remaining_leads === 0 && (quotaPreview ? quotaPreview.attempted_new_leads > 0 : candidateLeads.length > 0));
+  const isShortfallSliceable = Boolean(
+    quotaPreview &&
+      !isUnlimitedLeads &&
+      quotaPreview.exceeds_quota &&
+      quotaPreview.remaining_leads > 0
+  );
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-3xl" showCloseButton={false}>
+        <DialogHeader className="flex flex-row items-center justify-between gap-3">
+          <div>
+            <DialogTitle>
+              {tab === 'manual'
+                ? 'Enter Leads Manually'
+                : tab === 'sheets'
+                ? 'Import from Google Sheets'
+                : mode === 'campaign'
+                ? `Add Leads${campaignName ? ` · ${campaignName}` : ''}`
+                : 'Import Workspace Leads'}
+            </DialogTitle>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setTab('csv')}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                tab === 'csv'
+                  ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              Upload File
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('sheets')}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                tab === 'sheets'
+                  ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              Google Sheets
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('manual')}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                tab === 'manual'
+                  ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              Enter Manually
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              className="p-1 rounded-md text-zinc-400 hover:text-white ml-1"
+              aria-label="Close Add Leads modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </DialogHeader>
+
+        {/* Scrollable Middle Body */}
+        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+          {/* Live Workspace Lead Quota Meter */}
+          {quotaInfo && (
+            <div className="rounded-xl bg-[#101013] border border-white/[0.08] px-3.5 py-2.5 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+                <span className="flex items-center gap-1.5 text-zinc-300 font-medium">
+                  <Database className="w-3.5 h-3.5 text-blue-400" />
+                  <span>
+                    Workspace Lead Quota:{' '}
+                    <strong className="text-white">
+                      {quotaInfo.current_leads.toLocaleString()} / {formatQuotaLimit(quotaInfo.max_leads)}
+                    </strong>{' '}
+                    used
+                  </span>
+                </span>
+                <span
+                  className={`font-mono text-[11px] font-medium ${
+                    isUnlimitedLeads
+                      ? 'text-emerald-400'
+                      : quotaInfo.remaining_leads === 0
+                      ? 'text-rose-400'
+                      : quotaUsedPct >= 85
+                      ? 'text-amber-300'
+                      : 'text-emerald-400'
+                  }`}
+                >
+                  {isUnlimitedLeads ? 'Unlimited' : `${quotaInfo.remaining_leads.toLocaleString()} remaining`}
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-[#16161A] border border-white/[0.06] overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    quotaInfo.remaining_leads === 0
+                      ? 'bg-rose-500'
+                      : quotaUsedPct >= 85
+                      ? 'bg-amber-500'
+                      : 'bg-blue-500'
+                  }`}
+                  style={{ width: `${quotaUsedPct}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {tab === 'manual' && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-zinc-400 mb-1.5">
+                  Single Lead Quick Add
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                  <input
+                    type="email"
+                    placeholder="email@company.com"
+                    value={singleEmail}
+                    onChange={(e) => setSingleEmail(e.target.value)}
+                    className="bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+                  />
+                  <input
+                    type="text"
+                    placeholder="First Name"
+                    value={singleFirstName}
+                    onChange={(e) => setSingleFirstName(e.target.value)}
+                    className="bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Last Name"
+                    value={singleLastName}
+                    onChange={(e) => setSingleLastName(e.target.value)}
+                    className="bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Company"
+                    value={singleCompany}
+                    onChange={(e) => setSingleCompany(e.target.value)}
+                    className="bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-zinc-400 mb-1.5">
+                  Bulk Paste (One per line: <code className="text-zinc-300">email</code> or{' '}
+                  <code className="text-zinc-300">email, first_name, last_name, company</code>)
+                </label>
+                <textarea
+                  rows={6}
+                  value={manualText}
+                  onChange={(e) => setManualText(e.target.value)}
+                  placeholder="alex@acmeglobal.com, Alex, Rider, Acme Global&#10;sara@northstar.io, Sara, Connor, NorthStar"
+                  className="w-full bg-[#16161A] border border-white/[0.08] rounded-lg p-3 text-xs text-white focus:outline-none focus:border-blue-500 leading-relaxed"
+                />
+              </div>
+            </div>
+          )}
+
+          {tab === 'sheets' && (
+            <div className="space-y-3">
+              <div className="p-4 rounded-xl bg-[#16161A] border border-white/[0.08] space-y-2.5">
+                <label className="block text-xs font-medium text-white">
+                  Google Sheets Share Link (set to &ldquo;Anyone with the link can view&rdquo;)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    value={sheetUrl}
+                    onChange={(e) => setSheetUrl(e.target.value)}
+                    placeholder="https://docs.google.com/spreadsheets/d/..."
+                    className="flex-1 bg-[#09090B] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={isFetchingSheet || !sheetUrl.trim()}
+                    onClick={handleLoadGoogleSheet}
+                    className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    {isFetchingSheet ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Globe className="w-3.5 h-3.5" />
+                    )}
+                    Load Sheet
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'csv' && (
+            <div className="space-y-3">
+              {/* Animated GPU-composited Drag & Drop Zone */}
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => !isParsingFile && fileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if ((e.key === 'Enter' || e.key === ' ') && !isParsingFile) {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
+                onDragEnter={handleDragEnter}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                className={`group relative rounded-xl border-2 border-dashed p-6 text-center cursor-pointer select-none transition-all duration-200 will-change-transform ${
+                  isDragOver
+                    ? 'border-blue-500 bg-blue-500/10 shadow-[0_0_24px_-6px_rgba(37,99,235,0.45)] scale-[1.01]'
+                    : 'border-white/[0.14] bg-[#101013] hover:bg-[#16161A] hover:border-blue-500/50'
+                }`}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,.tsv,.txt,.xlsx,.xls,.ods,.json,text/csv,text/tab-separated-values,text/plain,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/vnd.oasis.opendocument.spreadsheet"
+                  onChange={handleFileInputChange}
+                  className="hidden"
+                  data-testid="lead-import-file-input"
+                />
+
+                <div
+                  className={`mx-auto mb-2.5 w-11 h-11 rounded-xl flex items-center justify-center border transition-transform duration-200 will-change-transform ${
+                    isDragOver
+                      ? 'bg-blue-600/20 border-blue-400/50 -translate-y-1.5 scale-105 text-blue-300'
+                      : 'bg-[#16161A] border-white/[0.08] group-hover:-translate-y-0.5 text-blue-400'
+                  }`}
+                >
+                  {isParsingFile ? (
+                    <RefreshCw className="w-5 h-5 animate-spin text-blue-400" />
+                  ) : isDragOver ? (
+                    <Sparkles className="w-5 h-5" />
+                  ) : (
+                    <UploadCloud className="w-5 h-5" />
+                  )}
+                </div>
+
+                <div className="text-xs font-semibold text-white">
+                  {isParsingFile
+                    ? 'Inspecting file signature & parsing rows...'
+                    : isDragOver
+                    ? 'Release to validate & inspect file'
+                    : 'Drag & drop spreadsheet here, or click to browse'}
+                </div>
+
+                <div className="text-[11px] text-zinc-400 mt-1">
+                  CSV, TSV, TXT, XLSX, XLS, ODS, JSON · Max 15 MB
+                </div>
+              </div>
+
+              {/* Validated Loaded File Chip */}
+              {importFileName && parsedImportRows.length > 0 && (
+                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#16161A] border border-emerald-500/25 text-xs">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <FileCheck2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span className="px-1.5 py-0.5 rounded bg-blue-600/20 border border-blue-500/30 text-[10px] font-mono font-semibold text-blue-300 shrink-0">
+                      {importFileFormat || 'FILE'}
+                    </span>
+                    <span className="font-medium text-white truncate">{importFileName}</span>
+                    {importFileSize > 0 && (
+                      <span className="text-zinc-500 font-mono text-[11px] shrink-0">
+                        ({formatFileSize(importFileSize)})
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="font-mono text-[11px] text-emerald-300 font-medium tabular-nums">
+                      {parsedImportRows.length.toLocaleString()} rows
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        resetLoadedFile();
+                      }}
+                      className="p-1 rounded-md text-zinc-400 hover:text-rose-400 hover:bg-white/[0.04]"
+                      aria-label="Remove selected file"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Explicit Magic-Byte / Format Validation Error Banner */}
+              {parseError && (
+                <div
+                  role="alert"
+                  className="p-3.5 rounded-xl bg-rose-950/35 border border-rose-500/40 text-xs text-rose-200 flex items-start gap-2.5"
+                >
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <div className="font-semibold text-rose-300">File Rejected</div>
+                    <div>{parseError}</div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Shared Smart Column Mapper for Upload / Google Sheets */}
+          {(tab === 'csv' || tab === 'sheets') && csvHeaders.length > 0 && (() => {
+            const customCount = Object.values(csvColumnMap).filter((v) => v === 'custom').length;
+            return (
+              <div className="space-y-3 pt-1">
+                <div className="flex items-center justify-between">
+                  <div className="text-xs font-semibold text-white">
+                    Column Mapping ({csvHeaders.length} columns)
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full border text-[11px] tabular-nums font-medium ${
+                      customCount >= MAX_CUSTOM_VARIABLES
+                        ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                        : 'bg-[#16161A] border-white/[0.08] text-zinc-300'
+                    }`}
+                  >
+                    Custom Variables: {customCount} / {MAX_CUSTOM_VARIABLES}
+                  </span>
+                </div>
+
+                <div className="border border-white/[0.08] rounded-xl overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#16161A] border-b border-white/[0.08] text-[11px] text-zinc-400">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">Source Column</th>
+                        <th className="px-3 py-2 font-medium">Sample Value</th>
+                        <th className="px-3 py-2 font-medium">Map To</th>
+                        <th className="px-3 py-2 font-medium text-right">Quick Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.06]">
+                      {csvHeaders.map((header, idx) => {
+                        const mapped = csvColumnMap[header] || 'skip';
+                        return (
+                          <tr key={header} className="bg-[#101013]">
+                            <td className="px-3 py-2 font-medium text-white truncate max-w-[180px]">
+                              {header}
+                            </td>
+                            <td className="px-3 py-2 text-zinc-400 truncate max-w-[160px]">
+                              {csvPreviewRows[0]?.[idx] || '-'}
+                            </td>
+                            <td className="px-3 py-2 w-48">
+                              <Select
+                                value={mapped}
+                                onValueChange={(val) => handleColumnMapChange(header, val)}
+                                options={[
+                                  { value: 'email', label: 'Email *' },
+                                  { value: 'first_name', label: 'First Name' },
+                                  { value: 'last_name', label: 'Last Name' },
+                                  { value: 'company', label: 'Company' },
+                                  { value: 'job_title', label: 'Job Title' },
+                                  { value: 'phone', label: 'Phone' },
+                                  { value: 'website', label: 'Website' },
+                                  { value: 'custom', label: 'Custom Variable' },
+                                  { value: 'skip', label: 'Do Not Import' },
+                                ]}
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              {mapped === 'skip' ? (
+                                <button
+                                  type="button"
+                                  disabled={customCount >= MAX_CUSTOM_VARIABLES}
+                                  onClick={() => handleColumnMapChange(header, 'custom')}
+                                  className="px-2 py-1 rounded-md bg-[#16161A] border border-white/[0.08] hover:border-blue-500/40 text-[11px] text-zinc-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                                >
+                                  + Custom Var
+                                </button>
+                              ) : mapped === 'custom' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleColumnMapChange(header, 'skip')}
+                                  className="text-[11px] text-zinc-400 hover:text-rose-400"
+                                >
+                                  Skip
+                                </button>
+                              ) : (
+                                <span className="text-[10px] text-emerald-400 font-medium">Mapped</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Explicit Workspace Lead Quota Shortfall Notice */}
+          {quotaPreview && quotaPreview.exceeds_quota && (
+            <div
+              role="alert"
+              className={`p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ${
+                quotaPreview.remaining_leads === 0
+                  ? 'bg-rose-950/35 border-rose-500/40 text-rose-200'
+                  : 'bg-amber-950/35 border-amber-500/40 text-amber-200'
+              }`}
+            >
+              <AlertTriangle
+                className={`w-4 h-4 shrink-0 mt-0.5 ${
+                  quotaPreview.remaining_leads === 0 ? 'text-rose-400' : 'text-amber-400'
+                }`}
+              />
+              <div className="space-y-1">
+                <div className="font-semibold">
+                  {quotaPreview.remaining_leads === 0
+                    ? 'Workspace Lead Quota Exhausted'
+                    : 'Quota Limit Notice — Partial Import Available'}
+                </div>
+                {quotaPreview.remaining_leads === 0 ? (
+                  <div>
+                    Workspace lead limit reached ({quotaPreview.current_leads.toLocaleString()} /{' '}
+                    {formatQuotaLimit(quotaPreview.max_leads)}). Remove unused leads or upgrade your
+                    plan to import more.
+                  </div>
+                ) : (
+                  <div>
+                    This file contains{' '}
+                    <strong>{quotaPreview.attempted_new_leads.toLocaleString()}</strong> new leads
+                    {quotaPreview.existing_leads > 0
+                      ? ` (${quotaPreview.existing_leads.toLocaleString()} already in workspace)`
+                      : ''}
+                    , but your workspace has{' '}
+                    <strong>{quotaPreview.remaining_leads.toLocaleString()}</strong> lead slots
+                    remaining ({quotaPreview.current_leads.toLocaleString()} /{' '}
+                    {formatQuotaLimit(quotaPreview.max_leads)} used).
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Verify Emails Before Sending Card */}
+          {!(uploadSummary && !uploadSummary.error) && tab !== 'manual' && parsedImportRows.length > 0 && (() => {
+            const cost = parsedImportRows.length;
+            const avail = creditBalance ?? 0;
+            const hasEnough = creditBalance === null || avail >= cost;
+            return (
+              <div className="p-3.5 rounded-xl border border-white/[0.08] bg-[#16161A] space-y-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <ShieldCheck className="w-4 h-4 text-emerald-400 mt-0.5 shrink-0" />
+                    <div>
+                      <div className="text-xs font-semibold text-white">
+                        Verify Emails Before Sending (Reoon Power)
+                      </div>
+                      <ul className="mt-1 space-y-0.5 text-[11px] text-zinc-400">
+                        <li>• Prevents high bounce rates &amp; protects domain reputation</li>
+                        <li>• Avoids automatic campaign pauses from invalid/disposable addresses</li>
+                        <li>• Improves primary inbox placement across Google &amp; Microsoft</li>
+                      </ul>
+                    </div>
+                  </div>
+                  <Checkbox
+                    checked={verifyOnUpload && hasEnough}
+                    disabled={!hasEnough}
+                    onCheckedChange={(v) => setVerifyOnUpload(Boolean(v))}
+                  />
+                </div>
+                <div className="flex items-center justify-between pt-1.5 border-t border-white/[0.06] text-[11px] tabular-nums">
+                  <span className="text-zinc-300">
+                    Cost: <strong className="text-white">{cost} credits</strong>{' '}
+                    <span className="text-zinc-400">
+                      (Available: {creditBalance !== null ? creditBalance.toLocaleString() : '...'} credits)
+                    </span>
+                  </span>
+                  {!hasEnough && (
+                    <span className="text-rose-400 font-medium">Insufficient credits</span>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Multi-Stage Lead Upload Progress Bar & Summary */}
+          {uploadProgress && (
+            <div className="p-3.5 rounded-xl bg-[#16161A] border border-white/[0.08] space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-white flex items-center gap-2">
+                  {uploadProgress.active ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-400" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                  )}
+                  <span>{uploadProgress.stage}</span>
+                </span>
+                <span className="font-mono text-zinc-400">{uploadProgress.percent}%</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-[#09090B] border border-[#27272A] overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-300 ${
+                    uploadProgress.percent === 100 ? 'bg-emerald-500' : 'bg-[#2563EB]'
+                  }`}
+                  style={{ width: `${uploadProgress.percent}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {uploadSummary && (
+            <div
+              className={`p-3.5 rounded-xl border text-xs ${
+                uploadSummary.error
+                  ? 'bg-rose-950/30 border-rose-500/30 text-rose-300'
+                  : 'bg-emerald-950/20 border-emerald-500/30 text-emerald-200'
+              }`}
+            >
+              {uploadSummary.error ? (
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>{uploadSummary.error}</span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-white">Upload Complete:</span>
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">
+                      Added: {uploadSummary.imported.toLocaleString()}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-[#27272A] whitespace-nowrap">
+                      Skipped Duplicates: {uploadSummary.duplicates.toLocaleString()}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 whitespace-nowrap">
+                      Blocked (DNC): {uploadSummary.blocked_dnc.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <DialogFooter>
+          <button
+            type="button"
+            onClick={() => onOpenChange(false)}
+            className="px-3.5 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] text-xs text-zinc-300 hover:text-white transition-colors"
+          >
+            {uploadSummary && !uploadSummary.error ? 'Done' : 'Cancel'}
+          </button>
+
+          {uploadSummary && !uploadSummary.error ? (
+            <button
+              type="button"
+              onClick={() => {
+                setUploadProgress(null);
+                setUploadSummary(null);
+              }}
+              className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors"
+            >
+              Add More Leads
+            </button>
+          ) : isShortfallSliceable && quotaPreview ? (
+            <button
+              type="button"
+              onClick={() => executeImport(true)}
+              disabled={isImporting || isCheckingQuota}
+              className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+            >
+              {isImporting && <ScalePodsMicroLoader variant="thinking" size={14} />}
+              <span>Import First {quotaPreview.remaining_leads.toLocaleString()} Leads</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => executeImport(false)}
+              disabled={
+                isImporting ||
+                isCheckingQuota ||
+                isQuotaBlockedAll ||
+                candidateLeads.length === 0 ||
+                (tab !== 'manual' && !Object.values(csvColumnMap).includes('email'))
+              }
+              className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isImporting && <ScalePodsMicroLoader variant="thinking" size={14} />}
+              <span>
+                Import {candidateLeads.length > 0 ? `${candidateLeads.length.toLocaleString()} ` : ''}Leads
+              </span>
+            </button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

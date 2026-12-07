@@ -1,0 +1,2183 @@
+'use client';
+
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  SupabaseEmailAccount,
+  SupabaseEmailProvider,
+  CustomTrackingDomainRecord,
+  DEFAULT_CNAME_TARGET,
+  WorkspaceUsageSummary,
+  WorkerHeartbeatRecord,
+} from '@/lib/email/types';
+import {
+  Mail,
+  Plus,
+  RefreshCw,
+  Trash2,
+  CheckCircle2,
+  AlertCircle,
+  X,
+  Server,
+  KeyRound,
+  Shield,
+  Loader2,
+  Check,
+  Edit2,
+  ShieldCheck,
+  Globe,
+  Activity,
+  Copy,
+  ExternalLink,
+  HardDrive,
+  Send,
+  Zap,
+  Info,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
+import { Checkbox, Select, ScalePodsTooltip, InfoTooltip, InfoHoverCard, ConfirmDialog, SkeletonBlock } from '@/components/email/ui';
+import { cachedFetchJson } from '@/lib/email/client-cache';
+import { formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from '@/lib/email/billing/format';
+import type { WorkspaceRole } from '@/lib/email/workspace';
+import {
+  ScalePodsOrbitalLoader,
+  ScalePodsCheckDraw,
+  ScalePodsStatusBeacon,
+} from '@/components/email/ui/animations';
+import dynamic from 'next/dynamic';
+
+const AccountDetailsDrawer = dynamic(
+  () => import('@/components/email/AccountDetailsDrawer').then((m) => m.AccountDetailsDrawer),
+  { ssr: false }
+);
+
+interface SupabaseEmailAccountsViewProps {
+  onAccountListChanged?: () => void;
+  workspaceRole?: WorkspaceRole;
+}
+
+export function SupabaseEmailAccountsView({
+  onAccountListChanged,
+  workspaceRole = 'owner',
+}: SupabaseEmailAccountsViewProps) {
+  const canDeleteAccount = workspaceRole === 'owner' || workspaceRole === 'admin';
+  const [accounts, setAccounts] = useState<SupabaseEmailAccount[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Modal states
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [selectedProvider, setSelectedProvider] = useState<SupabaseEmailProvider>('google_oauth');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  // Per-inbox Signature & Sender Identity modal
+  const [signatureAccount, setSignatureAccount] = useState<SupabaseEmailAccount | null>(null);
+  const [senderFirstNameInput, setSenderFirstNameInput] = useState('');
+  const [senderLastNameInput, setSenderLastNameInput] = useState('');
+  const [signatureHtmlInput, setSignatureHtmlInput] = useState('');
+  const [isSavingSignature, setIsSavingSignature] = useState(false);
+  const [drawerAccount, setDrawerAccount] = useState<SupabaseEmailAccount | null>(null);
+
+  // Form states for manual connect
+  const [formEmail, setFormEmail] = useState('');
+  const [formName, setFormName] = useState('');
+  const [formAppPassword, setFormAppPassword] = useState('');
+  const [formImapHost, setFormImapHost] = useState('');
+  const [formImapPort, setFormImapPort] = useState(993);
+  const [formImapUser, setFormImapUser] = useState('');
+  const [formImapPass, setFormImapPass] = useState('');
+  const [formSmtpHost, setFormSmtpHost] = useState('');
+  const [formSmtpPort, setFormSmtpPort] = useState(465);
+  const [formSmtpUser, setFormSmtpUser] = useState('');
+  const [formSmtpPass, setFormSmtpPass] = useState('');
+  const [formImapEnabled, setFormImapEnabled] = useState(true);
+  const [formSameAsSmtp, setFormSameAsSmtp] = useState(true);
+  const [formDailyLimit, setFormDailyLimit] = useState(30);
+
+  // Inline editing state for daily limit
+  const [editingLimitId, setEditingLimitId] = useState<string | null>(null);
+  const [editingLimitVal, setEditingLimitVal] = useState<number>(30);
+  const [checkingDnsId, setCheckingDnsId] = useState<string | null>(null);
+
+  // Tracking Domains & Quotas states
+  const [trackingDomains, setTrackingDomains] = useState<CustomTrackingDomainRecord[]>([]);
+  const [isLoadingDomains, setIsLoadingDomains] = useState(false);
+  const [newDomainInput, setNewDomainInput] = useState('');
+  const [isAddingDomain, setIsAddingDomain] = useState(false);
+  const [verifyingDomainId, setVerifyingDomainId] = useState<string | null>(null);
+
+  const [usage, setUsage] = useState<WorkspaceUsageSummary | null>(null);
+  const [overLimitInboxes, setOverLimitInboxes] = useState<{
+    is_over_limit: boolean;
+    active_count: number;
+    allowed_count: number;
+    paused_emails: string[];
+  } | null>(null);
+  const [workers, setWorkers] = useState<WorkerHeartbeatRecord[]>([]);
+  const [isLoadingUsage, setIsLoadingUsage] = useState(false);
+  const [copiedCname, setCopiedCname] = useState(false);
+
+  // Inline editing for DKIM selector
+  const [editingDkimId, setEditingDkimId] = useState<string | null>(null);
+  const [editingDkimVal, setEditingDkimVal] = useState<string>('');
+
+  // Google Cloud OAuth Client ID & Admin Setup Guide states
+  const [gcpClientId, setGcpClientId] = useState<string>('');
+  const [copiedGcpClientId, setCopiedGcpClientId] = useState(false);
+  const [isGoogleAdminModalOpen, setIsGoogleAdminModalOpen] = useState(false);
+  const [showAdminGuideInConnectModal, setShowAdminGuideInConnectModal] = useState(true);
+
+  const fetchGcpConfig = useCallback(async () => {
+    try {
+      const res = await fetch('/api/email/auth/google?mode=json');
+      const data = await res.json();
+      if (data.clientId) {
+        setGcpClientId(data.clientId);
+      }
+    } catch (err) {
+      console.error('Failed to load GCP Client ID:', err);
+    }
+  }, []);
+
+  const openSignatureModal = (acc: SupabaseEmailAccount) => {
+    const parts = (acc.display_name || '').trim().split(/\s+/);
+    setSignatureAccount(acc);
+    setSenderFirstNameInput(acc.sender_first_name || parts[0] || '');
+    setSenderLastNameInput(acc.sender_last_name || parts.slice(1).join(' ') || '');
+    setSignatureHtmlInput(acc.signature_html || '');
+  };
+
+  const handleSaveSignature = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!signatureAccount) return;
+    setIsSavingSignature(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/email/email-accounts/${signatureAccount.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sender_first_name: senderFirstNameInput.trim() || null,
+          sender_last_name: senderLastNameInput.trim() || null,
+          signature_html: signatureHtmlInput,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to save signature');
+      }
+      setSuccessMsg(`Saved sender identity & signature for ${signatureAccount.email}`);
+      setSignatureAccount(null);
+      await fetchAccounts();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to save signature');
+    } finally {
+      setIsSavingSignature(false);
+    }
+  };
+
+  const fetchAccounts = useCallback(async () => {
+    setIsLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/email/email-accounts');
+      const data = await res.json();
+      if (data.success) {
+        setAccounts(data.accounts || []);
+      } else {
+        setErrorMsg(data.error || 'Failed to load email accounts');
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Network error loading email accounts');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchAccounts();
+    fetchGcpConfig();
+  }, [fetchAccounts, fetchGcpConfig]);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent).detail || {};
+      if (detail.source === 'email_accounts') return;
+      if (detail.scope === 'email_accounts' || detail.scope === 'all') {
+        fetchAccounts();
+        onAccountListChanged?.();
+      }
+    };
+    window.addEventListener('scalepods:data-mutated', handler);
+    return () => window.removeEventListener('scalepods:data-mutated', handler);
+  }, [fetchAccounts, onAccountListChanged]);
+  const fetchTrackingDomains = useCallback(async () => {
+    setIsLoadingDomains(true);
+    try {
+      const res = await fetch('/api/email/tracking-domains');
+      const data = await res.json();
+      if (data.success) {
+        setTrackingDomains(data.domains || []);
+      }
+    } catch (err: any) {
+      console.error('Failed to load tracking domains:', err);
+    } finally {
+      setIsLoadingDomains(false);
+    }
+  }, []);
+
+  const fetchUsageAndWorkers = useCallback(async (signal?: AbortSignal) => {
+    setIsLoadingUsage(true);
+    try {
+      const [usageData, workersData, entData] = await Promise.all([
+        cachedFetchJson('/api/email/workspace/usage', { ttlMs: 25_000, signal }),
+        cachedFetchJson('/api/email/health/workers', { ttlMs: 25_000, signal }),
+        cachedFetchJson('/api/email/billing/entitlements', { ttlMs: 30_000, signal }).catch(() => ({})),
+      ]);
+      if (usageData?.success) {
+        setUsage(usageData.usage);
+      }
+      if (workersData?.success) {
+        setWorkers(workersData.workers || []);
+      }
+      if (entData?.success && entData.entitlements?.over_limit_inboxes) {
+        setOverLimitInboxes(entData.entitlements.over_limit_inboxes);
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
+      console.error('Failed to load usage/workers:', err);
+    } finally {
+      setIsLoadingUsage(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchTrackingDomains();
+    fetchUsageAndWorkers(controller.signal);
+    return () => controller.abort();
+  }, [fetchTrackingDomains, fetchUsageAndWorkers]);
+
+  const handleAddTrackingDomain = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newDomainInput.trim()) return;
+    setIsAddingDomain(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/email/tracking-domains', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domain: newDomainInput.trim() }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setNewDomainInput('');
+        setSuccessMsg(`Added custom tracking domain: ${data.domain.domain}`);
+        setTimeout(() => setSuccessMsg(null), 3000);
+        fetchTrackingDomains();
+      } else {
+        setErrorMsg(data.error || 'Failed to add tracking domain');
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Error adding tracking domain');
+    } finally {
+      setIsAddingDomain(false);
+    }
+  };
+
+  const handleVerifyTrackingDomain = async (id: string) => {
+    setVerifyingDomainId(id);
+    try {
+      const res = await fetch(`/api/email/tracking-domains/${id}/verify`, {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSuccessMsg(
+          data.verified
+            ? 'CNAME verified successfully!'
+            : `CNAME check failed. Ensure CNAME points to ${DEFAULT_CNAME_TARGET}`
+        );
+        setTimeout(() => setSuccessMsg(null), 3500);
+        fetchTrackingDomains();
+      } else {
+        setErrorMsg(data.error || 'Verification request failed');
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Verification network error');
+    } finally {
+      setVerifyingDomainId(null);
+    }
+  };
+
+  const handleDeleteTrackingDomain = (id: string, domainName: string) => {
+    setConfirmState({
+      title: 'Delete Tracking Domain?',
+      description: `Delete custom tracking domain "${domainName}"? Inboxes using this domain will revert to the default tracking URL.`,
+      confirmLabel: 'Delete Domain',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/email/tracking-domains/${id}`, { method: 'DELETE' });
+          const data = await res.json();
+          if (data.success) {
+            setSuccessMsg(`Deleted tracking domain ${domainName}`);
+            setTimeout(() => setSuccessMsg(null), 3000);
+            fetchTrackingDomains();
+            fetchAccounts();
+          } else {
+            setErrorMsg(data.error || 'Failed to delete tracking domain');
+          }
+        } catch (err: any) {
+          setErrorMsg(err?.message || 'Error deleting tracking domain');
+        }
+      },
+    });
+  };
+
+  const handleSaveDkim = async (id: string) => {
+    try {
+      const res = await fetch(`/api/email/email-accounts/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dkim_selector: editingDkimVal.trim() || null }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setAccounts((prev) =>
+          prev.map((a) =>
+            a.id === id ? { ...a, dkim_selector: editingDkimVal.trim() || undefined } : a
+          )
+        );
+        setEditingDkimId(null);
+        setSuccessMsg('DKIM selector updated.');
+        setTimeout(() => setSuccessMsg(null), 3000);
+      } else {
+        setErrorMsg(data.error || 'Failed to update DKIM selector');
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Error updating DKIM selector');
+    }
+  };
+
+  const handleBindTrackingDomain = async (accId: string, domainId: string | null) => {
+    try {
+      const res = await fetch(`/api/email/email-accounts/${accId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ custom_tracking_domain_id: domainId || null }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setAccounts((prev) =>
+          prev.map((a) =>
+            a.id === accId ? { ...a, custom_tracking_domain_id: domainId || null } : a
+          )
+        );
+        setSuccessMsg('Tracking domain assigned to inbox.');
+        setTimeout(() => setSuccessMsg(null), 3000);
+      } else {
+        setErrorMsg(data.error || 'Failed to update tracking domain');
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Error updating tracking domain');
+    }
+  };
+
+  const handleToggleActive = async (id: string, currentStatus: boolean) => {
+    try {
+      const res = await fetch(`/api/email/email-accounts/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: !currentStatus }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setAccounts((prev) =>
+          prev.map((a) => (a.id === id ? { ...a, is_active: !currentStatus } : a))
+        );
+        onAccountListChanged?.();
+        window.dispatchEvent(
+          new CustomEvent('scalepods:data-mutated', {
+            detail: { scope: 'email_accounts', source: 'email_accounts' },
+          })
+        );
+      } else {
+        setErrorMsg(data.error || 'Failed to update account status');
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to update account');
+    }
+  };
+
+  const handleSaveLimit = async (id: string) => {
+    try {
+      const res = await fetch(`/api/email/email-accounts/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ daily_send_limit: editingLimitVal }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setAccounts((prev) =>
+          prev.map((a) => (a.id === id ? { ...a, daily_send_limit: editingLimitVal } : a))
+        );
+        setEditingLimitId(null);
+        setSuccessMsg('Daily sending limit updated.');
+        setTimeout(() => setSuccessMsg(null), 3000);
+      } else {
+        setErrorMsg(data.error || 'Failed to update daily limit');
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to update daily limit');
+    }
+  };
+
+  const handleCheckDns = async (id: string) => {
+    setCheckingDnsId(id);
+    try {
+      const res = await fetch(`/api/email/email-accounts/${id}/health-check`, {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (data.success) {
+        setAccounts((prev) =>
+          prev.map((a) =>
+            a.id === id
+              ? { ...a, esp_type: data.esp_type, dns_health: data.dns_health }
+              : a
+          )
+        );
+        setSuccessMsg(
+          `DNS check completed: SPF ${data.dns_health?.spf ? '✓' : '✗'}, DKIM ${
+            data.dns_health?.dkim ? '✓' : '✗'
+          }, DMARC ${data.dns_health?.dmarc ? '✓' : '✗'}`
+        );
+        setTimeout(() => setSuccessMsg(null), 3500);
+      } else {
+        setErrorMsg(data.error || 'Failed to check DNS health');
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Network error running DNS check');
+    } finally {
+      setCheckingDnsId(null);
+    }
+  };
+
+  const handleDeleteAccount = (id: string, email: string) => {
+    setConfirmState({
+      title: 'Disconnect Email Account?',
+      description: `Are you sure you want to disconnect ${email}? This will remove it from your sending pool.`,
+      confirmLabel: 'Disconnect Account',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/email/email-accounts/${id}`, { method: 'DELETE' });
+          const data = await res.json();
+          if (data.success) {
+            setAccounts((prev) => prev.filter((a) => a.id !== id));
+            setSuccessMsg(`Disconnected ${email}`);
+            setTimeout(() => setSuccessMsg(null), 3000);
+            onAccountListChanged?.();
+            window.dispatchEvent(
+              new CustomEvent('scalepods:data-mutated', {
+                detail: { scope: 'email_accounts', source: 'email_accounts' },
+              })
+            );
+          } else {
+            setErrorMsg(data.error || 'Failed to delete account');
+          }
+        } catch (err: any) {
+          setErrorMsg(err?.message || 'Network error deleting account');
+        }
+      },
+    });
+  };
+
+  // Connect modal submit
+  const handleConnectSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    setModalError(null);
+
+    try {
+      if (selectedProvider === 'google_oauth') {
+        const res = await fetch('/api/email/auth/google?mode=json');
+        const data = await res.json();
+        if (data.url) {
+          window.location.href = data.url;
+          return;
+        } else {
+          throw new Error('Could not initiate Google OAuth.');
+        }
+      }
+
+      if (selectedProvider === 'google_app_password') {
+        const res = await fetch('/api/email/email-accounts/connect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider: 'google_app_password',
+            email: formEmail,
+            name: formName,
+            appPassword: formAppPassword,
+            dailySendLimit: formDailyLimit,
+          }),
+        });
+        const data = await res.json();
+        if (!data.success) {
+          throw new Error(data.error || 'Failed to connect App Password.');
+        }
+
+        setIsModalOpen(false);
+        resetForm();
+        setSuccessMsg(`Successfully connected ${formEmail}`);
+        fetchAccounts();
+        onAccountListChanged?.();
+        window.dispatchEvent(
+          new CustomEvent('scalepods:data-mutated', {
+            detail: { scope: 'email_accounts', source: 'email_accounts' },
+          })
+        );
+        return;
+      }
+
+      if (selectedProvider === 'custom_imap_smtp') {
+        const res = await fetch('/api/email/email-accounts/connect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider: 'custom_imap_smtp',
+            email: formEmail,
+            name: formName,
+            imapEnabled: formImapEnabled,
+            sameAsSmtp: formSameAsSmtp,
+            imapHost: formImapEnabled ? formImapHost : undefined,
+            imapPort: formImapEnabled ? formImapPort : undefined,
+            imapUsername: formImapEnabled
+              ? formSameAsSmtp
+                ? formSmtpUser || formEmail
+                : formImapUser || formEmail
+              : undefined,
+            imapPassword: formImapEnabled
+              ? formSameAsSmtp
+                ? formSmtpPass
+                : formImapPass
+              : undefined,
+            smtpHost: formSmtpHost,
+            smtpPort: formSmtpPort,
+            smtpUsername: formSmtpUser || formEmail,
+            smtpPassword: formSmtpPass,
+            dailySendLimit: formDailyLimit,
+          }),
+        });
+        const data = await res.json();
+        if (!data.success) {
+          throw new Error(data.error || 'Failed to verify IMAP/SMTP credentials.');
+        }
+
+        setIsModalOpen(false);
+        resetForm();
+        setSuccessMsg(`Successfully connected ${formEmail}`);
+        fetchAccounts();
+        onAccountListChanged?.();
+        window.dispatchEvent(
+          new CustomEvent('scalepods:data-mutated', {
+            detail: { scope: 'email_accounts', source: 'email_accounts' },
+          })
+        );
+        return;
+      }
+    } catch (err: any) {
+      setModalError(err?.message || 'Connection failed.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const resetForm = () => {
+    setFormEmail('');
+    setFormName('');
+    setFormAppPassword('');
+    setFormImapEnabled(true);
+    setFormSameAsSmtp(true);
+    setFormImapHost('');
+    setFormImapPort(993);
+    setFormImapUser('');
+    setFormImapPass('');
+    setFormSmtpHost('');
+    setFormSmtpPort(465);
+    setFormSmtpUser('');
+    setFormSmtpPass('');
+    setFormDailyLimit(30);
+    setModalError(null);
+  };
+
+  const handleReconnectAccount = async (acc: SupabaseEmailAccount) => {
+    if (acc.provider === 'google_oauth') {
+      try {
+        const res = await fetch('/api/email/auth/google?mode=json');
+        const data = await res.json();
+        if (data.url) {
+          window.location.href = data.url;
+          return;
+        }
+      } catch (err: any) {
+        setErrorMsg(err?.message || 'Could not initiate Google OAuth reconnect');
+      }
+      return;
+    }
+
+    resetForm();
+    setSelectedProvider(acc.provider);
+    setFormEmail(acc.email);
+    setFormName(acc.display_name || '');
+    setFormSmtpHost(acc.smtp_host || '');
+    setFormSmtpPort(acc.smtp_port || 465);
+    setFormImapEnabled(acc.imap_enabled !== false);
+    setFormImapHost(acc.imap_host || '');
+    setFormImapPort(acc.imap_port || 993);
+    setFormDailyLimit(acc.daily_send_limit || 30);
+    setIsModalOpen(true);
+  };
+
+  const formatProvider = (p: SupabaseEmailProvider) => {
+    switch (p) {
+      case 'google_oauth':
+        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-blue-500/10 text-blue-400 border border-blue-500/20">Google OAuth</span>;
+      case 'google_app_password':
+        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">App Password</span>;
+      case 'custom_imap_smtp':
+        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">Custom IMAP/SMTP</span>;
+      default:
+        return <span className="text-xs text-gray-400">{p}</span>;
+    }
+  };
+
+  return (
+    <div className="space-y-6 max-w-7xl mx-auto min-w-0 w-full">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-[#1e222b]">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold text-white tracking-tight flex items-center gap-2">
+            <Mail className="w-4 h-4 text-blue-500 shrink-0" />
+            <span>Email Accounts</span>
+          </h2>
+          <p className="text-xs text-[#9ca3af] mt-0.5">
+            Manage sending inboxes, daily dispatch caps, and verified SMTP/IMAP connections stored with AES-256-GCM encryption.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {!canDeleteAccount && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#111318] border border-[#1e222b] text-[11px] text-zinc-400">
+              Role: <strong className="text-white capitalize">{workspaceRole}</strong>
+              <InfoTooltip content="Disconnecting mailboxes requires Workspace Admin or Owner permission" />
+            </span>
+          )}
+          <button
+            onClick={() => fetchAccounts()}
+            disabled={isLoading}
+            className="p-2 rounded-lg bg-[#111318] hover:bg-[#16191f] border border-[#1e222b] text-[#9ca3af] hover:text-white transition-colors"
+            title="Refresh Inboxes"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            onClick={() => setIsGoogleAdminModalOpen(true)}
+            className="px-3 py-2 rounded-lg bg-[#111318] hover:bg-[#16191f] border border-[#1e222b] text-gray-200 hover:text-white font-medium text-xs flex items-center gap-1.5 transition-colors shadow-sm"
+            title="Google Workspace Admin Console Whitelist Instructions"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-blue-400" />
+            <span>Google Admin Setup</span>
+          </button>
+          <button
+            onClick={() => {
+              resetForm();
+              setIsModalOpen(true);
+            }}
+            className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add New</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Notifications */}
+      {errorMsg && (
+        <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+            <span>{errorMsg}</span>
+          </div>
+          <button onClick={() => setErrorMsg(null)} className="text-gray-400 hover:text-white">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {successMsg && (
+        <div className="p-3 rounded-lg bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+            <span>{successMsg}</span>
+          </div>
+          <button onClick={() => setSuccessMsg(null)} className="text-gray-400 hover:text-white">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Over-Limit Plan Inbox Warning */}
+      {overLimitInboxes?.is_over_limit && (
+        <div className="p-3.5 rounded-xl bg-amber-950/35 border border-amber-500/35 text-amber-200 text-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+            <div>
+              <strong>
+                Plan Inbox Cap Enforced ({overLimitInboxes.active_count} / {overLimitInboxes.allowed_count}{' '}
+                inboxes allowed):
+              </strong>{' '}
+              Extra inbox(es) ({overLimitInboxes.paused_emails.join(', ')}) are paused from campaign dispatch until
+              you upgrade your plan or disconnect an account.
+            </div>
+          </div>
+          <a
+            href="/dashboard/email?tab=settings&section=billing"
+            className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-semibold text-[11px] shrink-0"
+          >
+            Upgrade Plan
+          </a>
+        </div>
+      )}
+
+      {/* Workspace Plan Quotas & System Workers Status Card */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        {/* Connected Inboxes Quota */}
+        <div className="bg-[#111318] border border-[#1e222b] rounded-xl p-4 shadow-sm flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-[#9ca3af] flex items-center gap-1.5">
+              <Mail className="w-3.5 h-3.5 text-blue-400" />
+              Connected Inboxes
+            </span>
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-blue-500/10 text-blue-400 border border-blue-500/20 font-semibold">
+              {usage?.plan_tier || 'FREE'}
+            </span>
+          </div>
+          <div className="mt-3">
+            <div className="flex items-baseline justify-between text-xs tabular-nums">
+              <span className="text-xl font-bold text-white font-mono">
+                {usage?.inboxes.used ?? accounts.length}
+              </span>
+              <span className="text-[#9ca3af] font-mono">/ {formatQuotaLimit(usage?.inboxes.max ?? 5, 'inboxes')}</span>
+            </div>
+            <div className="w-full bg-[#1e222b] h-1.5 rounded-full mt-2 overflow-hidden">
+              <div
+                className={`${isUnlimitedQuota(usage?.inboxes.max ?? 5) ? 'bg-zinc-600/60' : 'bg-blue-500'} h-full rounded-full transition-all duration-300`}
+                style={{
+                  width: isUnlimitedQuota(usage?.inboxes.max ?? 5)
+                    ? '12%'
+                    : `${getQuotaProgressPercent(usage?.inboxes.used ?? accounts.length, usage?.inboxes.max ?? 5)}%`,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Active Leads Quota */}
+        <div className="bg-[#111113] border border-[#27272A] rounded-xl p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-[#9ca3af] flex items-center gap-1.5 whitespace-nowrap">
+              <HardDrive className="w-3.5 h-3.5 text-indigo-400" />
+              Active Leads
+            </span>
+          </div>
+          <div className="mt-3">
+            <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
+              <span className="text-xl font-bold text-white font-mono whitespace-nowrap">
+                {(usage?.leads.used ?? 0).toLocaleString()}
+              </span>
+              <span className="text-[#9ca3af] font-mono whitespace-nowrap">
+                / {formatQuotaLimit(usage?.leads.max ?? 1000, 'leads')}
+              </span>
+            </div>
+            <div className="w-full bg-[#18181B] h-1.5 rounded-full mt-2 overflow-hidden border border-[#27272A]">
+              <div
+                className={`${isUnlimitedQuota(usage?.leads.max ?? 1000) ? 'bg-zinc-600/60' : 'bg-indigo-500'} h-full rounded-full transition-all duration-300`}
+                style={{
+                  width: isUnlimitedQuota(usage?.leads.max ?? 1000)
+                    ? '12%'
+                    : `${getQuotaProgressPercent(usage?.leads.used ?? 0, usage?.leads.max ?? 1000)}%`,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Monthly Sends Quota */}
+        <div className="bg-[#111113] border border-[#27272A] rounded-xl p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[#9ca3af] flex items-center gap-1.5 whitespace-nowrap">
+              <Send className="w-3.5 h-3.5 text-emerald-400" />
+              Monthly Sends
+            </span>
+            {usage?.cycle_resets_at && (
+              <span className="text-[10px] text-[#9ca3af] whitespace-nowrap">
+                Resets {new Date(usage.cycle_resets_at).toLocaleDateString()}
+              </span>
+            )}
+          </div>
+          <div className="mt-3">
+            <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
+              <span className="text-xl font-bold text-white font-mono whitespace-nowrap">
+                {(usage?.monthly_sends.used ?? 0).toLocaleString()}
+              </span>
+              <span className="text-[#9ca3af] font-mono whitespace-nowrap">
+                / {formatQuotaLimit(usage?.monthly_sends.max ?? 5000, 'sends')}
+              </span>
+            </div>
+            <div className="w-full bg-[#18181B] h-1.5 rounded-full mt-2 overflow-hidden border border-[#27272A]">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  isUnlimitedQuota(usage?.monthly_sends.max ?? 5000)
+                    ? 'bg-zinc-600/60'
+                    : (usage?.monthly_sends.used ?? 0) >= (usage?.monthly_sends.max ?? 5000)
+                    ? 'bg-rose-500'
+                    : 'bg-emerald-500'
+                }`}
+                style={{
+                  width: isUnlimitedQuota(usage?.monthly_sends.max ?? 5000)
+                    ? '12%'
+                    : `${getQuotaProgressPercent(usage?.monthly_sends.used ?? 0, usage?.monthly_sends.max ?? 5000)}%`,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* System Workers Status */}
+        <div className="bg-[#111318] border border-[#1e222b] rounded-xl p-4 shadow-sm flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-[#9ca3af] flex items-center gap-1.5">
+              <Activity className="w-3.5 h-3.5 text-amber-400" />
+              System Workers
+            </span>
+            <button
+              onClick={() => fetchUsageAndWorkers()}
+              disabled={isLoadingUsage}
+              className="text-[#9ca3af] hover:text-white transition-colors"
+              title="Refresh Worker Status"
+            >
+              <RefreshCw className={`w-3 h-3 ${isLoadingUsage ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+          <div className="mt-3 space-y-2">
+            {/* Dispatch Worker */}
+            {(() => {
+              const dWorker = workers.find((w) => w.worker_name === 'dispatch_worker');
+              const isOk = dWorker?.status === 'ok' || dWorker?.status === 'running';
+              const isRunning = dWorker?.status === 'running';
+              return (
+                <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        isOk ? (isRunning ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400') : 'bg-zinc-600'
+                      }`}
+                    />
+                    <span className="text-white font-medium">Dispatch Worker</span>
+                  </div>
+                  <span className="text-[10px] text-[#9ca3af] font-mono">
+                    {dWorker?.last_finished_at
+                      ? new Date(dWorker.last_finished_at).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : 'Idle'}
+                  </span>
+                </div>
+              );
+            })()}
+
+            {/* Reply Sync Worker */}
+            {(() => {
+              const sWorker = workers.find((w) => w.worker_name === 'reply_sync_worker');
+              const isOk = sWorker?.status === 'ok' || sWorker?.status === 'running';
+              const isRunning = sWorker?.status === 'running';
+              return (
+                <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        isOk ? (isRunning ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400') : 'bg-zinc-600'
+                      }`}
+                    />
+                    <span className="text-white font-medium">Reply Sync</span>
+                  </div>
+                  <span className="text-[10px] text-[#9ca3af] font-mono">
+                    {sWorker?.last_finished_at
+                      ? new Date(sWorker.last_finished_at).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : 'Idle'}
+                  </span>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Table */}
+      <div className="bg-[#111113] border border-[#27272A] rounded-xl overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-[#27272A] text-[10px] font-semibold text-zinc-400 bg-[#09090B]/60 uppercase tracking-wider whitespace-nowrap">
+                <th className="py-3 pl-3 pr-2 whitespace-nowrap">Email</th>
+                <th className="py-3 px-2 whitespace-nowrap">Provider</th>
+                <th className="py-3 px-2 whitespace-nowrap">ESP</th>
+                <th className="py-3 px-2 whitespace-nowrap">DNS Health</th>
+                <th className="py-3 px-2 whitespace-nowrap">DKIM Selector</th>
+                <th className="py-3 px-2 whitespace-nowrap min-w-[115px]">Tracking Domain</th>
+                <th className="py-3 px-2 whitespace-nowrap">Daily Limit</th>
+                <th className="py-3 px-2 whitespace-nowrap">Sent</th>
+                <th className="py-3 px-2 whitespace-nowrap">Status</th>
+                <th className="py-3 pl-2 pr-3 text-right whitespace-nowrap">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#27272A]/70">
+              {isLoading && accounts.length === 0 ? (
+                Array.from({ length: 4 }).map((_, idx) => (
+                  <tr key={idx}>
+                    <td colSpan={10} className="px-3 py-3">
+                      <div className="flex items-center gap-4">
+                        <SkeletonBlock className="h-4 w-48" />
+                        <SkeletonBlock className="h-4 w-20" />
+                        <SkeletonBlock className="h-4 w-16" />
+                        <SkeletonBlock className="h-4 flex-1" />
+                        <SkeletonBlock className="h-4 w-16" />
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              ) : accounts.length === 0 ? (
+                <tr>
+                  <td colSpan={10} className="py-12 text-center text-xs text-[#9ca3af]">
+                    No email accounts connected in this workspace yet.
+                    <div className="mt-3">
+                      <button
+                        onClick={() => {
+                          resetForm();
+                          setIsModalOpen(true);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs inline-flex items-center gap-1.5"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Connect First Inbox</span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                accounts.map((acc) => (
+                  <tr key={acc.id} className="hover:bg-[#16191f] transition-colors">
+                    {/* Email & Name (click to open Account Details Drawer) */}
+                    <td
+                      className="py-3 pl-3 pr-2 cursor-pointer group"
+                      onClick={() => setDrawerAccount(acc)}
+                    >
+                      <div className="flex flex-col max-w-[165px]">
+                        <span className="font-semibold text-white group-hover:text-blue-400 transition-colors truncate" title={acc.email}>
+                          {acc.email}
+                        </span>
+                        {acc.display_name && acc.display_name !== acc.email && (
+                          <span className="text-[11px] text-zinc-400 truncate">{acc.display_name}</span>
+                        )}
+                        {Array.isArray(acc.tags) && acc.tags.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {acc.tags.slice(0, 2).map((t) => (
+                              <span
+                                key={t}
+                                className="px-1.5 py-0.2 rounded bg-[#18181B] border border-[#27272A] text-[10px] text-zinc-400"
+                              >
+                                {t}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* Provider */}
+                    <td className="py-3 px-2 whitespace-nowrap">{formatProvider(acc.provider)}</td>
+
+                    {/* ESP */}
+                    <td className="py-3 px-2 whitespace-nowrap">
+                      {acc.esp_type === 'google' ? (
+                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                          Google
+                        </span>
+                      ) : acc.esp_type === 'microsoft' ? (
+                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+                          Microsoft
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">
+                          Other
+                        </span>
+                      )}
+                    </td>
+
+                    {/* DNS Health */}
+                    <td className="py-3 px-2 whitespace-nowrap">
+                      <div className="flex items-center gap-1">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
+                            acc.dns_health?.spf
+                              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                              : acc.dns_health?.spf === false
+                              ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'
+                              : 'bg-zinc-800 text-zinc-500 border-zinc-700'
+                          }`}
+                          title={acc.dns_health?.spf ? 'SPF record valid' : 'SPF record missing or invalid'}
+                        >
+                          SPF
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
+                            acc.dns_health?.dkim
+                              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                              : acc.dns_health?.dkim === false
+                              ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'
+                              : 'bg-zinc-800 text-zinc-500 border-zinc-700'
+                          }`}
+                          title={acc.dns_health?.dkim ? 'DKIM selector valid' : 'DKIM record missing or invalid'}
+                        >
+                          DKIM
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
+                            acc.dns_health?.dmarc
+                              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                              : acc.dns_health?.dmarc === false
+                              ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'
+                              : 'bg-zinc-800 text-zinc-500 border-zinc-700'
+                          }`}
+                          title={acc.dns_health?.dmarc ? 'DMARC record valid' : 'DMARC record missing or invalid'}
+                        >
+                          DMARC
+                        </span>
+                        <button
+                          onClick={() => handleCheckDns(acc.id)}
+                          disabled={checkingDnsId === acc.id}
+                          className="p-1 rounded hover:bg-[#1e222b] text-[#9ca3af] hover:text-white transition-colors ml-1"
+                          title="Check DNS health now (SPF, DKIM, DMARC)"
+                        >
+                          <RefreshCw
+                            className={`w-3 h-3 ${
+                              checkingDnsId === acc.id ? 'animate-spin text-blue-400' : ''
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </td>
+
+                    {/* DKIM Selector (Inline Editable) */}
+                    <td className="py-3 px-2 font-mono whitespace-nowrap">
+                      {editingDkimId === acc.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            placeholder="selector1"
+                            value={editingDkimVal}
+                            onChange={(e) => setEditingDkimVal(e.target.value)}
+                            className="w-20 px-1.5 py-0.5 rounded bg-[#18181B] border border-blue-600 text-white text-xs font-mono focus:outline-none"
+                          />
+                          <button
+                            onClick={() => handleSaveDkim(acc.id)}
+                            className="p-1 rounded bg-blue-600 hover:bg-blue-500 text-white"
+                            title="Save Selector"
+                          >
+                            <Check className="w-3 h-3" />
+                          </button>
+                          <button
+                            onClick={() => setEditingDkimId(null)}
+                            className="p-1 rounded bg-[#18181B] hover:bg-zinc-700 text-gray-300 border border-[#27272A]"
+                            title="Cancel"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            setEditingDkimId(acc.id);
+                            setEditingDkimVal(acc.dkim_selector || '');
+                          }}
+                          className="group inline-flex items-center gap-1 text-gray-300 hover:text-white max-w-[92px]"
+                          title="Click to set custom DKIM selector"
+                        >
+                          <span className={`truncate ${acc.dkim_selector ? 'text-blue-400' : 'text-zinc-400'}`}>
+                            {acc.dkim_selector || '(auto)'}
+                          </span>
+                          <Edit2 className="w-3 h-3 text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                        </button>
+                      )}
+                    </td>
+
+                    {/* Tracking Domain (Custom Select) */}
+                    <td className="py-3 px-2 whitespace-nowrap">
+                      <Select
+                        value={acc.custom_tracking_domain_id || ''}
+                        onValueChange={(val) => handleBindTrackingDomain(acc.id, val || null)}
+                        className="min-w-[156px] max-w-[200px]"
+                        triggerClassName="w-full min-w-[156px] max-w-[200px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] hover:border-white/[0.16] text-xs text-zinc-100 whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                        options={[
+                          { value: '', label: 'Default (App URL)' },
+                          ...trackingDomains.map((d) => ({
+                            value: d.id,
+                            label: d.domain,
+                            badge: d.status === 'verified' ? 'Verified' : 'Unverified',
+                          })),
+                        ]}
+                      />
+                    </td>
+
+                    {/* Daily Limit (Inline Editable) */}
+                    <td className="py-3 px-2 font-mono whitespace-nowrap">
+                      {editingLimitId === acc.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min={1}
+                            max={2000}
+                            value={editingLimitVal}
+                            onChange={(e) => setEditingLimitVal(parseInt(e.target.value, 10) || 1)}
+                            className="w-16 px-1.5 py-0.5 rounded bg-[#18181B] border border-blue-600 text-white text-xs text-center focus:outline-none"
+                          />
+                          <button
+                            onClick={() => handleSaveLimit(acc.id)}
+                            className="p-1 rounded bg-blue-600 hover:bg-blue-500 text-white"
+                            title="Save"
+                          >
+                            <Check className="w-3 h-3" />
+                          </button>
+                          <button
+                            onClick={() => setEditingLimitId(null)}
+                            className="p-1 rounded bg-[#18181B] hover:bg-zinc-700 text-gray-300 border border-[#27272A]"
+                            title="Cancel"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            setEditingLimitId(acc.id);
+                            setEditingLimitVal(acc.daily_send_limit || 30);
+                          }}
+                          className="group inline-flex items-center gap-1 text-gray-200 hover:text-white whitespace-nowrap"
+                          title="Click to edit daily limit"
+                        >
+                          <span>{(acc.daily_send_limit || 30).toLocaleString()} / day</span>
+                          <Edit2 className="w-3 h-3 text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                        </button>
+                      )}
+                    </td>
+
+                    {/* Sent Today */}
+                    <td className="py-3 px-2 font-mono text-gray-300 whitespace-nowrap">
+                      {(acc.emails_sent_today || 0).toLocaleString()}
+                    </td>
+
+                    {/* Status */}
+                    <td className="py-3 px-2 whitespace-nowrap">
+                      <div className="flex flex-col gap-1">
+                        <div className="flex items-center gap-1.5">
+                          <ScalePodsStatusBeacon
+                            active={
+                              acc.connection_status !== 'needs_reconnect' &&
+                              acc.status !== 'needs_reconnect' &&
+                              (acc.status === 'connected' || acc.status === 'active') &&
+                              acc.is_active
+                            }
+                            color={
+                              acc.connection_status === 'needs_reconnect' || acc.status === 'needs_reconnect'
+                                ? 'amber'
+                                : (acc.status === 'connected' || acc.status === 'active') && acc.is_active
+                                ? 'emerald'
+                                : acc.status === 'error'
+                                ? 'rose'
+                                : 'zinc'
+                            }
+                          />
+                          {acc.connection_status === 'needs_reconnect' || acc.status === 'needs_reconnect' ? (
+                            <ScalePodsTooltip
+                              content={
+                                acc.pause_reason ||
+                                acc.last_error ||
+                                'OAuth or SMTP authorization expired or revoked. Click Reconnect to re-authorize.'
+                              }
+                            >
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/30 cursor-help">
+                                Needs Reconnect
+                              </span>
+                            </ScalePodsTooltip>
+                          ) : !acc.is_active && acc.pause_reason ? (
+                            <ScalePodsTooltip content={acc.pause_reason}>
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-500/10 text-rose-300 border border-rose-500/30 cursor-help">
+                                Auto-Paused
+                              </span>
+                            </ScalePodsTooltip>
+                          ) : (
+                            <span className="text-[11px] font-medium text-gray-300 capitalize">
+                              {!acc.is_active ? 'Paused' : acc.status}
+                            </span>
+                          )}
+                        </div>
+                        {acc.imap_enabled === false && (
+                          <span className="text-[10px] text-[#9ca3af] font-mono">
+                            SMTP-only
+                          </span>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* Actions */}
+                    <td className="py-3 pl-2 pr-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        {acc.connection_status === 'needs_reconnect' || acc.status === 'needs_reconnect' ? (
+                          <button
+                            onClick={() => handleReconnectAccount(acc)}
+                            className="px-2 py-1 rounded text-[11px] font-semibold bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 transition-colors"
+                          >
+                            Reconnect
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => handleToggleActive(acc.id, acc.is_active)}
+                            className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
+                              acc.is_active
+                                ? 'bg-[#18181B] border-[#27272A] text-zinc-300 hover:text-white hover:border-zinc-600'
+                                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20'
+                            }`}
+                          >
+                            {acc.is_active ? 'Pause' : 'Activate'}
+                          </button>
+                        )}
+
+                        <button
+                          onClick={() => setDrawerAccount(acc)}
+                          className="p-1.5 rounded bg-[#18181B] border border-[#27272A] text-zinc-400 hover:text-blue-400 hover:border-blue-500/30 transition-colors"
+                          title="Account Details & Signature"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+
+                        {canDeleteAccount ? (
+                          <button
+                            onClick={() => handleDeleteAccount(acc.id, acc.email)}
+                            className="p-1.5 rounded bg-[#18181B] border border-[#27272A] text-zinc-400 hover:text-rose-400 hover:border-rose-500/30 transition-colors"
+                            title="Disconnect Account"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center p-1.5 rounded bg-[#18181B] border border-[#27272A] text-zinc-500 cursor-not-allowed">
+                            <InfoTooltip content="Requires Workspace Admin or Owner permission" />
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* ======================================================== */}
+      {/* CUSTOM TRACKING DOMAINS (CNAME SETUP) SECTION           */}
+      {/* ======================================================== */}
+      <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-5 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/[0.08]">
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Globe className="w-4 h-4 text-blue-500 shrink-0" />
+              <span>Custom Tracking Domains (CNAME)</span>
+              <InfoHoverCard
+                title="DNS CNAME Setup"
+                description="Point your branded tracking subdomain (for example track.yourdomain.com) to the ScalePods proxy in your DNS provider. Keep Cloudflare proxy (orange cloud) disabled until verified."
+                example={[
+                  { label: 'Record Type', value: 'CNAME' },
+                  { label: 'Host', value: 'track' },
+                  { label: 'Target', value: DEFAULT_CNAME_TARGET },
+                ]}
+              />
+            </h3>
+            <p className="text-xs text-zinc-400 mt-0.5 truncate">
+              Route opens and clicks through a branded CNAME subdomain.
+            </p>
+          </div>
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] font-mono text-xs min-w-0 shrink-0">
+            <span className="text-zinc-400">CNAME →</span>
+            <span className="text-emerald-400 truncate max-w-[190px]">{DEFAULT_CNAME_TARGET}</span>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard.writeText(DEFAULT_CNAME_TARGET);
+                setCopiedCname(true);
+                setTimeout(() => setCopiedCname(false), 2000);
+              }}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 text-[10px] transition-colors shrink-0"
+            >
+              {copiedCname ? <ScalePodsCheckDraw size={12} className="text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              <span>{copiedCname ? 'Copied' : 'Copy'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Add Domain Form */}
+        <form onSubmit={handleAddTrackingDomain} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <input
+            type="text"
+            placeholder="e.g. track.outreachdomain.com"
+            value={newDomainInput}
+            onChange={(e) => setNewDomainInput(e.target.value)}
+            className="flex-1 min-w-0 w-full sm:w-auto max-w-md px-3 py-2 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-white text-xs font-mono focus:outline-none focus:border-blue-600"
+          />
+          <button
+            type="submit"
+            disabled={isAddingDomain || !newDomainInput.trim()}
+            className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:bg-blue-600/50 text-white font-medium text-xs inline-flex items-center gap-1.5 transition-colors"
+          >
+            {isAddingDomain ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+            <span>Add Domain</span>
+          </button>
+        </form>
+
+        {/* Domains List Table */}
+        <div className="border border-[#1e222b] rounded-lg overflow-hidden">
+          <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-[#1e222b] text-[11px] font-medium text-[#9ca3af] bg-[#0a0b0d]/50 uppercase tracking-wider">
+                <th className="py-2.5 px-3">Domain</th>
+                <th className="py-2.5 px-3">CNAME Target</th>
+                <th className="py-2.5 px-3">Status</th>
+                <th className="py-2.5 px-3">Last Checked</th>
+                <th className="py-2.5 px-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#1e222b]">
+              {isLoadingDomains && trackingDomains.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-6 text-center text-xs text-[#9ca3af]">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin mx-auto mb-1 text-blue-500" />
+                    Loading custom tracking domains...
+                  </td>
+                </tr>
+              ) : trackingDomains.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-6 text-center text-xs text-[#9ca3af]">
+                    No custom tracking domains registered. Add one above to start tracking with your own domain.
+                  </td>
+                </tr>
+              ) : (
+                trackingDomains.map((dom) => (
+                  <tr key={dom.id} className="hover:bg-[#16191f] transition-colors">
+                    <td className="py-2.5 px-3 font-mono font-medium text-white">{dom.domain}</td>
+                    <td className="py-2.5 px-3 font-mono text-[#9ca3af]">{dom.cname_target}</td>
+                    <td className="py-2.5 px-3">
+                      {dom.status === 'verified' ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                          <CheckCircle2 className="w-3 h-3" />
+                          Verified
+                        </span>
+                      ) : dom.status === 'failed' ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                          <AlertCircle className="w-3 h-3" />
+                          Failed
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                          <AlertCircle className="w-3 h-3" />
+                          Pending DNS
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-[11px] text-[#9ca3af]">
+                      {dom.last_checked_at
+                        ? new Date(dom.last_checked_at).toLocaleString()
+                        : 'Never'}
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          onClick={() => handleVerifyTrackingDomain(dom.id)}
+                          disabled={verifyingDomainId === dom.id}
+                          className="px-2 py-1 rounded bg-[#0a0b0d] hover:bg-[#1e222b] border border-[#1e222b] text-gray-300 hover:text-white text-[11px] font-medium inline-flex items-center gap-1 transition-colors"
+                          title="Verify DNS CNAME now"
+                        >
+                          <RefreshCw
+                            className={`w-3 h-3 ${
+                              verifyingDomainId === dom.id ? 'animate-spin text-blue-400' : ''
+                            }`}
+                          />
+                          <span>Verify</span>
+                        </button>
+                        <button
+                          onClick={() => handleDeleteTrackingDomain(dom.id, dom.domain)}
+                          className="p-1 rounded text-[#9ca3af] hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                          title="Delete domain"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+          </div>
+        </div>
+      </div>
+
+      {/* ======================================================== */}
+      {/* ADD NEW INBOX MODAL                                      */}
+      {/* ======================================================== */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-xl bg-[#111318] border border-[#1e222b] rounded-xl shadow-2xl overflow-hidden">
+            {/* Modal Header */}
+            <div className="p-4 border-b border-[#1e222b] flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-white">Connect Email Account</h3>
+                <p className="text-xs text-[#9ca3af]">Select an authentication method to add an inbox to your sending pool.</p>
+              </div>
+              <button
+                onClick={() => setIsModalOpen(false)}
+                className="p-1 rounded text-[#9ca3af] hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Provider Picker Tabs */}
+            <div className="grid grid-cols-3 p-3 gap-2 border-b border-[#1e222b] bg-[#0a0b0d]/50">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedProvider('google_oauth');
+                  setModalError(null);
+                }}
+                className={`py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border ${
+                  selectedProvider === 'google_oauth'
+                    ? 'bg-blue-600/15 border-blue-600 text-blue-400 font-semibold'
+                    : 'bg-[#111318] border-[#1e222b] text-[#9ca3af] hover:text-white'
+                }`}
+              >
+                <Shield className="w-3.5 h-3.5" />
+                <span>Google OAuth</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedProvider('google_app_password');
+                  setModalError(null);
+                }}
+                className={`py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border ${
+                  selectedProvider === 'google_app_password'
+                    ? 'bg-blue-600/15 border-blue-600 text-blue-400 font-semibold'
+                    : 'bg-[#111318] border-[#1e222b] text-[#9ca3af] hover:text-white'
+                }`}
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>App Password</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedProvider('custom_imap_smtp');
+                  setModalError(null);
+                }}
+                className={`py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border ${
+                  selectedProvider === 'custom_imap_smtp'
+                    ? 'bg-blue-600/15 border-blue-600 text-blue-400 font-semibold'
+                    : 'bg-[#111318] border-[#1e222b] text-[#9ca3af] hover:text-white'
+                }`}
+              >
+                <Server className="w-3.5 h-3.5" />
+                <span>IMAP / SMTP</span>
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <form onSubmit={handleConnectSubmit} className="p-4 space-y-4 text-xs">
+              {modalError && (
+                <div className="p-2.5 rounded-lg bg-rose-950/40 border border-rose-500/30 text-rose-300 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+                  <span>{modalError}</span>
+                </div>
+              )}
+
+              {selectedProvider === 'google_oauth' && (
+                <div className="space-y-4 py-2">
+                  <p className="text-gray-300 leading-relaxed text-xs">
+                    Connect any Google Workspace or personal Gmail inbox with OAuth 2.0 offline refresh tokens.
+                  </p>
+
+                  {/* GCP OAuth Client ID Box */}
+                  <div className="p-3.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-white flex items-center gap-1.5">
+                        <KeyRound className="w-3.5 h-3.5 text-blue-400" />
+                        ScalePods GCP OAuth Client ID
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(
+                            gcpClientId || '443866872189-8jmv738kkjirlkt4ba4j0e326jh4u4as.apps.googleusercontent.com'
+                          );
+                          setCopiedGcpClientId(true);
+                          setTimeout(() => setCopiedGcpClientId(false), 2000);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#1e222b] hover:bg-gray-700 text-gray-200 text-[11px] font-medium transition-colors"
+                      >
+                        {copiedGcpClientId ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-400" />
+                            <span className="text-emerald-400">Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy Client ID</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="p-2 rounded bg-[#111318] border border-[#1e222b] font-mono text-[11px] text-blue-400 select-all break-all leading-relaxed">
+                      {gcpClientId || '443866872189-8jmv738kkjirlkt4ba4j0e326jh4u4as.apps.googleusercontent.com'}
+                    </div>
+                    <p className="text-[10px] text-[#9ca3af]">
+                      Search and whitelist this Client ID in your Google Workspace Admin Console to permit unrestricted sending & reply sync.
+                    </p>
+                  </div>
+
+                  {/* Security & Privacy Note */}
+                  <div className="p-3 rounded-lg bg-emerald-950/20 border border-emerald-500/25 text-[11px] text-[#9ca3af] flex items-start gap-2.5">
+                    <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5 leading-relaxed">
+                      <span className="text-emerald-300 font-semibold block">Security &amp; Privacy Note</span>
+                      <span>
+                        Trusting our Client ID in Google Admin Console only whitelists the app—no mailbox is accessible until each individual user explicitly grants OAuth consent, and all tokens are AES-256-GCM encrypted at rest.
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Step-by-Step Google Admin Console Setup Guide */}
+                  <div className="p-3.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] space-y-3">
+                    <div
+                      className="flex items-center justify-between cursor-pointer select-none"
+                      onClick={() => setShowAdminGuideInConnectModal(!showAdminGuideInConnectModal)}
+                    >
+                      <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                        Google Workspace Admin Whitelist Guide (admin.google.com)
+                      </span>
+                      <button type="button" className="text-[#9ca3af] hover:text-white">
+                        {showAdminGuideInConnectModal ? (
+                          <ChevronUp className="w-4 h-4" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+
+                    {showAdminGuideInConnectModal && (
+                      <div className="space-y-2.5 text-[11px] text-[#9ca3af] border-t border-[#1e222b] pt-2.5">
+                        <p className="text-gray-300">
+                          Follow these 6 steps to whitelist ScalePods and prevent <code className="text-rose-400 font-mono">admin_policy_enforced</code> or <code className="text-rose-400 font-mono">Access blocked</code> errors:
+                        </p>
+                        <ol className="space-y-2 list-decimal list-inside pl-1 text-gray-300 leading-relaxed">
+                          <li>
+                            Open <a href="https://admin.google.com/ac/owl/list?tab=apps" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline font-mono inline-flex items-center gap-0.5">admin.google.com <ExternalLink className="w-2.5 h-2.5" /></a> and sign in with a Super Admin account.
+                          </li>
+                          <li>
+                            Navigate to <span className="text-white font-medium">Security</span> &rarr; <span className="text-white font-medium">Access and data control</span> &rarr; <span className="text-white font-medium">API controls</span>.
+                          </li>
+                          <li>
+                            Under <span className="text-white font-medium">App access control</span>, click <span className="text-white font-medium">MANAGE THIRD-PARTY APP ACCESS</span>.
+                          </li>
+                          <li>
+                            Click <span className="text-white font-medium">Configure new app</span> &rarr; select <span className="text-white font-medium">OAuth App Name Or Client ID</span>.
+                          </li>
+                          <li>
+                            Paste the <span className="text-blue-400 font-mono">Client ID</span> above into the search field, search, and click <span className="text-white font-medium">Select</span> on ScalePods.
+                          </li>
+                          <li>
+                            Choose <span className="text-white font-medium">All users</span> (or your organizational unit) &rarr; set access to <span className="text-emerald-400 font-semibold">Trusted</span> (bypasses restricted Gmail API scope blocks).
+                          </li>
+                          <li>
+                            Click <span className="text-white font-medium">Configure</span> / <span className="text-white font-medium">Save</span>. Changes take 1–2 minutes to propagate.
+                          </li>
+                        </ol>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {selectedProvider === 'google_app_password' && (
+                <div className="space-y-3">
+                  <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-[11px] text-[#9ca3af] flex items-center justify-between">
+                    <span>Auto-configured SSL endpoints:</span>
+                    <span className="font-mono text-gray-200">smtp.gmail.com:465 &middot; imap.gmail.com:993</span>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[#9ca3af] font-medium">Display Name *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Naveen R"
+                      value={formName}
+                      onChange={(e) => setFormName(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[#9ca3af] font-medium">Email Address *</label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="user@gmail.com or user@company.com"
+                      value={formEmail}
+                      onChange={(e) => setFormEmail(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[#9ca3af] font-medium">16-Character App Password *</label>
+                    <input
+                      type="password"
+                      required
+                      placeholder="xxxx xxxx xxxx xxxx"
+                      value={formAppPassword}
+                      onChange={(e) => setFormAppPassword(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-white font-mono focus:outline-none focus:border-blue-600"
+                    />
+                    <span className="text-[10px] text-gray-500 block">
+                      Generated at myaccount.google.com/apppasswords with 2-Step Verification enabled. Both SMTP &amp; IMAP handshakes are verified automatically.
+                    </span>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[#9ca3af] font-medium">Daily Send Limit</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={2000}
+                      value={formDailyLimit}
+                      onChange={(e) => setFormDailyLimit(parseInt(e.target.value, 10) || 30)}
+                      className="w-24 px-3 py-1.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {selectedProvider === 'custom_imap_smtp' && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="block text-[#9ca3af] font-medium">Account Email *</label>
+                      <input
+                        type="email"
+                        required
+                        placeholder="rep@scalepods.co"
+                        value={formEmail}
+                        onChange={(e) => setFormEmail(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[#9ca3af] font-medium">Sender Display Name</label>
+                      <input
+                        type="text"
+                        placeholder="Naveen R"
+                        value={formName}
+                        onChange={(e) => setFormName(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                  </div>
+
+                  {/* SMTP Config (Required for Sending) */}
+                  <div className="p-3 rounded-lg bg-[#0a0b0d] border border-[#1e222b] space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-white">SMTP (Required for Sending)</span>
+                      <span className="text-[10px] text-[#9ca3af] font-mono">SSL 465 / STARTTLS 587</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="col-span-2 space-y-1">
+                        <label className="text-[10px] text-[#9ca3af]">SMTP Host *</label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="smtp.yourprovider.com"
+                          value={formSmtpHost}
+                          onChange={(e) => setFormSmtpHost(e.target.value)}
+                          className="w-full px-2 py-1.5 rounded bg-[#111318] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] text-[#9ca3af]">Port *</label>
+                        <input
+                          type="number"
+                          required
+                          value={formSmtpPort}
+                          onChange={(e) => setFormSmtpPort(parseInt(e.target.value, 10) || 465)}
+                          className="w-full px-2 py-1.5 rounded bg-[#111318] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <label className="text-[10px] text-[#9ca3af]">SMTP Username</label>
+                        <input
+                          type="text"
+                          placeholder={formEmail || 'username'}
+                          value={formSmtpUser}
+                          onChange={(e) => setFormSmtpUser(e.target.value)}
+                          className="w-full px-2 py-1.5 rounded bg-[#111318] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] text-[#9ca3af]">SMTP Password *</label>
+                        <input
+                          type="password"
+                          required
+                          value={formSmtpPass}
+                          onChange={(e) => setFormSmtpPass(e.target.value)}
+                          className="w-full px-2 py-1.5 rounded bg-[#111318] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* IMAP Config (Toggleable — Enabled by Default) */}
+                  <div className="p-3 rounded-lg bg-[#0a0b0d] border border-[#1e222b] space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <div
+                        onClick={() => setFormImapEnabled(!formImapEnabled)}
+                        className="inline-flex items-center gap-2 cursor-pointer select-none"
+                      >
+                        <Checkbox
+                          checked={formImapEnabled}
+                          onCheckedChange={(val) => setFormImapEnabled(val)}
+                          ariaLabel="Enable IMAP"
+                        />
+                        <span className="text-[11px] font-semibold text-white">IMAP (Incoming Reply Sync)</span>
+                      </div>
+
+                      {formImapEnabled && (
+                        <div
+                          onClick={() => setFormSameAsSmtp(!formSameAsSmtp)}
+                          className="inline-flex items-center gap-1.5 cursor-pointer select-none text-[11px] text-[#9ca3af] hover:text-white"
+                        >
+                          <Checkbox
+                            checked={formSameAsSmtp}
+                            onCheckedChange={(val) => setFormSameAsSmtp(val)}
+                            ariaLabel="Same credentials as SMTP"
+                          />
+                          <span>Same credentials as SMTP</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {formImapEnabled ? (
+                      <>
+                        <div className="grid grid-cols-3 gap-2">
+                          <div className="col-span-2 space-y-1">
+                            <label className="text-[10px] text-[#9ca3af]">IMAP Host *</label>
+                            <input
+                              type="text"
+                              required={formImapEnabled}
+                              placeholder="imap.yourprovider.com"
+                              value={formImapHost}
+                              onChange={(e) => setFormImapHost(e.target.value)}
+                              className="w-full px-2 py-1.5 rounded bg-[#111318] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[10px] text-[#9ca3af]">Port *</label>
+                            <input
+                              type="number"
+                              required={formImapEnabled}
+                              value={formImapPort}
+                              onChange={(e) => setFormImapPort(parseInt(e.target.value, 10) || 993)}
+                              className="w-full px-2 py-1.5 rounded bg-[#111318] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                            />
+                          </div>
+                        </div>
+
+                        {!formSameAsSmtp && (
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-1">
+                              <label className="text-[10px] text-[#9ca3af]">IMAP Username</label>
+                              <input
+                                type="text"
+                                placeholder={formEmail || 'username'}
+                                value={formImapUser}
+                                onChange={(e) => setFormImapUser(e.target.value)}
+                                className="w-full px-2 py-1.5 rounded bg-[#111318] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-[10px] text-[#9ca3af]">IMAP Password *</label>
+                              <input
+                                type="password"
+                                required={formImapEnabled && !formSameAsSmtp}
+                                value={formImapPass}
+                                onChange={(e) => setFormImapPass(e.target.value)}
+                                className="w-full px-2 py-1.5 rounded bg-[#111318] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="p-2 rounded bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300 flex items-center gap-2">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+                        <span>SMTP-only mode: Unibox &amp; auto-stop-on-reply require IMAP.</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[#9ca3af] font-medium">Daily Send Limit</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={2000}
+                      value={formDailyLimit}
+                      onChange={(e) => setFormDailyLimit(parseInt(e.target.value, 10) || 30)}
+                      className="w-24 px-3 py-1.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Modal Actions */}
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-[#1e222b]">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-3.5 py-2 rounded-lg bg-[#0a0b0d] hover:bg-[#16191f] border border-[#1e222b] text-white font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-semibold flex items-center gap-1.5 shadow-sm"
+                >
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Verifying & Connecting...</span>
+                    </>
+                  ) : (
+                    <span>{selectedProvider === 'google_oauth' ? 'Authorize with Google' : 'Connect Account'}</span>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* DEDICATED GOOGLE ADMIN SETUP GUIDE MODAL                 */}
+      {/* ======================================================== */}
+      {isGoogleAdminModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-xl bg-[#111318] border border-[#1e222b] rounded-xl shadow-2xl overflow-hidden">
+            {/* Modal Header */}
+            <div className="p-4 border-b border-[#1e222b] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-blue-400" />
+                <div>
+                  <h3 className="text-sm font-semibold text-white">Google Workspace Admin Console Whitelist Guide</h3>
+                  <p className="text-xs text-[#9ca3af]">Grant ScalePods trusted OAuth API access in admin.google.com</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsGoogleAdminModalOpen(false)}
+                className="p-1 rounded text-[#9ca3af] hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-5 space-y-4 text-xs">
+              <p className="text-gray-300 leading-relaxed">
+                Google Workspace requires domain administrators to authorize third-party OAuth apps requesting sensitive Gmail scopes (<code className="text-blue-400">gmail.send</code>, <code className="text-blue-400">gmail.modify</code>). Follow this 2-minute setup to prevent <span className="text-rose-400 font-mono">admin_policy_enforced</span> or <span className="text-rose-400 font-mono">Access blocked</span> errors.
+              </p>
+
+              {/* Client ID Copy Box */}
+              <div className="p-3.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-white text-xs flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-blue-400" />
+                    ScalePods GCP OAuth Client ID
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(
+                        gcpClientId || '443866872189-8jmv738kkjirlkt4ba4j0e326jh4u4as.apps.googleusercontent.com'
+                      );
+                      setCopiedGcpClientId(true);
+                      setTimeout(() => setCopiedGcpClientId(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#1e222b] hover:bg-gray-700 text-gray-200 text-[11px] font-medium transition-colors"
+                  >
+                    {copiedGcpClientId ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-400" />
+                        <span className="text-emerald-400">Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>Copy Client ID</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="p-2.5 rounded bg-[#111318] border border-[#1e222b] font-mono text-[11px] text-blue-400 select-all break-all leading-relaxed">
+                  {gcpClientId || '443866872189-8jmv738kkjirlkt4ba4j0e326jh4u4as.apps.googleusercontent.com'}
+                </div>
+              </div>
+
+              {/* Step by Step Cards */}
+              <div className="space-y-2">
+                <span className="font-semibold text-white text-xs block">
+                  Configuration Steps in Google Workspace Admin Console:
+                </span>
+                <div className="space-y-2 text-[#9ca3af] text-[11px]">
+                  <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] flex items-start gap-2.5">
+                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold text-[10px]">1</span>
+                    <div>
+                      <span className="text-white font-medium">Open Google Admin: </span>
+                      Log into <a href="https://admin.google.com/ac/owl/list?tab=apps" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline inline-flex items-center gap-0.5">admin.google.com <ExternalLink className="w-2.5 h-2.5" /></a> using a Super Admin account.
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] flex items-start gap-2.5">
+                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold text-[10px]">2</span>
+                    <div>
+                      <span className="text-white font-medium">Navigate to API Controls: </span>
+                      In the left sidebar, click <span className="text-white">Security</span> &rarr; <span className="text-white">Access and data control</span> &rarr; <span className="text-white">API controls</span>.
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] flex items-start gap-2.5">
+                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold text-[10px]">3</span>
+                    <div>
+                      <span className="text-white font-medium">Manage Third-Party App Access: </span>
+                      Under the <span className="text-white">App access control</span> card, click <span className="text-white">MANAGE THIRD-PARTY APP ACCESS</span>.
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] flex items-start gap-2.5">
+                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold text-[10px]">4</span>
+                    <div>
+                      <span className="text-white font-medium">Add App by Client ID: </span>
+                      Click <span className="text-white">Configure new app</span> dropdown &rarr; select <span className="text-white">OAuth App Name Or Client ID</span>.
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] flex items-start gap-2.5">
+                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold text-[10px]">5</span>
+                    <div>
+                      <span className="text-white font-medium">Search & Select: </span>
+                      Paste the Client ID copied above into the search field, click <span className="text-white">Search</span>, and click <span className="text-white">Select</span> on ScalePods.
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] flex items-start gap-2.5">
+                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold text-[10px]">6</span>
+                    <div>
+                      <span className="text-white font-medium">Set to Trusted: </span>
+                      Choose <span className="text-white">All users</span>, then under Access to Google data, select <span className="text-emerald-400 font-semibold">Trusted</span> (bypasses restricted scope blocks).
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] flex items-start gap-2.5">
+                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold text-[10px]">7</span>
+                    <div>
+                      <span className="text-white font-medium">Save & Propagate: </span>
+                      Click <span className="text-white">Configure</span> / <span className="text-white">Save</span>. Your inboxes can now be connected with 1-click Google OAuth!
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 border-t border-[#1e222b] bg-[#0a0b0d]/50 flex items-center justify-between">
+              <a
+                href="https://admin.google.com/ac/owl/list?tab=apps"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-2 rounded-lg bg-[#1e222b] hover:bg-gray-700 text-gray-200 hover:text-white font-medium text-xs inline-flex items-center gap-1.5 transition-colors"
+              >
+                <span>Open Google Admin Console</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+
+              <button
+                type="button"
+                onClick={() => setIsGoogleAdminModalOpen(false)}
+                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs transition-colors"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* EDIT INBOX SIGNATURE & SENDER IDENTITY MODAL             */}
+      {/* ======================================================== */}
+      {signatureAccount && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-lg rounded-xl border border-[#27272A] bg-[#111113] shadow-2xl animate-modal-enter">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-[#27272A]">
+              <div>
+                <h3 className="text-sm font-semibold text-white">Edit Inbox Signature & Identity</h3>
+                <p className="text-[11px] text-zinc-400 font-mono">{signatureAccount.email}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSignatureAccount(null)}
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-[#18181B]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveSignature} className="p-5 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-medium text-zinc-400">
+                    Sender First Name (<code className="text-zinc-300">{`{{sender_first_name}}`}</code>)
+                  </label>
+                  <input
+                    type="text"
+                    value={senderFirstNameInput}
+                    onChange={(e) => setSenderFirstNameInput(e.target.value)}
+                    placeholder="Naveen"
+                    className="w-full px-3 py-2 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-medium text-zinc-400">
+                    Sender Last Name (<code className="text-zinc-300">{`{{sender_name}}`}</code>)
+                  </label>
+                  <input
+                    type="text"
+                    value={senderLastNameInput}
+                    onChange={(e) => setSenderLastNameInput(e.target.value)}
+                    placeholder="R"
+                    className="w-full px-3 py-2 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-zinc-400">
+                  Signature HTML / Text (<code className="text-zinc-300">{`{{signature}}`}</code>)
+                </label>
+                <textarea
+                  rows={5}
+                  value={signatureHtmlInput}
+                  onChange={(e) => setSignatureHtmlInput(e.target.value)}
+                  placeholder={'Best,<br/>Naveen R<br/>Founder, ScalePods'}
+                  className="w-full px-3 py-2 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white font-mono focus:outline-none focus:border-blue-500"
+                />
+                <p className="text-[11px] text-zinc-500">
+                  Automatically substituted whenever <code className="text-zinc-300">{`{{signature}}`}</code> is used in campaign steps during multi-inbox rotation.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#27272A]">
+                <button
+                  type="button"
+                  onClick={() => setSignatureAccount(null)}
+                  className="px-3 py-1.5 rounded-lg border border-[#27272A] text-xs text-zinc-300 hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingSignature}
+                  className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white disabled:opacity-50 inline-flex items-center gap-1.5"
+                >
+                  {isSavingSignature && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  Save Signature
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      <AccountDetailsDrawer
+        account={drawerAccount}
+        trackingDomains={trackingDomains}
+        onClose={() => setDrawerAccount(null)}
+        onSaved={() => {
+          setSuccessMsg('Account settings saved');
+          fetchAccounts();
+        }}
+        onToggleActive={handleToggleActive}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmState(null);
+        }}
+        title={confirmState?.title || ''}
+        description={confirmState?.description || ''}
+        confirmLabel={confirmState?.confirmLabel || 'Confirm'}
+        onConfirm={async () => {
+          if (confirmState) await confirmState.onConfirm();
+        }}
+      />
+    </div>
+  );
+}

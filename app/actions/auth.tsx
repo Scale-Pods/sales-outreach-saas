@@ -11,6 +11,7 @@ import {
     verifyResetToken,
 } from '@/lib/demo-auth';
 import { SupabaseError, auth, ensureWorkspace, supabaseConfigured } from '@/lib/supabase/admin';
+import { endSupabaseSession, startSupabaseSession } from '@/lib/platform/supabase-session';
 
 function resolveAppUrl(originFromClient?: string | null): string {
     const clean = (u: string) => u.replace(/\/$/, '');
@@ -72,6 +73,7 @@ export async function login(prevState: any, formData: FormData) {
             if (!user) return { error: 'Invalid email or password' };
             const workspaceId = await ensureWorkspace(user.id, `${user.name}'s workspace`);
             await startSession({ userId: user.id, email: user.email, name: user.name, workspaceId });
+            await startSupabaseSession(email, password, workspaceId); // email channel (Supabase Auth)
             return { success: true };
         }
 
@@ -106,6 +108,7 @@ export async function signup(prevState: any, formData: FormData) {
         }
         const workspaceId = await ensureWorkspace(userId, company || `${name}'s workspace`);
         await startSession({ userId, email, name, workspaceId });
+        await startSupabaseSession(email, password, workspaceId); // email channel (Supabase Auth)
         return { success: true };
     } catch (err) {
         console.error('Signup error:', err);
@@ -115,6 +118,7 @@ export async function signup(prevState: any, formData: FormData) {
 
 export async function logout() {
     (await cookies()).delete('auth_token');
+    await endSupabaseSession();
     return { success: true };
 }
 

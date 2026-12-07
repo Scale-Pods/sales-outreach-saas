@@ -2,11 +2,23 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, Circle, LayoutDashboard, ListChecks, Loader2, Rocket, Wand2 } from "lucide-react";
-import { Button, Page, PageHeader } from "@/components/saas/ui";
+import { FaPhoneAlt, FaWhatsapp } from "react-icons/fa";
+import {
+    ArrowRight, ArrowUpRight, Ban, CheckCircle2, Circle, Inbox, LayoutDashboard, Loader2, Mail, MailOpen, MessageSquareReply, MousePointerClick,
+    PhoneCall, Rocket, Send, Sparkles, Target, TrendingUp, Users, Zap,
+} from "lucide-react";
+import { Button, Page, PageHeader, Select, StatCard, cx } from "@/components/saas/ui";
 import { VoiceStats } from "@/components/voice/campaigns/voice-stats";
 
-type Status = {
+/**
+ * Home: every channel at a glance.
+ *  - All channels: leads reached, conversations, positive outcomes, outbound activity
+ *  - One card per channel (Voice, Email, WhatsApp) with its key numbers
+ *  - Getting started checklists (voice + email), only while something is left to do
+ *  - Email performance, then the full voice stats
+ * Data: /api/voice/setup-status, /api/voice/stats, /api/dashboard/overview (email + WhatsApp), all per workspace on the server.
+ */
+type VoiceStatus = {
     vapi: { connected: boolean };
     flags: { billingConfirmed?: boolean };
     aiKey: string | null;
@@ -17,10 +29,46 @@ type Status = {
     deployed: number;
     campaigns: number;
 };
+type VoiceTotals = { calls: number; connected: number; positive: number; replyTracked: number; talkMinutes: number; cost: number; voicemail: number; noAnswer: number };
+type Overview = {
+    email: {
+        inboxes: { total: number; active: number; needsAttention: number };
+        campaigns: { total: number; active: number };
+        leads: number;
+        sent: number;
+        replies: number;
+        unreadReplies: number;
+        contacted: number;
+        replied: number;
+        positive: number;
+        bounced: number;
+        unsubscribed: number;
+        opens: number;
+        clicks: number;
+        replyRate: number;
+        bounceRate: number;
+        perDay: { day: string; sent: number; replies: number }[];
+    };
+    whatsapp: { live: boolean; sent: number; received: number };
+};
 
-/** Home: the workspace's voice setup (from Supabase / Vapi / Twilio) and live call numbers. */
+const VOICE = "#A78BFA";
+const EMAIL = "#60A5FA";
+const WA = "#25D366";
+const n = (v: number | undefined | null) => (v ?? 0).toLocaleString("en-IN");
+const RANGES = [
+    { value: "1", label: "Today" },
+    { value: "7", label: "Last 7 days" },
+    { value: "30", label: "Last 30 days" },
+    { value: "90", label: "Last 90 days" },
+    { value: "0", label: "All time" },
+];
+
 export default function DashboardPage() {
-    const [st, setSt] = useState<Status | null>(null);
+    const [days, setDays] = useState("30");
+    const [st, setSt] = useState<VoiceStatus | null>(null);
+    const [voice, setVoice] = useState<VoiceTotals | null>(null);
+    const [ov, setOv] = useState<Overview | null>(null);
     const [name, setName] = useState("");
 
     useEffect(() => {
@@ -38,44 +86,70 @@ export default function DashboardPage() {
         return () => clearInterval(t);
     }, []);
 
-    const items = st
+    useEffect(() => {
+        let alive = true;
+        const j = (u: string) => fetch(u, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const load = () =>
+            Promise.all([j(`/api/voice/stats?days=${days}`), j(`/api/dashboard/overview?days=${days}`)]).then(([v, o]) => {
+                if (!alive) return;
+                setVoice(v?.totals ?? { calls: 0, connected: 0, positive: 0, replyTracked: 0, talkMinutes: 0, cost: 0, voicemail: 0, noAnswer: 0 });
+                if (o?.email) setOv(o);
+            });
+        load();
+        const t = setInterval(load, 30000);
+        return () => {
+            alive = false;
+            clearInterval(t);
+        };
+    }, [days]);
+
+    const e = ov?.email;
+    const voiceSetup = st
         ? [
               { label: "Connect Vapi", ok: st.vapi.connected, href: "/dashboard/voice/setup#setup" },
-              {
-                  label: "Card + auto-recharge on Vapi ($5 → $10)",
-                  // Vapi does not expose billing to API keys — this is the user's confirmation (setup guide / Agent studio)
-                  ok: !!st.flags?.billingConfirmed,
-                  href: "/dashboard/voice/setup#setup",
-              },
+              // Vapi does not expose billing to API keys — this is the user's confirmation (setup guide / Agent studio)
+              { label: "Card + auto-recharge on Vapi ($5 → $10)", ok: !!st.flags?.billingConfirmed, href: "/dashboard/voice/setup#setup" },
               { label: "Connect Twilio", ok: st.twilio.connected, href: "/dashboard/voice/setup#setup" },
               { label: "Upgrade Twilio (card added)", ok: st.twilio.connected ? st.twilio.upgraded ?? null : false, href: "https://console.twilio.com/us1/billing/manage-billing/upgrade", external: true },
               { label: "Phone number in Vapi", ok: st.numbers > 0, href: "/dashboard/voice/setup#setup" },
               { label: "AI key for call analysis", ok: !!st.aiKey, href: "/dashboard/voice/setup#setup" },
               { label: "Agent built and deployed", ok: st.deployed > 0, href: st.agents ? "/dashboard/voice/setup#agents" : "/dashboard/voice/setup#templates" },
-              { label: "First campaign", ok: st.campaigns > 0, href: "/dashboard/voice/campaigns" },
+              { label: "First voice campaign", ok: st.campaigns > 0, href: "/dashboard/voice/campaigns" },
           ]
         : [];
-    const doneCount = items.filter((i) => i.ok === true).length;
-    const allDone = items.length > 0 && items.every((i) => i.ok !== false);
+    const emailSetup = e
+        ? [
+              { label: "Connect a sending inbox", ok: e.inboxes.total > 0, href: "/dashboard/email" },
+              { label: "Create an email campaign", ok: e.campaigns.total > 0, href: "/dashboard/email?tab=campaigns" },
+              { label: "Add leads to a campaign", ok: e.leads > 0, href: "/dashboard/email?tab=campaigns" },
+              { label: "Start sending", ok: e.campaigns.active > 0 || e.sent > 0, href: "/dashboard/email?tab=campaigns" },
+          ]
+        : [];
+
+    const loading = !voice || !e;
+    const reached = (voice?.calls ?? 0) + (e?.contacted ?? 0);
+    const conversations = (voice?.replyTracked ?? 0) + (e?.replied ?? 0);
+    const positive = (voice?.positive ?? 0) + (e?.positive ?? 0);
+    const outbound = (voice?.calls ?? 0) + (e?.sent ?? 0) + (ov?.whatsapp.sent ?? 0);
 
     return (
         <Page>
             <PageHeader
                 icon={LayoutDashboard}
-                accent="#A78BFA"
+                accent={VOICE}
                 eyebrow="Dashboard"
                 title={name ? `Welcome back, ${name}` : "Dashboard"}
-                description="Your AI voice agents at a glance: setup, calls, connections and positive outcomes."
+                description="Voice, email and WhatsApp at a glance: reach, conversations and positive outcomes across every channel."
                 actions={
                     <>
-                        <Button variant="secondary" icon={Wand2} href="/dashboard/voice/setup#agents">
-                            Agent studio
+                        <Button variant="secondary" icon={Inbox} href="/dashboard/email?tab=unibox">
+                            Unibox
                         </Button>
-                        <Button variant="secondary" icon={ListChecks} href="/dashboard/voice/logs">
-                            Call logs
+                        <Button variant="secondary" icon={Send} href="/dashboard/email?tab=campaigns">
+                            Email campaigns
                         </Button>
                         <Button variant="primary" icon={Rocket} href="/dashboard/voice/campaigns">
-                            Campaigns
+                            Voice campaigns
                         </Button>
                     </>
                 }
@@ -92,29 +166,195 @@ export default function DashboardPage() {
                     </a>
                 </div>
             )}
-            {!st ? (
-                <div className="glass flex items-center gap-2 rounded-2xl p-5 text-[13px] text-white/60">
-                    <Loader2 size={15} className="animate-spin" /> Checking your setup…
+            {e && e.inboxes.needsAttention > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4" style={{ background: "rgba(245,158,11,0.10)", border: "1px solid rgba(245,158,11,0.45)" }}>
+                    <p className="text-[13px] text-white/80">
+                        <b className="text-[#FCD34D]">{e.inboxes.needsAttention} email inbox{e.inboxes.needsAttention === 1 ? "" : "es"} need reconnecting.</b> Sending from {e.inboxes.needsAttention === 1 ? "it is" : "them is"} paused until you reconnect.
+                    </p>
+                    <Link href="/dashboard/email" className="sp-btn sp-btn-primary sp-btn-sm">
+                        Open email accounts
+                    </Link>
                 </div>
-            ) : (
-                !allDone && (
-                    <div className="glass rounded-2xl p-5">
-                        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-                            <div>
-                                <p className="sp-eyebrow mb-1" style={{ color: "#A78BFA" }}>
-                                    Setup
-                                </p>
-                                <p className="text-[17px] font-semibold tracking-[-0.02em] text-white">Finish setting up your AI caller</p>
-                            </div>
-                            <p className="text-[13px] text-white/60">
-                                <b className="text-[20px] text-white">{doneCount}</b> / {items.length} done
-                            </p>
-                        </div>
-                        <div className="mb-4 h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
-                            <div className="h-full rounded-full transition-all" style={{ width: `${(doneCount / items.length) * 100}%`, background: "linear-gradient(90deg,#8B5CF6,#3B82F6,#14B8A6)" }} />
-                        </div>
-                        <div className="grid gap-2 sm:grid-cols-2">
-                            {items.map((i) => {
+            )}
+
+            {/* All channels */}
+            <section className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-white">All channels</h2>
+                    <Select className="w-[160px]" value={days} onChange={(ev) => setDays(ev.target.value)} options={RANGES} />
+                </div>
+                <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                    <StatCard label="Leads reached" icon={Users} accent="#818CF8" value={loading ? "…" : n(reached)} hint={`${n(voice?.calls)} called · ${n(e?.contacted)} emailed`} />
+                    <StatCard label="Conversations" icon={MessageSquareReply} accent="#34D399" value={loading ? "…" : n(conversations)} hint={`${n(voice?.replyTracked)} real calls · ${n(e?.replied)} email replies`} />
+                    <StatCard label="Positive outcomes" icon={Target} accent="#F472B6" value={loading ? "…" : n(positive)} hint={`${n(voice?.positive)} calls · ${n(e?.positive)} email leads`} />
+                    <StatCard label="Outbound activity" icon={Zap} accent="#F59E0B" value={loading ? "…" : n(outbound)} hint={`${n(voice?.calls)} calls · ${n(e?.sent)} emails · ${n(ov?.whatsapp.sent)} WhatsApp`} />
+                </div>
+            </section>
+
+            {/* Channels */}
+            <section className="grid gap-3 lg:grid-cols-3">
+                <ChannelCard
+                    color={VOICE}
+                    icon={FaPhoneAlt}
+                    title="Voice"
+                    subtitle={st ? `${st.deployed} live agent${st.deployed === 1 ? "" : "s"} · ${st.numbers} number${st.numbers === 1 ? "" : "s"}` : "AI voice agents"}
+                    href="/dashboard/voice"
+                    rows={[
+                        ["Calls placed", n(voice?.calls)],
+                        ["Connected", n(voice?.connected)],
+                        ["Real conversations", n(voice?.replyTracked)],
+                        ["Positive", n(voice?.positive)],
+                        ["Talk minutes", n(voice?.talkMinutes)],
+                        ["Vapi cost", `$${(voice?.cost ?? 0).toFixed(2)}`],
+                    ]}
+                />
+                <ChannelCard
+                    color={EMAIL}
+                    icon={Mail}
+                    title="Email"
+                    subtitle={e ? `${e.inboxes.active} inbox${e.inboxes.active === 1 ? "" : "es"} · ${e.campaigns.active} active campaign${e.campaigns.active === 1 ? "" : "s"}` : "Cold email"}
+                    href="/dashboard/email?tab=campaigns"
+                    badge={e && e.unreadReplies > 0 ? `${n(e.unreadReplies)} unread` : undefined}
+                    rows={[
+                        ["Emails sent", n(e?.sent)],
+                        ["Leads contacted", n(e?.contacted)],
+                        ["Replies", n(e?.replied)],
+                        ["Reply rate", `${e?.replyRate ?? 0}%`],
+                        ["Positive", n(e?.positive)],
+                        ["Bounce rate", `${e?.bounceRate ?? 0}%`],
+                    ]}
+                />
+                <ChannelCard
+                    color={WA}
+                    icon={FaWhatsapp}
+                    title="WhatsApp"
+                    subtitle="Coming soon"
+                    href="/dashboard/whatsapp"
+                    badge="Soon"
+                    rows={[
+                        ["Messages sent", n(ov?.whatsapp.sent)],
+                        ["Replies received", n(ov?.whatsapp.received)],
+                    ]}
+                    muted
+                />
+            </section>
+
+            {/* Getting started */}
+            <GettingStarted voice={voiceSetup} email={emailSetup} loading={!st || !e} twilio={st?.twilio} />
+
+            {/* Email performance */}
+            <section className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em] text-white">
+                        <Mail size={15} style={{ color: EMAIL }} /> Email performance
+                    </h2>
+                    <Link href="/dashboard/email?tab=reports" className="inline-flex items-center gap-1 text-[12.5px] font-medium text-white/60 hover:text-white">
+                        Full email reports <ArrowUpRight size={13} />
+                    </Link>
+                </div>
+                <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                    <StatCard label="Emails sent" icon={Send} accent={EMAIL} value={n(e?.sent)} hint={`${n(e?.contacted)} leads contacted`} />
+                    <StatCard label="Opens" icon={MailOpen} accent="#818CF8" value={n(e?.opens)} hint="Bots and scanners excluded" />
+                    <StatCard label="Clicks" icon={MousePointerClick} accent="#F59E0B" value={n(e?.clicks)} hint="Tracked link clicks" />
+                    <StatCard label="Replies" icon={MessageSquareReply} accent="#34D399" value={n(e?.replied)} hint={`${e?.replyRate ?? 0}% reply rate · ${n(e?.unreadReplies)} unread`} />
+                    <StatCard label="Positive leads" icon={Sparkles} accent="#F472B6" value={n(e?.positive)} hint="Interested, meeting booked or won" />
+                    <StatCard label="Bounced" icon={Ban} accent="#F87171" value={n(e?.bounced)} hint={`${e?.bounceRate ?? 0}% bounce rate`} />
+                    <StatCard label="Unsubscribed" icon={Ban} accent="#94A3B8" value={n(e?.unsubscribed)} hint="Removed from future sends" />
+                    <StatCard label="Active campaigns" icon={TrendingUp} accent={EMAIL} value={n(e?.campaigns.active)} hint={`${n(e?.campaigns.total)} total · ${n(e?.leads)} leads`} />
+                </div>
+                <EmailPerDay rows={e?.perDay ?? []} />
+            </section>
+
+            {/* Voice performance */}
+            <section className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em] text-white">
+                        <PhoneCall size={15} style={{ color: VOICE }} /> Voice performance
+                    </h2>
+                    <Link href="/dashboard/voice/analytics" className="inline-flex items-center gap-1 text-[12.5px] font-medium text-white/60 hover:text-white">
+                        Full voice analytics <ArrowUpRight size={13} />
+                    </Link>
+                </div>
+                <VoiceStats />
+            </section>
+        </Page>
+    );
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function ChannelCard({ color, icon: Icon, title, subtitle, href, rows, badge, muted }: { color: string; icon: any; title: string; subtitle: string; href: string; rows: [string, string][]; badge?: string; muted?: boolean }) {
+    return (
+        <Link href={href} className={cx("glass glass-hover group relative block overflow-hidden rounded-2xl p-5", muted && "opacity-80")}>
+            <div className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full" style={{ background: color, opacity: 0.16, filter: "blur(34px)" }} />
+            <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl" style={{ background: `${color}22`, border: `1px solid ${color}55` }}>
+                        <Icon size={17} style={{ color }} />
+                    </span>
+                    <div>
+                        <p className="text-[15px] font-semibold text-white">{title}</p>
+                        <p className="text-[12px] text-white/50">{subtitle}</p>
+                    </div>
+                </div>
+                {badge ? (
+                    <span className="rounded-full px-2 py-0.5 text-[10.5px] font-bold" style={{ background: `${color}26`, color }}>
+                        {badge}
+                    </span>
+                ) : (
+                    <ArrowRight size={15} className="mt-1 text-white/30 transition-transform group-hover:translate-x-0.5 group-hover:text-white/70" />
+                )}
+            </div>
+            <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
+                {rows.map(([k, v]) => (
+                    <div key={k}>
+                        <dt className="text-[11.5px] text-white/45">{k}</dt>
+                        <dd className="text-[17px] font-semibold tabular-nums tracking-[-0.02em] text-white">{v}</dd>
+                    </div>
+                ))}
+            </dl>
+        </Link>
+    );
+}
+
+type Item = { label: string; ok: boolean | null; href: string; external?: boolean };
+function GettingStarted({ voice, email, loading, twilio }: { voice: Item[]; email: Item[]; loading: boolean; twilio?: VoiceStatus["twilio"] }) {
+    if (loading)
+        return (
+            <div className="glass flex items-center gap-2 rounded-2xl p-5 text-[13px] text-white/60">
+                <Loader2 size={15} className="animate-spin" /> Checking your setup…
+            </div>
+        );
+    const lists = [
+        { key: "voice", title: "Voice: AI caller", color: VOICE, items: voice },
+        { key: "email", title: "Email: cold outreach", color: EMAIL, items: email },
+    ].filter((l) => l.items.some((i) => i.ok === false));
+    if (!lists.length) return null;
+    const all = [...voice, ...email];
+    const done = all.filter((i) => i.ok === true).length;
+    return (
+        <section className="glass rounded-2xl p-5">
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                    <p className="sp-eyebrow mb-1" style={{ color: VOICE }}>
+                        Getting started
+                    </p>
+                    <p className="text-[17px] font-semibold tracking-[-0.02em] text-white">Finish setting up your channels</p>
+                </div>
+                <p className="text-[13px] text-white/60">
+                    <b className="text-[20px] text-white">{done}</b> / {all.length} done
+                </p>
+            </div>
+            <div className="mb-4 h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
+                <div className="h-full rounded-full transition-all" style={{ width: `${(done / Math.max(1, all.length)) * 100}%`, background: "linear-gradient(90deg,#8B5CF6,#3B82F6,#14B8A6)" }} />
+            </div>
+            <div className={cx("grid gap-5", lists.length > 1 && "lg:grid-cols-2")}>
+                {lists.map((l) => (
+                    <div key={l.key}>
+                        <p className="mb-2 text-[12px] font-semibold uppercase tracking-[0.12em]" style={{ color: l.color }}>
+                            {l.title} · {l.items.filter((i) => i.ok === true).length}/{l.items.length}
+                        </p>
+                        <div className="grid gap-2">
+                            {l.items.map((i) => {
                                 const body = (
                                     <>
                                         {i.ok === true ? <CheckCircle2 size={16} className="shrink-0 text-[#34D399]" /> : <Circle size={16} className="shrink-0 text-white/30" />}
@@ -134,16 +374,44 @@ export default function DashboardPage() {
                                 );
                             })}
                         </div>
-                        {st.twilio.balance !== null && st.twilio.balance !== undefined && (
+                        {l.key === "voice" && twilio?.balance !== null && twilio?.balance !== undefined && (
                             <p className="mt-3 text-[12px] text-white/45">
-                                Twilio balance: <b className="text-white/80">{st.twilio.currency === "USD" || !st.twilio.currency ? "$" : `${st.twilio.currency} `}{st.twilio.balance.toFixed(2)}</b>
+                                Twilio balance: <b className="text-white/80">{twilio.currency === "USD" || !twilio.currency ? "$" : `${twilio.currency} `}{twilio.balance.toFixed(2)}</b>
                             </p>
                         )}
                     </div>
-                )
-            )}
+                ))}
+            </div>
+        </section>
+    );
+}
 
-            <VoiceStats />
-        </Page>
+function EmailPerDay({ rows }: { rows: { day: string; sent: number; replies: number }[] }) {
+    if (!rows.length)
+        return (
+            <div className="glass rounded-2xl p-5 text-[13px] text-white/50">
+                No emails in this period yet. Connect an inbox and start a campaign to see daily sends and replies here.
+            </div>
+        );
+    const max = Math.max(1, ...rows.map((r) => r.sent + r.replies));
+    const show = rows.slice(-45);
+    return (
+        <div className="glass rounded-2xl p-5">
+            <div className="mb-3 flex items-center justify-between">
+                <p className="text-[13px] font-semibold text-white">Emails per day</p>
+                <p className="flex items-center gap-3 text-[11.5px] text-white/50">
+                    <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: EMAIL }} /> Sent</span>
+                    <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#34D399]" /> Replies</span>
+                </p>
+            </div>
+            <div className="flex h-32 items-end gap-1">
+                {show.map((r) => (
+                    <div key={r.day} className="flex h-full flex-1 flex-col justify-end gap-0.5" title={`${r.day}: ${r.sent} sent · ${r.replies} replies`}>
+                        <div className="rounded-t-sm bg-[#34D399]" style={{ height: `${(r.replies / max) * 100}%`, minHeight: r.replies ? 2 : 0 }} />
+                        <div className="rounded-t-sm" style={{ background: EMAIL, height: `${(r.sent / max) * 100}%`, minHeight: r.sent ? 2 : 0 }} />
+                    </div>
+                ))}
+            </div>
+        </div>
     );
 }

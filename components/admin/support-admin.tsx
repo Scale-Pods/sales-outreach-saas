@@ -65,7 +65,7 @@ export function SupportAdmin({ onOpenWorkspace, query = "" }: { onOpenWorkspace:
             (!q || `${t.subject} ${t.user_email} ${t.workspaces?.name} ${t.ticket_number}`.toLowerCase().includes(q)),
     );
 
-    if (!configured) return <EmptyState icon={LifeBuoy} title="Support tickets not set up" description="Run supabase/migrations/20261202_support_runs_ai_key.sql in Supabase." />;
+    if (!configured) return <EmptyState icon={LifeBuoy} title="Support tickets not set up" description="Run supabase/migrations/shared/20261202_support_runs_ai_key.sql in Supabase." />;
     return (
         <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">

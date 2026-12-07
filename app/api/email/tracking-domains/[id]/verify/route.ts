@@ -1,0 +1,34 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSessionUser } from '@/lib/email/supabase/server';
+import { getActiveWorkspace } from '@/lib/email/workspace';
+import { checkAndVerifyTrackingDomain } from '@/lib/email/tracking-domains';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const params = await context.params;
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user);
+    const result = await checkAndVerifyTrackingDomain(workspace.id, params.id);
+
+    return NextResponse.json({
+      success: true,
+      domain: result.domain,
+      verified: result.verification.verified,
+      error: result.verification.error,
+    });
+  } catch (err: any) {
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed to verify tracking domain' },
+      { status: 400 }
+    );
+  }
+}

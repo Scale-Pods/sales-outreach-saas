@@ -1,0 +1,464 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSessionUser } from '@/lib/email/supabase/server';
+import { createAdminClient } from '@/lib/email/supabase/admin';
+import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
+import { resolveWorkspaceUsers } from '@/lib/email/workspace-users';
+import { requirePlanFeature } from '@/lib/email/billing/quotas';
+import { readBoundedJson, safeApiError } from '@/lib/email/security';
+
+export const dynamic = 'force-dynamic';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const VALID_CRM_STATUSES = new Set([
+  'lead',
+  'interested',
+  'meeting_booked',
+  'meeting_completed',
+  'proposal_sent',
+  'won',
+  'lost',
+  'out_of_office',
+  'wrong_person',
+  'not_interested',
+  'unsubscribe',
+]);
+
+const DEAL_STAGE_MAP = new Set([
+  'lead',
+  'interested',
+  'meeting_booked',
+  'meeting_completed',
+  'proposal_sent',
+  'won',
+  'lost',
+]);
+
+export async function GET(
+  request: NextRequest,
+  context: { params: Promise<{ leadId: string }> }
+) {
+  const params = await context.params;
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user, request);
+    const featureGate = await requirePlanFeature(workspace.id, 'sales_crm');
+    if (featureGate) return featureGate;
+
+    if (!UUID_REGEX.test(params.leadId || '')) {
+      return NextResponse.json({ success: false, error: 'Contact not found' }, { status: 404 });
+    }
+
+    const admin = createAdminClient();
+
+    const { data: lead, error: leadErr } = await admin
+      .from('leads')
+      .select(`
+        id,
+        workspace_id,
+        email,
+        first_name,
+        last_name,
+        company,
+        job_title,
+        phone,
+        website,
+        esp_type,
+        verification_status,
+        buyer_role,
+        icp_fit_score,
+        scored_at,
+        custom_variables,
+        created_at
+      `)
+      .eq('id', params.leadId)
+      .eq('workspace_id', workspace.id)
+      .maybeSingle();
+
+    if (leadErr || !lead) {
+      return NextResponse.json({ success: false, error: 'Contact not found' }, { status: 404 });
+    }
+
+    const leadEmail = String(lead.email || '').toLowerCase().trim();
+    const safeFilterEmail = leadEmail.replace(/[,()]/g, '');
+    const leadDomain = leadEmail.split('@')[1] || '';
+
+    const [clRes, msgRes, dealsRes, blockRes, membersRes] = await Promise.all([
+      admin
+        .from('campaign_leads')
+        .select(`
+          id,
+          campaign_id,
+          status,
+          crm_status,
+          crm_notes,
+          assigned_to_user_id,
+          sent_at,
+          replied_at,
+          bounced_at,
+          updated_at,
+          campaigns ( id, name, status )
+        `)
+        .eq('workspace_id', workspace.id)
+        .eq('lead_id', lead.id)
+        .order('updated_at', { ascending: false }),
+      admin
+        .from('messages')
+        .select('id, thread_key, direction, from_email, to_email, subject, body_text, received_at, detected_intent, campaign_id')
+        .eq('workspace_id', workspace.id)
+        .or(`lead_id.eq.${lead.id},from_email.ilike.${safeFilterEmail},to_email.ilike.${safeFilterEmail}`)
+        .order('received_at', { ascending: false })
+        .limit(60),
+      admin
+        .from('crm_deals')
+        .select('*')
+        .eq('workspace_id', workspace.id)
+        .or(`lead_id.eq.${lead.id},contact_email.ilike.${safeFilterEmail}`)
+        .order('updated_at', { ascending: false }),
+      admin
+        .from('global_blocklist')
+        .select('id, value, type, reason')
+        .eq('workspace_id', workspace.id)
+        .in('value', leadDomain ? [leadEmail, leadDomain] : [leadEmail])
+        .limit(2),
+      admin
+        .from('workspace_members')
+        .select('user_id, role')
+        .eq('workspace_id', workspace.id),
+    ]);
+
+    const campLeadIds = (clRes.data || []).map((c: any) => c.id).filter(Boolean);
+    const dealIds = (dealsRes.data || []).map((d: any) => d.id).filter(Boolean);
+
+    const [trackingRes, tasksRes, activitiesRes] = await Promise.all([
+      campLeadIds.length > 0
+        ? admin
+            .from('email_tracking_events')
+            .select('id, campaign_id, campaign_lead_id, event_type, is_bot, occurred_at')
+            .eq('workspace_id', workspace.id)
+            .in('campaign_lead_id', campLeadIds)
+            .eq('is_bot', false)
+            .order('occurred_at', { ascending: false })
+            .limit(40)
+        : Promise.resolve({ data: [] as any[] }),
+      dealIds.length > 0
+        ? admin
+            .from('crm_tasks')
+            .select('id, deal_id, title, due_at, completed, completed_at, created_at')
+            .eq('workspace_id', workspace.id)
+            .in('deal_id', dealIds)
+            .order('completed', { ascending: true })
+            .order('created_at', { ascending: false })
+        : Promise.resolve({ data: [] as any[] }),
+      dealIds.length > 0
+        ? admin
+            .from('crm_activities')
+            .select('id, deal_id, activity_type, summary, created_at')
+            .eq('workspace_id', workspace.id)
+            .in('deal_id', dealIds)
+            .order('created_at', { ascending: false })
+            .limit(50)
+        : Promise.resolve({ data: [] as any[] }),
+    ]);
+
+    // Resolve team member display emails via cached profile resolver
+    const memberIds = Array.from(
+      new Set((membersRes.data || []).map((m: any) => m.user_id).filter(Boolean))
+    );
+    const resolvedUsersMap = await resolveWorkspaceUsers(memberIds);
+    const teamMembers = (membersRes.data || []).map((m: any) => {
+      const info = resolvedUsersMap.get(m.user_id);
+      return {
+        user_id: m.user_id,
+        role: m.role,
+        full_name: info?.full_name || '',
+        email: info?.email || m.user_id.slice(0, 8),
+      };
+    });
+
+    const primaryCl = (clRes.data || [])[0] || null;
+    const primaryDeal = (dealsRes.data || [])[0] || null;
+    const customVars =
+      lead.custom_variables && typeof lead.custom_variables === 'object'
+        ? (lead.custom_variables as Record<string, any>)
+        : {};
+
+    // Unified chronological omnichannel timeline (ready for WhatsApp & Voice slots later)
+    const timeline: Array<{
+      id: string;
+      channel: 'email' | 'crm' | 'task' | 'note' | 'whatsapp' | 'voice';
+      kind: string;
+      title: string;
+      body?: string | null;
+      timestamp: string;
+      direction?: 'inbound' | 'outbound';
+      thread_key?: string | null;
+      meta?: Record<string, any>;
+    }> = [];
+
+    for (const msg of msgRes.data || []) {
+      timeline.push({
+        id: `msg_${msg.id}`,
+        channel: 'email',
+        kind: msg.direction === 'inbound' ? 'reply_received' : 'email_sent',
+        title: msg.subject || (msg.direction === 'inbound' ? 'Inbound Reply' : 'Outbound Campaign Email'),
+        body: msg.body_text ? String(msg.body_text).slice(0, 320) : null,
+        timestamp: msg.received_at,
+        direction: msg.direction,
+        thread_key: msg.thread_key || null,
+        meta: {
+          from: msg.from_email,
+          to: msg.to_email,
+          detected_intent: msg.detected_intent,
+        },
+      });
+    }
+
+    for (const ev of trackingRes.data || []) {
+      timeline.push({
+        id: `trk_${ev.id}`,
+        channel: 'email',
+        kind: ev.event_type === 'click' ? 'link_clicked' : 'email_opened',
+        title: ev.event_type === 'click' ? 'Prospect clicked a link' : 'Prospect opened outreach email',
+        timestamp: ev.occurred_at,
+      });
+    }
+
+    for (const cl of clRes.data || []) {
+      if (cl.sent_at && !(msgRes.data || []).some((m: any) => m.direction === 'outbound' && m.campaign_id === cl.campaign_id)) {
+        const campName = Array.isArray(cl.campaigns) ? cl.campaigns[0]?.name : (cl.campaigns as any)?.name;
+        timeline.push({
+          id: `cl_sent_${cl.id}`,
+          channel: 'email',
+          kind: 'email_sent',
+          title: `Outreach sent${campName ? ` via ${campName}` : ''}`,
+          timestamp: cl.sent_at,
+          direction: 'outbound',
+        });
+      }
+    }
+
+    for (const act of activitiesRes.data || []) {
+      const isNote = act.activity_type === 'note_added';
+      timeline.push({
+        id: `act_${act.id}`,
+        channel: isNote ? 'note' : 'crm',
+        kind: act.activity_type,
+        title: act.summary,
+        timestamp: act.created_at,
+      });
+    }
+
+    for (const task of tasksRes.data || []) {
+      timeline.push({
+        id: `task_${task.id}`,
+        channel: 'task',
+        kind: task.completed ? 'task_completed' : 'task_created',
+        title: `${task.completed ? 'Completed task' : 'Task scheduled'}: ${task.title}`,
+        timestamp: task.completed_at || task.created_at,
+        meta: { due_at: task.due_at, completed: task.completed },
+      });
+    }
+
+    timeline.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+    return NextResponse.json({
+      success: true,
+      contact: {
+        ...lead,
+        linkedin_url: customVars.linkedin_url || null,
+        tags: Array.isArray(customVars.tags) ? customVars.tags : [],
+        crm_status: primaryCl?.crm_status || primaryDeal?.stage || 'lead',
+        crm_notes: primaryCl?.crm_notes || primaryDeal?.notes || '',
+        assigned_to_user_id: primaryCl?.assigned_to_user_id || primaryDeal?.owner_user_id || null,
+        primary_campaign_lead_id: primaryCl?.id || null,
+        is_dnc: (blockRes.data || []).length > 0,
+        thread_key: (msgRes.data || []).find((m: any) => m.thread_key)?.thread_key || null,
+      },
+      deals: dealsRes.data || [],
+      tasks: tasksRes.data || [],
+      campaigns: (clRes.data || []).map((c: any) => ({
+        campaign_lead_id: c.id,
+        campaign_id: c.campaign_id,
+        campaign_name: Array.isArray(c.campaigns) ? c.campaigns[0]?.name : c.campaigns?.name || 'Campaign',
+        status: c.status,
+        crm_status: c.crm_status,
+      })),
+      team_members: teamMembers,
+      timeline,
+    });
+  } catch (err: any) {
+    const wsErr = handleWorkspaceError(err);
+    if (wsErr) return wsErr;
+    return safeApiError(err, {
+      service: 'crm:leads:[leadId]',
+      action: 'get_contact_360',
+      fallbackMessage: 'Failed to load contact profile.',
+      request,
+    });
+  }
+}
+
+export async function PATCH(
+  request: NextRequest,
+  context: { params: Promise<{ leadId: string }> }
+) {
+  const params = await context.params;
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user, request);
+    const featureGate = await requirePlanFeature(workspace.id, 'sales_crm');
+    if (featureGate) return featureGate;
+
+    if (!UUID_REGEX.test(params.leadId || '')) {
+      return NextResponse.json({ success: false, error: 'Contact not found' }, { status: 404 });
+    }
+
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
+
+    const admin = createAdminClient();
+    const { data: existingLead, error: findErr } = await admin
+      .from('leads')
+      .select('id, email, custom_variables')
+      .eq('id', params.leadId)
+      .eq('workspace_id', workspace.id)
+      .maybeSingle();
+
+    if (findErr || !existingLead) {
+      return NextResponse.json({ success: false, error: 'Contact not found' }, { status: 404 });
+    }
+
+    const leadUpdate: Record<string, any> = {};
+    if (typeof body.first_name === 'string') leadUpdate.first_name = body.first_name.trim().slice(0, 120) || null;
+    if (typeof body.last_name === 'string') leadUpdate.last_name = body.last_name.trim().slice(0, 120) || null;
+    if (typeof body.company === 'string') leadUpdate.company = body.company.trim().slice(0, 160) || null;
+    if (typeof body.job_title === 'string') leadUpdate.job_title = body.job_title.trim().slice(0, 160) || null;
+    if (typeof body.phone === 'string') leadUpdate.phone = body.phone.trim().slice(0, 50) || null;
+    if (typeof body.website === 'string') leadUpdate.website = body.website.trim().slice(0, 240) || null;
+
+    if (body.linkedin_url !== undefined || Array.isArray(body.tags)) {
+      const nextCustom = {
+        ...(existingLead.custom_variables && typeof existingLead.custom_variables === 'object'
+          ? existingLead.custom_variables
+          : {}),
+      };
+      if (typeof body.linkedin_url === 'string') {
+        nextCustom.linkedin_url = body.linkedin_url.trim().slice(0, 240) || null;
+      }
+      if (Array.isArray(body.tags)) {
+        nextCustom.tags = body.tags
+          .map((t: any) => String(t || '').trim().slice(0, 40))
+          .filter(Boolean)
+          .slice(0, 15);
+      }
+      leadUpdate.custom_variables = nextCustom;
+    }
+
+    if (Object.keys(leadUpdate).length > 0) {
+      const { error: uErr } = await admin
+        .from('leads')
+        .update(leadUpdate)
+        .eq('id', existingLead.id)
+        .eq('workspace_id', workspace.id);
+      if (uErr) {
+        return safeApiError(uErr, {
+          service: 'crm:leads:[leadId]',
+          action: 'update_lead',
+          fallbackMessage: 'Failed updating contact details.',
+          request,
+          workspaceId: workspace.id,
+        });
+      }
+    }
+
+    const clUpdate: Record<string, any> = {};
+    if (typeof body.crm_status === 'string') {
+      const cleanStage = body.crm_status.trim().toLowerCase();
+      if (!VALID_CRM_STATUSES.has(cleanStage)) {
+        return NextResponse.json({ success: false, error: 'Invalid CRM status' }, { status: 400 });
+      }
+      clUpdate.crm_status = cleanStage;
+      if (cleanStage === 'unsubscribe') {
+        clUpdate.status = 'unsubscribed';
+        clUpdate.unsubscribed_at = new Date().toISOString();
+        clUpdate.next_send_at = null;
+      }
+    }
+    if (body.assigned_to_user_id !== undefined) {
+      const nextAssignee = body.assigned_to_user_id ? String(body.assigned_to_user_id).trim() : null;
+      if (nextAssignee) {
+        const { data: memberRow } = await admin
+          .from('workspace_members')
+          .select('user_id')
+          .eq('workspace_id', workspace.id)
+          .eq('user_id', nextAssignee)
+          .maybeSingle();
+        if (!memberRow) {
+          return NextResponse.json(
+            { success: false, error: 'Assignee must belong to the active workspace.' },
+            { status: 400 }
+          );
+        }
+      }
+      clUpdate.assigned_to_user_id = nextAssignee;
+    }
+    if (typeof body.crm_notes === 'string') {
+      clUpdate.crm_notes = body.crm_notes.slice(0, 4000);
+    }
+
+    if (Object.keys(clUpdate).length > 0) {
+      clUpdate.updated_at = new Date().toISOString();
+      await admin
+        .from('campaign_leads')
+        .update(clUpdate)
+        .eq('workspace_id', workspace.id)
+        .eq('lead_id', existingLead.id);
+    }
+
+    // Sync linked CRM deals (stage, owner, value, notes)
+    const dealPatch: Record<string, any> = {};
+    if (clUpdate.crm_status && DEAL_STAGE_MAP.has(clUpdate.crm_status)) {
+      dealPatch.stage = clUpdate.crm_status;
+    }
+    if (clUpdate.assigned_to_user_id !== undefined) {
+      dealPatch.owner_user_id = clUpdate.assigned_to_user_id;
+    }
+    if (typeof body.crm_notes === 'string') {
+      dealPatch.notes = body.crm_notes.slice(0, 4000);
+    }
+    if (body.deal_value_dollars !== undefined && Number.isFinite(Number(body.deal_value_dollars))) {
+      dealPatch.value_cents = Math.max(0, Math.round(Number(body.deal_value_dollars) * 100));
+    }
+
+    if (Object.keys(dealPatch).length > 0) {
+      dealPatch.updated_at = new Date().toISOString();
+      const safePatchEmail = String(existingLead.email || '').toLowerCase().replace(/[,()]/g, '');
+      await admin
+        .from('crm_deals')
+        .update(dealPatch)
+        .eq('workspace_id', workspace.id)
+        .or(`lead_id.eq.${existingLead.id},contact_email.ilike.${safePatchEmail}`);
+    }
+
+    return NextResponse.json({ success: true });
+  } catch (err: any) {
+    const wsErr = handleWorkspaceError(err);
+    if (wsErr) return wsErr;
+    return safeApiError(err, {
+      service: 'crm:leads:[leadId]',
+      action: 'patch_contact',
+      fallbackMessage: 'Failed saving contact updates.',
+      request,
+    });
+  }
+}

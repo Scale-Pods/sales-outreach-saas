@@ -1,0 +1,52 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/email/security';
+import { getSessionUser } from '@/lib/email/supabase/server';
+import { getActiveWorkspace } from '@/lib/email/workspace';
+import { listTrackingDomains, createTrackingDomain } from '@/lib/email/tracking-domains';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: NextRequest) {
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user);
+    const domains = await listTrackingDomains(workspace.id);
+
+    return NextResponse.json({ success: true, domains });
+  } catch (err: any) {
+    return safeApiError(err, { service: 'tracking-domains', action: 'handler_error', fallbackMessage: 'Failed to list tracking domains', request });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user);
+    const body = await request.json();
+    const domain = (body.domain || '').trim();
+
+    if (!domain) {
+      return NextResponse.json(
+        { success: false, error: 'Domain name is required' },
+        { status: 400 }
+      );
+    }
+
+    const newDomain = await createTrackingDomain(workspace.id, domain);
+
+    return NextResponse.json({ success: true, domain: newDomain });
+  } catch (err: any) {
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed to register tracking domain' },
+      { status: 400 }
+    );
+  }
+}

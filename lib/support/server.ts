@@ -28,7 +28,7 @@ export type NewTicket = {
     guideStep?: string | null;
 };
 
-const MIGRATION = "Run supabase/migrations/20261202_support_runs_ai_key.sql in Supabase so tickets can be saved.";
+const MIGRATION = "Run supabase/migrations/shared/20261202_support_runs_ai_key.sql in Supabase so tickets can be saved.";
 
 /** The setup state attached to a ticket so the developer sees the situation without asking (no secrets). */
 async function snapshot(workspaceId: string) {

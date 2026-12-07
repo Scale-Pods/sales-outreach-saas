@@ -1,10 +1,13 @@
 "use client";
 
 /**
- * One-time guided onboarding for new accounts.
+ * One-time guided setup of the VOICE channel for new accounts.
  *
  *  - Shown only when /api/onboarding says status = "active" (new sign-ups). Existing accounts,
  *    developer "view as" sessions and anyone who finished / skipped never see it again.
+ *  - It does not start on login: the welcome screen appears the first time the user opens the
+ *    Voice section (/dashboard/voice…). Until they press "Start", nothing is locked or redirected.
+ *  - The email channel (/dashboard/email…) is never locked and the guide is hidden there.
  *  - Walks the user page by page (what each page is for), then through the real setup:
  *    Vapi account + billing -> Vapi key -> Twilio account + billing -> Twilio keys -> phone number
  *    -> agent from a template -> deploy + test call -> first campaign.
@@ -59,9 +62,9 @@ export const STEPS: Step[] = [
     {
         id: "welcome",
         phase: "Welcome",
-        href: "/dashboard",
+        href: "/dashboard/voice",
         modal: true,
-        title: "Welcome to ScalePods",
+        title: "Set up AI voice calling",
         lines: [
             "In about 15 minutes you'll have an AI voice agent calling your leads, with every call recorded, transcribed and sorted by outcome.",
             "I'll show you what each page is for, then set everything up with you step by step.",
@@ -407,7 +410,7 @@ export const STEPS: Step[] = [
 ];
 
 /** Pages that never lock. */
-const ALWAYS_OPEN = ["/dashboard/support"];
+const ALWAYS_OPEN = ["/dashboard/support", "/dashboard/email"];
 
 type Ctx = {
     active: boolean;
@@ -431,7 +434,13 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
             .catch(() => setState({ active: false, step: 0, maxStep: 0, name: "" }));
     }, []);
 
-    const active = !!state?.active;
+    // Start only from the Voice section: before "Start" is pressed the guide waits until the user opens
+    // /dashboard/voice…; once started it continues on every page except the email channel.
+    const pathname = usePathname();
+    const inVoice = pathname === "/dashboard/voice" || pathname.startsWith("/dashboard/voice/");
+    const onEmail = pathname === "/dashboard/email" || pathname.startsWith("/dashboard/email/");
+    const started = !!state && (state.step > 0 || state.maxStep > 0);
+    const active = !!state?.active && (started || inVoice) && !onEmail;
     const step = state ? STEPS[state.step] : null;
 
     const unlocked = useMemo(() => {

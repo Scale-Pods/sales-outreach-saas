@@ -1,0 +1,1603 @@
+/**
+ * Supabase Sending Engine & Multi-Tenant Dispatch Worker for Scalepods
+ *
+ * Implements atomic lead claiming (FOR UPDATE SKIP LOCKED), inbox rotation,
+ * per-account quota resets, jitter cooldowns, global DNC scrubbing,
+ * same-thread follow-up headers, RFC 8058 unsubscribe headers,
+ * and next-touch scheduling via computeNextSendAt.
+ */
+
+import { createAdminClient } from './supabase/admin';
+import { decryptCredential } from './crypto';
+import {
+  computeNextSendAt,
+  detectStepWindowConflict,
+  getZonedParts,
+  isWithinCampaignWindow,
+  isWithinStepWindow,
+  nextValidGlobalWindowStart,
+  CampaignScheduleConfig,
+  StepScheduleConfig,
+} from './schedule-engine';
+import { renderEmailTemplate } from './spintax';
+import { generateUnsubscribeToken } from './unsubscribe';
+import { getAppUrl } from './config';
+import { sendEmailViaGmail } from './google';
+import {
+  ensureFreshGoogleAccessToken,
+  GoogleReconnectRequiredError,
+  isInvalidGrantError,
+  markAccountNeedsReconnect,
+} from './google-auth';
+import { sendEmailViaSmtp } from './smtp-imap';
+import { InternalAccountRecord, StepVariant } from './types';
+import crypto from 'crypto';
+import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
+import { canDispatchForWorkspace, getDispatchInboxPolicyForWorkspace } from './billing/quotas';
+import { checkCanSendEmails, incrementMonthlySends } from './quotas';
+import { evaluateAndEnforceCampaignBounceGuard } from './bounce-guard';
+import {
+  classifyTransportError,
+  computeWindowSafeBackoff,
+  recordHardBounceAndEnforceKillSwitch,
+  sanitizeTransportError,
+} from './transport-resilience';
+import {
+  resolveDomainEsp,
+  selectBestInboxForLead,
+  computeEffectiveDailyLimit,
+  resolveTouchTrackingFlags,
+} from './esp-matcher';
+import { logger } from './logger';
+import { extractProviderCode, recordJobEvent, recordSendAttempt } from './ops-telemetry';
+
+// Global dispatch mutex on globalThis to prevent overlapping background execution
+const GLOBAL_DISPATCH_LOCK_KEY = '__scalepods_supabase_dispatch_lock__';
+
+export interface DispatchPassResult {
+  success: boolean;
+  timestamp: string;
+  processed: number;
+  sent: number;
+  skipped: number;
+  failed: number;
+  details: Array<{
+    campaignId: string;
+    campaignName: string;
+    leadEmail?: string;
+    action: string;
+    reason?: string;
+    messageId?: string | null;
+  }>;
+}
+
+/**
+ * Builds an InternalAccountRecord adapter from a Supabase email_accounts row
+ */
+export function buildInternalAccountRecord(account: any): InternalAccountRecord {
+  const decrypted = decryptCredential(account.credentials_encrypted, account.key_version || 1);
+  let parsedCreds: any = {};
+  if (decrypted) {
+    try {
+      parsedCreds = JSON.parse(decrypted);
+    } catch {
+      parsedCreds = {};
+    }
+  }
+
+  const isOAuth = account.provider === 'google_oauth';
+  const isAppPassword = account.provider === 'google_app_password';
+
+  return {
+    id: account.id,
+    email: account.email,
+    name: account.display_name || account.email.split('@')[0],
+    picture: null,
+    status: account.status || 'active',
+    scope: parsedCreds.scope || null,
+    auth_type: isOAuth ? 'oauth' : isAppPassword ? 'app_password' : 'custom_imap_smtp',
+    created_at: new Date(account.created_at).getTime(),
+    updated_at: new Date(account.updated_at).getTime(),
+    last_used_at: account.last_sent_at ? new Date(account.last_sent_at).getTime() : null,
+    daily_send_limit: account.daily_send_limit || 30,
+    emails_sent_today: account.emails_sent_today || 0,
+    last_sent_at: account.last_sent_at ? new Date(account.last_sent_at).getTime() : null,
+    quota_reset_at: account.quota_reset_at
+      ? new Date(account.quota_reset_at).getTime()
+      : Date.now() + 86400000,
+    is_active_for_sending: Boolean(account.is_active),
+    refresh_token: parsedCreds.refresh_token || '',
+    access_token: parsedCreds.access_token || null,
+    token_expiry: parsedCreds.expiry_date || null,
+    app_password: parsedCreds.appPassword || parsedCreds.app_password || null,
+    smtp_host: account.smtp_host || parsedCreds.smtp_host || (isAppPassword ? 'smtp.gmail.com' : null),
+    smtp_port: account.smtp_port || parsedCreds.smtp_port || (isAppPassword ? 465 : null),
+    smtp_user: parsedCreds.smtp_user || account.email,
+    smtp_password: parsedCreds.smtp_pass || parsedCreds.appPassword || null,
+    imap_host: account.imap_host || parsedCreds.imap_host || (isAppPassword ? 'imap.gmail.com' : null),
+    imap_port: account.imap_port || parsedCreds.imap_port || (isAppPassword ? 993 : null),
+    imap_user: parsedCreds.imap_user || account.email,
+    imap_password: parsedCreds.imap_pass || parsedCreds.appPassword || null,
+  };
+}
+
+/**
+ * Rewrites HTML <a> tags with click-tracking links for non-exempt URLs.
+ */
+async function rewriteHtmlLinksForTracking(
+  html: string,
+  opts: {
+    baseUrl: string;
+    workspaceId: string;
+    campaignId: string;
+    campaignLeadId: string;
+    admin: any;
+  }
+): Promise<string> {
+  const anchorRegex = /<a\b([^>]*?)href=(["'])(.*?)\2([^>]*)>/gi;
+  const matches: Array<{ fullMatch: string; before: string; url: string; after: string }> = [];
+  let match: RegExpExecArray | null;
+
+  while ((match = anchorRegex.exec(html)) !== null) {
+    matches.push({
+      fullMatch: match[0],
+      before: match[1],
+      url: match[3],
+      after: match[4],
+    });
+  }
+
+  if (matches.length === 0) return html;
+
+  let rewritten = html;
+  for (const m of matches) {
+    const rawUrl = m.url.trim();
+    // Skip mailto, tel, anchors, and unsubscribe links
+    if (
+      rawUrl.startsWith('mailto:') ||
+      rawUrl.startsWith('tel:') ||
+      rawUrl.startsWith('#') ||
+      rawUrl.includes('/api/email/unsubscribe') ||
+      (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://'))
+    ) {
+      continue;
+    }
+
+    const clickToken = crypto.randomBytes(24).toString('base64url');
+    try {
+      await opts.admin.from('tracking_links').insert({
+        token: clickToken,
+        workspace_id: opts.workspaceId,
+        campaign_id: opts.campaignId,
+        campaign_lead_id: opts.campaignLeadId,
+        type: 'click',
+        destination_url: rawUrl,
+      });
+
+      const trackingUrl = `${opts.baseUrl}/api/email/t/c/${clickToken}`;
+      const newTag = `<a${m.before}href="${trackingUrl}"${m.after}>`;
+      rewritten = rewritten.replace(m.fullMatch, newTag);
+    } catch (err) {
+      console.warn('[tracking] failed to register click tracking link:', err);
+    }
+  }
+  return rewritten;
+}
+
+/**
+ * Resolves template tags ({{first_name}}, {{first_name | "there"}}, {{company}}, etc.) and Spintax
+ */
+export function renderTemplate(template: string, lead: any, sender?: any): string {
+  return renderEmailTemplate(template, lead, sender);
+}
+
+/**
+ * Weighted random variant picker
+ */
+export function pickVariant(variants: any[]): any {
+  if (!variants || variants.length === 0) {
+    return {
+      id: 'default',
+      subject: '',
+      body: '',
+      weight: 100,
+    };
+  }
+  if (variants.length === 1) return variants[0];
+
+  const totalWeight = variants.reduce((sum, v) => sum + (v.weight > 0 ? v.weight : 50), 0);
+  let randomVal = Math.random() * totalWeight;
+
+  for (const v of variants) {
+    const weight = v.weight > 0 ? v.weight : 50;
+    if (randomVal <= weight) {
+      return v;
+    }
+    randomVal -= weight;
+  }
+
+  return variants[0];
+}
+
+/**
+ * Checks whether current time is within campaign's sending window & days (delegated to schedule-engine)
+ */
+export { isWithinCampaignWindow };
+
+export interface DispatchDryRunContext {
+  account: any;
+  internalAccount: InternalAccountRecord;
+  campaign: any;
+  step: any;
+  lead: any;
+  claimedLead: any;
+  to: string;
+  subject: string;
+  body: string;
+  isHtml: boolean;
+  threadId: string | null;
+  inReplyTo: string | null;
+  references: string | null;
+  listUnsubscribe: string | null;
+  listUnsubscribePost: string | null;
+}
+
+export interface RunDispatchPassOptions {
+  nowOverride?: Date;
+  deadlineMs?: number;
+  correlationId?: string;
+  oauthClientOverride?: any;
+  dryRunTransport?: (
+    ctx: DispatchDryRunContext
+  ) => Promise<{ messageId?: string; threadId?: string }>;
+}
+
+function escapeHtmlBasic(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function appendComplianceFooter(params: {
+  body: string;
+  isHtml: boolean;
+  physicalAddress: string;
+  unsubscribeUrl: string;
+}): string {
+  const addr = (params.physicalAddress || '').trim();
+  const hasUnsubAlready = params.body.includes('/api/email/unsubscribe');
+  if (!addr && hasUnsubAlready) return params.body;
+
+  if (params.isHtml) {
+    const parts: string[] = [];
+    if (addr) parts.push(`<div>${escapeHtmlBasic(addr)}</div>`);
+    if (params.unsubscribeUrl && !hasUnsubAlready) {
+      parts.push(
+        `<div>If you prefer not to receive future emails, <a href="${params.unsubscribeUrl}" style="color:#71717a;text-decoration:underline;">unsubscribe here</a>.</div>`
+      );
+    }
+    if (parts.length === 0) return params.body;
+    const footerHtml = `<div style="margin-top:24px;padding-top:12px;border-top:1px solid #e4e4e7;color:#71717a;font-size:11px;line-height:1.5;">${parts.join('')}</div>`;
+    return `${params.body}${footerHtml}`;
+  }
+
+  const lines: string[] = [];
+  if (addr) lines.push(addr);
+  if (params.unsubscribeUrl && !hasUnsubAlready) {
+    lines.push(`Unsubscribe: ${params.unsubscribeUrl}`);
+  }
+  if (lines.length === 0) return params.body;
+  return `${params.body}\n\n--\n${lines.join('\n')}`;
+}
+
+/**
+ * Runs one dispatch cycle across active Supabase campaigns
+ */
+export async function runDispatchPass(
+  targetWorkspaceId?: string,
+  options?: RunDispatchPassOptions
+): Promise<DispatchPassResult> {
+  const correlationId = options?.correlationId || crypto.randomUUID();
+  const now = options?.nowOverride ? new Date(options.nowOverride) : new Date();
+  const nowTs = now.getTime();
+  const nowIso = now.toISOString();
+
+  const result: DispatchPassResult = {
+    success: true,
+    timestamp: nowIso,
+    processed: 0,
+    sent: 0,
+    skipped: 0,
+    failed: 0,
+    details: [],
+  };
+
+  // Mutex lock
+  if ((globalThis as any)[GLOBAL_DISPATCH_LOCK_KEY]) {
+    result.details.push({
+      campaignId: 'system',
+      campaignName: 'system',
+      action: 'skipped',
+      reason: 'Concurrent dispatch cycle in progress',
+    });
+    return result;
+  }
+
+  (globalThis as any)[GLOBAL_DISPATCH_LOCK_KEY] = true;
+  await recordWorkerStart('dispatch_worker');
+  let dispatchError: string | null = null;
+
+  try {
+    const admin = createAdminClient();
+
+    // 1. Quota Reset: Reset daily counts for email_accounts whose quota has expired
+    let resetQuery = admin
+      .from('email_accounts')
+      .update({
+        emails_sent_today: 0,
+        quota_reset_at: new Date(nowTs + 86400000).toISOString(),
+        updated_at: nowIso,
+      })
+      .lte('quota_reset_at', nowIso);
+
+    if (targetWorkspaceId) {
+      resetQuery = resetQuery.eq('workspace_id', targetWorkspaceId);
+    }
+    await resetQuery;
+
+    // 2. Fetch Active Campaigns
+    let campQuery = admin
+      .from('campaigns')
+      .select('*')
+      .eq('status', 'active');
+
+    if (targetWorkspaceId) {
+      campQuery = campQuery.eq('workspace_id', targetWorkspaceId);
+    }
+
+    const { data: campaigns, error: campErr } = await campQuery;
+    if (campErr) {
+      throw new Error(`Failed to query active campaigns: ${campErr.message}`);
+    }
+
+    if (!campaigns || campaigns.length === 0) {
+      return result;
+    }
+
+    // 3. Process each active campaign independently so one workspace/campaign error cannot halt others
+    for (const campaign of campaigns) {
+      if (options?.deadlineMs && Date.now() >= options.deadlineMs - 2_000) {
+        logger.warn({
+          service: 'dispatch',
+          action: 'deadline_reached',
+          correlation_id: options.correlationId || null,
+          workspace_id: campaign.workspace_id,
+          campaign_id: campaign.id,
+        });
+        result.details.push({
+          campaignId: campaign.id,
+          campaignName: campaign.name,
+          action: 'deferred_deadline_headroom',
+          reason: 'Stopped cleanly before cron function deadline',
+        });
+        break;
+      }
+
+      try {
+      // Pre-dispatch Bounce Guard check
+      try {
+        const bounceCheck = await evaluateAndEnforceCampaignBounceGuard(campaign.id);
+        if (bounceCheck.campaignPaused) {
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            action: 'auto_paused_high_bounce',
+            reason: bounceCheck.reason || 'Bounce threshold exceeded',
+          });
+          continue;
+        }
+      } catch (_) {}
+
+      // Billing / Plan Quota & Halted Subscription Guard
+      try {
+        const billingGate = await canDispatchForWorkspace(campaign.workspace_id);
+        if (!billingGate.allowed) {
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            action: 'skipped_billing_quota',
+            reason: billingGate.reason || 'Billing quota or halted subscription',
+          });
+          continue;
+        }
+      } catch (_) {}
+
+      // Fetch campaign steps first so Exact Date & Time steps are handled accurately
+      const { data: steps, error: stepsErr } = await admin
+        .from('campaign_steps')
+        .select('*')
+        .eq('campaign_id', campaign.id)
+        .order('step_order', { ascending: true });
+
+      if (stepsErr || !steps || steps.length === 0) {
+        result.details.push({
+          campaignId: campaign.id,
+          campaignName: campaign.name,
+          action: 'skipped_no_steps',
+          reason: 'Campaign has no configured steps',
+        });
+        continue;
+      }
+
+      // Check sending schedule window & days unless campaign has an exact step explicitly allowed outside Global Window
+      const hasDueExactStep = steps.some(
+        (s: any) =>
+          s.schedule_mode === 'exact' &&
+          s.respect_global_window === false &&
+          s.exact_send_at &&
+          new Date(s.exact_send_at).getTime() <= nowTs
+      );
+      if (!isWithinCampaignWindow(campaign, now) && !hasDueExactStep) {
+        result.details.push({
+          campaignId: campaign.id,
+          campaignName: campaign.name,
+          action: 'skipped_outside_schedule_window',
+          reason: `Current time is outside window (${campaign.send_window_start}-${campaign.send_window_end} ${campaign.timezone})`,
+        });
+        continue;
+      }
+
+      // Fetch assigned inboxes for rotation
+      const { data: assignedLinks } = await admin
+        .from('campaign_accounts')
+        .select('email_account_id, email_accounts(*)')
+        .eq('campaign_id', campaign.id);
+
+      const rawAssignedAccounts = (assignedLinks || [])
+        .map((l: any) => l.email_accounts)
+        .filter(Boolean);
+
+      if (rawAssignedAccounts.length === 0) {
+        result.details.push({
+          campaignId: campaign.id,
+          campaignName: campaign.name,
+          action: 'skipped_no_inboxes',
+          reason: 'No connected mailboxes assigned to this campaign',
+        });
+        continue;
+      }
+
+      // Runtime Over-Limit Inbox Cap: only oldest N inboxes within current plan limit may dispatch
+      let assignedAccounts = rawAssignedAccounts;
+      try {
+        const inboxPolicy = await getDispatchInboxPolicyForWorkspace(campaign.workspace_id);
+        if (inboxPolicy.allowedAccountIds) {
+          assignedAccounts = rawAssignedAccounts.filter((a: any) =>
+            inboxPolicy.allowedAccountIds!.has(a.id)
+          );
+          if (assignedAccounts.length === 0) {
+            result.details.push({
+              campaignId: campaign.id,
+              campaignName: campaign.name,
+              action: 'skipped_inboxes_over_plan_limit',
+              reason: `Assigned inboxes exceed active plan limit (${inboxPolicy.maxInboxes}); paused extra inboxes until upgrade.`,
+            });
+            continue;
+          }
+        }
+      } catch (_) {}
+
+      // Claim eligible leads until rate limit or no pending leads
+      let claimedCount = 0;
+      const maxBatchPerCampaign = 10;
+
+      while (claimedCount < maxBatchPerCampaign) {
+        let claimedLead: any = null;
+        let claimErr: any = null;
+
+        if (options?.nowOverride) {
+          // Deterministic time-travel claim matching SQL RPC eligibility against `nowIso`
+          const { data: candidates, error: candErr } = await admin
+            .from('campaign_leads')
+            .select('*')
+            .eq('campaign_id', campaign.id)
+            .eq('status', 'pending')
+            .or(`next_send_at.is.null,next_send_at.lte.${nowIso}`)
+            .order('next_send_at', { ascending: true, nullsFirst: true })
+            .order('created_at', { ascending: true })
+            .limit(1);
+
+          claimErr = candErr;
+          const candidateRow = candidates?.[0];
+          if (candidateRow) {
+            const { data: lockedRows, error: lockErr } = await admin
+              .from('campaign_leads')
+              .update({
+                status: 'queued',
+                dispatch_lock_until: new Date(nowTs + 5 * 60_000).toISOString(),
+                updated_at: nowIso,
+              })
+              .eq('id', candidateRow.id)
+              .eq('status', 'pending')
+              .select('*');
+            claimErr = lockErr;
+            claimedLead = lockedRows?.[0] || null;
+          }
+        } else {
+          // Atomic claim via RPC
+          const { data: claimedRows, error: rpcErr } = await admin.rpc(
+            'claim_next_campaign_lead',
+            { p_campaign_id: campaign.id }
+          );
+          claimErr = rpcErr;
+          claimedLead = claimedRows?.[0] || null;
+        }
+
+        if (claimErr) {
+          console.error('claim_next_campaign_lead error:', claimErr);
+          break;
+        }
+
+        if (!claimedLead) {
+          // Check if campaign is completed (no more pending or queued leads exist)
+          const { count: pendingCount } = await admin
+            .from('campaign_leads')
+            .select('*', { count: 'exact', head: true })
+            .eq('campaign_id', campaign.id)
+            .in('status', ['pending', 'queued']);
+
+          if (pendingCount === 0) {
+            await admin
+              .from('campaigns')
+              .update({ status: 'completed', updated_at: nowIso })
+              .eq('id', campaign.id);
+
+            result.details.push({
+              campaignId: campaign.id,
+              campaignName: campaign.name,
+              action: 'completed',
+              reason: 'All leads completed sequence touches',
+            });
+          }
+          break;
+        }
+
+        claimedCount++;
+        result.processed++;
+
+        // Fetch lead profile from leads directory
+        const { data: leadData } = await admin
+          .from('leads')
+          .select('*')
+          .eq('id', claimedLead.lead_id)
+          .single();
+
+        if (!leadData) {
+          await admin
+            .from('campaign_leads')
+            .update({
+              status: 'failed',
+              dispatch_lock_until: null,
+              last_error: 'Lead record missing from directory',
+              updated_at: nowIso,
+            })
+            .eq('id', claimedLead.id);
+          result.failed++;
+          continue;
+        }
+
+        const leadEmail = leadData.email.toLowerCase().trim();
+        const leadDomain = leadEmail.split('@')[1] || '';
+
+        // DNC Scrubbing: Check global_blocklist
+        const { data: blocklistHits } = await admin
+          .from('global_blocklist')
+          .select('value, type')
+          .eq('workspace_id', campaign.workspace_id)
+          .in('value', [leadEmail, leadDomain]);
+
+        if (blocklistHits && blocklistHits.length > 0) {
+          await admin
+            .from('campaign_leads')
+            .update({
+              status: 'unsubscribed',
+              dispatch_lock_until: null,
+              last_error: `Blocked by Global DNC (${blocklistHits[0].value})`,
+              updated_at: nowIso,
+            })
+            .eq('id', claimedLead.id);
+
+          result.skipped++;
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            leadEmail,
+            action: 'skipped_blocklist',
+            reason: `Blocked by Global DNC (${blocklistHits[0].value})`,
+          });
+          continue;
+        }
+
+        // Pre-Send Deliverability Gate: Always skip Invalid / Disposable / Spamtrap / Disabled Leads
+        const vStatus = leadData.verification_status;
+        if (
+          vStatus === 'invalid' ||
+          vStatus === 'disposable' ||
+          vStatus === 'spamtrap' ||
+          vStatus === 'disabled'
+        ) {
+          await admin
+            .from('campaign_leads')
+            .update({
+              status: 'failed',
+              dispatch_lock_until: null,
+              last_error: `Skipped: ${vStatus} email`,
+              updated_at: nowIso,
+            })
+            .eq('id', claimedLead.id);
+
+          result.skipped++;
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+              leadEmail,
+              action: 'skipped_invalid_verification',
+              reason: `Lead verification status is ${vStatus}`,
+            });
+            continue;
+        }
+
+        // Determine step (or active subsequence follow-up)
+        let isSubsequenceDispatch = false;
+        let currentStepOrder = claimedLead.current_step_order || 1;
+        let currentStep =
+          steps.find((s) => s.step_order === currentStepOrder) || steps[0];
+
+        if (claimedLead.subsequence_id) {
+          const { data: subseq } = await admin
+            .from('campaign_subsequences')
+            .select('*')
+            .eq('id', claimedLead.subsequence_id)
+            .eq('status', 'active')
+            .maybeSingle();
+
+          if (subseq) {
+            isSubsequenceDispatch = true;
+            currentStepOrder = Math.max(2, currentStepOrder);
+            currentStep = {
+              id: subseq.id,
+              step_order: currentStepOrder,
+              schedule_mode: 'relative',
+              text_only: false,
+              variants: [
+                {
+                  id: subseq.id,
+                  label: subseq.name,
+                  weight: 100,
+                  subject: subseq.subject || '',
+                  body: subseq.body,
+                },
+              ],
+            };
+          }
+        }
+
+        // Belt-and-suspenders step-level timing gate:
+        // 1) Exact Date & Time: never dispatch before targetTs, and hold until Global Window unless respect_global_window === false.
+        if (currentStep.schedule_mode === 'exact' && currentStep.exact_send_at) {
+          const targetTs = new Date(currentStep.exact_send_at).getTime();
+          if (targetTs > nowTs) {
+            await admin
+              .from('campaign_leads')
+              .update({
+                status: 'pending',
+                dispatch_lock_until: null,
+                next_send_at: new Date(targetTs).toISOString(),
+                updated_at: nowIso,
+              })
+              .eq('id', claimedLead.id);
+
+            result.skipped++;
+            result.details.push({
+              campaignId: campaign.id,
+              campaignName: campaign.name,
+              leadEmail,
+              action: 'deferred_exact_time_pending',
+              reason: `Scheduled for exact time ${new Date(targetTs).toISOString()}`,
+            });
+            continue;
+          }
+          if (currentStep.respect_global_window !== false && !isWithinCampaignWindow(campaign, now)) {
+            const heldUntil = nextValidGlobalWindowStart(now, campaign);
+            await admin
+              .from('campaign_leads')
+              .update({
+                status: 'pending',
+                dispatch_lock_until: null,
+                next_send_at: heldUntil.toISOString(),
+                updated_at: nowIso,
+              })
+              .eq('id', claimedLead.id);
+
+            result.skipped++;
+            result.details.push({
+              campaignId: campaign.id,
+              campaignName: campaign.name,
+              leadEmail,
+              action: 'deferred_exact_outside_global_window',
+              reason: `Held until next Global Dispatch Window (${campaign.send_window_start || '09:00'}-${campaign.send_window_end || '17:00'} ${campaign.timezone || 'Asia/Kolkata'})`,
+            });
+            continue;
+          }
+        } else if (
+          currentStep.schedule_mode === 'window' &&
+          (detectStepWindowConflict(currentStep, campaign).hasConflict ||
+            !isWithinStepWindow(currentStep, campaign, now))
+        ) {
+          // 2) Defer if outside step/global intersection window
+          const deferredNext = computeNextSendAt({
+            step: {
+              step_order: currentStep.step_order,
+              schedule_mode: currentStep.schedule_mode,
+              delay_days: 0,
+              delay_hours: 0,
+              delay_minutes: 0,
+              allowed_days: currentStep.allowed_days,
+              window_start: currentStep.window_start,
+              window_end: currentStep.window_end,
+            },
+            campaign: {
+              timezone: campaign.timezone || 'Asia/Kolkata',
+              send_days: campaign.send_days || ['mon', 'tue', 'wed', 'thu', 'fri'],
+              send_window_start: campaign.send_window_start || '09:00',
+              send_window_end: campaign.send_window_end || '17:00',
+            },
+            referenceTime: now,
+          });
+
+          await admin
+            .from('campaign_leads')
+            .update({
+              status: 'pending',
+              dispatch_lock_until: null,
+              next_send_at: deferredNext.toISOString(),
+              updated_at: nowIso,
+            })
+            .eq('id', claimedLead.id);
+
+          result.skipped++;
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            leadEmail,
+            action: 'deferred_outside_step_window',
+            reason: `Outside step window (${currentStep.window_start}-${currentStep.window_end} ${campaign.timezone})`,
+          });
+          continue;
+        } else if (currentStep.schedule_mode !== 'exact' && !isWithinCampaignWindow(campaign, now)) {
+          // 3) Revert lead cleanly to next Global Dispatch Window if outside window
+          const heldUntil = nextValidGlobalWindowStart(now, campaign);
+          await admin
+            .from('campaign_leads')
+            .update({
+              status: 'pending',
+              dispatch_lock_until: null,
+              next_send_at: heldUntil.toISOString(),
+              updated_at: nowIso,
+            })
+            .eq('id', claimedLead.id);
+
+          result.skipped++;
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            leadEmail,
+            action: 'deferred_outside_global_window',
+            reason: `Deferred until next Global Dispatch Window (${campaign.send_window_start || '09:00'}-${campaign.send_window_end || '17:00'} ${campaign.timezone || 'Asia/Kolkata'})`,
+          });
+          continue;
+        }
+
+        // Eligible Account Selection
+        let selectedAccount: any = null;
+
+        if (currentStepOrder === 1) {
+          // Resolve recipient ESP via cached MX lookup when ESP matching is enabled
+          let targetEsp: 'google' | 'microsoft' | 'other' = (leadData.esp_type as any) || 'other';
+          if (campaign.enable_esp_matching && leadDomain) {
+            if (!leadData.esp_type) {
+              targetEsp = await resolveDomainEsp(leadDomain, admin);
+              await admin
+                .from('leads')
+                .update({ esp_type: targetEsp })
+                .eq('id', leadData.id);
+              leadData.esp_type = targetEsp;
+            }
+          }
+
+          selectedAccount = selectBestInboxForLead({
+            assignedAccounts,
+            targetEsp,
+            espMatchingEnabled: Boolean(campaign.enable_esp_matching),
+            campaign,
+            skipCooldownCheck: currentStep.schedule_mode === 'exact',
+            nowTs,
+          });
+        } else {
+          // Step 2+: MUST use pinned assigned_account_id to keep email thread consistent
+          selectedAccount = assignedAccounts.find((a) => a.id === claimedLead.assigned_account_id);
+          const pinnedCap = selectedAccount ? computeEffectiveDailyLimit(selectedAccount, nowTs) : 0;
+          if (
+            !selectedAccount ||
+            !selectedAccount.is_active ||
+            (selectedAccount.status && !['connected', 'active'].includes(selectedAccount.status)) ||
+            (selectedAccount.connection_status && selectedAccount.connection_status !== 'connected') ||
+            (selectedAccount.emails_sent_today || 0) >= pinnedCap
+          ) {
+            // Account unavailable or capped; revert lead to pending for next tick
+            await admin
+              .from('campaign_leads')
+              .update({ status: 'pending', dispatch_lock_until: null, updated_at: nowIso })
+              .eq('id', claimedLead.id);
+
+            result.details.push({
+              campaignId: campaign.id,
+              campaignName: campaign.name,
+              leadEmail,
+              action: 'deferred_pinned_account_unavailable',
+              reason: 'Pinned inbox for sequence follow-up is inactive or daily capped',
+            });
+            break;
+          }
+        }
+
+        if (!selectedAccount) {
+          // No mailbox currently ready (cooldown or caps). Revert lead to pending and wait for next tick.
+          await admin
+            .from('campaign_leads')
+            .update({ status: 'pending', dispatch_lock_until: null, updated_at: nowIso })
+            .eq('id', claimedLead.id);
+
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            leadEmail,
+            action: 'deferred_inbox_cooldown',
+            reason: 'All assigned inboxes are either daily-capped or in jitter cooldown',
+          });
+          break;
+        }
+
+        // Resolve workspace physical_address for {{physical_address}} & optional CAN-SPAM footer
+        const { data: wsRow } = await admin
+          .from('workspaces')
+          .select('physical_address')
+          .eq('id', campaign.workspace_id)
+          .maybeSingle();
+        const workspacePhysicalAddress = String(wsRow?.physical_address || '').trim();
+        const senderWithAddress = { ...selectedAccount, physical_address: workspacePhysicalAddress };
+
+        // Render template variant
+        const variant = pickVariant(currentStep.variants);
+        let subject = renderTemplate(variant.subject, leadData, senderWithAddress);
+        let body = renderTemplate(variant.body, leadData, senderWithAddress);
+
+        // Check workspace monthly send quota
+        const sendQuota = await checkCanSendEmails(campaign.workspace_id, 1);
+        if (!sendQuota.allowed) {
+          await admin
+            .from('campaign_leads')
+            .update({ status: 'pending', dispatch_lock_until: null, updated_at: nowIso })
+            .eq('id', claimedLead.id);
+
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            leadEmail,
+            action: 'deferred_quota_exceeded',
+            reason: `Workspace monthly send quota reached (${sendQuota.used}/${sendQuota.limit})`,
+          });
+          break;
+        }
+
+        // Resolve Tracking Base URL (verified custom tracking domain or fallback to app URL)
+        let trackingBaseUrl = getAppUrl();
+        if (selectedAccount.custom_tracking_domain_id) {
+          try {
+            const { data: ctd } = await admin
+              .from('custom_tracking_domains')
+              .select('domain, status')
+              .eq('id', selectedAccount.custom_tracking_domain_id)
+              .maybeSingle();
+
+            if (ctd && ctd.status === 'verified') {
+              trackingBaseUrl = `https://${ctd.domain}`;
+            }
+          } catch (ctdErr) {
+            console.warn('[tracking] error resolving custom tracking domain:', ctdErr);
+          }
+        }
+
+        const trackingFlags = resolveTouchTrackingFlags({
+          stepOrder: currentStepOrder,
+          stepTextOnly: currentStep.text_only,
+          campaignTextOnlyFirstTouch: campaign.text_only_first_touch,
+          campaignTrackOpens: campaign.track_opens,
+          campaignTrackClicks: campaign.track_clicks,
+        });
+
+        // Preserve email line breaks visually in HTML mode, or flatten <br> tags in plaintext mode
+        if (!trackingFlags.isPlaintext) {
+          if (!/<(p|div|table|ul|ol|blockquote|h[1-6])\b/i.test(body)) {
+            body = body.replace(/(<br\s*\/?>)?\r?\n/gi, (_m, existingBr) =>
+              existingBr ? `${existingBr}\n` : '<br />\n'
+            );
+          }
+        } else {
+          body = body.replace(/<br\s*\/?>/gi, '\n').replace(/<\/?(p|div)[^>]*>/gi, '\n');
+        }
+
+        // Open tracking pixel injection (only for HTML emails when track_opens is true)
+        if (trackingFlags.applyOpenTracking) {
+          try {
+            const openToken = crypto.randomBytes(24).toString('base64url');
+            await admin.from('tracking_links').insert({
+              token: openToken,
+              workspace_id: campaign.workspace_id,
+              campaign_id: campaign.id,
+              campaign_lead_id: claimedLead.id,
+              type: 'open',
+            });
+            const openPixel = `<img src="${trackingBaseUrl}/api/email/t/o/${openToken}" width="1" height="1" alt="" style="display:none;" />`;
+            body = `${body}${openPixel}`;
+          } catch (openErr) {
+            console.warn('[tracking] failed to inject open tracking pixel:', openErr);
+          }
+        }
+
+        // Click tracking link rewriting (only for HTML emails when track_clicks is true)
+        if (trackingFlags.applyClickTracking) {
+          body = await rewriteHtmlLinksForTracking(body, {
+            baseUrl: trackingBaseUrl,
+            workspaceId: campaign.workspace_id,
+            campaignId: campaign.id,
+            campaignLeadId: claimedLead.id,
+            admin,
+          });
+        }
+
+        // Same-thread follow-up logic for Step 2+
+        let inReplyTo: string | undefined = undefined;
+        let references: string | undefined = undefined;
+        let threadId: string | undefined = claimedLead.thread_id || undefined;
+
+        if (currentStepOrder > 1) {
+          if (!subject || subject.trim() === '') {
+            if (claimedLead.last_subject && String(claimedLead.last_subject).trim() !== '') {
+              const prevSub = String(claimedLead.last_subject).trim();
+              subject = prevSub.toLowerCase().startsWith('re:') ? prevSub : `Re: ${prevSub}`;
+            } else {
+              const step1 = steps.find((s) => s.step_order === 1);
+              const rawS1Sub = step1?.variants?.[0]?.subject || campaign.name;
+              const renderedS1 = renderTemplate(rawS1Sub, leadData, selectedAccount);
+              subject = renderedS1.toLowerCase().startsWith('re:') ? renderedS1 : `Re: ${renderedS1}`;
+            }
+          }
+
+          inReplyTo = claimedLead.last_message_id || claimedLead.root_message_id || undefined;
+          if (
+            claimedLead.root_message_id &&
+            claimedLead.last_message_id &&
+            claimedLead.root_message_id !== claimedLead.last_message_id
+          ) {
+            references = `${claimedLead.root_message_id} ${claimedLead.last_message_id}`;
+          } else {
+            references = claimedLead.root_message_id || claimedLead.last_message_id || undefined;
+          }
+        }
+
+        // RFC 8058 One-Click Unsubscribe Header
+        let listUnsubscribe: string | null = null;
+        let listUnsubscribePost: string | null = null;
+        let unsubUrl = '';
+
+        if (campaign.insert_unsubscribe_header !== false || campaign.include_physical_address) {
+          const token = generateUnsubscribeToken(campaign.id, claimedLead.id);
+          const baseUrl = getAppUrl();
+          unsubUrl = `${baseUrl}/api/email/unsubscribe?token=${token}`;
+        }
+        if (campaign.insert_unsubscribe_header !== false && unsubUrl) {
+          listUnsubscribe = `<${unsubUrl}>`;
+          listUnsubscribePost = 'List-Unsubscribe=One-Click';
+        }
+        if (campaign.include_physical_address) {
+          body = appendComplianceFooter({
+            body,
+            isHtml: !trackingFlags.isPlaintext,
+            physicalAddress: workspacePhysicalAddress,
+            unsubscribeUrl: unsubUrl,
+          });
+        }
+
+        // Build account adapter and dispatch email
+        const internalAccount = buildInternalAccountRecord(selectedAccount);
+        const sendAttemptStartedAt = Date.now();
+        const scheduledAtIso: string | null = claimedLead.next_send_at || null;
+
+        try {
+          let messageId: string | null = null;
+          let returnedThreadId: string | null = null;
+
+          if (options?.dryRunTransport) {
+            if (internalAccount.auth_type === 'oauth' && options?.oauthClientOverride) {
+              const freshTokens = await ensureFreshGoogleAccessToken(selectedAccount, {
+                oauthClientOverride: options.oauthClientOverride,
+              });
+              internalAccount.access_token = freshTokens.accessToken;
+              internalAccount.refresh_token = freshTokens.refreshToken;
+              internalAccount.token_expiry = freshTokens.expiryDate;
+            }
+            const dryRes = await options.dryRunTransport({
+              account: selectedAccount,
+              internalAccount,
+              campaign,
+              step: currentStep,
+              lead: leadData,
+              claimedLead,
+              to: leadEmail,
+              subject,
+              body,
+              isHtml: !trackingFlags.isPlaintext,
+              threadId: threadId || null,
+              inReplyTo: inReplyTo || null,
+              references: references || null,
+              listUnsubscribe,
+              listUnsubscribePost,
+            });
+            messageId = dryRes?.messageId || `<dryrun-${crypto.randomUUID()}@scalepods.local>`;
+            returnedThreadId = dryRes?.threadId || threadId || `drythread-${crypto.randomUUID()}`;
+          } else if (internalAccount.auth_type === 'oauth') {
+            // Silently refresh Google access token if expired or expiring within 5 minutes
+            const freshTokens = await ensureFreshGoogleAccessToken(selectedAccount, {
+              oauthClientOverride: options?.oauthClientOverride,
+            });
+            internalAccount.access_token = freshTokens.accessToken;
+            internalAccount.refresh_token = freshTokens.refreshToken;
+            internalAccount.token_expiry = freshTokens.expiryDate;
+
+            try {
+              const gmailRes = await sendEmailViaGmail({
+                account: internalAccount,
+                to: leadEmail,
+                subject,
+                body,
+                isHtml: !trackingFlags.isPlaintext,
+                threadId: threadId || null,
+                inReplyTo: inReplyTo || null,
+                references: references || null,
+                listUnsubscribe,
+                listUnsubscribePost,
+                replyTo: selectedAccount.reply_to_email || null,
+              });
+              messageId = gmailRes.messageId || null;
+              returnedThreadId = gmailRes.threadId || threadId || null;
+            } catch (firstGmailErr: any) {
+              if (classifyTransportError(firstGmailErr) === 'oauth_unauthorized_401') {
+                const retryTokens = await ensureFreshGoogleAccessToken(selectedAccount, {
+                  forceRefresh: true,
+                  oauthClientOverride: options?.oauthClientOverride,
+                });
+                internalAccount.access_token = retryTokens.accessToken;
+                internalAccount.refresh_token = retryTokens.refreshToken;
+                internalAccount.token_expiry = retryTokens.expiryDate;
+                const retryRes = await sendEmailViaGmail({
+                  account: internalAccount,
+                  to: leadEmail,
+                  subject,
+                  body,
+                  isHtml: !trackingFlags.isPlaintext,
+                  threadId: threadId || null,
+                  inReplyTo: inReplyTo || null,
+                  references: references || null,
+                  listUnsubscribe,
+                  listUnsubscribePost,
+                  replyTo: selectedAccount.reply_to_email || null,
+                });
+                messageId = retryRes.messageId || null;
+                returnedThreadId = retryRes.threadId || threadId || null;
+              } else {
+                throw firstGmailErr;
+              }
+            }
+          } else {
+            const smtpRes = await sendEmailViaSmtp({
+              account: internalAccount,
+              to: leadEmail,
+              subject,
+              body,
+              isHtml: !trackingFlags.isPlaintext,
+              inReplyTo,
+              references,
+              listUnsubscribe,
+              listUnsubscribePost,
+              replyTo: selectedAccount.reply_to_email || null,
+            });
+            messageId = smtpRes.messageId || null;
+            returnedThreadId = smtpRes.threadId || threadId || null;
+          }
+
+          // Advance state on send success & reset consecutive_hard_bounces
+          const sendTimestamp = nowIso;
+
+          // Increment account counter, reset consecutive_hard_bounces, and update timestamps
+          await admin
+            .from('email_accounts')
+            .update({
+              emails_sent_today: (selectedAccount.emails_sent_today || 0) + 1,
+              consecutive_hard_bounces: 0,
+              pause_reason: null,
+              last_error: null,
+              last_sent_at: sendTimestamp,
+              last_dispatched_at: sendTimestamp,
+              updated_at: sendTimestamp,
+            })
+            .eq('id', selectedAccount.id);
+
+          selectedAccount.consecutive_hard_bounces = 0;
+
+          // Update local memory cache for rotation candidates
+          selectedAccount.emails_sent_today = (selectedAccount.emails_sent_today || 0) + 1;
+          selectedAccount.last_sent_at = sendTimestamp;
+          selectedAccount.last_dispatched_at = sendTimestamp;
+
+          // Check for next sequence step (subsequence dispatches finish after sending)
+          const nextStep = isSubsequenceDispatch
+            ? null
+            : steps.find((s) => s.step_order === currentStepOrder + 1);
+
+          if (nextStep) {
+            // Compute next send time via Slice 2 scheduling engine
+            const scheduleConfig: CampaignScheduleConfig = {
+              timezone: campaign.timezone || 'Asia/Kolkata',
+              send_days: campaign.send_days || ['mon', 'tue', 'wed', 'thu', 'fri'],
+              send_window_start: campaign.send_window_start || '09:00',
+              send_window_end: campaign.send_window_end || '17:00',
+            };
+
+            const stepConfig: StepScheduleConfig = {
+              step_order: nextStep.step_order,
+              schedule_mode: nextStep.schedule_mode,
+              delay_days: nextStep.delay_days || 0,
+              delay_hours: nextStep.delay_hours || 0,
+              delay_minutes: nextStep.delay_minutes || 0,
+              allowed_days: nextStep.allowed_days,
+              window_start: nextStep.window_start,
+              window_end: nextStep.window_end,
+              exact_send_at: nextStep.exact_send_at,
+              respect_global_window: nextStep.respect_global_window !== false,
+            };
+
+            const nextSendAtDate = computeNextSendAt({
+              step: stepConfig,
+              campaign: scheduleConfig,
+              referenceTime: now,
+            });
+
+            await admin
+              .from('campaign_leads')
+              .update({
+                status: 'pending',
+                dispatch_lock_until: null,
+                current_step_order: nextStep.step_order,
+                next_send_at: nextSendAtDate.toISOString(),
+                assigned_account_id: selectedAccount.id,
+                root_message_id: claimedLead.root_message_id || messageId,
+                last_message_id: messageId,
+                thread_id: returnedThreadId,
+                last_subject: subject,
+                sent_at: sendTimestamp,
+                subsequence_id: null,
+                last_error: null,
+                retry_count: 0,
+                last_dispatch_error: null,
+                updated_at: sendTimestamp,
+              })
+              .eq('id', claimedLead.id);
+          } else {
+            // Sequence completed
+            await admin
+              .from('campaign_leads')
+              .update({
+                status: 'sent',
+                dispatch_lock_until: null,
+                next_send_at: null,
+                assigned_account_id: selectedAccount.id,
+                root_message_id: claimedLead.root_message_id || messageId,
+                last_message_id: messageId,
+                thread_id: returnedThreadId,
+                last_subject: subject,
+                sent_at: sendTimestamp,
+                subsequence_id: null,
+                last_error: null,
+                retry_count: 0,
+                last_dispatch_error: null,
+                updated_at: sendTimestamp,
+              })
+              .eq('id', claimedLead.id);
+          }
+
+          // Log outbound message into unified messages store for Unibox
+          const threadKey = claimedLead.root_message_id || messageId || returnedThreadId;
+          try {
+            await admin.from('messages').upsert(
+              {
+                workspace_id: campaign.workspace_id,
+                email_account_id: selectedAccount.id,
+                campaign_id: campaign.id,
+                campaign_lead_id: claimedLead.id,
+                lead_id: claimedLead.lead_id,
+                thread_key: threadKey,
+                direction: 'outbound',
+                from_email: selectedAccount.email,
+                to_email: leadEmail,
+                subject,
+                body_html: body,
+                body_text: body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+                message_id: messageId,
+                in_reply_to: inReplyTo || null,
+                is_read: true,
+                received_at: sendTimestamp,
+              },
+              { onConflict: 'email_account_id,message_id' }
+            );
+          } catch (msgErr) {
+            console.error('Failed to log outbound message in messages table:', msgErr);
+          }
+
+          result.sent++;
+          await incrementMonthlySends(campaign.workspace_id, 1);
+          await recordSendAttempt({
+            workspaceId: campaign.workspace_id,
+            campaignId: campaign.id,
+            inboxId: selectedAccount.id,
+            messageId,
+            status: 'sent',
+            providerCode: '250 OK',
+            latencyMs: Date.now() - sendAttemptStartedAt,
+            scheduledAt: scheduledAtIso,
+            sentAt: sendTimestamp,
+            correlationId,
+          });
+          await recordJobEvent({
+            workspaceId: campaign.workspace_id,
+            queue: 'dispatch_worker',
+            jobId: claimedLead.id,
+            state: 'sent',
+            workerId: 'dispatch_worker',
+            correlationId,
+          });
+          logger.info({
+            service: 'dispatch',
+            action: 'email_sent',
+            workspace_id: campaign.workspace_id,
+            campaign_id: campaign.id,
+            step_order: currentStepOrder,
+            account_id: selectedAccount.id,
+          });
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            leadEmail,
+            action: 'sent',
+            messageId,
+          });
+        } catch (sendErr: any) {
+          const sendLatencyMs = Date.now() - sendAttemptStartedAt;
+          const cleanErrMsg = sanitizeTransportError(sendErr);
+          const providerCode = extractProviderCode(sendErr);
+          const category = classifyTransportError(sendErr);
+          console.error(`Failed to send email to ${leadEmail} [${category}]:`, cleanErrMsg);
+
+          if (category === 'auth_permanent' || category === 'oauth_unauthorized_401') {
+            const reason =
+              sendErr instanceof GoogleReconnectRequiredError
+                ? sanitizeTransportError(sendErr.message)
+                : cleanErrMsg || 'Mailbox authentication failed or revoked. Please reconnect mailbox.';
+            await recordSendAttempt({
+              workspaceId: campaign.workspace_id,
+              campaignId: campaign.id,
+              inboxId: selectedAccount.id,
+              status: 'auth_failed',
+              providerCode: providerCode || '401/535',
+              errorMessage: reason,
+              latencyMs: sendLatencyMs,
+              scheduledAt: scheduledAtIso,
+              correlationId,
+            });
+            await recordJobEvent({
+              workspaceId: campaign.workspace_id,
+              queue: 'dispatch_worker',
+              jobId: claimedLead.id,
+              state: 'deferred_auth_failed',
+              workerId: 'dispatch_worker',
+              errorMessage: reason,
+              correlationId,
+            });
+            await markAccountNeedsReconnect(selectedAccount.id, reason, campaign.workspace_id);
+            selectedAccount.is_active = false;
+            selectedAccount.connection_status = 'needs_reconnect';
+            selectedAccount.status = 'needs_reconnect';
+            selectedAccount.pause_reason = reason;
+
+            // Zero Lead Loss: release lock, keep lead pending, clear assigned_account_id on Step 1 so healthy inbox fails over
+            await admin
+              .from('campaign_leads')
+              .update({
+                status: 'pending',
+                dispatch_lock_until: null,
+                assigned_account_id: currentStepOrder === 1 ? null : claimedLead.assigned_account_id,
+                last_error: `Paused sender (${selectedAccount.email}): reconnect required`,
+                last_dispatch_error: reason,
+                updated_at: nowIso,
+              })
+              .eq('id', claimedLead.id);
+
+            result.skipped++;
+            result.details.push({
+              campaignId: campaign.id,
+              campaignName: campaign.name,
+              leadEmail,
+              action: 'deferred_sender_needs_reconnect',
+              reason,
+            });
+            continue;
+          }
+
+          if (category === 'transient') {
+            // Immediate per-tick inbox backoff on 429 / throttling so next leads fail over to healthy inboxes
+            const errText = `${sendErr?.status || ''} ${sendErr?.responseCode || ''} ${cleanErrMsg}`;
+            if (/\b429\b|rate.?limit|too many requests|quota exceeded/i.test(errText)) {
+              selectedAccount.emails_sent_today = 999999;
+              logger.warn({
+                service: 'dispatch',
+                action: 'inbox_429_throttled_for_tick',
+                correlation_id: options?.correlationId || null,
+                workspace_id: campaign.workspace_id,
+                campaign_id: campaign.id,
+                account_id: selectedAccount.id,
+              });
+            }
+
+            const nextRetryCount = (claimedLead.retry_count || 0) + 1;
+            const schedCfg: CampaignScheduleConfig = {
+              timezone: campaign.timezone || 'Asia/Kolkata',
+              send_days: campaign.send_days || ['mon', 'tue', 'wed', 'thu', 'fri'],
+              send_window_start: campaign.send_window_start || '09:00',
+              send_window_end: campaign.send_window_end || '17:00',
+            };
+            const backoff = computeWindowSafeBackoff({
+              nextRetryCount,
+              now,
+              campaign: schedCfg,
+            });
+
+            if (!backoff.exhausted && backoff.nextSendAt) {
+              const retryIso = backoff.nextSendAt.toISOString();
+              logger.warn({
+                service: 'dispatch',
+                action: 'transient_requeue',
+                workspace_id: campaign.workspace_id,
+                campaign_id: campaign.id,
+                retry_count: nextRetryCount,
+                error_code: String(sendErr?.code || sendErr?.status || 'TRANSIENT'),
+              });
+              await admin
+                .from('campaign_leads')
+                .update({
+                  status: 'pending',
+                  dispatch_lock_until: null,
+                  retry_count: nextRetryCount,
+                  next_send_at: retryIso,
+                  last_dispatch_error: cleanErrMsg,
+                  last_error: `Transient error (attempt ${nextRetryCount}/4, retry in ${backoff.delayMinutes}m): ${cleanErrMsg}`,
+                  updated_at: nowIso,
+                })
+                .eq('id', claimedLead.id);
+
+              await recordSendAttempt({
+                workspaceId: campaign.workspace_id,
+                campaignId: campaign.id,
+                inboxId: selectedAccount.id,
+                status: 'transient_deferred',
+                providerCode: providerCode || String(sendErr?.code || sendErr?.status || 'TRANSIENT'),
+                errorMessage: cleanErrMsg,
+                latencyMs: sendLatencyMs,
+                scheduledAt: scheduledAtIso,
+                correlationId,
+              });
+              await recordJobEvent({
+                workspaceId: campaign.workspace_id,
+                queue: 'dispatch_worker',
+                jobId: claimedLead.id,
+                state: 'requeued',
+                workerId: 'dispatch_worker',
+                errorMessage: cleanErrMsg,
+                correlationId,
+              });
+
+              result.skipped++;
+              result.details.push({
+                campaignId: campaign.id,
+                campaignName: campaign.name,
+                leadEmail,
+                action: 'transient_retry_scheduled',
+                reason: cleanErrMsg,
+              });
+              continue;
+            }
+
+            // Max 4 transient attempts exhausted -> mark failed cleanly
+            await admin
+              .from('campaign_leads')
+              .update({
+                status: 'failed',
+                dispatch_lock_until: null,
+                next_send_at: null,
+                retry_count: nextRetryCount,
+                last_dispatch_error: cleanErrMsg,
+                last_error: `Max retries exhausted (${nextRetryCount}/4): ${cleanErrMsg}`,
+                updated_at: nowIso,
+              })
+              .eq('id', claimedLead.id);
+
+            await recordSendAttempt({
+              workspaceId: campaign.workspace_id,
+              campaignId: campaign.id,
+              inboxId: selectedAccount.id,
+              status: 'failed',
+              providerCode: providerCode || String(sendErr?.code || sendErr?.status || 'MAX_RETRIES'),
+              errorMessage: cleanErrMsg,
+              latencyMs: sendLatencyMs,
+              scheduledAt: scheduledAtIso,
+              correlationId,
+            });
+            await recordJobEvent({
+              workspaceId: campaign.workspace_id,
+              queue: 'dispatch_worker',
+              jobId: claimedLead.id,
+              state: 'failed',
+              workerId: 'dispatch_worker',
+              errorMessage: `Max retries exhausted: ${cleanErrMsg}`,
+              correlationId,
+            });
+
+            result.failed++;
+            result.details.push({
+              campaignId: campaign.id,
+              campaignName: campaign.name,
+              leadEmail,
+              action: 'failed',
+              reason: `Max retries exhausted: ${cleanErrMsg}`,
+            });
+            continue;
+          }
+
+          if (category === 'hard_bounce_5xx') {
+            await recordSendAttempt({
+              workspaceId: campaign.workspace_id,
+              campaignId: campaign.id,
+              inboxId: selectedAccount.id,
+              status: 'bounced',
+              providerCode: providerCode || '550 5.1.1',
+              errorMessage: cleanErrMsg,
+              latencyMs: sendLatencyMs,
+              scheduledAt: scheduledAtIso,
+              correlationId,
+            });
+            await recordJobEvent({
+              workspaceId: campaign.workspace_id,
+              queue: 'dispatch_worker',
+              jobId: claimedLead.id,
+              state: 'bounced',
+              workerId: 'dispatch_worker',
+              errorMessage: cleanErrMsg,
+              correlationId,
+            });
+            const hbRes = await recordHardBounceAndEnforceKillSwitch({
+              workspaceId: campaign.workspace_id,
+              campaignId: campaign.id,
+              campaignLeadId: claimedLead.id,
+              leadId: claimedLead.lead_id,
+              leadEmail,
+              emailAccountId: selectedAccount.id,
+              reason: cleanErrMsg,
+              nowIso,
+            });
+            if (hbRes.inboxPaused) {
+              selectedAccount.is_active = false;
+              selectedAccount.status = 'paused';
+              selectedAccount.connection_status = 'paused';
+            }
+            result.failed++;
+            result.details.push({
+              campaignId: campaign.id,
+              campaignName: campaign.name,
+              leadEmail,
+              action: 'hard_bounce_5xx',
+              reason: cleanErrMsg,
+            });
+            continue;
+          }
+
+          await admin
+            .from('campaign_leads')
+            .update({
+              status: 'failed',
+              dispatch_lock_until: null,
+              last_dispatch_error: cleanErrMsg,
+              last_error: cleanErrMsg || 'Email delivery transport failed',
+              updated_at: nowIso,
+            })
+            .eq('id', claimedLead.id);
+
+          await recordSendAttempt({
+            workspaceId: campaign.workspace_id,
+            campaignId: campaign.id,
+            inboxId: selectedAccount.id,
+            status: 'failed',
+            providerCode: providerCode || '550',
+            errorMessage: cleanErrMsg || 'Email delivery transport failed',
+            latencyMs: sendLatencyMs,
+            scheduledAt: scheduledAtIso,
+            correlationId,
+          });
+          await recordJobEvent({
+            workspaceId: campaign.workspace_id,
+            queue: 'dispatch_worker',
+            jobId: claimedLead.id,
+            state: 'failed',
+            workerId: 'dispatch_worker',
+            errorMessage: cleanErrMsg || 'Email delivery transport failed',
+            correlationId,
+          });
+
+          result.failed++;
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            leadEmail,
+            action: 'failed',
+            reason: cleanErrMsg || 'Email delivery transport failed',
+          });
+        }
+      }
+      } catch (campErr: any) {
+        logger.error({
+          service: 'dispatch',
+          action: 'campaign_isolated_failure',
+          correlation_id: options?.correlationId || null,
+          workspace_id: campaign.workspace_id,
+          campaign_id: campaign.id,
+          message: sanitizeTransportError(campErr),
+        });
+        result.failed++;
+        result.details.push({
+          campaignId: campaign.id,
+          campaignName: campaign.name,
+          action: 'campaign_error_isolated',
+          reason: sanitizeTransportError(campErr),
+        });
+      }
+    }
+
+    return result;
+  } catch (err: any) {
+    dispatchError = err?.message || 'Dispatch cycle execution failed';
+    throw err;
+  } finally {
+    await recordWorkerFinish('dispatch_worker', result.sent, dispatchError);
+    (globalThis as any)[GLOBAL_DISPATCH_LOCK_KEY] = false;
+  }
+}

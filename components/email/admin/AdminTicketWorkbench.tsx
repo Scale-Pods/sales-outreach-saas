@@ -1,0 +1,441 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import {
+  ArrowLeft,
+  Film,
+  Image as ImageIcon,
+  Loader2,
+  Paperclip,
+  Send,
+  X,
+} from 'lucide-react';
+import type { SupportAttachmentRef } from '@/lib/email/support-attachments';
+import { AdminWorkspaceInspector } from './AdminWorkspaceInspector';
+
+interface TicketDetail {
+  id: string;
+  ticket_number: number;
+  workspace_id: string;
+  user_email: string | null;
+  subject: string;
+  category: string;
+  status: string;
+  priority: string;
+  assigned_admin_email: string | null;
+  auto_context: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+interface TicketMsg {
+  id: string;
+  sender_type: 'customer' | 'admin' | 'ai_agent';
+  sender_label: string;
+  body: string;
+  attachments: SupportAttachmentRef[];
+  created_at: string;
+}
+
+const SNIPPETS = [
+  {
+    label: 'Send OAuth Reconnect Link',
+    text: 'We checked your inbox OAuth state and noticed an expired/revoked grant. Please open Settings → Email Accounts and click Reconnect on that mailbox, then let us know once done.',
+  },
+  {
+    label: 'Schedule Window Adjusted',
+    text: 'We adjusted your campaign schedule window safely per your request. Review the updated window in Campaigns and resume whenever you are ready.',
+  },
+  {
+    label: 'Confirm Resolved',
+    text: 'We verified the fix on our end and synced your workspace state. Let us know if anything else still looks off!',
+  },
+];
+
+function formatTs(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('en-IN', {
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+}
+
+export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [ticket, setTicket] = useState<TicketDetail | null>(null);
+  const [messages, setMessages] = useState<TicketMsg[]>([]);
+  const [replyBody, setReplyBody] = useState('');
+  const [nextStatus, setNextStatus] = useState<'open' | 'in_progress' | 'waiting_customer' | 'resolved'>('waiting_customer');
+  const [pendingAttachments, setPendingAttachments] = useState<SupportAttachmentRef[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const loadTicket = useCallback(async (silent = false) => {
+    try {
+      if (!silent) setLoading(true);
+      const res = await fetch(`/api/email/admin/tickets/${encodeURIComponent(ticketId)}`, {
+        cache: 'no-store',
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || `Failed to load ticket (${res.status})`);
+      }
+      setTicket(json.ticket);
+      setMessages(json.messages || []);
+    } catch (err: any) {
+      if (!silent) setError(err?.message || 'Unable to load ticket');
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, [ticketId]);
+
+  useEffect(() => {
+    loadTicket();
+    const timer = setInterval(() => loadTicket(true), 8000);
+    return () => clearInterval(timer);
+  }, [loadTicket]);
+
+  const handleStatusChange = async (status: string) => {
+    if (!ticket) return;
+    try {
+      setUpdatingStatus(true);
+      const res = await fetch(`/api/email/admin/tickets/${encodeURIComponent(ticketId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'Failed updating status');
+      }
+      setTicket(json.ticket);
+    } catch (err: any) {
+      setError(err?.message || 'Status update failed');
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    try {
+      setUploading(true);
+      setError(null);
+      const uploaded: SupportAttachmentRef[] = [];
+      for (const f of files.slice(0, 4)) {
+        const fd = new FormData();
+        fd.append('file', f);
+        const res = await fetch(`/api/email/admin/tickets/${encodeURIComponent(ticketId)}/upload`, {
+          method: 'POST',
+          body: fd,
+        });
+        const json = await res.json();
+        if (!res.ok || !json.ok) {
+          throw new Error(json.error || `Upload failed for ${f.name}`);
+        }
+        uploaded.push(json.attachment);
+      }
+      setPendingAttachments((prev) => [...prev, ...uploaded].slice(0, 6));
+    } catch (err: any) {
+      setError(err?.message || 'Upload failed');
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleSendReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!replyBody.trim() && pendingAttachments.length === 0) return;
+    try {
+      setSending(true);
+      setError(null);
+      const res = await fetch(`/api/email/admin/tickets/${encodeURIComponent(ticketId)}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          body: replyBody.trim(),
+          attachments: pendingAttachments,
+          nextStatus,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'Reply failed');
+      }
+      setReplyBody('');
+      setPendingAttachments([]);
+      await loadTicket(true);
+    } catch (err: any) {
+      setError(err?.message || 'Failed sending reply');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20 text-zinc-400 text-xs gap-2">
+        <Loader2 className="w-4 h-4 animate-spin" />
+        Loading support workbench...
+      </div>
+    );
+  }
+
+  if (error || !ticket) {
+    return (
+      <div className="space-y-4">
+        <Link href="/admin/email/tickets" className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white">
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Back to Tickets
+        </Link>
+        <div className="bg-red-500/10 border border-red-500/20 text-red-300 text-xs rounded-lg p-4">
+          {error || 'Ticket not found'}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4 min-w-0">
+      <div className="flex items-center justify-between gap-3 min-w-0">
+        <Link
+          href="/admin/email/tickets"
+          className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white shrink-0"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          All Tickets
+        </Link>
+        <div className="text-[11px] font-mono text-zinc-500 truncate">
+          Ticket #{ticket.ticket_number} · {ticket.id}
+        </div>
+      </div>
+
+      {/* Split-Pane Grid */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start min-w-0">
+        {/* LEFT PANE: Live Support Chat */}
+        <div className="xl:col-span-5 bg-[#101013] border border-white/[0.08] rounded-xl flex flex-col h-[calc(100vh-145px)] min-h-[560px] min-w-0">
+          <div className="p-4 border-b border-white/[0.08] space-y-2 shrink-0">
+            <div className="flex items-start justify-between gap-2 min-w-0">
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-zinc-100 truncate">
+                  #{ticket.ticket_number} · {ticket.subject}
+                </h2>
+                <p className="text-[11px] text-zinc-400 truncate">
+                  {ticket.user_email || 'Customer'} · {ticket.category} · {ticket.priority}
+                </p>
+              </div>
+              <select
+                value={ticket.status}
+                disabled={updatingStatus}
+                onChange={(e) => handleStatusChange(e.target.value)}
+                className="min-w-0 truncate pr-8 bg-[#16161A] border border-white/[0.08] rounded-lg px-2 py-1 text-[11px] font-mono text-zinc-100 outline-none shrink-0"
+              >
+                <option value="open">open</option>
+                <option value="in_progress">in_progress</option>
+                <option value="waiting_customer">waiting_customer</option>
+                <option value="resolved">resolved</option>
+              </select>
+            </div>
+
+            {ticket.auto_context && Object.keys(ticket.auto_context).length > 0 && (
+              <details className="text-[11px]">
+                <summary className="cursor-pointer text-zinc-400 hover:text-zinc-200">
+                  Captured Auto Context
+                </summary>
+                <pre className="mt-1.5 p-2 rounded bg-[#09090B] border border-white/[0.08] font-mono text-[10px] text-zinc-300 overflow-x-auto">
+                  {JSON.stringify(ticket.auto_context, null, 2)}
+                </pre>
+              </details>
+            )}
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
+            {messages.map((m) => {
+              const isAdmin = m.sender_type === 'admin';
+              return (
+                <div
+                  key={m.id}
+                  className={`max-w-[90%] rounded-xl p-3 space-y-2 border ${
+                    isAdmin
+                      ? 'ml-auto bg-[#2563EB]/15 border-blue-500/30 text-zinc-100'
+                      : 'mr-auto bg-[#16161A] border-white/[0.08] text-zinc-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-400">
+                    <span className="font-medium truncate">
+                      {m.sender_label} ({m.sender_type})
+                    </span>
+                    <span className="tabular-nums shrink-0">{formatTs(m.created_at)}</span>
+                  </div>
+                  {m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
+                  {Array.isArray(m.attachments) && m.attachments.length > 0 && (
+                    <div className="space-y-2">
+                      {m.attachments.map((att, idx) =>
+                        att.kind === 'video' && att.signed_url ? (
+                          <div key={idx} className="rounded-lg overflow-hidden border border-white/[0.08] bg-black">
+                            <video
+                              src={att.signed_url}
+                              controls
+                              preload="metadata"
+                              className="w-full max-h-56"
+                            />
+                          </div>
+                        ) : att.signed_url ? (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setLightboxUrl(att.signed_url || null)}
+                            className="block rounded-lg overflow-hidden border border-white/[0.08] hover:border-blue-500/50"
+                          >
+                            <img
+                              src={att.signed_url}
+                              alt={att.file_name}
+                              className="max-h-48 object-contain bg-black"
+                            />
+                          </button>
+                        ) : null
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <form onSubmit={handleSendReply} className="p-3 border-t border-white/[0.08] space-y-2 shrink-0">
+            <div className="flex flex-wrap gap-1.5">
+              {SNIPPETS.map((s) => (
+                <button
+                  key={s.label}
+                  type="button"
+                  onClick={() => setReplyBody((prev) => (prev ? `${prev}\n\n${s.text}` : s.text))}
+                  className="text-[10px] px-2 py-0.5 rounded bg-[#16161A] hover:bg-white/[0.06] border border-white/[0.08] text-zinc-300"
+                >
+                  + {s.label}
+                </button>
+              ))}
+            </div>
+
+            {pendingAttachments.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {pendingAttachments.map((att) => (
+                  <span
+                    key={att.id}
+                    className="inline-flex items-center gap-1 text-[11px] bg-[#16161A] border border-white/[0.08] rounded px-2 py-0.5 text-zinc-300"
+                  >
+                    {att.kind === 'video' ? (
+                      <Film className="w-3 h-3 text-blue-400" />
+                    ) : (
+                      <ImageIcon className="w-3 h-3 text-blue-400" />
+                    )}
+                    <span className="max-w-[120px] truncate">{att.file_name}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingAttachments((prev) => prev.filter((x) => x.id !== att.id))
+                      }
+                      className="text-zinc-500 hover:text-white"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-end gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"
+                onChange={handleFileSelect}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploading}
+                className="p-2 rounded-lg bg-[#16161A] border border-white/[0.08] text-zinc-300 hover:text-white shrink-0"
+              >
+                {uploading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Paperclip className="w-4 h-4" />
+                )}
+              </button>
+              <textarea
+                rows={2}
+                value={replyBody}
+                onChange={(e) => setReplyBody(e.target.value)}
+                placeholder="Reply to customer..."
+                className="flex-1 bg-[#16161A] border border-white/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-xs text-zinc-100 outline-none resize-none"
+              />
+              <button
+                type="submit"
+                disabled={sending || (!replyBody.trim() && pendingAttachments.length === 0)}
+                className="p-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 text-white shrink-0"
+              >
+                {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+              <span>After sending, set status to:</span>
+              <select
+                value={nextStatus}
+                onChange={(e) => setNextStatus(e.target.value as any)}
+                className="min-w-0 truncate pr-7 bg-[#16161A] border border-white/[0.08] rounded px-2 py-0.5 text-[11px] font-mono text-zinc-200 outline-none"
+              >
+                <option value="waiting_customer">waiting_customer</option>
+                <option value="in_progress">in_progress</option>
+                <option value="resolved">resolved</option>
+                <option value="open">open</option>
+              </select>
+            </div>
+          </form>
+        </div>
+
+        {/* RIGHT PANE: Full Workspace Inspector */}
+        <div className="xl:col-span-7 min-w-0">
+          {ticket.workspace_id ? (
+            <AdminWorkspaceInspector
+              workspaceId={ticket.workspace_id}
+              defaultTicketId={ticket.id}
+              compact
+            />
+          ) : (
+            <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-6 text-xs text-zinc-400">
+              No workspace linked to this ticket.
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Inline Lightbox Modal */}
+      {lightboxUrl && (
+        <div
+          onClick={() => setLightboxUrl(null)}
+          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-6"
+        >
+          <img
+            src={lightboxUrl}
+            alt="Support screenshot preview"
+            className="max-w-full max-h-full rounded-lg border border-white/10"
+          />
+        </div>
+      )}
+    </div>
+  );
+}

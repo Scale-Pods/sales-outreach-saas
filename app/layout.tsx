@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./saas.css";
+import "@/components/email/email.css";
 
 export const metadata: Metadata = {
     title: "ScalePods Sales OS | AI Outreach for Email, WhatsApp & Voice",

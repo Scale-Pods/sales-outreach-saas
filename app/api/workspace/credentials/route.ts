@@ -111,7 +111,7 @@ export const POST = handle(async (req) => {
         await db.rpc("voice_set_credential", { p_workspace_id: s.workspaceId, p_provider: provider, p_secret: merged, p_meta: meta, p_label: label });
     } catch (e) {
         if (e instanceof SupabaseError && /check constraint|provider_check/i.test(e.message)) {
-            throw new HttpError(503, "Run supabase/migrations/20261201_workspace_settings.sql in the Supabase SQL editor so this integration can be saved.");
+            throw new HttpError(503, "Run supabase/migrations/shared/20261201_workspace_settings.sql in the Supabase SQL editor so this integration can be saved.");
         }
         throw e;
     }

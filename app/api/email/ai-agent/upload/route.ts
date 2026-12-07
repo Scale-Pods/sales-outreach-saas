@@ -1,0 +1,180 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/email/security';
+import crypto from 'crypto';
+import { getSessionUser } from '@/lib/email/supabase/server';
+import { createAdminClient } from '@/lib/email/supabase/admin';
+import { getActiveWorkspace } from '@/lib/email/workspace';
+import { enforceRateLimit } from '@/lib/email/rate-limit';
+
+export const dynamic = 'force-dynamic';
+
+const MAX_FILE_BYTES = 15 * 1024 * 1024; // 15 MB
+
+function classifyAttachment(mime: string, fileName: string): 'image' | 'document' | 'audio' | null {
+  const m = (mime || '').toLowerCase();
+  const ext = fileName.toLowerCase().split('.').pop() || '';
+  if (['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(m) || ['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
+    return 'image';
+  }
+  if (
+    ['text/plain', 'text/markdown', 'text/csv', 'application/json', 'application/csv'].includes(m) ||
+    ['txt', 'md', 'csv', 'json', 'log'].includes(ext)
+  ) {
+    return 'document';
+  }
+  if (m.startsWith('audio/') || ['mp3', 'wav', 'webm', 'm4a', 'ogg'].includes(ext)) {
+    return 'audio';
+  }
+  return null;
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const rateLimited = enforceRateLimit({
+      namespace: 'ai_agent_upload',
+      limit: 15,
+      windowMs: 60_000,
+      userId: user.id,
+      request,
+    });
+    if (rateLimited) return rateLimited;
+
+    const workspace = await getActiveWorkspace(supabase, user);
+    const formData = await request.formData();
+    const file = formData.get('file') as File | null;
+    let sessionId = typeof formData.get('sessionId') === 'string' ? String(formData.get('sessionId')).trim() : '';
+
+    if (!file) {
+      return NextResponse.json({ success: false, error: 'File is required' }, { status: 400 });
+    }
+
+    if (file.size > MAX_FILE_BYTES) {
+      return NextResponse.json({ success: false, error: 'File exceeds 15MB limit' }, { status: 400 });
+    }
+
+    const kind = classifyAttachment(file.type, file.name);
+    if (!kind) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Unsupported file format. Supported: PNG, JPEG, WEBP, TXT, MD, CSV, JSON, and audio notes.',
+        },
+        { status: 400 }
+      );
+    }
+
+    // Verify or initialize user+workspace session
+    if (sessionId) {
+      const { data: existingSession } = await supabase
+        .from('ai_agent_sessions')
+        .select('id')
+        .eq('id', sessionId)
+        .eq('workspace_id', workspace.id)
+        .eq('user_id', user.id)
+        .maybeSingle();
+      if (!existingSession) sessionId = '';
+    }
+
+    if (!sessionId) {
+      const { data: createdSession, error: sessErr } = await supabase
+        .from('ai_agent_sessions')
+        .insert({
+          workspace_id: workspace.id,
+          user_id: user.id,
+          title: `Upload: ${file.name.slice(0, 48)}`,
+          expires_at: new Date(Date.now() + 30 * 86400_000).toISOString(),
+        })
+        .select('id')
+        .single();
+      if (sessErr || !createdSession) {
+        return safeApiError(sessErr, { service: 'ai-agent:upload', action: 'handler_error', fallbackMessage: 'Session creation failed', request });
+      }
+      sessionId = createdSession.id;
+    }
+
+    const fileId = crypto.randomUUID();
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const storagePath = `${workspace.id}/${sessionId}/${fileId}_${safeName}`;
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const mimeType = file.type || (kind === 'image' ? 'image/png' : 'text/plain');
+
+    const admin = createAdminClient();
+    const { error: uploadErr } = await admin.storage
+      .from('ai-agent-uploads')
+      .upload(storagePath, bytes, {
+        contentType: mimeType,
+        upsert: false,
+      });
+
+    if (uploadErr) {
+      return NextResponse.json({ success: false, error: `Storage upload failed: ${uploadErr.message}` }, { status: 500 });
+    }
+
+    let extractedText: string | null = null;
+    if (kind === 'document') {
+      extractedText = bytes.toString('utf8').slice(0, 64000);
+    } else if (kind === 'audio' && process.env.OPENAI_API_KEY) {
+      try {
+        const oaiForm = new FormData();
+        oaiForm.append('file', new Blob([bytes], { type: mimeType }), safeName);
+        oaiForm.append('model', 'whisper-1');
+        const trRes = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
+          body: oaiForm,
+        });
+        if (trRes.ok) {
+          const trJson = await trRes.json();
+          if (trJson.text) extractedText = String(trJson.text).trim();
+        }
+      } catch (audioErr) {
+        console.warn('[ai-agent/upload] Audio transcription failed:', audioErr);
+      }
+    }
+
+    const expiresAt = new Date(Date.now() + 30 * 86400_000).toISOString();
+    const { data: uploadRow, error: dbErr } = await supabase
+      .from('ai_agent_uploads')
+      .insert({
+        id: fileId,
+        workspace_id: workspace.id,
+        session_id: sessionId,
+        user_id: user.id,
+        file_name: file.name,
+        mime_type: mimeType,
+        file_size: file.size,
+        kind,
+        storage_path: storagePath,
+        extracted_text: extractedText,
+        expires_at: expiresAt,
+      })
+      .select('id, session_id, file_name, mime_type, file_size, kind, storage_path, extracted_text, created_at, expires_at')
+      .single();
+
+    if (dbErr || !uploadRow) {
+      await admin.storage.from('ai-agent-uploads').remove([storagePath]).catch(() => {});
+      return safeApiError(dbErr, { service: 'ai-agent:upload', action: 'handler_error', fallbackMessage: 'Failed saving upload record', request });
+    }
+
+    const { data: signedData } = await admin.storage
+      .from('ai-agent-uploads')
+      .createSignedUrl(storagePath, 900);
+
+    return NextResponse.json({
+      success: true,
+      sessionId,
+      upload: {
+        ...uploadRow,
+        signed_url: signedData?.signedUrl || null,
+      },
+    });
+  } catch (err: any) {
+    console.error('POST /api/ai-agent/upload error:', err);
+    return safeApiError(err, { service: 'ai-agent:upload', action: 'handler_error', fallbackMessage: 'Upload failed', request });
+  }
+}

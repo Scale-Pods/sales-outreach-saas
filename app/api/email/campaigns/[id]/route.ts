@@ -1,0 +1,434 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { readBoundedJson, safeApiError } from '@/lib/email/security';
+import { CampaignPatchSchema } from '@/lib/email/campaign-schemas';
+import { getSessionUser } from '@/lib/email/supabase/server';
+import { getActiveWorkspace } from '@/lib/email/workspace';
+import {
+  computeNextSendAt,
+  computeStepOneInitialNextSendAt,
+  detectStepWindowConflict,
+  isWithinCampaignWindow,
+  isWithinStepWindow,
+  nextValidGlobalWindowStart,
+  normalizeWeekdayList,
+  validateCampaignSettings,
+} from '@/lib/email/schedule-engine';
+
+export const dynamic = 'force-dynamic';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function GET(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const params = await context.params;
+  try {
+    const { supabase, user } = await getSessionUser(request);
+
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user);
+
+    if (!UUID_REGEX.test(params.id || '')) {
+      return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
+    }
+
+    // Fetch campaign
+    const { data: campaign, error: campErr } = await supabase
+      .from('campaigns')
+      .select('*')
+      .eq('id', params.id)
+      .eq('workspace_id', workspace.id)
+      .single();
+
+    if (campErr || !campaign) {
+      return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
+    }
+
+    // Fetch ordered steps
+    const { data: steps, error: stepErr } = await supabase
+      .from('campaign_steps')
+      .select('*')
+      .eq('campaign_id', params.id)
+      .order('step_order', { ascending: true });
+
+    // Fetch assigned inboxes
+    const { data: accounts, error: accErr } = await supabase
+      .from('campaign_accounts')
+      .select('email_account_id, email_accounts(id, email, display_name, provider, daily_send_limit, is_active, status)')
+      .eq('campaign_id', params.id);
+
+    const assignedAccountIds = (accounts || []).map((a: any) => a.email_account_id);
+    const assignedAccounts = (accounts || []).map((a: any) => a.email_accounts).filter(Boolean);
+
+    return NextResponse.json({
+      success: true,
+      campaign: {
+        ...campaign,
+        steps: steps || [],
+        assigned_account_ids: assignedAccountIds,
+        assigned_accounts: assignedAccounts,
+      },
+    });
+  } catch (err: any) {
+    console.error('Error in GET /api/campaigns/[id]:', err);
+    return safeApiError(err, { service: 'campaigns:[id]', action: 'handler_error', fallbackMessage: 'Failed to get campaign', request });
+  }
+}
+
+export async function PATCH(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const params = await context.params;
+  try {
+    const { supabase, user } = await getSessionUser(request);
+
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user);
+    if (!UUID_REGEX.test(params.id || '')) {
+      return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
+    }
+
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, {
+      schema: CampaignPatchSchema as any,
+      allowEmpty: true,
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
+
+    const { data: existingCamp, error: existingErr } = await supabase
+      .from('campaigns')
+      .select('*')
+      .eq('id', params.id)
+      .eq('workspace_id', workspace.id)
+      .single();
+
+    if (existingErr || !existingCamp) {
+      return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
+    }
+
+    const allowedFields = [
+      'name',
+      'status',
+      'timezone',
+      'send_days',
+      'send_window_start',
+      'send_window_end',
+      'min_delay_seconds',
+      'max_delay_seconds',
+      'max_delay_jitter_seconds',
+      'stop_on_reply',
+      'insert_unsubscribe_header',
+      'include_physical_address',
+      'auto_pause_bounce_rate',
+      'auto_pause_on_high_bounce',
+      'bounce_rate_threshold',
+      'min_sends_before_bounce_check',
+      'pause_reason',
+      'enable_esp_matching',
+      'skip_invalid_leads',
+      'skip_if_in_other_campaign',
+      'track_opens',
+      'track_clicks',
+      'text_only_first_touch',
+      'auto_suppress_crm_statuses',
+      'auto_blocklist_on_suppress',
+      'stop_on_auto_reply',
+      'stop_company_on_reply',
+    ];
+
+    const VALID_SUPPRESS_STATUSES = new Set([
+      'unsubscribe',
+      'wrong_person',
+      'not_interested',
+      'lost',
+    ]);
+
+    const updatePayload: Record<string, any> = {
+      updated_at: new Date().toISOString(),
+    };
+
+    for (const key of allowedFields) {
+      if (body[key] !== undefined) {
+        if (key === 'send_days') {
+          updatePayload[key] = normalizeWeekdayList(body[key]);
+        } else if (key === 'auto_suppress_crm_statuses') {
+          const list = Array.isArray(body[key]) ? body[key] : [];
+          updatePayload[key] = Array.from(
+            new Set(
+              list
+                .map((s: any) => String(s || '').toLowerCase().trim())
+                .filter((s: string) => VALID_SUPPRESS_STATUSES.has(s))
+            )
+          );
+        } else {
+          updatePayload[key] = body[key];
+        }
+      }
+    }
+
+    // Validate merged schedule & delay settings cleanly
+    const mergedSchedule = {
+      timezone: updatePayload.timezone ?? existingCamp.timezone,
+      send_days: updatePayload.send_days ?? existingCamp.send_days,
+      send_window_start: updatePayload.send_window_start ?? existingCamp.send_window_start,
+      send_window_end: updatePayload.send_window_end ?? existingCamp.send_window_end,
+      min_delay_seconds:
+        updatePayload.min_delay_seconds !== undefined
+          ? updatePayload.min_delay_seconds
+          : existingCamp.min_delay_seconds,
+      max_delay_seconds:
+        updatePayload.max_delay_seconds !== undefined
+          ? updatePayload.max_delay_seconds
+          : existingCamp.max_delay_seconds,
+      max_delay_jitter_seconds:
+        updatePayload.max_delay_jitter_seconds !== undefined
+          ? updatePayload.max_delay_jitter_seconds
+          : existingCamp.max_delay_jitter_seconds,
+    };
+
+    const touchesScheduleFields = [
+      'timezone',
+      'send_days',
+      'send_window_start',
+      'send_window_end',
+      'min_delay_seconds',
+      'max_delay_seconds',
+      'max_delay_jitter_seconds',
+    ].some((k) => body[k] !== undefined);
+
+    if (touchesScheduleFields) {
+      const validation = validateCampaignSettings(mergedSchedule);
+      if (!validation.valid) {
+        return NextResponse.json(
+          { success: false, error: validation.error },
+          { status: 400 }
+        );
+      }
+
+      // Check existing window-mode steps against the updated Global Dispatch Window
+      const { data: campSteps } = await supabase
+        .from('campaign_steps')
+        .select('*')
+        .eq('campaign_id', params.id)
+        .order('step_order', { ascending: true });
+
+      for (const s of campSteps || []) {
+        if (s.schedule_mode === 'window') {
+          const conflict = detectStepWindowConflict(s, mergedSchedule);
+          if (conflict.hasConflict) {
+            return NextResponse.json(
+              {
+                success: false,
+                error: `Step ${s.step_order}: ${conflict.message}`,
+              },
+              { status: 400 }
+            );
+          }
+        }
+      }
+    }
+
+    // Clear pause_reason automatically when manually resumed to active
+    if (body.status === 'active' && body.pause_reason === undefined) {
+      updatePayload.pause_reason = null;
+    }
+
+    const { data: updatedCampaign, error: campErr } = await supabase
+      .from('campaigns')
+      .update(updatePayload)
+      .eq('id', params.id)
+      .eq('workspace_id', workspace.id)
+      .select('*')
+      .single();
+
+    if (campErr || !updatedCampaign) {
+      return safeApiError(campErr, { service: 'campaigns:[id]', action: 'handler_error', fallbackMessage: 'Failed to update campaign', request });
+    }
+
+    // Auto-recompute ALL pending campaign_leads whenever Global Window, Days, or Timezone changes
+    if (touchesScheduleFields) {
+      const updatedSchedule = {
+        timezone: updatedCampaign.timezone || 'Asia/Kolkata',
+        send_days: updatedCampaign.send_days || ['mon', 'tue', 'wed', 'thu', 'fri'],
+        send_window_start: updatedCampaign.send_window_start || '09:00',
+        send_window_end: updatedCampaign.send_window_end || '17:00',
+      };
+
+      const [{ data: allCampSteps }, { data: pendingLeads }] = await Promise.all([
+        supabase
+          .from('campaign_steps')
+          .select('*')
+          .eq('campaign_id', params.id)
+          .order('step_order', { ascending: true }),
+        supabase
+          .from('campaign_leads')
+          .select('id, current_step_order, next_send_at, sent_at')
+          .eq('campaign_id', params.id)
+          .eq('workspace_id', workspace.id)
+          .eq('status', 'pending'),
+      ]);
+
+      const stepsByOrder = new Map<number, any>();
+      for (const st of allCampSteps || []) {
+        stepsByOrder.set(st.step_order, st);
+      }
+      const step1 = stepsByOrder.get(1) || (allCampSteps || [])[0] || null;
+
+      if (step1 && pendingLeads && pendingLeads.length > 0) {
+        const nowRef = new Date();
+        const updatesByNextIso = new Map<string, string[]>();
+
+        for (const lead of pendingLeads) {
+          const step = stepsByOrder.get(lead.current_step_order || 1) || step1;
+          let recomputedIso: string | null = null;
+
+          if ((lead.current_step_order || 1) === 1 && !lead.sent_at) {
+            recomputedIso = computeStepOneInitialNextSendAt(step, updatedSchedule);
+          } else {
+            const baseCandidate = lead.next_send_at ? new Date(lead.next_send_at) : nowRef;
+            const effectiveCandidate =
+              Number.isNaN(baseCandidate.getTime()) ? nowRef : baseCandidate;
+
+            if (step.schedule_mode === 'exact') {
+              recomputedIso = computeNextSendAt({
+                step: {
+                  step_order: step.step_order,
+                  schedule_mode: 'exact',
+                  delay_days: 0,
+                  delay_hours: 0,
+                  delay_minutes: 0,
+                  exact_send_at: step.exact_send_at,
+                  respect_global_window: step.respect_global_window !== false,
+                },
+                campaign: updatedSchedule,
+                referenceTime: nowRef,
+              }).toISOString();
+            } else if (step.schedule_mode === 'window') {
+              recomputedIso = isWithinStepWindow(step, updatedSchedule, effectiveCandidate)
+                ? effectiveCandidate.toISOString()
+                : computeNextSendAt({
+                    step: {
+                      step_order: step.step_order,
+                      schedule_mode: 'window',
+                      delay_days: 0,
+                      delay_hours: 0,
+                      delay_minutes: 0,
+                      allowed_days: step.allowed_days,
+                      window_start: step.window_start,
+                      window_end: step.window_end,
+                    },
+                    campaign: updatedSchedule,
+                    referenceTime: effectiveCandidate,
+                  }).toISOString();
+            } else {
+              recomputedIso = isWithinCampaignWindow(updatedSchedule, effectiveCandidate)
+                ? effectiveCandidate.toISOString()
+                : nextValidGlobalWindowStart(effectiveCandidate, updatedSchedule).toISOString();
+            }
+          }
+
+          const currentIso = lead.next_send_at ? new Date(lead.next_send_at).toISOString() : null;
+          if (recomputedIso && recomputedIso !== currentIso) {
+            const bucket = updatesByNextIso.get(recomputedIso) || [];
+            bucket.push(lead.id);
+            updatesByNextIso.set(recomputedIso, bucket);
+          }
+        }
+
+        const nowIso = nowRef.toISOString();
+        await Promise.all(
+          Array.from(updatesByNextIso.entries()).map(([nextAtIso, leadIds]) =>
+            supabase
+              .from('campaign_leads')
+              .update({
+                next_send_at: nextAtIso,
+                dispatch_lock_until: null,
+                updated_at: nowIso,
+              })
+              .in('id', leadIds)
+              .eq('campaign_id', params.id)
+              .eq('workspace_id', workspace.id)
+          )
+        );
+      }
+    }
+
+    // Handle account_ids update if provided
+    if (body.account_ids !== undefined && Array.isArray(body.account_ids)) {
+      // Delete existing assignments
+      await supabase
+        .from('campaign_accounts')
+        .delete()
+        .eq('campaign_id', params.id);
+
+      // Re-insert new assignments
+      if (body.account_ids.length > 0) {
+        const rows = body.account_ids.map((accId: string) => ({
+          campaign_id: params.id,
+          email_account_id: accId,
+          workspace_id: workspace.id,
+        }));
+        await supabase.from('campaign_accounts').insert(rows);
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      campaign: updatedCampaign,
+    });
+  } catch (err: any) {
+    console.error('Error in PATCH /api/campaigns/[id]:', err);
+    return safeApiError(err, { service: 'campaigns:[id]', action: 'handler_error', fallbackMessage: 'Failed to update campaign', request });
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const params = await context.params;
+  try {
+    const { supabase, user } = await getSessionUser(request);
+
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user);
+
+    if (!UUID_REGEX.test(params.id || '')) {
+      return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
+    }
+
+    const { data: deletedRows, error: dbErr } = await supabase
+      .from('campaigns')
+      .delete()
+      .eq('id', params.id)
+      .eq('workspace_id', workspace.id)
+      .select('id');
+
+    if (dbErr) {
+      return safeApiError(dbErr, { service: 'campaigns:[id]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+    }
+    if (!deletedRows || deletedRows.length === 0) {
+      return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: 'Campaign deleted successfully',
+    });
+  } catch (err: any) {
+    console.error('Error in DELETE /api/campaigns/[id]:', err);
+    return safeApiError(err, { service: 'campaigns:[id]', action: 'handler_error', fallbackMessage: 'Failed to delete campaign', request });
+  }
+}

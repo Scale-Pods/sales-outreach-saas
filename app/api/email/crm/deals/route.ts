@@ -1,0 +1,448 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSessionUser } from '@/lib/email/supabase/server';
+import { createAdminClient } from '@/lib/email/supabase/admin';
+import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
+import { requirePlanFeature } from '@/lib/email/billing/quotas';
+import { readBoundedJson, safeApiError } from '@/lib/email/security';
+
+export const dynamic = 'force-dynamic';
+
+export const CRM_DEAL_STAGES = [
+  'lead',
+  'interested',
+  'meeting_booked',
+  'meeting_completed',
+  'proposal_sent',
+  'won',
+  'lost',
+] as const;
+
+export type CrmDealStage = (typeof CRM_DEAL_STAGES)[number];
+
+export async function GET(request: NextRequest) {
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user, request);
+    const featureGate = await requirePlanFeature(workspace.id, 'sales_crm');
+    if (featureGate) return featureGate;
+
+    const admin = createAdminClient();
+    const stage = request.nextUrl.searchParams.get('stage')?.trim() || 'all';
+    const search = request.nextUrl.searchParams.get('search')?.trim().toLowerCase() || '';
+    const sort = request.nextUrl.searchParams.get('sort')?.trim() || 'newest';
+    const includeExtras = request.nextUrl.searchParams.get('include') === 'all';
+
+    let dealsQuery = admin
+      .from('crm_deals')
+      .select('*')
+      .eq('workspace_id', workspace.id);
+
+    if (stage !== 'all' && CRM_DEAL_STAGES.includes(stage as CrmDealStage)) {
+      dealsQuery = dealsQuery.eq('stage', stage);
+    }
+
+    if (sort === 'oldest') {
+      dealsQuery = dealsQuery.order('updated_at', { ascending: true });
+    } else if (sort === 'highest_value') {
+      dealsQuery = dealsQuery.order('value_cents', { ascending: false }).order('updated_at', { ascending: false });
+    } else if (sort === 'lowest_value') {
+      dealsQuery = dealsQuery.order('value_cents', { ascending: true }).order('updated_at', { ascending: false });
+    } else {
+      dealsQuery = dealsQuery.order('updated_at', { ascending: false });
+    }
+
+    dealsQuery = dealsQuery.limit(500);
+
+    const [dealsRes, allTasksRes, leadsRes] = await Promise.all([
+      dealsQuery,
+      admin
+        .from('crm_tasks')
+        .select('id, deal_id, lead_id, title, due_at, completed, completed_at, created_at')
+        .eq('workspace_id', workspace.id)
+        .order('completed', { ascending: true })
+        .order('due_at', { ascending: true, nullsFirst: false })
+        .order('created_at', { ascending: false })
+        .limit(250),
+      includeExtras
+        ? admin
+            .from('leads')
+            .select(`
+              id, email, first_name, last_name, company, job_title, phone,
+              website, verification_status, esp_type, buyer_role, icp_fit_score, custom_variables, created_at,
+              campaign_leads ( id, status, crm_status, assigned_to_user_id, updated_at, campaigns ( id, name ) )
+            `)
+            .eq('workspace_id', workspace.id)
+            .order('created_at', { ascending: false })
+            .limit(200)
+        : Promise.resolve({ data: [] as any[] }),
+    ]);
+
+    if (dealsRes.error) {
+      return safeApiError(dealsRes.error, { service: 'crm:deals', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+    }
+
+    const openTasks = (allTasksRes.data || []).filter((t: any) => !t.completed);
+    const openTaskCountByDeal = new Map<string, number>();
+    for (const t of openTasks) {
+      openTaskCountByDeal.set(t.deal_id, (openTaskCountByDeal.get(t.deal_id) || 0) + 1);
+    }
+
+    let deals = (dealsRes.data || []).map((d: any) => ({
+      ...d,
+      value_cents: Number(d.value_cents || 0),
+      open_tasks_count: openTaskCountByDeal.get(d.id) || 0,
+    }));
+
+    if (search) {
+      deals = deals.filter(
+        (d: any) =>
+          (d.title || '').toLowerCase().includes(search) ||
+          (d.company || '').toLowerCase().includes(search) ||
+          (d.contact_name || '').toLowerCase().includes(search) ||
+          (d.contact_email || '').toLowerCase().includes(search)
+      );
+    }
+
+    const dealById = new Map<string, any>(deals.map((d: any) => [d.id, d]));
+    const tasks = (allTasksRes.data || []).map((t: any) => {
+      const parentDeal = dealById.get(t.deal_id);
+      return {
+        ...t,
+        deal_title: parentDeal?.title || 'Deal',
+        contact_email: parentDeal?.contact_email || null,
+      };
+    });
+
+    const crmLeads = (leadsRes.data || []).map((l: any) => {
+      const clList = Array.isArray(l.campaign_leads) ? l.campaign_leads : [];
+      const primaryCl = clList[0] || null;
+      const campRaw = primaryCl?.campaigns
+        ? Array.isArray(primaryCl.campaigns)
+          ? primaryCl.campaigns[0]
+          : primaryCl.campaigns
+        : null;
+      const customVars =
+        l.custom_variables && typeof l.custom_variables === 'object' ? l.custom_variables : {};
+      return {
+        id: l.id,
+        email: l.email,
+        first_name: l.first_name,
+        last_name: l.last_name,
+        company: l.company,
+        job_title: l.job_title,
+        phone: l.phone,
+        location: null,
+        linkedin_url: customVars.linkedin_url || null,
+        tags: Array.isArray(customVars.tags) ? customVars.tags : [],
+        website: l.website,
+        verification_status: l.verification_status || 'unknown',
+        esp_type: l.esp_type || 'other',
+        buyer_role: l.buyer_role || null,
+        icp_fit_score: l.icp_fit_score !== null && l.icp_fit_score !== undefined ? Number(l.icp_fit_score) : null,
+        assigned_to_user_id: primaryCl?.assigned_to_user_id || null,
+        campaign_lead_id: primaryCl?.id || null,
+        campaign_status: primaryCl?.status || null,
+        crm_status: primaryCl?.crm_status || 'lead',
+        campaign_name: campRaw?.name || null,
+        created_at: l.created_at,
+      };
+    });
+
+    const STAGE_WEIGHTS: Record<string, number> = {
+      lead: 0.1,
+      interested: 0.25,
+      meeting_booked: 0.5,
+      meeting_completed: 0.65,
+      proposal_sent: 0.8,
+      won: 1,
+      lost: 0,
+    };
+    const openStages = new Set(['lead', 'interested', 'meeting_booked', 'meeting_completed', 'proposal_sent']);
+    const openPipelineCents = deals
+      .filter((d: any) => openStages.has(d.stage))
+      .reduce((sum: number, d: any) => sum + Number(d.value_cents || 0), 0);
+    const weightedForecastCents = deals
+      .filter((d: any) => openStages.has(d.stage) || d.stage === 'won')
+      .reduce((sum: number, d: any) => sum + Math.round(Number(d.value_cents || 0) * (STAGE_WEIGHTS[d.stage] ?? 0.2)), 0);
+    const wonValueCents = deals
+      .filter((d: any) => d.stage === 'won')
+      .reduce((sum: number, d: any) => sum + Number(d.value_cents || 0), 0);
+    const closedCount = deals.filter((d: any) => d.stage === 'won' || d.stage === 'lost').length;
+    const wonCount = deals.filter((d: any) => d.stage === 'won').length;
+    const nowMs = Date.now();
+    const overdueTasksCount = openTasks.filter(
+      (t: any) => t.due_at && new Date(t.due_at).getTime() < nowMs
+    ).length;
+
+    return NextResponse.json({
+      success: true,
+      deals,
+      tasks,
+      crm_leads: crmLeads,
+      summary: {
+        total_deals: deals.length,
+        open_deals: deals.filter((d: any) => openStages.has(d.stage)).length,
+        open_pipeline_cents: openPipelineCents,
+        weighted_forecast_cents: weightedForecastCents,
+        won_value_cents: wonValueCents,
+        win_rate: closedCount > 0 ? Math.round((wonCount / closedCount) * 100) : 0,
+        open_tasks: openTasks.length,
+        overdue_tasks: overdueTasksCount,
+      },
+    });
+  } catch (err: any) {
+    const wsErr = handleWorkspaceError(err);
+    if (wsErr) return wsErr;
+    return safeApiError(err, { service: 'crm:deals', action: 'handler_error', fallbackMessage: 'Failed to load CRM deals', request });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user, request);
+    const featureGate = await requirePlanFeature(workspace.id, 'sales_crm');
+    if (featureGate) return featureGate;
+
+    const admin = createAdminClient();
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
+
+    // Mode A: Auto-import qualified campaign leads (interested, meeting_booked, meeting_completed, won)
+    if (body.action === 'import_qualified_leads') {
+      const qualifiedStatuses = ['interested', 'meeting_booked', 'meeting_completed', 'won'];
+      const [{ data: campLeads, error: clErr }, { data: existingDeals }] = await Promise.all([
+        admin
+          .from('campaign_leads')
+          .select('id, lead_id, crm_status, crm_notes, leads ( id, email, first_name, last_name, company )')
+          .eq('workspace_id', workspace.id)
+          .in('crm_status', qualifiedStatuses)
+          .order('updated_at', { ascending: false })
+          .limit(200),
+        admin
+          .from('crm_deals')
+          .select('lead_id, campaign_lead_id, contact_email')
+          .eq('workspace_id', workspace.id),
+      ]);
+
+      if (clErr) {
+        return safeApiError(clErr, { service: 'crm:deals', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+      }
+
+      const existingClIds = new Set((existingDeals || []).map((d: any) => d.campaign_lead_id).filter(Boolean));
+      const existingEmails = new Set(
+        (existingDeals || []).map((d: any) => (d.contact_email || '').toLowerCase()).filter(Boolean)
+      );
+
+      const clIds = (campLeads || []).map((c: any) => c.id).filter(Boolean);
+      const threadKeyByClId = new Map<string, string>();
+      if (clIds.length > 0) {
+        const { data: msgThreads } = await admin
+          .from('messages')
+          .select('campaign_lead_id, thread_key')
+          .eq('workspace_id', workspace.id)
+          .in('campaign_lead_id', clIds)
+          .not('thread_key', 'is', null)
+          .order('received_at', { ascending: false });
+        for (const m of msgThreads || []) {
+          if (m.campaign_lead_id && m.thread_key && !threadKeyByClId.has(m.campaign_lead_id)) {
+            threadKeyByClId.set(m.campaign_lead_id, m.thread_key);
+          }
+        }
+      }
+
+      const toInsert: any[] = [];
+      for (const cl of campLeads || []) {
+        const leadRaw = Array.isArray(cl.leads) ? cl.leads[0] : cl.leads;
+        const email = (leadRaw?.email || '').trim().toLowerCase();
+        if (existingClIds.has(cl.id) || (email && existingEmails.has(email))) continue;
+        if (email) existingEmails.add(email);
+
+        const fullName = [leadRaw?.first_name, leadRaw?.last_name].filter(Boolean).join(' ').trim();
+        const company = (leadRaw?.company || '').trim();
+        const title = company
+          ? `${company}${fullName ? ` — ${fullName}` : ''}`
+          : fullName || email || 'Qualified Lead';
+
+        toInsert.push({
+          workspace_id: workspace.id,
+          lead_id: cl.lead_id || null,
+          campaign_lead_id: cl.id,
+          thread_key: threadKeyByClId.get(cl.id) || null,
+          title,
+          company: company || null,
+          contact_name: fullName || null,
+          contact_email: email || null,
+          stage: cl.crm_status || 'interested',
+          value_cents: 0,
+          owner_user_id: user.id,
+          notes: cl.crm_notes || null,
+        });
+      }
+
+      if (toInsert.length === 0) {
+        return NextResponse.json({
+          success: true,
+          imported: 0,
+          message: 'All qualified campaign leads are already in your CRM pipeline.',
+        });
+      }
+
+      const { data: inserted, error: insErr } = await admin
+        .from('crm_deals')
+        .insert(toInsert)
+        .select('id, title, stage');
+
+      if (insErr) {
+        return safeApiError(insErr, { service: 'crm:deals', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+      }
+
+      if (inserted && inserted.length > 0) {
+        await admin.from('crm_activities').insert(
+          inserted.map((d: any) => ({
+            workspace_id: workspace.id,
+            deal_id: d.id,
+            actor_user_id: user.id,
+            activity_type: 'deal_created',
+            summary: `Imported qualified lead into stage "${d.stage}"`,
+          }))
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        imported: inserted?.length || 0,
+        deals: inserted || [],
+      });
+    }
+
+    // Mode B: Create a single CRM deal
+    const title = String(body.title || '').trim();
+    if (!title) {
+      return NextResponse.json({ success: false, error: 'Deal title is required' }, { status: 400 });
+    }
+
+    const stage = CRM_DEAL_STAGES.includes(body.stage) ? body.stage : 'interested';
+    const rawValueDollars = Number(body.value_dollars ?? 0);
+    const valueCents = Number.isFinite(body.value_cents)
+      ? Math.max(0, Math.round(Number(body.value_cents)))
+      : Number.isFinite(rawValueDollars)
+      ? Math.max(0, Math.round(rawValueDollars * 100))
+      : 0;
+
+    const normalizedTitle = title.slice(0, 180);
+    const contactEmailNormalized = body.contact_email
+      ? String(body.contact_email).trim().toLowerCase()
+      : null;
+
+    // Coalesce concurrent double-click submissions + 5-second sequential deduplication guard
+    const inflightKey = `${workspace.id}:${normalizedTitle}:${contactEmailNormalized || ''}:${stage}:${valueCents}`;
+    const inflightMap: Map<string, Promise<{ deal: any; error?: string }>> =
+      ((globalThis as any).__scalepods_deal_create_inflight__ ||= new Map());
+
+    const existingPromise = inflightMap.get(inflightKey);
+    if (existingPromise) {
+      const sharedResult = await existingPromise;
+      if (sharedResult.deal) {
+        return NextResponse.json(
+          { success: true, deal: sharedResult.deal, deduplicated: true },
+          { status: 200 }
+        );
+      }
+      return NextResponse.json(
+        { success: false, error: sharedResult.error || 'Failed to create deal' },
+        { status: 500 }
+      );
+    }
+
+    const createTask = (async (): Promise<{ deal: any; error?: string; deduplicated?: boolean }> => {
+      const fiveSecondsAgoIso = new Date(Date.now() - 5000).toISOString();
+      let dupQuery = admin
+        .from('crm_deals')
+        .select('*')
+        .eq('workspace_id', workspace.id)
+        .eq('title', normalizedTitle)
+        .eq('stage', stage)
+        .eq('value_cents', valueCents)
+        .gte('created_at', fiveSecondsAgoIso)
+        .order('created_at', { ascending: false })
+        .limit(1);
+      dupQuery = contactEmailNormalized
+        ? dupQuery.eq('contact_email', contactEmailNormalized)
+        : dupQuery.is('contact_email', null);
+
+      const { data: recentDuplicate } = await dupQuery.maybeSingle();
+      if (recentDuplicate) {
+        return { deal: recentDuplicate, deduplicated: true };
+      }
+
+      const { data: deal, error: insErr } = await admin
+        .from('crm_deals')
+        .insert({
+          workspace_id: workspace.id,
+          lead_id: body.lead_id || null,
+          campaign_lead_id: body.campaign_lead_id || null,
+          thread_key: body.thread_key || null,
+          title: normalizedTitle,
+          company: body.company ? String(body.company).trim() : null,
+          contact_name: body.contact_name ? String(body.contact_name).trim() : null,
+          contact_email: contactEmailNormalized,
+          stage,
+          value_cents: valueCents,
+          expected_close_date: body.expected_close_date || null,
+          owner_user_id: body.owner_user_id || user.id,
+          notes: typeof body.notes === 'string' ? body.notes : null,
+        })
+        .select()
+        .single();
+
+      if (insErr || !deal) {
+        return { deal: null, error: insErr?.message || 'Failed to create deal' };
+      }
+
+      await admin.from('crm_activities').insert({
+        workspace_id: workspace.id,
+        deal_id: deal.id,
+        actor_user_id: user.id,
+        activity_type: 'deal_created',
+        summary: `Created deal "${deal.title}" in stage "${deal.stage}"`,
+      });
+
+      return { deal, deduplicated: false };
+    })();
+
+    inflightMap.set(inflightKey, createTask);
+    try {
+      const result = await createTask;
+      if (!result.deal) {
+        return NextResponse.json(
+          { success: false, error: result.error || 'Failed to create deal' },
+          { status: 500 }
+        );
+      }
+      return NextResponse.json(
+        {
+          success: true,
+          deal: result.deal,
+          ...(result.deduplicated ? { deduplicated: true } : {}),
+        },
+        { status: result.deduplicated ? 200 : 201 }
+      );
+    } finally {
+      inflightMap.delete(inflightKey);
+    }
+  } catch (err: any) {
+    const wsErr = handleWorkspaceError(err);
+    if (wsErr) return wsErr;
+    return safeApiError(err, { service: 'crm:deals', action: 'handler_error', fallbackMessage: 'Failed to create CRM deal', request });
+  }
+}

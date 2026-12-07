@@ -9,7 +9,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A clear message when the 20261127 migration has not been run yet. */
 export function missingTable(e: unknown): never {
     if (e instanceof SupabaseError && (e.code === "42P01" || e.code === "PGRST205" || /does not exist|schema cache/i.test(e.message))) {
-        throw new HttpError(503, "Run supabase/migrations/20261127_voice_agents_kb.sql in the Supabase SQL editor first (agents and knowledge base tables are missing).");
+        throw new HttpError(503, "Run supabase/migrations/voice/20261127_voice_agents_kb.sql in the Supabase SQL editor first (agents and knowledge base tables are missing).");
     }
     throw e;
 }

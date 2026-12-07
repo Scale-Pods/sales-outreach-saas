@@ -1,0 +1,1254 @@
+/**
+ * Supabase Inbound Reply & Bounce Synchronization Worker
+ *
+ * Implements real IMAP (ImapFlow + mailparser) and Gmail API sync,
+ * incremental last_synced_at cursors, reply-matching against campaign_leads,
+ * sequence termination (stop_on_reply), DSN bounce parsing & auto-pausing,
+ * and outbound/inbound thread storage in public.messages.
+ */
+
+import { simpleParser } from 'mailparser';
+import { createAdminClient } from './supabase/admin';
+import { createSafeImapClient } from './smtp-imap';
+import { buildInternalAccountRecord } from './supabase-dispatch';
+import {
+  ensureFreshGoogleAccessToken,
+  getFreshGmailClientForAccount,
+  GoogleReconnectRequiredError,
+  isInvalidGrantError,
+  markAccountNeedsReconnect,
+} from './google-auth';
+import { dispatchWebhookEvent, dispatchWebhookNonBlocking } from './supabase-webhooks';
+import {
+  classifyTransportError,
+  parseDsnBounceClassification,
+  recordHardBounceAndEnforceKillSwitch,
+  sanitizeTransportError,
+} from './transport-resilience';
+import {
+  evaluateAndEnforceCampaignBounceGuard,
+  evaluateAndEnforceInboxBounceGuard,
+} from './bounce-guard';
+import {
+  getWorkspaceAiSettings,
+  classifyInboundReply,
+  generateReplyDraft,
+} from './supabase-ai-copilot';
+import { sendUniboxReply } from './supabase-unibox';
+import { evaluateAndEnrollSubsequences } from './subsequences';
+import { evaluateAndNotifyInboundReply } from './reply-notifications';
+import { executeReplyAgentForInbound } from './reply-agent-engine';
+import { enforceCampaignAutoSuppression } from './reply-suppression';
+import { classifyUniboxMessage } from './decision-engine';
+import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
+import { logger } from './logger';
+import { recordConnectionEvent, recordJobEvent } from './ops-telemetry';
+
+const GLOBAL_SYNC_LOCK_KEY = '__scalepods_supabase_sync_lock__';
+
+export interface SupabaseSyncResult {
+  success: boolean;
+  syncedAccounts: number;
+  repliesFound: number;
+  bouncesFound: number;
+  autoPausedCampaigns: string[];
+  details: any[];
+}
+
+export function extractCleanEmail(raw: string | undefined | null): string {
+  if (!raw) return '';
+  const match = raw.match(/<([^>]+)>/);
+  if (match && match[1]) {
+    return match[1].trim().toLowerCase();
+  }
+  return raw.replace(/["\r\n]/g, '').trim().toLowerCase();
+}
+
+export function isDeliveryStatusNotification(
+  from: string,
+  subject: string,
+  snippet: string = ''
+): boolean {
+  const lowerFrom = (from || '').toLowerCase();
+  const lowerSub = (subject || '').toLowerCase();
+  const lowerSnippet = (snippet || '').toLowerCase();
+
+  const isBounceSender =
+    lowerFrom.includes('mailer-daemon') ||
+    lowerFrom.includes('postmaster') ||
+    lowerFrom.includes('mail-daemon') ||
+    lowerFrom.includes('delivery-subsystem');
+
+  const isBounceSubject =
+    lowerSub.includes('delivery status notification') ||
+    lowerSub.includes('undelivered mail') ||
+    lowerSub.includes('failure notice') ||
+    lowerSub.includes('returned mail') ||
+    lowerSub.includes('mail delivery failed') ||
+    lowerSub.includes('message not delivered') ||
+    lowerSub.includes('address not found');
+
+  const isBounceSnippet =
+    lowerSnippet.includes('550') ||
+    lowerSnippet.includes('5.1.1') ||
+    lowerSnippet.includes('user unknown') ||
+    lowerSnippet.includes('mailbox unavailable') ||
+    lowerSnippet.includes('recipient rejected');
+
+  return isBounceSender || isBounceSubject || (isBounceSubject && isBounceSnippet);
+}
+
+function extractGmailPayloadBodies(payload: any): { text: string; html: string } {
+  let text = '';
+  let html = '';
+
+  function walk(part: any) {
+    if (!part) return;
+    if (part.mimeType === 'text/plain' && part.body?.data) {
+      try {
+        text += Buffer.from(part.body.data, 'base64url').toString('utf8');
+      } catch (_) {}
+    } else if (part.mimeType === 'text/html' && part.body?.data) {
+      try {
+        html += Buffer.from(part.body.data, 'base64url').toString('utf8');
+      } catch (_) {}
+    }
+
+    if (part.parts && Array.isArray(part.parts)) {
+      for (const subPart of part.parts) {
+        walk(subPart);
+      }
+    }
+  }
+
+  walk(payload);
+  return { text, html };
+}
+
+function normalizeReplySubject(subject: string | undefined | null): string {
+  if (!subject) return '';
+  let s = String(subject).trim().toLowerCase();
+  while (/^(?:re|fwd?|aw|sv|vs)\s*:\s*/i.test(s)) {
+    s = s.replace(/^(?:re|fwd?|aw|sv|vs)\s*:\s*/i, '').trim();
+  }
+  return s.replace(/\s+/g, ' ');
+}
+
+/**
+ * Finds a matching campaign_lead row in the workspace for incoming message headers.
+ * Priority: 1) In-Reply-To / References Message-ID, 2) Thread-ID, 3) Normalized Subject + Prospect Email, 4) Bounce snippet email.
+ */
+async function findMatchingSupabaseLead(
+  admin: any,
+  workspaceId: string,
+  options: {
+    fromEmail: string;
+    subject?: string | null;
+    inReplyTo?: string | null;
+    references?: string | null;
+    threadId?: string | null;
+    snippet?: string | null;
+    recipientHint?: string | null;
+    bodyText?: string | null;
+  }
+) {
+  const { fromEmail, subject, inReplyTo, references, threadId, snippet, recipientHint, bodyText } = options;
+
+  // 1. Match by RFC Message-ID headers
+  if (inReplyTo) {
+    const { data: matched } = await admin
+      .from('campaign_leads')
+      .select('*, leads(*), campaigns(*)')
+      .eq('workspace_id', workspaceId)
+      .or(`root_message_id.eq.${inReplyTo},last_message_id.eq.${inReplyTo}`)
+      .limit(1);
+
+    if (matched && matched.length > 0) return matched[0];
+  }
+
+  if (references) {
+    const tokens = references.split(/\s+/).filter(Boolean);
+    for (const token of tokens) {
+      const { data: matched } = await admin
+        .from('campaign_leads')
+        .select('*, leads(*), campaigns(*)')
+        .eq('workspace_id', workspaceId)
+        .or(`root_message_id.eq.${token},last_message_id.eq.${token}`)
+        .limit(1);
+
+      if (matched && matched.length > 0) return matched[0];
+    }
+  }
+
+  // 2. Match by Gmail threadId
+  if (threadId) {
+    const { data: matched } = await admin
+      .from('campaign_leads')
+      .select('*, leads(*), campaigns(*)')
+      .eq('workspace_id', workspaceId)
+      .eq('thread_id', threadId)
+      .limit(1);
+
+    if (matched && matched.length > 0) return matched[0];
+  }
+
+  // 3. Match by sender email in leads directory (prioritizing normalized subject match across campaigns)
+  if (fromEmail) {
+    const { data: matchedLeadRecords } = await admin
+      .from('leads')
+      .select('id, email')
+      .eq('workspace_id', workspaceId)
+      .eq('email', fromEmail)
+      .limit(1);
+
+    if (matchedLeadRecords && matchedLeadRecords.length > 0) {
+      const leadId = matchedLeadRecords[0].id;
+      const { data: candidates } = await admin
+        .from('campaign_leads')
+        .select('*, leads(*), campaigns(*)')
+        .eq('workspace_id', workspaceId)
+        .eq('lead_id', leadId)
+        .order('created_at', { ascending: false })
+        .limit(10);
+
+      if (candidates && candidates.length > 0) {
+        const normSub = normalizeReplySubject(subject);
+        if (normSub) {
+          const subjectMatch = candidates.find(
+            (c: any) => normalizeReplySubject(c.last_subject) === normSub
+          );
+          if (subjectMatch) return subjectMatch;
+        }
+        return candidates[0];
+      }
+    }
+  }
+
+  // 4. For bounce notices, extract recipient from DSN Recipient hint, bodyText, or snippet
+  const bounceScanText = [
+    recipientHint || '',
+    bodyText || '',
+    snippet || '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  if (bounceScanText) {
+    const emailMatches = bounceScanText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g);
+    if (emailMatches && emailMatches.length > 0) {
+      for (const email of emailMatches) {
+        const clean = email.toLowerCase().trim();
+        const { data: matchedLeadRecords } = await admin
+          .from('leads')
+          .select('id, email')
+          .eq('workspace_id', workspaceId)
+          .eq('email', clean)
+          .limit(1);
+
+        if (matchedLeadRecords && matchedLeadRecords.length > 0) {
+          const leadId = matchedLeadRecords[0].id;
+          const { data: matched } = await admin
+            .from('campaign_leads')
+            .select('*, leads(*), campaigns(*)')
+            .eq('workspace_id', workspaceId)
+            .eq('lead_id', leadId)
+            .order('created_at', { ascending: false })
+            .limit(1);
+
+          if (matched && matched.length > 0) return matched[0];
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Ingests a single message into the Supabase messages table and processes
+ * reply/bounce state machine transitions.
+ */
+export async function processIncomingSupabaseMessage(params: {
+  account: any;
+  from: string;
+  subject: string;
+  messageId: string;
+  inReplyTo?: string | null;
+  references?: string | null;
+  threadId?: string | null;
+  snippet?: string | null;
+  bodyText?: string | null;
+  bodyHtml?: string | null;
+  headers?: Record<string, string | undefined>;
+  receivedAt?: string;
+}): Promise<{
+  type: 'replied' | 'bounced' | 'ignored';
+  leadId?: string;
+  campaignId?: string;
+  reason?: string;
+}> {
+  const {
+    account,
+    from,
+    subject,
+    messageId,
+    inReplyTo,
+    references,
+    threadId,
+    snippet,
+    bodyText,
+    bodyHtml,
+    headers,
+    receivedAt,
+  } = params;
+
+  const admin = createAdminClient();
+  const fromEmail = extractCleanEmail(from);
+
+  // Ignore self-sent messages & internal echoes from ANY connected sending account / alias in this workspace
+  const { data: wsAccounts } = await admin
+    .from('email_accounts')
+    .select('email, reply_to_email')
+    .eq('workspace_id', account.workspace_id);
+
+  const internalEmails = new Set<string>([account.email.toLowerCase().trim()]);
+  if (account.reply_to_email) internalEmails.add(String(account.reply_to_email).toLowerCase().trim());
+  for (const row of wsAccounts || []) {
+    if (row.email) internalEmails.add(String(row.email).toLowerCase().trim());
+    if (row.reply_to_email) internalEmails.add(String(row.reply_to_email).toLowerCase().trim());
+  }
+
+  if (fromEmail && internalEmails.has(fromEmail)) {
+    return { type: 'ignored', reason: 'Self-sent workspace message ignored' };
+  }
+
+  const bounceInfo = parseDsnBounceClassification({
+    from,
+    subject,
+    headers,
+    snippet: snippet || '',
+    bodyText: bodyText || '',
+    bodyHtml: bodyHtml || '',
+  });
+  const isBounce = bounceInfo.isBounce;
+
+  const matchedLead = await findMatchingSupabaseLead(admin, account.workspace_id, {
+    fromEmail,
+    subject,
+    inReplyTo,
+    references,
+    threadId,
+    snippet,
+    bodyText,
+    recipientHint: bounceInfo.recipientEmail,
+  } as any);
+
+  const nowIso = receivedAt || new Date().toISOString();
+  const threadKey =
+    matchedLead?.root_message_id ||
+    threadId ||
+    inReplyTo ||
+    messageId;
+
+  // Cap synced inbound message body at 150 KB to prevent database bloat from giant chains
+  const MAX_BODY_CHARS = 150 * 1024;
+  const TRUNC_MARKER = '\n\n[Truncated — message exceeded 150 KB]';
+  const safeBodyHtml =
+    bodyHtml && bodyHtml.length > MAX_BODY_CHARS
+      ? `${bodyHtml.slice(0, MAX_BODY_CHARS)}${TRUNC_MARKER}`
+      : bodyHtml || null;
+  const rawText = bodyText || snippet || '';
+  const safeBodyText =
+    rawText.length > MAX_BODY_CHARS ? `${rawText.slice(0, MAX_BODY_CHARS)}${TRUNC_MARKER}` : rawText;
+
+  // 1. Ingest inbound message into messages store (idempotent upsert)
+  let insertedMsgId: string | null = null;
+  let existingTriagedAt: string | null = null;
+  try {
+    const { data: upsertedMsg } = await admin
+      .from('messages')
+      .upsert(
+        {
+          workspace_id: account.workspace_id,
+          email_account_id: account.id,
+          campaign_id: matchedLead?.campaign_id || null,
+          campaign_lead_id: matchedLead?.id || null,
+          lead_id: matchedLead?.lead_id || null,
+          thread_key: threadKey,
+          direction: 'inbound',
+          from_email: fromEmail,
+          to_email: account.email,
+          subject: subject || 'No Subject',
+          body_html: safeBodyHtml,
+          body_text: safeBodyText,
+          message_id: messageId,
+          in_reply_to: inReplyTo || null,
+          is_read: false,
+          received_at: nowIso,
+        },
+        { onConflict: 'email_account_id,message_id' }
+      )
+      .select('id, triaged_at')
+      .maybeSingle();
+
+    insertedMsgId = upsertedMsg?.id || null;
+    existingTriagedAt = upsertedMsg?.triaged_at || null;
+  } catch (msgErr) {
+    console.error('Failed to upsert inbound message into messages table:', msgErr);
+  }
+
+  if (!matchedLead) {
+    return { type: 'ignored', reason: 'No matching outreach lead found' };
+  }
+
+  const campaign = matchedLead.campaigns;
+
+  // Universal Background Pre-Sync (Slice 27A):
+  // Credit-safe invariant: triage inbound emails linked to ANY workspace campaign
+  // (active, paused, or completed) that have not already been triaged (`triaged_at IS NULL`),
+  // while excluding purely organic / non-campaign emails.
+  let preSyncTriage: Awaited<ReturnType<typeof classifyUniboxMessage>> | null = null;
+  if (!isBounce && insertedMsgId && !existingTriagedAt && matchedLead.campaign_id) {
+    try {
+      preSyncTriage = await classifyUniboxMessage({
+        prospectEmail: matchedLead.leads?.email || fromEmail,
+        subject,
+        body: safeBodyText || snippet || subject || '',
+      });
+      const triagedNowIso = new Date().toISOString();
+      await admin
+        .from('messages')
+        .update({
+          detected_intent: preSyncTriage.crm_intent,
+          ai_confidence: preSyncTriage.confidence,
+          urgency_score: preSyncTriage.urgency_score,
+          classifier_model: preSyncTriage.classifier_model,
+          triaged_at: triagedNowIso,
+        })
+        .eq('id', insertedMsgId);
+
+      if (
+        matchedLead.crm_status === 'lead' &&
+        preSyncTriage.legacy_crm_status !== 'lead' &&
+        preSyncTriage.confidence >= 0.7
+      ) {
+        await admin
+          .from('campaign_leads')
+          .update({
+            crm_status: preSyncTriage.legacy_crm_status,
+            updated_at: triagedNowIso,
+          })
+          .eq('id', matchedLead.id);
+        matchedLead.crm_status = preSyncTriage.legacy_crm_status;
+      }
+    } catch (preSyncErr) {
+      console.warn('[reply-sync] Pre-sync triage skipped:', preSyncErr);
+    }
+  }
+
+  // 2. Handle BOUNCE (Hard 5.x.x vs Soft 4.x.x DSN classification)
+  if (isBounce) {
+    if (bounceInfo.severity === 'soft') {
+      const softMsg = sanitizeTransportError(bounceInfo.reason || 'Soft bounce (4.x.x deferred)');
+      await admin
+        .from('campaign_leads')
+        .update({
+          last_error: softMsg,
+          last_dispatch_error: softMsg,
+          updated_at: nowIso,
+        })
+        .eq('id', matchedLead.id);
+
+      return {
+        type: 'ignored',
+        leadId: matchedLead.id,
+        campaignId: matchedLead.campaign_id,
+        reason: softMsg,
+      };
+    }
+
+    if (matchedLead.status === 'bounced') {
+      return { type: 'ignored', reason: 'Lead already marked bounced' };
+    }
+
+    const leadEmail = matchedLead.leads?.email || bounceInfo.recipientEmail || fromEmail;
+    try {
+      await recordHardBounceAndEnforceKillSwitch({
+        workspaceId: account.workspace_id,
+        campaignId: matchedLead.campaign_id,
+        campaignLeadId: matchedLead.id,
+        leadId: matchedLead.lead_id,
+        leadEmail,
+        emailAccountId: account.id,
+        reason: bounceInfo.reason || snippet || 'Delivery Status Notification (Hard Bounce)',
+        nowIso,
+      });
+    } catch (bgErr) {
+      console.warn('Hard bounce kill-switch handling error:', bgErr);
+    }
+
+    return {
+      type: 'bounced',
+      leadId: matchedLead.id,
+      campaignId: matchedLead.campaign_id,
+      reason: bounceInfo.reason || 'DSN Hard Bounce recorded',
+    };
+  }
+
+  // 3. Handle REPLY
+  if (matchedLead.status !== 'replied') {
+    const shouldStop = campaign ? campaign.stop_on_reply !== false : true;
+
+    await admin
+      .from('campaign_leads')
+      .update({
+        status: 'replied',
+        replied_at: nowIso,
+        dispatch_lock_until: null,
+        next_send_at: shouldStop ? null : matchedLead.next_send_at,
+        updated_at: nowIso,
+      })
+      .eq('id', matchedLead.id);
+
+    // Fire email.replied webhook non-blocking
+    dispatchWebhookNonBlocking(account.workspace_id, 'email.replied', {
+      campaign_lead_id: matchedLead.id,
+      campaign_id: matchedLead.campaign_id,
+      lead_email: matchedLead.leads?.email || fromEmail,
+      from_email: fromEmail,
+      subject,
+      snippet: snippet || (bodyText || '').substring(0, 200),
+      message_id: messageId,
+      thread_key: threadKey,
+      timestamp: Date.now(),
+    });
+
+    // 4. Stage 1 & Stage 2 Two-Stage Inbound Triage
+    let detectedIntentForSubseq: string | null = null;
+    try {
+      const aiSettings = await getWorkspaceAiSettings(account.workspace_id);
+      if (aiSettings.auto_classify_enabled) {
+        const { data: lastOut } = await admin
+          .from('messages')
+          .select('subject, body_text')
+          .eq('workspace_id', account.workspace_id)
+          .eq('thread_key', threadKey)
+          .eq('direction', 'outbound')
+          .order('received_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        const lastOutboundTouch = lastOut
+          ? `${lastOut.subject ? `Subject: ${lastOut.subject}\n` : ''}${lastOut.body_text || ''}`
+          : null;
+
+        const classification = preSyncTriage
+          ? {
+              crm_intent: (preSyncTriage.crm_intent === 'newsletter_or_system'
+                ? 'lead'
+                : preSyncTriage.crm_intent) as any,
+              confidence: preSyncTriage.confidence,
+              probabilities: preSyncTriage.probabilities,
+              is_auto_reply_prob: preSyncTriage.is_auto_reply_prob,
+              needs_escalation_prob: preSyncTriage.needs_escalation_prob,
+              urgency_score: preSyncTriage.urgency_score,
+              classifier_model: (preSyncTriage.classifier_model === 'gpt-6-luna' ||
+              preSyncTriage.classifier_model === 'google/gemini-decision-1' ||
+              preSyncTriage.classifier_model === 'heuristic'
+                ? preSyncTriage.classifier_model
+                : 'gemini-decision-1') as any,
+              input_tokens: preSyncTriage.input_tokens,
+              detected_intent: (preSyncTriage.legacy_crm_status === 'unsubscribe'
+                ? 'not_interested'
+                : preSyncTriage.legacy_crm_status) as any,
+              confidence_score: preSyncTriage.confidence,
+              is_unsubscribe_intent: preSyncTriage.is_unsubscribe_intent,
+              reasoning: `Pre-synced via ${preSyncTriage.classifier_model} (intent=${preSyncTriage.crm_intent}, conf=${preSyncTriage.confidence.toFixed(2)})`,
+            }
+          : await classifyInboundReply({
+              workspaceId: account.workspace_id,
+              inboundBody: bodyText || snippet || subject || '',
+              subject,
+              lastOutboundTouch,
+              prospectEmail: matchedLead.leads?.email || fromEmail,
+            });
+        if (classification.confidence_score >= aiSettings.classify_confidence_threshold) {
+          detectedIntentForSubseq = classification.detected_intent;
+        }
+
+        const suppressionRes = await enforceCampaignAutoSuppression({
+          workspaceId: account.workspace_id,
+          campaignId: matchedLead.campaign_id,
+          campaignLeadId: matchedLead.id,
+          prospectEmail: matchedLead.leads?.email || fromEmail,
+          crmIntent: classification.crm_intent,
+          isUnsubscribeIntent: classification.is_unsubscribe_intent,
+          isAutoReplyProb: classification.is_auto_reply_prob,
+          nowIso,
+        });
+
+        // HARD UNSUBSCRIBE & CAMPAIGN AUTO-SUPPRESSION RULE (unsubscribe, wrong_person, etc.)
+        if (
+          suppressionRes.suppressed ||
+          classification.is_unsubscribe_intent ||
+          classification.crm_intent === 'unsubscribe'
+        ) {
+          const finalCrmStatus = suppressionRes.matchedStatus || 'unsubscribe';
+          detectedIntentForSubseq = finalCrmStatus;
+
+          dispatchWebhookNonBlocking(account.workspace_id, 'lead.status_changed', {
+            campaign_lead_id: matchedLead.id,
+            campaign_id: matchedLead.campaign_id,
+            crm_status: finalCrmStatus,
+            previous_status: matchedLead.crm_status,
+            confidence: classification.confidence_score,
+          });
+
+          // Log skipped run on Reply Agent if assigned, without calling Stage 2 LLM
+          await executeReplyAgentForInbound({
+            workspaceId: account.workspace_id,
+            campaignId: matchedLead.campaign_id,
+            campaignName: campaign?.name || null,
+            campaignLeadId: matchedLead.id,
+            leadId: matchedLead.lead_id,
+            prospectEmail: matchedLead.leads?.email || fromEmail,
+            prospectName: [matchedLead.leads?.first_name, matchedLead.leads?.last_name]
+              .filter(Boolean)
+              .join(' '),
+            companyName: matchedLead.leads?.company || null,
+            threadKey,
+            messageKey: insertedMsgId || messageId,
+            preferredAccountId: account.id,
+            subject,
+            inboundBody: bodyText || snippet || '',
+            lastOutboundTouch,
+            triage: classification,
+          }).catch(() => {});
+
+          await evaluateAndNotifyInboundReply({
+            workspaceId: account.workspace_id,
+            messageKey: insertedMsgId || messageId,
+            preferredAccountId: account.id,
+            campaignId: matchedLead.campaign_id,
+            campaignName: campaign?.name || null,
+            prospectName: [matchedLead.leads?.first_name, matchedLead.leads?.last_name].filter(Boolean).join(' '),
+            prospectEmail: matchedLead.leads?.email || fromEmail,
+            detectedIntent: finalCrmStatus === 'wrong_person' ? 'wrong_person' : 'not_interested',
+            snippet: snippet || bodyText || subject || '',
+            threadKey,
+          }).catch(() => {});
+
+          // Invariant: NEVER draft or auto-send a reply when suppressed by auto-suppression rules
+          return {
+            type: 'replied',
+            leadId: matchedLead.id,
+            campaignId: matchedLead.campaign_id,
+            reason: `Auto-suppressed (${finalCrmStatus}) by gemini-decision-1 rules`,
+          };
+        }
+
+        // AUTO-CRM STATUS UPDATE (for non-suppressed intents):
+        const crmToPersist =
+          classification.crm_intent === 'wrong_person'
+            ? 'wrong_person'
+            : classification.detected_intent;
+        if (classification.confidence_score >= aiSettings.classify_confidence_threshold) {
+          await admin
+            .from('campaign_leads')
+            .update({
+              crm_status: crmToPersist,
+              updated_at: nowIso,
+            })
+            .eq('id', matchedLead.id);
+
+          dispatchWebhookNonBlocking(account.workspace_id, 'lead.status_changed', {
+            campaign_lead_id: matchedLead.id,
+            campaign_id: matchedLead.campaign_id,
+            crm_status: crmToPersist,
+            previous_status: matchedLead.crm_status,
+            confidence: classification.confidence_score,
+          });
+        }
+
+        // 4a. Custom AI Reply Agent (passes Stage 1 triage directly)
+        const customAgentRes = await executeReplyAgentForInbound({
+          workspaceId: account.workspace_id,
+          campaignId: matchedLead.campaign_id,
+          campaignName: campaign?.name || null,
+          campaignLeadId: matchedLead.id,
+          leadId: matchedLead.lead_id,
+          prospectEmail: matchedLead.leads?.email || fromEmail,
+          prospectName: [matchedLead.leads?.first_name, matchedLead.leads?.last_name]
+            .filter(Boolean)
+            .join(' '),
+          companyName: matchedLead.leads?.company || null,
+          threadKey,
+          messageKey: insertedMsgId || messageId,
+          preferredAccountId: account.id,
+          subject,
+          inboundBody: bodyText || snippet || '',
+          lastOutboundTouch,
+          detectedIntent: classification.detected_intent,
+          isUnsubscribeIntent: classification.is_unsubscribe_intent,
+          triage: classification,
+        });
+
+        // Stage 2 Conditional Gate for Workspace AI Copilot fallback:
+        const isActionableForDraft =
+          ['interested', 'meeting_booked', 'question', 'objection', 'lead'].includes(
+            classification.crm_intent
+          ) &&
+          classification.is_auto_reply_prob < 0.75 &&
+          !classification.is_unsubscribe_intent;
+
+        if (
+          !customAgentRes.handled &&
+          isActionableForDraft &&
+          aiSettings.auto_reply_mode === 'draft_only' &&
+          ['interested', 'meeting_booked', 'question', 'objection'].includes(classification.crm_intent)
+        ) {
+          await generateReplyDraft({
+            workspaceId: account.workspace_id,
+            threadKey,
+            tone: 'concise',
+            triggerMessageId: insertedMsgId || undefined,
+            triage: classification,
+          });
+        } else if (!customAgentRes.handled && isActionableForDraft && aiSettings.auto_reply_mode === 'autopilot') {
+          const { count: autoSentCount } = await admin
+            .from('ai_reply_drafts')
+            .select('id', { count: 'exact', head: true })
+            .eq('thread_key', threadKey)
+            .eq('status', 'auto_sent');
+
+          const canAutopilot =
+            classification.detected_intent === 'interested' &&
+            classification.confidence >= 0.8 &&
+            (autoSentCount || 0) < aiSettings.max_autopilot_replies_per_thread;
+
+          if (canAutopilot) {
+            const draft = await generateReplyDraft({
+              workspaceId: account.workspace_id,
+              threadKey,
+              tone: 'concise',
+              triggerMessageId: insertedMsgId || undefined,
+              triage: classification,
+            });
+
+            const replyRes = await sendUniboxReply({
+              workspaceId: account.workspace_id,
+              threadKey,
+              bodyText: draft.suggested_body,
+            });
+
+            if (replyRes.success) {
+              await admin
+                .from('ai_reply_drafts')
+                .update({ status: 'auto_sent' })
+                .eq('id', draft.id);
+            }
+          } else if (['interested', 'meeting_booked', 'question', 'objection'].includes(classification.crm_intent)) {
+            // Downgrade low-confidence (< 0.80) or capped replies to pending review draft
+            await generateReplyDraft({
+              workspaceId: account.workspace_id,
+              threadKey,
+              tone: 'concise',
+              triggerMessageId: insertedMsgId || undefined,
+              triage: classification,
+            });
+          }
+        }
+      }
+    } catch (aiErr) {
+      console.error('Error during AI auto-triage in reply sync:', aiErr);
+    }
+
+    // 4b. Dispatch configurable reply email notifications (Positive / Negative / OOO / All)
+    try {
+      await evaluateAndNotifyInboundReply({
+        workspaceId: account.workspace_id,
+        messageKey: insertedMsgId || messageId,
+        preferredAccountId: account.id,
+        campaignId: matchedLead.campaign_id,
+        campaignName: campaign?.name || null,
+        prospectName: [matchedLead.leads?.first_name, matchedLead.leads?.last_name].filter(Boolean).join(' '),
+        prospectEmail: matchedLead.leads?.email || fromEmail,
+        detectedIntent: detectedIntentForSubseq || matchedLead.crm_status,
+        snippet: snippet || bodyText || subject || '',
+        threadKey,
+      });
+    } catch (notifErr: any) {
+      console.warn('[reply-sync] Notification dispatch non-fatal error:', notifErr?.message);
+    }
+
+    // 5. Evaluate Campaign Subsequences (Keyword, CRM Status, OOO Auto-Resume)
+    try {
+      await evaluateAndEnrollSubsequences({
+        workspaceId: account.workspace_id,
+        campaignId: matchedLead.campaign_id,
+        campaignLeadId: matchedLead.id,
+        crmStatus: detectedIntentForSubseq || matchedLead.crm_status,
+        inboundText: `${subject || ''}\n${bodyText || snippet || ''}`,
+      });
+    } catch (subErr: any) {
+      console.warn('[reply-sync] Subsequence evaluation non-fatal error:', subErr?.message);
+    }
+
+    return {
+      type: 'replied',
+      leadId: matchedLead.id,
+      campaignId: matchedLead.campaign_id,
+      reason: 'Prospect reply recorded and AI auto-triaged',
+    };
+  }
+
+  return { type: 'ignored', reason: 'Reply already tracked' };
+}
+
+/**
+ * Main synchronization pass across connected inboxes.
+ */
+export async function runSupabaseReplySync(options?: {
+  workspaceId?: string;
+  accountId?: string;
+  limitPerAccount?: number;
+  perAccountTimeoutMs?: number;
+  concurrency?: number;
+}): Promise<SupabaseSyncResult> {
+  const globalObj = globalThis as any;
+  if (globalObj[GLOBAL_SYNC_LOCK_KEY]) {
+    return {
+      success: false,
+      syncedAccounts: 0,
+      repliesFound: 0,
+      bouncesFound: 0,
+      autoPausedCampaigns: [],
+      details: [{ error: 'Sync already running' }],
+    };
+  }
+
+  globalObj[GLOBAL_SYNC_LOCK_KEY] = true;
+  await recordWorkerStart('reply_sync_worker');
+  const admin = createAdminClient();
+  let syncError: string | null = null;
+  let totalProcessed = 0;
+
+  try {
+    let query = admin
+      .from('email_accounts')
+      .select('*')
+      .eq('is_active', true)
+      .in('status', ['connected', 'active'])
+      .neq('connection_status', 'needs_reconnect');
+
+    if (options?.workspaceId) {
+      query = query.eq('workspace_id', options.workspaceId);
+    }
+    if (options?.accountId) {
+      query = query.eq('id', options.accountId);
+    }
+
+    const { data: accounts, error: accErr } = await query;
+    if (accErr || !accounts || accounts.length === 0) {
+      return {
+        success: true,
+        syncedAccounts: 0,
+        repliesFound: 0,
+        bouncesFound: 0,
+        autoPausedCampaigns: [],
+        details: [],
+      };
+    }
+
+    let repliesFound = 0;
+    let bouncesFound = 0;
+    const autoPausedCampaigns: string[] = [];
+    const details: any[] = [];
+    const limit = options?.limitPerAccount || 25;
+    const perAccountTimeoutMs = options?.perAccountTimeoutMs ?? 20_000;
+    const workerCount = Math.max(1, Math.min(options?.concurrency ?? 3, accounts.length));
+
+    const syncOneAccount = async (account: any) => {
+      try {
+        const internalAccount = buildInternalAccountRecord(account);
+
+        const lastSyncedTs = account.last_synced_at
+          ? new Date(account.last_synced_at)
+          : new Date(Date.now() - 24 * 3600 * 1000); // Default to last 24h
+
+        let newHistoryId: string | undefined = undefined;
+
+        if (internalAccount.auth_type === 'oauth') {
+          const syncGmailInbox = async (forceRefresh = false): Promise<void> => {
+            if (forceRefresh) {
+              await ensureFreshGoogleAccessToken(account, { forceRefresh: true });
+            }
+            const { gmail } = await getFreshGmailClientForAccount(account);
+            const messageIdsSet = new Set<string>();
+            let activeHistoryId = account.gmail_history_id as string | null;
+
+            // Prefer users.history.list using gmail_history_id incremental cursor with pagination
+            if (activeHistoryId) {
+              try {
+                let pageToken: string | undefined = undefined;
+                let pagesFetched = 0;
+                do {
+                  const histRes: any = await gmail.users.history.list({
+                    userId: 'me',
+                    startHistoryId: activeHistoryId,
+                    historyTypes: ['messageAdded'],
+                    maxResults: 100,
+                    pageToken,
+                  });
+                  if (histRes.data.historyId) {
+                    newHistoryId = histRes.data.historyId;
+                  }
+                  if (histRes.data.history) {
+                    for (const h of histRes.data.history) {
+                      if (h.messagesAdded) {
+                        for (const ma of h.messagesAdded) {
+                          if (ma.message?.id) messageIdsSet.add(ma.message.id);
+                        }
+                      }
+                    }
+                  }
+                  pageToken = histRes.data.nextPageToken || undefined;
+                  pagesFetched++;
+                } while (pageToken && pagesFetched < 5);
+              } catch (histErr: any) {
+                if (classifyTransportError(histErr) === 'oauth_unauthorized_401') {
+                  throw histErr;
+                }
+                console.warn(
+                  `Gmail historyId ${activeHistoryId} expired or invalid, falling back to timestamp sync:`,
+                  histErr.message
+                );
+                activeHistoryId = null;
+                messageIdsSet.clear();
+              }
+            }
+
+            // Fallback if no history ID or expired historyId
+            if (!activeHistoryId) {
+              const afterSeconds = Math.floor(lastSyncedTs.getTime() / 1000);
+              const listRes = await gmail.users.messages.list({
+                userId: 'me',
+                q: `in:inbox after:${afterSeconds}`,
+                maxResults: limit,
+              });
+              for (const m of listRes.data.messages || []) {
+                if (m.id) messageIdsSet.add(m.id);
+              }
+
+              try {
+                const profile = await gmail.users.getProfile({ userId: 'me' });
+                newHistoryId = profile.data.historyId || undefined;
+              } catch (_) {}
+            }
+
+            const messageIds = Array.from(messageIdsSet);
+
+            for (const msgId of messageIds) {
+              try {
+                const detail = await gmail.users.messages.get({
+                  userId: 'me',
+                  id: msgId,
+                  format: 'full',
+                });
+
+                const headers = detail.data.payload?.headers || [];
+                const getHeader = (name: string) =>
+                  headers.find((h: any) => h.name?.toLowerCase() === name.toLowerCase())?.value || '';
+
+                const from = getHeader('from');
+                const subject = getHeader('subject');
+                const messageId = getHeader('message-id') || `<gmail-${msgId}@mail.gmail.com>`;
+                const inReplyTo = getHeader('in-reply-to') || null;
+                const references = getHeader('references') || null;
+                const { text, html } = extractGmailPayloadBodies(detail.data.payload);
+
+                const res = await processIncomingSupabaseMessage({
+                  account,
+                  from,
+                  subject,
+                  messageId,
+                  inReplyTo,
+                  references,
+                  threadId: detail.data.threadId || null,
+                  snippet: detail.data.snippet || text.substring(0, 200),
+                  bodyText: text || detail.data.snippet || '',
+                  bodyHtml: html || null,
+                  headers: {
+                    'auto-submitted': getHeader('auto-submitted'),
+                    'content-type': getHeader('content-type'),
+                    'x-failed-recipients': getHeader('x-failed-recipients'),
+                  },
+                  receivedAt: detail.data.internalDate
+                    ? new Date(parseInt(detail.data.internalDate, 10)).toISOString()
+                    : new Date().toISOString(),
+                });
+
+                if (res.type === 'replied') repliesFound++;
+                if (res.type === 'bounced') bouncesFound++;
+                if (res.type !== 'ignored') {
+                  details.push({ accountEmail: account.email, ...res });
+                }
+              } catch (msgErr) {
+                console.warn(`Error fetching Gmail message ${msgId}:`, msgErr);
+              }
+            }
+          };
+
+          try {
+            await syncGmailInbox(false);
+          } catch (gmailSyncErr: any) {
+            if (classifyTransportError(gmailSyncErr) === 'oauth_unauthorized_401') {
+              await syncGmailInbox(true);
+            } else {
+              throw gmailSyncErr;
+            }
+          }
+        } else if (account.imap_enabled !== false) {
+          // IMAP (App Password / Custom IMAP — skipped if configured as SMTP-only)
+          const imapHost = internalAccount.imap_host || 'imap.gmail.com';
+          const imapPort = internalAccount.imap_port || 993;
+          const imapUser = internalAccount.imap_user || account.email;
+          const imapPass = internalAccount.imap_password || internalAccount.app_password;
+
+          if (imapUser && imapPass) {
+            const client = createSafeImapClient({
+              host: imapHost,
+              port: imapPort,
+              user: imapUser,
+              pass: imapPass,
+              label: account.email,
+            });
+
+            try {
+              await client.connect();
+              const lock = await client.getMailboxLock('INBOX');
+
+              try {
+                const mailbox = client.mailbox;
+                if (mailbox && mailbox.exists > 0) {
+                  const total = mailbox.exists;
+                  const startSeq = Math.max(1, total - limit + 1);
+                  const range = `${startSeq}:${total}`;
+
+                  for await (const msg of client.fetch(range, {
+                    envelope: true,
+                    flags: true,
+                    internalDate: true,
+                    source: true,
+                  })) {
+                    const envelope = msg.envelope;
+                    if (!envelope) continue;
+
+                    let fromStr = envelope.from?.[0]
+                      ? `${envelope.from[0].name || ''} <${envelope.from[0].address || ''}>`.trim()
+                      : '';
+                    let subject = envelope.subject || '';
+                    let messageId = envelope.messageId || `<imap-${msg.uid || msg.seq}@${account.email}>`;
+                    let inReplyTo = envelope.inReplyTo || null;
+                    let references = inReplyTo;
+                    let bodyText = '';
+                    let bodyHtml = '';
+
+                    if (msg.source) {
+                      try {
+                        const parsed = await simpleParser(msg.source);
+                        if (parsed.text) bodyText = parsed.text;
+                        if (typeof parsed.html === 'string' && parsed.html) bodyHtml = parsed.html;
+                        if (parsed.subject) subject = parsed.subject;
+                        if (parsed.messageId) messageId = parsed.messageId;
+                        if (parsed.inReplyTo) inReplyTo = parsed.inReplyTo;
+                        if (Array.isArray(parsed.references)) {
+                          references = parsed.references.join(' ');
+                        } else if (parsed.references) {
+                          references = parsed.references;
+                        }
+                        if (parsed.from?.text) fromStr = parsed.from.text;
+                      } catch (parseErr) {
+                        console.warn(`Failed to parse MIME for msg #${msg.seq}:`, parseErr);
+                      }
+                    }
+
+                    let receivedAtStr: string | undefined = undefined;
+                    if (msg.internalDate instanceof Date) {
+                      receivedAtStr = msg.internalDate.toISOString();
+                    } else if (typeof msg.internalDate === 'string') {
+                      receivedAtStr = new Date(msg.internalDate).toISOString();
+                    }
+
+                    const res = await processIncomingSupabaseMessage({
+                      account,
+                      from: fromStr,
+                      subject,
+                      messageId,
+                      inReplyTo,
+                      references,
+                      snippet: bodyText.substring(0, 200) || subject,
+                      bodyText: bodyText || subject,
+                      bodyHtml: bodyHtml || null,
+                      receivedAt: receivedAtStr,
+                    });
+
+                    if (res.type === 'replied') repliesFound++;
+                    if (res.type === 'bounced') bouncesFound++;
+                    if (res.type !== 'ignored') {
+                      details.push({ accountEmail: account.email, ...res });
+                    }
+                  }
+                }
+              } finally {
+                lock.release();
+              }
+
+              await client.logout();
+            } catch (imapErr: any) {
+              if (classifyTransportError(imapErr) === 'auth_permanent') {
+                const reason = sanitizeTransportError(imapErr);
+                await recordConnectionEvent({
+                  workspaceId: account.workspace_id,
+                  channel: 'email',
+                  provider: account.provider,
+                  accountId: account.id,
+                  eventType: 'imap_auth_failed',
+                  errorCode: String(imapErr?.code || 'IMAP_AUTH_FAILED'),
+                  errorMessage: reason,
+                });
+                await markAccountNeedsReconnect(account.id, reason, account.workspace_id);
+                details.push({
+                  accountEmail: account.email,
+                  type: 'needs_reconnect',
+                  error: reason,
+                });
+              } else {
+                await recordConnectionEvent({
+                  workspaceId: account.workspace_id,
+                  channel: 'email',
+                  provider: account.provider,
+                  accountId: account.id,
+                  eventType: 'imap_connection_failed',
+                  errorCode: String(imapErr?.code || 'IMAP_CONN_ERROR'),
+                  errorMessage: imapErr?.message || 'IMAP connection failed',
+                });
+                console.error(`IMAP connection error for ${account.email}:`, imapErr);
+              }
+            } finally {
+              try {
+                client.close();
+              } catch {
+                // Ignore double-close on dropped socket
+              }
+            }
+          }
+        }
+
+        // Update last_synced_at and gmail_history_id cursor
+        const updateCursor: any = { last_synced_at: new Date().toISOString() };
+        if (newHistoryId) {
+          updateCursor.gmail_history_id = newHistoryId;
+        }
+        await admin
+          .from('email_accounts')
+          .update(updateCursor)
+          .eq('id', account.id);
+      } catch (accErr: any) {
+        const cleanErr = sanitizeTransportError(accErr);
+        const cat = classifyTransportError(accErr);
+        if (
+          accErr instanceof GoogleReconnectRequiredError ||
+          isInvalidGrantError(accErr) ||
+          cat === 'auth_permanent' ||
+          cat === 'oauth_unauthorized_401'
+        ) {
+          await markAccountNeedsReconnect(
+            account.id,
+            cleanErr || 'Google OAuth authorization expired or revoked (invalid_grant).',
+            account.workspace_id
+          );
+          details.push({
+            accountEmail: account.email,
+            type: 'needs_reconnect',
+            error: cleanErr || 'invalid_grant',
+          });
+        } else {
+          logger.error({
+            service: 'reply_sync',
+            action: 'account_sync_error',
+            workspace_id: account.workspace_id,
+            account_id: account.id,
+            error: accErr?.message || 'Account sync failed',
+          });
+          details.push({
+            accountEmail: account.email,
+            type: 'error',
+            error: accErr?.message || 'Account sync failed',
+          });
+        }
+      }
+    };
+
+    let nextIdx = 0;
+    const runAccountWithTimeout = async (account: any) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          syncOneAccount(account),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`Account sync timed out after ${perAccountTimeoutMs}ms`)),
+              perAccountTimeoutMs
+            );
+          }),
+        ]);
+      } catch (timeoutErr: any) {
+        details.push({
+          accountEmail: account.email,
+          type: 'timeout',
+          error: timeoutErr?.message || 'Account sync timed out',
+        });
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (nextIdx < accounts.length) {
+          const current = accounts[nextIdx++];
+          await runAccountWithTimeout(current);
+        }
+      })
+    );
+
+    totalProcessed = repliesFound + bouncesFound;
+    await recordJobEvent({
+      queue: 'reply_sync',
+      state: 'completed',
+      workerId: 'reply_sync',
+    });
+    logger.info({
+      service: 'reply_sync',
+      action: 'sync_pass_complete',
+      synced_accounts: accounts.length,
+      replies_found: repliesFound,
+      bounces_found: bouncesFound,
+    });
+    return {
+      success: true,
+      syncedAccounts: accounts.length,
+      repliesFound,
+      bouncesFound,
+      autoPausedCampaigns,
+      details,
+    };
+  } catch (err: any) {
+    syncError = err?.message || 'Sync cycle error';
+    throw err;
+  } finally {
+    await recordWorkerFinish('reply_sync_worker', totalProcessed, syncError);
+    delete (globalThis as any)[GLOBAL_SYNC_LOCK_KEY];
+  }
+}

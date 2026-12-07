@@ -1,0 +1,488 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSessionUser } from '@/lib/email/supabase/server';
+import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
+import { enforceLeadQuotaBeforeInsert, getWorkspaceLeadQuotaStatus } from '@/lib/email/quotas';
+import { MAX_CUSTOM_VARIABLES } from '@/lib/email/lead-importer';
+import { queryInChunks, writeInChunks } from '@/lib/email/chunked-supabase';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
+import { BULK_IMPORT_MAX_JSON_BYTES, readBoundedJson, safeApiError } from '@/lib/email/security';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+export const maxDuration = 300;
+
+export async function GET(request: NextRequest) {
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user, request);
+    const { searchParams } = new URL(request.url);
+    const search = searchParams.get('search')?.toLowerCase().trim() || '';
+    const espType = searchParams.get('espType') || 'all';
+    const verificationStatus = searchParams.get('verificationStatus') || 'all';
+    const crmStatus = searchParams.get('crmStatus') || 'all';
+    const listId = searchParams.get('listId') || 'all';
+
+    const rawLimit = Number(searchParams.get('limit') || 50);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(1, Math.floor(rawLimit)), 100) : 50;
+    const rawPage = searchParams.get('page') ? Number(searchParams.get('page')) : NaN;
+    const rawOffset = Number(searchParams.get('offset') || 0);
+    const offset =
+      Number.isFinite(rawPage) && rawPage >= 1
+        ? (Math.floor(rawPage) - 1) * limit
+        : Number.isFinite(rawOffset)
+        ? Math.max(0, Math.floor(rawOffset))
+        : 0;
+    const page = Math.floor(offset / limit) + 1;
+
+    let filterLeadIds: string[] | null = null;
+    if (listId !== 'all') {
+      const { data: members } = await supabase
+        .from('lead_list_members')
+        .select('lead_id')
+        .eq('list_id', listId);
+      filterLeadIds = (members || []).map((m: any) => m.lead_id).filter(Boolean);
+      if (filterLeadIds.length === 0) {
+        const quota = await getWorkspaceLeadQuotaStatus(workspace.id);
+        return NextResponse.json({
+          success: true,
+          leads: [],
+          total: 0,
+          quota,
+          pagination: { page, limit, offset, total: 0, total_pages: 1, has_more: false },
+        });
+      }
+    }
+
+    if (crmStatus !== 'all') {
+      const { data: clRows } = await supabase
+        .from('campaign_leads')
+        .select('lead_id')
+        .eq('workspace_id', workspace.id)
+        .eq('crm_status', crmStatus);
+      const crmIds = new Set((clRows || []).map((r: any) => r.lead_id).filter(Boolean));
+      filterLeadIds =
+        filterLeadIds !== null
+          ? filterLeadIds.filter((id) => crmIds.has(id))
+          : Array.from(crmIds);
+      if (filterLeadIds.length === 0) {
+        const quota = await getWorkspaceLeadQuotaStatus(workspace.id);
+        return NextResponse.json({
+          success: true,
+          leads: [],
+          total: 0,
+          quota,
+          pagination: { page, limit, offset, total: 0, total_pages: 1, has_more: false },
+        });
+      }
+    }
+
+    const selectCols = `
+        id,
+        email,
+        first_name,
+        last_name,
+        company,
+        job_title,
+        phone,
+        website,
+        esp_type,
+        verification_status,
+        buyer_role,
+        icp_fit_score,
+        scored_at,
+        custom_variables,
+        created_at,
+        campaign_leads (
+          id,
+          campaign_id,
+          status,
+          crm_status,
+          sent_at,
+          replied_at,
+          bounced_at,
+          email_tracking_events (
+            event_type,
+            is_bot
+          )
+        )
+      `;
+
+    let rows: any[] = [];
+    let totalCount = 0;
+
+    const safeWsPromise = supabase
+      .from('leads')
+      .select('id', { count: 'exact', head: true })
+      .eq('workspace_id', workspace.id)
+      .in('verification_status', ['safe', 'valid']);
+    const quotaPromise = getWorkspaceLeadQuotaStatus(workspace.id);
+
+    let safeWsRes: any;
+    let quota: any;
+
+    if (filterLeadIds && filterLeadIds.length > 200) {
+      const [allMatching, sRes, qRes] = await Promise.all([
+        queryInChunks(
+          filterLeadIds,
+          async (chunk) => {
+            let q = supabase
+              .from('leads')
+              .select(selectCols)
+              .eq('workspace_id', workspace.id)
+              .in('id', chunk);
+            if (espType !== 'all') q = q.eq('esp_type', espType);
+            if (verificationStatus !== 'all') q = q.eq('verification_status', verificationStatus);
+            if (search) {
+              q = q.or(
+                `email.ilike.%${search}%,first_name.ilike.%${search}%,last_name.ilike.%${search}%,company.ilike.%${search}%`
+              );
+            }
+            const { data } = await q;
+            return (data || []) as any[];
+          },
+          { chunkSize: 200, concurrency: 4 }
+        ),
+        safeWsPromise,
+        quotaPromise,
+      ]);
+      safeWsRes = sRes;
+      quota = qRes;
+      allMatching.sort((a, b) => {
+        const tDiff = new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        return tDiff !== 0 ? tDiff : String(b.id).localeCompare(String(a.id));
+      });
+      totalCount = allMatching.length;
+      rows = allMatching.slice(offset, offset + limit);
+    } else {
+      const hasFilters =
+        Boolean(filterLeadIds) ||
+        espType !== 'all' ||
+        verificationStatus !== 'all' ||
+        Boolean(search);
+
+      let query = supabase
+        .from('leads')
+        .select(selectCols, hasFilters ? { count: 'exact' } : undefined)
+        .eq('workspace_id', workspace.id)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(offset, offset + limit - 1);
+
+      if (filterLeadIds) {
+        query = query.in('id', filterLeadIds);
+      }
+      if (espType !== 'all') {
+        query = query.eq('esp_type', espType);
+      }
+      if (verificationStatus !== 'all') {
+        query = query.eq('verification_status', verificationStatus);
+      }
+      if (search) {
+        query = query.or(
+          `email.ilike.%${search}%,first_name.ilike.%${search}%,last_name.ilike.%${search}%,company.ilike.%${search}%`
+        );
+      }
+
+      const [leadsRes, sRes, qRes] = await Promise.all([query, safeWsPromise, quotaPromise]);
+      if (leadsRes.error) {
+        return safeApiError(leadsRes.error, { service: 'leads', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+      }
+      safeWsRes = sRes;
+      quota = qRes;
+      rows = leadsRes.data || [];
+      totalCount = hasFilters ? (leadsRes.count ?? rows.length) : (quota?.current_leads ?? rows.length);
+    }
+
+    const openedClIds = new Set<string>();
+    const clickedClIds = new Set<string>();
+    for (const l of rows || []) {
+      const clList = Array.isArray((l as any).campaign_leads) ? (l as any).campaign_leads : [];
+      for (const cl of clList) {
+        const evs = Array.isArray(cl.email_tracking_events) ? cl.email_tracking_events : [];
+        for (const ev of evs) {
+          if (ev.is_bot) continue;
+          if (ev.event_type === 'open') openedClIds.add(cl.id);
+          if (ev.event_type === 'click') clickedClIds.add(cl.id);
+        }
+      }
+    }
+
+    const formatted = (rows || []).map((l: any) => {
+      const clList = Array.isArray(l.campaign_leads) ? l.campaign_leads : [];
+      const primaryCl = clList[0];
+      const opened = clList.some((cl: any) => openedClIds.has(cl.id));
+      const clicked = clList.some((cl: any) => clickedClIds.has(cl.id));
+      const replied = clList.some((cl: any) => cl.status === 'replied' || Boolean(cl.replied_at));
+      const bounced = clList.some((cl: any) => cl.status === 'bounced' || Boolean(cl.bounced_at));
+      const completed = clList.some((cl: any) => cl.status === 'completed');
+      const reachedOut = clList.some(
+        (cl: any) =>
+          Boolean(cl.sent_at) ||
+          ['sent', 'replied', 'bounced', 'unsubscribed', 'completed'].includes(cl.status)
+      );
+      return {
+        id: l.id,
+        email: l.email,
+        first_name: l.first_name || '',
+        last_name: l.last_name || '',
+        company: l.company || '',
+        job_title: l.job_title || '',
+        phone: l.phone || '',
+        website: l.website || '',
+        esp_type: l.esp_type || 'other',
+        verification_status: l.verification_status || 'unverified',
+        buyer_role: l.buyer_role || null,
+        icp_fit_score:
+          l.icp_fit_score !== null && l.icp_fit_score !== undefined
+            ? Number(l.icp_fit_score)
+            : null,
+        scored_at: l.scored_at || null,
+        crm_status: primaryCl?.crm_status || 'lead',
+        campaign_status: primaryCl?.status || 'none',
+        campaigns_count: clList.length,
+        opened,
+        clicked,
+        replied,
+        bounced,
+        completed,
+        reached_out: reachedOut,
+        custom_variables: l.custom_variables || {},
+        created_at: l.created_at,
+      };
+    });
+
+    const summary = {
+      total: quota?.current_leads ?? totalCount,
+      verified_safe:
+        safeWsRes.count ??
+        formatted.filter((l) => l.verification_status === 'safe' || l.verification_status === 'valid').length,
+      interested: formatted.filter((l) => ['interested', 'meeting_booked', 'meeting_completed', 'won'].includes(l.crm_status)).length,
+      bounced: formatted.filter((l) => l.bounced).length,
+      completed: formatted.filter((l) => l.completed).length,
+      reached_out: formatted.filter((l) => l.reached_out).length,
+    };
+
+    const totalPages = Math.max(1, Math.ceil(totalCount / limit));
+
+    return NextResponse.json({
+      success: true,
+      leads: formatted,
+      summary,
+      quota,
+      total: totalCount,
+      pagination: {
+        page,
+        limit,
+        offset,
+        total: totalCount,
+        total_pages: totalPages,
+        has_more: offset + formatted.length < totalCount,
+      },
+    });
+  } catch (err: any) {
+    const wsErr = handleWorkspaceError(err);
+    if (wsErr) return wsErr;
+    return safeApiError(err, { service: 'leads', action: 'handler_error', fallbackMessage: 'Failed to fetch master leads', request });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user, request);
+    const rateLimited = await enforcePersistentRateLimit({
+      namespace: 'leads_bulk_import',
+      limit: 10,
+      windowMs: 60_000,
+      userId: workspace.id,
+      request,
+    });
+    if (rateLimited) return rateLimited;
+
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, {
+      maxBytes: BULK_IMPORT_MAX_JSON_BYTES,
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
+    const rawLeads = Array.isArray(body.leads) ? body.leads : null;
+    if (!rawLeads) {
+      return NextResponse.json(
+        { success: false, error: 'Expected "leads" array in payload' },
+        { status: 400 }
+      );
+    }
+
+    const MAX_CUSTOM_VARS_BYTES = 8192;
+    const submittedCustomKeys = new Set<string>();
+    for (const item of rawLeads) {
+      if (item && typeof item.custom_variables === 'object' && item.custom_variables) {
+        if (Buffer.byteLength(JSON.stringify(item.custom_variables), 'utf8') > MAX_CUSTOM_VARS_BYTES) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: 'Lead custom_variables exceeds 8 KB maximum serialized size limit.',
+            },
+            { status: 400 }
+          );
+        }
+        for (const [k, val] of Object.entries(item.custom_variables)) {
+          if (k) submittedCustomKeys.add(k);
+          if (typeof val === 'string' && val.length > 500) {
+            item.custom_variables[k] = `${val.slice(0, 497)}...`;
+          }
+        }
+      }
+    }
+    if (submittedCustomKeys.size > MAX_CUSTOM_VARIABLES) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Maximum of ${MAX_CUSTOM_VARIABLES} custom variables allowed per import (received ${submittedCustomKeys.size}).`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const validLeadsMap = new Map<string, any>();
+    let invalidCount = 0;
+
+    for (const item of rawLeads) {
+      const email = typeof item?.email === 'string' ? item.email.toLowerCase().trim() : '';
+      if (!email || !emailRegex.test(email)) {
+        invalidCount++;
+        continue;
+      }
+      if (!validLeadsMap.has(email)) {
+        validLeadsMap.set(email, {
+          workspace_id: workspace.id,
+          email,
+          first_name: item.first_name?.trim() || null,
+          last_name: item.last_name?.trim() || null,
+          company: item.company?.trim() || null,
+          phone: item.phone?.trim() || null,
+          job_title: item.job_title?.trim() || null,
+          website: item.website?.trim() || null,
+          custom_fields:
+            typeof item.custom_fields === 'object' && item.custom_fields ? item.custom_fields : {},
+          custom_variables:
+            typeof item.custom_variables === 'object' && item.custom_variables
+              ? item.custom_variables
+              : {},
+        });
+      }
+    }
+
+    const normalizedLeads = Array.from(validLeadsMap.values());
+    if (normalizedLeads.length === 0) {
+      return NextResponse.json(
+        { success: false, error: 'No valid email addresses found', invalid: invalidCount },
+        { status: 400 }
+      );
+    }
+
+    const lookupKeys = Array.from(
+      new Set(
+        normalizedLeads.flatMap((l) => {
+          const domain = l.email.split('@')[1] || '';
+          return domain ? [l.email, domain] : [l.email];
+        })
+      )
+    );
+    const blocklistRows = await queryInChunks(
+      lookupKeys,
+      async (chunk) => {
+        const { data } = await supabase
+          .from('global_blocklist')
+          .select('value')
+          .eq('workspace_id', workspace.id)
+          .in('value', chunk);
+        return (data || []) as Array<{ value: string }>;
+      },
+      { chunkSize: 200, concurrency: 4 }
+    );
+    const blockedValues = new Set(
+      blocklistRows.map((b: any) => String(b.value || '').toLowerCase().trim())
+    );
+
+    const nonBlockedLeads = normalizedLeads.filter((l) => {
+      const domain = l.email.split('@')[1] || '';
+      return !blockedValues.has(l.email) && !blockedValues.has(domain);
+    });
+    const blockedCount = normalizedLeads.length - nonBlockedLeads.length;
+
+    const quotaCheck = await enforceLeadQuotaBeforeInsert(
+      workspace.id,
+      nonBlockedLeads.map((l) => l.email)
+    );
+    if (!quotaCheck.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: quotaCheck.error,
+          code: 'LEAD_QUOTA_EXCEEDED',
+          current_leads: quotaCheck.current_leads,
+          max_leads: quotaCheck.max_leads,
+          remaining_leads: quotaCheck.remaining_leads,
+          attempted_new_leads: quotaCheck.attempted_new_leads,
+        },
+        { status: 400 }
+      );
+    }
+
+    let leadIds: string[] = [];
+    if (nonBlockedLeads.length > 0) {
+      await writeInChunks(
+        nonBlockedLeads,
+        async (chunk) => {
+          const { error: upsertErr } = await supabase.from('leads').upsert(chunk, {
+            onConflict: 'workspace_id,email',
+            ignoreDuplicates: false,
+          });
+          if (upsertErr) throw new Error(upsertErr.message);
+        },
+        { chunkSize: 500, concurrency: 2 }
+      );
+
+      const emailsList = nonBlockedLeads.map((l) => l.email);
+      const allMatched = await queryInChunks(
+        emailsList,
+        async (chunk) => {
+          const { data } = await supabase
+            .from('leads')
+            .select('id')
+            .eq('workspace_id', workspace.id)
+            .in('email', chunk);
+          return (data || []) as Array<{ id: string }>;
+        },
+        { chunkSize: 200, concurrency: 4 }
+      );
+      leadIds = allMatched.map((r) => r.id);
+    }
+
+    const updatedQuota = await getWorkspaceLeadQuotaStatus(workspace.id);
+
+    return NextResponse.json({
+      success: true,
+      imported: quotaCheck.attempted_new_leads,
+      duplicates: quotaCheck.existing_leads,
+      blocked_dnc: blockedCount,
+      invalid: invalidCount,
+      total_submitted: rawLeads.length,
+      leadIds,
+      quota: updatedQuota,
+    });
+  } catch (err: any) {
+    const wsErr = handleWorkspaceError(err);
+    if (wsErr) return wsErr;
+    return safeApiError(err, { service: 'leads', action: 'handler_error', fallbackMessage: 'Failed to import leads', request });
+  }
+}

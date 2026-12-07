@@ -1,0 +1,221 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/email/security';
+import { getSessionUser } from '@/lib/email/supabase/server';
+import { getActiveWorkspace } from '@/lib/email/workspace';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const params = await context.params;
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user);
+
+    // Verify campaign in workspace
+    const { data: campaign, error: campErr } = await supabase
+      .from('campaigns')
+      .select('id, name, status, created_at')
+      .eq('id', params.id)
+      .eq('workspace_id', workspace.id)
+      .single();
+
+    if (campErr || !campaign) {
+      return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
+    }
+
+    // Fetch leads, steps, messages, and tracking events in parallel
+    const [leadsRes, stepsRes, messagesRes, trackingRes] = await Promise.all([
+      supabase
+        .from('campaign_leads')
+        .select('id, status, current_step_order, crm_status, sent_at, replied_at, bounced_at, unsubscribed_at')
+        .eq('campaign_id', campaign.id)
+        .eq('workspace_id', workspace.id),
+      supabase
+        .from('campaign_steps')
+        .select('*')
+        .eq('campaign_id', campaign.id)
+        .order('step_order', { ascending: true }),
+      supabase
+        .from('messages')
+        .select('id, direction, received_at')
+        .eq('campaign_id', campaign.id)
+        .eq('workspace_id', workspace.id),
+      supabase
+        .from('email_tracking_events')
+        .select('campaign_lead_id, event_type, occurred_at')
+        .eq('campaign_id', campaign.id)
+        .eq('workspace_id', workspace.id)
+        .eq('is_bot', false),
+    ]);
+
+    const leads = leadsRes.data || [];
+    const steps = stepsRes.data || [];
+    const messages = messagesRes.data || [];
+    const trackingEvents = trackingRes.data || [];
+
+    const totalEnrolled = leads.length;
+    let totalSent = 0;
+    let totalReplied = 0;
+    let totalBounced = 0;
+    let totalUnsubscribed = 0;
+    let totalPending = 0;
+    let totalPositive = 0;
+    let totalOpportunities = 0;
+
+    for (const l of leads) {
+      const isPositive = ['interested', 'meeting_booked', 'won'].includes(l.crm_status);
+      const isOpp = ['meeting_booked', 'won'].includes(l.crm_status);
+      if (isPositive) totalPositive++;
+      if (isOpp) totalOpportunities++;
+
+      if (l.status === 'replied' || l.replied_at) {
+        totalReplied++;
+        totalSent++;
+      } else if (l.status === 'bounced' || l.bounced_at) {
+        totalBounced++;
+        totalSent++;
+      } else if (l.status === 'unsubscribed' || l.unsubscribed_at) {
+        totalUnsubscribed++;
+        if (l.sent_at) totalSent++;
+      } else if (l.status === 'sent' || l.sent_at) {
+        totalSent++;
+      } else {
+        totalPending++;
+      }
+    }
+
+    const replyRate = totalSent > 0 ? Math.min(100, (totalReplied / totalSent) * 100).toFixed(1) : '0.0';
+    const bounceRate = totalSent > 0 ? Math.min(100, (totalBounced / totalSent) * 100).toFixed(1) : '0.0';
+    const positiveRate = totalReplied > 0 ? Math.min(100, (totalPositive / totalReplied) * 100).toFixed(1) : '0.0';
+
+    // Compute live human Open and Click metrics from email_tracking_events (deduplicated per sent lead)
+    const sentLeadIdSet = new Set(
+      leads
+        .filter((l) => Boolean(l.sent_at) || ['sent', 'replied', 'bounced', 'completed'].includes(l.status))
+        .map((l) => l.id)
+    );
+    const uniqueOpenLeads = new Set(
+      trackingEvents
+        .filter((e) => e.event_type === 'open' && (!sentLeadIdSet.size || sentLeadIdSet.has(e.campaign_lead_id)))
+        .map((e) => e.campaign_lead_id)
+    );
+    const uniqueClickLeads = new Set(
+      trackingEvents
+        .filter((e) => e.event_type === 'click' && (!sentLeadIdSet.size || sentLeadIdSet.has(e.campaign_lead_id)))
+        .map((e) => e.campaign_lead_id)
+    );
+
+    const totalUniqueOpens = uniqueOpenLeads.size;
+    const totalUniqueClicks = uniqueClickLeads.size;
+    const openRate = totalSent > 0 ? Math.min(100, (totalUniqueOpens / totalSent) * 100).toFixed(1) : '0.0';
+    const clickRate = totalSent > 0 ? Math.min(100, (totalUniqueClicks / totalSent) * 100).toFixed(1) : '0.0';
+
+    // Per-step breakdown
+    const stepBreakdown = steps.map((s) => {
+      // A lead has sent step s.step_order only if it advanced beyond s.step_order,
+      // or is at s.step_order and no longer pending/queued (i.e. sent/replied/bounced/completed).
+      const stepLeads = leads.filter((l) => {
+        const order = l.current_step_order || 1;
+        if (order > s.step_order) return true;
+        if (order === s.step_order && l.status !== 'pending' && l.status !== 'queued') {
+          return Boolean(l.sent_at || ['sent', 'replied', 'bounced', 'completed'].includes(l.status));
+        }
+        return false;
+      });
+      const stepSent = stepLeads.length;
+      const stepLeadIds = new Set(stepLeads.map((l) => l.id));
+      const stepOpens = Array.from(uniqueOpenLeads).filter((id) => stepLeadIds.has(id)).length;
+      const stepClicks = Array.from(uniqueClickLeads).filter((id) => stepLeadIds.has(id)).length;
+      const stepReplied = leads.filter((l) => (l.current_step_order || 1) === s.step_order && (l.status === 'replied' || l.replied_at)).length;
+      const stepPositive = leads.filter(
+        (l) => (l.current_step_order || 1) === s.step_order && ['interested', 'meeting_booked', 'won'].includes(l.crm_status)
+      ).length;
+      const stepOpps = leads.filter(
+        (l) => (l.current_step_order || 1) === s.step_order && ['meeting_booked', 'won'].includes(l.crm_status)
+      ).length;
+      const stepRate = stepSent > 0 ? ((stepReplied / stepSent) * 100).toFixed(1) : '0.0';
+      const stepOpenRate = stepSent > 0 ? ((stepOpens / stepSent) * 100).toFixed(1) : '0.0';
+      const stepClickRate = stepSent > 0 ? ((stepClicks / stepSent) * 100).toFixed(1) : '0.0';
+
+      return {
+        step_order: s.step_order,
+        schedule_mode: s.schedule_mode,
+        variants_count: s.variants?.length || 1,
+        sent: stepSent,
+        opened: stepOpens,
+        open_rate: `${stepOpenRate}%`,
+        clicked: stepClicks,
+        click_rate: `${stepClickRate}%`,
+        replied: stepReplied,
+        reply_rate: `${stepRate}%`,
+        positive_replies: stepPositive,
+        opportunities: stepOpps,
+      };
+    });
+
+    // Build 14-day daily time-series for Campaign Analytics graphs
+    const days: string[] = [];
+    for (let i = 13; i >= 0; i--) {
+      days.push(new Date(Date.now() - i * 86400_000).toISOString().slice(0, 10));
+    }
+    const dayMap = new Map<string, { day: string; sent: number; opened: number; clicked: number; replied: number }>();
+    for (const d of days) {
+      dayMap.set(d, { day: d.slice(5), sent: 0, opened: 0, clicked: 0, replied: 0 });
+    }
+    for (const l of leads) {
+      const sKey = l.sent_at ? String(l.sent_at).slice(0, 10) : '';
+      if (sKey && dayMap.has(sKey)) dayMap.get(sKey)!.sent += 1;
+      const rKey = l.replied_at ? String(l.replied_at).slice(0, 10) : '';
+      if (rKey && dayMap.has(rKey)) dayMap.get(rKey)!.replied += 1;
+    }
+    for (const ev of trackingEvents as any[]) {
+      const tsRaw = ev.occurred_at || ev.created_at;
+      const eKey = tsRaw ? String(tsRaw).slice(0, 10) : '';
+      if (eKey && dayMap.has(eKey)) {
+        if (ev.event_type === 'open') dayMap.get(eKey)!.opened += 1;
+        if (ev.event_type === 'click') dayMap.get(eKey)!.clicked += 1;
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      campaign: {
+        id: campaign.id,
+        name: campaign.name,
+        status: campaign.status,
+      },
+      metrics: {
+        total_enrolled: totalEnrolled,
+        total_sent: totalSent,
+        total_opened: totalUniqueOpens,
+        open_rate: `${openRate}%`,
+        total_clicked: totalUniqueClicks,
+        click_rate: `${clickRate}%`,
+        total_replied: totalReplied,
+        total_bounced: totalBounced,
+        total_unsubscribed: totalUnsubscribed,
+        total_pending: totalPending,
+        reply_rate: `${replyRate}%`,
+        bounce_rate: `${bounceRate}%`,
+        positive_reply_rate: `${positiveRate}%`,
+        total_positive_replies: totalPositive,
+        opportunities_count: totalOpportunities,
+        opportunities_value: 0,
+        click_rate_display: `${clickRate}%`,
+        messages_count: messages.length,
+      },
+      daily_series: Array.from(dayMap.values()),
+      step_analytics: stepBreakdown,
+    });
+  } catch (err: any) {
+    console.error('GET /api/campaigns/[id]/analytics error:', err);
+    return safeApiError(err, { service: 'campaigns:[id]:analytics', action: 'handler_error', fallbackMessage: 'Failed to fetch campaign analytics', request });
+  }
+}

@@ -1,12 +1,32 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
+import { emailProxy } from '@/lib/email/proxy';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-fallback-secret-change-this';
 const secret = new TextEncoder().encode(JWT_SECRET);
 
+/** Pages and APIs of the email channel: guarded by lib/email/proxy.ts (Supabase session, CSRF, size caps). */
+const EMAIL_PUBLIC_PAGES = ['/unsubscribe', '/invite/', '/auth/callback', '/privacy-center', '/help', '/contact', '/security', '/refund-policy'];
+const isEmailPath = (p: string) =>
+    p.startsWith('/api/email/') ||
+    p === '/admin/email' ||
+    p.startsWith('/admin/email/') ||
+    EMAIL_PUBLIC_PAGES.some((x) => p === x || p.startsWith(x.endsWith('/') ? x : `${x}/`));
+
+/** Supabase Auth session cookie (sb-<project>-auth-token[.n]) that the email channel needs. */
+const hasSupabaseSession = (request: NextRequest) => request.cookies.getAll().some((c) => c.name.startsWith('sb-') && c.name.includes('auth-token'));
+
+function toLogin(request: NextRequest) {
+    const response = NextResponse.redirect(new URL('/', request.url));
+    response.cookies.delete('auth_token');
+    return response;
+}
+
 export async function proxy(request: NextRequest) {
     const { pathname } = request.nextUrl;
+
+    if (isEmailPath(pathname)) return emailProxy(request);
 
     // Skip static files, images, favicon, etc.
     if (
@@ -33,21 +53,28 @@ export async function proxy(request: NextRequest) {
 
         if (!token) {
             // Redirect to landing page to login
-            const response = NextResponse.redirect(new URL('/', request.url));
-            return response;
+            return NextResponse.redirect(new URL('/', request.url));
         }
 
         try {
             // Verify JWT
             await jwtVerify(token, secret);
-            return NextResponse.next();
         } catch (error) {
             console.error('Invalid token, redirecting:', error);
             // Delete invalid cookie and redirect to login
-            const response = NextResponse.redirect(new URL('/', request.url));
-            response.cookies.delete('auth_token');
-            return response;
+            return toLogin(request);
         }
+
+        if (pathname === '/dashboard/email' || pathname.startsWith('/dashboard/email/')) {
+            // no email (Supabase) session yet, e.g. a session from before the merge: open it for this
+            // signed-in user and come back (never sign the user out of the whole app)
+            if (!hasSupabaseSession(request)) {
+                const next = encodeURIComponent(pathname + request.nextUrl.search);
+                return NextResponse.redirect(new URL(`/api/auth/email-session?next=${next}`, request.url));
+            }
+            return emailProxy(request); // refreshes the Supabase session cookies
+        }
+        return NextResponse.next();
     }
 
     // If on landing page and already logged in, redirect to dashboard
@@ -64,5 +91,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-    matcher: ['/((?!api|_next/static|_next/image|favicon.ico).*)'],
+    matcher: ['/((?!api|_next/static|_next/image|favicon.ico).*)', '/api/email/:path*'],
 };

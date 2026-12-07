@@ -1,0 +1,164 @@
+import Razorpay from 'razorpay';
+import { getPlan as getSaasPlan, type Plan as SaasPlan } from '@/lib/saas/plans';
+
+export type BillingPlanSlug =
+  | 'free'
+  | 'basic_monthly'
+  | 'pro_monthly'
+  | 'enterprise_monthly';
+
+export type PaidBillingPlanSlug = Exclude<BillingPlanSlug, 'free'>;
+
+export interface BillingPlanConfig {
+  slug: BillingPlanSlug;
+  name: string;
+  rank: number;
+  priceInr: number;
+  pricePaise: number;
+  priceLabel: string;
+  annualPriceInr: number;
+  annualPriceLabel: string;
+  maxInboxes: number; // -1 = unlimited
+  maxActiveLeads: number;
+  maxMonthlyEmails: number;
+  monthlyCredits: number;
+  features: {
+    aiUniboxTriage: boolean;
+    aiReplyCopilot: boolean;
+    salesCrm: boolean;
+    webhooksApi: boolean;
+    prioritySupport: boolean;
+  };
+  highlights: string[];
+}
+
+/**
+ * ONE price list for the whole product: the paid tiers come from lib/saas/plans.ts (the same plans the
+ * landing page, /pricing and the dashboard show). Slugs stay as they are because Razorpay subscriptions
+ * and workspace_subscriptions rows refer to them: basic_monthly = Basic, pro_monthly = Growth,
+ * enterprise_monthly = Enterprise. The amount Razorpay charges comes from the Razorpay plan ids in
+ * RAZORPAY_PLAN_BASIC_MONTHLY / _PRO_MONTHLY / _ENTERPRISE_MONTHLY, so create those plans in Razorpay
+ * with these same monthly amounts.
+ */
+const inrLabel = (n: number, per: string) => `₹${n.toLocaleString('en-IN')}/${per}`;
+
+function paidTier(
+  slug: PaidBillingPlanSlug,
+  plan: SaasPlan,
+  rank: number,
+  extra: Pick<BillingPlanConfig, 'maxActiveLeads' | 'monthlyCredits' | 'features'>
+): BillingPlanConfig {
+  const annual = plan.yearlyMonthly * 12;
+  return {
+    slug,
+    name: plan.name,
+    rank,
+    priceInr: plan.monthly,
+    pricePaise: plan.monthly * 100,
+    priceLabel: inrLabel(plan.monthly, 'mo'),
+    annualPriceInr: annual,
+    annualPriceLabel: inrLabel(annual, 'yr'),
+    maxInboxes: plan.limits.mailboxes,
+    maxActiveLeads: extra.maxActiveLeads,
+    maxMonthlyEmails: plan.limits.emails,
+    monthlyCredits: extra.monthlyCredits,
+    features: extra.features,
+    highlights: plan.features.slice(0, 4),
+  };
+}
+
+export const BILLING_PLANS: Record<BillingPlanSlug, BillingPlanConfig> = {
+  free: {
+    slug: 'free',
+    name: 'Free',
+    rank: 0,
+    priceInr: 0,
+    pricePaise: 0,
+    priceLabel: '₹0/mo',
+    annualPriceInr: 0,
+    annualPriceLabel: '₹0/yr',
+    maxInboxes: 1,
+    maxActiveLeads: 500,
+    maxMonthlyEmails: 500,
+    monthlyCredits: 100,
+    features: {
+      aiUniboxTriage: true,
+      aiReplyCopilot: false,
+      salesCrm: false,
+      webhooksApi: false,
+      prioritySupport: false,
+    },
+    highlights: ['1 connected inbox', '500 active leads', '500 monthly emails', 'AI Unibox triage (basic)'],
+  },
+  basic_monthly: paidTier('basic_monthly', getSaasPlan('basic'), 1, {
+    maxActiveLeads: 2500,
+    monthlyCredits: 500,
+    features: { aiUniboxTriage: true, aiReplyCopilot: false, salesCrm: false, webhooksApi: false, prioritySupport: false },
+  }),
+  pro_monthly: paidTier('pro_monthly', getSaasPlan('growth'), 2, {
+    maxActiveLeads: 15000,
+    monthlyCredits: 2500,
+    features: { aiUniboxTriage: true, aiReplyCopilot: true, salesCrm: true, webhooksApi: true, prioritySupport: true },
+  }),
+  enterprise_monthly: paidTier('enterprise_monthly', getSaasPlan('enterprise'), 3, {
+    maxActiveLeads: 100000,
+    monthlyCredits: 10000,
+    features: { aiUniboxTriage: true, aiReplyCopilot: true, salesCrm: true, webhooksApi: true, prioritySupport: true },
+  }),
+};
+
+export const PAID_PLAN_SLUGS: PaidBillingPlanSlug[] = [
+  'basic_monthly',
+  'pro_monthly',
+  'enterprise_monthly',
+];
+
+export function isPlanSlug(val: unknown): val is BillingPlanSlug {
+  return typeof val === 'string' && Object.prototype.hasOwnProperty.call(BILLING_PLANS, val);
+}
+
+export function isPaidPlanSlug(val: unknown): val is PaidBillingPlanSlug {
+  return typeof val === 'string' && PAID_PLAN_SLUGS.includes(val as PaidBillingPlanSlug);
+}
+
+export function getRazorpayPlanId(slug: PaidBillingPlanSlug): string {
+  const envMap: Record<PaidBillingPlanSlug, string | undefined> = {
+    basic_monthly: process.env.RAZORPAY_PLAN_BASIC_MONTHLY,
+    pro_monthly: process.env.RAZORPAY_PLAN_PRO_MONTHLY,
+    enterprise_monthly: process.env.RAZORPAY_PLAN_ENTERPRISE_MONTHLY,
+  };
+  const planId = (envMap[slug] || '').trim();
+  if (!planId) {
+    throw new Error(`Missing Razorpay plan ID env var for ${slug}`);
+  }
+  return planId;
+}
+
+export function getPlanSlugByRazorpayPlanId(razorpayPlanId: string | null | undefined): BillingPlanSlug {
+  if (!razorpayPlanId) return 'free';
+  const target = razorpayPlanId.trim();
+  for (const slug of PAID_PLAN_SLUGS) {
+    const candidate =
+      slug === 'basic_monthly'
+        ? process.env.RAZORPAY_PLAN_BASIC_MONTHLY
+        : slug === 'pro_monthly'
+        ? process.env.RAZORPAY_PLAN_PRO_MONTHLY
+        : process.env.RAZORPAY_PLAN_ENTERPRISE_MONTHLY;
+    if (candidate && candidate.trim() === target) {
+      return slug;
+    }
+  }
+  return 'free';
+}
+
+export function getRazorpayClient(): Razorpay {
+  const keyId = (process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '').trim();
+  const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+  if (!keyId || !keySecret) {
+    throw new Error('Missing RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET');
+  }
+  return new Razorpay({
+    key_id: keyId,
+    key_secret: keySecret,
+  });
+}

@@ -9,7 +9,7 @@ import { SupabaseError, db, eq } from "@/lib/supabase/admin";
  */
 const KEY = /^[a-z0-9_.-]{1,64}$/;
 const MAX_BYTES = 512 * 1024;
-const MIGRATION = "Run supabase/migrations/20261201_workspace_settings.sql in the Supabase SQL editor so settings can be saved.";
+const MIGRATION = "Run supabase/migrations/shared/20261201_workspace_settings.sql in the Supabase SQL editor so settings can be saved.";
 
 const missingTable = (e: unknown) => e instanceof SupabaseError && (e.status === 404 || e.code === "PGRST205" || e.code === "42P01");
 
