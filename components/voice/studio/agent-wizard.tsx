@@ -462,7 +462,7 @@ function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<A
             </Card>
 
             <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" key={rev}>
-                <Card title="2 · Review (optional)" description="Saved on this agent; the n8n sentiment workflow uses exactly these values for every call this agent makes." icon={Settings2} accent={ACCENT}>
+                <Card title="2 · Review (optional)" description="Saved on this agent; the call analysis uses exactly these values for every call this agent makes." icon={Settings2} accent={ACCENT}>
                     <AnalysisEditor a={a} edit={edit} advanced={advanced} setAdvanced={setAdvanced} />
                 </Card>
                 <Card title="3 · Alerts and integrations (optional)" description="Who hears about good calls, and where results are sent." icon={Sparkles} accent="#F59E0B">

@@ -13,8 +13,8 @@ const TONE = { queued: "slate", crawling: "amber", ready: "green", error: "red" 
 
 /**
  * Knowledge base of one agent, saved in Supabase (voice_kb_sources + voice_kb_chunks).
- * Websites are crawled by the n8n "Knowledge base" workflow; during a call the agent's
- * search_knowledge_base tool searches these chunks (n8n webhook -> Postgres full-text search).
+ * Websites are crawled by the app (lib/voice/engine/knowledge-crawler.ts); during a call the agent's
+ * search_knowledge_base tool searches these chunks (/api/voice/engine/knowledge-search -> Postgres full-text search).
  */
 export function KnowledgePanel({ agentId, deployedAt, onReady }: { agentId: string; deployedAt?: string | null; onReady?: (ready: number) => void }) {
     const [howOpen, setHowOpen] = useState(false);

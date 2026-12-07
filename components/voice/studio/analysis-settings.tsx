@@ -89,7 +89,7 @@ export function AnalysisSettingsPanel({ agents }: { agents: VoiceAgent[] }) {
         const clean = { ...draft, positive: draft.positive.filter((p) => draft.sentiments.includes(p)) };
         replace(clean);
         setDirty(false);
-        // The n8n sentiment workflow reads these from the workspace settings in Supabase.
+        // The call analysis (lib/voice/engine) reads these from the workspace settings in Supabase.
         await fetch("/api/voice/workspace", {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
@@ -117,7 +117,7 @@ export function AnalysisSettingsPanel({ agents }: { agents: VoiceAgent[] }) {
                 <div className="flex flex-wrap items-center gap-2 text-[12.5px]" style={{ color: "var(--text-2)" }}>
                     {[
                         { i: Waves, t: "Call ends in Vapi" },
-                        { i: Webhook, t: "End-of-call report → n8n" },
+                        { i: Webhook, t: "End-of-call report → ScalePods" },
                         { i: Brain, t: "AI applies your prompt & labels" },
                         { i: Database, t: "Saved to your workspace" },
                         { i: Send, t: "Alerts / CRM webhook" },

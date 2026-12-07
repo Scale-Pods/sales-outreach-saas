@@ -23,7 +23,7 @@ const OPENAI_MODELS = [
 const OPENAI_DEFAULT = "gpt-5";
 
 /**
- * The customer's own Anthropic / OpenAI key for call analysis. After every call the n8n sentiment
+ * The customer's own Anthropic / OpenAI key for call analysis. After every call the app's call analysis
  * workflow sends the transcript to this key (instead of ScalePods' shared key), so analysis is
  * billed to the customer's AI account and never stops because of a shared limit.
  */

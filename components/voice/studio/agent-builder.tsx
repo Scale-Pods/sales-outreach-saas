@@ -193,7 +193,7 @@ export function AgentBuilder({ agent: initial, onSave, onClose, onOpenSetup }: {
                                 { k: "transfer" as const, icon: PhoneForwarded, t: "Transfer to a human", d: "Vapi transferCall tool to your team's number." },
                                 { k: "bookMeeting" as const, icon: CalendarCheck, t: "Offer a booking link", d: "Agent offers slots and promises your booking link." },
                                 { k: "crmUpdate" as const, icon: UserCog, t: "Score & update CRM", d: "Sentiment, lead status and note after every call (Call analysis tab)." },
-                                { k: "whatsappFollowup" as const, icon: MessageCircle, t: "WhatsApp follow-up", d: "Triggered from your n8n CRM webhook after the call." },
+                                { k: "whatsappFollowup" as const, icon: MessageCircle, t: "WhatsApp follow-up", d: "Triggered from your CRM webhook after the call." },
                             ].map((tool) => (
                                 <div key={tool.k} className="glass-inset flex items-center gap-3 rounded-xl px-3.5 py-3">
                                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ background: "rgba(245,158,11,0.12)", color: "#FCD34D" }}>
