@@ -1,4 +1,5 @@
-import { HttpError, handle, requireWorkspace, resolveVapiKey, vapi } from "@/lib/vapi/server";
+import { HttpError, handle, requireWorkspace } from "@/lib/platform/api";
+import { resolveVapiKey, vapi } from "@/lib/voice/vapi/server";
 
 /**
  * Vapi's voice library (the same list as Vapi dashboard → Voices), per provider, with

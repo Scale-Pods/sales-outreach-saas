@@ -56,7 +56,7 @@ export function ComplianceWizard({ open, onClose, country, type, countryName, on
         setStep(0);
         setResult(null);
         setName(`${countryName} ${type === "TollFree" ? "toll-free" : type.toLowerCase()} number`);
-        fetch("/api/twilio/compliance?action=addresses")
+        fetch("/api/voice/twilio/compliance?action=addresses")
             .then((r) => r.json())
             .then((d) => setAddresses(d.addresses ?? []))
             .catch(() => undefined);
@@ -65,7 +65,7 @@ export function ComplianceWizard({ open, onClose, country, type, countryName, on
     const loadReq = async () => {
         setLoading(true);
         try {
-            const r = await fetch(`/api/twilio/compliance?action=requirements&country=${country}&type=${type}&endUser=${endUserType}`);
+            const r = await fetch(`/api/voice/twilio/compliance?action=requirements&country=${country}&type=${type}&endUser=${endUserType}`);
             const d = await r.json();
             if (!r.ok) throw new Error(d.error || "Could not load the requirements");
             setReq(d);
@@ -107,7 +107,7 @@ export function ComplianceWizard({ open, onClose, country, type, countryName, on
                 "payload",
                 JSON.stringify({ country, type, endUserType, regulationSid: req.regulationSid, friendlyName: name, email, endUser, address: addressSid ? null : address, addressSid: addressSid || null, documents }),
             );
-            const r = await fetch("/api/twilio/compliance", { method: "POST", body: fd });
+            const r = await fetch("/api/voice/twilio/compliance", { method: "POST", body: fd });
             const d = await r.json();
             if (!r.ok) throw new Error(d.error || "Submission failed");
             setResult(d);
@@ -332,7 +332,7 @@ export function ComplianceBundles({ refreshKey = 0 }: { refreshKey?: number }) {
     const [loading, setLoading] = useState(false);
     const load = () => {
         setLoading(true);
-        fetch("/api/twilio/compliance?action=bundles")
+        fetch("/api/voice/twilio/compliance?action=bundles")
             .then((r) => r.json())
             .then((d) => setBundles(d.bundles ?? []))
             .catch(() => setBundles([]))

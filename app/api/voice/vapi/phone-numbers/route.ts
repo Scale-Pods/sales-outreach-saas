@@ -1,4 +1,5 @@
-import { HttpError, handle, requireSession, vapi, resolveVapiKey, storedCredential, requireWorkspace } from "@/lib/vapi/server";
+import { HttpError, handle, requireSession, requireWorkspace } from "@/lib/platform/api";
+import { vapi, resolveVapiKey, storedCredential } from "@/lib/voice/vapi/server";
 import { db, eq } from "@/lib/supabase/admin";
 
 /** Phone numbers registered in the tenant's Vapi account. */

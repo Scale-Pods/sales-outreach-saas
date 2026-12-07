@@ -6,19 +6,19 @@ import {
     Plus, Settings2, Sparkles, Timer, UserCog, XCircle,
 } from "lucide-react";
 import { Badge, Button, Callout, Card, ChoiceCard, Field, Input, Select, Slider, Stepper, Textarea, Toggle, ToggleRow, fmtDate, toast, Checkbox } from "@/components/saas/ui";
-import { VAPI_BACKGROUND, VAPI_LANGUAGES, VAPI_MODELS } from "@/lib/vapi/catalog";
-import { useVoiceApi } from "@/lib/vapi/client";
-import type { VapiNumber } from "@/lib/vapi/client";
-import { LEAD_VARIABLES, extractVariables, fillAgentVariables, leadVariables, DEFAULT_NOT_PICKED, NOT_PICKED_OPTIONS } from "@/lib/voice/agent";
-import type { AgentAnalysis, AgentConfig, AgentRow } from "@/lib/voice/agent";
-import { agentApi } from "@/lib/voice/agents-client";
-import { ANALYSIS_PRESETS, presetAnalysis, presetById, customAnalysis } from "@/lib/voice/presets";
+import { VAPI_BACKGROUND, VAPI_LANGUAGES, VAPI_MODELS } from "@/lib/voice/vapi/catalog";
+import { useVoiceApi } from "@/lib/voice/vapi/client";
+import type { VapiNumber } from "@/lib/voice/vapi/client";
+import { LEAD_VARIABLES, extractVariables, fillAgentVariables, leadVariables, DEFAULT_NOT_PICKED, NOT_PICKED_OPTIONS } from "@/lib/voice/agents/agent";
+import type { AgentAnalysis, AgentConfig, AgentRow } from "@/lib/voice/agents/agent";
+import { agentApi } from "@/lib/voice/agents/client";
+import { ANALYSIS_PRESETS, presetAnalysis, presetById, customAnalysis } from "@/lib/voice/agents/analysis-presets";
 import { VariableLegend, VariableTextarea } from "./variable-picker";
 import { VoiceLibrary } from "./voice-library";
 import { KnowledgePanel } from "./knowledge-panel";
 import { AskAiPrompt } from "./ask-ai-prompt";
 import { CustomPresetModal, PresetDetailsModal } from "./preset-details";
-import { useSetupFlags } from "@/lib/voice/guide-bus";
+import { useSetupFlags } from "@/lib/voice/setup/guide-bus";
 
 /** Tells the setup guide the user finished the agent (it moves on by itself). */
 const announceFinished = () => window.dispatchEvent(new Event("sp:agent-finished"));

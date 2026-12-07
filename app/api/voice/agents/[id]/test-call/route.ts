@@ -1,7 +1,8 @@
-import { HttpError, handle, requireRealWorkspace, resolveVapiKey, vapi } from "@/lib/vapi/server";
+import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
+import { resolveVapiKey, vapi } from "@/lib/voice/vapi/server";
 import { db, eq } from "@/lib/supabase/admin";
-import { getAgent } from "@/lib/voice/agents-server";
-import { leadVariables } from "@/lib/voice/agent";
+import { getAgent } from "@/lib/voice/agents/server";
+import { leadVariables } from "@/lib/voice/agents/agent";
 
 type Ctx = { params: Promise<{ id: string }> };
 

@@ -1,4 +1,4 @@
-import { HttpError, handle, requireRealWorkspace } from "@/lib/vapi/server";
+import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import Anthropic from "@anthropic-ai/sdk";
 import { SupabaseError, db, eq } from "@/lib/supabase/admin";
 import { POST as voicePOST } from "@/app/api/voice/credentials/route";

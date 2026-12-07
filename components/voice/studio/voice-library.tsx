@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AudioLines, Check, ChevronLeft, ChevronRight, Pause, Play, Search } from "lucide-react";
 import { Badge, Button, Callout, Card, Field, Input, Select, Slider } from "@/components/saas/ui";
-import type { AgentConfig, AgentVoice } from "@/lib/voice/agent";
-import { api } from "@/lib/voice/agents-client";
+import type { AgentConfig, AgentVoice } from "@/lib/voice/agents/agent";
+import { api } from "@/lib/voice/agents/client";
 
 const ACCENT = "#A78BFA";
 type Lib = {

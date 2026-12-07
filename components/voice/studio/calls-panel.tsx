@@ -3,9 +3,9 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { ChevronDown, Clock, PhoneCall, PhoneIncoming, PhoneOutgoing, RefreshCw, Smile, Voicemail } from "lucide-react";
 import { Badge, Button, Callout, EmptyState, Select, StatCard, cx, fmtDate, toast } from "@/components/saas/ui";
-import { useAnalysisSettings, useVoiceApi } from "@/lib/vapi/client";
-import type { CallAnalysis, VapiCall } from "@/lib/vapi/client";
-import type { VoiceAgent } from "@/lib/saas/voice";
+import { useAnalysisSettings, useVoiceApi } from "@/lib/voice/vapi/client";
+import type { CallAnalysis, VapiCall } from "@/lib/voice/vapi/client";
+import type { VoiceAgent } from "@/lib/voice/agents/templates";
 
 const ACCENT = "#A78BFA";
 

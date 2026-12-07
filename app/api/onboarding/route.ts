@@ -1,4 +1,4 @@
-import { HttpError, handle } from "@/lib/vapi/server";
+import { HttpError, handle } from "@/lib/platform/api";
 import { auth, supabaseConfigured } from "@/lib/supabase/admin";
 import { payload } from "@/lib/admin/server";
 

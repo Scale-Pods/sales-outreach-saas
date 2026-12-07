@@ -1,6 +1,7 @@
-import { HttpError, handle, requireRealWorkspace, storedCredential } from "@/lib/vapi/server";
+import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
+import { storedCredential } from "@/lib/voice/vapi/server";
 import { db, eq } from "@/lib/supabase/admin";
-import { getCampaign, parseSchedule, planLimits, toScheduleView, writeSteps } from "@/lib/voice/campaigns";
+import { getCampaign, parseSchedule, planLimits, toScheduleView, writeSteps } from "@/lib/voice/campaigns/campaigns";
 
 type Ctx = { params: Promise<{ id: string }> };
 

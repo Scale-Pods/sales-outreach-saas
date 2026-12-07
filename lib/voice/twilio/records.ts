@@ -1,4 +1,4 @@
-import { twilio } from "@/lib/vapi/server";
+import { twilio } from "@/lib/voice/vapi/server";
 import { db, eq } from "@/lib/supabase/admin";
 
 /**

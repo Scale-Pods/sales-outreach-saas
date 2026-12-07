@@ -1,6 +1,6 @@
-import { storedCredential, twilio, vapi } from "@/lib/vapi/server";
+import { storedCredential, twilio, vapi } from "@/lib/voice/vapi/server";
 import { db, eq } from "@/lib/supabase/admin";
-import { listVoiceNumbers } from "@/lib/twilio/records";
+import { listVoiceNumbers } from "@/lib/voice/twilio/records";
 
 /**
  * The workspace's real setup state, read from Supabase + the tenant's own Vapi / Twilio accounts.

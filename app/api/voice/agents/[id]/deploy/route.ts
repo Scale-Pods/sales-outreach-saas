@@ -1,8 +1,10 @@
-import { HttpError, handle, requireRealWorkspace, resolveVapiKey, vapi, voiceWebhook } from "@/lib/vapi/server";
-import { webhookServer } from "@/lib/vapi/catalog";
+import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
+import { resolveVapiKey, vapi, voiceWebhook } from "@/lib/voice/vapi/server";
+import { webhookServer } from "@/lib/voice/vapi/catalog";
 import { db, eq } from "@/lib/supabase/admin";
-import { buildVapiAssistant } from "@/lib/voice/agent";
-import { getAgent, n8nWebhook, workspaceToken } from "@/lib/voice/agents-server";
+import { buildVapiAssistant } from "@/lib/voice/agents/agent";
+import { getAgent, workspaceToken } from "@/lib/voice/agents/server";
+import { knowledgeSearchUrl } from "@/lib/voice/engine/config";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -34,7 +36,7 @@ export const POST = handle(async (req, ctx: Ctx) => {
 
     const key = await resolveVapiKey(req, s);
     const token = await workspaceToken(ws);
-    const searchBase = n8nWebhook("scalepods-kb-search", "N8N_KB_SEARCH_URL");
+    const searchBase = knowledgeSearchUrl();
     const kbSearchUrl = searchBase && token ? `${searchBase}?ws=${ws}&agent=${agent.id}&t=${token}` : null;
 
     const payload = buildVapiAssistant(agent.name, c, {

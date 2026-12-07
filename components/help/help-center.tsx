@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowRight, Bot, CheckCircle2, LifeBuoy, Loader2, MessageCircleQuestion, Send, Ticket, X } from "lucide-react";
 import { Button, Field, Input, Select, Tabs, Textarea, toast } from "@/components/saas/ui";
-import { useGuideStep } from "@/lib/voice/guide-bus";
+import { useGuideStep } from "@/lib/voice/setup/guide-bus";
 
 type Msg = { role: "user" | "assistant"; content: string; note?: string };
 

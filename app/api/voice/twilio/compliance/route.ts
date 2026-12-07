@@ -1,6 +1,7 @@
-import { HttpError, handle, requireRealWorkspace, storedCredential } from "@/lib/vapi/server";
+import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
+import { storedCredential } from "@/lib/voice/vapi/server";
 import { storage } from "@/lib/supabase/admin";
-import { saveBundle, syncBundles } from "@/lib/twilio/records";
+import { saveBundle, syncBundles } from "@/lib/voice/twilio/records";
 
 /**
  * Twilio Regulatory Compliance, end to end, on the tenant's own Twilio account:

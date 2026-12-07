@@ -3,10 +3,10 @@
  * An agent is one row in public.voice_agents: `config` (everything the builder edits),
  * `analysis` (its call-analysis / sentiment settings) and deployment fields.
  */
-import { VAPI_BACKGROUND, VAPI_LANGUAGES, VAPI_MODELS, VAPI_VOICES } from "@/lib/vapi/catalog";
-import type { VoiceAgent, VoiceTemplate } from "@/lib/saas/voice";
-import { AGENT_TEMPLATES, presetAnalysis } from "./presets";
-import type { AgentTemplate } from "./presets";
+import { VAPI_BACKGROUND, VAPI_LANGUAGES, VAPI_MODELS, VAPI_VOICES } from "@/lib/voice/vapi/catalog";
+import type { VoiceAgent, VoiceTemplate } from "@/lib/voice/agents/templates";
+import { AGENT_TEMPLATES, presetAnalysis } from "./analysis-presets";
+import type { AgentTemplate } from "./analysis-presets";
 
 export type AgentVoice = {
     provider: string; // Vapi voice provider: vapi | 11labs | cartesia | deepgram | openai | azure | rime-ai | ...

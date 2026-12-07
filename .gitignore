@@ -9,6 +9,9 @@ venv/
 env/
 .env
 .env.local
+.env*.local
+# Vercel env import file (contains secrets) — made by scripts/make-vercel-env.cjs
+.env.vercel
 /bin/
 **/venv/bin/
 **/venv/share/
@@ -46,5 +49,6 @@ Thumbs.db
 *.sublime-project
 *.sublime-workspace
 
-supabase/
-docs/
+# root folders only (a bare "supabase/" also hid lib/supabase, which the app needs)
+
+/docs/

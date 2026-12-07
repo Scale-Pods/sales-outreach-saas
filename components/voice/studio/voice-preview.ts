@@ -1,6 +1,6 @@
 "use client";
 
-import type { Voice } from "@/lib/saas/voice";
+import type { Voice } from "@/lib/voice/agents/templates";
 
 /** Speaks a line with the browser's speech engine so users can hear the agent's opener. */
 export function speak(text: string, voice: Voice | undefined, rate = 1, onEnd?: () => void) {

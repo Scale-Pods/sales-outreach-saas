@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Loader2, Sparkles, Undo2, Wand2 } from "lucide-react";
 import { Button, Textarea, toast } from "@/components/saas/ui";
-import { api } from "@/lib/voice/agents-client";
+import { api } from "@/lib/voice/agents/client";
 
 const IDEAS = [
     "Write a complete prompt from my knowledge base",

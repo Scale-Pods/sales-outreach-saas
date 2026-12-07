@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Brain, Database, RefreshCw, RotateCcw, Send, Tags, Waves, Webhook, X } from "lucide-react";
 import { Badge, Button, Callout, Card, Field, Input, SaveBar, Slider, Textarea, toast } from "@/components/saas/ui";
-import { DEFAULT_ANALYSIS, DEFAULT_ANALYSIS_PROMPT } from "@/lib/vapi/catalog";
-import type { AnalysisSettings } from "@/lib/vapi/catalog";
-import { useAnalysisSettings, useVoiceApi } from "@/lib/vapi/client";
-import type { VoiceAgent } from "@/lib/saas/voice";
+import { DEFAULT_ANALYSIS, DEFAULT_ANALYSIS_PROMPT } from "@/lib/voice/vapi/catalog";
+import type { AnalysisSettings } from "@/lib/voice/vapi/catalog";
+import { useAnalysisSettings, useVoiceApi } from "@/lib/voice/vapi/client";
+import type { VoiceAgent } from "@/lib/voice/agents/templates";
 
 const ACCENT = "#A78BFA";
 

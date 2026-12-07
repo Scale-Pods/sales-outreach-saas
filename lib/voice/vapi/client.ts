@@ -5,7 +5,7 @@ import { useCredentials } from "@/lib/saas/integrations";
 import { usePersistentState } from "@/lib/saas/store";
 import { DEFAULT_ANALYSIS, VAPI_BACKGROUND, VAPI_LANGUAGES, VAPI_VOICES } from "./catalog";
 import type { AnalysisSettings, DeployableAgent } from "./catalog";
-import type { VoiceAgent } from "@/lib/saas/voice";
+import type { VoiceAgent } from "@/lib/voice/agents/templates";
 
 export type VapiNumber = { id: string; number: string; name: string | null; provider: string; assistantId: string | null; status: string | null };
 export type VapiCall = {
@@ -105,16 +105,16 @@ export function useVoiceApi() {
         [removeCredential],
     );
 
-    const verifyVapi = useCallback((key: string) => request<{ assistants: number; phoneNumbers: number; analysisWebhookConfigured: boolean }>("/api/vapi/verify", { method: "POST", vapiKey: key }), []);
+    const verifyVapi = useCallback((key: string) => request<{ assistants: number; phoneNumbers: number; analysisWebhookConfigured: boolean }>("/api/voice/vapi/verify", { method: "POST", vapiKey: key }), []);
 
-    const listNumbers = useCallback(() => request<{ numbers: VapiNumber[] }>("/api/vapi/phone-numbers", { vapiKey }), [vapiKey]);
+    const listNumbers = useCallback(() => request<{ numbers: VapiNumber[] }>("/api/voice/vapi/phone-numbers", { vapiKey }), [vapiKey]);
     const listAssistants = useCallback(
-        () => request<{ assistants: { id: string; name: string; model: string | null; voice: string | null; analysisConnected: boolean }[] }>("/api/vapi/assistants", { vapiKey }),
+        () => request<{ assistants: { id: string; name: string; model: string | null; voice: string | null; analysisConnected: boolean }[] }>("/api/voice/vapi/assistants", { vapiKey }),
         [vapiKey],
     );
     const deployAgent = useCallback(
         (agent: DeployableAgent, analysis: AnalysisSettings, existingId?: string) =>
-            request<{ id: string; webhook: boolean }>(existingId ? `/api/vapi/assistants/${existingId}` : "/api/vapi/assistants", {
+            request<{ id: string; webhook: boolean }>(existingId ? `/api/voice/vapi/assistants/${existingId}` : "/api/voice/vapi/assistants", {
                 method: existingId ? "PATCH" : "POST",
                 vapiKey,
                 body: JSON.stringify({ agent, analysis }),
@@ -123,12 +123,12 @@ export function useVoiceApi() {
     );
     const wireAnalysis = useCallback(
         (assistantId: string, analysis: AnalysisSettings) =>
-            request<{ id: string; webhook: boolean }>(`/api/vapi/assistants/${assistantId}`, { method: "PATCH", vapiKey, body: JSON.stringify({ analysis, wiringOnly: true }) }),
+            request<{ id: string; webhook: boolean }>(`/api/voice/vapi/assistants/${assistantId}`, { method: "PATCH", vapiKey, body: JSON.stringify({ analysis, wiringOnly: true }) }),
         [vapiKey],
     );
     const importTwilioNumber = useCallback(
         (number: string, assistantId?: string, name?: string) =>
-            request<{ id: string; number: string }>("/api/vapi/phone-numbers", {
+            request<{ id: string; number: string }>("/api/voice/vapi/phone-numbers", {
                 method: "POST",
                 vapiKey,
                 body: JSON.stringify({ number, twilioAccountSid: twilioSid, twilioAuthToken: twilioToken, assistantId, name }),
@@ -136,21 +136,21 @@ export function useVoiceApi() {
         [vapiKey, twilioSid, twilioToken],
     );
     const assignNumber = useCallback(
-        (numberId: string, assistantId: string | null) => request(`/api/vapi/phone-numbers/${numberId}`, { method: "PATCH", vapiKey, body: JSON.stringify({ assistantId }) }),
+        (numberId: string, assistantId: string | null) => request(`/api/voice/vapi/phone-numbers/${numberId}`, { method: "PATCH", vapiKey, body: JSON.stringify({ assistantId }) }),
         [vapiKey],
     );
-    const removeNumber = useCallback((numberId: string) => request(`/api/vapi/phone-numbers/${numberId}`, { method: "DELETE", vapiKey }), [vapiKey]);
+    const removeNumber = useCallback((numberId: string) => request(`/api/voice/vapi/phone-numbers/${numberId}`, { method: "DELETE", vapiKey }), [vapiKey]);
     const placeCall = useCallback(
         (p: { assistantId: string; phoneNumberId: string; customerNumber: string; customerName?: string; variables?: Record<string, string> }) =>
-            request<{ id: string; status: string }>("/api/vapi/calls", { method: "POST", vapiKey, body: JSON.stringify(p) }),
+            request<{ id: string; status: string }>("/api/voice/vapi/calls", { method: "POST", vapiKey, body: JSON.stringify(p) }),
         [vapiKey],
     );
-    const listCalls = useCallback((assistantId?: string) => request<{ calls: VapiCall[] }>(`/api/vapi/calls?limit=100${assistantId ? `&assistantId=${assistantId}` : ""}`, { vapiKey }), [vapiKey]);
+    const listCalls = useCallback((assistantId?: string) => request<{ calls: VapiCall[] }>(`/api/voice/vapi/calls?limit=100${assistantId ? `&assistantId=${assistantId}` : ""}`, { vapiKey }), [vapiKey]);
     const listAnalyses = useCallback(() => request<{ configured: boolean; analyses: CallAnalysis[]; error?: string }>("/api/voice/analyses"), []);
 
     const twilioCall = useCallback(
         <T,>(action: "verify" | "search" | "buy" | "countries", extra: Record<string, string> = {}, creds?: { accountSid: string; authToken: string }) =>
-            request<T>("/api/twilio", { method: "POST", body: JSON.stringify({ action, accountSid: creds?.accountSid ?? twilioSid, authToken: creds?.authToken ?? twilioToken, ...extra }) }),
+            request<T>("/api/voice/twilio", { method: "POST", body: JSON.stringify({ action, accountSid: creds?.accountSid ?? twilioSid, authToken: creds?.authToken ?? twilioToken, ...extra }) }),
         [twilioSid, twilioToken],
     );
 

@@ -1,6 +1,6 @@
-import { HttpError, handle, requireRealWorkspace } from "@/lib/vapi/server";
+import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
-import { parseSchedule, planLimits, toScheduleView } from "@/lib/voice/campaigns";
+import { parseSchedule, planLimits, toScheduleView } from "@/lib/voice/campaigns/campaigns";
 
 /** Voice campaigns of the workspace, with their schedule and live numbers. */
 export const GET = handle(async () => {

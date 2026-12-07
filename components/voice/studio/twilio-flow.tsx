@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowRight, Check, Download, LifeBuoy, Phone, PhoneCall, RefreshCw, Search, ShoppingCart, Trash2, ShieldCheck } from "lucide-react";
 import { openHelp } from "@/components/help/help-center";
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, SecretInput, Select, toast } from "@/components/saas/ui";
-import { useVoiceApi } from "@/lib/vapi/client";
-import type { VapiNumber } from "@/lib/vapi/client";
-import type { VoiceAgent } from "@/lib/saas/voice";
+import { useVoiceApi } from "@/lib/voice/vapi/client";
+import type { VapiNumber } from "@/lib/voice/vapi/client";
+import type { VoiceAgent } from "@/lib/voice/agents/templates";
 import { ComplianceBundles, ComplianceWizard, bundleStatus } from "./compliance-wizard";
 import type { Bundle, TwAddress } from "./compliance-wizard";
 
@@ -109,8 +109,8 @@ export function TwilioBuy({ onBought }: { onBought: (number: string) => void }) 
     // when a number needs compliance, offer the account's approved bundles and addresses
     useEffect(() => {
         if (!confirm?.addressRequired) return;
-        fetch("/api/twilio/compliance?action=bundles").then((r) => r.json()).then((d) => setBundles(d.bundles ?? [])).catch(() => undefined);
-        fetch("/api/twilio/compliance?action=addresses").then((r) => r.json()).then((d) => setAddresses(d.addresses ?? [])).catch(() => undefined);
+        fetch("/api/voice/twilio/compliance?action=bundles").then((r) => r.json()).then((d) => setBundles(d.bundles ?? [])).catch(() => undefined);
+        fetch("/api/voice/twilio/compliance?action=addresses").then((r) => r.json()).then((d) => setAddresses(d.addresses ?? [])).catch(() => undefined);
     }, [confirm, bundleRefresh]);
     const approved = bundles.filter((b) => /approved/.test(b.status));
 

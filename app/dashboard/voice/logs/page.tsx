@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, ChevronUp, ListChecks, RefreshCw, Search } from "lucide-react";
 import { Badge, Button, EmptyState, Input, Page, PageHeader, Select, fmtDate } from "@/components/saas/ui";
-import { AutomationRuns } from "@/components/voice-campaigns/automation-runs";
+import { AutomationRuns } from "@/components/voice/campaigns/automation-runs";
 
 const ACCENT = "#A78BFA";
 type Call = {

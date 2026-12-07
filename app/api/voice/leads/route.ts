@@ -1,4 +1,4 @@
-import { handle, requireRealWorkspace } from "@/lib/vapi/server";
+import { handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 
 /**

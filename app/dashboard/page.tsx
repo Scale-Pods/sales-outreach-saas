@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, Circle, LayoutDashboard, ListChecks, Loader2, Rocket, Wand2 } from "lucide-react";
 import { Button, Page, PageHeader } from "@/components/saas/ui";
-import { VoiceStats } from "@/components/voice-campaigns/voice-stats";
+import { VoiceStats } from "@/components/voice/campaigns/voice-stats";
 
 type Status = {
     vapi: { connected: boolean };

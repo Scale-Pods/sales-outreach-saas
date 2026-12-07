@@ -1,4 +1,5 @@
-import { HttpError, handle, requireRealWorkspace, twilio, vapi } from "@/lib/vapi/server";
+import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
+import { twilio, vapi } from "@/lib/voice/vapi/server";
 import { db, eq, supabaseConfigured } from "@/lib/supabase/admin";
 
 /**

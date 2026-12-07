@@ -1,4 +1,5 @@
-import { HttpError, handle, requireSession, vapi, resolveVapiKey } from "@/lib/vapi/server";
+import { HttpError, handle, requireSession } from "@/lib/platform/api";
+import { vapi, resolveVapiKey } from "@/lib/voice/vapi/server";
 
 const idOk = (id: string) => /^[a-zA-Z0-9-]{8,64}$/.test(id);
 

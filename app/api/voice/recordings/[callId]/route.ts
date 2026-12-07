@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { HttpError, handle, requireRealWorkspace, storedCredential, vapi } from "@/lib/vapi/server";
+import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
+import { storedCredential, vapi } from "@/lib/voice/vapi/server";
 import { db, eq, storage } from "@/lib/supabase/admin";
 
 const BUCKET = "voice-recordings";

@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { Check, Download, Loader2, Search } from "lucide-react";
 import { Badge, Button, Callout, Field, Input, Modal, ProviderTile, SecretInput, cx, toast } from "@/components/saas/ui";
 import { getIntegration, useCredentials } from "@/lib/saas/integrations";
-import { newAgent } from "@/lib/saas/voice";
-import type { VoiceAgent, VoiceSource } from "@/lib/saas/voice";
+import { newAgent } from "@/lib/voice/agents/templates";
+import type { VoiceAgent, VoiceSource } from "@/lib/voice/agents/templates";
 
 type Remote = { id: string; name: string; voice?: string; model?: string; firstMessage?: string; systemPrompt?: string };
 const PLATFORMS: { id: Exclude<VoiceSource, "scalepods">; name: string; note: string }[] = [

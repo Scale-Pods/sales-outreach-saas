@@ -1,4 +1,5 @@
-import { handle, requireSession, resolveVapiKey, vapi, voiceWebhook } from "@/lib/vapi/server";
+import { handle, requireSession } from "@/lib/platform/api";
+import { resolveVapiKey, vapi, voiceWebhook } from "@/lib/voice/vapi/server";
 
 /** Verifies a Vapi private key and reports what the account already has. */
 export const POST = handle(async (req) => {

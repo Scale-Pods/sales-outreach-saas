@@ -5,7 +5,7 @@
  */
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
-import { HttpError } from "@/lib/vapi/server";
+import { HttpError } from "@/lib/platform/api";
 import { authSecret } from "@/lib/demo-auth";
 import { supabaseConfigured } from "@/lib/supabase/admin";
 

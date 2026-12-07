@@ -4,8 +4,8 @@ import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 import { Check, CheckCircle2, FileText, MessageSquare, Mic, Plus, ShieldCheck, Sparkles, Voicemail, X } from "lucide-react";
 import { Badge, Button, Field, Input, Modal, Tabs, Textarea, cx } from "@/components/saas/ui";
-import { ALWAYS_HANDLED, presetById } from "@/lib/voice/presets";
-import type { AgentTemplate, AnalysisPreset } from "@/lib/voice/presets";
+import { ALWAYS_HANDLED, presetById } from "@/lib/voice/agents/analysis-presets";
+import type { AgentTemplate, AnalysisPreset } from "@/lib/voice/agents/analysis-presets";
 
 /** {{variable}} → highlighted chip */
 function withVars(text: string): ReactNode[] {

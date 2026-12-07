@@ -2,7 +2,7 @@
 
 import { LayoutDashboard, ListChecks, Rocket, Wand2 } from "lucide-react";
 import { Button, Page, PageHeader } from "@/components/saas/ui";
-import { VoiceStats } from "@/components/voice-campaigns/voice-stats";
+import { VoiceStats } from "@/components/voice/campaigns/voice-stats";
 
 /** Voice overview — live numbers from this workspace's campaign and test calls (Supabase). */
 export default function VoiceOverviewPage() {

@@ -1,13 +1,15 @@
-import { HttpError, handle, requireRealWorkspace, voiceWebhook } from "@/lib/vapi/server";
+import { after } from "next/server";
+import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
-import { getAgent, missingTable, n8nWebhook } from "@/lib/voice/agents-server";
-import { chunkText, crawlSite, htmlToText } from "@/lib/voice/kb";
-import type { Chunk } from "@/lib/voice/kb";
+import { getAgent, missingTable } from "@/lib/voice/agents/server";
+import { chunkText, htmlToText } from "@/lib/voice/knowledge/text";
+import { crawlKnowledgeSource } from "@/lib/voice/engine/knowledge-crawler";
+import type { Chunk } from "@/lib/voice/knowledge/text";
 
 /**
  * Knowledge base per workspace + agent (voice_kb_sources / voice_kb_chunks).
  *  GET    ?agentId=                     sources for the agent (+ workspace-wide ones)
- *  POST   { agentId, kind: "website", url, maxPages }   -> crawled by the n8n "Knowledge base" workflow
+ *  POST   { agentId, kind: "website", url, maxPages }   -> crawled in the background by the voice engine
  *         { agentId, kind: "faq", items: [{q, a}] }
  *         { agentId, kind: "text" | "file", title, text } (files are read to text in the browser;
  *                                                          PDFs arrive as { base64 })
@@ -26,30 +28,10 @@ async function ingest(sourceId: string, chunks: Chunk[], pages: number, error?: 
     return db.rpc("voice_kb_ingest", { p_source_id: sourceId, p_chunks: chunks, p_pages: pages, p_error: error ?? null });
 }
 
-/** Hands a website source to n8n; crawls in-app if the n8n webhook is not reachable. */
-async function startCrawl(source: { id: string; url: string; max_pages: number }) {
-    const hook = n8nWebhook("scalepods-kb-crawl", "N8N_KB_CRAWL_URL");
-    if (hook) {
-        try {
-            const r = await fetch(hook, {
-                method: "POST",
-                headers: { "Content-Type": "application/json", ...(voiceWebhook.secret ? { "x-scalepods-secret": voiceWebhook.secret } : {}) },
-                body: JSON.stringify({ source_id: source.id }),
-                signal: AbortSignal.timeout(10_000),
-            });
-            if (r.ok) return "n8n";
-        } catch {
-            /* fall through */
-        }
-    }
-    await db.update(`voice_kb_sources?id=${eq(source.id)}`, { status: "crawling", error: null });
-    try {
-        const { chunks, pages } = await crawlSite(source.url, source.max_pages);
-        await ingest(source.id, chunks, pages, pages ? "No readable text on those pages" : "Could not open the website");
-    } catch (e) {
-        await db.update(`voice_kb_sources?id=${eq(source.id)}`, { status: "error", error: (e as Error).message.slice(0, 300) });
-    }
-    return "app";
+/** Crawls a website source in the background (the page polls the source until it is ready). */
+function startCrawl(source: { id: string }) {
+    after(() => crawlKnowledgeSource(source.id));
+    return "engine";
 }
 
 async function pdfText(base64: string): Promise<string> {
@@ -67,7 +49,7 @@ export const POST = handle(async (req) => {
         const src = (await db.get<any[]>(`voice_kb_sources?id=${eq(String(b.recrawl))}&workspace_id=${eq(s.workspaceId)}&kind=eq.website&select=*`))[0];
         if (!src) throw new HttpError(404, "Source not found");
         await db.update(`voice_kb_sources?id=${eq(src.id)}`, { status: "queued", error: null });
-        return { source: src, crawler: await startCrawl(src) };
+        return { source: src, crawler: startCrawl(src) };
     }
 
     const agent = b.agentId ? await getAgent(s.workspaceId, String(b.agentId)) : null;
@@ -85,7 +67,7 @@ export const POST = handle(async (req) => {
         if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.)/.test(url.hostname)) throw new HttpError(400, "Use a public website address");
         const maxPages = Math.max(1, Math.min(50, Math.round(Number(b.maxPages) || 10)));
         const [src] = await db.insert<any[]>("voice_kb_sources", { ...base, kind: "website", title: url.hostname, url: url.href, max_pages: maxPages });
-        const crawler = await startCrawl(src);
+        const crawler = startCrawl(src);
         return { source: src, crawler };
     }
 

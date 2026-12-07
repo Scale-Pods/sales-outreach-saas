@@ -1,11 +1,19 @@
 /**
- * Support tickets: saved in Supabase (support_tickets) and e-mailed to the developer team through the
- * n8n webhook "scalepods-support-ticket" (Gmail). Developers answer from Developer admin → Support.
+ * Support tickets: saved in Supabase (support_tickets) and e-mailed to the developer team by the
+ * platform mailer (SMTP). Developers answer from Developer admin → Support.
  */
-import { HttpError } from "@/lib/vapi/server";
-import { voiceWebhook } from "@/lib/vapi/server";
+import { HttpError } from "@/lib/platform/api";
 import { SupabaseError, db, eq } from "@/lib/supabase/admin";
-import { n8nWebhook } from "@/lib/voice/agents-server";
+import { mailConfigured, sendMail } from "@/lib/platform/mailer";
+import { legacySupportWebhook, webhookSecret } from "@/lib/voice/engine/config";
+
+const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** Same layout as the old n8n Gmail template. */
+function ticketHtml(t: Record<string, any>) {
+    const row = (k: string, v: string) => `<tr><td style="padding:5px 0;color:#6B7280;width:150px">${k}</td><td>${v}</td></tr>`;
+    return `<div style="font-family:Arial,Helvetica,sans-serif;background:#F5F7FA;padding:24px"><div style="max-width:620px;margin:0 auto;background:#fff;border-radius:14px;padding:28px;border:1px solid #E5E7EB"><p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#7C3AED;font-weight:bold">New support ticket #${esc(t.ticket_number)} · ${esc(t.category)} · ${esc(t.priority)}</p><h2 style="margin:0 0 14px;font-size:20px;color:#111827">${esc(t.subject)}</h2><table style="width:100%;font-size:14px;color:#374151;border-collapse:collapse">${row("Customer", esc(t.user_email))}${row("Workspace", `${esc(t.workspace_name)} <span style="color:#9CA3AF">(${esc(t.workspace_id)})</span>`)}${row("Page", esc(t.page))}${row("Setup step", esc(t.guide_step || "—"))}${row("Source", esc(t.source))}</table><p style="margin:18px 0 6px;font-size:13px;font-weight:bold;color:#111827">Message</p><div style="white-space:pre-line;font-size:14px;line-height:1.6;color:#374151;background:#F9FAFB;border-radius:10px;padding:12px 14px">${esc(t.message)}</div><p style="margin:18px 0 6px;font-size:13px;font-weight:bold;color:#111827">Workspace state when sent</p><pre style="white-space:pre-wrap;font-size:12px;color:#374151;background:#F9FAFB;border-radius:10px;padding:12px 14px">${esc(JSON.stringify(t.context || {}, null, 2))}</pre>${t.admin_url ? `<p style="margin:18px 0 0"><a href="${esc(t.admin_url)}" style="background:#7C3AED;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:14px">Open in Developer admin</a></p>` : ""}</div></div>`;
+}
 
 export const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || "abeer@scalepods.tech";
 export const CATEGORIES = ["setup", "vapi", "twilio", "phone_numbers", "agent", "campaign", "calls", "billing", "bug", "other"] as const;
@@ -70,13 +78,37 @@ export async function createTicket(s: { workspaceId: string; userId: string | nu
 
     // e-mail the developer team (best effort — the ticket is saved either way)
     let emailed = false;
-    const hook = n8nWebhook("scalepods-support-ticket", "N8N_SUPPORT_WEBHOOK_URL");
-    if (hook) {
-        const app = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
+    const app = (process.env.APP_PUBLIC_URL || process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
+    const hook = legacySupportWebhook();
+    if (mailConfigured()) {
+        emailed = await sendMail({
+            to: SUPPORT_EMAIL,
+            subject: `[Ticket #${row.ticket_number ?? ""}] ${priority === "urgent" ? "URGENT · " : ""}${subject || "Support request"} · ${context.workspace_name ?? ""}`,
+            html: ticketHtml({
+                ticket_number: row.ticket_number,
+                subject,
+                message,
+                category,
+                priority,
+                source: t.source ?? "help_page",
+                page: t.page ?? null,
+                guide_step: t.guideStep ?? null,
+                user_email: s.email,
+                workspace_id: s.workspaceId,
+                workspace_name: context.workspace_name,
+                context,
+                admin_url: app ? `${app}/dashboard/admin?support=${row.id}` : null,
+            }),
+            replyTo: s.email || undefined,
+            fromName: "ScalePods Support",
+        });
+    } else if (hook) {
+        // transition only (no SMTP set yet): the old n8n Gmail webhook
+        const secret = webhookSecret();
         try {
             const r = await fetch(hook, {
                 method: "POST",
-                headers: { "Content-Type": "application/json", ...(voiceWebhook.secret ? { "x-scalepods-secret": voiceWebhook.secret } : {}) },
+                headers: { "Content-Type": "application/json", ...(secret ? { "x-scalepods-secret": secret } : {}) },
                 body: JSON.stringify({
                     to: SUPPORT_EMAIL,
                     ticket_id: row.id,

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, ChevronDown, FileText, Globe, HelpCircle, Loader2, Plus, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
 import { Badge, Button, Callout, Card, Field, Input, NumberInput, Textarea, fmtDate, toast } from "@/components/saas/ui";
-import { api } from "@/lib/voice/agents-client";
+import { api } from "@/lib/voice/agents/client";
 
 const ACCENT = "#A78BFA";
 type Source = { id: string; agent_id: string | null; kind: "website" | "file" | "faq" | "text"; title: string; url: string | null; status: "queued" | "crawling" | "ready" | "error"; pages: number; chunks: number; chars: number; error: string | null; created_at: string };

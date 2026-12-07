@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { HttpError, handle, requireRealWorkspace } from "@/lib/vapi/server";
-import { getSetupStatus } from "@/lib/voice/setup-status";
+import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
+import { getSetupStatus } from "@/lib/voice/setup/setup-status";
 import { createTicket } from "@/lib/support/server";
 
 /**

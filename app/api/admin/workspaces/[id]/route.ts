@@ -1,4 +1,4 @@
-import { HttpError, handle } from "@/lib/vapi/server";
+import { HttpError, handle } from "@/lib/platform/api";
 import { SupabaseError, auth, db, eq, storage } from "@/lib/supabase/admin";
 import { mask, maskSecrets, requirePlatformAdmin } from "@/lib/admin/server";
 

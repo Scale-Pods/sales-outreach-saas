@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, Download, FileSpreadsheet, Upload } from "lucide-react";
 import { Badge, Button, Callout, Checkbox, Field, Input, Select, Textarea, toast } from "@/components/saas/ui";
-import { ALIASES, normKey, parseCsv } from "@/lib/voice/csv";
-import { LEAD_VARIABLES, isStandardLeadVar, leadVariables } from "@/lib/voice/agent";
-import { useSetupFlags } from "@/lib/voice/guide-bus";
+import { ALIASES, normKey, parseCsv } from "@/lib/voice/campaigns/csv";
+import { LEAD_VARIABLES, isStandardLeadVar, leadVariables } from "@/lib/voice/agents/agent";
+import { useSetupFlags } from "@/lib/voice/setup/guide-bus";
 
 type Result = { added: number; alreadyInCampaign: number; replyTracked: number; invalid: { row: number; reason: string }[]; scheduledCalls: number; missingVariables?: Record<string, number> };
 

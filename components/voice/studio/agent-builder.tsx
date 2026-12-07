@@ -7,11 +7,11 @@ import {
 } from "lucide-react";
 import { Badge, Button, Callout, Card, ChoiceCard, Field, Input, Select, Slider, Stepper, Textarea, Toggle, ToggleRow, cx, fmtDate, toast } from "@/components/saas/ui";
 import { KnowledgeBase } from "@/components/saas/knowledge-base";
-import { BACKGROUND, LANGUAGES, VOICES, voiceProviderColor, voiceProviderLabel } from "@/lib/saas/voice";
-import type { VoiceAgent } from "@/lib/saas/voice";
-import { VAPI_LANGUAGES, VAPI_MODELS } from "@/lib/vapi/catalog";
-import { toDeployable, useAnalysisSettings, useVoiceApi } from "@/lib/vapi/client";
-import type { VapiNumber } from "@/lib/vapi/client";
+import { BACKGROUND, LANGUAGES, VOICES, voiceProviderColor, voiceProviderLabel } from "@/lib/voice/agents/templates";
+import type { VoiceAgent } from "@/lib/voice/agents/templates";
+import { VAPI_LANGUAGES, VAPI_MODELS } from "@/lib/voice/vapi/catalog";
+import { toDeployable, useAnalysisSettings, useVoiceApi } from "@/lib/voice/vapi/client";
+import type { VapiNumber } from "@/lib/voice/vapi/client";
 import { speak, stopSpeaking } from "./voice-preview";
 
 const ACCENT = "#A78BFA";

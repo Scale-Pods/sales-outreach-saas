@@ -3,17 +3,17 @@
 import { useEffect, useState } from "react";
 import { Bot, Copy, ExternalLink, LayoutTemplate, ListChecks, Phone, PhoneCall, Plus, Rocket, Sparkles, Trash2, Waves, Wand2 } from "lucide-react";
 import { Badge, Button, ChoiceCard, Page, PageHeader, ProviderTile, StatCard, Tabs, toast } from "@/components/saas/ui";
-import { AgentWizard } from "@/components/voice-studio/agent-wizard";
-import { VapiSetup } from "@/components/voice-studio/vapi-setup";
-import { VapiNumbersPanel } from "@/components/voice-studio/twilio-flow";
-import { useVoiceApi } from "@/lib/vapi/client";
-import type { VoiceAgent } from "@/lib/saas/voice";
-import { TEMPLATES } from "@/lib/voice/agent";
-import { extractVariables } from "@/lib/voice/agent";
-import { presetById } from "@/lib/voice/presets";
-import type { AgentRow } from "@/lib/voice/agent";
-import { agentApi, useAgents } from "@/lib/voice/agents-client";
-import { TemplatePreviewModal } from "@/components/voice-studio/preset-details";
+import { AgentWizard } from "@/components/voice/studio/agent-wizard";
+import { VapiSetup } from "@/components/voice/studio/vapi-setup";
+import { VapiNumbersPanel } from "@/components/voice/studio/twilio-flow";
+import { useVoiceApi } from "@/lib/voice/vapi/client";
+import type { VoiceAgent } from "@/lib/voice/agents/templates";
+import { TEMPLATES } from "@/lib/voice/agents/agent";
+import { extractVariables } from "@/lib/voice/agents/agent";
+import { presetById } from "@/lib/voice/agents/analysis-presets";
+import type { AgentRow } from "@/lib/voice/agents/agent";
+import { agentApi, useAgents } from "@/lib/voice/agents/client";
+import { TemplatePreviewModal } from "@/components/voice/studio/preset-details";
 
 const ACCENT = "#A78BFA";
 type TabKey = "setup" | "agents" | "templates" | "numbers";

@@ -1,9 +1,3 @@
-create account on vapi - then api keys waha se leke aao card bhi lagao 
-then we have vapi connected then we can create agent attach phone number and then calls place honge
-sentiment wala workflow connect karna hoga 
-
-need to connect scheduler 
-sentiment analysis
-option to give the how many calls hey can keep
-supabase connect karna ha regarding pre defined 10 columnms
-s hat everything will connected via frontend and wahi se sab chalega the system 
+change the URL of the server so that the services are running properly
+deployed link change hoga for the serves and supaasbe me update karna hoga 
+update public.voice_engine_settings set app_url = 'https://app.yourdomain.com', updated_at = now() where id = 1;

@@ -1,4 +1,4 @@
-import { HttpError } from "@/lib/vapi/server";
+import { HttpError } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 
 /** Shared by the campaign API routes: validates the call schedule the user picked. */

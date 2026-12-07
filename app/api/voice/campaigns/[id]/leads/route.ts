@@ -1,6 +1,6 @@
-import { HttpError, handle, requireRealWorkspace } from "@/lib/vapi/server";
+import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
-import { getCampaign } from "@/lib/voice/campaigns";
+import { getCampaign } from "@/lib/voice/campaigns/campaigns";
 
 type Ctx = { params: Promise<{ id: string }> };
 type InLead = Record<string, unknown>;

@@ -1,6 +1,7 @@
-import { HttpError, handle, requireSession, vapi, voiceWebhook, resolveVapiKey, requireWorkspace } from "@/lib/vapi/server";
-import { analysisMetadata, buildAssistantPayload, webhookServer } from "@/lib/vapi/catalog";
-import type { AnalysisSettings, DeployableAgent } from "@/lib/vapi/catalog";
+import { HttpError, handle, requireSession, requireWorkspace } from "@/lib/platform/api";
+import { vapi, voiceWebhook, resolveVapiKey } from "@/lib/voice/vapi/server";
+import { analysisMetadata, buildAssistantPayload, webhookServer } from "@/lib/voice/vapi/catalog";
+import type { AnalysisSettings, DeployableAgent } from "@/lib/voice/vapi/catalog";
 
 /** Lists the tenant's Vapi assistants. */
 export const GET = handle(async (req) => {

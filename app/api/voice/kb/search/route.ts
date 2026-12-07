@@ -1,6 +1,6 @@
-import { HttpError, handle, requireRealWorkspace } from "@/lib/vapi/server";
+import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db } from "@/lib/supabase/admin";
-import { getAgent, workspaceToken } from "@/lib/voice/agents-server";
+import { getAgent, workspaceToken } from "@/lib/voice/agents/server";
 
 /** "Test a question" in the builder — runs exactly the search the agent's tool runs during a call. */
 export const POST = handle(async (req) => {

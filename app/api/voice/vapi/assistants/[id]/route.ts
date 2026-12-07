@@ -1,6 +1,7 @@
-import { HttpError, handle, requireSession, vapi, voiceWebhook, resolveVapiKey, requireWorkspace } from "@/lib/vapi/server";
-import { analysisMetadata, buildAssistantPayload, webhookServer } from "@/lib/vapi/catalog";
-import type { AnalysisSettings, DeployableAgent } from "@/lib/vapi/catalog";
+import { HttpError, handle, requireSession, requireWorkspace } from "@/lib/platform/api";
+import { vapi, voiceWebhook, resolveVapiKey } from "@/lib/voice/vapi/server";
+import { analysisMetadata, buildAssistantPayload, webhookServer } from "@/lib/voice/vapi/catalog";
+import type { AnalysisSettings, DeployableAgent } from "@/lib/voice/vapi/catalog";
 
 const idOk = (id: string) => /^[a-zA-Z0-9-]{8,64}$/.test(id);
 

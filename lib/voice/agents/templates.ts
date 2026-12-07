@@ -1,5 +1,5 @@
-import { VAPI_VOICES, VOICE_PROVIDER_COLOR, VOICE_PROVIDER_LABEL, VAPI_LANGUAGES, VAPI_BACKGROUND } from "@/lib/vapi/catalog";
-import type { VapiVoice } from "@/lib/vapi/catalog";
+import { VAPI_VOICES, VOICE_PROVIDER_COLOR, VOICE_PROVIDER_LABEL, VAPI_LANGUAGES, VAPI_BACKGROUND } from "@/lib/voice/vapi/catalog";
+import type { VapiVoice } from "@/lib/voice/vapi/catalog";
 
 export type VoiceSource = "scalepods" | "vapi" | "sarvam" | "dialnexa";
 

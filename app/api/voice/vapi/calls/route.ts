@@ -1,4 +1,5 @@
-import { HttpError, handle, requireSession, vapi, resolveVapiKey } from "@/lib/vapi/server";
+import { HttpError, handle, requireSession } from "@/lib/platform/api";
+import { vapi, resolveVapiKey } from "@/lib/voice/vapi/server";
 
 /** Recent calls from the tenant's Vapi account (transcript, recording, cost, ended reason). */
 export const GET = handle(async (req) => {

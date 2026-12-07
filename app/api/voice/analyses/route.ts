@@ -1,4 +1,4 @@
-import { handle, requireWorkspace } from "@/lib/vapi/server";
+import { handle, requireWorkspace } from "@/lib/platform/api";
 import { db, eq, supabaseConfigured } from "@/lib/supabase/admin";
 
 /** Call results (sentiment, note, recording …) written by the n8n workflows, for the signed-in workspace. */

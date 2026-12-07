@@ -1,4 +1,4 @@
-import { handle } from "@/lib/vapi/server";
+import { handle } from "@/lib/platform/api";
 import { auth, db } from "@/lib/supabase/admin";
 import { requirePlatformAdmin } from "@/lib/admin/server";
 

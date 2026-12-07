@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { Braces, ChevronDown, Plus } from "lucide-react";
 import { cx } from "@/components/saas/ui";
-import { AGENT_VARIABLES, LEAD_VARIABLES } from "@/lib/voice/agent";
+import { AGENT_VARIABLES, LEAD_VARIABLES } from "@/lib/voice/agents/agent";
 
 /**
  * Textarea with a {{variable}} toolbar. Agent variables ({{agent_name}}, {{business_name}}) are

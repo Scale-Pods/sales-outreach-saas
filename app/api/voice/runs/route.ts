@@ -1,4 +1,4 @@
-import { handle, requireRealWorkspace } from "@/lib/vapi/server";
+import { handle, requireRealWorkspace } from "@/lib/platform/api";
 import { SupabaseError, db, eq } from "@/lib/supabase/admin";
 
 /** Every automation run for this workspace, written by the n8n workflows (voice_workflow_runs). */

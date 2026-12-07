@@ -1,5 +1,6 @@
-import { HttpError, handle, requireSession, requireWorkspace, storedCredential, twilio } from "@/lib/vapi/server";
-import { listVoiceNumbers, saveNumber } from "@/lib/twilio/records";
+import { HttpError, handle, requireSession, requireWorkspace } from "@/lib/platform/api";
+import { storedCredential, twilio } from "@/lib/voice/vapi/server";
+import { listVoiceNumbers, saveNumber } from "@/lib/voice/twilio/records";
 
 /**
  * Twilio helper for the voice setup flow. Credentials travel in the request body and are

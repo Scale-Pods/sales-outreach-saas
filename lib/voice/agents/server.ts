@@ -1,5 +1,5 @@
 /** Server-only helpers for public.voice_agents (always scoped to the session's workspace). */
-import { HttpError, voiceWebhook } from "@/lib/vapi/server";
+import { HttpError } from "@/lib/platform/api";
 import { SupabaseError, db, eq } from "@/lib/supabase/admin";
 import { extractVariables, normaliseConfig } from "./agent";
 import type { AgentAnalysis, AgentConfig, AgentRow } from "./agent";
@@ -73,20 +73,7 @@ export function cleanConfig(c: any): AgentConfig {
 
 export const variablesOf = (c: AgentConfig) => extractVariables(c);
 
-/** n8n webhook base (same host as the sentiment webhook). */
-export function n8nWebhook(path: string, envName: string) {
-    const explicit = process.env[envName];
-    if (explicit) return explicit;
-    if (!voiceWebhook.url) return null;
-    try {
-        const u = new URL(voiceWebhook.url);
-        return `${u.origin}/webhook/${path}`;
-    } catch {
-        return null;
-    }
-}
-
-/** Workspace secret used in tool URLs (lets n8n prove which workspace is calling). */
+/** Workspace secret used in tool URLs (proves which workspace a knowledge-base tool call is for). */
 export async function workspaceToken(workspaceId: string): Promise<string | null> {
     const r = await db.get<{ webhook_token: string }[]>(`workspace_voice_settings?workspace_id=${eq(workspaceId)}&select=webhook_token`);
     return r[0]?.webhook_token ?? null;

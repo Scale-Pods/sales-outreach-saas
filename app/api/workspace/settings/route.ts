@@ -1,4 +1,4 @@
-import { HttpError, handle, requireRealWorkspace } from "@/lib/vapi/server";
+import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { SupabaseError, db, eq } from "@/lib/supabase/admin";
 
 /**

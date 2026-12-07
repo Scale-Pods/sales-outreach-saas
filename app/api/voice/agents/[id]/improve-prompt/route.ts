@@ -1,7 +1,7 @@
-import { HttpError, handle, requireRealWorkspace } from "@/lib/vapi/server";
+import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
-import { LEAD_VARIABLES } from "@/lib/voice/agent";
-import { getAgent } from "@/lib/voice/agents-server";
+import { LEAD_VARIABLES } from "@/lib/voice/agents/agent";
+import { getAgent } from "@/lib/voice/agents/server";
 
 /**
  * "Ask AI" in the agent builder: rewrites the agent's system prompt from the user's instruction,

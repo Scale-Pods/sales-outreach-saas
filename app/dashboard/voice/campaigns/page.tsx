@@ -5,11 +5,11 @@ import {
     AlertTriangle, ArrowRight, Bot, CheckCircle2, Circle, Database, KeyRound, Lock, Phone, PhoneCall, Plus, Radio, Rocket, Settings2, Upload, Users,
 } from "lucide-react";
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, Page, PageHeader, Select, Stepper, ToggleRow, fmtDate, toast, NumberStepper } from "@/components/saas/ui";
-import { ScheduleEditor, defaultSchedule, scheduleSummary } from "@/components/voice-campaigns/schedule-editor";
-import type { CallSchedule } from "@/components/voice-campaigns/schedule-editor";
-import { CampaignDetail, STATUS_TONE } from "@/components/voice-campaigns/campaign-detail";
-import { useVoiceApi } from "@/lib/vapi/client";
-import type { VapiNumber } from "@/lib/vapi/client";
+import { ScheduleEditor, defaultSchedule, scheduleSummary } from "@/components/voice/campaigns/schedule-editor";
+import type { CallSchedule } from "@/components/voice/campaigns/schedule-editor";
+import { CampaignDetail, STATUS_TONE } from "@/components/voice/campaigns/campaign-detail";
+import { useVoiceApi } from "@/lib/voice/vapi/client";
+import type { VapiNumber } from "@/lib/voice/vapi/client";
 
 const ACCENT = "#A78BFA";
 

@@ -1,8 +1,8 @@
-import { HttpError, handle, requireRealWorkspace } from "@/lib/vapi/server";
+import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
-import { TEMPLATES, configFromAgentTemplate, configFromLegacy, defaultAnalysis, defaultConfig, normaliseConfig } from "@/lib/voice/agent";
-import type { AgentRow } from "@/lib/voice/agent";
-import { cleanConfig, missingTable, variablesOf } from "@/lib/voice/agents-server";
+import { TEMPLATES, configFromAgentTemplate, configFromLegacy, defaultAnalysis, defaultConfig, normaliseConfig } from "@/lib/voice/agents/agent";
+import type { AgentRow } from "@/lib/voice/agents/agent";
+import { cleanConfig, missingTable, variablesOf } from "@/lib/voice/agents/server";
 
 /** Agents of the signed-in user's workspace (+ knowledge-base counts). */
 export const GET = handle(async () => {

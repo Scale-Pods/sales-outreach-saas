@@ -18,8 +18,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { LifeBuoy, ArrowLeft, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronUp, Circle, ExternalLink, Loader2, PartyPopper, Sparkles, X } from "lucide-react";
 import { Checkbox, toast } from "@/components/saas/ui";
 import { openHelp } from "@/components/help/help-center";
-import { setGuideStep, useSetupFlags } from "@/lib/voice/guide-bus";
-import type { SetupFlags } from "@/lib/voice/guide-bus";
+import { setGuideStep, useSetupFlags } from "@/lib/voice/setup/guide-bus";
+import type { SetupFlags } from "@/lib/voice/setup/guide-bus";
 
 /** null = could not be detected from the provider's API */
 type Live = { aiKey: boolean; vapi: boolean; twilio: boolean; numbers: number; agents: number; deployed: number; campaigns: number; vapiCard: boolean | null; vapiAutoReload: boolean | null; twilioUpgraded: boolean | null; twilioNumbers: number; notInVapi: string[]; approvedBundles: number; pendingBundles: number; hasLeads: boolean; liveCampaigns: number };
@@ -1081,7 +1081,7 @@ function NumberHelper({ live }: { live: Live }) {
     const connectNumber = async (n: string) => {
         setBusy(n);
         try {
-            const r = await fetch("/api/vapi/phone-numbers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ number: n, name: "ScalePods line" }) });
+            const r = await fetch("/api/voice/vapi/phone-numbers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ number: n, name: "ScalePods line" }) });
             const d = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(d.error || "Could not connect the number");
             toast("Number connected to Vapi", { description: n });

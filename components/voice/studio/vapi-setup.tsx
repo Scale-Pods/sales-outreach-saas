@@ -5,12 +5,12 @@ import type { ReactNode } from "react";
 import { ArrowUpRight, Check, CreditCard, KeyRound, PhoneCall, PhoneOutgoing, Rocket, ShieldCheck, Waves } from "lucide-react";
 import { TbBrandTwilio } from "react-icons/tb";
 import { Badge, Button, Callout, Field, Input, SecretInput, Select, cx, toast } from "@/components/saas/ui";
-import { useVoiceApi } from "@/lib/vapi/client";
-import type { VapiNumber } from "@/lib/vapi/client";
+import { useVoiceApi } from "@/lib/voice/vapi/client";
+import type { VapiNumber } from "@/lib/voice/vapi/client";
 import { usePersistentState } from "@/lib/saas/store";
-import type { VoiceAgent } from "@/lib/saas/voice";
+import type { VoiceAgent } from "@/lib/voice/agents/templates";
 import { TwilioBuy, TwilioConnect, TwilioImport } from "./twilio-flow";
-import { useGuideStep, useSetupFlags } from "@/lib/voice/guide-bus";
+import { useGuideStep, useSetupFlags } from "@/lib/voice/setup/guide-bus";
 import { useCredentials } from "@/lib/saas/integrations";
 import { AiKeyCard } from "./ai-key-card";
 
@@ -222,7 +222,7 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
                                     </p>
                                 )}
                                 {vapiInfo && !vapiInfo.analysisWebhookConfigured && (
-                                    <Callout tone="amber">Call sentiment isn&apos;t enabled on this server yet (N8N_VOICE_WEBHOOK_URL is missing). Agents will still work; analysis will start once it&apos;s set.</Callout>
+                                    <Callout tone="amber">Call analysis isn&apos;t connected on this server yet (APP_PUBLIC_URL is not set to the app&apos;s public https address). Agents still work; analysis starts once it&apos;s set.</Callout>
                                 )}
                             </div>
                         ) : (
