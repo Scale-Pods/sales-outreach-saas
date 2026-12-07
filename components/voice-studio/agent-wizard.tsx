@@ -16,6 +16,7 @@ import { ANALYSIS_PRESETS, presetAnalysis, presetById, customAnalysis } from "@/
 import { VariableLegend, VariableTextarea } from "./variable-picker";
 import { VoiceLibrary } from "./voice-library";
 import { KnowledgePanel } from "./knowledge-panel";
+import { AskAiPrompt } from "./ask-ai-prompt";
 import { CustomPresetModal, PresetDetailsModal } from "./preset-details";
 import { useSetupFlags } from "@/lib/voice/guide-bus";
 
@@ -37,6 +38,12 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
     const [row, setRow] = useState<Row>(initial);
     const [step, setStep] = useState(Math.min(initial.step ?? 0, WIZARD_STEPS.length - 1));
     const [saving, setSaving] = useState<"idle" | "saving" | "saved" | "error">("idle");
+    // ready knowledge sources (null until the panel has loaded); the step needs at least one
+    const [kbReady, setKbReady] = useState<number | null>(initial.kb?.ready ?? null);
+    const onKbReady = useCallback((n: number) => {
+        setKbReady(n);
+        setRow((x) => ({ ...x, kb: { ...(x.kb ?? { sources: 0, chunks: 0 }), ready: n } }));
+    }, []);
     const dirty = useRef<Record<string, unknown>>({});
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -90,7 +97,8 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
             if (!c.firstMessage.trim()) return "Write the first message";
         }
         if (i === 1 && !c.voice?.voiceId) return "Pick a voice";
-        if (i === 2 && c.systemPrompt.trim().length < 40) return "Write a system prompt (at least 40 characters)";
+        if (i === 2 && !kbReady) return "Add at least one knowledge source (website, FAQs, a document or text) and wait until it shows ready";
+        if (i === 2 && c.systemPrompt.trim().length < 40) return "Write a system prompt (at least 40 characters), or use Ask AI";
         if (i === 4 && !row.phone_number_id) return "Pick the phone number this agent calls from";
         if (i === ANALYSIS_STEP && (!row.analysis.sentiment_labels?.length || !row.analysis.lead_statuses?.length)) return "Add at least one sentiment and one lead status";
         return null;
@@ -194,6 +202,9 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                             <Field label="Temperature">
                                 <Slider value={c.temperature} min={0} max={1} step={0.1} onChange={(v) => up({ temperature: v })} format={(v) => v.toFixed(1)} />
                             </Field>
+                            <div className="md:col-span-3">
+                                <AskAiPrompt agentId={row.id} current={c.systemPrompt} kbReady={kbReady ?? 0} onApply={(p) => up({ systemPrompt: p })} />
+                            </div>
                             <Field label="System prompt" className="md:col-span-3" aside={`${c.systemPrompt.length} chars`}>
                                 <VariableTextarea
                                     rows={14}
@@ -208,7 +219,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                             </div>
                         </div>
                     </Card>
-                    <KnowledgePanel agentId={row.id} deployedAt={row.deployed_at} />
+                    <KnowledgePanel agentId={row.id} deployedAt={row.deployed_at} onReady={onKbReady} />
                 </div>
             )}
 
@@ -250,7 +261,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                             {[
                                 { k: "endCall" as const, icon: PhoneOff, t: "End call", d: "Vapi endCall tool — the agent hangs up when the conversation is done." },
                                 { k: "transfer" as const, icon: PhoneForwarded, t: "Transfer to a human", d: "Vapi transferCall tool — forwards the live call to your number." },
-                                { k: "knowledgeBase" as const, icon: Search, t: "Search knowledge base", d: "search_knowledge_base tool — looks up your website / FAQs / docs during the call (n8n)." },
+                                { k: "knowledgeBase" as const, icon: Search, t: "Search knowledge base", d: "Always on: the agent looks up your website, FAQs and documents during the call." },
                                 { k: "bookMeeting" as const, icon: CalendarCheck, t: "Offer a booking link", d: "The agent offers two slots and says it will send your booking link." },
                             ].map((tool) => (
                                 <div key={tool.k} className="glass-inset flex items-center gap-3 rounded-xl px-3.5 py-3">
@@ -261,7 +272,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                                         <p className="text-[13px] font-medium text-white">{tool.t}</p>
                                         <p className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{tool.d}</p>
                                     </div>
-                                    <Toggle size="sm" checked={!!c.tools[tool.k]} onChange={(v) => upTools({ [tool.k]: v })} label={tool.t} />
+                                    <Toggle size="sm" checked={tool.k === "knowledgeBase" ? true : !!c.tools[tool.k]} onChange={(v) => (tool.k === "knowledgeBase" ? toast("The knowledge base search is always on", { tone: "info" }) : upTools({ [tool.k]: v }))} label={tool.t} />
                                 </div>
                             ))}
                             {c.tools.transfer && (
@@ -579,13 +590,13 @@ function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row;
     const needed = leadVariables(row.variables);
     const vars = { ...Object.fromEntries(needed.map((k) => [k, ""])), ...c.testVariables };
 
-    const checks = [
+    const checks: { ok: boolean; t: string; optional?: boolean }[] = [
         { ok: !!(row.name.trim() && c.personaName.trim() && c.businessName.trim() && c.firstMessage.trim()), t: "Basics: names + first message" },
         { ok: !!c.voice?.voiceId, t: `Voice: ${c.voice?.name ?? "—"} (${c.voice?.provider ?? ""})` },
         { ok: c.systemPrompt.trim().length >= 40, t: "System prompt written" },
         { ok: !!row.phone_number_id, t: "Phone number chosen" },
         { ok: !!(row.analysis.sentiment_labels?.length && row.analysis.lead_statuses?.length), t: "Call analysis configured" },
-        { ok: (row.kb?.ready ?? 0) > 0 || !c.tools.knowledgeBase, t: c.tools.knowledgeBase ? "Knowledge base has content (optional)" : "Knowledge base search off", optional: true },
+        { ok: (row.kb?.ready ?? 0) > 0, t: `Knowledge base: ${row.kb?.ready ?? 0} source${row.kb?.ready === 1 ? "" : "s"} ready` },
     ];
     const ready = checks.filter((x) => !x.optional).every((x) => x.ok);
 

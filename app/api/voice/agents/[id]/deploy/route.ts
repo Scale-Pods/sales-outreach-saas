@@ -24,13 +24,15 @@ export const POST = handle(async (req, ctx: Ctx) => {
     if (c.systemPrompt.trim().length < 40) missing.push("a system prompt of at least 40 characters");
     if (!c.voice?.voiceId) missing.push("a voice");
     if (!agent.analysis?.sentiment_labels?.length || !agent.analysis?.lead_statuses?.length) missing.push("call analysis labels and lead statuses");
-    if (missing.length) throw new HttpError(400, `Finish these first: ${missing.join(", ")}.`);
-
-    const key = await resolveVapiKey(req, s);
     const ws = s.workspaceId;
     const kb = await db
         .get<{ id: string }[]>(`voice_kb_sources?workspace_id=${eq(ws)}&status=eq.ready&or=(agent_id.eq.${agent.id},agent_id.is.null)&select=id&limit=1`)
         .catch(() => []);
+    if (!kb.length) missing.push("at least one ready knowledge source (Prompt & knowledge)");
+    if (missing.length) throw new HttpError(400, `Finish these first: ${missing.join(", ")}.`);
+    c.tools = { ...c.tools, knowledgeBase: true }; // the knowledge base is required, so its search tool is always attached
+
+    const key = await resolveVapiKey(req, s);
     const token = await workspaceToken(ws);
     const searchBase = n8nWebhook("scalepods-kb-search", "N8N_KB_SEARCH_URL");
     const kbSearchUrl = searchBase && token ? `${searchBase}?ws=${ws}&agent=${agent.id}&t=${token}` : null;

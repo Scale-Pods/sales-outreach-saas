@@ -16,7 +16,7 @@ const TONE = { queued: "slate", crawling: "amber", ready: "green", error: "red" 
  * Websites are crawled by the n8n "Knowledge base" workflow; during a call the agent's
  * search_knowledge_base tool searches these chunks (n8n webhook -> Postgres full-text search).
  */
-export function KnowledgePanel({ agentId, deployedAt }: { agentId: string; deployedAt?: string | null }) {
+export function KnowledgePanel({ agentId, deployedAt, onReady }: { agentId: string; deployedAt?: string | null; onReady?: (ready: number) => void }) {
     const [howOpen, setHowOpen] = useState(false);
     const [sources, setSources] = useState<Source[] | null>(null);
     const [mode, setMode] = useState<"website" | "faq" | "text" | "file" | null>(null);
@@ -89,13 +89,16 @@ export function KnowledgePanel({ agentId, deployedAt }: { agentId: string; deplo
     };
 
     const ready = (sources ?? []).filter((s) => s.status === "ready");
+    useEffect(() => {
+        if (sources) onReady?.(sources.filter((s) => s.status === "ready").length);
+    }, [sources, onReady]);
     // the search tool is attached to the live agent at deploy time, only if knowledge was ready then
     const needsRedeploy = !!deployedAt && ready.length > 0 && ready.every((s) => new Date(s.created_at) > new Date(deployedAt));
 
     return (
         <Card
-            title="Knowledge base"
-            description="Facts the agent looks up live during a call: your website, FAQs and documents. Saved to your workspace in the database — nothing is kept in the browser."
+            title="Knowledge base (required)"
+            description="Facts the agent looks up live during a call: your website, FAQs, documents and notes. Add at least one; add as many as you need. Saved to your workspace in the database, nothing is kept in the browser."
             icon={BookOpen}
             accent={ACCENT}
             actions={<Badge tone={ready.length ? "green" : "slate"}>{ready.length} ready · {ready.reduce((n, s) => n + s.chunks, 0)} passages</Badge>}
@@ -209,7 +212,7 @@ export function KnowledgePanel({ agentId, deployedAt }: { agentId: string; deplo
                 {sources === null ? (
                     <p className="py-4 text-center text-[13px]" style={{ color: "var(--text-3)" }}>Loading…</p>
                 ) : sources.length === 0 ? (
-                    <Callout tone="slate">Nothing yet. Without a knowledge base the agent only knows what is in its prompt.</Callout>
+                    <Callout tone="amber" title="Add at least one source to continue">Crawl your website, add FAQs, upload a document or paste text. The agent searches it during calls, and Ask AI uses it to write your prompt.</Callout>
                 ) : (
                     sources.map((s) => {
                         const Icon = ICON[s.kind];
