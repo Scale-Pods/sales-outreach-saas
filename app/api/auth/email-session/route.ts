@@ -16,7 +16,14 @@ const TRIED = "sp_email_session_tried";
 export async function GET(req: Request) {
     const url = new URL(req.url);
     const raw = url.searchParams.get("next") || "/dashboard/email";
-    const next = raw.startsWith("/dashboard/email") || raw.startsWith("/admin/email") ? raw : "/dashboard/email";
+    const next = raw.startsWith("/dashboard") || raw.startsWith("/admin/email") ? raw : "/dashboard";
+    const forEmail = next.startsWith("/dashboard/email") || next.startsWith("/admin/email");
+    // other dashboard pages work without the email session: go on to them instead of the explanation page
+    const fail = (reason: string) => {
+        const res = go(forEmail ? `/dashboard/email-setup?reason=${reason}` : next);
+        res.cookies.set(TRIED, "1", { path: "/", maxAge: 60, httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" });
+        return res;
+    };
     const go = (path: string) => NextResponse.redirect(new URL(path, url.origin));
 
     let s;
@@ -25,11 +32,11 @@ export async function GET(req: Request) {
     } catch {
         return go("/"); // not signed in to the app at all
     }
-    if (!emailSignInConfigured()) return go("/dashboard/email-setup?reason=key");
-    if (req.headers.get("cookie")?.includes(`${TRIED}=1`)) return go("/dashboard/email-setup?reason=session");
+    if (!emailSignInConfigured()) return fail("key");
+    if (req.headers.get("cookie")?.includes(`${TRIED}=1`) && forEmail) return fail("session");
 
     const ok = await openSupabaseSessionFor(s.email, s.real ? s.workspaceId : undefined);
-    if (!ok) return go("/dashboard/email-setup?reason=session");
+    if (!ok) return fail("session");
     const res = go(next);
     res.cookies.set(TRIED, "1", { path: "/", maxAge: 20, httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" });
     return res;

@@ -314,7 +314,7 @@ export async function emailProxy(request: NextRequest) {
 
   if (!supabaseUrl || !supabaseKey) {
     // email sign-in is not configured (SUPABASE_PUBLISHABLE_KEY missing): explain instead of a broken page
-    if (pathname.startsWith('/dashboard/email')) {
+    if ((pathname === '/dashboard/email' || pathname.startsWith('/dashboard/email/'))) {
       return applySecurityHeaders(NextResponse.redirect(new URL('/dashboard/email-setup?reason=key', request.url)), pathname);
     }
     return applySecurityHeaders(supabaseResponse, pathname);
@@ -397,9 +397,14 @@ export async function emailProxy(request: NextRequest) {
       return applySecurityHeaders(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }), pathname);
     }
     // dashboard email pages: the user is signed in to the app, so re-open the email session for them
-    if (pathname.startsWith('/dashboard/email') || pathname.startsWith('/admin/email')) {
+    if ((pathname === '/dashboard/email' || pathname.startsWith('/dashboard/email/')) || pathname.startsWith('/admin/email')) {
       const next = encodeURIComponent(pathname + request.nextUrl.search);
       return applySecurityHeaders(NextResponse.redirect(new URL(`/api/auth/email-session?next=${next}`, request.url)), pathname);
+    }
+    // other dashboard pages (voice, billing, …) work without the email session: let them through
+    // (bouncing to "/" would send a signed-in user straight back to /dashboard in a loop)
+    if (pathname.startsWith('/dashboard')) {
+      return applySecurityHeaders(supabaseResponse, pathname);
     }
     const url = request.nextUrl.clone();
     url.pathname = '/';

@@ -65,15 +65,17 @@ export async function proxy(request: NextRequest) {
             return toLogin(request);
         }
 
-        if (pathname === '/dashboard/email' || pathname.startsWith('/dashboard/email/')) {
-            // no email (Supabase) session yet, e.g. a session from before the merge: open it for this
-            // signed-in user and come back (never sign the user out of the whole app)
-            if (!hasSupabaseSession(request)) {
-                const next = encodeURIComponent(pathname + request.nextUrl.search);
-                return NextResponse.redirect(new URL(`/api/auth/email-session?next=${next}`, request.url));
-            }
-            return emailProxy(request); // refreshes the Supabase session cookies
+        // Every dashboard page needs the email (Supabase) session too: email pages, the plan badge and
+        // billing read it. Missing (e.g. a login from before the merge) → open it for this signed-in user
+        // and come back. Never sign the user out of the whole app.
+        const emailSignIn = !!(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY);
+        const triedRecently = request.cookies.get('sp_email_session_tried')?.value === '1';
+        const isEmailPage = pathname === '/dashboard/email' || pathname.startsWith('/dashboard/email/');
+        if (!hasSupabaseSession(request) && (isEmailPage || (emailSignIn && !triedRecently))) {
+            const next = encodeURIComponent(pathname + request.nextUrl.search);
+            return NextResponse.redirect(new URL(`/api/auth/email-session?next=${next}`, request.url));
         }
+        if (isEmailPage || hasSupabaseSession(request)) return emailProxy(request); // refreshes the Supabase session cookies
         return NextResponse.next();
     }
 

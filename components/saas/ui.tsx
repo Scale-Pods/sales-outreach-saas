@@ -793,7 +793,8 @@ export function Modal({
 
 /* ───────────────────────── Toasts ───────────────────────── */
 
-type ToastItem = { id: number; title: string; description?: string; tone: "success" | "info" | "error" };
+type ToastItem = { id: number; title: string; description?: string; tone: "success" | "info" | "warning" | "error" };
+const TOAST_MS: Record<ToastItem["tone"], number> = { success: 3800, info: 4500, warning: 6500, error: 8000 };
 
 export function toast(title: string, opts: { description?: string; tone?: ToastItem["tone"] } = {}) {
     if (typeof window === "undefined") return;
@@ -808,8 +809,10 @@ export function Toaster() {
         const onToast = (e: Event) => {
             const d = (e as CustomEvent).detail;
             const id = Date.now() + Math.random();
-            setItems((prev) => [...prev.slice(-3), { id, title: d.title, description: d.description, tone: d.tone ?? "success" }]);
-            setTimeout(() => setItems((prev) => prev.filter((t) => t.id !== id)), 3800);
+            const tone: ToastItem["tone"] = d.tone ?? "success";
+            // the same message twice in a row only shows once
+            setItems((prev) => (prev.some((t) => t.title === d.title && t.description === d.description) ? prev : [...prev.slice(-3), { id, title: d.title, description: d.description, tone }]));
+            setTimeout(() => setItems((prev) => prev.filter((t) => t.id !== id)), TOAST_MS[tone]);
         };
         window.addEventListener("sp:toast", onToast);
         return () => window.removeEventListener("sp:toast", onToast);
@@ -818,15 +821,23 @@ export function Toaster() {
     return createPortal(
         <div data-guide-allow className="pointer-events-none fixed bottom-5 left-1/2 z-[600] flex w-[min(380px,calc(100vw-32px))] -translate-x-1/2 flex-col gap-2">
             {items.map((t) => {
-                const color = t.tone === "error" ? "#F87171" : t.tone === "info" ? "#93C5FD" : "#34D399";
-                const Icon = t.tone === "error" ? AlertTriangle : t.tone === "info" ? Info : CheckCircle2;
+                const color = t.tone === "error" ? "#F87171" : t.tone === "warning" ? "#FBBF24" : t.tone === "info" ? "#93C5FD" : "#34D399";
+                const Icon = t.tone === "error" || t.tone === "warning" ? AlertTriangle : t.tone === "info" ? Info : CheckCircle2;
                 return (
-                    <div key={t.id} className="glass-strong sp-rise pointer-events-auto flex items-start gap-3 rounded-2xl px-4 py-3">
+                    <div
+                        key={t.id}
+                        role={t.tone === "error" || t.tone === "warning" ? "alert" : "status"}
+                        className="glass-strong sp-rise pointer-events-auto flex items-start gap-3 rounded-2xl px-4 py-3"
+                        style={t.tone === "error" || t.tone === "warning" ? { boxShadow: `inset 3px 0 0 ${color}` } : undefined}
+                    >
                         <Icon size={16} className="mt-0.5 shrink-0" style={{ color }} />
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                             <p className="text-[13px] font-semibold text-white">{t.title}</p>
                             {t.description && <p className="mt-0.5 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>{t.description}</p>}
                         </div>
+                        <button type="button" aria-label="Dismiss" onClick={() => setItems((prev) => prev.filter((x) => x.id !== t.id))} className="-mr-1 shrink-0 rounded-md p-1 text-white/35 hover:bg-white/10 hover:text-white">
+                            <X size={13} />
+                        </button>
                     </div>
                 );
             })}

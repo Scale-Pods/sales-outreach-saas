@@ -52,3 +52,6 @@ Thumbs.db
 # root folders only (a bare "supabase/" also hid lib/supabase, which the app needs)
 
 /docs/
+
+# reference copy of the standalone email app (already merged into lib/email, components/email, app/api/email)
+/email part naveen/

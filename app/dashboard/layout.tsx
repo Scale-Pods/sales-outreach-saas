@@ -11,6 +11,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import { Logo, LogoMark } from "@/components/brand/logo";
 import { Toaster, cx, toast } from "@/components/saas/ui";
+import { NetworkGuard } from "@/components/platform/network-guard";
 import { OnboardingProvider, useOnboarding } from "@/components/onboarding/onboarding";
 import { HelpCenter } from "@/components/help/help-center";
 import { useWorkspacePlan } from "@/lib/platform/use-workspace-plan";
@@ -417,6 +418,7 @@ function Shell({ children }: { children: ReactNode }) {
             </div>
 
             <Toaster />
+            <NetworkGuard />
             <HelpCenter />
             <style>{`@keyframes sp-tour-pulse { 0%,100% { box-shadow: 0 0 0 2px rgba(167,139,250,0.7), 0 0 10px rgba(167,139,250,0.3) } 50% { box-shadow: 0 0 0 2px rgba(167,139,250,1), 0 0 22px rgba(167,139,250,0.6) } }`}</style>
         </div>

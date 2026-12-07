@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "./saas.css";
 import "@/components/email/email.css";
+import { ScalePodsTooltipProvider } from "@/components/email/ui/Tooltip";
 
 export const metadata: Metadata = {
     title: "ScalePods Sales OS | AI Outreach for Email, WhatsApp & Voice",
@@ -15,7 +16,10 @@ export default function RootLayout({
 }>) {
     return (
         <html lang="en" className="antialiased dark">
-            <body>{children}</body>
+            <body>
+                {/* tooltips used across the email channel (was the email app root layout) */}
+                <ScalePodsTooltipProvider>{children}</ScalePodsTooltipProvider>
+            </body>
         </html>
     );
 }
