@@ -67,7 +67,7 @@ export default function TermsPage() {
                         Last updated: November 23, 2026
                     </p>
                     <p className="mt-5 text-[15px] leading-relaxed" style={{ color: "rgba(235,238,245,0.58)" }}>
-                        These terms govern your use of ScalePods Sales OS, our sales engagement workspace for email, WhatsApp and AI voice outreach. By creating an account or using the platform you agree to them, so please read them carefully.
+                        These terms govern your use of ScalePods Sales OS, operated by <strong className="font-semibold text-white">Scalepods LLP</strong>, our sales engagement workspace for email, WhatsApp and AI voice outreach. By creating an account or using the platform you agree to them, so please read them carefully.
                     </p>
                 </div>
 
@@ -175,7 +175,7 @@ export default function TermsPage() {
                         </p>
                         <div className="mt-1 flex flex-col gap-3 rounded-xl p-5 sm:flex-row sm:items-center sm:justify-between" style={{ background: `${BLUE}0D`, border: `1px solid ${BLUE}2A` }}>
                             <div>
-                                <div className="text-[13px] font-semibold">ScalePods legal & support</div>
+                                <div className="text-[13px] font-semibold">Scalepods LLP legal &amp; support</div>
                                 <a href="mailto:support@scalepods.co" className="text-[13px] hover:underline" style={{ color: "#8FC5FF" }}>support@scalepods.co</a>
                             </div>
                             <div className="flex items-center gap-4 text-[12px] font-medium">

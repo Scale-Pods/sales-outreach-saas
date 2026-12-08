@@ -235,6 +235,9 @@ export interface SupabaseCampaign {
   auto_blocklist_on_suppress?: boolean;
   stop_on_auto_reply?: boolean;
   stop_company_on_reply?: boolean;
+  daily_limit?: number | null;
+  start_date?: string | null;
+  end_date?: string | null;
   copy_readiness_score?: number | null;
   copy_warnings?: string[];
   copy_checked_at?: string | null;
@@ -444,6 +447,11 @@ export function SupabaseCampaignsView({
   const [isLoadingAccounts, setIsLoadingAccounts] = useState(false);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
 
+  // Bounce & Deliverability Breakdown UI state
+  const [bouncePanelOpen, setBouncePanelOpen] = useState(true);
+  const [bounceSearch, setBounceSearch] = useState('');
+  const [bounceTypeFilter, setBounceTypeFilter] = useState<'all' | 'hard' | 'soft' | 'unknown'>('all');
+
   // Leads tab state
   const [campaignLeads, setCampaignLeads] = useState<SupabaseCampaignLeadItem[]>([]);
   const [leadSummary, setLeadSummary] = useState<{
@@ -493,7 +501,7 @@ export function SupabaseCampaignsView({
   const [complianceNoteDismissed, setComplianceNoteDismissed] = useState(false);
   const [newSubseqForm, setNewSubseqForm] = useState({
     name: '',
-    trigger_type: 'crm_status' as 'crm_status' | 'keyword' | 'ooo_resume',
+    trigger_type: 'crm_status' as 'crm_status' | 'keyword' | 'ooo_resume' | 'click',
     trigger_crm_status: 'interested',
     trigger_keywords: '',
     delay_days: 0,
@@ -1136,6 +1144,12 @@ export function SupabaseCampaignsView({
           auto_blocklist_on_suppress: currentCampaign.auto_blocklist_on_suppress !== false,
           stop_on_auto_reply: !!currentCampaign.stop_on_auto_reply,
           stop_company_on_reply: !!currentCampaign.stop_company_on_reply,
+          daily_limit:
+            currentCampaign.daily_limit !== undefined && currentCampaign.daily_limit !== null && Number(currentCampaign.daily_limit) > 0
+              ? Number(currentCampaign.daily_limit)
+              : null,
+          start_date: currentCampaign.start_date || null,
+          end_date: currentCampaign.end_date || null,
           account_ids: currentCampaign.assigned_account_ids || [],
         }),
       });
@@ -3445,13 +3459,14 @@ export function SupabaseCampaignsView({
                   onValueChange={(val) =>
                     setNewSubseqForm({
                       ...newSubseqForm,
-                      trigger_type: val as 'crm_status' | 'keyword' | 'ooo_resume',
+                      trigger_type: val as 'crm_status' | 'keyword' | 'ooo_resume' | 'click',
                     })
                   }
                   options={[
                     { value: 'crm_status', label: 'CRM Status Change' },
                     { value: 'keyword', label: 'Reply Keyword Match' },
                     { value: 'ooo_resume', label: 'Out-of-Office (OOO) Auto-Resume' },
+                    { value: 'click', label: 'Link Clicked' },
                   ]}
                 />
               </div>
@@ -3974,6 +3989,76 @@ export function SupabaseCampaignsView({
                           })
                         }
                         className="w-full bg-[#09090B] border border-[#27272A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 font-mono tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Campaign Daily Limit & Active Date Bounds */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                    <div className="min-w-0">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#9ca3af] mb-1">
+                        <span>Campaign Daily Limit</span>
+                        <InfoTooltip
+                          label="Campaign daily send cap"
+                          content="Optional max emails per calendar day across all inboxes for this campaign (evaluated in campaign timezone)."
+                        />
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={1000000}
+                        placeholder="Unlimited"
+                        value={currentCampaign.daily_limit ?? ''}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          setCurrentCampaign({
+                            ...currentCampaign,
+                            daily_limit: raw ? Math.max(1, parseInt(raw, 10) || 1) : null,
+                          });
+                        }}
+                        className="w-full bg-[#09090B] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 font-mono tabular-nums"
+                      />
+                    </div>
+
+                    <div className="min-w-0">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#9ca3af] mb-1">
+                        <span>Start Date (Optional)</span>
+                        <InfoTooltip
+                          label="Campaign start date"
+                          content="Earliest local calendar date (in campaign timezone) that this campaign may dispatch."
+                        />
+                      </label>
+                      <input
+                        type="date"
+                        value={currentCampaign.start_date ? String(currentCampaign.start_date).slice(0, 10) : ''}
+                        onChange={(e) =>
+                          setCurrentCampaign({
+                            ...currentCampaign,
+                            start_date: e.target.value || null,
+                          })
+                        }
+                        className="w-full bg-[#09090B] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 font-mono tabular-nums"
+                      />
+                    </div>
+
+                    <div className="min-w-0">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#9ca3af] mb-1">
+                        <span>End Date (Optional)</span>
+                        <InfoTooltip
+                          label="Campaign end date"
+                          content="Last local calendar date (in campaign timezone) that this campaign may dispatch."
+                        />
+                      </label>
+                      <input
+                        type="date"
+                        value={currentCampaign.end_date ? String(currentCampaign.end_date).slice(0, 10) : ''}
+                        onChange={(e) =>
+                          setCurrentCampaign({
+                            ...currentCampaign,
+                            end_date: e.target.value || null,
+                          })
+                        }
+                        className="w-full bg-[#09090B] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 font-mono tabular-nums"
                       />
                     </div>
                   </div>
@@ -4679,7 +4764,7 @@ export function SupabaseCampaignsView({
                   </div>
 
                   {/* 8. Opportunities */}
-                  <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4">
+                  <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 min-w-0">
                     <span className="text-[10px] uppercase font-semibold text-zinc-500 tracking-wider">Opportunities</span>
                     <div className="text-2xl font-bold text-white mt-1 tabular-nums">
                       {analyticsData?.metrics?.opportunities_count || 0}{' '}
@@ -4688,6 +4773,32 @@ export function SupabaseCampaignsView({
                       </span>
                     </div>
                     <span className="text-[10px] text-zinc-500 mt-1 block">Pipeline deal value</span>
+                  </div>
+
+                  {/* 9. Bounce Rate */}
+                  <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 min-w-0">
+                    <span className="text-[10px] uppercase font-semibold text-zinc-500 tracking-wider">Bounce Rate</span>
+                    <div className="text-2xl font-bold text-rose-400 mt-1 font-mono tabular-nums">
+                      {analyticsData?.metrics?.bounce_rate || '0.0%'}
+                      <span className="text-xs text-zinc-500 font-normal ml-2">
+                        | {analyticsData?.metrics?.total_bounced || 0}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-zinc-500 mt-1 block tabular-nums">
+                      Hard {analyticsData?.metrics?.hard_bounces || 0} · Soft {analyticsData?.metrics?.soft_bounces || 0}
+                    </span>
+                  </div>
+
+                  {/* 10. Unsubscribe Rate */}
+                  <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 min-w-0">
+                    <span className="text-[10px] uppercase font-semibold text-zinc-500 tracking-wider">Unsubscribe Rate</span>
+                    <div className="text-2xl font-bold text-amber-300 mt-1 font-mono tabular-nums">
+                      {analyticsData?.metrics?.unsubscribe_rate || '0.0%'}
+                      <span className="text-xs text-zinc-500 font-normal ml-2">
+                        | {analyticsData?.metrics?.total_unsubscribed || 0}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-zinc-500 mt-1 block">Opt-outs &amp; DNC suppressions</span>
                   </div>
                 </div>
 
@@ -4808,6 +4919,239 @@ export function SupabaseCampaignsView({
                     </tbody>
                   </table>
                 </div>
+
+                {/* Collapsible Bounce & Deliverability Breakdown */}
+                {(() => {
+                  const reasonLabels: Record<string, string> = {
+                    invalid_recipient: 'Invalid Recipient',
+                    mailbox_disabled: 'Mailbox Disabled / Full',
+                    policy_blocked: 'Policy / Spam Blocked',
+                    bad_domain: 'Bad Domain / DNS',
+                    routing_error: 'Routing / Relay Error',
+                    other: 'Other SMTP Error',
+                  };
+                  const bounceReasonsList = (analyticsData?.bounce_reasons || []) as Array<{
+                    reason: string;
+                    count: number;
+                    percentage: number;
+                  }>;
+                  const allBounceEvents = (analyticsData?.bounce_events || []) as Array<{
+                    id: string;
+                    occurred_at: string;
+                    lead_email: string;
+                    sender_email: string | null;
+                    step_order: number;
+                    bounce_type: string;
+                    bounce_reason: string;
+                    smtp_code: string | null;
+                    detail: string | null;
+                  }>;
+                  const filteredBounces = allBounceEvents.filter((ev) => {
+                    if (bounceTypeFilter !== 'all' && ev.bounce_type !== bounceTypeFilter) return false;
+                    if (bounceSearch.trim()) {
+                      const q = bounceSearch.trim().toLowerCase();
+                      return (
+                        ev.lead_email.toLowerCase().includes(q) ||
+                        (ev.sender_email || '').toLowerCase().includes(q) ||
+                        (ev.smtp_code || '').toLowerCase().includes(q) ||
+                        (ev.detail || '').toLowerCase().includes(q)
+                      );
+                    }
+                    return true;
+                  });
+                  const exportBounceCsv = () => {
+                    const header = ['Date', 'Lead Email', 'Sender Inbox', 'Step', 'Type', 'Reason', 'SMTP Code', 'Detail'];
+                    const rows = filteredBounces.map((ev) => [
+                      ev.occurred_at,
+                      ev.lead_email,
+                      ev.sender_email || '',
+                      String(ev.step_order || 1),
+                      ev.bounce_type,
+                      ev.bounce_reason,
+                      ev.smtp_code || '',
+                      (ev.detail || '').replace(/"/g, '""'),
+                    ]);
+                    const csv = [header, ...rows].map((r) => r.map((c) => `"${c}"`).join(',')).join('\n');
+                    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `campaign-${currentCampaign?.id || 'bounces'}-bounces.csv`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  };
+
+                  return (
+                    <div className="bg-[#101013] border border-white/[0.08] rounded-xl overflow-hidden min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setBouncePanelOpen((v) => !v)}
+                        className="w-full p-4 border-b border-white/[0.08] flex items-center justify-between gap-3 text-left hover:bg-[#16161A]/60 transition-colors"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Shield className="w-4 h-4 text-rose-400 shrink-0" />
+                          <span className="text-xs font-semibold text-white uppercase tracking-wider truncate">
+                            Bounce &amp; Deliverability Breakdown
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-[#16161A] border border-white/[0.08] text-[10px] font-mono text-zinc-300 tabular-nums">
+                            {analyticsData?.metrics?.total_bounced || 0} total
+                          </span>
+                        </div>
+                        <ChevronDown
+                          className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform ${
+                            bouncePanelOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {bouncePanelOpen && (
+                        <div className="p-4 space-y-4 min-w-0">
+                          {/* Hard / Soft / Unknown Summary Strip */}
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                            <div className="rounded-lg bg-[#09090B] border border-white/[0.08] p-3 min-w-0">
+                              <div className="text-[10px] uppercase tracking-wider text-zinc-500">Total Bounces</div>
+                              <div className="text-lg font-bold text-white font-mono tabular-nums mt-0.5">
+                                {allBounceEvents.length || analyticsData?.metrics?.total_bounced || 0}
+                              </div>
+                            </div>
+                            <div className="rounded-lg bg-[#09090B] border border-white/[0.08] p-3 min-w-0">
+                              <div className="text-[10px] uppercase tracking-wider text-zinc-500">Hard Bounces</div>
+                              <div className="text-lg font-bold text-rose-400 font-mono tabular-nums mt-0.5">
+                                {analyticsData?.metrics?.hard_bounces || 0}
+                              </div>
+                            </div>
+                            <div className="rounded-lg bg-[#09090B] border border-white/[0.08] p-3 min-w-0">
+                              <div className="text-[10px] uppercase tracking-wider text-zinc-500">Soft Bounces</div>
+                              <div className="text-lg font-bold text-amber-300 font-mono tabular-nums mt-0.5">
+                                {analyticsData?.metrics?.soft_bounces || 0}
+                              </div>
+                            </div>
+                            <div className="rounded-lg bg-[#09090B] border border-white/[0.08] p-3 min-w-0">
+                              <div className="text-[10px] uppercase tracking-wider text-zinc-500">Unknown</div>
+                              <div className="text-lg font-bold text-zinc-300 font-mono tabular-nums mt-0.5">
+                                {analyticsData?.metrics?.unknown_bounces || 0}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* SMTP Reason Breakdown Cards */}
+                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                            {bounceReasonsList.map((r) => (
+                              <div
+                                key={r.reason}
+                                className="rounded-lg bg-[#09090B] border border-white/[0.08] p-2.5 min-w-0"
+                              >
+                                <div className="text-[10px] text-zinc-400 truncate">
+                                  {reasonLabels[r.reason] || r.reason}
+                                </div>
+                                <div className="mt-1 flex items-baseline justify-between gap-1 font-mono tabular-nums">
+                                  <span className="text-sm font-semibold text-white">{r.count}</span>
+                                  <span className="text-[10px] text-zinc-500">{r.percentage}%</span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Search, Type Filter & CSV Export */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+                              <div className="relative flex-1 min-w-[180px] max-w-xs">
+                                <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                                <input
+                                  type="text"
+                                  value={bounceSearch}
+                                  onChange={(e) => setBounceSearch(e.target.value)}
+                                  placeholder="Search lead, inbox, SMTP code..."
+                                  className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-[#09090B] border border-white/[0.08] text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-blue-500"
+                                />
+                              </div>
+                              <select
+                                value={bounceTypeFilter}
+                                onChange={(e) => setBounceTypeFilter(e.target.value as any)}
+                                aria-label="Filter bounce type"
+                                className="min-w-0 truncate pr-8 pl-3 py-1.5 rounded-lg bg-[#09090B] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none focus:border-blue-500"
+                              >
+                                <option value="all">All bounce types</option>
+                                <option value="hard">Hard only</option>
+                                <option value="soft">Soft only</option>
+                                <option value="unknown">Unknown</option>
+                              </select>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={exportBounceCsv}
+                              disabled={filteredBounces.length === 0}
+                              className="px-3 py-1.5 rounded-lg bg-[#16161A] hover:bg-white/[0.06] border border-white/[0.08] text-xs font-medium text-zinc-200 inline-flex items-center gap-1.5 disabled:opacity-40"
+                            >
+                              <FileSpreadsheet className="w-3.5 h-3.5 text-zinc-400" />
+                              <span>Export CSV</span>
+                            </button>
+                          </div>
+
+                          {/* Bounce Event Table */}
+                          <div className="w-full max-w-full overflow-x-auto rounded-lg border border-white/[0.08] bg-[#09090B]">
+                            <table className="w-full text-left text-xs">
+                              <thead className="bg-[#16161A] text-zinc-400 text-[10px] uppercase tracking-wider border-b border-white/[0.08]">
+                                <tr>
+                                  <th className="p-2.5 whitespace-nowrap">Date</th>
+                                  <th className="p-2.5 whitespace-nowrap">Lead</th>
+                                  <th className="p-2.5 whitespace-nowrap">Sender</th>
+                                  <th className="p-2.5 whitespace-nowrap">Step</th>
+                                  <th className="p-2.5 whitespace-nowrap">Type</th>
+                                  <th className="p-2.5 whitespace-nowrap">Reason</th>
+                                  <th className="p-2.5 whitespace-nowrap">SMTP</th>
+                                  <th className="p-2.5">Detail</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-white/[0.06]">
+                                {filteredBounces.length === 0 ? (
+                                  <tr>
+                                    <td colSpan={8} className="p-6 text-center text-zinc-500">
+                                      No bounce events recorded for this campaign
+                                    </td>
+                                  </tr>
+                                ) : (
+                                  filteredBounces.map((ev) => (
+                                    <tr key={ev.id} className="hover:bg-[#16161A]/50">
+                                      <td className="p-2.5 font-mono text-[11px] text-zinc-400 whitespace-nowrap tabular-nums">
+                                        {String(ev.occurred_at).slice(0, 16).replace('T', ' ')}
+                                      </td>
+                                      <td className="p-2.5 text-white whitespace-nowrap">{ev.lead_email}</td>
+                                      <td className="p-2.5 text-zinc-400 whitespace-nowrap">{ev.sender_email || '—'}</td>
+                                      <td className="p-2.5 font-mono text-zinc-300 tabular-nums">S{ev.step_order || 1}</td>
+                                      <td className="p-2.5 whitespace-nowrap">
+                                        <span
+                                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono uppercase ${
+                                            ev.bounce_type === 'hard'
+                                              ? 'bg-rose-950/60 text-rose-300 border border-rose-500/30'
+                                              : ev.bounce_type === 'soft'
+                                              ? 'bg-amber-950/60 text-amber-300 border border-amber-500/30'
+                                              : 'bg-zinc-800 text-zinc-300 border border-white/[0.08]'
+                                          }`}
+                                        >
+                                          {ev.bounce_type}
+                                        </span>
+                                      </td>
+                                      <td className="p-2.5 text-zinc-300 whitespace-nowrap">
+                                        {reasonLabels[ev.bounce_reason] || ev.bounce_reason}
+                                      </td>
+                                      <td className="p-2.5 font-mono text-zinc-300 whitespace-nowrap tabular-nums">
+                                        {ev.smtp_code || '—'}
+                                      </td>
+                                      <td className="p-2.5 text-zinc-400 max-w-xs truncate" title={ev.detail || ''}>
+                                        {ev.detail || '—'}
+                                      </td>
+                                    </tr>
+                                  ))
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </>
             )}
           </div>

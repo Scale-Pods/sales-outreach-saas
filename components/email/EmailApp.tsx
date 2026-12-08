@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { SecurityAuditLog } from '@/components/email/ActivityLog';
 import type { VerificationJobRecord } from '@/components/email/VerificationResultsModal';
-import { DraggableAiLauncher } from '@/components/email/DraggableAiLauncher';
+import { AiCopilotProvider, useAiCopilot } from '@/components/email/AiCopilotContext';
 import type { ActiveCampaignSummary } from '@/lib/email/ai-ops-agent';
 import type { SettingsSection } from '@/components/email/SupabaseSettingsHub';
 import {
@@ -83,16 +83,8 @@ const SupabaseSettingsHub = dynamic(
   () => import('@/components/email/SupabaseSettingsHub').then((m) => m.SupabaseSettingsHub),
   { ssr: false, loading: DynamicSkeleton }
 );
-const ScalePodsAiDrawer = dynamic(
-  () => import('@/components/email/ScalePodsAiDrawer').then((m) => m.ScalePodsAiDrawer),
-  { ssr: false }
-);
 const VerificationResultsModal = dynamic(
   () => import('@/components/email/VerificationResultsModal').then((m) => m.VerificationResultsModal),
-  { ssr: false }
-);
-const SupportTicketDrawer = dynamic(
-  () => import('@/components/email/SupportTicketDrawer').then((m) => m.SupportTicketDrawer),
   { ssr: false }
 );
 import { Popover, PopoverTrigger, PopoverContent, Select, InfoTooltip } from '@/components/email/ui';
@@ -226,15 +218,7 @@ function DashboardContent() {
       window.fetch = origFetch;
     };
   }, []);
-  const [isAiDrawerOpen, setIsAiDrawerOpen] = useState(false);
-  const [isSupportDrawerOpen, setIsSupportDrawerOpen] = useState(false);
-  const [isAiStreaming, setIsAiStreaming] = useState(false);
-
-  useEffect(() => {
-    const onOpenSupport = () => setIsSupportDrawerOpen(true);
-    window.addEventListener('scalepods:open-support', onOpenSupport);
-    return () => window.removeEventListener('scalepods:open-support', onOpenSupport);
-  }, []);
+  const { setPageContext } = useAiCopilot();
   const [sidebarPinned, setSidebarPinned] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(() => {
@@ -283,6 +267,31 @@ function DashboardContent() {
     campaignSummary: null,
   });
   const [activeThreadKey, setActiveThreadKey] = useState<string | null>(null);
+
+  // Sync live Email workspace & active sub-view into the global Unified AI Copilot context
+  useEffect(() => {
+    setPageContext({
+      channel: 'email',
+      currentView: activeTab,
+      activeCampaignId:
+        activeTab === 'campaigns' ? activeCampaignContext.campaignId || activeCampaignId : null,
+      activeCampaignName: activeTab === 'campaigns' ? activeCampaignContext.campaignName : null,
+      activeCampaignStatus: activeTab === 'campaigns' ? activeCampaignContext.campaignStatus : null,
+      activeCampaignSubTab: activeTab === 'campaigns' ? activeCampaignContext.subTab : null,
+      activeStepOrder: activeTab === 'campaigns' ? activeCampaignContext.stepOrder : null,
+      activeThreadKey: activeTab === 'unibox' ? activeThreadKey : null,
+      activeSettingsSection: activeTab === 'settings' ? settingsSection : null,
+      activeCampaignSummary:
+        activeTab === 'campaigns' ? activeCampaignContext.campaignSummary || null : null,
+    });
+  }, [
+    setPageContext,
+    activeTab,
+    activeCampaignId,
+    activeCampaignContext,
+    activeThreadKey,
+    settingsSection,
+  ]);
 
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
@@ -891,31 +900,6 @@ function DashboardContent() {
         workspaceRole={workspaceRole || 'member'}
       />
 
-      <DraggableAiLauncher
-        isOpen={isAiDrawerOpen}
-        isStreaming={isAiStreaming}
-        onToggle={() => setIsAiDrawerOpen((prev) => !prev)}
-      />
-
-      <ScalePodsAiDrawer
-        isOpen={isAiDrawerOpen}
-        onClose={() => setIsAiDrawerOpen(false)}
-        onStreamingChange={setIsAiStreaming}
-        pageContext={{
-          currentView: activeTab,
-          activeCampaignId:
-            activeTab === 'campaigns' ? activeCampaignContext.campaignId || activeCampaignId : null,
-          activeCampaignName: activeTab === 'campaigns' ? activeCampaignContext.campaignName : null,
-          activeCampaignStatus: activeTab === 'campaigns' ? activeCampaignContext.campaignStatus : null,
-          activeCampaignSubTab: activeTab === 'campaigns' ? activeCampaignContext.subTab : null,
-          activeStepOrder: activeTab === 'campaigns' ? activeCampaignContext.stepOrder : null,
-          activeThreadKey: activeTab === 'unibox' ? activeThreadKey : null,
-          activeSettingsSection: activeTab === 'settings' ? settingsSection : null,
-          activeCampaignSummary:
-            activeTab === 'campaigns' ? activeCampaignContext.campaignSummary || null : null,
-        }}
-      />
-
       {/* Persistent Background Email Verification Banner */}
       {(() => {
         const runningJob = verificationJobs.find(
@@ -962,20 +946,6 @@ function DashboardContent() {
         return null;
       })()}
 
-      <SupportTicketDrawer
-        isOpen={isSupportDrawerOpen}
-        onClose={() => setIsSupportDrawerOpen(false)}
-        autoContext={{
-          currentView: activeTab,
-          activeCampaignId:
-            activeTab === 'campaigns' ? activeCampaignContext.campaignId || activeCampaignId : null,
-          activeCampaignName: activeTab === 'campaigns' ? activeCampaignContext.campaignName : null,
-          activeCampaignStatus: activeTab === 'campaigns' ? activeCampaignContext.campaignStatus : null,
-          activeThreadKey: activeTab === 'unibox' ? activeThreadKey : null,
-          activeSettingsSection: activeTab === 'settings' ? settingsSection : null,
-        }}
-      />
-
       <VerificationResultsModal
         job={reviewJob}
         open={Boolean(reviewJob)}
@@ -993,14 +963,16 @@ function DashboardContent() {
 
 export default function EmailApp() {
   return (
-    <Suspense
-      fallback={
-        <div className="email-app bg-[#09090B] p-6 rounded-2xl">
-          <DynamicSkeleton />
-        </div>
-      }
-    >
-      <DashboardContent />
-    </Suspense>
+    <AiCopilotProvider>
+      <Suspense
+        fallback={
+          <div className="email-app bg-[#09090B] p-6 rounded-2xl">
+            <DynamicSkeleton />
+          </div>
+        }
+      >
+        <DashboardContent />
+      </Suspense>
+    </AiCopilotProvider>
   );
 }

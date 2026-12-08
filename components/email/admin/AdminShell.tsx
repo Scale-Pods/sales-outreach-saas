@@ -24,8 +24,8 @@ interface AdminShellProps {
 }
 
 const NAV_ITEMS = [
-  { href: '/admin/email', label: 'Overview', icon: Activity, exact: true },
-  { href: '/admin/email/tickets', label: 'Tickets', icon: LifeBuoy, exact: false },
+  { href: '/admin/email', label: 'Ops & Email Workbench', icon: Activity, exact: true },
+  { href: '/admin/email/tickets', label: 'Support Tickets', icon: LifeBuoy, exact: false },
   { href: '/admin/email/workspaces', label: 'Workspaces', icon: Building2, exact: false },
   { href: '/admin/email/audit', label: 'Audit Log', icon: ClipboardList, exact: false },
 ];
@@ -118,7 +118,7 @@ export function AdminShell({ admin, children }: AdminShellProps) {
             className="flex items-center gap-2 text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Return to SaaS App</span>
+            <span>Return to Email App</span>
           </Link>
         </div>
       </aside>

@@ -244,6 +244,12 @@ export async function POST(request: NextRequest) {
     }
 
     // 1. Create campaign in Supabase
+    const parsedBounceThreshold =
+      body.bounce_rate_threshold !== undefined
+        ? parseFloat(String(body.bounce_rate_threshold))
+        : parseFloat(String(auto_pause_bounce_rate));
+    const effectiveBounceRate = Number.isFinite(parsedBounceThreshold) ? parsedBounceThreshold : 2.0;
+
     const { data: campaign, error: campErr } = await supabase
       .from('campaigns')
       .insert({
@@ -259,7 +265,8 @@ export async function POST(request: NextRequest) {
         max_delay_seconds: maxDelayNum,
         max_delay_jitter_seconds: jitterNum,
         stop_on_reply: Boolean(stop_on_reply),
-        auto_pause_bounce_rate: parseFloat(String(auto_pause_bounce_rate)) || 5.0,
+        auto_pause_bounce_rate: effectiveBounceRate,
+        bounce_rate_threshold: effectiveBounceRate,
         insert_unsubscribe_header: Boolean(insert_unsubscribe_header),
       })
       .select('*')

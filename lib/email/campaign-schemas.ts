@@ -29,6 +29,9 @@ export const CampaignPatchSchema = z
     auto_blocklist_on_suppress: z.boolean().optional(),
     stop_on_auto_reply: z.boolean().optional(),
     stop_company_on_reply: z.boolean().optional(),
+    daily_limit: z.number().finite().int().min(1).max(1000000).nullable().optional(),
+    start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
     account_ids: z.array(z.string().uuid()).max(200).optional(),
   })
   .passthrough();
@@ -61,4 +64,7 @@ export const CAMPAIGN_ALLOWED_PATCH_FIELDS = [
   'auto_blocklist_on_suppress',
   'stop_on_auto_reply',
   'stop_company_on_reply',
+  'daily_limit',
+  'start_date',
+  'end_date',
 ] as const;

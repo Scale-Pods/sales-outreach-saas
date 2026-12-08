@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/email/supabase/admin';
 import { validateWebhookUrl } from '@/lib/email/ssrf';
 import { detectTrackingBotHit } from '@/lib/email/tracking-guard';
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
+import { evaluateAndEnrollSubsequences } from '@/lib/email/subsequences';
 
 export const dynamic = 'force-dynamic';
 
@@ -82,6 +83,15 @@ export async function GET(
         is_bot: botCheck.isBot,
         bot_reason: botCheck.botReason,
       });
+
+      if (!botCheck.isBot && link.campaign_lead_id) {
+        await evaluateAndEnrollSubsequences({
+          workspaceId: link.workspace_id,
+          campaignId: link.campaign_id,
+          campaignLeadId: link.campaign_lead_id,
+          isClick: true,
+        }).catch(() => {});
+      }
     } catch (trackErr) {
       console.warn('[click] click tracking event error:', trackErr);
     }

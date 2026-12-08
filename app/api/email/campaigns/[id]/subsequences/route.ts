@@ -5,7 +5,7 @@ import { getActiveWorkspace } from '@/lib/email/workspace';
 
 export const dynamic = 'force-dynamic';
 
-const VALID_TRIGGER_TYPES = new Set(['crm_status', 'keyword', 'ooo_resume']);
+const VALID_TRIGGER_TYPES = new Set(['crm_status', 'keyword', 'ooo_resume', 'click']);
 const VALID_STATUSES = new Set(['draft', 'active', 'paused']);
 
 export async function GET(

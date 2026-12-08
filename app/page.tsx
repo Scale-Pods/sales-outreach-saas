@@ -371,6 +371,7 @@ export default function LandingPage() {
                         { label: "Privacy center", href: "/privacy-center" },
                         { label: "Terms", href: "/terms" },
                         { label: "Refund policy", href: "/refund-policy" },
+                        { label: "Contact", href: "/contact" },
                     ]} />
                     <div>
                         <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/60">Contact</div>

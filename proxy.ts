@@ -1,13 +1,24 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
-import { emailProxy } from '@/lib/email/proxy';
+import { applySecurityHeaders, emailProxy } from '@/lib/email/proxy';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-fallback-secret-change-this';
 const secret = new TextEncoder().encode(JWT_SECRET);
 
 /** Pages and APIs of the email channel: guarded by lib/email/proxy.ts (Supabase session, CSRF, size caps). */
-const EMAIL_PUBLIC_PAGES = ['/unsubscribe', '/invite/', '/auth/callback', '/privacy-center', '/help', '/contact', '/security', '/refund-policy'];
+const EMAIL_PUBLIC_PAGES = [
+    '/terms',
+    '/privacy',
+    '/refund-policy',
+    '/contact',
+    '/security',
+    '/privacy-center',
+    '/help',
+    '/unsubscribe',
+    '/invite/',
+    '/auth/callback',
+];
 const isEmailPath = (p: string) =>
     p.startsWith('/api/email/') ||
     p === '/admin/email' ||
@@ -17,10 +28,11 @@ const isEmailPath = (p: string) =>
 /** Supabase Auth session cookie (sb-<project>-auth-token[.n]) that the email channel needs. */
 const hasSupabaseSession = (request: NextRequest) => request.cookies.getAll().some((c) => c.name.startsWith('sb-') && c.name.includes('auth-token'));
 
-function toLogin(request: NextRequest) {
-    const response = NextResponse.redirect(new URL('/', request.url));
+function toLogin(request: NextRequest, nextPath?: string) {
+    const target = nextPath ? `/?next=${encodeURIComponent(nextPath)}` : '/';
+    const response = NextResponse.redirect(new URL(target, request.url));
     response.cookies.delete('auth_token');
-    return response;
+    return applySecurityHeaders(response, request.nextUrl.pathname);
 }
 
 export async function proxy(request: NextRequest) {
@@ -48,12 +60,16 @@ export async function proxy(request: NextRequest) {
 
         if (isPublicChat) {
             // Allow them through without needing a valid auth token
-            return NextResponse.next();
+            return applySecurityHeaders(NextResponse.next(), pathname);
         }
 
         if (!token) {
-            // Redirect to landing page to login
-            return NextResponse.redirect(new URL('/', request.url));
+            // Redirect to landing page to login while preserving intended destination (?next=...)
+            const next = pathname + request.nextUrl.search;
+            return applySecurityHeaders(
+                NextResponse.redirect(new URL(`/?next=${encodeURIComponent(next)}`, request.url)),
+                pathname
+            );
         }
 
         try {
@@ -62,7 +78,7 @@ export async function proxy(request: NextRequest) {
         } catch (error) {
             console.error('Invalid token, redirecting:', error);
             // Delete invalid cookie and redirect to login
-            return toLogin(request);
+            return toLogin(request, pathname + request.nextUrl.search);
         }
 
         // Every dashboard page needs the email (Supabase) session too: email pages, the plan badge and
@@ -73,23 +89,34 @@ export async function proxy(request: NextRequest) {
         const isEmailPage = pathname === '/dashboard/email' || pathname.startsWith('/dashboard/email/');
         if (!hasSupabaseSession(request) && (isEmailPage || (emailSignIn && !triedRecently))) {
             const next = encodeURIComponent(pathname + request.nextUrl.search);
-            return NextResponse.redirect(new URL(`/api/auth/email-session?next=${next}`, request.url));
+            return applySecurityHeaders(
+                NextResponse.redirect(new URL(`/api/auth/email-session?next=${next}`, request.url)),
+                pathname
+            );
         }
         if (isEmailPage || hasSupabaseSession(request)) return emailProxy(request); // refreshes the Supabase session cookies
-        return NextResponse.next();
+        return applySecurityHeaders(NextResponse.next(), pathname);
     }
 
-    // If on landing page and already logged in, redirect to dashboard
+    // If on landing page and already logged in, honor safe ?next= / ?returnTo= (fallback /dashboard)
     if (pathname === '/' && token) {
         try {
             await jwtVerify(token, secret);
-            return NextResponse.redirect(new URL('/dashboard', request.url));
+            const rawNext =
+                request.nextUrl.searchParams.get('next') ||
+                request.nextUrl.searchParams.get('returnTo') ||
+                '/dashboard';
+            const safeNext =
+                rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/\\')
+                    ? rawNext
+                    : '/dashboard';
+            return applySecurityHeaders(NextResponse.redirect(new URL(safeNext, request.url)), pathname);
         } catch (error) {
             // Token invalid, stay on landing page
         }
     }
 
-    return NextResponse.next();
+    return applySecurityHeaders(NextResponse.next(), pathname);
 }
 
 export const config = {

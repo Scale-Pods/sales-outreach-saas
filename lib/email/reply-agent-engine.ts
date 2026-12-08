@@ -2,7 +2,11 @@ import { createAdminClient } from './supabase/admin';
 import { getAppUrl } from './config';
 import { sendUniboxReply } from './supabase-unibox';
 import { sendViaWorkspaceInbox } from './reply-notifications';
-import { enforceCampaignAutoSuppression } from './reply-suppression';
+import {
+  detectOooText,
+  detectRfcAutoReply,
+  enforceCampaignAutoSuppression,
+} from './reply-suppression';
 import {
   classifyInboundReply,
   mapTriageIntentToCrmStatus,
@@ -92,27 +96,9 @@ export function detectAutoReply(params: {
   fromEmail: string;
   subject: string;
   body: string;
-  headers?: Record<string, string>;
+  headers?: Record<string, string | undefined>;
 }): boolean {
-  const from = (params.fromEmail || '').toLowerCase();
-  if (/^(no-?reply|donotreply|mailer-daemon|postmaster|auto-?reply)@/i.test(from)) {
-    return true;
-  }
-
-  const hdrs = params.headers || {};
-  for (const [rawKey, rawVal] of Object.entries(hdrs)) {
-    const k = rawKey.toLowerCase();
-    const v = String(rawVal || '').toLowerCase();
-    if (k === 'auto-submitted' && v !== 'no') return true;
-    if (k === 'x-autoreply' && (v === 'yes' || v === 'true' || v === '1')) return true;
-    if (k === 'precedence' && /\b(bulk|auto_reply|junk|list)\b/.test(v)) return true;
-    if (k === 'x-auto-response-suppress' && v.length > 0) return true;
-  }
-
-  const text = `${params.subject}\n${params.body}`.toLowerCase();
-  return /\b(automatic reply|auto-?reply|automated response|do not reply to this email|this is an automated message)\b/i.test(
-    text
-  );
+  return detectRfcAutoReply(params);
 }
 
 export function detectOutOfOffice(params: {
@@ -120,11 +106,7 @@ export function detectOutOfOffice(params: {
   body: string;
   detectedIntent?: string | null;
 }): boolean {
-  if (params.detectedIntent === 'out_of_office') return true;
-  const text = `${params.subject}\n${params.body}`.toLowerCase();
-  return /\b(out of office|ooo|away from (?:my )?desk|on vacation|on leave|returning on|back in the office|limited access to email)\b/i.test(
-    text
-  );
+  return detectOooText(params);
 }
 
 export async function findMatchingReplyAgent(
@@ -206,6 +188,8 @@ async function insertAiDraftSafe(payload: {
   tone: string;
   suggested_body: string;
   status: string;
+  scheduled_send_at?: string | null;
+  agent_id?: string | null;
   model_used: string;
   classifier_model: string;
   draft_model: string;
@@ -220,7 +204,13 @@ async function insertAiDraftSafe(payload: {
     .single();
 
   if (res.error && (res.error.code === 'PGRST204' || /column|check/i.test(res.error.message || ''))) {
-    const { classifier_model: _cm, draft_model: _dm, ...base } = payload;
+    const {
+      classifier_model: _cm,
+      draft_model: _dm,
+      scheduled_send_at: _ssa,
+      agent_id: _aid,
+      ...base
+    } = payload;
     res = await admin
       .from('ai_reply_drafts')
       .insert(base)
@@ -696,6 +686,14 @@ ${input.inboundBody}
   // 4. Review vs. Autopilot Execution (Calibrated Confidence Safety Gate >= 0.80)
   const combinedTokens = classifierTokens + totalTokens;
   const legacyIntent = mapTriageIntentToLegacyIntent(triage.crm_intent);
+  const lowConfidenceDowngrade = agent.mode === 'autopilot' && triage.confidence < 0.8;
+  const canAutoSend = agent.mode === 'autopilot' && triage.confidence >= 0.8;
+  const delayMins = Math.max(0, Number(agent.reply_delay_minutes || 0));
+  const shouldScheduleLater = canAutoSend && delayMins > 0;
+  const scheduledSendAt = shouldScheduleLater
+    ? new Date(Date.now() + delayMins * 60_000).toISOString()
+    : null;
+
   const savedDraft = await insertAiDraftSafe({
     workspace_id: input.workspaceId,
     thread_key: input.threadKey,
@@ -705,7 +703,9 @@ ${input.inboundBody}
     is_unsubscribe_intent: false,
     tone: 'concise',
     suggested_body: replyBody,
-    status: 'pending',
+    status: shouldScheduleLater ? 'scheduled' : 'pending',
+    scheduled_send_at: scheduledSendAt,
+    agent_id: agent.id,
     model_used: modelUsed,
     classifier_model: triage.classifier_model,
     draft_model: modelUsed,
@@ -713,11 +713,8 @@ ${input.inboundBody}
     completion_tokens: completionTokens,
   });
 
-  const lowConfidenceDowngrade = agent.mode === 'autopilot' && triage.confidence < 0.8;
-  const canAutoSend = agent.mode === 'autopilot' && triage.confidence >= 0.8;
-
   let outcome: 'drafted' | 'auto_replied' = 'drafted';
-  if (canAutoSend) {
+  if (canAutoSend && !shouldScheduleLater) {
     const sendRes = await sendUniboxReply({
       workspaceId: input.workspaceId,
       threadKey: input.threadKey,
@@ -750,6 +747,8 @@ ${input.inboundBody}
     summary:
       outcome === 'auto_replied'
         ? `Auto-replied (${triage.classifier_model} -> ${modelUsed}, conf=${triage.confidence.toFixed(2)})`
+        : shouldScheduleLater
+        ? `Scheduled autopilot reply in ${delayMins}m (${scheduledSendAt})`
         : lowConfidenceDowngrade
         ? `Downgraded autopilot -> review (conf=${triage.confidence.toFixed(2)} < 0.80) for ${input.prospectEmail}`
         : `Drafted reply in Unibox (${triage.classifier_model} -> ${modelUsed}) for ${input.prospectEmail}`,
@@ -802,4 +801,108 @@ ${input.inboundBody}
     modelUsed,
     triage,
   };
+}
+
+/**
+ * Dispatches due scheduled AI Reply Agent autopilot drafts (`status = 'scheduled'`, `scheduled_send_at <= now()`).
+ * Re-checks for manual replies, unsubscribes, and global blocklist entries before sending.
+ */
+export async function dispatchDueScheduledAutopilotReplies(): Promise<{
+  processed: number;
+  sent: number;
+  cancelled: number;
+  failed: number;
+}> {
+  const admin = createAdminClient();
+  const nowIso = new Date().toISOString();
+  const stats = { processed: 0, sent: 0, cancelled: 0, failed: 0 };
+
+  const { data: dueDrafts, error } = await admin
+    .from('ai_reply_drafts')
+    .select('id, workspace_id, thread_key, campaign_lead_id, suggested_body, created_at, agent_id')
+    .eq('status', 'scheduled')
+    .lte('scheduled_send_at', nowIso)
+    .order('scheduled_send_at', { ascending: true })
+    .limit(20);
+
+  if (error || !dueDrafts || dueDrafts.length === 0) {
+    return stats;
+  }
+
+  for (const draft of dueDrafts) {
+    // Atomically claim this scheduled draft
+    const { data: claimed } = await admin
+      .from('ai_reply_drafts')
+      .update({ status: 'approved' })
+      .eq('id', draft.id)
+      .eq('status', 'scheduled')
+      .select('id')
+      .maybeSingle();
+
+    if (!claimed) continue;
+    stats.processed++;
+
+    // Safety check 1: Has a human already sent a manual outbound reply in this thread since draft creation?
+    const { count: manualOutboundCount } = await admin
+      .from('messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('workspace_id', draft.workspace_id)
+      .eq('thread_key', draft.thread_key)
+      .eq('direction', 'outbound')
+      .gt('received_at', draft.created_at);
+
+    if ((manualOutboundCount || 0) > 0) {
+      await admin.from('ai_reply_drafts').update({ status: 'cancelled' }).eq('id', draft.id);
+      stats.cancelled++;
+      continue;
+    }
+
+    // Safety check 2: Lead unsubscribed/bounced or added to Global DNC blocklist?
+    let blocked = false;
+    if (draft.campaign_lead_id) {
+      const { data: clRow } = await admin
+        .from('campaign_leads')
+        .select('status, leads(email)')
+        .eq('id', draft.campaign_lead_id)
+        .maybeSingle();
+
+      if (clRow?.status === 'unsubscribed' || clRow?.status === 'bounced') {
+        blocked = true;
+      } else {
+        const leadRaw = Array.isArray(clRow?.leads) ? clRow?.leads[0] : clRow?.leads;
+        const email = String((leadRaw as any)?.email || '').toLowerCase().trim();
+        const domain = email.split('@')[1] || '';
+        if (email) {
+          const { count: dncCount } = await admin
+            .from('global_blocklist')
+            .select('id', { count: 'exact', head: true })
+            .eq('workspace_id', draft.workspace_id)
+            .in('value', domain ? [email, domain] : [email]);
+          if ((dncCount || 0) > 0) blocked = true;
+        }
+      }
+    }
+
+    if (blocked) {
+      await admin.from('ai_reply_drafts').update({ status: 'cancelled' }).eq('id', draft.id);
+      stats.cancelled++;
+      continue;
+    }
+
+    const sendRes = await sendUniboxReply({
+      workspaceId: draft.workspace_id,
+      threadKey: draft.thread_key,
+      bodyText: draft.suggested_body,
+    });
+
+    if (sendRes.success) {
+      await admin.from('ai_reply_drafts').update({ status: 'auto_sent' }).eq('id', draft.id);
+      stats.sent++;
+    } else {
+      await admin.from('ai_reply_drafts').update({ status: 'failed' }).eq('id', draft.id);
+      stats.failed++;
+    }
+  }
+
+  return stats;
 }

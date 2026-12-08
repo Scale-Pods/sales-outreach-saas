@@ -24,6 +24,49 @@ const FREE_WEBMAIL_DOMAINS = new Set([
   'protonmail.com',
 ]);
 
+/**
+ * Shared RFC header & OOO/auto-reply detector used across reply sync,
+ * auto-suppression, and AI Reply Agent.
+ */
+export function detectRfcAutoReply(params: {
+  fromEmail?: string | null;
+  subject?: string | null;
+  body?: string | null;
+  headers?: Record<string, string | undefined>;
+}): boolean {
+  const from = String(params.fromEmail || '').toLowerCase();
+  if (/^(no-?reply|donotreply|mailer-daemon|postmaster|auto-?reply)@/i.test(from)) {
+    return true;
+  }
+
+  const hdrs = params.headers || {};
+  for (const [rawKey, rawVal] of Object.entries(hdrs)) {
+    const k = rawKey.toLowerCase();
+    const v = String(rawVal || '').toLowerCase();
+    if (k === 'auto-submitted' && v !== 'no') return true;
+    if (k === 'x-autoreply' && (v === 'yes' || v === 'true' || v === '1')) return true;
+    if (k === 'precedence' && /\b(bulk|auto_reply|junk|list)\b/.test(v)) return true;
+    if (k === 'x-auto-response-suppress' && v.length > 0) return true;
+  }
+
+  const text = `${params.subject || ''}\n${params.body || ''}`.toLowerCase();
+  return /\b(automatic reply|auto-?reply|automated response|do not reply to this email|this is an automated message)\b/i.test(
+    text
+  );
+}
+
+export function detectOooText(params: {
+  subject?: string | null;
+  body?: string | null;
+  detectedIntent?: string | null;
+}): boolean {
+  if (params.detectedIntent === 'out_of_office') return true;
+  const text = `${params.subject || ''}\n${params.body || ''}`.toLowerCase();
+  return /\b(out of office|ooo|away from (?:my )?desk|on vacation|on leave|returning on|back in the office|limited access to email)\b/i.test(
+    text
+  );
+}
+
 export interface AutoSuppressionResult {
   suppressed: boolean;
   blocklisted: boolean;
@@ -44,6 +87,7 @@ export async function enforceCampaignAutoSuppression(params: {
   crmIntent: string;
   isUnsubscribeIntent?: boolean;
   isAutoReplyProb?: number;
+  isHeaderAutoReply?: boolean;
   nowIso?: string;
 }): Promise<AutoSuppressionResult> {
   const admin = createAdminClient();
@@ -146,13 +190,15 @@ export async function enforceCampaignAutoSuppression(params: {
 
   // 2. Stop on OOO / Auto-Reply if enabled
   const isAutoReply =
-    (params.isAutoReplyProb ?? 0) >= 0.75 || normalizedIntent === 'out_of_office';
+    Boolean(params.isHeaderAutoReply) ||
+    (params.isAutoReplyProb ?? 0) >= 0.75 ||
+    normalizedIntent === 'out_of_office';
   if (!suppressed && campaign?.stop_on_auto_reply === true && isAutoReply) {
     autoReplyStopped = true;
     await admin
       .from('campaign_leads')
       .update({
-        status: 'replied',
+        status: 'auto_replied',
         next_send_at: null,
         dispatch_lock_until: null,
         updated_at: nowIso,

@@ -36,6 +36,7 @@ export type CopilotIntentDomain =
   | 'lead_ops'
   | 'deliverability_and_accounts'
   | 'unibox_and_agents'
+  | 'workspace_health'
   | 'product_help';
 
 export interface DecisionQuestionChoice {
@@ -832,6 +833,7 @@ const COPILOT_DOMAIN_SET = new Set<CopilotIntentDomain>([
   'lead_ops',
   'deliverability_and_accounts',
   'unibox_and_agents',
+  'workspace_health',
   'product_help',
 ]);
 
@@ -841,31 +843,37 @@ const DOMAIN_TOOL_ALLOWLIST: Record<CopilotIntentDomain, string[]> = {
     'get_campaign_by_name_or_id',
     'get_campaign_subsequences',
     'get_campaign_leads',
+    'search_leads',
     'diagnose_campaign',
     'get_campaign_analytics',
     'list_email_accounts',
+    'get_workspace_health_and_quotas',
     'propose_create_campaign_from_brief',
     'propose_update_campaign_steps',
     'propose_manage_subsequences',
     'propose_update_campaign_settings',
     'propose_set_campaign_status',
     'propose_lead_crm_action',
+    'propose_move_leads_to_campaign',
     'propose_manage_reply_agent',
   ],
   lead_ops: [
     'list_campaigns',
     'get_campaign_by_name_or_id',
     'get_campaign_leads',
+    'search_leads',
     'get_campaign_analytics',
     'diagnose_campaign',
     'propose_update_campaign_settings',
     'propose_lead_crm_action',
+    'propose_move_leads_to_campaign',
   ],
   deliverability_and_accounts: [
     'list_email_accounts',
     'list_campaigns',
     'diagnose_campaign',
     'get_worker_health',
+    'get_workspace_health_and_quotas',
     'propose_bulk_pause_accounts',
     'propose_update_account_settings',
     'propose_update_campaign_settings',
@@ -876,15 +884,25 @@ const DOMAIN_TOOL_ALLOWLIST: Record<CopilotIntentDomain, string[]> = {
     'get_campaign_subsequences',
     'list_email_accounts',
     'get_worker_health',
+    'draft_unibox_reply',
+    'search_leads',
     'search_help_center',
     'propose_manage_subsequences',
     'propose_update_campaign_settings',
     'propose_lead_crm_action',
     'propose_manage_reply_agent',
   ],
+  workspace_health: [
+    'get_workspace_health_and_quotas',
+    'get_worker_health',
+    'list_email_accounts',
+    'list_campaigns',
+    'search_help_center',
+  ],
   product_help: [
     'search_help_center',
     'get_worker_health',
+    'get_workspace_health_and_quotas',
     'list_campaigns',
     'list_email_accounts',
   ],
@@ -922,26 +940,30 @@ export async function routeCopilotIntent(
           deliverability_and_accounts:
             'Email accounts, Gmail/SMTP connection health, warmup/slow ramp, daily limits, bounce rates, worker heartbeats, or pausing inboxes.',
           unibox_and_agents:
-            'Inbox replies, Unibox threads, Reply Agent rules, AI triage/drafting, or Deliverability Agent settings.',
+            'Inbox replies, Unibox threads, drafting a reply in Unibox, Reply Agent rules, AI triage/drafting, or Deliverability Agent settings.',
+          workspace_health:
+            'Workspace plan quotas, billing usage, worker heartbeats, overall Email workspace summary, or health checks.',
           product_help:
             'How-to documentation questions, product troubleshooting guidance, or architecture explanations without mutating data.',
         },
       },
     },
     openAiSystemPrompt: `Route the user query to one domain and return strict JSON:
-{"answers":{"intent_domain":{"choice":"campaign_ops|lead_ops|deliverability_and_accounts|unibox_and_agents|product_help","confidence":0.9}}}`,
+{"answers":{"intent_domain":{"choice":"campaign_ops|lead_ops|deliverability_and_accounts|unibox_and_agents|workspace_health|product_help","confidence":0.9}}}`,
   });
 
   if (!raw) {
     const q = cleanPrompt.toLowerCase();
     let domain: CopilotIntentDomain = 'campaign_ops';
-    if (/\b(inbox|smtp|imap|oauth|warmup|slow ramp|bounce|limit|worker|health|account)\b/.test(q)) {
+    if (/\b(quota|plan|billing|usage|summary|overview|heartbeat|system health)\b/.test(q)) {
+      domain = 'workspace_health';
+    } else if (/\b(inbox|smtp|imap|oauth|warmup|slow ramp|bounce|limit|worker|health|account)\b/.test(q)) {
       domain = 'deliverability_and_accounts';
     } else if (/\b(unibox|reply|draft|triage|agent|auto-reply)\b/.test(q)) {
       domain = 'unibox_and_agents';
-    } else if (/\b(lead|csv|xlsx|import|blocklist|dnc|reoon|verify)\b/.test(q)) {
+    } else if (/\b(lead|leads|csv|xlsx|import|blocklist|dnc|reoon|verify|move)\b/.test(q)) {
       domain = 'lead_ops';
-    } else if (/^(how|what|why|where|can you explain|help)/i.test(q) && !/\b(create|edit|pause|resume|fix|diagnose|list|check)\b/.test(q)) {
+    } else if (/^(how|what|why|where|can you explain|help)/i.test(q) && !/\b(create|edit|pause|resume|fix|diagnose|list|check|draft|move)\b/.test(q)) {
       domain = 'product_help';
     }
     return {

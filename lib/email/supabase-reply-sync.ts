@@ -22,6 +22,7 @@ import { dispatchWebhookEvent, dispatchWebhookNonBlocking } from './supabase-web
 import {
   classifyTransportError,
   parseDsnBounceClassification,
+  recordCampaignBounceEvent,
   recordHardBounceAndEnforceKillSwitch,
   sanitizeTransportError,
 } from './transport-resilience';
@@ -38,7 +39,11 @@ import { sendUniboxReply } from './supabase-unibox';
 import { evaluateAndEnrollSubsequences } from './subsequences';
 import { evaluateAndNotifyInboundReply } from './reply-notifications';
 import { executeReplyAgentForInbound } from './reply-agent-engine';
-import { enforceCampaignAutoSuppression } from './reply-suppression';
+import {
+  detectOooText,
+  detectRfcAutoReply,
+  enforceCampaignAutoSuppression,
+} from './reply-suppression';
 import { classifyUniboxMessage } from './decision-engine';
 import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
 import { logger } from './logger';
@@ -455,9 +460,28 @@ export async function processIncomingSupabaseMessage(params: {
         .update({
           last_error: softMsg,
           last_dispatch_error: softMsg,
+          bounce_type: 'soft',
+          bounce_reason: bounceInfo.bounceReason || 'other',
+          smtp_code: bounceInfo.statusCode || null,
           updated_at: nowIso,
         })
         .eq('id', matchedLead.id);
+
+      await recordCampaignBounceEvent({
+        workspaceId: account.workspace_id,
+        campaignId: matchedLead.campaign_id,
+        campaignLeadId: matchedLead.id,
+        leadId: matchedLead.lead_id,
+        emailAccountId: account.id,
+        leadEmail: matchedLead.leads?.email || bounceInfo.recipientEmail || fromEmail,
+        senderEmail: account.email,
+        stepOrder: matchedLead.current_step_order || 1,
+        bounceType: 'soft',
+        bounceReason: bounceInfo.bounceReason || 'other',
+        smtpCode: bounceInfo.statusCode || null,
+        detail: softMsg,
+        occurredAt: nowIso,
+      });
 
       return {
         type: 'ignored',
@@ -480,6 +504,11 @@ export async function processIncomingSupabaseMessage(params: {
         leadId: matchedLead.lead_id,
         leadEmail,
         emailAccountId: account.id,
+        senderEmail: account.email,
+        stepOrder: matchedLead.current_step_order || 1,
+        smtpCode: bounceInfo.statusCode || null,
+        bounceReason: bounceInfo.bounceReason || null,
+        bounceType: 'hard',
         reason: bounceInfo.reason || snippet || 'Delivery Status Notification (Hard Bounce)',
         nowIso,
       });
@@ -495,20 +524,52 @@ export async function processIncomingSupabaseMessage(params: {
     };
   }
 
-  // 3. Handle REPLY
-  if (matchedLead.status !== 'replied') {
+  // 3. Handle REPLY (Evaluate RFC/OOO auto-reply BEFORE generic stop_on_reply)
+  const isHeaderAutoReply = detectRfcAutoReply({
+    fromEmail,
+    subject,
+    body: bodyText || snippet || '',
+    headers,
+  });
+  const isOooText = detectOooText({
+    subject,
+    body: bodyText || snippet || '',
+    detectedIntent: preSyncTriage?.crm_intent || null,
+  });
+  const isAutoReplyDetected =
+    isHeaderAutoReply ||
+    isOooText ||
+    (preSyncTriage?.is_auto_reply_prob ?? 0) >= 0.75;
+
+  if (matchedLead.status !== 'replied' && matchedLead.status !== 'auto_replied') {
     const shouldStop = campaign ? campaign.stop_on_reply !== false : true;
 
-    await admin
-      .from('campaign_leads')
-      .update({
-        status: 'replied',
-        replied_at: nowIso,
-        dispatch_lock_until: null,
-        next_send_at: shouldStop ? null : matchedLead.next_send_at,
-        updated_at: nowIso,
-      })
-      .eq('id', matchedLead.id);
+    if (isAutoReplyDetected) {
+      if (campaign?.stop_on_auto_reply === true) {
+        await admin
+          .from('campaign_leads')
+          .update({
+            status: 'auto_replied',
+            replied_at: nowIso,
+            dispatch_lock_until: null,
+            next_send_at: null,
+            updated_at: nowIso,
+          })
+          .eq('id', matchedLead.id);
+      }
+      // When stop_on_auto_reply === false, preserve pending status & next_send_at so sequence continues cleanly
+    } else {
+      await admin
+        .from('campaign_leads')
+        .update({
+          status: 'replied',
+          replied_at: nowIso,
+          dispatch_lock_until: null,
+          next_send_at: shouldStop ? null : matchedLead.next_send_at,
+          updated_at: nowIso,
+        })
+        .eq('id', matchedLead.id);
+    }
 
     // Fire email.replied webhook non-blocking
     dispatchWebhookNonBlocking(account.workspace_id, 'email.replied', {
@@ -584,6 +645,7 @@ export async function processIncomingSupabaseMessage(params: {
           crmIntent: classification.crm_intent,
           isUnsubscribeIntent: classification.is_unsubscribe_intent,
           isAutoReplyProb: classification.is_auto_reply_prob,
+          isHeaderAutoReply: isHeaderAutoReply || isOooText,
           nowIso,
         });
 

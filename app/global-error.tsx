@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { reportClientError } from "@/lib/email/client-telemetry";
 
 /**
  * Last resort: the root layout itself failed, so no app styles or components can be trusted here.
@@ -9,6 +10,7 @@ import { useEffect } from "react";
 export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
     useEffect(() => {
         console.error("[global error]", error);
+        reportClientError(error, { boundary: "app/global-error.tsx", errorCode: "GLOBAL_ERROR_BOUNDARY" });
     }, [error]);
     const btn = { padding: "10px 18px", borderRadius: 10, fontSize: 14, fontWeight: 600, cursor: "pointer", textDecoration: "none", display: "inline-block" } as const;
     return (
