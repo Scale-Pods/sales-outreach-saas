@@ -99,7 +99,15 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
     useEffect(() => {
         if (loginState?.success) {
             onSuccess?.();
-            window.location.href = '/dashboard';
+            let target = '/dashboard';
+            if (typeof window !== 'undefined') {
+                const params = new URLSearchParams(window.location.search);
+                const rawNext = params.get('next') || params.get('returnTo') || '';
+                if (rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/\\')) {
+                    target = rawNext;
+                }
+            }
+            window.location.href = target;
         }
     }, [loginState, router, onSuccess]);
 

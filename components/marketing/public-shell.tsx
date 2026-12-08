@@ -27,6 +27,8 @@ const FOOTER_PRODUCT = [
 const FOOTER_RESOURCES = [
     { label: "Privacy policy", href: "/privacy" },
     { label: "Terms of service", href: "/terms" },
+    { label: "Refund policy", href: "/refund-policy" },
+    { label: "Contact us", href: "/contact" },
 ];
 
 

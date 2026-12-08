@@ -63,14 +63,23 @@ export const CreateCampaignActionSchema = z.object({
   summary: z.string().optional(),
 });
 
+export const DiffPreviewRowSchema = z.object({
+  field: z.string(),
+  before: z.string(),
+  after: z.string(),
+});
+
+export type DiffPreviewRow = z.infer<typeof DiffPreviewRowSchema>;
+
 export const UpdateCampaignStepsActionSchema = z.object({
   type: z.literal('update_campaign_steps'),
   campaign_id: z.string().uuid(),
   campaign_name: z.string().min(1),
   mode: z.enum(['append', 'replace']).default('append'),
   timezone: z.string().optional(),
-  status: z.enum(['active', 'paused']).optional(),
+  status: z.enum(['draft', 'active', 'paused']).optional(),
   steps: z.array(SequenceStepInputSchema).min(1).max(20),
+  diff_preview: z.array(DiffPreviewRowSchema).optional(),
   summary: z.string().optional(),
 });
 
@@ -115,12 +124,15 @@ export const UpdateCampaignSettingsActionSchema = z.object({
     insert_unsubscribe_header: z.boolean().optional(),
     auto_pause_on_high_bounce: z.boolean().optional(),
     bounce_rate_threshold: z.number().min(0.5).max(50).optional(),
+    auto_pause_bounce_rate: z.number().min(0.5).max(50).optional(),
+    min_sends_before_bounce_check: z.number().int().min(1).max(10000).optional(),
     enable_esp_matching: z.boolean().optional(),
     skip_invalid_leads: z.boolean().optional(),
     skip_if_in_other_campaign: z.boolean().optional(),
     track_opens: z.boolean().optional(),
     track_clicks: z.boolean().optional(),
     text_only_first_touch: z.boolean().optional(),
+    include_physical_address: z.boolean().optional(),
     auto_suppress_crm_statuses: z
       .array(z.enum(['unsubscribe', 'wrong_person', 'not_interested', 'lost']))
       .optional(),
@@ -130,6 +142,7 @@ export const UpdateCampaignSettingsActionSchema = z.object({
     assigned_account_ids: z.array(z.string().uuid()).optional(),
     assigned_account_emails: z.array(z.string()).optional(),
   }),
+  diff_preview: z.array(DiffPreviewRowSchema).optional(),
   summary: z.string().optional(),
 });
 
@@ -137,7 +150,8 @@ export const SetCampaignStatusActionSchema = z.object({
   type: z.literal('set_campaign_status'),
   campaign_id: z.string().uuid(),
   campaign_name: z.string().min(1),
-  status: z.enum(['active', 'paused']),
+  status: z.enum(['draft', 'active', 'paused']),
+  diff_preview: z.array(DiffPreviewRowSchema).optional(),
   summary: z.string().optional(),
 });
 
@@ -206,6 +220,18 @@ export const ManageReplyAgentActionSchema = z.object({
   summary: z.string().optional(),
 });
 
+export const MoveLeadsToCampaignActionSchema = z.object({
+  type: z.literal('move_leads_to_campaign'),
+  target_campaign_id: z.string().uuid(),
+  target_campaign_name: z.string().min(1),
+  source_campaign_id: z.string().uuid().optional().nullable(),
+  source_campaign_name: z.string().optional().nullable(),
+  lead_ids: z.array(z.string().uuid()).min(1).max(500),
+  lead_emails: z.array(z.string()).optional(),
+  diff_preview: z.array(DiffPreviewRowSchema).optional(),
+  summary: z.string().optional(),
+});
+
 export const PendingActionSchema = z.discriminatedUnion('type', [
   CreateCampaignActionSchema,
   UpdateCampaignStepsActionSchema,
@@ -216,6 +242,7 @@ export const PendingActionSchema = z.discriminatedUnion('type', [
   UpdateAccountSettingsActionSchema,
   LeadCrmActionSchema,
   ManageReplyAgentActionSchema,
+  MoveLeadsToCampaignActionSchema,
 ]);
 
 export type PendingAction = z.infer<typeof PendingActionSchema>;

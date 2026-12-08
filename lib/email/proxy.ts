@@ -48,9 +48,10 @@ const SUPABASE_ORIGINS = getSupabaseOrigins();
 const BROWSER_CSP = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${IS_PROD ? '' : " 'unsafe-eval'"} https://checkout.razorpay.com https://cdn.razorpay.com`,
-  "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' data: blob: ${SUPABASE_ORIGINS.https} https://cdn.razorpay.com`,
-  "font-src 'self' data:",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  `img-src 'self' data: blob: ${SUPABASE_ORIGINS.https} https://cdn.razorpay.com https://user-images.githubusercontent.com`,
+  "font-src 'self' data: https://fonts.gstatic.com",
+  `media-src 'self' blob: ${SUPABASE_ORIGINS.https} https://storage.vapi.ai`,
   "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com",
   `connect-src 'self' ${SUPABASE_ORIGINS.https} ${SUPABASE_ORIGINS.wss} https://api.razorpay.com https://lumberjack.razorpay.com https://cdn.razorpay.com`,
   "object-src 'none'",
@@ -61,7 +62,7 @@ const BROWSER_CSP = [
 
 const STRICT_API_CSP = "default-src 'none'; frame-ancestors 'none'";
 
-function applySecurityHeaders(res: NextResponse, pathname: string): NextResponse {
+export function applySecurityHeaders(res: NextResponse, pathname: string): NextResponse {
   res.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
   res.headers.set('X-Frame-Options', 'DENY');
   res.headers.set('X-Content-Type-Options', 'nosniff');
@@ -70,18 +71,24 @@ function applySecurityHeaders(res: NextResponse, pathname: string): NextResponse
   res.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   res.headers.set(
     'Permissions-Policy',
-    'camera=(), microphone=(), geolocation=(), payment=(self "https://checkout.razorpay.com")'
+    'camera=(), microphone=(self), geolocation=(), payment=(self "https://checkout.razorpay.com")'
   );
+  const isApiRoute = pathname.startsWith('/api/');
   const isHtmlInvoiceEndpoint = /^\/api\/email\/razorpay\/invoices\/[^/]+\/download$/.test(pathname);
-  // Strict CSP on email API responses only. Email pages share the dashboard shell (fonts, icons, voice
-  // widgets), so they keep the app-wide headers instead of the old standalone BROWSER_CSP.
-  if (pathname.startsWith('/api/email/') && !isHtmlInvoiceEndpoint) res.headers.set('Content-Security-Policy', STRICT_API_CSP);
-  void BROWSER_CSP;
+  const isMediaStreamEndpoint = pathname.startsWith('/api/voice/recordings/');
+  if (isApiRoute && !isHtmlInvoiceEndpoint && !isMediaStreamEndpoint) {
+    res.headers.set('Content-Security-Policy', STRICT_API_CSP);
+  } else {
+    res.headers.set('Content-Security-Policy', BROWSER_CSP);
+  }
   const isAdminRoute =
-    pathname === '/admin/email' ||
-    pathname.startsWith('/admin/email/') ||
-    pathname.startsWith('/api/email/admin/');
-  if (pathname.startsWith('/api/email/') || isAdminRoute) {
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/') ||
+    pathname.startsWith('/api/email/admin/') ||
+    pathname === '/dashboard/admin' ||
+    pathname.startsWith('/dashboard/admin/') ||
+    pathname.startsWith('/api/admin/');
+  if (isApiRoute || isAdminRoute) {
     res.headers.set('Cache-Control', 'private, no-cache, no-store, max-age=0, must-revalidate');
   }
   if (isAdminRoute) {
@@ -136,8 +143,10 @@ export async function emailProxy(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
 
+  const isEmailOrAiApi =
+    pathname.startsWith('/api/email/') || pathname.startsWith('/api/ai-agent/');
   // Enforce strict pre-parse body size caps on API mutating requests (returns 413 Payload Too Large)
-  if (pathname.startsWith('/api/email/') && ['POST', 'PUT', 'PATCH'].includes(request.method)) {
+  if (isEmailOrAiApi && ['POST', 'PUT', 'PATCH'].includes(request.method)) {
     const contentLengthHeader = request.headers.get('content-length');
     if (contentLengthHeader) {
       const contentLength = Number(contentLengthHeader);
@@ -183,7 +192,10 @@ export async function emailProxy(request: NextRequest) {
     pathname === '/api/email/sync/replies';
 
   if (
-    (pathname.startsWith('/api/email/') || pathname === '/admin/email' || pathname.startsWith('/admin/email/')) &&
+    (pathname.startsWith('/api/email/') ||
+      pathname.startsWith('/api/ai-agent/') ||
+      pathname === '/admin' ||
+      pathname.startsWith('/admin/')) &&
     ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) &&
     !isCsrfExemptApi
   ) {
@@ -299,7 +311,7 @@ export async function emailProxy(request: NextRequest) {
     .some((c) => c.name.startsWith('sb-'));
 
   // Skip Supabase client creation completely on API requests with no auth cookie or Bearer token
-  if (pathname.startsWith('/api/email/') && !token && !hasSbAuthCookie) {
+  if ((pathname.startsWith('/api/email/') || pathname.startsWith('/api/ai-agent/')) && !token && !hasSbAuthCookie) {
     if (!isPublicRoute) {
       return applySecurityHeaders(
         NextResponse.json({ error: 'Unauthorized' }, { status: 401 }),
@@ -393,13 +405,41 @@ export async function emailProxy(request: NextRequest) {
 
   // If user is not authenticated and trying to access private page or private API
   if (!user && !isPublicRoute) {
-    if (pathname.startsWith('/api/email/')) {
+    if (pathname.startsWith('/api/email/') || pathname.startsWith('/api/ai-agent/')) {
       return applySecurityHeaders(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }), pathname);
     }
+    // Admin routes: if signed into voice app (auth_token), bridge Supabase session once; otherwise bounce to /?next=...
+    const nextUrl = encodeURIComponent(pathname + request.nextUrl.search);
+    if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+      const hasAuthToken = Boolean(request.cookies.get('auth_token')?.value);
+      const triedRecently = request.cookies.get('sp_email_session_tried')?.value === '1';
+      if (hasAuthToken && !triedRecently) {
+        return applySecurityHeaders(
+          NextResponse.redirect(new URL(`/api/auth/email-session?next=${nextUrl}`, request.url)),
+          pathname
+        );
+      }
+      if (!hasAuthToken) {
+        return applySecurityHeaders(
+          NextResponse.redirect(new URL(`/?next=${nextUrl}`, request.url)),
+          pathname
+        );
+      }
+      return applySecurityHeaders(supabaseResponse, pathname);
+    }
     // dashboard email pages: the user is signed in to the app, so re-open the email session for them
-    if ((pathname === '/dashboard/email' || pathname.startsWith('/dashboard/email/')) || pathname.startsWith('/admin/email')) {
-      const next = encodeURIComponent(pathname + request.nextUrl.search);
-      return applySecurityHeaders(NextResponse.redirect(new URL(`/api/auth/email-session?next=${next}`, request.url)), pathname);
+    if (pathname === '/dashboard/email' || pathname.startsWith('/dashboard/email/')) {
+      const hasAuthToken = Boolean(request.cookies.get('auth_token')?.value);
+      if (!hasAuthToken) {
+        return applySecurityHeaders(
+          NextResponse.redirect(new URL(`/?next=${nextUrl}`, request.url)),
+          pathname
+        );
+      }
+      return applySecurityHeaders(
+        NextResponse.redirect(new URL(`/api/auth/email-session?next=${nextUrl}`, request.url)),
+        pathname
+      );
     }
     // other dashboard pages (voice, billing, …) work without the email session: let them through
     // (bouncing to "/" would send a signed-in user straight back to /dashboard in a loop)
@@ -411,11 +451,11 @@ export async function emailProxy(request: NextRequest) {
     return applySecurityHeaders(NextResponse.redirect(url), pathname);
   }
 
-  // If user is authenticated and visits /login, honor safe local returnTo (e.g. /admin)
+  // If user is authenticated and visits /, honor safe local next/returnTo (e.g. /admin)
   if (user && pathname === '/') {
     const safeTarget = sanitizeLocalRedirectPath(
-      request.nextUrl.searchParams.get('returnTo'),
-      '/'
+      request.nextUrl.searchParams.get('next') || request.nextUrl.searchParams.get('returnTo'),
+      '/dashboard'
     );
     const redirectUrl = new URL(safeTarget, request.nextUrl.origin);
     return applySecurityHeaders(NextResponse.redirect(redirectUrl), pathname);
@@ -423,7 +463,7 @@ export async function emailProxy(request: NextRequest) {
 
   // Forward short-lived HMAC-verified user identity on API routes so getSessionUser avoids duplicate GoTrue WAN hops
   const hmacSecret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
-  if (user && pathname.startsWith('/api/email/') && hmacSecret) {
+  if (user && (pathname.startsWith('/api/email/') || pathname.startsWith('/api/ai-agent/')) && hmacSecret) {
     await signVerifiedUserHeaders(forwardedHeaders, user.id, user.email, hmacSecret);
     const updatedRes = NextResponse.next({
       request: { headers: forwardedHeaders },

@@ -4,11 +4,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   Activity,
+  AlertOctagon,
   AlertTriangle,
   ArrowUpRight,
+  Check,
   CheckCircle2,
   Clock,
-  Loader2,
+  Copy,
   RefreshCw,
   Search,
 } from 'lucide-react';
@@ -53,7 +55,23 @@ interface WorkspaceDirectoryRow {
   inboxes_total: number;
   inboxes_connected: number;
   inboxes_needs_reconnect: number;
+  error_count_24h?: number;
+  last_error_at?: string | null;
 }
+
+interface RecentErrorRow {
+  id: string;
+  workspace_id: string | null;
+  workspace_name: string;
+  source: string;
+  route: string | null;
+  status_code: number | null;
+  error_code: string | null;
+  message: string;
+  created_at: string;
+}
+
+type DirectoryFilter = 'all' | 'active_paid' | 'free' | 'has_errors';
 
 interface AdminOverviewViewProps {
   directoryOnly?: boolean;
@@ -95,6 +113,9 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
   const [metrics, setMetrics] = useState<PlatformDailyMetrics | null>(null);
   const [heartbeats, setHeartbeats] = useState<WorkerHeartbeat[]>([]);
   const [workspaces, setWorkspaces] = useState<WorkspaceDirectoryRow[]>([]);
+  const [recentErrors, setRecentErrors] = useState<RecentErrorRow[]>([]);
+  const [statusFilter, setStatusFilter] = useState<DirectoryFilter>('all');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const loadOverview = useCallback(async (q: string) => {
     try {
@@ -111,6 +132,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
       setMetrics(data.metrics || null);
       setHeartbeats(data.heartbeats || []);
       setWorkspaces(data.workspaces || []);
+      setRecentErrors(data.recent_errors || []);
     } catch (err: any) {
       setError(err?.message || 'Failed to load admin overview');
     } finally {
@@ -142,6 +164,36 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setActiveQuery(searchInput.trim());
+  };
+
+  const copyId = (id: string) => {
+    navigator.clipboard?.writeText(id).catch(() => {});
+    setCopiedId(id);
+    setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1500);
+  };
+
+  const filteredWorkspaces = workspaces.filter((ws) => {
+    const isPaidActive =
+      ws.subscription_status === 'active' ||
+      (ws.plan_slug !== 'free' && ws.subscription_status !== 'free');
+    if (statusFilter === 'active_paid') return isPaidActive;
+    if (statusFilter === 'free') return !isPaidActive;
+    if (statusFilter === 'has_errors') return Number(ws.error_count_24h || 0) > 0;
+    return true;
+  });
+
+  const filterCounts = {
+    all: workspaces.length,
+    active_paid: workspaces.filter(
+      (ws) =>
+        ws.subscription_status === 'active' ||
+        (ws.plan_slug !== 'free' && ws.subscription_status !== 'free')
+    ).length,
+    free: workspaces.filter(
+      (ws) =>
+        ws.subscription_status === 'free' && ws.plan_slug === 'free'
+    ).length,
+    has_errors: workspaces.filter((ws) => Number(ws.error_count_24h || 0) > 0).length,
   };
 
   return (
@@ -193,7 +245,21 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
       {!directoryOnly && (
         <>
           {/* KPI Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+          {loading && !metrics ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-2.5 animate-pulse"
+                >
+                  <div className="h-3 w-20 bg-[#16161A] rounded" />
+                  <div className="h-6 w-16 bg-[#16161A] rounded" />
+                  <div className="h-2.5 w-24 bg-[#16161A] rounded" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
             <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-1 min-w-0">
               <div className="text-[11px] text-zinc-400 truncate">Total Users</div>
               <div className="text-xl font-semibold text-zinc-100 tabular-nums">
@@ -269,7 +335,8 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                 From ops.send_attempts
               </div>
             </div>
-          </div>
+            </div>
+          )}
 
           {/* Live Worker Heartbeat Strip */}
           <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
@@ -327,19 +394,95 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
               })}
             </div>
           </div>
+
+          {/* Recent ops.error_events Strip (Direct Workspace Error Jump) */}
+          {recentErrors.length > 0 && (
+            <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertOctagon className="w-4 h-4 text-red-400 shrink-0" />
+                  <h2 className="text-xs font-semibold text-zinc-200 truncate">
+                    Recent Error Events (24h · {recentErrors.length})
+                  </h2>
+                </div>
+                <span className="text-[11px] text-zinc-500 shrink-0">
+                  Click any event to inspect workspace errors
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                {recentErrors.slice(0, 6).map((ev) => {
+                  const inner = (
+                    <div className="flex items-start justify-between gap-2.5 min-w-0">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-red-500/10 text-red-300 border border-red-500/20 shrink-0">
+                            {ev.source} {ev.status_code ?? ''}
+                          </span>
+                          <span className="text-xs font-medium text-zinc-100 truncate">
+                            {ev.workspace_name}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-zinc-400 truncate">{ev.message}</div>
+                      </div>
+                      <ArrowUpRight className="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5" />
+                    </div>
+                  );
+                  return ev.workspace_id ? (
+                    <Link
+                      key={ev.id}
+                      href={`/admin/email/workspaces/${ev.workspace_id}?tab=errors`}
+                      className="bg-[#16161A] hover:border-red-500/40 border border-white/[0.08] rounded-lg px-3 py-2.5 transition-colors min-w-0 block"
+                    >
+                      {inner}
+                    </Link>
+                  ) : (
+                    <div
+                      key={ev.id}
+                      className="bg-[#16161A] border border-white/[0.08] rounded-lg px-3 py-2.5 min-w-0"
+                    >
+                      {inner}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </>
       )}
 
       {/* Searchable Workspace Directory */}
       <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-4 min-w-0">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
-          <div className="min-w-0">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 min-w-0">
+          <div className="flex flex-wrap items-center gap-3 min-w-0">
             <h2 className="text-sm font-semibold text-zinc-100 truncate">
-              Workspaces ({workspaces.length})
+              Workspaces ({filteredWorkspaces.length})
             </h2>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: `All (${filterCounts.all})` },
+                  { id: 'active_paid', label: `Active Paid (${filterCounts.active_paid})` },
+                  { id: 'free', label: `Free (${filterCounts.free})` },
+                  { id: 'has_errors', label: `Has Errors (${filterCounts.has_errors})` },
+                ] as Array<{ id: DirectoryFilter; label: string }>
+              ).map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setStatusFilter(pill.id)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors tabular-nums ${
+                    statusFilter === pill.id
+                      ? 'bg-[#2563EB] text-white border-blue-500/40'
+                      : 'bg-[#16161A] text-zinc-400 border-white/[0.08] hover:text-zinc-100'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 w-full sm:w-auto min-w-0">
+          <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 w-full lg:w-auto min-w-0">
             <div className="relative flex-1 sm:w-80 min-w-0">
               <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -366,6 +509,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                 <th className="py-2.5 px-3 whitespace-nowrap">Workspace</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Owner Email</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Plan / Status</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Errors (24h)</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Country</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Inboxes</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Razorpay Sub ID</th>
@@ -375,26 +519,41 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
             </thead>
             <tbody className="divide-y divide-white/[0.06]">
               {loading ? (
+                Array.from({ length: 5 }).map((_, idx) => (
+                  <tr key={idx} className="animate-pulse">
+                    {Array.from({ length: 9 }).map((__, colIdx) => (
+                      <td key={colIdx} className="py-3 px-3">
+                        <div className="h-3.5 w-20 bg-[#16161A] rounded" />
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              ) : filteredWorkspaces.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-zinc-400">
-                    <span className="inline-flex items-center gap-2">
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Loading workspaces...
-                    </span>
-                  </td>
-                </tr>
-              ) : workspaces.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-10 text-center text-zinc-500">
+                  <td colSpan={9} className="py-10 text-center text-zinc-500">
                     No matching workspaces found.
                   </td>
                 </tr>
               ) : (
-                workspaces.map((ws) => (
+                filteredWorkspaces.map((ws) => (
                   <tr key={ws.id} className="hover:bg-white/[0.02] transition-colors">
-                    <td className="py-2.5 px-3 max-w-[220px]">
+                    <td className="py-2.5 px-3 max-w-[230px]">
                       <div className="font-medium text-zinc-100 truncate">{ws.name}</div>
-                      <div className="text-[11px] font-mono text-zinc-500 truncate">{ws.id}</div>
+                      <div className="flex items-center gap-1 min-w-0">
+                        <span className="text-[11px] font-mono text-zinc-500 truncate">{ws.id}</span>
+                        <button
+                          type="button"
+                          onClick={() => copyId(ws.id)}
+                          title="Copy workspace ID"
+                          className="text-zinc-500 hover:text-zinc-200 shrink-0 p-0.5"
+                        >
+                          {copiedId === ws.id ? (
+                            <Check className="w-3 h-3 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                        </button>
+                      </div>
                     </td>
                     <td className="py-2.5 px-3 max-w-[200px]">
                       <div className="text-zinc-300 truncate">{ws.owner_email || '—'}</div>
@@ -415,6 +574,18 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                           {ws.subscription_status}
                         </span>
                       </span>
+                    </td>
+                    <td className="py-2.5 px-3 tabular-nums whitespace-nowrap">
+                      {Number(ws.error_count_24h || 0) > 0 ? (
+                        <Link
+                          href={`/admin/email/workspaces/${ws.id}?tab=errors`}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/10 text-red-300 border border-red-500/20 font-mono text-[11px] hover:bg-red-500/20 transition-colors"
+                        >
+                          {ws.error_count_24h}
+                        </Link>
+                      ) : (
+                        <span className="text-zinc-500 font-mono text-[11px]">0</span>
+                      )}
                     </td>
                     <td className="py-2.5 px-3 font-mono text-zinc-300 whitespace-nowrap">
                       {ws.billing_country}

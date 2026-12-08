@@ -147,10 +147,118 @@ export function computeWindowSafeBackoff(params: {
   };
 }
 
+export type BounceType = 'hard' | 'soft' | 'unknown';
+export type BounceReasonCategory =
+  | 'invalid_recipient'
+  | 'mailbox_disabled'
+  | 'policy_blocked'
+  | 'bad_domain'
+  | 'routing_error'
+  | 'other';
+
+export interface BounceClassificationDetails {
+  bounceType: BounceType;
+  bounceReason: BounceReasonCategory;
+  smtpCode: string | null;
+}
+
+/**
+ * Classifies SMTP / DSN enhanced status codes and error text into structured
+ * bounce type (`hard` | `soft` | `unknown`) and reason category.
+ */
+export function classifyBounceDetails(params: {
+  statusCode?: string | null;
+  reasonText?: string | null;
+  defaultType?: BounceType;
+}): BounceClassificationDetails {
+  const rawText = String(params.reasonText || '');
+  const lower = rawText.toLowerCase();
+  const codeFromText =
+    rawText.match(/\b([45]\.\d+\.\d+)\b/)?.[1] ||
+    rawText.match(/\b(55[0-4]|421|45[0-2])\b/)?.[1] ||
+    null;
+  const smtpCode = (params.statusCode ? String(params.statusCode).trim() : null) || codeFromText;
+  const codeLower = (smtpCode || '').toLowerCase();
+
+  // 1. Policy / Spam / Auth-alignment blocks (5.7.* hard, 4.7.* soft)
+  if (/^5\.7\.\d+$/.test(codeLower) || /\b5\.7\.\d+\b/.test(lower)) {
+    return { bounceType: 'hard', bounceReason: 'policy_blocked', smtpCode };
+  }
+  if (/^4\.7\.\d+$/.test(codeLower) || /\b4\.7\.\d+\b/.test(lower)) {
+    return { bounceType: 'soft', bounceReason: 'policy_blocked', smtpCode };
+  }
+
+  // 2. Bad domain / DNS / Unrouteable domain (5.1.2, 5.4.4)
+  if (
+    codeLower === '5.1.2' ||
+    codeLower === '5.4.4' ||
+    /\b5\.(1\.2|4\.4)\b/.test(lower) ||
+    /bad destination mailbox address|bad domain|domain not found|no mx|host unknown|nxdomain|unrouteable address/.test(
+      lower
+    )
+  ) {
+    return { bounceType: 'hard', bounceReason: 'bad_domain', smtpCode };
+  }
+
+  // 3. Routing / Relay / Network errors (5.4.3 hard, 4.4.* soft)
+  if (codeLower === '5.4.3' || /^5\.4\.\d+$/.test(codeLower) || /\b5\.4\.3\b/.test(lower)) {
+    return { bounceType: 'hard', bounceReason: 'routing_error', smtpCode };
+  }
+  if (/^4\.4\.\d+$/.test(codeLower) || /\b4\.4\.\d+\b/.test(lower) || /routing error|hop count|unable to route/.test(lower)) {
+    return { bounceType: 'soft', bounceReason: 'routing_error', smtpCode };
+  }
+
+  // 4. Mailbox disabled / Mailbox full (5.2.1 hard, 5.2.2/4.2.2 soft)
+  if (
+    codeLower === '5.2.1' ||
+    /\b5\.2\.1\b/.test(lower) ||
+    /mailbox disabled|account disabled|mailbox inactive|user disabled/.test(lower)
+  ) {
+    return { bounceType: 'hard', bounceReason: 'mailbox_disabled', smtpCode };
+  }
+  if (
+    codeLower === '5.2.2' ||
+    codeLower === '4.2.2' ||
+    /\b[45]\.2\.2\b/.test(lower) ||
+    /mailbox full|over quota|quota exceeded for mailbox|insufficient system storage/.test(lower)
+  ) {
+    return { bounceType: 'soft', bounceReason: 'mailbox_disabled', smtpCode };
+  }
+
+  // 5. Invalid recipient (5.1.1, 5.1.3, 550 user unknown)
+  if (
+    codeLower === '5.1.1' ||
+    codeLower === '5.1.3' ||
+    /\b5\.1\.[13]\b/.test(lower) ||
+    /user unknown|no such user|address not found|does not exist|invalid recipient|recipient address rejected|mailbox not found|mailbox unavailable/.test(
+      lower
+    )
+  ) {
+    return { bounceType: 'hard', bounceReason: 'invalid_recipient', smtpCode };
+  }
+
+  if (/policy|blocked|spam|blacklist|dmarc|spf|dkim/.test(lower)) {
+    return {
+      bounceType: codeLower.startsWith('4') ? 'soft' : params.defaultType || 'hard',
+      bounceReason: 'policy_blocked',
+      smtpCode,
+    };
+  }
+
+  const inferredType: BounceType = codeLower.startsWith('4')
+    ? 'soft'
+    : codeLower.startsWith('5')
+    ? 'hard'
+    : params.defaultType || 'unknown';
+
+  return { bounceType: inferredType, bounceReason: 'other', smtpCode };
+}
+
 export interface DsnBounceClassification {
   isBounce: boolean;
   severity: 'hard' | 'soft' | null;
   statusCode: string | null;
+  bounceReason: BounceReasonCategory | null;
   recipientEmail: string | null;
   reason: string | null;
 }
@@ -254,13 +362,14 @@ export function parseDsnBounceClassification(params: {
       isBounce: false,
       severity: null,
       statusCode: null,
+      bounceReason: null,
       recipientEmail: null,
       reason: null,
     };
   }
 
   // Classify Soft vs Hard explicitly: explicit 4.x.x / mailbox-full stays soft unless an explicit 5.x.x hard code is present
-  const severity: 'hard' | 'soft' =
+  const baseSeverity: 'hard' | 'soft' =
     statusFieldMatch?.[1]?.startsWith('4.')
       ? 'soft'
       : statusFieldMatch?.[1]?.startsWith('5.')
@@ -271,6 +380,14 @@ export function parseDsnBounceClassification(params: {
       ? 'hard'
       : 'hard';
 
+  const details = classifyBounceDetails({
+    statusCode,
+    reasonText: `${params.subject || ''} ${combinedBody.slice(0, 1200)}`,
+    defaultType: baseSeverity,
+  });
+  const severity: 'hard' | 'soft' =
+    details.bounceType === 'soft' ? 'soft' : details.bounceType === 'hard' ? 'hard' : baseSeverity;
+
   const snippetFirstLine = String(params.snippet || params.subject || 'Delivery Status Notification')
     .replace(/\s+/g, ' ')
     .trim()
@@ -279,13 +396,51 @@ export function parseDsnBounceClassification(params: {
   return {
     isBounce: true,
     severity,
-    statusCode,
+    statusCode: details.smtpCode || statusCode,
+    bounceReason: details.bounceReason,
     recipientEmail,
     reason:
       severity === 'soft'
-        ? `Soft bounce (${statusCode || '4.x.x'}): ${snippetFirstLine}`
-        : `Hard bounce (${statusCode || '5.x.x'}): ${snippetFirstLine}`,
+        ? `Soft bounce (${details.smtpCode || statusCode || '4.x.x'}): ${snippetFirstLine}`
+        : `Hard bounce (${details.smtpCode || statusCode || '5.x.x'}): ${snippetFirstLine}`,
   };
+}
+
+export async function recordCampaignBounceEvent(params: {
+  workspaceId: string;
+  campaignId: string;
+  campaignLeadId?: string | null;
+  leadId?: string | null;
+  emailAccountId?: string | null;
+  leadEmail: string;
+  senderEmail?: string | null;
+  stepOrder?: number | null;
+  bounceType: BounceType;
+  bounceReason: BounceReasonCategory;
+  smtpCode?: string | null;
+  detail?: string | null;
+  occurredAt?: string;
+}): Promise<void> {
+  try {
+    const admin = createAdminClient();
+    await admin.from('campaign_bounce_events').insert({
+      workspace_id: params.workspaceId,
+      campaign_id: params.campaignId,
+      campaign_lead_id: params.campaignLeadId || null,
+      lead_id: params.leadId || null,
+      email_account_id: params.emailAccountId || null,
+      lead_email: params.leadEmail.toLowerCase().trim(),
+      sender_email: params.senderEmail || null,
+      step_order: params.stepOrder || 1,
+      bounce_type: params.bounceType,
+      bounce_reason: params.bounceReason,
+      smtp_code: params.smtpCode || null,
+      detail: params.detail ? sanitizeTransportError(params.detail).slice(0, 360) : null,
+      occurred_at: params.occurredAt || new Date().toISOString(),
+    });
+  } catch (err) {
+    console.warn('[bounce-events] insert skipped:', (err as any)?.message || err);
+  }
 }
 
 export async function recordHardBounceAndEnforceKillSwitch(params: {
@@ -295,6 +450,11 @@ export async function recordHardBounceAndEnforceKillSwitch(params: {
   leadId: string;
   leadEmail: string;
   emailAccountId?: string | null;
+  senderEmail?: string | null;
+  stepOrder?: number | null;
+  smtpCode?: string | null;
+  bounceReason?: BounceReasonCategory | null;
+  bounceType?: BounceType | null;
   reason: string;
   nowIso?: string;
 }): Promise<{
@@ -306,6 +466,14 @@ export async function recordHardBounceAndEnforceKillSwitch(params: {
   const nowIso = params.nowIso || new Date().toISOString();
   const cleanEmail = params.leadEmail.toLowerCase().trim();
   const cleanReason = sanitizeTransportError(params.reason);
+  const classified = classifyBounceDetails({
+    statusCode: params.smtpCode,
+    reasonText: params.reason,
+    defaultType: 'hard',
+  });
+  const finalBounceType: BounceType = params.bounceType || classified.bounceType || 'hard';
+  const finalBounceReason: BounceReasonCategory = params.bounceReason || classified.bounceReason;
+  const finalSmtpCode = params.smtpCode || classified.smtpCode;
 
   // 1. Mark campaign_leads bounced & cancel pending follow-ups
   await admin
@@ -317,10 +485,29 @@ export async function recordHardBounceAndEnforceKillSwitch(params: {
       dispatch_lock_until: null,
       last_error: cleanReason,
       last_dispatch_error: cleanReason,
+      bounce_type: finalBounceType,
+      bounce_reason: finalBounceReason,
+      smtp_code: finalSmtpCode,
       updated_at: nowIso,
     })
     .eq('id', params.campaignLeadId)
     .eq('workspace_id', params.workspaceId);
+
+  await recordCampaignBounceEvent({
+    workspaceId: params.workspaceId,
+    campaignId: params.campaignId,
+    campaignLeadId: params.campaignLeadId,
+    leadId: params.leadId,
+    emailAccountId: params.emailAccountId,
+    leadEmail: cleanEmail,
+    senderEmail: params.senderEmail,
+    stepOrder: params.stepOrder || 1,
+    bounceType: finalBounceType,
+    bounceReason: finalBounceReason,
+    smtpCode: finalSmtpCode,
+    detail: cleanReason,
+    occurredAt: nowIso,
+  });
 
   // 2. Mark underlying lead invalid workspace-wide so we never email dead address again
   if (params.leadId) {

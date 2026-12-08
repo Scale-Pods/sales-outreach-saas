@@ -185,9 +185,16 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-20 text-zinc-400 text-xs gap-2">
-        <Loader2 className="w-4 h-4 animate-spin" />
-        Loading support workbench...
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 animate-pulse min-w-0">
+        <div className="xl:col-span-7 bg-[#101013] border border-white/[0.08] rounded-xl p-5 space-y-4">
+          <div className="h-5 w-64 bg-[#16161A] rounded" />
+          <div className="h-40 bg-[#16161A] rounded-lg" />
+          <div className="h-24 bg-[#16161A] rounded-lg" />
+        </div>
+        <div className="xl:col-span-5 bg-[#101013] border border-white/[0.08] rounded-xl p-5 space-y-4">
+          <div className="h-5 w-40 bg-[#16161A] rounded" />
+          <div className="h-64 bg-[#16161A] rounded-lg" />
+        </div>
       </div>
     );
   }

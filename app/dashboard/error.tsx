@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { AlertOctagon, LayoutDashboard, LifeBuoy, RotateCcw } from "lucide-react";
 import { ErrorScreen } from "@/components/platform/error-screen";
+import { reportClientError } from "@/lib/email/client-telemetry";
 
 /**
  * A dashboard page crashed while rendering. Shown inside the dashboard shell, so the sidebar
@@ -11,9 +12,10 @@ import { ErrorScreen } from "@/components/platform/error-screen";
 export default function DashboardError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
     useEffect(() => {
         console.error("[dashboard error]", error);
+        reportClientError(error, { boundary: "app/dashboard/error.tsx", errorCode: "DASHBOARD_ERROR_BOUNDARY" });
     }, [error]);
     const offline = typeof navigator !== "undefined" && navigator.onLine === false;
-    const chunk = /Loading chunk|ChunkLoadError|Failed to fetch dynamically imported module/i.test(error.message || "");
+    const chunk = /Loading chunk|ChunkLoadError|Failed to fetch dynamically imported module|is not a function/i.test(error.message || "");
     return (
         <ErrorScreen
             fullScreen={false}

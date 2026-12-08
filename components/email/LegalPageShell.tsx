@@ -87,7 +87,7 @@ export function LegalPageShell({
 
       <footer className="border-t border-white/[0.08] bg-[#09090B]">
         <div className="max-w-4xl mx-auto px-5 sm:px-6 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-zinc-500">
-          <div>© 2026 ScalePods AI Infrastructure. All rights reserved.</div>
+          <div>© 2026 Scalepods LLP. All rights reserved.</div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Link href="/terms" className="hover:text-zinc-200 transition-colors">
               Terms of Service

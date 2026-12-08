@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { AdminAuthError, requirePlatformAdmin } from '@/lib/email/admin/auth';
 import { AdminMfaGate } from '@/components/email/admin/AdminMfaGate';
@@ -31,7 +32,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   } catch (err) {
     if (err instanceof AdminAuthError) {
       if (err.statusCode === 401) {
-        redirect('/dashboard/email?returnTo=/admin');
+        const cookieStore = await cookies();
+        const hasAuthToken = Boolean(cookieStore.get('auth_token')?.value);
+        const triedRecently = cookieStore.get('sp_email_session_tried')?.value === '1';
+        if (hasAuthToken && !triedRecently) {
+          redirect('/api/auth/email-session?next=%2Fadmin%2Femail');
+        }
+        redirect('/?next=%2Fadmin%2Femail');
       }
       if (err.code === 'MFA_REQUIRED') {
         return <AdminMfaGate mode="mfa_required" errorMessage={err.message} />;

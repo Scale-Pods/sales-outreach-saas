@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Sparkles,
   X,
@@ -236,12 +237,44 @@ function MarkdownMessage({ content }: { content: string }) {
   return <div className="space-y-1">{blocks}</div>;
 }
 
+function DiffPreviewTable({
+  rows,
+}: {
+  rows?: Array<{ field: string; before: string; after: string }>;
+}) {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  return (
+    <div className="rounded-lg bg-[#09090B] border border-white/[0.08] overflow-hidden">
+      <div className="px-2.5 py-1.5 bg-[#101013] border-b border-white/[0.08] text-[10px] font-medium uppercase tracking-wider text-zinc-400">
+        Proposed Diff Preview
+      </div>
+      <div className="divide-y divide-white/[0.06] text-[11px] font-mono">
+        {rows.map((r, idx) => (
+          <div key={`${r.field}-${idx}`} className="px-2.5 py-1.5 space-y-0.5 min-w-0">
+            <div className="text-zinc-400 truncate">{r.field}</div>
+            <div className="flex items-center gap-2 flex-wrap tabular-nums">
+              <span className="px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-300 line-through break-all">
+                {r.before}
+              </span>
+              <span className="text-zinc-500">-&gt;</span>
+              <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 break-all">
+                {r.after}
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function ScalePodsAiDrawer({
   isOpen,
   onClose,
   onStreamingChange,
   pageContext,
 }: ScalePodsAiDrawerProps) {
+  const router = useRouter();
   const [drawerWidth, setDrawerWidth] = useState<number>(DEFAULT_WIDTH);
   const [isResizing, setIsResizing] = useState(false);
 
@@ -279,6 +312,13 @@ export function ScalePodsAiDrawer({
   const audioChunksRef = useRef<Blob[]>([]);
   const abortControllerRef = useRef<AbortController | null>(null);
   const dragCounterRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (isOpen) {
+      const id = window.setTimeout(() => textareaRef.current?.focus(), 60);
+      return () => window.clearTimeout(id);
+    }
+  }, [isOpen]);
 
   // Restore saved drawer width safely within viewport bounds
   useEffect(() => {
@@ -701,6 +741,7 @@ export function ScalePodsAiDrawer({
             },
           })
         );
+        router.refresh();
       }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Execution failed');
@@ -824,9 +865,12 @@ export function ScalePodsAiDrawer({
                   )}
                 </div>
                 <p className="text-[10px] text-zinc-500 font-mono truncate">
-                  {pageContext.currentView
-                    ? pageContext.currentView.charAt(0).toUpperCase() + pageContext.currentView.slice(1)
+                  {pageContext.channel
+                    ? pageContext.channel.charAt(0).toUpperCase() + pageContext.channel.slice(1)
                     : 'Workspace'}
+                  {pageContext.currentView && pageContext.currentView !== pageContext.channel
+                    ? ` · ${pageContext.currentView.charAt(0).toUpperCase() + pageContext.currentView.slice(1)}`
+                    : ''}
                   {pageContext.activeCampaignName
                     ? ` · ${pageContext.activeCampaignName}`
                     : pageContext.activeCampaignId
@@ -839,7 +883,7 @@ export function ScalePodsAiDrawer({
                     ? ` · Step ${pageContext.activeStepOrder}`
                     : ''}
                   {pageContext.activeSettingsSection ? ` · ${pageContext.activeSettingsSection}` : ''}
-                  {' · Auto 30d cleanup'}
+                  {' · Cmd+K'}
                 </p>
               </div>
             </div>
@@ -993,11 +1037,18 @@ export function ScalePodsAiDrawer({
                   </p>
                 </div>
                 <div className="space-y-2 max-w-md mx-auto">
-                  {[
-                    'Why is my campaign not sending? Run 11-point diagnostics',
-                    'Where can I set daily send limit, deactivate an inbox, or configure reply notifications?',
-                    'Attach or paste a 5-step email sequence to build a campaign',
-                  ].map((starter) => (
+                  {(pageContext.channel === 'leads'
+                    ? [
+                        'Search leads in this workspace and check CRM status',
+                        'Move interested leads into another active campaign',
+                        'Check workspace Email quotas and worker health',
+                      ]
+                    : [
+                        'Why is my campaign not sending? Run 11-point diagnostics',
+                        'Check workspace Email quotas, inboxes, and worker health',
+                        'Attach or paste a 5-step email sequence to build a campaign',
+                      ]
+                  ).map((starter) => (
                     <button
                       key={starter}
                       type="button"
@@ -1152,6 +1203,8 @@ export function ScalePodsAiDrawer({
                                     ? `Lead CRM Action (${pa.action.replace(/_/g, ' ')})`
                                     : pa.type === 'manage_reply_agent'
                                     ? `Reply Agent (${pa.operation}: ${pa.name || 'AI Reply Agent'})`
+                                    : pa.type === 'move_leads_to_campaign'
+                                    ? `Move ${pa.lead_ids?.length || 0} Lead(s) -> ${pa.target_campaign_name}`
                                     : pa.type}
                                 </span>
                               </div>
@@ -1320,6 +1373,26 @@ export function ScalePodsAiDrawer({
                               </div>
                             )}
 
+                            {Array.isArray(pa.diff_preview) && pa.diff_preview.length > 0 && (
+                              <DiffPreviewTable rows={pa.diff_preview} />
+                            )}
+
+                            {pa.type === 'move_leads_to_campaign' && (
+                              <div className="p-2.5 rounded-lg bg-[#09090B] border border-white/[0.08] text-[11px] font-mono text-zinc-300 space-y-1">
+                                <div>
+                                  Target: <span className="text-white">{pa.target_campaign_name}</span>
+                                </div>
+                                {pa.source_campaign_name && (
+                                  <div>From: {pa.source_campaign_name}</div>
+                                )}
+                                {Array.isArray(pa.lead_emails) && pa.lead_emails.length > 0 && (
+                                  <div className="truncate text-zinc-400">
+                                    Leads ({pa.lead_ids?.length || pa.lead_emails.length}): {pa.lead_emails.join(', ')}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
                             {pa.type === 'bulk_pause_accounts' && (
                               <div className="space-y-1.5 text-xs">
                                 <div className="text-zinc-300">
@@ -1347,7 +1420,7 @@ export function ScalePodsAiDrawer({
                                   )}
                                   {pa.type === 'create_campaign_from_brief'
                                     ? 'Approve & Create Campaign'
-                                    : 'Approve & Execute'}
+                                    : 'Apply Change'}
                                 </button>
                                 <button
                                   type="button"

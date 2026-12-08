@@ -1,20 +1,24 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   Activity,
   AlertOctagon,
   ArrowLeft,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
   CreditCard,
   Eye,
   History,
   Inbox,
   Loader2,
   Mail,
+  Phone,
   RefreshCw,
   RotateCcw,
   Send,
@@ -28,8 +32,16 @@ import type {
   ChannelErrorEvent,
   ChannelQuotaSummary,
 } from '@/lib/email/admin/channelAdapter';
-import { AdminCampaignDrawer } from './AdminCampaignDrawer';
-import { AdminStepUpModal } from './AdminStepUpModal';
+
+const AdminCampaignDrawer = dynamic(
+  () => import('./AdminCampaignDrawer').then((m) => m.AdminCampaignDrawer),
+  { ssr: false }
+);
+
+const AdminStepUpModal = dynamic(
+  () => import('./AdminStepUpModal').then((m) => m.AdminStepUpModal),
+  { ssr: false }
+);
 
 type InspectorTab = 'errors' | 'dispatch' | 'inboxes' | 'billing' | 'history' | 'leads';
 
@@ -137,6 +149,15 @@ export function AdminWorkspaceInspector({
 
   // Queue requeue state
   const [requeuing, setRequeuing] = useState(false);
+  const [copiedWsId, setCopiedWsId] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t && ['errors', 'dispatch', 'inboxes', 'billing', 'history', 'leads'].includes(t)) {
+      setTab(t as InspectorTab);
+    }
+  }, []);
 
   useEffect(() => {
     if (defaultTicketId && !ticketInput) setTicketInput(defaultTicketId);
@@ -363,9 +384,17 @@ export function AdminWorkspaceInspector({
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-16 text-zinc-400 text-xs gap-2">
-        <Loader2 className="w-4 h-4 animate-spin" />
-        Loading workspace diagnostics...
+      <div className="space-y-4 min-w-0 animate-pulse">
+        <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-2.5">
+          <div className="h-5 w-48 bg-[#16161A] rounded" />
+          <div className="h-3 w-80 bg-[#16161A] rounded" />
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {Array.from({ length: 3 }).map((_, idx) => (
+            <div key={idx} className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 h-20" />
+          ))}
+        </div>
+        <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 h-64" />
       </div>
     );
   }
@@ -394,6 +423,12 @@ export function AdminWorkspaceInspector({
   const profile = data.billing.profile;
   const errorEvents = data.error_events || [];
   const overrides = data.billing.overrides || [];
+
+  const copyWorkspaceId = () => {
+    navigator.clipboard?.writeText(ws.id).catch(() => {});
+    setCopiedWsId(true);
+    setTimeout(() => setCopiedWsId(false), 1500);
+  };
 
   const tabs: Array<{ id: InspectorTab; label: string; icon: React.ComponentType<any> }> = [
     { id: 'errors', label: `Errors & Bugs (${errorEvents.length})`, icon: AlertOctagon },
@@ -428,8 +463,23 @@ export function AdminWorkspaceInspector({
                 {profile?.billing_country || 'IN'}
               </span>
             </div>
-            <div className="text-[11px] text-zinc-400 font-mono truncate">
-              {ws.id} · Owner: {ws.owner_email || '—'} · {ws.member_count} member(s)
+            <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 font-mono min-w-0">
+              <span className="truncate">{ws.id}</span>
+              <button
+                type="button"
+                onClick={copyWorkspaceId}
+                title="Copy workspace ID"
+                className="text-zinc-500 hover:text-zinc-200 shrink-0 p-0.5"
+              >
+                {copiedWsId ? (
+                  <Check className="w-3 h-3 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+              </button>
+              <span className="truncate">
+                · Owner: {ws.owner_email || '—'} · {ws.member_count} member(s)
+              </span>
             </div>
           </div>
 

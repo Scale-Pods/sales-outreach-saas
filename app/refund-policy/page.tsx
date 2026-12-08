@@ -5,14 +5,14 @@ import { LegalPageShell } from '@/components/email/LegalPageShell';
 export const metadata = {
   title: 'Refund & Cancellation Policy | ScalePods Sales Pod',
   description:
-    'Subscription cancellation, proration, and 5–7 business day Razorpay refund policy for ScalePods Sales Pod.',
+    'Subscription cancellation, proration, and 5–7 business day Razorpay refund policy for ScalePods Sales Pod (Scalepods LLP).',
 };
 
 export default function RefundPolicyPage() {
   return (
     <LegalPageShell
       title="Refund & Cancellation Policy"
-      subtitle="Clear subscription cancellation, plan change, and refund terms for ScalePods Sales Pod."
+      subtitle="Clear subscription cancellation, plan change, and refund terms for ScalePods Sales Pod (Scalepods LLP)."
       activePath="/refund-policy"
     >
       <section className="space-y-2">

@@ -143,6 +143,9 @@ export async function PATCH(
       'auto_blocklist_on_suppress',
       'stop_on_auto_reply',
       'stop_company_on_reply',
+      'daily_limit',
+      'start_date',
+      'end_date',
     ];
 
     const VALID_SUPPRESS_STATUSES = new Set([
@@ -173,6 +176,25 @@ export async function PATCH(
           updatePayload[key] = body[key];
         }
       }
+    }
+
+    // Keep bounce_rate_threshold and legacy auto_pause_bounce_rate in sync
+    if (body.bounce_rate_threshold !== undefined && body.auto_pause_bounce_rate === undefined) {
+      updatePayload.auto_pause_bounce_rate = body.bounce_rate_threshold;
+    } else if (body.auto_pause_bounce_rate !== undefined && body.bounce_rate_threshold === undefined) {
+      updatePayload.bounce_rate_threshold = body.auto_pause_bounce_rate;
+    }
+
+    // Validate start_date <= end_date when either is updated
+    const effectiveStartDate =
+      updatePayload.start_date !== undefined ? updatePayload.start_date : existingCamp.start_date;
+    const effectiveEndDate =
+      updatePayload.end_date !== undefined ? updatePayload.end_date : existingCamp.end_date;
+    if (effectiveStartDate && effectiveEndDate && String(effectiveStartDate) > String(effectiveEndDate)) {
+      return NextResponse.json(
+        { success: false, error: 'Campaign End Date must be on or after Start Date.' },
+        { status: 400 }
+      );
     }
 
     // Validate merged schedule & delay settings cleanly

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
+import { HttpError } from '@/lib/platform/api';
 import {
   AdminAuthError,
   AdminPermission,
@@ -126,6 +127,12 @@ export async function withAdminAction<T extends Record<string, unknown>>(
       return NextResponse.json(
         { ok: false, code: err.code, error: err.message },
         { status: err.statusCode, headers: ADMIN_NO_STORE_HEADERS }
+      );
+    }
+    if (err instanceof HttpError) {
+      return NextResponse.json(
+        { ok: false, code: `HTTP_${err.status}`, error: err.message },
+        { status: err.status, headers: ADMIN_NO_STORE_HEADERS }
       );
     }
     const msg = err instanceof Error ? err.message : 'Admin handler failed';

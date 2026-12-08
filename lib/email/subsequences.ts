@@ -12,6 +12,7 @@ export interface SubsequenceEvalInput {
   campaignLeadId: string;
   crmStatus?: string | null;
   inboundText?: string | null;
+  isClick?: boolean;
   referenceTime?: Date;
 }
 
@@ -63,8 +64,29 @@ export async function evaluateAndEnrollSubsequences(
 
   let matchedSub: any = null;
 
+  // Priority 0: Click-triggered subsequence (only when lead hasn't replied/unsubscribed/bounced and isn't already enrolled)
+  if (input.isClick) {
+    const clickSub = subs.find((s) => s.trigger_type === 'click') || null;
+    if (clickSub) {
+      const { data: clState } = await admin
+        .from('campaign_leads')
+        .select('id, status, subsequence_id')
+        .eq('id', input.campaignLeadId)
+        .eq('workspace_id', input.workspaceId)
+        .maybeSingle();
+      if (
+        !clState ||
+        ['replied', 'auto_replied', 'unsubscribed', 'bounced'].includes(clState.status) ||
+        clState.subsequence_id === clickSub.id
+      ) {
+        return { matched: false };
+      }
+      matchedSub = clickSub;
+    }
+  }
+
   // Priority 1: OOO Auto-Resume
-  if (normalizedStatus === 'out_of_office') {
+  if (!matchedSub && normalizedStatus === 'out_of_office') {
     matchedSub = subs.find((s) => s.trigger_type === 'ooo_resume') || null;
   }
 

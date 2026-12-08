@@ -18,6 +18,8 @@ const BOT_UA_RULES: Array<{ pattern: RegExp; reason: string }> = [
   { pattern: /headlesschrome|phantomjs|playwright|puppeteer|selenium/i, reason: 'ua_headless_browser' },
   { pattern: /\bcurl\/|python-requests|python-urllib|wget\/|go-http-client|postmanruntime|axios\/|node-fetch|undici/i, reason: 'ua_scripted_http' },
   { pattern: /urlscan|virustotal|fireeye|symantec|trendmicro|fortiguard|zscaler|ironport|messagelabs|securityscanner/i, reason: 'ua_security_scanner' },
+  { pattern: /^Mozilla\/5\.0$/i, reason: 'apple_mpp_proxy' },
+  { pattern: /AppleMail|Mail\/[\d.]+.*CFNetwork/i, reason: 'apple_mpp_proxy' },
 ];
 
 export const PREFETCH_THRESHOLD_MS = 5000;

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { runDispatchPass } from '@/lib/email/supabase-dispatch';
 import { runSupabaseReplySync } from '@/lib/email/supabase-reply-sync';
+import { dispatchDueScheduledAutopilotReplies } from '@/lib/email/reply-agent-engine';
 import { runStoragePruning } from '@/lib/email/data-pruning';
 import { logger } from '@/lib/email/logger';
 import { recordJobEvent, recordOpsWorkerHeartbeat } from '@/lib/email/ops-telemetry';
@@ -161,6 +162,16 @@ async function handleCronTick(request: NextRequest) {
       dispatchResult = { skipped: true, reason: 'soft_budget_exceeded' };
     }
 
+    // 2b. Dispatch due scheduled AI Reply Agent autopilot drafts (reply_delay_minutes)
+    let autopilotResult: any = null;
+    if (Date.now() - startedAt < SOFT_BUDGET_MS - 3_000) {
+      try {
+        autopilotResult = await dispatchDueScheduledAutopilotReplies();
+      } catch (apErr: any) {
+        autopilotResult = { error: apErr?.message || 'autopilot_dispatch_error' };
+      }
+    }
+
     // 3. Storage pruning at most once per 24 hours (if time budget permits)
     if (Date.now() - startedAt < SOFT_BUDGET_MS - 5_000) {
       try {
@@ -213,6 +224,7 @@ async function handleCronTick(request: NextRequest) {
         correlation_id: correlationId,
         duration_ms: durationMs,
         dispatch: dispatchResult,
+        autopilot: autopilotResult,
         sync: syncResult,
         pruned,
       },

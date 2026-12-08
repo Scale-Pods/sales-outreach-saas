@@ -22,7 +22,7 @@ export async function PATCH(
     const updatePayload: Record<string, any> = {};
     if (typeof body.name === 'string' && body.name.trim()) updatePayload.name = body.name.trim();
     if (['draft', 'active', 'paused'].includes(body.status)) updatePayload.status = body.status;
-    if (['crm_status', 'keyword', 'ooo_resume'].includes(body.trigger_type)) {
+    if (['crm_status', 'keyword', 'ooo_resume', 'click'].includes(body.trigger_type)) {
       updatePayload.trigger_type = body.trigger_type;
     }
     if (Array.isArray(body.trigger_crm_statuses)) {

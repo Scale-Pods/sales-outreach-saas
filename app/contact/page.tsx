@@ -6,7 +6,7 @@ import { LegalPageShell } from '@/components/email/LegalPageShell';
 export const metadata = {
   title: 'Contact Us | ScalePods Sales Pod',
   description:
-    'Official company details, registered operating address, billing support contact, and response SLA for ScalePods AI Infrastructure.',
+    'Official company details, registered operating address, billing support contact, and response SLA for Scalepods LLP.',
 };
 
 export default function ContactPage() {
@@ -22,7 +22,7 @@ export default function ContactPage() {
             <Building2 className="w-4 h-4 text-blue-400 shrink-0" />
             <span>Legal Entity</span>
           </div>
-          <div className="text-sm font-semibold text-white">ScalePods AI Infrastructure</div>
+          <div className="text-sm font-semibold text-white">Scalepods LLP</div>
           <p className="text-xs text-zinc-400">Product: ScalePods Sales Pod (sales.scalepods.tech)</p>
         </div>
 

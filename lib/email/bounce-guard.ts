@@ -75,7 +75,7 @@ export async function evaluateAndEnforceCampaignBounceGuard(
   const { data: campaign } = await admin
     .from('campaigns')
     .select(
-      'id, workspace_id, name, status, auto_pause_on_high_bounce, bounce_rate_threshold, min_sends_before_bounce_check'
+      'id, workspace_id, name, status, auto_pause_on_high_bounce, bounce_rate_threshold, auto_pause_bounce_rate, min_sends_before_bounce_check'
     )
     .eq('id', campaignId)
     .maybeSingle();
@@ -107,7 +107,9 @@ export async function evaluateAndEnforceCampaignBounceGuard(
   const totalSent = sentRes.count || 0;
   const totalBounced = bouncedRes.count || 0;
 
-  const thresholdPct = Number(campaign.bounce_rate_threshold ?? 2.0);
+  const thresholdPct = Number(
+    campaign.bounce_rate_threshold ?? campaign.auto_pause_bounce_rate ?? 2.0
+  );
   const minSends = Number(campaign.min_sends_before_bounce_check ?? 50);
   const enabled = campaign.auto_pause_on_high_bounce !== false;
 

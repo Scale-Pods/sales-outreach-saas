@@ -15,6 +15,7 @@ import {
   getZonedParts,
   isWithinCampaignWindow,
   isWithinStepWindow,
+  makeZonedDate,
   nextValidGlobalWindowStart,
   CampaignScheduleConfig,
   StepScheduleConfig,
@@ -431,6 +432,62 @@ export async function runDispatchPass(
         continue;
       }
 
+      // Check campaign start_date / end_date bounds in campaign timezone
+      const tzParts = getZonedParts(now, campaign.timezone || 'Asia/Kolkata');
+      const localDateStr = `${tzParts.year}-${String(tzParts.month).padStart(2, '0')}-${String(tzParts.day).padStart(2, '0')}`;
+      if (campaign.start_date && localDateStr < String(campaign.start_date).slice(0, 10)) {
+        result.details.push({
+          campaignId: campaign.id,
+          campaignName: campaign.name,
+          action: 'skipped_before_start_date',
+          reason: `Campaign scheduled to start on ${String(campaign.start_date).slice(0, 10)} (${campaign.timezone})`,
+        });
+        continue;
+      }
+      if (campaign.end_date && localDateStr > String(campaign.end_date).slice(0, 10)) {
+        result.details.push({
+          campaignId: campaign.id,
+          campaignName: campaign.name,
+          action: 'skipped_after_end_date',
+          reason: `Campaign ended on ${String(campaign.end_date).slice(0, 10)} (${campaign.timezone})`,
+        });
+        continue;
+      }
+
+      // Check campaign-level daily_limit in campaign timezone
+      const campaignDailyLimit =
+        campaign.daily_limit !== null && campaign.daily_limit !== undefined
+          ? Number(campaign.daily_limit)
+          : null;
+      let campaignSentToday = 0;
+      if (campaignDailyLimit && Number.isFinite(campaignDailyLimit) && campaignDailyLimit > 0) {
+        const localDayStartIso = makeZonedDate(
+          tzParts.year,
+          tzParts.month,
+          tzParts.day,
+          0,
+          0,
+          campaign.timezone || 'Asia/Kolkata'
+        ).toISOString();
+        const { count: sentTodayCount } = await admin
+          .from('messages')
+          .select('id', { count: 'exact', head: true })
+          .eq('workspace_id', campaign.workspace_id)
+          .eq('campaign_id', campaign.id)
+          .eq('direction', 'outbound')
+          .gte('received_at', localDayStartIso);
+        campaignSentToday = sentTodayCount || 0;
+        if (campaignSentToday >= campaignDailyLimit) {
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            action: 'skipped_campaign_daily_limit',
+            reason: `Campaign daily limit reached (${campaignSentToday}/${campaignDailyLimit})`,
+          });
+          continue;
+        }
+      }
+
       // Check sending schedule window & days unless campaign has an exact step explicitly allowed outside Global Window
       const hasDueExactStep = steps.some(
         (s: any) =>
@@ -494,6 +551,21 @@ export async function runDispatchPass(
       const maxBatchPerCampaign = 10;
 
       while (claimedCount < maxBatchPerCampaign) {
+        if (
+          campaignDailyLimit &&
+          Number.isFinite(campaignDailyLimit) &&
+          campaignDailyLimit > 0 &&
+          campaignSentToday >= campaignDailyLimit
+        ) {
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            action: 'skipped_campaign_daily_limit',
+            reason: `Campaign daily limit reached (${campaignSentToday}/${campaignDailyLimit})`,
+          });
+          break;
+        }
+
         let claimedLead: any = null;
         let claimErr: any = null;
 
@@ -620,13 +692,14 @@ export async function runDispatchPass(
           continue;
         }
 
-        // Pre-Send Deliverability Gate: Always skip Invalid / Disposable / Spamtrap / Disabled Leads
+        // Pre-Send Deliverability Gate: Skip Invalid / Disposable / Spamtrap / Disabled Leads when skip_invalid_leads !== false
         const vStatus = leadData.verification_status;
         if (
-          vStatus === 'invalid' ||
-          vStatus === 'disposable' ||
-          vStatus === 'spamtrap' ||
-          vStatus === 'disabled'
+          campaign.skip_invalid_leads !== false &&
+          (vStatus === 'invalid' ||
+            vStatus === 'disposable' ||
+            vStatus === 'spamtrap' ||
+            vStatus === 'disabled')
         ) {
           await admin
             .from('campaign_leads')
@@ -1257,6 +1330,7 @@ export async function runDispatchPass(
           }
 
           result.sent++;
+          campaignSentToday++;
           await incrementMonthlySends(campaign.workspace_id, 1);
           await recordSendAttempt({
             workspaceId: campaign.workspace_id,
@@ -1512,6 +1586,9 @@ export async function runDispatchPass(
               leadId: claimedLead.lead_id,
               leadEmail,
               emailAccountId: selectedAccount.id,
+              senderEmail: selectedAccount.email,
+              stepOrder: currentStepOrder,
+              smtpCode: providerCode,
               reason: cleanErrMsg,
               nowIso,
             });

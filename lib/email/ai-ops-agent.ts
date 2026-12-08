@@ -25,6 +25,16 @@ import {
   getAllowedToolsForDomain,
   routeCopilotIntent,
 } from './decision-engine';
+import { CampaignPatchSchema } from './campaign-schemas';
+import {
+  CROSS_CHANNEL_TOOLS,
+  CROSS_CHANNEL_TOOL_LABELS,
+  buildDiffPreview,
+  executeCrossChannelPendingAction,
+  executeCrossChannelReadTool,
+  stageCrossChannelProposalTool,
+  trimToolResultPayload,
+} from './ai-cross-channel-tools';
 import {
   AiModelUsed,
   AiProvider,
@@ -218,6 +228,8 @@ export interface ActiveCampaignSummary {
 }
 
 export interface PageContext {
+  channel?: 'email' | 'leads' | 'billing' | 'dashboard';
+  pathname?: string;
   currentView?: string;
   activeCampaignId?: string | null;
   activeCampaignName?: string | null;
@@ -227,6 +239,7 @@ export interface PageContext {
   activeThreadKey?: string | null;
   activeSettingsSection?: string | null;
   activeCampaignSummary?: ActiveCampaignSummary | null;
+  activeLeadId?: string | null;
 }
 
 export interface DiagnosticCheckRow {
@@ -504,6 +517,7 @@ export interface ExecutionResult {
     | 'campaign_leads'
     | 'email_accounts'
     | 'agents'
+    | 'leads'
     | 'all';
   campaignId?: string;
   affected?: {
@@ -977,7 +991,12 @@ export async function executePendingAction(params: {
       workspaceId,
       actorUserId: userId,
       actorEmail,
-      action: action.status === 'active' ? 'ai.campaign_resumed' : 'ai.campaign_paused',
+      action:
+        action.status === 'active'
+          ? 'ai.campaign_resumed'
+          : action.status === 'draft'
+          ? 'ai.campaign_set_draft'
+          : 'ai.campaign_paused',
       resourceType: 'campaign',
       resourceId: camp.id,
       affectedCount: 1,
@@ -1278,6 +1297,18 @@ export async function executePendingAction(params: {
     };
   }
 
+  const crossChannelRes = await executeCrossChannelPendingAction({
+    action,
+    workspaceId,
+    userId,
+    actorEmail: actorEmail || null,
+    sessionId,
+    messageId,
+  });
+  if (crossChannelRes) {
+    return crossChannelRes as ExecutionResult;
+  }
+
   throw new Error('Unsupported pending action type.');
 }
 
@@ -1447,7 +1478,7 @@ const OPENAI_TOOLS: RoutedToolDefinition[] = [
           campaign_name: { type: 'string' },
           mode: { type: 'string', enum: ['append', 'replace'] },
           timezone: { type: 'string' },
-          status: { type: 'string', enum: ['active', 'paused'] },
+          status: { type: 'string', enum: ['draft', 'active', 'paused'] },
           summary: { type: 'string' },
           steps: {
             type: 'array',
@@ -1591,7 +1622,7 @@ const OPENAI_TOOLS: RoutedToolDefinition[] = [
         properties: {
           campaign_id: { type: 'string' },
           campaign_name: { type: 'string' },
-          status: { type: 'string', enum: ['active', 'paused'] },
+          status: { type: 'string', enum: ['draft', 'active', 'paused'] },
           summary: { type: 'string' },
         },
         required: ['campaign_id', 'campaign_name', 'status'],
@@ -1702,9 +1733,11 @@ const OPENAI_TOOLS: RoutedToolDefinition[] = [
       },
     },
   },
+  ...CROSS_CHANNEL_TOOLS,
 ];
 
 const TOOL_STEP_LABELS: Record<string, { start: string; done: string }> = {
+  ...CROSS_CHANNEL_TOOL_LABELS,
   list_campaigns: { start: 'Checking workspace campaigns...', done: 'Checked workspace campaigns' },
   get_campaign_by_name_or_id: { start: 'Checking campaign details...', done: 'Checked your campaign details' },
   get_campaign_subsequences: { start: 'Checking campaign subsequences...', done: 'Checked campaign subsequences' },
@@ -2039,7 +2072,7 @@ export async function runAiOpsTurn(params: {
     : '';
 
   const contextBlock = params.pageContext
-    ? `\nCURRENT UI CONTEXT:\n- Current Server UTC Timestamp: ${new Date().toISOString()}\n- Current View: ${params.pageContext.currentView || 'unknown'}\n- Active Campaign ID: ${params.pageContext.activeCampaignId || 'none'}\n- Active Campaign Name: ${params.pageContext.activeCampaignName || 'none'}\n- Active Campaign Status: ${params.pageContext.activeCampaignStatus || 'none'}\n- Active Campaign Sub-Tab: ${params.pageContext.activeCampaignSubTab || 'none'}\n- Active Step Order: ${params.pageContext.activeStepOrder ?? 'none'}\n- Active Settings Section: ${params.pageContext.activeSettingsSection || 'none'}\n- Active Unibox Thread Key: ${params.pageContext.activeThreadKey || 'none'}${activeSummaryBlock}${preloadedSnapshotBlock}\nIf the user refers to "this campaign" or asks why "it" is not sending, resolve Active Campaign ID directly without asking them to repeat the name.${subTabRule}${completedRule}`
+    ? `\nCURRENT UI CONTEXT:\n- Current Server UTC Timestamp: ${new Date().toISOString()}\n- Channel: ${params.pageContext.channel || 'email'}\n- Pathname: ${params.pageContext.pathname || '/dashboard/email'}\n- Current View: ${params.pageContext.currentView || 'unknown'}\n- Active Campaign ID: ${params.pageContext.activeCampaignId || 'none'}\n- Active Campaign Name: ${params.pageContext.activeCampaignName || 'none'}\n- Active Campaign Status: ${params.pageContext.activeCampaignStatus || 'none'}\n- Active Campaign Sub-Tab: ${params.pageContext.activeCampaignSubTab || 'none'}\n- Active Step Order: ${params.pageContext.activeStepOrder ?? 'none'}\n- Active Settings Section: ${params.pageContext.activeSettingsSection || 'none'}\n- Active Unibox Thread Key: ${params.pageContext.activeThreadKey || 'none'}${activeSummaryBlock}${preloadedSnapshotBlock}\nIf the user refers to "this campaign" or asks why "it" is not working, resolve the active ID directly without asking them to repeat it.${subTabRule}${completedRule}`
     : `\nCURRENT SERVER UTC TIMESTAMP: ${new Date().toISOString()}${preloadedSnapshotBlock}`;
 
   const uiNavMapBlock = `\nSCALEPODS UI NAVIGATION MAP (Cite exact click paths AND clickable Markdown deep links like [Email Accounts](/#fleet) or [Profile & Notifications](/#profile) whenever user asks "where can I set / change / pause..."):
@@ -2052,9 +2085,9 @@ ${SCALEPODS_UI_MAP.map((item) => `- ${item.feature}: ${item.path} -> Link: [${it
 - Optional Fallback Syntax: {{first_name | "there"}}, {{company | "your team"}}
 Whenever generating or converting outreach sequences, normalize common user aliases ({{name}} -> {{first_name}}, {{company_name}} -> {{company}}, {{title}}/{{role}} -> {{job_title}}, {{Your_Signature}} -> {{signature}}).`;
 
-  const systemPrompt = `You are ScalePods AI, an expert Cold Email Operations Agent inside ScalePods Outreach.
+  const systemPrompt = `You are ScalePods AI, the Email Operations Copilot inside ScalePods Outreach (covering Email Campaigns, Unibox, Leads CRM, Connected Inboxes, Reply Agents, and Workspace Quotas/Health).
 CRITICAL RULES:
-1. NEVER modify data directly. All write operations MUST use a \`propose_*\` tool to generate an Approval Card. Call \`propose_*\` IMMEDIATELY in Round 1 when the needed campaign/inbox/subsequence IDs are already present in WORKSPACE DIRECTORY & LIVE SNAPSHOT (skip redundant read calls like \`get_campaign_by_name_or_id\`, \`get_campaign_subsequences\`, or \`list_email_accounts\` unless details aren't in context). Only run \`diagnose_campaign\` or \`search_help_center\` when explicitly diagnosing/explaining.
+1. NEVER modify data directly. All write operations MUST use a \`propose_*\` tool to generate an Approval Card with a clear diff preview. Call \`propose_*\` IMMEDIATELY in Round 1 when the needed campaign/inbox IDs are already present in WORKSPACE DIRECTORY & LIVE SNAPSHOT (skip redundant read calls unless details aren't in context). Only run \`diagnose_campaign\`, \`get_workspace_health_and_quotas\`, or \`search_help_center\` when diagnosing/explaining. Use \`draft_unibox_reply\` only to draft editable text—never claim an email was sent automatically.
 2. STRICT SUBSEQUENCES vs SEQUENCE STEPS SEPARATION:
    - Cold outbound steps (initial outreach + timed cold follow-ups) = \`propose_update_campaign_steps\`.
    - Reply-triggered rules (Interested, Question, Meeting Booked, Out of Office resume, Pricing keyword) = \`propose_manage_subsequences\` (and \`get_campaign_subsequences\` to read).
@@ -2174,7 +2207,7 @@ ${memoryBlock}`;
   let llmMs = 0;
   let toolMs = 0;
 
-  for (let round = 0; round < 8; round++) {
+  for (let round = 0; round < 6; round++) {
     if (params.signal?.aborted) {
       throw new Error('Request aborted');
     }
@@ -2563,6 +2596,14 @@ ${memoryBlock}`;
                 }))
               : args.steps;
 
+            const diff_preview = [
+              {
+                field: `steps (${args.mode || 'append'})`,
+                before: camp!.status || 'current sequence',
+                after: `${Array.isArray(normalizedSteps) ? normalizedSteps.length : 0} step(s) ${args.mode === 'replace' ? 'replaced' : 'appended'}`,
+              },
+            ];
+
             const parsed = PendingActionSchema.safeParse({
               type: 'update_campaign_steps',
               campaign_id: camp!.id,
@@ -2571,6 +2612,7 @@ ${memoryBlock}`;
               timezone: args.timezone,
               status: args.status,
               steps: normalizedSteps,
+              diff_preview,
               summary: args.summary,
             });
             if (!parsed.success) {
@@ -2698,23 +2740,32 @@ ${memoryBlock}`;
             if (conflictError) {
               toolResult = { error: conflictError };
             } else {
-              const parsed = PendingActionSchema.safeParse({
-                type: 'update_campaign_settings',
-                campaign_id: camp.id,
-                campaign_name: args.campaign_name || camp.name,
-                settings: incoming,
-                summary: args.summary,
-              });
-              if (!parsed.success) {
-                toolResult = { error: `Validation error: ${parsed.error.message}` };
-              } else {
-                stagePendingAction(parsed.data);
+              const patchCheck = CampaignPatchSchema.safeParse(incoming);
+              if (!patchCheck.success) {
                 toolResult = {
-                  status: 'approval_card_staged',
-                  staged_count: pendingActions.length,
-                  compliance_warnings: schedValidation.complianceWarnings,
-                  action: parsed.data,
+                  error: `Validation error: ${patchCheck.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`,
                 };
+              } else {
+                const diff_preview = buildDiffPreview(camp, incoming);
+                const parsed = PendingActionSchema.safeParse({
+                  type: 'update_campaign_settings',
+                  campaign_id: camp.id,
+                  campaign_name: args.campaign_name || camp.name,
+                  settings: incoming,
+                  diff_preview,
+                  summary: args.summary,
+                });
+                if (!parsed.success) {
+                  toolResult = { error: `Validation error: ${parsed.error.message}` };
+                } else {
+                  stagePendingAction(parsed.data);
+                  toolResult = {
+                    status: 'approval_card_staged',
+                    staged_count: pendingActions.length,
+                    compliance_warnings: schedValidation.complianceWarnings,
+                    action: parsed.data,
+                  };
+                }
               }
             }
           }
@@ -2731,11 +2782,16 @@ ${memoryBlock}`;
           if (!resolved.found) {
             toolResult = resolved;
           } else {
+            const diff_preview = buildDiffPreview(
+              { status: resolved.campaign.status },
+              { status: args.status }
+            );
             const parsed = PendingActionSchema.safeParse({
               type: 'set_campaign_status',
               campaign_id: resolved.campaign.id,
               campaign_name: resolved.campaign.name,
               status: args.status,
+              diff_preview,
               summary: args.summary,
             });
             if (!parsed.success) {
@@ -2924,12 +2980,35 @@ ${memoryBlock}`;
             }
           }
         } else {
-          if (toolCallsMade[toolCallsMade.length - 1] === fnName) {
-            toolCallsMade.pop();
+          const crossRead = await executeCrossChannelReadTool({
+            fnName,
+            args,
+            workspaceId: params.workspaceId,
+            pageContext: params.pageContext,
+            addSource,
+          });
+          if (crossRead !== null) {
+            toolResult = crossRead;
+          } else {
+            const crossProposal = await stageCrossChannelProposalTool({
+              fnName,
+              args,
+              workspaceId: params.workspaceId,
+              pageContext: params.pageContext,
+              stagePendingAction,
+              getStagedCount: () => pendingActions.length,
+            });
+            if (crossProposal !== null) {
+              toolResult = crossProposal;
+            } else {
+              if (toolCallsMade[toolCallsMade.length - 1] === fnName) {
+                toolCallsMade.pop();
+              }
+              toolResult = {
+                error: `UNKNOWN_TOOL "${fnName}": Do not invent dummy, noop, none, or json_reply tools. Answer directly in final JSON format now.`,
+              };
+            }
           }
-          toolResult = {
-            error: `UNKNOWN_TOOL "${fnName}": Do not invent dummy, noop, none, or json_reply tools. Answer directly in final JSON format now.`,
-          };
         }
       } catch (toolErr: any) {
         toolResult = { error: toolErr?.message || 'Tool execution error' };
@@ -2946,7 +3025,7 @@ ${memoryBlock}`;
         role: 'tool',
         toolCallId: tc.id,
         name: fnName,
-        content: JSON.stringify(toolResult),
+        content: JSON.stringify(trimToolResultPayload(toolResult)),
       });
     }
     toolMs += Date.now() - toolRoundT0;

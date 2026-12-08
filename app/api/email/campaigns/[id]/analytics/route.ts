@@ -30,11 +30,11 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
     }
 
-    // Fetch leads, steps, messages, and tracking events in parallel
-    const [leadsRes, stepsRes, messagesRes, trackingRes] = await Promise.all([
+    // Fetch leads, steps, messages, tracking events, and bounce events in parallel
+    const [leadsRes, stepsRes, messagesRes, trackingRes, bounceEventsRes] = await Promise.all([
       supabase
         .from('campaign_leads')
-        .select('id, status, current_step_order, crm_status, sent_at, replied_at, bounced_at, unsubscribed_at')
+        .select('id, status, current_step_order, crm_status, sent_at, replied_at, bounced_at, unsubscribed_at, bounce_type, bounce_reason, smtp_code, last_error, leads(email)')
         .eq('campaign_id', campaign.id)
         .eq('workspace_id', workspace.id),
       supabase
@@ -53,6 +53,13 @@ export async function GET(
         .eq('campaign_id', campaign.id)
         .eq('workspace_id', workspace.id)
         .eq('is_bot', false),
+      supabase
+        .from('campaign_bounce_events')
+        .select('id, occurred_at, lead_email, sender_email, step_order, bounce_type, bounce_reason, smtp_code, detail')
+        .eq('campaign_id', campaign.id)
+        .eq('workspace_id', workspace.id)
+        .order('occurred_at', { ascending: false })
+        .limit(100),
     ]);
 
     const leads = leadsRes.data || [];
@@ -75,7 +82,7 @@ export async function GET(
       if (isPositive) totalPositive++;
       if (isOpp) totalOpportunities++;
 
-      if (l.status === 'replied' || l.replied_at) {
+      if (l.status === 'replied' || l.status === 'auto_replied' || l.replied_at) {
         totalReplied++;
         totalSent++;
       } else if (l.status === 'bounced' || l.bounced_at) {
@@ -93,7 +100,67 @@ export async function GET(
 
     const replyRate = totalSent > 0 ? Math.min(100, (totalReplied / totalSent) * 100).toFixed(1) : '0.0';
     const bounceRate = totalSent > 0 ? Math.min(100, (totalBounced / totalSent) * 100).toFixed(1) : '0.0';
+    const unsubscribeRate = totalSent > 0 ? Math.min(100, (totalUnsubscribed / totalSent) * 100).toFixed(1) : '0.0';
     const positiveRate = totalReplied > 0 ? Math.min(100, (totalPositive / totalReplied) * 100).toFixed(1) : '0.0';
+
+    // Structured Bounce Breakdown (Hard vs Soft vs Unknown + SMTP Reason Categories)
+    const rawBounceEvents = (bounceEventsRes.data || []) as Array<{
+      id: string;
+      occurred_at: string;
+      lead_email: string;
+      sender_email: string | null;
+      step_order: number;
+      bounce_type: string;
+      bounce_reason: string;
+      smtp_code: string | null;
+      detail: string | null;
+    }>;
+
+    // Fallback to campaign_leads if campaign_bounce_events is empty for older historical bounces
+    const effectiveBounceEvents =
+      rawBounceEvents.length > 0
+        ? rawBounceEvents
+        : leads
+            .filter((l: any) => l.status === 'bounced' || l.bounced_at)
+            .map((l: any) => ({
+              id: l.id,
+              occurred_at: l.bounced_at || new Date().toISOString(),
+              lead_email: (Array.isArray(l.leads) ? l.leads[0]?.email : l.leads?.email) || 'unknown',
+              sender_email: null,
+              step_order: l.current_step_order || 1,
+              bounce_type: l.bounce_type || 'hard',
+              bounce_reason: l.bounce_reason || 'other',
+              smtp_code: l.smtp_code || null,
+              detail: l.last_error || null,
+            }));
+
+    let hardBounces = 0;
+    let softBounces = 0;
+    let unknownBounces = 0;
+    const reasonCounts: Record<string, number> = {
+      invalid_recipient: 0,
+      mailbox_disabled: 0,
+      policy_blocked: 0,
+      bad_domain: 0,
+      routing_error: 0,
+      other: 0,
+    };
+
+    for (const ev of effectiveBounceEvents) {
+      if (ev.bounce_type === 'hard') hardBounces++;
+      else if (ev.bounce_type === 'soft') softBounces++;
+      else unknownBounces++;
+
+      const rk = ev.bounce_reason in reasonCounts ? ev.bounce_reason : 'other';
+      reasonCounts[rk] = (reasonCounts[rk] || 0) + 1;
+    }
+
+    const reasonDenom = effectiveBounceEvents.length || 1;
+    const bounceReasons = Object.entries(reasonCounts).map(([reason, count]) => ({
+      reason,
+      count,
+      percentage: effectiveBounceEvents.length > 0 ? Number(((count / reasonDenom) * 100).toFixed(1)) : 0,
+    }));
 
     // Compute live human Open and Click metrics from email_tracking_events (deduplicated per sent lead)
     const sentLeadIdSet = new Set(
@@ -200,7 +267,11 @@ export async function GET(
         click_rate: `${clickRate}%`,
         total_replied: totalReplied,
         total_bounced: totalBounced,
+        hard_bounces: hardBounces,
+        soft_bounces: softBounces,
+        unknown_bounces: unknownBounces,
         total_unsubscribed: totalUnsubscribed,
+        unsubscribe_rate: `${unsubscribeRate}%`,
         total_pending: totalPending,
         reply_rate: `${replyRate}%`,
         bounce_rate: `${bounceRate}%`,
@@ -211,6 +282,8 @@ export async function GET(
         click_rate_display: `${clickRate}%`,
         messages_count: messages.length,
       },
+      bounce_reasons: bounceReasons,
+      bounce_events: effectiveBounceEvents,
       daily_series: Array.from(dayMap.values()),
       step_analytics: stepBreakdown,
     });

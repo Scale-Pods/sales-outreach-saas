@@ -76,7 +76,8 @@ export async function GET(request: NextRequest) {
         wsQuery = wsQuery.eq('id', q);
       }
 
-      const [wsRes, subsRes, profilesRes, accountsRes] = await Promise.all([
+      const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const [wsRes, subsRes, profilesRes, accountsRes, errorsRes] = await Promise.all([
         wsQuery,
         publicDb
           .from('workspace_subscriptions')
@@ -87,16 +88,32 @@ export async function GET(request: NextRequest) {
         publicDb
           .from('email_accounts')
           .select('workspace_id, connection_status, is_active'),
+        opsDb
+          .from('error_events')
+          .select('id, workspace_id, source, route, status_code, error_code, message, created_at')
+          .gte('created_at', since24h)
+          .order('created_at', { ascending: false })
+          .limit(150),
       ]);
 
       const workspacesRaw = (wsRes.data || []) as any[];
       const ownerIds = workspacesRaw.map((w) => w.owner_id).filter(Boolean);
       const ownerMap = await resolveWorkspaceUsers(ownerIds);
+      const wsNameMap = new Map<string, string>(workspacesRaw.map((w) => [w.id, w.name]));
 
       const subMap = new Map<string, any>((subsRes.data || []).map((s: any) => [s.workspace_id, s]));
       const profileMap = new Map<string, any>(
         (profilesRes.data || []).map((p: any) => [p.workspace_id, p])
       );
+
+      const errorStatsMap = new Map<string, { count: number; latestAt: string | null }>();
+      for (const ev of (errorsRes.data || []) as any[]) {
+        if (!ev.workspace_id) continue;
+        const cur = errorStatsMap.get(ev.workspace_id) || { count: 0, latestAt: null };
+        cur.count += 1;
+        if (!cur.latestAt) cur.latestAt = ev.created_at;
+        errorStatsMap.set(ev.workspace_id, cur);
+      }
 
       const inboxStatsMap = new Map<string, { total: number; connected: number; reconnect: number }>();
       for (const acc of (accountsRes.data || []) as any[]) {
@@ -122,6 +139,7 @@ export async function GET(request: NextRequest) {
             connected: 0,
             reconnect: 0,
           };
+          const errStats = errorStatsMap.get(w.id) || { count: 0, latestAt: null };
           return {
             id: w.id,
             name: w.name,
@@ -138,6 +156,8 @@ export async function GET(request: NextRequest) {
             inboxes_total: inboxStats.total,
             inboxes_connected: inboxStats.connected,
             inboxes_needs_reconnect: inboxStats.reconnect,
+            error_count_24h: errStats.count,
+            last_error_at: errStats.latestAt,
           };
         })
         .filter((row) => {
@@ -150,11 +170,17 @@ export async function GET(request: NextRequest) {
           );
         });
 
+      const recentErrors = ((errorsRes.data || []) as any[]).slice(0, 12).map((ev) => ({
+        ...ev,
+        workspace_name: ev.workspace_id ? wsNameMap.get(ev.workspace_id) || ev.workspace_id.slice(0, 8) : 'Platform',
+      }));
+
       return {
         result: {
           metrics: metricsRow,
           heartbeats,
           workspaces: directory,
+          recent_errors: recentErrors,
           total_matched: directory.length,
         },
       };

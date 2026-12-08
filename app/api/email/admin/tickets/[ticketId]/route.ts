@@ -56,7 +56,41 @@ export async function GET(
         throw new Error(`Failed loading ticket messages: ${msgErr.message}`);
       }
 
-      const signedMessages = await hydrateSignedSupportMessages(messages || []);
+      let signedMessages = await hydrateSignedSupportMessages(messages || []);
+
+      // Backfill legacy voice tickets created before support_messages dual-write
+      if (signedMessages.length === 0 && typeof ticket.message === 'string' && ticket.message.trim()) {
+        const legacyMsgs: any[] = [
+          {
+            id: `legacy-init-${ticket.id}`,
+            ticket_id: ticket.id,
+            workspace_id: ticket.workspace_id,
+            sender_type: 'customer',
+            sender_id: ticket.user_id || ticket.created_by_user_id || null,
+            sender_label: ticket.user_email || 'Customer',
+            body: ticket.message,
+            attachments: [],
+            created_at: ticket.created_at,
+          },
+        ];
+        if (Array.isArray(ticket.replies)) {
+          ticket.replies.forEach((rep: any, idx: number) => {
+            if (!rep || typeof rep.text !== 'string' || !rep.text.trim()) return;
+            legacyMsgs.push({
+              id: `legacy-reply-${ticket.id}-${idx}`,
+              ticket_id: ticket.id,
+              workspace_id: ticket.workspace_id,
+              sender_type: rep.from === 'customer' ? 'customer' : 'admin',
+              sender_id: null,
+              sender_label: rep.by || rep.from || 'ScalePods Support',
+              body: rep.text,
+              attachments: [],
+              created_at: rep.at || ticket.updated_at,
+            });
+          });
+        }
+        signedMessages = legacyMsgs;
+      }
 
       return {
         workspaceId: ticket.workspace_id || null,
