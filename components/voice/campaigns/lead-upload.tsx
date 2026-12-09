@@ -21,8 +21,6 @@ const BASE_FIELDS = [
 ];
 const SAMPLE: Record<string, string> = { phone: "+14155550123", first_name: "Jane", last_name: "Doe", email: "jane@acme.com", company: "Acme Inc", job_title: "Head of Sales" };
 
-const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-
 /** Excel shows long numbers as 9.19373E+11 and loses digits. */
 const SCIENTIFIC = /^\s*\d+(\.\d+)?e\+?\d+\s*$/i;
 
@@ -53,29 +51,14 @@ const COUNTRIES = [
     ["64", "New Zealand (+64)"],
 ].map(([value, label]) => ({ value, label }));
 
-/** Reads the first sheet of an .xlsx into CSV text (numbers keep all their digits). */
+/** Reads the first sheet of an .xlsx into CSV text on the server (numbers keep all their digits). */
 async function xlsxToCsv(file: File): Promise<string> {
-    const ExcelJS = (await import("exceljs")).default;
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(await file.arrayBuffer());
-    const ws = wb.worksheets[0];
-    if (!ws) return "";
-    const lines: string[] = [];
-    ws.eachRow({ includeEmpty: false }, (row) => {
-        const cells: string[] = [];
-        for (let c = 1; c <= ws.columnCount; c++) {
-            const v = row.getCell(c).value as unknown;
-            let t = "";
-            if (v == null) t = "";
-            else if (typeof v === "number") t = Number.isInteger(v) ? v.toFixed(0) : String(v);
-            else if (v instanceof Date) t = v.toISOString();
-            else if (typeof v === "object") t = String((v as { text?: string; result?: unknown }).text ?? (v as { result?: unknown }).result ?? "");
-            else t = String(v);
-            cells.push(csvCell(t.trim()));
-        }
-        lines.push(cells.join(","));
-    });
-    return lines.join("\n");
+    const fd = new FormData();
+    fd.append("file", file);
+    const r = await fetch("/api/voice/leads/parse", { method: "POST", body: fd });
+    const j = (await r.json().catch(() => ({}))) as { csv?: string; error?: string };
+    if (!r.ok) throw new Error(j.error || "Could not read that file. Save it again as .xlsx or .csv and retry.");
+    return j.csv ?? "";
 }
 
 /**
@@ -157,41 +140,49 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
 
     const onFile = async (f?: File) => {
         if (!f) return;
-        if (f.size > 5_000_000) return toast("File too large", { description: "Use a CSV under 5 MB.", tone: "error" });
+        if (f.size > 4_000_000) return toast("File too large", { description: "Use a file under 4 MB.", tone: "error" });
+        if (/\.xls$/i.test(f.name)) return toast("Old Excel format (.xls)", { description: "In Excel use File → Save As → Excel Workbook (.xlsx), then upload that file.", tone: "error" });
         const isXlsx = /\.xlsx$/i.test(f.name);
         if (!isXlsx && !/\.(csv|txt|tsv)$/i.test(f.name)) return toast("Upload an .xlsx or .csv file", { description: "Excel files (.xlsx) work directly; Google Sheets: File → Download → .xlsx.", tone: "error" });
         setFileName(f.name);
         try {
-            setText(isXlsx ? await xlsxToCsv(f) : await f.text());
-        } catch {
-            return toast("Could not read that file", { description: "Save it again as .xlsx or .csv and retry.", tone: "error" });
+            const t = isXlsx ? await xlsxToCsv(f) : (await f.text()).replace(/^﻿/, "");
+            if (!t.trim()) throw new Error("The file is empty. Put the column names in row 1 and one lead per row.");
+            setText(t);
+        } catch (e) {
+            setFileName("");
+            return toast("Could not read that file", { description: (e as Error).message || "Save it again as .xlsx or .csv and retry.", tone: "error" });
         }
         setResult(null);
     };
 
     /** Excel template: the phone column is formatted as Text, so +919373329763 stays exactly as typed. */
     const [, patchFlags] = useSetupFlags();
+    const [downloading, setDownloading] = useState(false);
     const downloadTemplate = async () => {
         const cols = ["phone", "first_name", "last_name", "email", "company", "job_title", ...customVars];
-        const ExcelJS = (await import("exceljs")).default;
-        const wb = new ExcelJS.Workbook();
-        const ws = wb.addWorksheet("Leads");
-        ws.columns = cols.map((c) => ({ header: c, key: c, width: c === "phone" ? 20 : 18 }));
-        ws.getColumn(1).numFmt = "@"; // text — Excel never turns it into 9.19E+11
-        ws.addRow(cols.map((c) => SAMPLE[c] ?? `your ${c.replace(/_/g, " ")}`));
-        for (let r = 2; r <= 2000; r++) ws.getCell(r, 1).numFmt = "@";
-        ws.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
-        ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF7C3AED" } };
-        ws.getCell("A1").note = "Type the number with + and country code, e.g. +919373329763 or +14155550123. This column is formatted as Text so Excel keeps every digit.";
-        ws.views = [{ state: "frozen", ySplit: 1 }];
-        const buf = await wb.xlsx.writeBuffer();
-        const url = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `leads-template${agent ? `-${agent.name.replace(/\W+/g, "-").toLowerCase()}` : ""}.xlsx`;
-        a.click();
-        URL.revokeObjectURL(url);
-        patchFlags({ leadsTemplateDownloaded: true }); // the setup guide ticks this step
+        setDownloading(true);
+        try {
+            const r = await fetch("/api/voice/leads/template", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ columns: cols, sample: cols.map((c) => SAMPLE[c] ?? `your ${c.replace(/_/g, " ")}`), name: agent?.name ?? "" }),
+            });
+            if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || `Download failed (${r.status})`);
+            const url = URL.createObjectURL(await r.blob());
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `leads-template${agent ? `-${agent.name.replace(/\W+/g, "-").toLowerCase()}` : ""}.xlsx`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            patchFlags({ leadsTemplateDownloaded: true }); // the setup guide ticks this step
+        } catch (e) {
+            toast("Could not download the template", { description: (e as Error).message, tone: "error" });
+        } finally {
+            setDownloading(false);
+        }
     };
     const phoneSample = map.phone ? body[0]?.[Number(map.phone)] ?? "" : "";
     const excelBroke = body.some((r) => map.phone && SCIENTIFIC.test(r[Number(map.phone)] ?? ""));
@@ -231,7 +222,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
                         {agentVars.length ? `: ${agentVars.map((v) => `{{${v}}}`).join(", ")}` : ""}. Using your own sheet? Fine — you map its columns in step 2.
                     </p>
                 </div>
-                <Button variant="secondary" icon={Download} onClick={downloadTemplate}>
+                <Button variant="secondary" icon={Download} loading={downloading} onClick={downloadTemplate}>
                     Download template
                 </Button>
             </div>

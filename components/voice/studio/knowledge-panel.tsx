@@ -16,7 +16,7 @@ const TONE = { queued: "slate", crawling: "amber", ready: "green", error: "red" 
  * Websites are crawled by the app (lib/voice/engine/knowledge-crawler.ts); during a call the agent's
  * search_knowledge_base tool searches these chunks (/api/voice/engine/knowledge-search -> Postgres full-text search).
  */
-export function KnowledgePanel({ agentId, deployedAt, onReady }: { agentId: string; deployedAt?: string | null; onReady?: (ready: number) => void }) {
+export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { agentId: string; deployedAt?: string | null; onReady?: (ready: number) => void; onSignature?: (sig: string) => void }) {
     const [howOpen, setHowOpen] = useState(false);
     const [sources, setSources] = useState<Source[] | null>(null);
     const [mode, setMode] = useState<"website" | "faq" | "text" | "file" | null>(null);
@@ -90,8 +90,12 @@ export function KnowledgePanel({ agentId, deployedAt, onReady }: { agentId: stri
 
     const ready = (sources ?? []).filter((s) => s.status === "ready");
     useEffect(() => {
-        if (sources) onReady?.(sources.filter((s) => s.status === "ready").length);
-    }, [sources, onReady]);
+        if (!sources) return;
+        const ready = sources.filter((s) => s.status === "ready");
+        onReady?.(ready.length);
+        // which sources are ready: when this changes, the prompt may need updating
+        onSignature?.(ready.map((s) => s.id).sort().join(","));
+    }, [sources, onReady, onSignature]);
     // the search tool is attached to the live agent at deploy time, only if knowledge was ready then
     const needsRedeploy = !!deployedAt && ready.length > 0 && ready.every((s) => new Date(s.created_at) > new Date(deployedAt));
 

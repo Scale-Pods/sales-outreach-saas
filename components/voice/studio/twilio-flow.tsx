@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowRight, Check, Download, LifeBuoy, Phone, PhoneCall, RefreshCw, Search, ShoppingCart, Trash2, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, Download, Globe2, LifeBuoy, Phone, PhoneCall, RefreshCw, Search, ShoppingCart, Trash2, ShieldCheck } from "lucide-react";
 import { openHelp } from "@/components/help/help-center";
-import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, SecretInput, Select, toast } from "@/components/saas/ui";
+import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, SecretInput, Select, Toggle, toast } from "@/components/saas/ui";
 import { useVoiceApi } from "@/lib/voice/vapi/client";
 import type { VapiNumber } from "@/lib/voice/vapi/client";
 import type { VoiceAgent } from "@/lib/voice/agents/templates";
 import { ComplianceBundles, ComplianceWizard, bundleStatus } from "./compliance-wizard";
+import { CostEstimate } from "./cost-estimate";
 import type { Bundle, TwAddress } from "./compliance-wizard";
 
 const ACCENT = "#A78BFA";
@@ -73,6 +74,7 @@ export function TwilioConnect({ onVerified }: { onVerified?: (s: TwilioStatus) =
                     </Button>
                 </div>
             )}
+            {!api.twilioConnected && <CostEstimate focus="twilio" />}
             {status?.type === "Trial" && (
                 <Callout tone="amber" title="This is a Twilio trial account">
                     Trial accounts can only call numbers you have verified in Twilio, and callers hear a trial message first. Upgrade in the Twilio Console (add a card and balance) before calling real leads.
@@ -270,6 +272,92 @@ export function TwilioBuy({ onBought }: { onBought: (number: string) => void }) 
 }
 
 /** Imports one of the tenant's Twilio numbers into Vapi and optionally attaches an agent. */
+type GeoCountry = { code: string; name: string; enabled: boolean | null; error?: string };
+const GEO_DEFAULT = ["IN", "US", "GB", "AE", "CA", "AU"];
+const GEO_MORE = [
+    ["SG", "Singapore"], ["SA", "Saudi Arabia"], ["QA", "Qatar"], ["KW", "Kuwait"], ["OM", "Oman"], ["BH", "Bahrain"], ["DE", "Germany"], ["FR", "France"],
+    ["NL", "Netherlands"], ["IE", "Ireland"], ["ES", "Spain"], ["IT", "Italy"], ["ZA", "South Africa"], ["NZ", "New Zealand"], ["MY", "Malaysia"], ["PH", "Philippines"],
+    ["ID", "Indonesia"], ["NG", "Nigeria"], ["KE", "Kenya"], ["BR", "Brazil"], ["MX", "Mexico"], ["JP", "Japan"],
+];
+
+/**
+ * Twilio Voice Geo Permissions without leaving ScalePods: Twilio blocks calls to countries that
+ * aren't switched on (calls fail with "permission to call this country" errors). Only regular
+ * numbers are enabled; premium-rate and toll-fraud ranges always stay off.
+ */
+export function TwilioGeo() {
+    const api = useVoiceApi();
+    const [codes, setCodes] = useState<string[]>(GEO_DEFAULT);
+    const [list, setList] = useState<GeoCountry[] | null>(null);
+    const [busy, setBusy] = useState<string | null>(null);
+    const [add, setAdd] = useState("");
+    const load = async (c = codes) => {
+        try {
+            setList((await api.twilioCall<{ countries: GeoCountry[] }>("geo", { countries: c.join(",") })).countries);
+        } catch (e) {
+            setList([]);
+            toast("Couldn't read your calling countries", { description: (e as Error).message, tone: "error" });
+        }
+    };
+    useEffect(() => {
+        load();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    const set = async (code: string, enabled: boolean) => {
+        setBusy(code);
+        try {
+            const r = await api.twilioCall<{ enabled: boolean }>("geo-set", { country: code, enabled: String(enabled) });
+            setList((l) => (l ?? []).map((x) => (x.code === code ? { ...x, enabled: r.enabled, error: undefined } : x)));
+            toast(r.enabled ? "Calling turned on" : "Calling turned off", { description: `${list?.find((x) => x.code === code)?.name ?? code}: regular numbers ${r.enabled ? "can" : "can't"} be called now.` });
+        } catch (e) {
+            toast("Couldn't change this country", { description: (e as Error).message, tone: "error" });
+        } finally {
+            setBusy(null);
+        }
+    };
+    const addCountry = (code: string) => {
+        if (!code || codes.includes(code)) return;
+        const next = [...codes, code];
+        setCodes(next);
+        setAdd("");
+        load(next);
+    };
+    return (
+        <div className="glass-inset rounded-xl p-3.5">
+            <p className="mb-3 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>
+                Twilio only lets you call countries that are switched on. Turn on every country your leads are in, right here. Premium-rate and high-fraud numbers always stay blocked.
+            </p>
+            {list === null ? (
+                <p className="py-2 text-[12.5px]" style={{ color: "var(--text-3)" }}>Checking your Twilio account…</p>
+            ) : (
+                <div className="grid gap-2 sm:grid-cols-2">
+                    {list.map((c) => (
+                        <div key={c.code} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2" style={{ borderColor: "var(--line)" }}>
+                            <div className="min-w-0">
+                                <p className="truncate text-[13px] font-medium text-white">{c.name}</p>
+                                <p className="truncate text-[11px]" style={{ color: c.error ? "#FCA5A5" : c.enabled ? "#6EE7B7" : "var(--text-3)" }}>
+                                    {c.error ? c.error : c.enabled ? "Calls allowed" : "Blocked: turn on to call"}
+                                </p>
+                            </div>
+                            {c.enabled !== null && (busy === c.code ? <RefreshCw size={14} className="animate-spin" style={{ color: "var(--text-3)" }} /> : <Toggle size="sm" checked={!!c.enabled} onChange={(v) => set(c.code, v)} label={`Allow calls to ${c.name}`} />)}
+                        </div>
+                    ))}
+                </div>
+            )}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Select
+                    value={add}
+                    onChange={(e) => addCountry(e.target.value)}
+                    options={[{ value: "", label: "Add another country…" }, ...GEO_MORE.filter(([c]) => !codes.includes(c)).map(([value, label]) => ({ value, label }))]}
+                />
+                <Button size="sm" variant="ghost" icon={RefreshCw} onClick={() => load()}>
+                    Refresh
+                </Button>
+            </div>
+        </div>
+    );
+}
+
 export function TwilioImport({ agents, twilioNumbers, onImported }: { agents: VoiceAgent[]; twilioNumbers: string[]; onImported: () => void }) {
     const api = useVoiceApi();
     const deployed = agents.filter((a) => a.externalId);
@@ -431,6 +519,12 @@ export function VapiNumbersPanel({ agents }: { agents: VoiceAgent[] }) {
                     <TwilioConnect onVerified={(s) => setTwilioNums(s.numbers.map((n) => n.number))} />
                     {api.twilioConnected && (
                         <>
+                            <div>
+                                <p className="sp-eyebrow mb-2 flex items-center gap-1.5">
+                                    <Globe2 size={11} /> Countries you can call
+                                </p>
+                                <TwilioGeo />
+                            </div>
                             <div>
                                 <p className="sp-eyebrow mb-2">Buy a number (any country)</p>
                                 <TwilioBuy onBought={(n) => setTwilioNums((p) => [n, ...p])} />

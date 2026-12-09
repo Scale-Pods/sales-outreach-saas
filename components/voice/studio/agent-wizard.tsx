@@ -9,7 +9,7 @@ import { Badge, Button, Callout, Card, ChoiceCard, Field, Input, Select, Slider,
 import { VAPI_BACKGROUND, VAPI_LANGUAGES, VAPI_MODELS } from "@/lib/voice/vapi/catalog";
 import { useVoiceApi } from "@/lib/voice/vapi/client";
 import type { VapiNumber } from "@/lib/voice/vapi/client";
-import { LEAD_VARIABLES, extractVariables, fillAgentVariables, leadVariables, DEFAULT_NOT_PICKED, NOT_PICKED_OPTIONS } from "@/lib/voice/agents/agent";
+import { LEAD_VARIABLES, extractVariables, fillAgentVariables, leadVariables, DEFAULT_NOT_PICKED, NOT_PICKED_OPTIONS, danglingVariables, variablesMissingFromPrompt, variablesSignature } from "@/lib/voice/agents/agent";
 import type { AgentAnalysis, AgentConfig, AgentRow } from "@/lib/voice/agents/agent";
 import { agentApi } from "@/lib/voice/agents/client";
 import { ANALYSIS_PRESETS, presetAnalysis, presetById, customAnalysis } from "@/lib/voice/agents/analysis-presets";
@@ -26,6 +26,7 @@ const announceFinished = () => window.dispatchEvent(new Event("sp:agent-finished
 const ACCENT = "#A78BFA";
 export const WIZARD_STEPS = ["Basics", "Voice", "Prompt & knowledge", "Behaviour & tools", "Phone number", "Call analysis", "Deploy & test"];
 const ANALYSIS_STEP = 5;
+const USE_CASES = ["Sales", "Support", "Real estate", "Finance", "Customer success", "Recruiting", "Custom"];
 
 type Row = AgentRow;
 
@@ -73,8 +74,12 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
     useEffect(() => () => void flush(), [flush]);
 
     const c = row.config;
+    // always build on the newest config, so two edits in the same tick never overwrite each other
+    const latest = useRef(row.config);
+    latest.current = row.config;
     const up = (p: Partial<AgentConfig>) => {
-        const config = { ...row.config, ...p };
+        const config = { ...latest.current, ...p };
+        latest.current = config;
         setRow((x) => ({ ...x, config, variables: extractVariables(config) }));
         queue({ config });
     };
@@ -89,12 +94,35 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
         queue({ analysis });
     };
 
+    // Prompt in sync with the knowledge base and variables? (highlighted in Prompt & knowledge)
+    const [kbSig, setKbSig] = useState<string | null>(null);
+    useEffect(() => {
+        // first time we know the knowledge base: remember it as what the current prompt was written for
+        if (kbSig !== null && !latest.current.promptSync) up({ promptSync: { kb: kbSig, vars: variablesSignature(latest.current) } });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [kbSig]);
+    const promptStale: string[] = (() => {
+        const why: string[] = [];
+        const sync = c.promptSync;
+        if (kbSig !== null && sync && sync.kb !== kbSig) why.push("Your knowledge base changed (sources or FAQs added or removed)");
+        const missing = variablesMissingFromPrompt(c);
+        if (missing.length) why.push(`Variables used in your greeting but not in the prompt: ${missing.map((v) => `{{${v}}}`).join(", ")}`);
+        const dangling = danglingVariables(c.systemPrompt);
+        if (dangling.length) why.push(`Variables just added at the end of the prompt, not used in a sentence: ${dangling.map((v) => `{{${v}}}`).join(", ")}`);
+        else if (sync && sync.vars !== variablesSignature(c) && !missing.length) why.push("Your variables changed since the prompt was written");
+        return why;
+    })();
+
+    const hear = (text: string) => fillAgentVariables(text, c).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => LEAD_VARIABLES.find((v) => v.key === k)?.sample ?? `[${k}]`);
+
     const validate = (i: number): string | null => {
         if (i === 0) {
             if (!row.name.trim()) return "Give the agent a name";
             if (!c.personaName.trim()) return "Enter the name the agent introduces itself with";
             if (!c.businessName.trim()) return "Enter your company name";
-            if (!c.firstMessage.trim()) return "Write the first message";
+            if (c.useCase === "Custom" && c.customUseCase.trim().length < 10) return "Describe what this agent does (Custom use case)";
+            if (c.direction !== "inbound" && !c.firstMessage.trim()) return "Write the first message";
+            if (c.direction !== "outbound" && !c.inboundFirstMessage.trim()) return "Write the greeting for incoming calls";
         }
         if (i === 1 && !c.voice?.voiceId) return "Pick a voice";
         if (i === 2 && !kbReady) return "Add at least one knowledge source (website, FAQs, a document or text) and wait until it shows ready";
@@ -153,29 +181,73 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                             <Input maxLength={40} value={row.name} onChange={(e) => upRow({ name: e.target.value })} />
                         </Field>
                         <Field label="Use case">
-                            <Select value={c.useCase} onChange={(e) => up({ useCase: e.target.value })} options={["Sales", "Support", "Real estate", "Finance", "Customer success", "Recruiting", "Custom"]} />
+                            <Select
+                                value={USE_CASES.includes(c.useCase) ? c.useCase : "Custom"}
+                                onChange={(e) => up({ useCase: e.target.value })}
+                                options={USE_CASES}
+                            />
                         </Field>
+                        {(c.useCase === "Custom" || !USE_CASES.includes(c.useCase)) && (
+                            <Field label="What does this agent do?" required className="md:col-span-2" hint="In your own words: who it calls or answers, why, and what a good call ends with. Ask AI uses this to write the prompt.">
+                                <Textarea
+                                    rows={3}
+                                    maxLength={1000}
+                                    value={c.customUseCase}
+                                    placeholder="e.g. Calls people who filled our home-loan form, checks their income and city, and books a call with a loan officer."
+                                    onChange={(e) => up({ customUseCase: e.target.value })}
+                                />
+                            </Field>
+                        )}
                         <Field label="Agent's name on the call" required hint="Fills {{agent_name}} — e.g. Sarah.">
                             <Input maxLength={40} value={c.personaName} onChange={(e) => up({ personaName: e.target.value })} />
                         </Field>
                         <Field label="Your company" required hint="Fills {{business_name}} — the company the agent calls for.">
                             <Input maxLength={80} value={c.businessName} placeholder="e.g. ScalePods" onChange={(e) => up({ businessName: e.target.value })} />
                         </Field>
-                        <Field label="Call direction">
-                            <Select value={c.direction} onChange={(e) => up({ direction: e.target.value as AgentConfig["direction"] })} options={[{ value: "outbound", label: "Outbound — the agent calls leads" }, { value: "inbound", label: "Inbound — answers calls" }, { value: "both", label: "Both" }]} />
+                        <Field
+                            label="Call direction"
+                            hint={
+                                c.direction === "inbound"
+                                    ? "Answers calls to its phone number. Callers are unknown, so it greets them and asks their name."
+                                    : c.direction === "both"
+                                      ? "Calls your campaign leads and also answers calls to its phone number, with a separate greeting for each."
+                                      : "Calls the leads in your campaigns. Calls to its number are answered by it too."
+                            }
+                        >
+                            <Select value={c.direction} onChange={(e) => up({ direction: e.target.value as AgentConfig["direction"] })} options={[{ value: "outbound", label: "Outbound — the agent calls leads" }, { value: "inbound", label: "Inbound — answers calls" }, { value: "both", label: "Both — calls leads and answers calls" }]} />
                         </Field>
                         <Field label="Conversation language">
                             <Select value={c.language} onChange={(e) => up({ language: e.target.value })} options={VAPI_LANGUAGES.map((l) => l.label)} />
                         </Field>
-                        <Field label="First message" className="md:col-span-2" hint="What the agent says the moment the call connects.">
-                            <VariableTextarea value={c.firstMessage} onChange={(v) => up({ firstMessage: v })} extra={row.variables} />
-                        </Field>
-                        <div className="md:col-span-2">
-                            <p className="mb-1 text-[11.5px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>A lead will hear</p>
-                            <p className="glass-inset rounded-xl px-3.5 py-3 text-[13.5px] text-white">
-                                “{fillAgentVariables(c.firstMessage, c).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => LEAD_VARIABLES.find((v) => v.key === k)?.sample ?? `[${k}]`)}”
-                            </p>
-                        </div>
+                        {c.direction !== "inbound" && (
+                            <>
+                                <Field label={c.direction === "both" ? "First message on outgoing calls" : "First message"} className="md:col-span-2" hint="What the agent says the moment the lead picks up. Lead details like {{first_name}} come from your campaign sheet.">
+                                    <VariableTextarea value={c.firstMessage} onChange={(v) => up({ firstMessage: v })} extra={row.variables} />
+                                </Field>
+                                <div className="md:col-span-2">
+                                    <p className="mb-1 text-[11.5px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>A lead will hear</p>
+                                    <p className="glass-inset rounded-xl px-3.5 py-3 text-[13.5px] text-white">“{hear(c.firstMessage)}”</p>
+                                </div>
+                            </>
+                        )}
+                        {c.direction !== "outbound" && (
+                            <>
+                                <Field label="Greeting on incoming calls" className="md:col-span-2" hint="What the agent says when it answers. The caller is unknown, so only {{agent_name}} and {{business_name}} work here.">
+                                    <VariableTextarea value={c.inboundFirstMessage} onChange={(v) => up({ inboundFirstMessage: v })} extra={[]} />
+                                </Field>
+                                {leadVariables(extractVariables({ firstMessage: c.inboundFirstMessage, systemPrompt: "", voicemailMessage: "" })).length > 0 && (
+                                    <div className="md:col-span-2">
+                                        <Callout tone="amber">
+                                            Incoming callers aren&apos;t in your leads sheet, so lead details like {"{{first_name}}"} will be blank here. Use only {"{{agent_name}}"} and {"{{business_name}}"}.
+                                        </Callout>
+                                    </div>
+                                )}
+                                <div className="md:col-span-2">
+                                    <p className="mb-1 text-[11.5px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>A caller will hear</p>
+                                    <p className="glass-inset rounded-xl px-3.5 py-3 text-[13.5px] text-white">“{hear(c.inboundFirstMessage)}”</p>
+                                </div>
+                            </>
+                        )}
                     </div>
                 </Card>
             )}
@@ -203,7 +275,17 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                                 <Slider value={c.temperature} min={0} max={1} step={0.1} onChange={(v) => up({ temperature: v })} format={(v) => v.toFixed(1)} />
                             </Field>
                             <div className="md:col-span-3">
-                                <AskAiPrompt agentId={row.id} current={c.systemPrompt} kbReady={kbReady ?? 0} onApply={(p) => up({ systemPrompt: p })} />
+                                <AskAiPrompt
+                                    agentId={row.id}
+                                    current={c.systemPrompt}
+                                    kbReady={kbReady ?? 0}
+                                    stale={promptStale}
+                                    onApply={(p, fromAi) => {
+                                        const next = { ...latest.current, systemPrompt: p };
+                                        up({ systemPrompt: p, ...(fromAi && kbSig !== null ? { promptSync: { kb: kbSig, vars: variablesSignature(next) } } : {}) });
+                                    }}
+                                    onDismissStale={() => kbSig !== null && up({ promptSync: { kb: kbSig, vars: variablesSignature(c) } })}
+                                />
                             </div>
                             <Field label="System prompt" className="md:col-span-3" aside={`${c.systemPrompt.length} chars`}>
                                 <VariableTextarea
@@ -219,7 +301,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                             </div>
                         </div>
                     </Card>
-                    <KnowledgePanel agentId={row.id} deployedAt={row.deployed_at} onReady={onKbReady} />
+                    <KnowledgePanel agentId={row.id} deployedAt={row.deployed_at} onReady={onKbReady} onSignature={setKbSig} />
                 </div>
             )}
 

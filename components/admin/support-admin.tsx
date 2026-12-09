@@ -7,6 +7,7 @@ import { Badge, Button, EmptyState, Select, Textarea, fmtDate, toast } from "@/c
 type Ticket = {
     id: string;
     ticket_number: number;
+    global_number?: number | null;
     workspace_id: string;
     workspaces?: { name: string } | null;
     user_email: string | null;
@@ -40,7 +41,12 @@ export function SupportAdmin({ onOpenWorkspace, query = "" }: { onOpenWorkspace:
     useEffect(() => {
         load();
         const id = new URLSearchParams(window.location.search).get("support");
-        if (id) setOpen(id);
+        if (id) {
+            // opened from the ticket e-mail: show it whatever its status, and scroll to it
+            setOpen(id);
+            setFilter("all");
+            setTimeout(() => document.getElementById(`ticket-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 600);
+        }
     }, []);
 
     const patch = async (id: string, body: { status?: string; reply?: string }) => {
@@ -62,7 +68,7 @@ export function SupportAdmin({ onOpenWorkspace, query = "" }: { onOpenWorkspace:
     const list = (tickets ?? []).filter(
         (t) =>
             (filter === "all" || (filter === "open_any" ? t.status !== "resolved" : t.status === filter)) &&
-            (!q || `${t.subject} ${t.user_email} ${t.workspaces?.name} ${t.ticket_number}`.toLowerCase().includes(q)),
+            (!q || `${t.subject} ${t.user_email} ${t.workspaces?.name} ${t.ticket_number} sp-${t.global_number ?? ""}`.toLowerCase().includes(q)),
     );
 
     if (!configured) return <EmptyState icon={LifeBuoy} title="Support tickets not set up" description="Run supabase/migrations/shared/20261202_support_runs_ai_key.sql in Supabase." />;
@@ -79,9 +85,12 @@ export function SupportAdmin({ onOpenWorkspace, query = "" }: { onOpenWorkspace:
             ) : (
                 <div className="glass divide-y rounded-2xl" style={{ borderColor: "var(--line)" }}>
                     {list.map((t) => (
-                        <div key={t.id} className="px-4 py-3">
+                        <div key={t.id} id={`ticket-${t.id}`} className="px-4 py-3">
                             <button type="button" onClick={() => setOpen(open === t.id ? null : t.id)} className="flex w-full items-center gap-3 text-left">
-                                <span className="w-12 shrink-0 font-mono text-[12px] text-white/40">#{t.ticket_number}</span>
+                                <span className="w-16 shrink-0 font-mono text-[12px] leading-tight text-white/40" title="Ticket number within this workspace · platform reference">
+                                    #{t.ticket_number}
+                                    {t.global_number ? <span className="block text-[10px] text-white/25">SP-{t.global_number}</span> : null}
+                                </span>
                                 <span className="min-w-0 flex-1">
                                     <span className="block truncate text-[13.5px] font-semibold text-white">{t.subject}</span>
                                     <span className="block truncate text-[11.5px] text-white/45">
@@ -112,7 +121,10 @@ export function SupportAdmin({ onOpenWorkspace, query = "" }: { onOpenWorkspace:
                                             <Button size="sm" variant="primary" icon={Send} loading={busy} disabled={!reply.trim()} onClick={() => patch(t.id, { reply, status: t.status === "open" ? "in_progress" : undefined })}>
                                                 Send reply
                                             </Button>
-                                            <Select className="w-[200px]" value={t.status} onChange={(e) => patch(t.id, { status: e.target.value })} options={[{ value: "open", label: "Open" }, { value: "in_progress", label: "In progress" }, { value: "waiting", label: "Waiting for customer" }, { value: "resolved", label: "Resolved" }]} />
+                                            <Select className="w-[200px]" value={t.status} onChange={(e) => patch(t.id, { status: e.target.value })} options={[{ value: "open", label: "Open" }, { value: "in_progress", label: "In progress" }, { value: "waiting", label: "Waiting for customer" }, { value: "waiting_customer", label: "Waiting for customer (email)" }, { value: "resolved", label: "Resolved" }]} />
+                                            <a className="inline-flex h-8 items-center px-2 text-[12px] font-semibold text-[#C4B5FD] hover:underline" href={`/admin/email/tickets/${t.id}`}>
+                                                Open in workbench
+                                            </a>
                                             <Button size="sm" variant="ghost" onClick={() => onOpenWorkspace(t.workspace_id)}>
                                                 Open workspace
                                             </Button>

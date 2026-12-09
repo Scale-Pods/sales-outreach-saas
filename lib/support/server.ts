@@ -12,10 +12,10 @@ const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g,
 /** Same layout as the old n8n Gmail template. */
 function ticketHtml(t: Record<string, any>) {
     const row = (k: string, v: string) => `<tr><td style="padding:5px 0;color:#6B7280;width:150px">${k}</td><td>${v}</td></tr>`;
-    return `<div style="font-family:Arial,Helvetica,sans-serif;background:#F5F7FA;padding:24px"><div style="max-width:620px;margin:0 auto;background:#fff;border-radius:14px;padding:28px;border:1px solid #E5E7EB"><p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#7C3AED;font-weight:bold">New support ticket #${esc(t.ticket_number)} · ${esc(t.category)} · ${esc(t.priority)}</p><h2 style="margin:0 0 14px;font-size:20px;color:#111827">${esc(t.subject)}</h2><table style="width:100%;font-size:14px;color:#374151;border-collapse:collapse">${row("Customer", esc(t.user_email))}${row("Workspace", `${esc(t.workspace_name)} <span style="color:#9CA3AF">(${esc(t.workspace_id)})</span>`)}${row("Page", esc(t.page))}${row("Setup step", esc(t.guide_step || "—"))}${row("Source", esc(t.source))}</table><p style="margin:18px 0 6px;font-size:13px;font-weight:bold;color:#111827">Message</p><div style="white-space:pre-line;font-size:14px;line-height:1.6;color:#374151;background:#F9FAFB;border-radius:10px;padding:12px 14px">${esc(t.message)}</div><p style="margin:18px 0 6px;font-size:13px;font-weight:bold;color:#111827">Workspace state when sent</p><pre style="white-space:pre-wrap;font-size:12px;color:#374151;background:#F9FAFB;border-radius:10px;padding:12px 14px">${esc(JSON.stringify(t.context || {}, null, 2))}</pre>${t.admin_url ? `<p style="margin:18px 0 0"><a href="${esc(t.admin_url)}" style="background:#7C3AED;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:14px">Open in Developer admin</a></p>` : ""}</div></div>`;
+    return `<div style="font-family:Arial,Helvetica,sans-serif;background:#F5F7FA;padding:24px"><div style="max-width:620px;margin:0 auto;background:#fff;border-radius:14px;padding:28px;border:1px solid #E5E7EB"><p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#7C3AED;font-weight:bold">Ticket #${esc(t.ticket_number)} for ${esc(t.workspace_name || "this workspace")} · ref ${esc(t.ref || "")} · ${esc(t.category)} · ${esc(t.priority)}</p><h2 style="margin:0 0 14px;font-size:20px;color:#111827">${esc(t.subject)}</h2><table style="width:100%;font-size:14px;color:#374151;border-collapse:collapse">${row("Ticket", `#${esc(t.ticket_number)} (number within this workspace) · ref ${esc(t.ref || "")}`)}${row("Customer", t.user_email ? `<a href="mailto:${esc(t.user_email)}">${esc(t.user_email)}</a> · reply to this e-mail to answer them` : "—")}${row("Sent", esc(t.created_at ? new Date(t.created_at).toUTCString() : ""))}${row("Workspace", `${esc(t.workspace_name)} <span style="color:#9CA3AF">(${esc(t.workspace_id)})</span>`)}${row("Page", esc(t.page))}${row("Setup step", esc(t.guide_step || "—"))}${row("Source", esc(t.source))}</table><p style="margin:18px 0 6px;font-size:13px;font-weight:bold;color:#111827">Message</p><div style="white-space:pre-line;font-size:14px;line-height:1.6;color:#374151;background:#F9FAFB;border-radius:10px;padding:12px 14px">${esc(t.message)}</div><p style="margin:18px 0 6px;font-size:13px;font-weight:bold;color:#111827">Workspace state when sent</p><pre style="white-space:pre-wrap;font-size:12px;color:#374151;background:#F9FAFB;border-radius:10px;padding:12px 14px">${esc(JSON.stringify(t.context || {}, null, 2))}</pre>${t.admin_url ? `<p style="margin:18px 0 0"><a href="${esc(t.admin_url)}" style="background:#7C3AED;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:14px">Open ticket in Developer admin</a>${t.workbench_url ? ` &nbsp; <a href="${esc(t.workbench_url)}" style="color:#7C3AED;font-weight:bold;font-size:14px">Open in ticket workbench</a>` : ""}</p>` : ""}</div></div>`;
 }
 
-export const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || "abeer@scalepods.tech";
+export const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || "abeer@scalepods.co";
 export const CATEGORIES = ["setup", "vapi", "twilio", "phone_numbers", "agent", "campaign", "calls", "billing", "bug", "other"] as const;
 
 export type NewTicket = {
@@ -57,9 +57,9 @@ export async function createTicket(s: { workspaceId: string; userId: string | nu
     const category = (CATEGORIES as readonly string[]).includes(String(t.category)) ? String(t.category) : "other";
     const priority = ["low", "normal", "high", "urgent"].includes(String(t.priority)) ? String(t.priority) : "normal";
     const context = await snapshot(s.workspaceId);
-    let row: { id: string; ticket_number: number; created_at: string };
+    let row: { id: string; ticket_number: number; global_number?: number; created_at: string };
     try {
-        [row] = await db.insert<{ id: string; ticket_number: number; created_at: string }[]>("support_tickets", {
+        [row] = await db.insert<{ id: string; ticket_number: number; global_number?: number; created_at: string }[]>("support_tickets", {
             workspace_id: s.workspaceId,
             user_id: s.userId,
             user_email: s.email,
@@ -77,62 +77,99 @@ export async function createTicket(s: { workspaceId: string; userId: string | nu
     }
 
     // e-mail the developer team (best effort — the ticket is saved either way)
-    let emailed = false;
-    const app = (process.env.APP_PUBLIC_URL || process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
-    const hook = legacySupportWebhook();
-    if (mailConfigured()) {
-        emailed = await sendMail({
-            to: SUPPORT_EMAIL,
-            subject: `[Ticket #${row.ticket_number ?? ""}] ${priority === "urgent" ? "URGENT · " : ""}${subject || "Support request"} · ${context.workspace_name ?? ""}`,
-            html: ticketHtml({
-                ticket_number: row.ticket_number,
-                subject,
-                message,
-                category,
-                priority,
-                source: t.source ?? "help_page",
-                page: t.page ?? null,
-                guide_step: t.guideStep ?? null,
-                user_email: s.email,
-                workspace_id: s.workspaceId,
-                workspace_name: context.workspace_name,
-                context,
-                admin_url: app ? `${app}/dashboard/admin?support=${row.id}` : null,
-            }),
-            replyTo: s.email || undefined,
-            fromName: "ScalePods Support",
-        });
-    } else if (hook) {
-        // transition only (no mailer configured): the old n8n support webhook
-        const secret = webhookSecret();
-        try {
-            const r = await fetch(hook, {
-                method: "POST",
-                headers: { "Content-Type": "application/json", ...(secret ? { "x-scalepods-secret": secret } : {}) },
-                body: JSON.stringify({
-                    to: SUPPORT_EMAIL,
-                    ticket_id: row.id,
-                    ticket_number: row.ticket_number,
-                    subject,
-                    message,
-                    category,
-                    priority,
-                    source: t.source ?? "help_page",
-                    page: t.page ?? null,
-                    guide_step: t.guideStep ?? null,
-                    user_email: s.email,
-                    workspace_id: s.workspaceId,
-                    workspace_name: context.workspace_name,
-                    context,
-                    admin_url: app ? `${app}/dashboard/admin?support=${row.id}` : null,
+    const emailed = await notifySupportTeam(row.id, { guideStep: t.guideStep ?? null, context });
+    return { id: row.id, number: row.ticket_number, ref: ticketRef(row), emailed };
+}
+
+/* ───────── Notifying the team (every channel) ───────── */
+
+type TicketRow = {
+    id: string;
+    ticket_number: number;
+    global_number?: number | null;
+    workspace_id: string | null;
+    user_email: string | null;
+    subject: string;
+    message: string;
+    category: string;
+    priority: string;
+    source: string;
+    page: string | null;
+    context: Record<string, unknown> | null;
+    created_at: string;
+    workspaces?: { name: string | null } | null;
+};
+
+const appUrl = () => (process.env.APP_PUBLIC_URL || process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
+
+/** Platform-wide reference for the team ("SP-123"); the customer sees the per-workspace number (#1). */
+export const ticketRef = (t: { ticket_number: number; global_number?: number | null }) => (t.global_number ? `SP-${t.global_number}` : `#${t.ticket_number}`);
+
+/** Links in the team e-mail: Developer admin → Support (all channels) and the ticket workbench. */
+export function ticketLinks(id: string) {
+    const app = appUrl();
+    return app ? { admin: `${app}/dashboard/admin?support=${id}`, workbench: `${app}/admin/email/tickets/${id}` } : { admin: null, workbench: null };
+}
+
+/**
+ * E-mails a saved ticket to SUPPORT_EMAIL with the workspace's ticket number, the platform reference,
+ * the customer, the setup snapshot and direct links into the developer portal, then marks emailed_at.
+ * Used by help / voice tickets (createTicket) and the email channel's support drawer, so every ticket
+ * reaches the team the same way. Never throws.
+ */
+export async function notifySupportTeam(id: string, extra: { guideStep?: string | null; context?: Record<string, unknown> } = {}): Promise<boolean> {
+    try {
+        const t = (await db.get<TicketRow[]>(`support_tickets?id=${eq(id)}&select=*,workspaces(name)`))[0];
+        if (!t) return false;
+        const ws = t.workspaces?.name ?? (extra.context?.workspace_name as string | undefined) ?? null;
+        const links = ticketLinks(t.id);
+        const ref = ticketRef(t);
+        const ctx = extra.context ?? t.context ?? {};
+        const guideStep = extra.guideStep ?? ((t.context ?? {}).guide_step as string | null | undefined) ?? null;
+        let emailed = false;
+        if (mailConfigured()) {
+            emailed = await sendMail({
+                to: SUPPORT_EMAIL,
+                subject: `[${ws ?? "Workspace"} · Ticket #${t.ticket_number}] ${t.priority === "urgent" ? "URGENT · " : ""}${t.subject} (${ref})`,
+                html: ticketHtml({
+                    ticket_number: t.ticket_number,
+                    ref,
+                    subject: t.subject,
+                    message: t.message,
+                    category: t.category,
+                    priority: t.priority,
+                    source: t.source,
+                    page: t.page,
+                    guide_step: guideStep,
+                    user_email: t.user_email,
+                    workspace_id: t.workspace_id,
+                    workspace_name: ws,
+                    created_at: t.created_at,
+                    context: ctx,
+                    admin_url: links.admin,
+                    workbench_url: links.workbench,
                 }),
-                signal: AbortSignal.timeout(10_000),
+                replyTo: t.user_email || undefined,
+                fromName: "ScalePods Support",
             });
-            emailed = r.ok;
-        } catch {
-            emailed = false;
+        } else {
+            const hook = legacySupportWebhook();
+            if (hook) {
+                // transition only (no mailer configured): the old n8n support webhook
+                const secret = webhookSecret();
+                const r = await fetch(hook, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", ...(secret ? { "x-scalepods-secret": secret } : {}) },
+                    body: JSON.stringify({ to: SUPPORT_EMAIL, ticket_id: t.id, ticket_number: t.ticket_number, ref, subject: t.subject, message: t.message, category: t.category, priority: t.priority, source: t.source, page: t.page, guide_step: guideStep, user_email: t.user_email, workspace_id: t.workspace_id, workspace_name: ws, context: ctx, admin_url: links.admin }),
+                    signal: AbortSignal.timeout(10_000),
+                }).catch(() => null);
+                emailed = !!r?.ok;
+            }
         }
+        if (emailed) await db.update(`support_tickets?id=${eq(t.id)}`, { emailed_at: new Date().toISOString() }).catch(() => undefined);
+        return emailed;
+    } catch (e) {
+        console.error("[support] notify", (e as Error).message);
+        return false;
     }
-    if (emailed) await db.update(`support_tickets?id=${eq(row.id)}`, { emailed_at: new Date().toISOString() }).catch(() => undefined);
-    return { id: row.id, number: row.ticket_number, emailed };
 }

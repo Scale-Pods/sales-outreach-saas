@@ -84,6 +84,9 @@ Rules:
 - Write for speech: short sentences, one question at a time, no emojis, no URLs read aloud letter by letter, natural spoken English (or the agent's language).
 - Structure with short markdown headings, for example: # Goal, # About {{business_name}}, # Conversation flow, # Qualifying questions, # Objection handling, # Booking / next step, # Rules.
 - Variables are written exactly as {{key}} with double curly braces. Use only the variables listed as available. Never invent new variables and never fill a variable with a made-up value. Keep variables the current prompt already uses unless the user asks to remove them.
+- Every variable listed under "Variables this agent uses" MUST appear in the new prompt, worked into a natural sentence where it belongs: lead details in a short "# What you know about this lead" section (e.g. "- City: {{city}}") and in the conversation flow where the agent would say or use them. A variable must never sit alone on a line or in a bare list at the end of the prompt; if the current prompt has variables just pasted at the end, move each one into the right place and delete the leftover.
+- If some lead details may be empty, tell the agent to skip them naturally rather than guess.
+- Match the call direction: outbound = the agent calls the lead and knows their details; inbound = people call in, the agent does not know who is calling and must ask their name and need; both = cover both cases briefly.
 - Use the knowledge base to make the prompt specific: what the company sells, who it is for, the key value points, real objections and their real answers. Summarise; do not paste the knowledge base into the prompt. Detailed facts (prices, policies, locations, specs, long FAQ lists) stay in the knowledge base: tell the agent to look them up with its search_knowledge_base tool and never guess.
 - Never invent facts, prices, offers, guarantees or claims that are not in the knowledge base or the current prompt.
 - The agent's identity line ("You are {{agent_name}} from {{business_name}}") and the tool usage rules are added automatically when the agent is deployed; you do not need to repeat them, but you may refer to the tools.
@@ -105,7 +108,8 @@ export const POST = handle(async (req, ctx: { params: Promise<{ id: string }> })
     if (!kb.sources.length) throw new HttpError(400, "Add at least one knowledge source first (website, FAQs, a document or pasted text), so the AI knows your business.");
 
     const c = agent.config;
-    const custom = (agent.variables ?? []).filter((v: string) => !LEAD_VARIABLES.some((l) => l.key === v));
+    const used: string[] = (agent.variables ?? []).filter((v: string) => v !== "agent_name" && v !== "business_name");
+    const custom = used.filter((v) => !LEAD_VARIABLES.some((l) => l.key === v));
     const tools = [
         "search_knowledge_base (looks up facts in the knowledge base during the call)",
         c.tools.endCall && "endCall (hangs up when the conversation is done)",
@@ -117,16 +121,21 @@ export const POST = handle(async (req, ctx: { params: Promise<{ id: string }> })
         `# Agent setup`,
         `Agent name on the call: ${c.personaName || "(not set)"}  → {{agent_name}}`,
         `Company: ${c.businessName || "(not set)"}  → {{business_name}}`,
-        `Use case: ${c.useCase}`,
+        `Use case: ${c.useCase}${c.useCase === "Custom" && c.customUseCase ? ` — ${c.customUseCase}` : ""}`,
+        c.useCase !== "Custom" && c.customUseCase ? `What the agent does: ${c.customUseCase}` : "",
         `Direction: ${c.direction}`,
         `Language: ${c.language}`,
-        `First message (said when the call connects): ${c.firstMessage || "(empty)"}`,
+        c.direction !== "inbound" ? `First message on outgoing calls (said when the lead picks up): ${c.firstMessage || "(empty)"}` : "",
+        c.direction !== "outbound" ? `Greeting on incoming calls: ${c.inboundFirstMessage || "(empty)"}` : "",
         c.voicemailMessage ? `Voicemail message: ${c.voicemailMessage}` : "",
         ``,
         `# Available variables`,
         ...LEAD_VARIABLES.map((v) => `{{${v.key}}}: ${v.label}`),
         `{{agent_name}}, {{business_name}}: from the agent setup`,
         ...custom.map((v: string) => `{{${v}}}: custom column from the campaign's leads sheet`),
+        ``,
+        `# Variables this agent uses (each must be woven into the new prompt)`,
+        used.length ? used.map((v) => `{{${v}}}`).join(", ") : "(none yet: use the standard lead variables that fit)",
         ``,
         `# Tools the agent has`,
         ...tools.map((t) => `- ${t}`),

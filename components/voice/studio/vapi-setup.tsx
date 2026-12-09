@@ -13,6 +13,7 @@ import { TwilioBuy, TwilioConnect, TwilioImport } from "./twilio-flow";
 import { useGuideStep, useSetupFlags } from "@/lib/voice/setup/guide-bus";
 import { useCredentials } from "@/lib/saas/integrations";
 import { AiKeyCard } from "./ai-key-card";
+import { CostEstimate } from "./cost-estimate";
 
 /** setup-guide step id → the card(s) on this page it is about (the guide spotlights them) */
 const GUIDE_CARD: Record<string, number[]> = {
@@ -233,6 +234,7 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
                                 <Button variant="primary" icon={ShieldCheck} loading={busy} disabled={key.trim().length < 10} onClick={connectVapi}>
                                     Verify & connect
                                 </Button>
+                                <CostEstimate focus="vapi" />
                             </>
                         )}
                     </div>

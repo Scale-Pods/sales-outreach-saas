@@ -9,7 +9,36 @@ import { listVoiceNumbers, saveNumber } from "@/lib/voice/twilio/records";
  *  - countries : countries + number types this account can buy
  *  - search    : available voice numbers for a country / type (Local, Mobile, TollFree)
  *  - buy       : purchase one number (charges the tenant's Twilio balance); AddressSid / BundleSid for regulated countries
+ *  - geo       : which countries this account may call (Twilio Voice Geo Permissions), for the given ISO codes
+ *  - geo-set   : turn calling to one country on / off (regular numbers only; premium and toll-fraud ranges stay off),
+ *                so users don't have to open Twilio Console → Voice → Geo permissions
  */
+const ISO = /^[A-Z]{2}$/;
+
+/** Twilio Voice Dialing Permissions API (voice.twilio.com, not the 2010 REST API). */
+async function dialing<T = any>(sid: string, token: string, path: string, form?: Record<string, string>): Promise<T> {
+    if (!/^AC[0-9a-f]{32}$/i.test(sid) || !token) throw new HttpError(400, "Connect Twilio first.");
+    const res = await fetch(`https://voice.twilio.com/v1/DialingPermissions${path}`, {
+        method: form ? "POST" : "GET",
+        headers: {
+            Authorization: "Basic " + Buffer.from(`${sid}:${token}`).toString("base64"),
+            ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
+        },
+        body: form ? new URLSearchParams(form).toString() : undefined,
+        signal: AbortSignal.timeout(20_000),
+        cache: "no-store",
+    }).catch(() => {
+        throw new HttpError(502, "Could not reach Twilio.");
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        if (res.status === 401) throw new HttpError(400, "Twilio rejected the Account SID / Auth Token.");
+        if (res.status === 403) throw new HttpError(403, "Your Twilio account can't change calling countries by API. Open Twilio Console → Voice → Settings → Geo permissions.");
+        throw new HttpError(400, `Twilio: ${data?.message || `HTTP ${res.status}`}`);
+    }
+    return data as T;
+}
+
 export const POST = handle(async (req) => {
     await requireSession();
     const body = await req.json().catch(() => ({}));
@@ -35,6 +64,37 @@ export const POST = handle(async (req) => {
             status: account.status,
             numbers,
         };
+    }
+
+    if (action === "geo") {
+        const codes = String(extra.countries || "IN,US,GB,AE,CA,AU")
+            .toUpperCase()
+            .split(",")
+            .map((c) => c.trim())
+            .filter((c) => ISO.test(c))
+            .slice(0, 20);
+        const countries = await Promise.all(
+            codes.map(async (code) => {
+                try {
+                    const c = await dialing<any>(sid, token, `/Countries/${code}`);
+                    return { code, name: String(c.name || code), enabled: !!c.low_risk_numbers_enabled };
+                } catch (e) {
+                    return { code, name: code, enabled: null, error: (e as Error).message.slice(0, 160) };
+                }
+            }),
+        );
+        return { countries };
+    }
+
+    if (action === "geo-set") {
+        const code = String(extra.country || "").toUpperCase();
+        if (!ISO.test(code)) throw new HttpError(400, "Pick a country.");
+        const enabled = String(extra.enabled) === "true";
+        await dialing(sid, token, "/BulkCountryUpdates", {
+            UpdateRequest: JSON.stringify([{ iso_code: code, low_risk_numbers_enabled: enabled, high_risk_special_numbers_enabled: false, high_risk_tollfraud_numbers_enabled: false }]),
+        });
+        const c = await dialing<any>(sid, token, `/Countries/${code}`).catch(() => null);
+        return { ok: true, code, enabled: c ? !!c.low_risk_numbers_enabled : enabled };
     }
 
     // countries where this Twilio account can buy numbers, with the number types each one offers

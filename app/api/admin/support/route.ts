@@ -19,11 +19,17 @@ export const PATCH = handle(async (req) => {
     const admin = await requirePlatformAdmin();
     const { id, status, reply } = (await req.json().catch(() => ({}))) as { id?: string; status?: string; reply?: string };
     if (!id) throw new HttpError(400, "Missing ticket id");
-    const cur = (await db.get<{ replies: unknown[] }[]>(`support_tickets?id=${eq(id)}&select=replies`))[0];
+    const cur = (await db.get<{ replies: unknown[]; workspace_id: string | null }[]>(`support_tickets?id=${eq(id)}&select=replies,workspace_id`))[0];
     if (!cur) throw new HttpError(404, "Ticket not found");
     const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
-    if (status && ["open", "in_progress", "waiting", "resolved"].includes(status)) patch.status = status;
+    if (status && ["open", "in_progress", "waiting", "waiting_customer", "resolved"].includes(status)) patch.status = status;
     if (reply && reply.trim()) patch.replies = [...(Array.isArray(cur.replies) ? cur.replies : []), { from: "ScalePods support", by: admin.email, text: reply.trim().slice(0, 4000), at: new Date().toISOString() }];
     await db.update(`support_tickets?id=${eq(id)}`, patch);
+    // the email channel's support drawer reads the thread from support_messages: post the reply there too
+    if (reply && reply.trim() && cur.workspace_id) {
+        await db
+            .insert("support_messages", { ticket_id: id, workspace_id: cur.workspace_id, sender_type: "admin", sender_label: admin.email, body: reply.trim().slice(0, 4000), attachments: [] })
+            .catch(() => undefined); // table only exists once the email migration (041) ran
+    }
     return { ok: true };
 });

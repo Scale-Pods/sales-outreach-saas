@@ -12,7 +12,7 @@ import type { ComponentType, ReactNode } from "react";
 import { Logo, LogoMark } from "@/components/brand/logo";
 import { Toaster, cx, toast } from "@/components/saas/ui";
 import { NetworkGuard } from "@/components/platform/network-guard";
-import { OnboardingProvider, useOnboarding } from "@/components/onboarding/onboarding";
+import { VoiceGuideProvider, useVoiceGuide } from "@/components/voice/guide/voice-guide";
 import { HelpCenter } from "@/components/help/help-center";
 import { useWorkspacePlan } from "@/lib/platform/use-workspace-plan";
 import { usePersistentState } from "@/lib/saas/store";
@@ -85,12 +85,12 @@ const WORKSPACE: NavItem[] = [
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
     return (
-        <OnboardingProvider>
+        <VoiceGuideProvider>
             {/* useSearchParams (email ?tab= sections) needs a Suspense boundary */}
             <Suspense fallback={null}>
                 <Shell>{children}</Shell>
             </Suspense>
-        </OnboardingProvider>
+        </VoiceGuideProvider>
     );
 }
 
@@ -114,7 +114,7 @@ function Shell({ children }: { children: ReactNode }) {
     const activeGroup = GROUPS.find((g) => pathname.startsWith(g.base))?.key;
     const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
     const plan = useWorkspacePlan(); // real subscription from Supabase (billing engine)
-    const tour = useOnboarding();
+    const tour = useVoiceGuide();
 
     useEffect(() => {
         fetch("/api/auth/session")
