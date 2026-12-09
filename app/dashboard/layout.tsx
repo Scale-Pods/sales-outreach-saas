@@ -333,7 +333,7 @@ function Shell({ children }: { children: ReactNode }) {
                     {sectionLabel("Workspace")}
                     <div className="space-y-0.5">
                         {WORKSPACE.map((i) => renderLink(i))}
-                        {adminInfo.admin && renderLink({ title: "Developer admin", href: "/dashboard/admin", icon: ShieldCheck }, "#F472B6")}
+                        {adminInfo.admin && renderLink({ title: "Developer portal", href: "/admin", icon: ShieldCheck }, "#F472B6")}
                     </div>
                 </nav>
 
@@ -369,7 +369,8 @@ function Shell({ children }: { children: ReactNode }) {
                         )}
                         <button
                             onClick={async () => {
-                                await logout();
+                                // plain API route: works even when the page's server actions can't (stale deploy, proxy redirect)
+                                await fetch("/api/auth/logout", { method: "POST", cache: "no-store" }).catch(() => logout().catch(() => undefined));
                                 window.location.href = "/";
                             }}
                             title="Sign out"
@@ -404,13 +405,13 @@ function Shell({ children }: { children: ReactNode }) {
 
                 {adminInfo.viewingAs && (
                     <div className="flex flex-wrap items-center justify-center gap-3 px-4 py-2 text-[12.5px] font-semibold" style={{ background: "rgba(244,114,182,0.14)", color: "#F9A8D4" }}>
-                        <ShieldCheck size={14} /> Developer view: you are seeing the workspace “{adminInfo.viewingAs}”. Changes you make apply to this client.
+                        <ShieldCheck size={14} /> Developer view: you are inside “{adminInfo.viewingAs}”. Voice changes you make apply to this client (email pages stay on your own login: use the portal's Email tools).
                         <button
                             type="button"
                             className="rounded-md bg-white/10 px-2 py-0.5 text-white hover:bg-white/20"
-                            onClick={() => fetch("/api/admin/impersonate", { method: "DELETE" }).then(() => (window.location.href = "/dashboard/admin"))}
+                            onClick={() => fetch("/api/admin/impersonate", { method: "DELETE" }).then(() => (window.location.href = "/admin"))}
                         >
-                            Back to my workspace
+                            Leave and back to the developer portal
                         </button>
                     </div>
                 )}

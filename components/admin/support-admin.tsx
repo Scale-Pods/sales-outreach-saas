@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { ChevronDown, ChevronUp, LifeBuoy, RefreshCw, Send } from "lucide-react";
 import { Badge, Button, EmptyState, Select, Textarea, fmtDate, toast } from "@/components/saas/ui";
 
@@ -25,29 +26,36 @@ type Ticket = {
 };
 const PRI_TONE: Record<string, "slate" | "blue" | "amber" | "red"> = { low: "slate", normal: "blue", high: "amber", urgent: "red" };
 
-/** Developer admin → Support: every customer ticket, its setup snapshot, status and replies. */
-export function SupportAdmin({ onOpenWorkspace, query = "" }: { onOpenWorkspace: (id: string) => void; query?: string }) {
+/**
+ * Developer portal → Support: every customer ticket (or one workspace's with `workspaceId`), its setup snapshot,
+ * status and replies. ?ticket=<id> (from the ticket e-mail) opens and scrolls to that ticket.
+ */
+export function SupportAdmin({ workspaceId, query = "" }: { workspaceId?: string; query?: string }) {
     const [tickets, setTickets] = useState<Ticket[] | null>(null);
     const [configured, setConfigured] = useState(true);
     const [filter, setFilter] = useState("open_any");
     const [open, setOpen] = useState<string | null>(null);
     const [reply, setReply] = useState("");
     const [busy, setBusy] = useState(false);
-    const load = () =>
-        fetch("/api/admin/support", { cache: "no-store" })
-            .then((r) => r.json())
-            .then((d) => (setTickets(d.tickets ?? []), setConfigured(d.configured !== false)))
-            .catch(() => setTickets([]));
+    const load = useCallback(
+        () =>
+            fetch(`/api/admin/support${workspaceId ? `?workspace=${workspaceId}` : ""}`, { cache: "no-store" })
+                .then((r) => r.json())
+                .then((d) => (setTickets(d.tickets ?? []), setConfigured(d.configured !== false)))
+                .catch(() => setTickets([])),
+        [workspaceId],
+    );
     useEffect(() => {
         load();
-        const id = new URLSearchParams(window.location.search).get("support");
+        const sp = new URLSearchParams(window.location.search);
+        const id = sp.get("ticket") || sp.get("support");
         if (id) {
             // opened from the ticket e-mail: show it whatever its status, and scroll to it
             setOpen(id);
             setFilter("all");
             setTimeout(() => document.getElementById(`ticket-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 600);
         }
-    }, []);
+    }, [load]);
 
     const patch = async (id: string, body: { status?: string; reply?: string }) => {
         setBusy(true);
@@ -125,9 +133,11 @@ export function SupportAdmin({ onOpenWorkspace, query = "" }: { onOpenWorkspace:
                                             <a className="inline-flex h-8 items-center px-2 text-[12px] font-semibold text-[#C4B5FD] hover:underline" href={`/admin/email/tickets/${t.id}`}>
                                                 Open in workbench
                                             </a>
-                                            <Button size="sm" variant="ghost" onClick={() => onOpenWorkspace(t.workspace_id)}>
-                                                Open workspace
-                                            </Button>
+                                            {!workspaceId && (
+                                                <Link className="inline-flex h-8 items-center px-2 text-[12px] font-semibold text-[#F9A8D4] hover:underline" href={`/admin/workspaces/${t.workspace_id}`}>
+                                                    Open workspace
+                                                </Link>
+                                            )}
                                         </div>
                                     </div>
                                     <div className="glass-inset rounded-xl p-3">

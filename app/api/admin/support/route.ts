@@ -1,12 +1,13 @@
 import { HttpError, handle } from "@/lib/platform/api";
 import { SupabaseError, db, eq } from "@/lib/supabase/admin";
-import { requirePlatformAdmin } from "@/lib/admin/server";
+import { auditAdmin, requirePlatformAdmin } from "@/lib/admin/server";
 
 /** Developer admin: every ticket from every workspace. */
-export const GET = handle(async () => {
+export const GET = handle(async (req) => {
     await requirePlatformAdmin();
+    const ws = new URL(req.url).searchParams.get("workspace"); // ?workspace=<id> → one client's tickets
     try {
-        const tickets = await db.get<any[]>(`support_tickets?select=*,workspaces(name)&order=created_at.desc&limit=300`);
+        const tickets = await db.get<any[]>(`support_tickets?${ws ? `workspace_id=${eq(ws)}&` : ""}select=*,workspaces(name)&order=created_at.desc&limit=${ws ? 100 : 500}`);
         return { configured: true, tickets };
     } catch (e) {
         if (e instanceof SupabaseError && (e.status === 404 || e.code === "PGRST205")) return { configured: false, tickets: [] };
@@ -31,5 +32,6 @@ export const PATCH = handle(async (req) => {
             .insert("support_messages", { ticket_id: id, workspace_id: cur.workspace_id, sender_type: "admin", sender_label: admin.email, body: reply.trim().slice(0, 4000), attachments: [] })
             .catch(() => undefined); // table only exists once the email migration (041) ran
     }
+    if (cur.workspace_id) await auditAdmin(admin, cur.workspace_id, reply?.trim() ? "admin.ticket_reply" : "admin.ticket_status", { type: "support_ticket", id, metadata: status ? { status } : {} });
     return { ok: true };
 });

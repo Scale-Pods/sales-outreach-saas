@@ -108,7 +108,7 @@ export const ticketRef = (t: { ticket_number: number; global_number?: number | n
 /** Links in the team e-mail: Developer admin → Support (all channels) and the ticket workbench. */
 export function ticketLinks(id: string) {
     const app = appUrl();
-    return app ? { admin: `${app}/dashboard/admin?support=${id}`, workbench: `${app}/admin/email/tickets/${id}` } : { admin: null, workbench: null };
+    return app ? { admin: `${app}/admin/support?ticket=${id}`, workbench: `${app}/admin/email/tickets/${id}` } : { admin: null, workbench: null };
 }
 
 /**

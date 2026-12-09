@@ -179,7 +179,7 @@ export function AiCopilotProvider({ children }: { children: React.ReactNode }) {
   );
 
   // Exclude /dashboard/admin from floating SaaS Copilot overlays so ops console stays clean
-  const hideOnAdmin = pathname.startsWith('/dashboard/admin');
+  const hideOnAdmin = pathname.startsWith('/dashboard/admin') || pathname.startsWith('/admin');
 
   return (
     <AiCopilotContext.Provider value={value}>

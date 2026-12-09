@@ -90,3 +90,24 @@ export function maskSecrets(obj: Record<string, unknown> | null | undefined) {
     return out;
 }
 export const mask = (s: string) => (s.length <= 10 ? "••••" : `${s.slice(0, 4)}••••${s.slice(-4)}`);
+
+/** Writes one row to audit_logs for something a developer admin did in a client's workspace. Never throws. */
+export async function auditAdmin(
+    admin: Pick<AdminSession, "userId" | "email">,
+    workspaceId: string,
+    action: string,
+    resource: { type?: string; id?: string | null; metadata?: Record<string, unknown> } = {},
+) {
+    const { db } = await import("@/lib/supabase/admin");
+    await db
+        .insert("audit_logs", {
+            workspace_id: workspaceId,
+            actor_user_id: admin.userId || null,
+            actor_email: admin.email,
+            action,
+            resource_type: resource.type ?? null,
+            resource_id: resource.id ?? null,
+            metadata: resource.metadata ?? {},
+        })
+        .catch(() => undefined);
+}
