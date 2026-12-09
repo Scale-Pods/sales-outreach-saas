@@ -272,7 +272,7 @@ export function SupportTicketDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex justify-end">
+    <div className="fixed inset-0 z-[285] bg-black/65 backdrop-blur-xs flex justify-end">
       <div className="w-full max-w-lg bg-[#09090B] border-l border-white/[0.1] h-full flex flex-col">
         <header className="px-4 py-3.5 bg-[#101013] border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -646,7 +646,7 @@ export function SupportTicketDrawer({
         {lightboxUrl && (
           <div
             onClick={() => setLightboxUrl(null)}
-            className="fixed inset-0 z-[60] bg-black/85 flex items-center justify-center p-6"
+            className="fixed inset-0 z-[300] bg-black/85 flex items-center justify-center p-6"
           >
             <img
               src={lightboxUrl}

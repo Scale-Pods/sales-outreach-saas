@@ -232,6 +232,17 @@ export const MoveLeadsToCampaignActionSchema = z.object({
   summary: z.string().optional(),
 });
 
+export const CustomChannelActionSchema = z.object({
+  type: z.literal('custom_channel_action'),
+  channel: z.string().min(1).max(60),
+  action_name: z.string().min(1).max(120),
+  entity_id: z.string().max(120).optional().nullable(),
+  entity_label: z.string().max(240).optional().nullable(),
+  payload: z.record(z.string(), z.any()).default({}),
+  diff_preview: z.array(DiffPreviewRowSchema).optional(),
+  summary: z.string().optional(),
+});
+
 export const PendingActionSchema = z.discriminatedUnion('type', [
   CreateCampaignActionSchema,
   UpdateCampaignStepsActionSchema,
@@ -243,6 +254,7 @@ export const PendingActionSchema = z.discriminatedUnion('type', [
   LeadCrmActionSchema,
   ManageReplyAgentActionSchema,
   MoveLeadsToCampaignActionSchema,
+  CustomChannelActionSchema,
 ]);
 
 export type PendingAction = z.infer<typeof PendingActionSchema>;

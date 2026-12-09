@@ -26,8 +26,12 @@ const SupportTicketDrawer = dynamic(
 
 export type CopilotChannel =
   | 'email'
+  | 'voice'
+  | 'whatsapp'
   | 'leads'
   | 'billing'
+  | 'credentials'
+  | 'settings'
   | 'dashboard';
 
 export interface AiCopilotContextValue {
@@ -49,8 +53,12 @@ const AiCopilotContext = createContext<AiCopilotContextValue | null>(null);
 
 function deriveChannel(pathname: string): CopilotChannel {
   if (pathname.startsWith('/dashboard/email')) return 'email';
+  if (pathname.startsWith('/dashboard/voice')) return 'voice';
+  if (pathname.startsWith('/dashboard/whatsapp')) return 'whatsapp';
   if (pathname.startsWith('/dashboard/leads')) return 'leads';
   if (pathname.startsWith('/dashboard/billing')) return 'billing';
+  if (pathname.startsWith('/dashboard/credentials')) return 'credentials';
+  if (pathname.startsWith('/dashboard/settings')) return 'settings';
   return 'dashboard';
 }
 
@@ -76,6 +84,15 @@ function UrlParamsObserver({ onChange }: { onChange: (snap: UrlSyncSnapshot) => 
 }
 
 export function AiCopilotProvider({ children }: { children: React.ReactNode }) {
+  const parentCopilot = useContext(AiCopilotContext);
+  if (parentCopilot) {
+    return <>{children}</>;
+  }
+
+  return <AiCopilotProviderInner>{children}</AiCopilotProviderInner>;
+}
+
+function AiCopilotProviderInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/dashboard';
   const [urlSnap, setUrlSnap] = useState<UrlSyncSnapshot>({
     urlTab: null,
@@ -97,11 +114,9 @@ export function AiCopilotProvider({ children }: { children: React.ReactNode }) {
     setOverrideContext({});
   }, []);
 
-  // Reset channel-specific overrides cleanly on route changes across dashboard modules
+  // Reset channel-specific overrides cleanly whenever route changes across dashboard modules
   useEffect(() => {
-    if (!pathname.startsWith('/dashboard/email')) {
-      setOverrideContext({});
-    }
+    setOverrideContext({});
   }, [pathname]);
 
   // Global Cmd+K / Ctrl+K shortcut to toggle ScalePods AI Copilot anywhere inside /dashboard/*
@@ -218,6 +233,10 @@ export function AiCopilotProvider({ children }: { children: React.ReactNode }) {
       )}
     </AiCopilotContext.Provider>
   );
+}
+
+export function useOptionalAiCopilot(): AiCopilotContextValue | null {
+  return useContext(AiCopilotContext);
 }
 
 export function useAiCopilot(): AiCopilotContextValue {

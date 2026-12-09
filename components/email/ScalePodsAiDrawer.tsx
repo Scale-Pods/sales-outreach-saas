@@ -768,7 +768,7 @@ export function ScalePodsAiDrawer({
       {/* Backdrop + Smooth Width/Opacity Drawer (transform: none at rest so nested modals/popovers never clip) */}
       <div
         aria-hidden={!isOpen}
-        className={`fixed inset-0 z-50 flex justify-end transition-opacity duration-200 ease-out ${
+        className={`fixed inset-0 z-[280] flex justify-end transition-opacity duration-200 ease-out ${
           isOpen ? 'opacity-100 pointer-events-auto bg-black/55' : 'opacity-0 pointer-events-none bg-transparent'
         }`}
         onClick={(e) => {
@@ -1037,11 +1037,23 @@ export function ScalePodsAiDrawer({
                   </p>
                 </div>
                 <div className="space-y-2 max-w-md mx-auto">
-                  {(pageContext.channel === 'leads'
+                  {(pageContext.channel === 'voice'
+                    ? [
+                        'How does Voice Agent deployment & Twilio compliance work?',
+                        'Inspect workspace Email campaigns, leads, and quotas',
+                        'Check workspace worker health or open a support ticket',
+                      ]
+                    : pageContext.channel === 'leads'
                     ? [
                         'Search leads in this workspace and check CRM status',
                         'Move interested leads into another active campaign',
                         'Check workspace Email quotas and worker health',
+                      ]
+                    : pageContext.channel === 'billing' || pageContext.channel === 'credentials' || pageContext.channel === 'settings'
+                    ? [
+                        'Check workspace plan quotas and active limits',
+                        'List all campaigns and connected inboxes in this workspace',
+                        'Help me find a setting or raise a support ticket',
                       ]
                     : [
                         'Why is my campaign not sending? Run 11-point diagnostics',
@@ -1205,6 +1217,8 @@ export function ScalePodsAiDrawer({
                                     ? `Reply Agent (${pa.operation}: ${pa.name || 'AI Reply Agent'})`
                                     : pa.type === 'move_leads_to_campaign'
                                     ? `Move ${pa.lead_ids?.length || 0} Lead(s) -> ${pa.target_campaign_name}`
+                                    : pa.type === 'custom_channel_action'
+                                    ? `${String(pa.channel || '').toUpperCase()} · ${pa.entity_label || pa.action_name}`
                                     : pa.type}
                                 </span>
                               </div>
@@ -1390,6 +1404,12 @@ export function ScalePodsAiDrawer({
                                     Leads ({pa.lead_ids?.length || pa.lead_emails.length}): {pa.lead_emails.join(', ')}
                                   </div>
                                 )}
+                              </div>
+                            )}
+
+                            {pa.type === 'custom_channel_action' && pa.summary && (
+                              <div className="p-2.5 rounded-lg bg-[#09090B] border border-white/[0.08] text-[11px] text-zinc-300">
+                                {pa.summary}
                               </div>
                             )}
 
@@ -1766,7 +1786,7 @@ export function ScalePodsAiDrawer({
 
       {/* Sources Modal */}
       {sourcesModalList && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4">
+        <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/75 p-4">
           <div className="w-full max-w-md rounded-xl border border-[#27272A] bg-[#18181B] p-5 shadow-2xl space-y-4 animate-modal-enter">
             <div className="flex items-center justify-between">
               <div>

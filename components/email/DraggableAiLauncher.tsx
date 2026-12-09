@@ -4,10 +4,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ScalePodsTooltip } from '@/components/email/ui/Tooltip';
 import { ScalePodsNeuralPulse } from '@/components/email/ui/animations';
 
-const POS_STORAGE_KEY = 'scalepods_ai_launcher_pos_v3';
+const POS_STORAGE_KEY = 'scalepods_ai_launcher_pos_v4';
 const LAUNCHER_SIZE = 52;
 const VIEWPORT_MARGIN = 16;
 const DRAG_THRESHOLD_PX = 5;
+const HELP_SAFE_RIGHT_GAP = 144;
+const HELP_SAFE_BOTTOM_GAP = 86;
 
 interface EdgeAnchor {
   anchorX: 'left' | 'right';
@@ -19,9 +21,9 @@ interface EdgeAnchor {
 function getDefaultAnchor(): EdgeAnchor {
   return {
     anchorX: 'right',
-    offsetX: 20,
+    offsetX: HELP_SAFE_RIGHT_GAP,
     anchorY: 'bottom',
-    offsetY: 20,
+    offsetY: 18,
   };
 }
 
@@ -29,10 +31,17 @@ function clampPosition(x: number, y: number): { x: number; y: number } {
   if (typeof window === 'undefined') return { x: 0, y: 0 };
   const maxX = Math.max(VIEWPORT_MARGIN, window.innerWidth - LAUNCHER_SIZE - VIEWPORT_MARGIN);
   const maxY = Math.max(VIEWPORT_MARGIN, window.innerHeight - LAUNCHER_SIZE - VIEWPORT_MARGIN);
-  return {
-    x: Math.round(Math.min(maxX, Math.max(VIEWPORT_MARGIN, x))),
-    y: Math.round(Math.min(maxY, Math.max(VIEWPORT_MARGIN, y))),
-  };
+  const clampedX = Math.round(Math.min(maxX, Math.max(VIEWPORT_MARGIN, x)));
+  const clampedY = Math.round(Math.min(maxY, Math.max(VIEWPORT_MARGIN, y)));
+
+  // Collision guard: never overlap the bottom-right Help pill (`right-5 bottom-5`)
+  const safeRightX = Math.max(VIEWPORT_MARGIN, window.innerWidth - LAUNCHER_SIZE - HELP_SAFE_RIGHT_GAP);
+  const safeBottomY = Math.max(VIEWPORT_MARGIN, window.innerHeight - LAUNCHER_SIZE - HELP_SAFE_BOTTOM_GAP);
+  if (clampedX > safeRightX && clampedY > safeBottomY) {
+    return { x: safeRightX, y: clampedY };
+  }
+
+  return { x: clampedX, y: clampedY };
 }
 
 function resolveAnchorToXY(anchor: EdgeAnchor): { x: number; y: number } {
@@ -224,7 +233,7 @@ export function DraggableAiLauncher({
           transform: `translate3d(${pos.x}px, ${pos.y}px, 0) scale(${isOpen ? 0.85 : isDragging ? 1.06 : 1})`,
           touchAction: 'none',
         }}
-        className={`fixed top-0 left-0 z-40 rounded-2xl border flex items-center justify-center shadow-2xl select-none transition-opacity duration-150 ${
+        className={`fixed top-0 left-0 z-[240] rounded-2xl border flex items-center justify-center shadow-2xl select-none transition-opacity duration-150 ${
           isOpen
             ? 'opacity-0 pointer-events-none'
             : 'opacity-100 pointer-events-auto'

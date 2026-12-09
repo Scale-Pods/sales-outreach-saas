@@ -14,6 +14,7 @@ import { Toaster, cx, toast } from "@/components/saas/ui";
 import { NetworkGuard } from "@/components/platform/network-guard";
 import { OnboardingProvider, useOnboarding } from "@/components/onboarding/onboarding";
 import { HelpCenter } from "@/components/help/help-center";
+import { AiCopilotProvider, useOptionalAiCopilot } from "@/components/email/AiCopilotContext";
 import { useWorkspacePlan } from "@/lib/platform/use-workspace-plan";
 import { usePersistentState } from "@/lib/saas/store";
 import { logout } from "@/app/actions/auth";
@@ -86,10 +87,12 @@ const WORKSPACE: NavItem[] = [
 export default function DashboardLayout({ children }: { children: ReactNode }) {
     return (
         <OnboardingProvider>
-            {/* useSearchParams (email ?tab= sections) needs a Suspense boundary */}
-            <Suspense fallback={null}>
-                <Shell>{children}</Shell>
-            </Suspense>
+            <AiCopilotProvider>
+                {/* useSearchParams (email ?tab= sections) needs a Suspense boundary */}
+                <Suspense fallback={null}>
+                    <Shell>{children}</Shell>
+                </Suspense>
+            </AiCopilotProvider>
         </OnboardingProvider>
     );
 }
@@ -115,6 +118,7 @@ function Shell({ children }: { children: ReactNode }) {
     const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
     const plan = useWorkspacePlan(); // real subscription from Supabase (billing engine)
     const tour = useOnboarding();
+    const copilot = useOptionalAiCopilot();
 
     useEffect(() => {
         fetch("/api/auth/session")
@@ -396,6 +400,18 @@ function Shell({ children }: { children: ReactNode }) {
                         <span className="truncate font-semibold text-white">{crumbs[1]}</span>
                     </div>
                     <div className="flex items-center gap-2">
+                        {copilot && !pathname.startsWith("/dashboard/admin") && (
+                            <button
+                                type="button"
+                                onClick={copilot.openCopilot}
+                                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#101013]/90 px-2.5 text-[12px] font-medium text-zinc-200 transition-colors hover:border-blue-500/45 hover:text-white"
+                                title="Open ScalePods AI Copilot (Cmd/Ctrl+K)"
+                            >
+                                <Sparkles size={13} className="text-blue-400" />
+                                <span>AI Copilot</span>
+                                <kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">⌘K</kbd>
+                            </button>
+                        )}
                         <Link href="/dashboard/billing" className="sp-btn sp-btn-primary sp-btn-sm">
                             <Rocket /> {plan.paid ? plan.name : "Upgrade"}
                         </Link>

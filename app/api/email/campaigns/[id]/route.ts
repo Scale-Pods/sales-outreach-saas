@@ -4,6 +4,7 @@ import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { CampaignPatchSchema } from '@/lib/email/campaign-schemas';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
+import { recordWorkspaceAuditLog } from '@/lib/email/workspace-audit';
 import {
   computeNextSendAt,
   computeStepOneInitialNextSendAt,
@@ -402,6 +403,17 @@ export async function PATCH(
         await supabase.from('campaign_accounts').insert(rows);
       }
     }
+
+    void recordWorkspaceAuditLog({
+      workspaceId: workspace.id,
+      actorUserId: user.id,
+      userName: user.email || null,
+      activityType: 'campaign.update',
+      request,
+      campaignId: updatedCampaign.id,
+      details: { updated_fields: Object.keys(body || {}) },
+      affectedCount: 1,
+    });
 
     return NextResponse.json({
       success: true,
