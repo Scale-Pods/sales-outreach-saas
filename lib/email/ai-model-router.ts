@@ -50,6 +50,8 @@ export interface RoutedTokenUsage {
   prompt: number;
   completion: number;
   total: number;
+  cachedInput?: number;
+  reasoning?: number;
 }
 
 export interface ModelSelectionDecision {
@@ -386,6 +388,7 @@ async function callAnthropicOnce(params: {
   }
 
   const promptTokens = Number(json.usage?.input_tokens || 0);
+  const cachedTokens = Number(json.usage?.cache_read_input_tokens || 0);
   const completionTokens = Number(json.usage?.output_tokens || 0);
 
   return {
@@ -396,7 +399,9 @@ async function callAnthropicOnce(params: {
     fallbackUsed: false,
     usage: {
       prompt: promptTokens,
+      cachedInput: cachedTokens,
       completion: completionTokens,
+      reasoning: 0,
       total: promptTokens + completionTokens,
     },
   };
@@ -471,7 +476,9 @@ async function callOpenAiOnce(params: {
         fallbackReason: i > 0 ? lastErrorText.slice(0, 120) : undefined,
         usage: {
           prompt: Number(json.usage?.prompt_tokens || 0),
+          cachedInput: Number(json.usage?.prompt_tokens_details?.cached_tokens || 0),
           completion: Number(json.usage?.completion_tokens || 0),
+          reasoning: Number(json.usage?.completion_tokens_details?.reasoning_tokens || 0),
           total: Number(json.usage?.total_tokens || 0),
         },
       };

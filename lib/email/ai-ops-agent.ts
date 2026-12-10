@@ -1312,7 +1312,7 @@ export async function executePendingAction(params: {
   throw new Error('Unsupported pending action type.');
 }
 
-const OPENAI_TOOLS: RoutedToolDefinition[] = [
+export const OPENAI_TOOLS: RoutedToolDefinition[] = [
   {
     type: 'function',
     function: {
@@ -1736,7 +1736,7 @@ const OPENAI_TOOLS: RoutedToolDefinition[] = [
   ...CROSS_CHANNEL_TOOLS,
 ];
 
-const TOOL_STEP_LABELS: Record<string, { start: string; done: string }> = {
+export const TOOL_STEP_LABELS: Record<string, { start: string; done: string }> = {
   ...CROSS_CHANNEL_TOOL_LABELS,
   list_campaigns: { start: 'Checking workspace campaigns...', done: 'Checked workspace campaigns' },
   get_campaign_by_name_or_id: { start: 'Checking campaign details...', done: 'Checked your campaign details' },
@@ -1877,6 +1877,47 @@ export async function resolveCampaignByNameOrId(
       enrolled_leads: leadsCount || 0,
     },
   };
+}
+
+export async function executeEmailPluginTool(params: {
+  fnName: string;
+  args: Record<string, any>;
+  workspaceId: string;
+  message?: string;
+  pageContext?: PageContext | null;
+  customVarKeys?: string[];
+}): Promise<{
+  handled: boolean;
+  toolResult: any;
+  sources: AiAgentSource[];
+  pendingActions: PendingAction[];
+}> {
+  const admin = createAdminClient();
+  const sources: AiAgentSource[] = [];
+  const pendingActions: PendingAction[] = [];
+  const customVarKeys =
+    params.customVarKeys ?? (await getWorkspaceCustomVariableKeys(params.workspaceId));
+  const addSource = (s: AiAgentSource) => {
+    sources.push(s);
+  };
+  const stagePendingAction = (a: PendingAction) => {
+    pendingActions.push(a);
+  };
+
+  const { handled, toolResult } = await executeEmailToolBody({
+    admin,
+    fnName: params.fnName,
+    args: params.args || {},
+    workspaceId: params.workspaceId,
+    message: params.message || '',
+    pageContext: params.pageContext || undefined,
+    customVarKeys,
+    addSource,
+    pendingActions,
+    stagePendingAction,
+  });
+
+  return { handled, toolResult, sources, pendingActions };
 }
 
 export async function runAiOpsTurn(params: {
@@ -2346,7 +2387,96 @@ ${memoryBlock}`;
                     'Identical tool call already executed in this turn. Use the previously returned result and respond to the user now.',
                 }
               : cached;
-        } else if (fnName === 'list_campaigns') {
+        } else {
+          const bodyRes = await executeEmailToolBody({
+            admin,
+            fnName,
+            args,
+            workspaceId: params.workspaceId,
+            message: params.message,
+            pageContext: params.pageContext,
+            customVarKeys,
+            addSource,
+            pendingActions,
+            stagePendingAction,
+          });
+          if (!bodyRes.handled && toolCallsMade[toolCallsMade.length - 1] === fnName) {
+            toolCallsMade.pop();
+          }
+          toolResult = bodyRes.toolResult;
+        }
+      } catch (toolErr: any) {
+        toolResult = { error: toolErr?.message || 'Tool execution error' };
+      }
+
+      if (!seenToolCalls.has(toolCacheKey)) {
+        seenToolCalls.set(toolCacheKey, toolResult);
+      }
+
+      progressSteps.push(stepLabels.done);
+      params.onEvent?.({ type: 'step_done', label: stepLabels.done });
+
+      routedMessages.push({
+        role: 'tool',
+        toolCallId: tc.id,
+        name: fnName,
+        content: JSON.stringify(trimToolResultPayload(toolResult)),
+      });
+    }
+    toolMs += Date.now() - toolRoundT0;
+  }
+
+  return {
+    content: 'Diagnostic pass reached maximum tool rounds. Please refine your request.',
+    sources: Array.from(sourcesMap.values()),
+    followUpSuggestions: ['List my campaigns', 'Show connected email accounts'],
+    pendingAction: pendingActions[0] || null,
+    pendingActions,
+    modelUsed: selectedModel,
+    provider: activeProvider,
+    routerModel: routeDecision.model,
+    routerDomain: routeDecision.intent_domain,
+    toolCallsMade,
+    tokensUsed,
+    progressSteps,
+    timings: {
+      preflight_ms: preflightMs,
+      llm_ms: llmMs,
+      tool_ms: toolMs,
+      total_ms: Date.now() - turnStartMs,
+    },
+  };
+}
+
+async function executeEmailToolBody(input: {
+  admin: ReturnType<typeof createAdminClient>;
+  fnName: string;
+  args: Record<string, any>;
+  workspaceId: string;
+  message: string;
+  pageContext?: PageContext;
+  customVarKeys: string[];
+  addSource: (s: AiAgentSource) => void;
+  pendingActions: PendingAction[];
+  stagePendingAction: (a: PendingAction) => void;
+}): Promise<{ handled: boolean; toolResult: any }> {
+  const {
+    admin,
+    fnName,
+    args,
+    workspaceId,
+    message,
+    pageContext,
+    customVarKeys,
+    addSource,
+    pendingActions,
+    stagePendingAction,
+  } = input;
+  const params = { workspaceId, message, pageContext };
+  let toolResult: any = null;
+  let handled = true;
+
+  if (fnName === 'list_campaigns') {
           const { data } = await admin
             .from('campaigns')
             .select('id, name, status, timezone, send_days, send_window_start, send_window_end, enable_esp_matching, skip_if_in_other_campaign, pause_reason')
@@ -3001,54 +3131,12 @@ ${memoryBlock}`;
             if (crossProposal !== null) {
               toolResult = crossProposal;
             } else {
-              if (toolCallsMade[toolCallsMade.length - 1] === fnName) {
-                toolCallsMade.pop();
-              }
+              handled = false;
               toolResult = {
                 error: `UNKNOWN_TOOL "${fnName}": Do not invent dummy, noop, none, or json_reply tools. Answer directly in final JSON format now.`,
               };
             }
           }
         }
-      } catch (toolErr: any) {
-        toolResult = { error: toolErr?.message || 'Tool execution error' };
-      }
-
-      if (!seenToolCalls.has(toolCacheKey)) {
-        seenToolCalls.set(toolCacheKey, toolResult);
-      }
-
-      progressSteps.push(stepLabels.done);
-      params.onEvent?.({ type: 'step_done', label: stepLabels.done });
-
-      routedMessages.push({
-        role: 'tool',
-        toolCallId: tc.id,
-        name: fnName,
-        content: JSON.stringify(trimToolResultPayload(toolResult)),
-      });
-    }
-    toolMs += Date.now() - toolRoundT0;
-  }
-
-  return {
-    content: 'Diagnostic pass reached maximum tool rounds. Please refine your request.',
-    sources: Array.from(sourcesMap.values()),
-    followUpSuggestions: ['List my campaigns', 'Show connected email accounts'],
-    pendingAction: pendingActions[0] || null,
-    pendingActions,
-    modelUsed: selectedModel,
-    provider: activeProvider,
-    routerModel: routeDecision.model,
-    routerDomain: routeDecision.intent_domain,
-    toolCallsMade,
-    tokensUsed,
-    progressSteps,
-    timings: {
-      preflight_ms: preflightMs,
-      llm_ms: llmMs,
-      tool_ms: toolMs,
-      total_ms: Date.now() - turnStartMs,
-    },
-  };
+  return { handled, toolResult };
 }
