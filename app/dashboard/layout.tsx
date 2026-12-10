@@ -17,6 +17,7 @@ import { HelpCenter } from "@/components/help/help-center";
 import { useWorkspacePlan } from "@/lib/platform/use-workspace-plan";
 import { usePersistentState } from "@/lib/saas/store";
 import { logout } from "@/app/actions/auth";
+import { GlobalAiCopilotShell } from "@/components/ai/GlobalAiCopilotShell";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type NavItem = { title: string; href: string; icon: ComponentType<any> };
@@ -415,7 +416,7 @@ function Shell({ children }: { children: ReactNode }) {
                         </button>
                     </div>
                 )}
-                <main className="sp-scroll dashboard-main min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-6">{children}</main>
+                <main className="sp-scroll dashboard-main min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-6"><GlobalAiCopilotShell>{children}</GlobalAiCopilotShell></main>
             </div>
 
             <Toaster />

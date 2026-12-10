@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { SecurityAuditLog } from '@/components/email/ActivityLog';
 import type { VerificationJobRecord } from '@/components/email/VerificationResultsModal';
-import { AiCopilotProvider, useAiCopilot } from '@/components/email/AiCopilotContext';
+import { useAiCopilot } from '@/components/email/AiCopilotContext';
 import type { ActiveCampaignSummary } from '@/lib/email/ai-ops-agent';
 import type { SettingsSection } from '@/components/email/SupabaseSettingsHub';
 import {
@@ -218,7 +218,7 @@ function DashboardContent() {
       window.fetch = origFetch;
     };
   }, []);
-  const { setPageContext } = useAiCopilot();
+  const { setPageContext, registerEmailTabNavigator } = useAiCopilot();
   const [sidebarPinned, setSidebarPinned] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(() => {
@@ -573,8 +573,24 @@ function DashboardContent() {
       }
     };
     window.addEventListener('scalepods:navigate', onNavigate);
-    return () => window.removeEventListener('scalepods:navigate', onNavigate);
-  }, []);
+    registerEmailTabNavigator((targetTab: string) => {
+      if (targetTab === 'security') {
+        setIsSecurityModalOpen(true);
+        return;
+      }
+      if (SETTINGS_TAB_MAP[targetTab]) {
+        navigateToTab('settings', SETTINGS_TAB_MAP[targetTab]);
+        return;
+      }
+      if (CORE_TABS.includes(targetTab as TabView)) {
+        navigateToTab(targetTab as TabView);
+      }
+    });
+    return () => {
+      window.removeEventListener('scalepods:navigate', onNavigate);
+      registerEmailTabNavigator(null);
+    };
+  }, [registerEmailTabNavigator]);
 
   const handleSignOut = async () => {
     try {
@@ -963,16 +979,14 @@ function DashboardContent() {
 
 export default function EmailApp() {
   return (
-    <AiCopilotProvider>
-      <Suspense
-        fallback={
-          <div className="email-app bg-[#09090B] p-6 rounded-2xl">
-            <DynamicSkeleton />
-          </div>
-        }
-      >
-        <DashboardContent />
-      </Suspense>
-    </AiCopilotProvider>
+    <Suspense
+      fallback={
+        <div className="email-app bg-[#09090B] p-6 rounded-2xl">
+          <DynamicSkeleton />
+        </div>
+      }
+    >
+      <DashboardContent />
+    </Suspense>
   );
 }
