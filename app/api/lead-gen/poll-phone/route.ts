@@ -1,0 +1,66 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { getSessionUser } from '@/lib/email/supabase/server';
+import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
+import { readBoundedJson, safeApiError } from '@/lib/email/security';
+import { pollApolloPhoneResult } from '@/lib/lead-gen/adapters/apollo';
+import { resolveLeadGenApiKey } from '@/lib/lead-gen/keys';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
+const PollPhoneSchema = z.object({
+  requestId: z.string().trim().min(1).max(120),
+});
+
+export async function POST(request: NextRequest) {
+  if (process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL !== 'true') {
+    return NextResponse.json({ ok: false, error: 'Feature disabled' }, { status: 404 });
+  }
+
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    await getActiveWorkspace(supabase, user, request);
+    const parsedJson = await readBoundedJson<Record<string, any>>(request, { maxBytes: 16 * 1024 });
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = PollPhoneSchema.safeParse(parsedJson.data);
+    if (!parsed.success) {
+      return NextResponse.json({ ok: false, error: 'Invalid poll-phone request' }, { status: 400 });
+    }
+
+    const apolloKey = resolveLeadGenApiKey('apollo');
+    if (!apolloKey) {
+      return NextResponse.json({ ok: false, error: 'Missing APOLLO_API_KEY' }, { status: 400 });
+    }
+
+    const res = await pollApolloPhoneResult({
+      requestId: parsed.data.requestId,
+      apiKey: apolloKey,
+      maxPolls: 1,
+      pollDelayMs: 0,
+    });
+
+    return NextResponse.json({
+      ok: true,
+      status: res.status,
+      phone: res.phone,
+      phone_numbers: res.phoneNumbers,
+      company_phone: res.companyPhone,
+      error: res.error || null,
+    });
+  } catch (err) {
+    const wsRes = handleWorkspaceError(err);
+    if (wsRes) return wsRes;
+    return safeApiError(err, {
+      service: 'lead_gen',
+      action: 'poll_phone',
+      fallbackMessage: 'Failed to poll Apollo phone status',
+      request,
+    });
+  }
+}

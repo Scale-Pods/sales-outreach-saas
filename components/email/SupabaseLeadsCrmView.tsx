@@ -817,6 +817,16 @@ export function SupabaseLeadsCrmView() {
                   {isScoringLeads ? 'Scoring...' : 'Score Leads'}
                 </button>
 
+                {process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === 'true' && (
+                  <a
+                    href="/dashboard/leads/discover"
+                    className="px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    Discover Leads
+                  </a>
+                )}
+
                 <button
                   type="button"
                   onClick={handleExportCsv}

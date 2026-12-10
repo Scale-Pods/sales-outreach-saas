@@ -64,6 +64,10 @@ const ActivityLog = dynamic(
   () => import('@/components/email/ActivityLog').then((m) => m.ActivityLog),
   { ssr: false, loading: SettingsSectionSkeleton }
 );
+const WorkspaceAuditLogsView = dynamic(
+  () => import('@/components/email/WorkspaceAuditLogsView').then((m) => m.WorkspaceAuditLogsView),
+  { ssr: false, loading: SettingsSectionSkeleton }
+);
 
 export type SettingsSection =
   | 'profile'
@@ -120,6 +124,7 @@ export function SupabaseSettingsHub({
   const canViewAuditLogs = workspaceRole === 'owner' || workspaceRole === 'admin';
   const searchParams = useSearchParams();
   const [section, setSection] = useState<SettingsSection>(initialSection);
+  const [auditSubTab, setAuditSubTab] = useState<'workspace' | 'security'>('workspace');
 
   useEffect(() => {
     const syncSection = () => {
@@ -202,13 +207,43 @@ export function SupabaseSettingsHub({
 
         {section === 'activity' &&
           (canViewAuditLogs ? (
-            <ActivityLog
-              logs={logs}
-              auditLogs={auditLogs}
-              auditTableReady={auditTableReady}
-              onRefresh={onRefreshLogs}
-              isRefreshing={isRefreshingLogs}
-            />
+            <div className="space-y-4">
+              <div className="inline-flex items-center gap-1 rounded-lg bg-[#101013] border border-white/[0.08] p-1">
+                <button
+                  type="button"
+                  onClick={() => setAuditSubTab('workspace')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                    auditSubTab === 'workspace'
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Workspace Audit Logs
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuditSubTab('security')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                    auditSubTab === 'security'
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Outreach &amp; Security Log
+                </button>
+              </div>
+              {auditSubTab === 'workspace' ? (
+                <WorkspaceAuditLogsView />
+              ) : (
+                <ActivityLog
+                  logs={logs}
+                  auditLogs={auditLogs}
+                  auditTableReady={auditTableReady}
+                  onRefresh={onRefreshLogs}
+                  isRefreshing={isRefreshingLogs}
+                />
+              )}
+            </div>
           ) : (
             <div className="rounded-xl border border-[#27272A] bg-[#111113] p-8 text-center space-y-2">
               <History className="w-7 h-7 text-zinc-500 mx-auto" />

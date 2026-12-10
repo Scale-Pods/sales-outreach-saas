@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { SecurityAuditLog } from '@/components/email/ActivityLog';
 import type { VerificationJobRecord } from '@/components/email/VerificationResultsModal';
@@ -122,6 +123,7 @@ import {
   ShieldCheck,
   Loader2,
   Briefcase,
+  Search,
   LifeBuoy,
 } from 'lucide-react';
 
@@ -732,6 +734,15 @@ function DashboardContent() {
 
           {/* Right Header Quick Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === 'true' && (
+              <Link
+                href="/dashboard/leads/discover"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#2563EB]/15 border border-blue-500/30 hover:border-blue-400 text-xs font-medium text-blue-300 transition-colors shrink-0"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Discover Leads</span>
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => navigateToTab('settings', 'profile')}
