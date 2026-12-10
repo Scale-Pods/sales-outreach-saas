@@ -25,7 +25,10 @@ export function AskAiPrompt({
     onApply,
     stale = [],
     onDismissStale,
+    target = "outbound",
 }: {
+    /** which script is being written */
+    target?: "outbound" | "inbound";
     agentId: string;
     current: string;
     kbReady: number;
@@ -46,7 +49,7 @@ export function AskAiPrompt({
         try {
             const r = await api<{ systemPrompt: string; summary: string; knowledge: { sources: number; truncated: boolean } }>(`/api/voice/agents/${agentId}/improve-prompt`, {
                 method: "POST",
-                body: JSON.stringify({ instruction: text }),
+                body: JSON.stringify({ instruction: text, target }),
             });
             setLast({ previous: current, summary: r.summary, truncated: r.knowledge.truncated });
             onApply(r.systemPrompt, true);

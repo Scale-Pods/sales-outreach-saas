@@ -1,4 +1,5 @@
 import { db } from "@/lib/supabase/admin";
+import { isConcurrencyBlock, recordVapiLines } from "./concurrency";
 import { ENGINE_TIMING } from "./config";
 import { httpJson, logRun, mapLimit, reportEngineError } from "./shared";
 
@@ -86,6 +87,7 @@ async function placeCall(d: DueCall): Promise<boolean> {
         timeoutMs: 20_000,
     });
     const body = r.body && typeof r.body === "object" ? r.body : null;
+    await recordVapiLines(d.workspace_id, body);
 
     if (r.status >= 200 && r.status < 300 && body?.id) {
         await db.rpc("voice_mark_call_started", { p_attempt_id: d.attempt_id, p_call_id: body.id, p_vapi_status: body.status || "queued" });
@@ -107,8 +109,8 @@ async function placeCall(d: DueCall): Promise<boolean> {
     await db.rpc("voice_fail_dial", {
         p_attempt_id: d.attempt_id,
         p_error: `Vapi ${r.status || "network"}: ${String(JSON.stringify(reason)).slice(0, 900)}`,
-        // network errors, rate limits and Vapi outages are retried; other errors fail the attempt
-        p_requeue: !r.status || r.status === 429 || r.status >= 500,
+        // network errors, rate limits, a full set of lines and Vapi outages are retried; other errors fail the attempt
+        p_requeue: !r.status || r.status === 429 || r.status >= 500 || isConcurrencyBlock(body, reason),
     });
     await logRun({
         workspace_id: d.workspace_id,

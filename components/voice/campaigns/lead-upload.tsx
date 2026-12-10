@@ -214,7 +214,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
 
     return (
         <div className="space-y-4">
-            <div data-guide="leads-template leads-fill" className="glass-inset flex flex-col gap-3 rounded-xl p-4 md:flex-row md:items-center md:justify-between">
+            <div data-guide="leads-template leads-fill leads-upload" className="glass-inset flex flex-col gap-3 rounded-xl p-4 md:flex-row md:items-center md:justify-between">
                 <div>
                     <p className="text-[13px] font-semibold text-fg">1 · Download the template for {agent ? `“${agent.name}”` : "this campaign"}</p>
                     <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-3)" }}>

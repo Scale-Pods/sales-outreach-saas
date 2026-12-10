@@ -87,8 +87,7 @@ export function normalizeVapiCall(j: { body?: any; call?: any; workspace_id?: st
         transcript: transcript || null,
         messages: art.messages || msg.messages || null,
         summary: (msg.analysis && msg.analysis.summary) || (call.analysis && call.analysis.summary) || null,
-        recording_url: (rec.mono && rec.mono.combinedUrl) || art.recordingUrl || msg.recordingUrl || call.recordingUrl || null,
-        stereo_recording_url: rec.stereoUrl || art.stereoRecordingUrl || msg.stereoRecordingUrl || call.stereoRecordingUrl || null,
+        // recording_url is written only by archiveRecording (our bucket), never with Vapi's own link
     };
     if (!attemptHint) store.source = call.type === "inboundPhoneCall" ? "inbound" : call.type === "webCall" ? "test" : "manual";
 
@@ -103,7 +102,7 @@ export function normalizeVapiCall(j: { body?: any; call?: any; workspace_id?: st
         duration_seconds: duration,
         transcript,
         store,
-        recording_src: art.presignedMonoUrl || null,
+        recording_src: art.presignedMonoUrl || (rec.mono && rec.mono.combinedUrl) || art.recordingUrl || msg.recordingUrl || call.recordingUrl || null,
     };
 }
 
@@ -117,8 +116,16 @@ export type Runtime = {
     llm: { apiKey?: string; provider?: string; model?: string } | null;
 };
 
-export const getRuntime = (workspaceId: string, assistantId: string | null) =>
-    db.rpc<Runtime>("voice_get_runtime", { p_workspace_id: workspaceId, p_assistant_id: assistantId || null });
+export const getRuntime = async (workspaceId: string, assistantId: string | null) => {
+    const load = (id: string | null) => db.rpc<Runtime>("voice_get_runtime", { p_workspace_id: workspaceId, p_assistant_id: id });
+    const rt = await load(assistantId || null);
+    if (!assistantId || (rt as any)?.agent_id) return rt;
+    // the inbound assistant of a "both" agent uses that agent's analysis settings too
+    const own = await db
+        .get<{ vapi_assistant_id: string | null }[]>(`voice_agents?workspace_id=${eq(workspaceId)}&config->>inboundAssistantId=${eq(assistantId)}&select=vapi_assistant_id&limit=1`)
+        .catch(() => []);
+    return own[0]?.vapi_assistant_id ? load(own[0].vapi_assistant_id) : rt;
+};
 
 export const getCallRow = async (callId: string) => (await db.get<any[]>(`voice_calls?call_id=${eq(callId)}&limit=1`))[0] ?? null;
 
@@ -139,13 +146,17 @@ export async function processEndedCall(n: NormalizedCall): Promise<void> {
     if (!ws) return;
     try {
         const rt = await getRuntime(ws, n.store.assistant_id);
-        const row = await getCallRow(n.call_id);
-        await Promise.all([
-            analyseCall(n, rt, row ?? {}).catch((e) => reportEngineError("call analysis", e)),
-            row && !row.recording_path && Number(row.duration_seconds || 0) > 0
-                ? archiveRecording({ callId: n.call_id, workspaceId: ws, sourceUrl: n.recording_src, vapiKey: rt?.vapi?.apiKey }).catch((e) => reportEngineError("recording archive", e))
-                : Promise.resolve(),
-        ]);
+        let row = await getCallRow(n.call_id);
+        // copy the recording first: the analysis e-mails and webhooks it sends must carry the bucket link
+        if (row && !row.recording_path && Number(row.duration_seconds || 0) > 0) {
+            const copy = () => archiveRecording({ callId: n.call_id, workspaceId: ws, sourceUrl: n.recording_src, vapiKey: rt?.vapi?.apiKey });
+            const copied = await copy()
+                // Vapi can take a few seconds to publish the file
+                .then(async (ok) => ok || (await new Promise((r) => setTimeout(r, 8000)), archiveRecording({ callId: n.call_id, workspaceId: ws, vapiKey: rt?.vapi?.apiKey })))
+                .catch((e) => (reportEngineError("recording archive", e), false));
+            if (copied) row = await getCallRow(n.call_id);
+        }
+        await analyseCall(n, rt, row ?? {}).catch((e) => reportEngineError("call analysis", e));
     } catch (e) {
         await reportEngineError("call events: settings", e);
     }

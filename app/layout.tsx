@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "./saas.css";
 import "@/components/email/email.css";
+import { AppDialogs } from "@/components/platform/dialogs";
 import { AppThemeProvider } from "@/components/platform/theme";
 import { ScalePodsTooltipProvider } from "@/components/email/ui/Tooltip";
 
@@ -21,6 +22,7 @@ export default function RootLayout({
                 {/* tooltips used across the email channel (was the email app root layout) */}
                 <AppThemeProvider>
                     <ScalePodsTooltipProvider>{children}</ScalePodsTooltipProvider>
+                    <AppDialogs />
                 </AppThemeProvider>
             </body>
         </html>

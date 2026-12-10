@@ -1,5 +1,6 @@
 "use client";
 
+import { rangeQuery } from "@/lib/date-range";
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { FaPhoneAlt } from "react-icons/fa";
@@ -25,7 +26,7 @@ export default function BillingPage() {
     const [real, setReal] = useState({ minutes: 0, calls: 0, agents: 0, numbers: 0 });
     useEffect(() => {
         const j = (u: string) => fetch(u, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-        Promise.all([j("/api/voice/stats?days=30"), j("/api/voice/setup-status")]).then(([st, su]) =>
+        Promise.all([j(`/api/voice/stats?${rangeQuery({ preset: "1m" })}`), j("/api/voice/setup-status")]).then(([st, su]) =>
             setReal({ minutes: st?.totals?.talkMinutes ?? 0, calls: st?.totals?.calls ?? 0, agents: su?.deployed ?? 0, numbers: su?.numbers ?? 0 }),
         );
     }, []);

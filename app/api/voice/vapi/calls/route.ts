@@ -1,13 +1,21 @@
-import { HttpError, handle, requireSession } from "@/lib/platform/api";
+import { HttpError, handle, requireRealWorkspace, requireSession } from "@/lib/platform/api";
+import { db, eq } from "@/lib/supabase/admin";
+import { bucketUrlOnly } from "@/lib/voice/engine/config";
 import { vapi, resolveVapiKey } from "@/lib/voice/vapi/server";
 
 /** Recent calls from the tenant's Vapi account (transcript, recording, cost, ended reason). */
 export const GET = handle(async (req) => {
     await requireSession();
+    const ws = await requireRealWorkspace();
     const { searchParams } = new URL(req.url);
     const assistantId = searchParams.get("assistantId") || undefined;
     const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit") || 50)));
     const list = await vapi<any[]>((await resolveVapiKey(req)), "/call", { query: { limit, assistantId } });
+    // recordings are given as our bucket link, never Vapi's
+    const stored = list.length
+        ? await db.get<{ call_id: string; recording_url: string | null }[]>(`voice_calls?workspace_id=${eq(ws.workspaceId)}&call_id=in.(${list.map((c) => encodeURIComponent(c.id)).join(",")})&select=call_id,recording_url`).catch(() => [])
+        : [];
+    const bucket = new Map(stored.map((r) => [r.call_id, bucketUrlOnly(r.recording_url)]));
     return {
         calls: list.map((c) => {
             const started = c.startedAt ? new Date(c.startedAt).getTime() : null;
@@ -26,7 +34,8 @@ export const GET = handle(async (req) => {
                 cost: typeof c.cost === "number" ? c.cost : null,
                 summary: c.analysis?.summary ?? null,
                 transcript: c.artifact?.transcript ?? c.transcript ?? null,
-                recordingUrl: c.artifact?.recording?.mono?.combinedUrl ?? c.artifact?.recordingUrl ?? c.recordingUrl ?? null,
+                // no copy yet: the playback route makes one and redirects to it
+                recordingUrl: bucket.get(c.id) ?? (bucket.has(c.id) && ended ? `/api/voice/recordings/${c.id}` : null),
             };
         }),
     };

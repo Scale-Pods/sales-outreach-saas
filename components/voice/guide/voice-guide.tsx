@@ -25,7 +25,7 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from
 import { usePathname, useRouter } from "next/navigation";
 import { LifeBuoy, ArrowLeft, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronUp, Circle, ExternalLink, Loader2, PartyPopper, Sparkles, X } from "lucide-react";
 import { Checkbox, toast } from "@/components/saas/ui";
-import { openHelp } from "@/components/help/help-center";
+import { openHelp } from "@/components/support/open-help";
 import { setGuideStep, useSetupFlags } from "@/lib/voice/setup/guide-bus";
 import type { SetupFlags } from "@/lib/voice/setup/guide-bus";
 
@@ -57,6 +57,8 @@ type Step = {
     /** "Skip this step" allowed */
     optional?: boolean;
     modal?: boolean;
+    /** do not move on by itself when the check passes */
+    manualNext?: boolean;
     /** highlighted "we can do it for you" box that opens a support ticket */
     support?: { title: string; body: string; subject: string; category: string };
 };
@@ -268,35 +270,22 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         href: STUDIO,
         hash: "agents",
         nav: STUDIO,
-        title: "9. Make it yours and deploy",
+        title: "9. Make it yours, deploy and test",
         lines: [
-            "Go through the builder steps: put in your company name, read the script, choose a voice, add your website to the knowledge base, and pick your phone number.",
-            "Then press “Deploy to Vapi” on the last step. This creates the agent in your Vapi account, and the guide moves on by itself.",
+            "Go through the builder steps: your company name, the script, a voice, your knowledge base and your phone number. Then press “Deploy to Vapi” on the last step.",
+            "On that same step, type your own mobile number and press “Call me” to hear it. When you're happy, press the green “Finish” button and the guide moves on.",
         ],
         check: (l) => l.deployed > 0,
         checkLabel: "Agent deployed to Vapi",
-    },
-    {
-        id: "test",
-        phase: "Setup",
-        href: STUDIO,
-        hash: "agents",
-        nav: STUDIO,
-        title: "10. Call yourself",
-        lines: [
-            "In the builder's last step (Deploy & test) type your own mobile number and press “Call me”. Listen to how it sounds and tweak the script or voice if you like.",
-            "When you're happy, press the green “Finish” button in the builder. The guide moves on by itself.",
-        ],
-        confirm: "I placed a test call",
-        flag: "testCallPlaced",
-        optional: true,
+        // stay here after deploying so the test call can be made; "Finish" or "Next" moves on
+        manualNext: true,
     },
     {
         id: "campaign",
         phase: "Launch",
         href: "/dashboard/voice/campaigns",
         nav: "/dashboard/voice/campaigns",
-        title: "11. Create your first campaign",
+        title: "10. Create your first campaign",
         lines: [
             "Press “New campaign”. Give it a name, pick your agent and phone number, then choose the calling days, hours and how many times each lead is called.",
             "Press Create. Your campaign opens and the guide shows you how to add your leads.",
@@ -309,7 +298,7 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         phase: "Launch",
         href: "/dashboard/voice/campaigns",
         nav: "/dashboard/voice/campaigns",
-        title: "12. Download the leads template",
+        title: "11. Download the leads template",
         lines: [
             "Inside your campaign, press “Download template”. It's an Excel file made for your agent: one column per detail the agent uses (name, company…).",
             "Not inside the campaign? Click it in the Campaigns list first.",
@@ -321,7 +310,7 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         phase: "Launch",
         href: "/dashboard/voice/campaigns",
         nav: "/dashboard/voice/campaigns",
-        title: "13. Fill in your leads",
+        title: "12. Fill in your leads",
         lines: [
             "Open the file in Excel or Google Sheets and add one lead per row. Replace the example row.",
             "Fill in at least the phone number and first name. The other columns make the call more personal: the agent says them out loud.",
@@ -337,7 +326,7 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         phase: "Launch",
         href: "/dashboard/voice/campaigns",
         nav: "/dashboard/voice/campaigns",
-        title: "14. Upload your leads",
+        title: "13. Upload your leads",
         lines: [
             "Drop the saved file onto “Drop your Excel (.xlsx) or CSV file here” (or click it to choose the file).",
             "Check that each column is matched (phone, first name…), pick the country for numbers without +, then press Upload. We show how many leads were added and if any row was skipped (and why).",
@@ -350,7 +339,7 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         phase: "Launch",
         href: "/dashboard/voice/campaigns",
         nav: "/dashboard/voice/campaigns",
-        title: "15. Launch the campaign",
+        title: "14. Launch the campaign",
         lines: [
             "Press the green “Launch” button at the top of your campaign.",
             "Calls start within a minute when you're inside your calling days and hours, up to 4 at the same time. Outside those hours they wait and start by themselves.",
@@ -363,7 +352,7 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         phase: "Launch",
         href: "/dashboard/voice/campaigns",
         nav: "/dashboard/voice/campaigns",
-        title: "16. See how it works",
+        title: "15. See how it works",
         lines: [
             "The cards at the top update live: Live now (calls ringing or talking), Dialed, Connected, and Positive (leads the AI marked interested).",
             "Click any lead below to see each call: status, length, the AI's note and lead stage, and the recording. Real conversations are never called again; leads who didn't answer are retried on your schedule.",
@@ -374,7 +363,7 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         phase: "Launch",
         href: "/dashboard/voice/logs",
         nav: "/dashboard/voice/logs",
-        title: "17. Watch the results in Call logs",
+        title: "16. Watch the results in Call logs",
         lines: [
             "Every call from every campaign lands here with the recording, transcript, AI summary and lead stage. Positive leads are flagged so you can follow up fast.",
             "Below the list, “Automation runs” shows each step the system took (call placed, analysed, alert sent), so you can always see what happened.",
@@ -405,7 +394,9 @@ const save = (body: Record<string, unknown>) =>
     fetch("/api/voice/guide", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => undefined);
 
 /** progress is stored by step id, so adding / removing steps never shifts anyone's place */
-const indexOf = (id: unknown) => Math.max(0, VOICE_GUIDE_STEPS.findIndex((x) => x.id === id));
+/** steps that were merged away → where saved progress continues */
+const RENAMED: Record<string, string> = { test: "deploy" };
+const indexOf = (id: unknown) => Math.max(0, VOICE_GUIDE_STEPS.findIndex((x) => x.id === (RENAMED[String(id)] ?? id)));
 
 const pathMatches = (pathname: string, href: string) => pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
 
@@ -456,9 +447,12 @@ function useLive(enabled: boolean) {
     const [live, setLive] = useState<Live>(EMPTY);
     const [checking, setChecking] = useState(false);
     const [ready, setReady] = useState(false);
+    const busy = useRef(false);
     const refresh = useCallback(async (fresh = false) => {
+        if (busy.current || (!fresh && document.hidden)) return;
+        busy.current = true;
         setChecking(true);
-        const d = await fetch(`/api/voice/setup-status${fresh ? "?fresh=1" : ""}`, { cache: "no-store" })
+        const d = await fetch(`/api/voice/setup-status${fresh ? "?fresh=1" : ""}`, { cache: "no-store", signal: AbortSignal.timeout(25_000) })
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null);
         if (d) {
@@ -485,11 +479,12 @@ function useLive(enabled: boolean) {
             setReady(true);
         }
         setChecking(false);
+        busy.current = false;
     }, []);
     useEffect(() => {
         if (!enabled) return;
         refresh();
-        const t = setInterval(() => refresh(), 6000);
+        const t = setInterval(() => refresh(), 8000);
         const onCreds = () => refresh(true);
         window.addEventListener("sp:server-creds", onCreds);
         return () => {
@@ -523,7 +518,6 @@ function Coach({
     const [spot, setSpot] = useState<Rect[]>([]);
     const panel = useMovablePanel(spot, step.id);
     const [askSkip, setAskSkip] = useState(false);
-    const [closing, setClosing] = useState(false);
 
     const results = (step.checks ?? []).map((c) => c.ok(live));
     const done = step.check ? step.check(live) : step.checks ? results.every((r) => r === true) : false;
@@ -549,10 +543,17 @@ function Coach({
     useEffect(() => {
         setGuideStep(step.id);
     }, [step.id]);
+
+    // phones: the guide docks at the bottom, so the page gets room to scroll its content above it
+    useEffect(() => {
+        if (minimised || step.modal) return;
+        document.body.classList.add("sp-guide-open");
+        return () => document.body.classList.remove("sp-guide-open");
+    }, [minimised, step.modal]);
     useEffect(() => () => setGuideStep(null), []);
     useEffect(() => {
         const onFinished = () => {
-            if (step.id === "test" || (step.id === "deploy" && done)) go(VOICE_GUIDE_STEPS.findIndex((x) => x.id === "test") + (step.id === "test" ? 1 : 0) || idx + 1);
+            if (step.id === "deploy" && done) go(idx + 1);
         };
         window.addEventListener("sp:agent-finished", onFinished);
         return () => window.removeEventListener("sp:agent-finished", onFinished);
@@ -562,7 +563,7 @@ function Coach({
     // steps the app can detect move on by themselves, so there is never a second "Next" to hunt for
     const wasDone = useRef(done);
     useEffect(() => {
-        if ((step.check || step.checks) && done && !wasDone.current) {
+        if ((step.check || step.checks) && !step.manualNext && done && !wasDone.current) {
             const t = setTimeout(() => go(idx + 1), 1400);
             wasDone.current = done;
             return () => clearTimeout(t);
@@ -600,11 +601,10 @@ function Coach({
         setState(next);
         save({ stepId: VOICE_GUIDE_STEPS[n].id, maxStepId: VOICE_GUIDE_STEPS[next.maxStep].id });
     };
-    const finish = async (status: "done" | "skipped") => {
-        setClosing(true);
-        await save({ status, stepId: step.id });
+    const finish = (status: "done" | "skipped") => {
         setState({ ...state, active: false });
         toast(status === "done" ? "Setup complete" : "Tutorial skipped", { description: "Every page is unlocked now." });
+        void save({ status, stepId: step.id });
     };
 
     const tourSteps = VOICE_GUIDE_STEPS.filter((s) => !s.modal);
@@ -650,7 +650,7 @@ function Coach({
                     <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
                         {welcome ? (
                             <>
-                                <button type="button" disabled={closing} onClick={() => finish("skipped")} className="text-[12.5px] font-medium text-fg-3 hover:text-fg">
+                                <button type="button" onClick={() => finish("skipped")} className="text-[12.5px] font-medium text-fg-3 hover:text-fg">
                                     Skip tutorial — I'll explore on my own
                                 </button>
                                 <button type="button" onClick={() => go(idx + 1)} className="sp-btn sp-btn-primary">
@@ -662,8 +662,8 @@ function Coach({
                                 <button type="button" onClick={() => go(idx - 1)} className="sp-btn sp-btn-ghost">
                                     <ArrowLeft size={15} /> Back
                                 </button>
-                                <button type="button" disabled={closing} onClick={() => finish("done")} className="sp-btn sp-btn-primary">
-                                    {closing ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Finish
+                                <button type="button" onClick={() => finish("done")} className="sp-btn sp-btn-primary">
+                                    <Check size={15} /> Finish
                                 </button>
                             </>
                         )}
@@ -694,7 +694,7 @@ function Coach({
                     onDoubleClick={panel.reset}
                     title="Drag to move. Double-click to put it back."
                 >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: "#1D5BD6" }}>
+                    <span className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full min-[400px]:flex" style={{ background: "#1D5BD6" }}>
                         <Sparkles size={15} className="text-fg" />
                     </span>
                     <div className="min-w-0 flex-1 leading-tight">
@@ -707,9 +707,9 @@ function Coach({
                         type="button"
                         onClick={() => openHelp({ tab: "chat" })}
                         className="flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-semibold text-violet2 hover:bg-tint/[0.06]"
-                        title="Ask the assistant or contact support"
+                        title="Ask ScalePods AI"
                     >
-                        <LifeBuoy size={13} /> Need help?
+                        <Sparkles size={13} /> <span className="hidden min-[440px]:inline">Ask ScalePods AI</span><span className="min-[440px]:hidden">Ask AI</span>
                     </button>
                     <button type="button" onClick={() => setMinimised((m) => !m)} aria-label={minimised ? "Expand guide" : "Minimise guide"} className="flex h-7 w-7 items-center justify-center rounded-md text-fg-3 hover:bg-tint/[0.06] hover:text-fg">
                         {minimised ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
@@ -723,7 +723,7 @@ function Coach({
                 </div>
 
                 {!minimised && (
-                    <div className="max-h-[60vh] overflow-y-auto px-4 pb-4 pt-3.5">
+                    <div className="max-h-[32dvh] overflow-y-auto overscroll-contain px-4 pb-4 pt-3.5 sm:max-h-[max(180px,min(60dvh,calc(100dvh-290px)))]">
                         {askSkip ? (
                             <div className="py-1">
                                 <p className="text-[14px] font-semibold text-fg">Skip the tutorial?</p>
@@ -734,8 +734,8 @@ function Coach({
                                     <button type="button" onClick={() => setAskSkip(false)} className="sp-btn sp-btn-ghost sp-btn-sm">
                                         Keep going
                                     </button>
-                                    <button type="button" disabled={closing} onClick={() => finish("skipped")} className="sp-btn sp-btn-danger sp-btn-sm">
-                                        {closing && <Loader2 size={13} className="animate-spin" />} Yes, skip tutorial
+                                    <button type="button" onClick={() => finish("skipped")} className="sp-btn sp-btn-danger sp-btn-sm">
+                                        Yes, skip tutorial
                                     </button>
                                 </div>
                             </div>
@@ -894,7 +894,8 @@ function useMovablePanel(spot: Rect[], stepId: string) {
         const r = ref.current?.getBoundingClientRect();
         const w = r?.width ?? 380;
         const h = r?.height ?? 200;
-        return { x: Math.min(Math.max(8, x), window.innerWidth - w - 8), y: Math.min(Math.max(8, y), Math.max(8, window.innerHeight - Math.min(h, 120))) };
+        // the whole panel stays on screen, so its buttons can always be reached
+        return { x: Math.min(Math.max(8, x), window.innerWidth - w - 8), y: Math.min(Math.max(8, y), Math.max(8, window.innerHeight - h - 8)) };
     };
 
     const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -929,6 +930,22 @@ function useMovablePanel(spot: Rect[], stepId: string) {
         return () => window.removeEventListener("resize", onResize);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+    // the panel grows and shrinks (skip question, help text): pull it back up if it would run off the bottom
+    useEffect(() => {
+        const el = ref.current;
+        if (!el || typeof ResizeObserver === "undefined") return;
+        const ro = new ResizeObserver(() => {
+            if (!desktop()) return;
+            setPos((p) => {
+                if (!p) return p;
+                const n = clamp(p.x, p.y);
+                return n.x === p.x && n.y === p.y ? p : n;
+            });
+        });
+        ro.observe(el);
+        return () => ro.disconnect();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    });
     // a new step: back to the docked spot unless the user placed it
     useEffect(() => {
         if (!moved.current) setPos(null);
@@ -990,12 +1007,27 @@ function Spotlight({ id, tour, nav, onRects }: { id: string; tour?: boolean; nav
         let raf = 0;
         let last = "";
         let lastToast = 0;
+        // bring the highlighted part into view once; on small screens it is often below the fold
+        let revealAt = tour ? 0 : performance.now() + 1500; // after pages have loaded and settled
         const tick = () => {
             const mainEl = document.querySelector("main");
             const main = mainEl?.getBoundingClientRect();
             const found = Array.from(document.querySelectorAll<HTMLElement>(sel))
                 .map((e) => ({ e, r: e.getBoundingClientRect() }))
-                .filter(({ r }) => r.width > 0 && r.height > 0)
+                .filter(({ r }) => r.width > 0 && r.height > 0);
+            if (revealAt && found.length && performance.now() > revealAt) {
+                revealAt = 0;
+                const { e, r } = found[0];
+                e.style.scrollMarginTop = "76px"; // clear of the sticky header
+                const phone = window.innerWidth < 640;
+                const limit = window.innerHeight * (phone ? 0.4 : 0.85);
+                // short laptop screens: lift a low target to the top so the guide can sit underneath it
+                const short = !phone && window.innerHeight < 760 && r.bottom > window.innerHeight * 0.5;
+                if (mainEl?.contains(e) && (short || r.top < (main?.top ?? 0) || r.top > limit)) {
+                    e.scrollIntoView({ behavior: "smooth", block: phone || short || r.height > window.innerHeight * 0.6 ? "start" : "center" });
+                }
+            }
+            const holes = found
                 .map(({ e, r }) => {
                     if (e === mainEl) return { e, rect: { x: r.left, y: r.top, w: r.width, h: r.height } };
                     // keep holes for page content inside the scrolling area (not over the header)
@@ -1005,13 +1037,13 @@ function Spotlight({ id, tour, nav, onRects }: { id: string; tour?: boolean; nav
                     return { e, rect: { x: r.left - 6, y: top - 6, w: r.width + 12, h: bottom - top + 12 } };
                 })
                 .filter(({ rect }) => rect.h > 12);
-            const rs = found.map((f) => f.rect);
+            const rs = holes.map((f) => f.rect);
             const key = rs.map((r) => `${r.x | 0},${r.y | 0},${r.w | 0},${r.h | 0}`).join(";");
             if (key !== last) {
                 last = key;
                 setRects(rs);
                 // the guide panel only steps aside for the specific highlighted parts, not the whole page
-                onRects?.(found.filter((f) => f.e !== mainEl).map((f) => f.rect));
+                onRects?.(holes.filter((f) => f.e !== mainEl).map((f) => f.rect));
             }
             raf = requestAnimationFrame(tick);
         };
@@ -1020,6 +1052,8 @@ function Spotlight({ id, tour, nav, onRects }: { id: string; tour?: boolean; nav
         const OPEN_POPUP = '[data-radix-popper-content-wrapper], [role="listbox"], [role="menu"]';
         let dismissing = false;
         const block = (e: Event) => {
+            // Only real presses are blocked. Clicks made by code (file downloads, "choose file") must go through.
+            if (!e.isTrusted) return;
             const t = e.target;
             if (!(t instanceof Element) || !document.querySelector(sel) || t.closest(allowed)) return;
             // a dropdown is open: let this press reach it so it closes, then swallow the click quietly

@@ -1,3 +1,4 @@
+import { readRange } from "@/lib/date-range";
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { storedCredential } from "@/lib/voice/vapi/server";
 import { db, eq } from "@/lib/supabase/admin";
@@ -5,18 +6,57 @@ import { getCampaign, parseSchedule, planLimits, toScheduleView, writeSteps } fr
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** Campaign + schedule + live numbers + every lead with its call_1..call_N. */
-export const GET = handle(async (_req, ctx: Ctx) => {
+const clean = (v: string) => v.replace(/[(),*%\\"]/g, " ").trim().slice(0, 80);
+const OUTCOMES: Record<string, string> = {
+    not_called: "&total_calls=eq.0",
+    connected: "&connected_calls=gt.0",
+    missed: "&total_calls=gt.0&connected_calls=eq.0",
+    stopped: "&voice_stopped_at=not.is.null",
+};
+
+/** PostgREST filter for the lead list: search, call outcome, sentiment, contacted and the date range. */
+function leadFilter(campaignId: string, sp: URLSearchParams) {
+    const range = readRange(sp);
+    const within = (col: string) => [range.from && `${col}.gte.${encodeURIComponent(range.from)}`, range.to && `${col}.lte.${encodeURIComponent(range.to)}`].filter(Boolean).join(",");
+    const conditions: string[] = [];
+    // leads added or called in the period
+    if (range.from || range.to) conditions.push(`or(and(${within("created_at")}),and(${within("last_call_at")}))`);
+    const q = clean(sp.get("q") || "");
+    if (q) {
+        const like = `*${encodeURIComponent(q)}*`;
+        conditions.push(`or(first_name.ilike.${like},last_name.ilike.${like},phone.ilike.${like},company.ilike.${like},email.ilike.${like})`);
+    }
+    let filter = `campaign_id=${eq(campaignId)}${OUTCOMES[sp.get("outcome") || ""] ?? ""}`;
+    const sentiment = clean(sp.get("sentiment") || "");
+    if (sentiment) filter += `&last_sentiment=${eq(sentiment)}`;
+    const contacted = sp.get("contacted");
+    if (contacted === "yes") filter += "&call_reply_track=is.true";
+    if (contacted === "no") filter += "&call_reply_track=not.is.true";
+    if (conditions.length) filter += `&and=(${conditions.join(",")})`;
+    return filter;
+}
+
+/**
+ * Campaign + schedule + live numbers + one page of leads with their call_1..call_N.
+ *   GET ?page=0&size=25&q=&outcome=&sentiment=&contacted=yes|no&from=&to= (or range=all)
+ */
+export const GET = handle(async (req, ctx: Ctx) => {
     const s = await requireRealWorkspace();
     const { id } = await ctx.params;
     const c = await getCampaign(s.workspaceId, id);
-    const [steps, stats, leads, live] = await Promise.all([
+    const sp = new URL(req.url).searchParams;
+    const size = Math.max(10, Math.min(100, Number(sp.get("size")) || 25));
+    const page = Math.max(0, Math.min(10_000, Number(sp.get("page")) || 0));
+    const filter = leadFilter(id, sp);
+    const [steps, stats, leads, live, matching, campaignTotal] = await Promise.all([
         db.get<any[]>(`campaign_call_steps?campaign_id=${eq(id)}&select=call_no,day_offset,send_time&order=call_no.asc`),
         db.get<any[]>(`voice_campaign_stats?campaign_id=${eq(id)}&select=*`),
-        db.get<any[]>(`voice_campaign_lead_status?campaign_id=${eq(id)}&select=*&order=created_at.desc&limit=1000`),
+        db.get<any[]>(`voice_campaign_lead_status?${filter}&select=*&order=last_call_at.desc.nullslast,created_at.desc,campaign_lead_id.asc&offset=${page * size}&limit=${size}`),
         db.get<any[]>(
             `voice_call_attempts?campaign_id=${eq(id)}&status=in.(dialing,ringing,in_progress)&select=id,call_no,status,claimed_at,started_at,vapi_call_id,lead_id`,
         ),
+        db.count(`voice_campaign_lead_status?${filter}&select=campaign_lead_id`),
+        db.count(`campaign_leads?campaign_id=${eq(id)}`),
     ]);
     return {
         campaign: {
@@ -30,6 +70,8 @@ export const GET = handle(async (_req, ctx: Ctx) => {
         },
         stats: stats[0] ?? null,
         leads,
+        matching,
+        total: campaignTotal,
         live,
     };
 });

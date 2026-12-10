@@ -73,12 +73,9 @@ export const PUT = handle(async (req) => {
     if (b.max_concurrent !== undefined) {
         // Concurrency is locked per workspace until an admin sets concurrency_unlocked = true in the database.
         const cur = (await db.get<any[]>(`workspace_voice_settings?workspace_id=${eq(s.workspaceId)}&select=max_concurrent,concurrency_unlocked`))[0];
-        if (!cur?.concurrency_unlocked) {
-            if (Number(b.max_concurrent) !== Number(cur?.max_concurrent ?? 4)) {
-                throw new HttpError(403, "Concurrent calls are locked for your workspace. Upgrade your Vapi plan and contact support to unlock it.");
-            }
-            delete b.max_concurrent;
-        }
+        // an unchanged value (possibly above the plan, bought through "call lines") needs no check
+        if (Number(b.max_concurrent) === Number(cur?.max_concurrent ?? 4)) delete b.max_concurrent;
+        else if (!cur?.concurrency_unlocked) throw new HttpError(403, "Use “Get more call lines” to change how many calls run at the same time.");
     }
     int("max_concurrent", 1, limits?.max_concurrent_calls ?? 4);
     int("daily_cap", 0, limits?.max_daily_calls ?? 100);

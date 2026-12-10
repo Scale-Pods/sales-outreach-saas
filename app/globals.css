@@ -1282,3 +1282,19 @@ img, video, canvas, svg { max-width: 100%; }
     -webkit-backdrop-filter: none !important;
     z-index: 100;
 }
+
+/* No native up/down arrows on number fields: type the value instead. */
+input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+/* Voice guide on phones: leave room under the page so highlighted parts can scroll above the guide */
+@media (max-width: 639px) {
+  body.sp-guide-open main { padding-bottom: 52dvh; }
+}

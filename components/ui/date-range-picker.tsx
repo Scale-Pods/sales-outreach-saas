@@ -1,226 +1,99 @@
-"use client"
+"use client";
 
-import * as React from "react"
-import { format, subDays, subMonths, subYears, startOfMonth, endOfMonth, startOfDay, endOfDay } from "date-fns"
-import { Calendar as CalendarIcon } from "lucide-react"
-import { DateRange } from "react-day-picker"
+import * as React from "react";
+import { format } from "date-fns";
+import { CalendarDays, Check, ChevronDown } from "lucide-react";
+import type { DateRange } from "react-day-picker";
+import { cn } from "@/lib/utils";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { DEFAULT_RANGE, RANGE_PRESETS, rangeBounds, rangeQuery, type DateRangeValue } from "@/lib/date-range";
 
-import { cn } from "@/lib/utils"
-import { getDefaultRange } from "@/lib/date-defaults"
-import { Calendar } from "@/components/ui/calendar"
-import {
-    Popover,
-    PopoverContent,
-    PopoverTrigger,
-} from "@/components/ui/popover"
-
-export interface DateRangePickerProps extends React.HTMLAttributes<HTMLDivElement> {
-    onUpdate?: (values: { range: DateRange | undefined, label?: string }) => void;
+// one selection for the whole app while the tab is open; a reload goes back to the last 7 days
+let current: DateRangeValue = DEFAULT_RANGE;
+const listeners = new Set<() => void>();
+const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
+export function setDateRange(v: DateRangeValue) {
+    current = v;
+    listeners.forEach((l) => l());
 }
 
-export function DateRangePicker({
-    className,
-    onUpdate,
-}: DateRangePickerProps) {
-    const [date, setDate] = React.useState<DateRange | undefined>(getDefaultRange())
+/** The selected range and the query string to send to the API. */
+export function useDateRange() {
+    const value = React.useSyncExternalStore(subscribe, () => current, () => DEFAULT_RANGE);
+    return { value, query: rangeQuery(value) };
+}
 
-    const [tempDate, setTempDate] = React.useState<DateRange | undefined>(date)
-    const [tempLabel, setTempLabel] = React.useState<string | undefined>("Last 7 days")
-    const [open, setOpen] = React.useState(false)
-    const [isMounted, setIsMounted] = React.useState(false)
+export function DateRangePicker({ className, align = "end" }: { className?: string; align?: "start" | "center" | "end" }) {
+    const { value } = useDateRange();
+    const [open, setOpen] = React.useState(false);
+    const [draft, setDraft] = React.useState<DateRange | undefined>();
 
-    React.useEffect(() => {
-        setIsMounted(true)
-    }, [])
+    const onOpen = (o: boolean) => {
+        setOpen(o);
+        if (!o) return;
+        const b = rangeBounds(value);
+        setDraft(b.from ? { from: b.from, to: b.to ?? b.from } : undefined);
+    };
+    const choose = (v: DateRangeValue) => {
+        setDateRange(v);
+        setOpen(false);
+    };
 
-    React.useEffect(() => {
-        if (open) {
-            setTempDate(date)
-        }
-    }, [open, date])
-
-    if (!isMounted) {
-        return <div className={cn("h-[38px] w-[220px] rounded-[10px] animate-pulse shrink-0", className)} style={{ background: 'var(--fill-tertiary)' }}></div>
+    let label = RANGE_PRESETS.find((p) => p.id === value.preset)?.label ?? "";
+    if (value.preset === "custom") {
+        const b = rangeBounds(value);
+        if (b.from && b.to) label = value.from === value.to ? format(b.from, "d MMM yyyy") : `${format(b.from, "d MMM yy")} – ${format(b.to, "d MMM yy")}`;
     }
 
-    const presets = [
-        {
-            label: "Today",
-            getValue: () => {
-                const today = new Date();
-                return { from: startOfDay(today), to: endOfDay(today) };
-            }
-        },
-        {
-            label: "Last 7 days",
-            getValue: () => {
-                const today = new Date();
-                return { from: startOfDay(subDays(today, 7)), to: endOfDay(today) };
-            }
-        },
-        {
-            label: "Last 30 days",
-            getValue: () => {
-                const today = new Date();
-                return { from: startOfDay(subDays(today, 30)), to: endOfDay(today) };
-            }
-        },
-        {
-            label: "This Month",
-            getValue: () => {
-                const today = new Date();
-                return { from: startOfDay(startOfMonth(today)), to: endOfMonth(today) };
-            }
-        },
-        {
-            label: "Last 3 Months",
-            getValue: () => {
-                const today = new Date();
-                return { from: startOfDay(subMonths(today, 3)), to: endOfDay(today) };
-            }
-        },
-        {
-            label: "Last 6 Months",
-            getValue: () => {
-                const today = new Date();
-                return { from: startOfDay(subMonths(today, 6)), to: endOfDay(today) };
-            }
-        },
-        {
-            label: "Last 1 year",
-            getValue: () => {
-                const today = new Date();
-                return { from: startOfDay(subYears(today, 1)), to: endOfDay(today) };
-            }
-        },
-    ];
-
-    const handlePresetChange = (value: string) => {
-        const preset = presets.find(p => p.label === value);
-        if (preset) {
-            setTempDate(preset.getValue());
-            setTempLabel(value);
-        }
-    };
-
-    const handleApply = () => {
-        setDate(tempDate);
-        setOpen(false);
-        if (onUpdate) {
-            onUpdate({ range: tempDate, label: tempLabel });
-        }
-    };
-
-    const handleCancel = () => {
-        setOpen(false);
-    };
-
-    const handleClear = () => {
-        setDate(undefined);
-        setTempDate(undefined);
-        setTempLabel(undefined);
-        if (onUpdate) {
-            onUpdate({ range: undefined, label: undefined });
-        }
-    };
-
     return (
-        <div className={cn("inline-flex shrink-0 w-[230px] max-w-full", className)}>
-            <Popover open={open} onOpenChange={setOpen}>
-                <PopoverTrigger asChild>
-                    <button
-                        className="inline-flex items-center gap-2 px-3 h-[36px] rounded-[10px] bg-[var(--fill-tertiary)] hover:bg-[var(--fill-secondary)] border border-[var(--glass-border)] text-[var(--label-primary)] text-[12px] font-medium tracking-tight transition-all w-full whitespace-nowrap shadow-sm"
-                    >
-                        <CalendarIcon className="w-3.5 h-3.5 text-[var(--blue)] shrink-0" />
-                        <span className="flex-1 text-left truncate">
-                            {date?.from ? (
-                                date.to ? (
-                                    <>
-                                        {format(date.from, "MMM dd, yy")} – {format(date.to, "MMM dd, yy")}
-                                    </>
-                                ) : (
-                                    format(date.from, "MMM dd, yyyy")
-                                )
-                            ) : (
-                                <span className="text-[var(--label-tertiary)]">Select date range</span>
-                            )}
-                        </span>
-                    </button>
-                </PopoverTrigger>
-                <PopoverContent
-                    className="w-auto p-0 border border-[var(--glass-border)] bg-[var(--bg-layer1)] rounded-[14px] shadow-2xl overflow-hidden z-50 backdrop-blur-xl max-w-[calc(100vw-16px)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto"
-                    align="end"
-                    sideOffset={6}
-                    collisionPadding={8}
+        <Popover open={open} onOpenChange={onOpen}>
+            <PopoverTrigger asChild>
+                <button
+                    type="button"
+                    aria-label="Date range"
+                    className={cn("inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-[12.5px] font-medium text-fg transition-colors hover:bg-tint/[0.05]", className)}
                 >
-                    <div className="flex flex-col sm:flex-row items-stretch sm:overflow-visible">
-                        {/* Preset List */}
-                        <div className="p-1.5 border-b sm:border-b-0 sm:border-r border-[var(--glass-border)] w-full sm:w-[135px] shrink-0 flex flex-row sm:flex-col gap-0.5 overflow-x-auto sm:overflow-visible bg-[var(--fill-quaternary)]">
-                            {presets.map((preset) => (
-                                <button
-                                    key={preset.label}
-                                    onClick={() => handlePresetChange(preset.label)}
-                                    className={cn(
-                                        "w-auto sm:w-full text-left px-2.5 py-1.5 rounded-[8px] text-[12px] font-medium transition-colors whitespace-nowrap shrink-0",
-                                        tempLabel === preset.label
-                                            ? "text-[var(--blue)] bg-[var(--blue)]/12 font-semibold"
-                                            : "text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-tertiary)]"
-                                    )}
-                                >
-                                    {preset.label}
-                                </button>
-                            ))}
-                            <div className="hidden sm:block h-[1px] bg-[var(--glass-border)] my-1" />
-                            <button
-                                onClick={() => setTempLabel("Custom Range")}
-                                className={cn(
-                                    "w-auto sm:w-full text-left px-2.5 py-1.5 rounded-[8px] text-[12px] font-medium transition-colors whitespace-nowrap shrink-0",
-                                    tempLabel === "Custom Range"
-                                        ? "text-[var(--blue)] bg-[var(--blue)]/12 font-semibold"
-                                        : "text-[var(--label-tertiary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-tertiary)]"
-                                )}
-                            >
-                                Custom Range
-                            </button>
-                        </div>
-                        {/* Calendar */}
-                        <div className="p-1">
-                            <Calendar
-                                initialFocus
-                                mode="range"
-                                defaultMonth={tempDate?.from}
-                                selected={tempDate}
-                                onSelect={(val) => {
-                                    setTempDate(val);
-                                    setTempLabel("Custom Range");
-                                }}
-                                numberOfMonths={1}
-                            />
-                        </div>
-                    </div>
-                    {/* Action Footer */}
-                    <div className="p-2.5 border-t border-[var(--glass-border)] flex items-center justify-end gap-2 bg-[var(--fill-quaternary)]">
+                    <CalendarDays className="h-3.5 w-3.5 text-brand" />
+                    <span>{label}</span>
+                    <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+                </button>
+            </PopoverTrigger>
+            <PopoverContent align={align} sideOffset={6} collisionPadding={8} className="z-[320] flex w-auto max-w-[calc(100vw-16px)] flex-col overflow-y-auto rounded-xl border border-line bg-surface p-0 sm:flex-row max-h-[var(--radix-popover-content-available-height)]">
+                <div className="flex shrink-0 flex-row flex-wrap gap-0.5 border-b border-line p-2 sm:w-[150px] sm:flex-col sm:flex-nowrap sm:border-b-0 sm:border-r">
+                    {RANGE_PRESETS.map((p) => (
                         <button
-                            onClick={handleClear}
-                            className="mr-auto px-3 py-1 rounded-[6px] text-[11px] font-semibold text-danger hover:bg-red-500/10 transition-colors"
+                            key={p.id}
+                            type="button"
+                            onClick={() => choose({ preset: p.id })}
+                            className={cn(
+                                "flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[12.5px] transition-colors",
+                                value.preset === p.id ? "bg-brand/10 font-semibold text-brand" : "text-fg-2 hover:bg-tint/[0.05] hover:text-fg",
+                            )}
                         >
-                            Clear
+                            {p.label}
+                            {value.preset === p.id && <Check className="h-3.5 w-3.5" />}
                         </button>
+                    ))}
+                </div>
+                <div>
+                    <p className="px-3 pt-3 text-[12px] font-semibold text-fg">Custom range</p>
+                    <Calendar mode="range" defaultMonth={draft?.from} selected={draft} onSelect={setDraft} numberOfMonths={1} disabled={{ after: new Date() }} />
+                    <div className="flex items-center justify-between gap-3 border-t border-line px-3 py-2.5">
+                        <span className="text-[11.5px] text-fg-2">
+                            {draft?.from ? `${format(draft.from, "d MMM yy")} – ${format(draft.to ?? draft.from, "d MMM yy")}` : "Pick a start and end day"}
+                        </span>
                         <button
-                            onClick={handleCancel}
-                            className="px-3 py-1 rounded-[6px] text-[11px] font-medium text-[var(--label-secondary)] hover:bg-[var(--fill-tertiary)] transition-colors"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            onClick={handleApply}
-                            className="px-4 py-1 rounded-[6px] text-[11px] font-semibold text-fg bg-[var(--blue)] hover:opacity-90 transition-opacity shadow-sm"
+                            type="button"
+                            disabled={!draft?.from}
+                            onClick={() => draft?.from && choose({ preset: "custom", from: format(draft.from, "yyyy-MM-dd"), to: format(draft.to ?? draft.from, "yyyy-MM-dd") })}
+                            className="rounded-md bg-brand px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-40"
                         >
                             Apply
                         </button>
                     </div>
-                </PopoverContent>
-            </Popover>
-        </div>
-    )
+                </div>
+            </PopoverContent>
+        </Popover>
+    );
 }

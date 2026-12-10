@@ -14,9 +14,11 @@ export async function relinkAssistants(onlyWorkspace?: string) {
     if (!events || !search) throw new Error("Set APP_PUBLIC_URL to this app's public https address first.");
     const secret = webhookSecret();
 
-    const agents = await db.get<{ id: string; workspace_id: string; vapi_assistant_id: string }[]>(
-        `voice_agents?vapi_assistant_id=not.is.null${onlyWorkspace ? `&workspace_id=eq.${onlyWorkspace}` : ""}&select=id,workspace_id,vapi_assistant_id`,
+    const rows = await db.get<{ id: string; workspace_id: string; vapi_assistant_id: string; config?: { inboundAssistantId?: string | null } }[]>(
+        `voice_agents?vapi_assistant_id=not.is.null${onlyWorkspace ? `&workspace_id=eq.${onlyWorkspace}` : ""}&select=id,workspace_id,vapi_assistant_id,config`,
     );
+    // a "both" agent has a second assistant for incoming calls
+    const agents = rows.flatMap((a) => (a.config?.inboundAssistantId ? [a, { ...a, vapi_assistant_id: a.config.inboundAssistantId }] : [a]));
     const keys = new Map<string, Promise<string | undefined>>();
     const keyFor = (ws: string) => {
         if (!keys.has(ws)) keys.set(ws, getRuntime(ws, null).then((r) => r?.vapi?.apiKey).catch(() => undefined));

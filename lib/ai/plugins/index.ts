@@ -9,15 +9,17 @@ import { registerAgentPlugins } from '@/lib/ai/core/registry';
 import { corePlugin } from '@/lib/ai/plugins/core';
 import { emailPlugin } from '@/lib/ai/plugins/email';
 import { createLeadGenPlugin } from '@/lib/ai/plugins/lead-gen';
+import { voicePlugin } from '@/lib/ai/plugins/voice';
 
 export function initAgentPlugins(): void {
   registerAgentPlugins([
     corePlugin,
     emailPlugin,
+    voicePlugin,
     createLeadGenPlugin(process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === 'true'),
   ]);
 }
 
 initAgentPlugins();
 
-export { corePlugin, emailPlugin, createLeadGenPlugin };
+export { corePlugin, emailPlugin, voicePlugin, createLeadGenPlugin };

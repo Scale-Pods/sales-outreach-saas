@@ -1,3 +1,4 @@
+import { readRange } from "@/lib/date-range";
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
@@ -282,13 +283,22 @@ export async function GET(request: NextRequest) {
       })
       .filter(Boolean);
 
-    const hasMore = offset + formatted.length < totalThreads;
+    // keep conversations whose latest message is inside the selected period (default last 7 days)
+    const range = readRange(searchParams);
+    const visible = formatted.filter((t) => {
+      const at = Date.parse(t!.latest_message.received_at || '');
+      return !at || ((!range.from || at >= Date.parse(range.from)) && (!range.to || at <= Date.parse(range.to)));
+    });
+    // newest-first: once a conversation is older than the period, the pages after it are older still
+    const pastRange = pSort === 'newest' && Boolean(range.from) && visible.length < formatted.length;
+    const shownTotal = pastRange ? offset + visible.length : totalThreads;
+    const hasMore = !pastRange && offset + formatted.length < totalThreads;
 
     return NextResponse.json({
       success: true,
-      threads: formatted,
-      count: formatted.length,
-      total_threads: totalThreads,
+      threads: visible,
+      count: visible.length,
+      total_threads: shownTotal,
       has_more: hasMore,
       next_cursor: hasMore ? String(offset + formatted.length) : null,
       ...(offset === 0 ? { folder_counts: folderCounts } : {}),

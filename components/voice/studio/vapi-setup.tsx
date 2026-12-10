@@ -26,7 +26,6 @@ const GUIDE_CARD: Record<string, number[]> = {
     "ai-key": [5],
     template: [6],
     deploy: [6],
-    test: [6],
 };
 const guideIds = (n: number) => Object.keys(GUIDE_CARD).filter((k) => GUIDE_CARD[k].includes(n)).join(" ");
 
@@ -41,7 +40,7 @@ function Step({ n, title, done, active, scroll = true, icon: Icon, children, asi
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [active]);
     return (
-        <section ref={ref} data-guide={guideIds(n)} className={cx("glass scroll-mt-4 rounded-2xl transition-colors")} style={active ? { borderColor: `${ACCENT}66`, boxShadow: `0 0 0 1px ${ACCENT}55, 0 0 28px ${ACCENT}22` } : undefined}>
+        <section ref={ref} data-guide={guideIds(n)} className={cx("glass scroll-mt-20 rounded-2xl transition-colors sm:scroll-mt-4")} style={active ? { borderColor: `${ACCENT}66`, boxShadow: `0 0 0 1px ${ACCENT}55` } : undefined}>
             <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-4 px-5 py-4 text-left">
                 <span
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[13px] font-bold"
@@ -75,7 +74,7 @@ function Steps({ items }: { items: ReactNode[] }) {
                     <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10.5px] font-bold" style={{ background: `${ACCENT}22`, color: "rgb(var(--violet))" }}>
                         {i + 1}
                     </span>
-                    <span>{s}</span>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{s}</span>
                 </li>
             ))}
         </ol>
@@ -172,7 +171,7 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
             </div>
 
             <Step n={1} title="Create your Vapi account and add billing" done={s1} active={isActive(1)} icon={CreditCard}>
-                <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
                     <Steps
                         items={[
                             <>Go to <A href="https://dashboard.vapi.ai">dashboard.vapi.ai</A> and sign up with your work email (Google sign-in works too). Verify the email Vapi sends you.</>,
@@ -202,7 +201,7 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
             </Step>
 
             <Step n={2} title="Connect your Vapi private API key" done={s2} active={isActive(2)} icon={KeyRound}>
-                <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                     <Steps
                         items={[
                             <>In the Vapi dashboard open <b>Organization settings → API Keys</b> (or <A href="https://dashboard.vapi.ai/keys">dashboard.vapi.ai/keys</A>).</>,
@@ -233,16 +232,18 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
                                 <Button variant="primary" icon={ShieldCheck} loading={busy} disabled={key.trim().length < 10} onClick={connectVapi}>
                                     Verify & connect
                                 </Button>
-                                <CostEstimate focus="vapi" />
                             </>
                         )}
                     </div>
+                </div>
+                <div className="mt-5 max-w-xl">
+                    <CostEstimate stage="vapi" />
                 </div>
             </Step>
 
             <Step n={3} title="Connect Twilio and get a phone number" done={s3} active={isActive(3)} icon={TbBrandTwilio}>
                 <div className="space-y-5">
-                    <div className="grid gap-5 lg:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                         <div>
                             <p className="sp-eyebrow mb-2">Create & upgrade your Twilio account</p>
                             <Steps
@@ -265,6 +266,9 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
                         </div>
                     </div>
                     <TwilioConnect onVerified={(s) => setTwilioNums(s.numbers.map((n) => n.number))} />
+                    <div className="max-w-xl">
+                        <CostEstimate stage="twilio" />
+                    </div>
                     {s3 && (
                         <div>
                             <p className="sp-eyebrow mb-2">Need a number? Buy one in any country from here</p>
@@ -281,7 +285,7 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
                         exactly what Vapi&apos;s own <i>Phone Numbers → Create Phone Number → Import Twilio</i> screen does — and Vapi sets up the number&apos;s voice webhook in Twilio automatically.
                         The number then appears in <b>Vapi → Phone Numbers</b> and in the agent builder&apos;s <b>Phone number</b> step.
                     </Callout>
-                    <div className="grid gap-5 lg:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                         <div>
                             <p className="sp-eyebrow mb-2">Done for you here (recommended)</p>
                             <Steps

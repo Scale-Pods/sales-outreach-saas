@@ -26,6 +26,7 @@ export const PUT = handle(async (req, ctx: Ctx) => {
     if (b.step !== undefined) p.step = Math.max(0, Math.min(20, Math.round(Number(b.step) || 0)));
     if (b.config !== undefined) {
         const c = cleanConfig(b.config);
+        c.inboundAssistantId = agent.config.inboundAssistantId ?? null; // only deploy may set it
         p.config = c;
         p.variables = variablesOf(c);
     }
@@ -54,6 +55,9 @@ export const DELETE = handle(async (req, ctx: Ctx) => {
         await vapi(await resolveVapiKey(req, s), `/assistant/${agent.vapi_assistant_id}`, { method: "DELETE" }).catch((e) => {
             if (!/not found|404/i.test((e as Error).message)) throw e;
         });
+    }
+    if (agent.config.inboundAssistantId && new URL(req.url).searchParams.get("vapi") === "1") {
+        await vapi(await resolveVapiKey(req, s), `/assistant/${agent.config.inboundAssistantId}`, { method: "DELETE" }).catch(() => undefined);
     }
     await db.remove(`voice_agents?id=${eq(agent.id)}&workspace_id=${eq(s.workspaceId)}`);
     return { ok: true };

@@ -6,7 +6,7 @@ import { useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import { Building2, LogOut, ClipboardList, Eye, Inbox, LayoutDashboard, LifeBuoy, Lock, Mail, Menu, Phone, ShieldCheck, Users, X } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
-import { Toaster, cx } from "@/components/saas/ui";
+import { cx } from "@/components/saas/ui";
 import { ACCENT } from "./kit";
 import { ThemeToggle } from "@/components/platform/theme";
 
@@ -138,7 +138,6 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
                     <div className="mx-auto w-full max-w-[1440px] px-4 py-6 lg:px-8">{children}</div>
                 </main>
             </div>
-            <Toaster />
         </div>
     );
 }

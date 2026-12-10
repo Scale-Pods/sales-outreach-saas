@@ -1,3 +1,4 @@
+import { readRange } from "@/lib/date-range";
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
@@ -24,12 +25,12 @@ export async function GET(request: NextRequest) {
     const workspace = await getActiveWorkspace(supabase, user);
     const { searchParams } = new URL(request.url);
     const campaignId = searchParams.get('campaignId') || 'all';
-    const rawDays = parseInt(searchParams.get('days') || '30', 10);
-    const days = [7, 30, 90].includes(rawDays) ? rawDays : 30;
-
-    const now = Date.now();
-    const currStartTs = now - days * 86400_000;
-    const prevStartTs = now - days * 2 * 86400_000;
+    const range = readRange(searchParams);
+    // "All time" is charted over the last year; the previous period is the same length just before
+    const now = range.to ? Math.min(Date.parse(range.to), Date.now()) : Date.now();
+    const currStartTs = range.from ? Date.parse(range.from) : now - 365 * 86400_000;
+    const days = Math.max(1, Math.min(365, Math.ceil((now - currStartTs) / 86400_000)));
+    const prevStartTs = currStartTs - (now - currStartTs);
     const prevStartIso = new Date(prevStartTs).toISOString();
 
     const [{ data: campaigns }, { data: accounts }, { data: msgRows }, { data: trackRows }, { data: clRows }] =
@@ -162,7 +163,7 @@ export async function GET(request: NextRequest) {
     for (const m of messages) {
       const iso = m.received_at || m.created_at;
       const ts = new Date(iso).getTime();
-      if (ts < currStartTs) continue;
+      if (ts < currStartTs || ts > now) continue;
       const bucket = seriesMap.get(toDayKey(new Date(ts).toISOString()));
       if (!bucket) continue;
       if (m.direction === 'outbound') bucket.totalSent++;
@@ -171,7 +172,7 @@ export async function GET(request: NextRequest) {
 
     for (const t of tracking) {
       const ts = new Date(t.occurred_at).getTime();
-      if (ts < currStartTs) continue;
+      if (ts < currStartTs || ts > now) continue;
       const bucket = seriesMap.get(toDayKey(new Date(ts).toISOString()));
       if (!bucket) continue;
       if (t.event_type === 'open') {
@@ -193,8 +194,8 @@ export async function GET(request: NextRequest) {
     }));
 
     // Breakdown tables (Current Period)
-    const currMsgs = messages.filter((m: any) => new Date(m.received_at || m.created_at).getTime() >= currStartTs);
-    const currTrack = tracking.filter((t: any) => new Date(t.occurred_at).getTime() >= currStartTs);
+    const currMsgs = messages.filter((m: any) => new Date(m.received_at || m.created_at).getTime() >= currStartTs && new Date(m.received_at || m.created_at).getTime() <= now);
+    const currTrack = tracking.filter((t: any) => new Date(t.occurred_at).getTime() >= currStartTs && new Date(t.occurred_at).getTime() <= now);
 
     const pct = (num: number, den: number) =>
       den > 0 ? Math.min(100, Number(((num / den) * 100).toFixed(1))) : 0;

@@ -1,9 +1,10 @@
+import { rangeFilter, readRange, type ServerRange } from "@/lib/date-range";
 import { handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 
 /**
  * Home dashboard: email + WhatsApp numbers for the signed-in workspace (voice comes from /api/voice/stats).
- * Read on the server with the service key, always filtered by the session's workspace. ?days=1|7|30|90|0
+ * Read on the server with the service key, always filtered by the session's workspace. ?from=&to= | ?range=all
  *
  * Email numbers follow the email Reports page (app/api/email/reports/outreach): emails sent and replies
  * from `messages`, leads contacted / replied / bounced / unsubscribed from `campaign_leads`, opens and
@@ -16,11 +17,8 @@ const POSITIVE = ["interested", "meeting_booked", "won"];
 
 export const GET = handle(async (req) => {
     const s = await requireRealWorkspace();
-    const days = Math.max(0, Math.min(365, Number(new URL(req.url).searchParams.get("days") ?? 30)));
-    const from = new Date();
-    from.setHours(0, 0, 0, 0);
-    from.setDate(from.getDate() - Math.max(0, days - 1));
-    const since = (col: string) => (days ? `&${col}=gte.${encodeURIComponent(from.toISOString())}` : "");
+    const range = readRange(new URL(req.url).searchParams);
+    const since = (col: string) => rangeFilter(col, range);
     const ws = `workspace_id=${eq(s.workspaceId)}`;
     const safe = <T,>(p: Promise<T>, fallback: T) => p.catch(() => fallback);
 
@@ -49,12 +47,11 @@ export const GET = handle(async (req) => {
             : Promise.resolve(0),
         safe(db.count(`channel_messages?${ws}&channel=eq.whatsapp&direction=eq.outbound${since("created_at")}`), 0),
         safe(db.count(`channel_messages?${ws}&channel=eq.whatsapp&direction=eq.inbound${since("created_at")}`), 0),
-        perDay(ws, days ? from : null),
+        perDay(ws, range),
     ]);
 
     const pct = (a: number, b: number) => (b > 0 ? Math.min(100, Math.round((a / b) * 1000) / 10) : 0);
     return {
-        days,
         email: {
             inboxes: {
                 total: inboxes.length,
@@ -82,9 +79,10 @@ export const GET = handle(async (req) => {
 });
 
 /** Emails sent and replies per day (reads only the timestamp + direction, at most 20k messages). */
-async function perDay(ws: string, from: Date | null) {
+async function perDay(ws: string, range: ServerRange) {
     const rows: { direction: string; created_at: string }[] = [];
-    const filter = from ? `&created_at=gte.${encodeURIComponent(from.toISOString())}` : `&created_at=gte.${encodeURIComponent(new Date(Date.now() - 90 * 86400000).toISOString())}`;
+    // the chart itself never reaches back further than 90 days, even on "All time"
+    const filter = rangeFilter("created_at", { from: range.from ?? new Date(Date.now() - 90 * 86400000).toISOString(), to: range.to });
     for (let page = 0; page < 20; page++) {
         const chunk = await db
             .get<{ direction: string; created_at: string }[]>(`messages?${ws}${filter}&select=direction,created_at&order=created_at.asc&limit=1000&offset=${page * 1000}`)

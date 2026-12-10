@@ -72,6 +72,8 @@ export function cleanConfig(c: any): AgentConfig {
     x.silenceTimeoutSeconds = Math.min(600, Math.max(10, Math.round(Number(x.silenceTimeoutSeconds) || 15)));
     x.systemPrompt = x.systemPrompt.slice(0, 30000);
     x.voicemailMessage = (x.voicemailMessage || "").slice(0, 500);
+    x.inboundSystemPrompt = x.inboundSystemPrompt.slice(0, 30000);
+    x.templateId = x.templateId ? String(x.templateId).slice(0, 40) : null;
     x.testVariables = Object.fromEntries(Object.entries(x.testVariables || {}).slice(0, 40).map(([k, v]) => [k.slice(0, 40), String(v ?? "").slice(0, 300)]));
     return x;
 }

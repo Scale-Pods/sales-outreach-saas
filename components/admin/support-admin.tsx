@@ -1,5 +1,6 @@
 "use client";
 
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronUp, LifeBuoy, RefreshCw, Send } from "lucide-react";
@@ -36,20 +37,25 @@ export function SupportAdmin({ workspaceId, query = "" }: { workspaceId?: string
     const [filter, setFilter] = useState("open_any");
     const [open, setOpen] = useState<string | null>(null);
     const [reply, setReply] = useState("");
+    const { query: dates } = useDateRange();
+    // a ticket opened from its e-mail must show however old it is
+    const [deepLink, setDeepLink] = useState(false);
+    const range = deepLink ? "range=all" : dates;
     const [busy, setBusy] = useState(false);
     const load = useCallback(
         () =>
-            fetch(`/api/admin/support${workspaceId ? `?workspace=${workspaceId}` : ""}`, { cache: "no-store" })
+            fetch(`/api/admin/support?${range}${workspaceId ? `&workspace=${workspaceId}` : ""}`, { cache: "no-store" })
                 .then((r) => r.json())
                 .then((d) => (setTickets(d.tickets ?? []), setConfigured(d.configured !== false)))
                 .catch(() => setTickets([])),
-        [workspaceId],
+        [workspaceId, range],
     );
     useEffect(() => {
         load();
         const sp = new URLSearchParams(window.location.search);
         const id = sp.get("ticket") || sp.get("support");
         if (id) {
+            setDeepLink(true);
             // opened from the ticket e-mail: show it whatever its status, and scroll to it
             setOpen(id);
             setFilter("all");
@@ -84,12 +90,13 @@ export function SupportAdmin({ workspaceId, query = "" }: { workspaceId?: string
         <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
                 <Select className="w-[220px]" value={filter} onChange={(e) => setFilter(e.target.value)} options={[{ value: "open_any", label: "Not resolved" }, { value: "open", label: "Open" }, { value: "in_progress", label: "In progress" }, { value: "waiting", label: "Waiting for customer" }, { value: "resolved", label: "Resolved" }, { value: "all", label: "All tickets" }]} />
+                <DateRangePicker className="ml-auto" align="end" />
                 <Button size="sm" variant="ghost" icon={RefreshCw} onClick={load}>
                     Refresh
                 </Button>
             </div>
             {list.length === 0 ? (
-                <EmptyState icon={LifeBuoy} title="No tickets here" description="New tickets from the setup guide, the help assistant and Help & support appear here and are e-mailed to the team." />
+                <EmptyState icon={LifeBuoy} title="No tickets in this period" description="New tickets from the setup guide, the help assistant and Help & support appear here and are e-mailed to the team." />
             ) : (
                 <div className="glass divide-y rounded-2xl" style={{ borderColor: "var(--line)" }}>
                     {list.map((t) => (

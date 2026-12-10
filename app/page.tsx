@@ -1,7 +1,6 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { Logo, LogoMark } from "@/components/brand/logo";
 import {
@@ -12,6 +11,7 @@ import {
     Sparkles,
 } from "lucide-react";
 import { FaEnvelope, FaPhoneAlt, FaRobot, FaWhatsapp } from "react-icons/fa";
+import { HowItWorks, ProductTour } from "@/components/landing/product-tour";
 import { AuthForms } from "@/components/auth/auth-forms";
 import { ThemeToggle } from "@/components/platform/theme";
 
@@ -149,7 +149,7 @@ export default function LandingPage() {
             </header>
 
             {/* Hero */}
-            <section id="top" className="relative mx-auto grid max-w-[1720px] grid-cols-1 items-center gap-12 px-4 pb-16 pt-28 sm:px-8 lg:px-12 lg:min-h-screen lg:grid-cols-[1.05fr_minmax(400px,0.95fr)] lg:gap-16 lg:pb-20 lg:pt-24">
+            <section id="top" className="relative mx-auto grid max-w-[1720px] grid-cols-1 items-center gap-12 px-4 pb-16 pt-28 sm:px-8 lg:px-12 lg:grid-cols-[1.05fr_minmax(400px,0.95fr)] lg:gap-16 lg:pb-20 lg:pt-32">
                 <div className="flex flex-col text-center lg:text-left">
                     <div
                         className="mb-6 inline-flex w-fit items-center gap-2 self-center rounded-md px-2.5 py-1 text-[12px] font-medium lg:self-start"
@@ -210,11 +210,11 @@ export default function LandingPage() {
                             Start your workspace <ArrowRight size={16} />
                         </button>
                         <button
-                            onClick={() => scrollTo("features")}
+                            onClick={() => scrollTo("product")}
                             className="inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-medium text-fg transition-colors hover:bg-tint/[0.06] hover:text-fg"
                             style={{ background: "rgb(var(--tint) / 0.03)", border: "1px solid rgb(var(--tint) / 0.1)" }}
                         >
-                            Explore the platform <ArrowUpRight size={15} />
+                            See the product <ArrowUpRight size={15} />
                         </button>
                     </div>
 
@@ -256,6 +256,8 @@ export default function LandingPage() {
                 </div>
             </section>
 
+            <ProductTour />
+
             {/* Platform / channels */}
             <section id="features" className="relative border-t px-4 py-20 sm:px-8 lg:px-12 sm:py-24" style={{ borderColor: "rgb(var(--tint) / 0.06)" }}>
                 <div className="mx-auto max-w-[1720px]">
@@ -285,10 +287,6 @@ export default function LandingPage() {
                                 }}
                             >
                                 <div
-                                    className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full opacity-20 blur-3xl transition-opacity group-hover:opacity-40"
-                                    style={{ background: color }}
-                                />
-                                <div
                                     className="mb-5 flex h-10 w-10 items-center justify-center rounded-xl"
                                     style={{ background: `${color}1A`, color, border: `1px solid ${color}33` }}
                                 >
@@ -306,6 +304,8 @@ export default function LandingPage() {
                     </div>
                 </div>
             </section>
+
+            <HowItWorks />
 
             {/* Footer */}
             <footer className="border-t px-4 py-12 sm:px-8 lg:px-12" style={{ borderColor: "rgb(var(--tint) / 0.06)", background: "rgb(var(--canvas))" }}>

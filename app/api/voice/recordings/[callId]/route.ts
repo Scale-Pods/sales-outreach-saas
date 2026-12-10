@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { storedCredential, vapi } from "@/lib/voice/vapi/server";
 import { db, eq, storage } from "@/lib/supabase/admin";
+import { recordingPublicUrl } from "@/lib/voice/engine/config";
 
 const BUCKET = "voice-recordings";
 
@@ -9,7 +10,7 @@ const BUCKET = "voice-recordings";
  * Plays a call recording: <audio src="/api/voice/recordings/<callId>">.
  * Vapi recordings are private (presigned links that expire), so the first time a recording is
  * played it is copied from Vapi into our Supabase Storage bucket (<workspace>/<call>.wav).
- * n8n also archives every ended call; this is the fallback. Redirects to a 1-hour signed URL.
+ * The engine also archives every ended call; this is the fallback. Redirects to a 1-hour signed URL.
  */
 export const GET = handle(async (_req, ctx: { params: Promise<{ callId: string }> }) => {
     const s = await requireRealWorkspace();
@@ -33,7 +34,7 @@ export const GET = handle(async (_req, ctx: { params: Promise<{ callId: string }
     const bytes = await audio.arrayBuffer();
     try {
         await storage.upload(BUCKET, path, bytes, audio.headers.get("content-type") || "audio/wav");
-        await db.update(`voice_calls?call_id=${eq(callId)}&workspace_id=${eq(s.workspaceId)}`, { recording_path: path, recording_archived_at: new Date().toISOString() }).catch(() => undefined);
+        await db.update(`voice_calls?call_id=${eq(callId)}&workspace_id=${eq(s.workspaceId)}`, { recording_path: path, recording_url: recordingPublicUrl(path), recording_archived_at: new Date().toISOString() }).catch(() => undefined);
         return NextResponse.redirect(await storage.signedUrl(BUCKET, path), 302);
     } catch {
         // bucket / column missing: still play it

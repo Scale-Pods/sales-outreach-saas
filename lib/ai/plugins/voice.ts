@@ -1,0 +1,83 @@
+/**
+ * Voice calling domain plugin: ScalePods AI knows the voice setup, reads the workspace's live setup
+ * state and can open a support ticket. (Replaces the separate Help chat widget.)
+ */
+import type { AgentDomainPlugin } from '@/lib/ai/core/registry';
+import { auth } from '@/lib/supabase/admin';
+import { getSetupStatus } from '@/lib/voice/setup/setup-status';
+import { CATEGORIES, createTicket } from '@/lib/support/server';
+
+const GUIDANCE = `VOICE CALLING (AI voice agents that phone the customer's leads on their own Vapi + Twilio accounts):
+- For "why" questions about calls or setup, call \`get_voice_setup_status\` first; it usually shows the cause.
+- If you can't solve it, or something looks broken on ScalePods' side, offer a support ticket. Call \`create_support_ticket\` only after the user agrees or asks for a person. Write it so a developer needs no follow-up question.
+- Never ask for API keys, passwords or card numbers in chat; keys are pasted only into the app's own fields.
+
+Setup order (the setup guide follows it): 1 create Vapi account AND add a card on Vapi + turn on Auto-reload (balance below $5 → recharge $10); Vapi does not let apps read billing, so the user ticks both confirmations in the same step → 2 paste Vapi PRIVATE key (Agent studio → Setup, card "Connect your Vapi private API key") → 3 create Twilio account → 4 paste Twilio Account SID + Auth Token → 5 upgrade Twilio (add a card; trial accounts can only call verified numbers) → 6 get a phone number (Buy in any country Twilio offers, or import an existing Twilio number; it is added to Vapi automatically) → 7 connect the customer’s own AI key (Anthropic recommended, or OpenAI) for call analysis → 8 pick a template → 9 edit, press "Deploy to Vapi", test with "Call me", then the green Finish → 10 create a campaign (agent, number, days, hours) → 11 inside the campaign press "Download template" (Excel made for the agent) → 12 fill one lead per row, phone with + and country code (the phone column is Text so Excel keeps every digit) → 13 drop the file on the upload box, check the column matching, press Upload → 14 press the green Launch (calls start within a minute inside calling hours, 4 at a time) → 15 watch the live cards and click a lead to see its calls → 16 Call logs + Automation runs. While the guide runs it greys out the page except the area for the current step; clicks elsewhere are blocked until the user minimises the guide.
+Knowledge base (Agent studio → agent → "Prompt & knowledge"): website crawl, FAQs, document upload (PDF/TXT/MD/CSV) and pasted text, saved per agent. At Deploy, FAQs, pasted text, documents and website text (up to about 24,000 characters, FAQs first) are written into the live prompt; anything beyond that is found during the call with the search_knowledge_base tool. Change the knowledge base, then press Deploy again. At least one ready source is required. "Ask AI to write or update the prompt" reads the agent basics, current prompt, variables, tools and every knowledge source. Direction: outbound uses the system prompt; inbound and "both" have a separate inbound script that asks the caller for name, number, e-mail and details; "both" creates two assistants in Vapi (campaigns use the outbound one, the number answers with the inbound one).
+Variables: {{name}} placeholders in the first message / system prompt / voicemail. The text is a template and is never rewritten; each call fills the blanks with that lead's values (agent_name and business_name come from the agent). Adding an own variable (e.g. {{city}}) adds that column to the campaign's leads template; download the template again after adding one. Empty cells leave the blank empty. Leads already uploaded keep their old details (re-upload does not overwrite them). Edits save instantly but the live Vapi agent only changes after pressing Deploy again.
+
+Common problems and fixes:
+- Campaign is live but no calls: check calling days/hours and timezone in the campaign schedule (calls only go out inside them), the campaign has leads and is not paused, the agent is deployed and has a phone number, Vapi has credits, Twilio is upgraded (trial accounts only call verified numbers). Up to 4 calls run at the same time; the next starts when one ends.
+- Phone numbers: leads need + and the country code (e.g. +919373329763). Excel turns long numbers into 9.19373E+11 and loses digits — download the Excel template from the campaign (phone column is text) or format the column as Text. "Country for numbers without +" adds the code when missing.
+- UK / EU / many countries need an address and a regulatory bundle before Twilio sells a number. In Phone numbers → Buy, numbers that need it show "address required"; the "Compliance" wizard collects business details, address and documents and submits the bundle to Twilio (approval usually 1–3 business days), then the number can be bought with it.
+- Call analysis: presets (B2B sales, Real estate, Recruiting, Collections, Appointments, Feedback, Insurance, Loans, Admissions, Healthcare, Home services, Automotive, Order confirmation, Inbound reception) or "Build your own" in the agent's Call analysis step. Every preset handles voicemail, AI call screeners, gatekeepers, no answer, wrong numbers and do-not-call. E-mail alerts: same step, add addresses and pick which stages trigger an e-mail.
+- A real conversation longer than ~18 s marks the lead as "contacted" and it is never called again. Voicemail, gatekeepers and AI call screeners don't count as picked up (chosen per agent in Call analysis → "Calls that don't count as picked up"); those leads stay in the queue. Never use the internal term "call_reply_track" with users; say "contacted" or "real conversation".
+- Vapi billing errors on calls → add credits/card in Vapi and turn on auto-recharge.
+- Voices: only voices with a preview are listed; some providers (MiniMax, Hume, Inworld) need that provider's key in Vapi → Integrations.`;
+
+export const voicePlugin: AgentDomainPlugin = {
+  id: 'voice',
+  label: 'Voice calling',
+  enabled: true,
+  systemGuidance: GUIDANCE,
+  kbCategories: ['voice_agents'],
+  routes: [
+    { route: '/dashboard/voice', label: 'Voice overview', description: 'Live calls and today\'s numbers' },
+    { route: '/dashboard/voice/setup', label: 'Agent studio', description: 'Vapi, Twilio, phone numbers, AI key, agents and templates' },
+    { route: '/dashboard/voice/campaigns', label: 'Voice campaigns', description: 'Create, upload leads, schedule, launch, pause' },
+    { route: '/dashboard/voice/logs', label: 'Call logs', description: 'Recordings, transcripts, AI notes and automation runs' },
+    { route: '/dashboard/voice/analytics', label: 'Voice analytics', description: 'Outcomes, answer rate, best hours, cost' },
+  ],
+  tools: [
+    {
+      name: 'get_voice_setup_status',
+      description:
+        'Live voice setup state of this workspace: Vapi / Twilio / AI key connections, phone numbers, agents, campaigns and recent billing errors.',
+      parameters: { type: 'object', properties: {} },
+      tier: 'free',
+      creditWeight: 0,
+      stepLabelStart: 'Checking your voice setup...',
+      stepLabelDone: 'Checked your voice setup',
+      async execute(_args, ctx) {
+        return { ok: true, data: await getSetupStatus(ctx.workspaceId) };
+      },
+    },
+    {
+      name: 'create_support_ticket',
+      description:
+        'Open a support ticket for the ScalePods developer team (they are e-mailed and reply inside the app). Only after the user agrees or asks for human help.',
+      parameters: {
+        type: 'object',
+        properties: {
+          subject: { type: 'string', description: 'Short title' },
+          message: { type: 'string', description: 'What the user tried, what happened, what they expected, any error text' },
+          category: { type: 'string', enum: [...CATEGORIES] },
+          priority: { type: 'string', enum: ['low', 'normal', 'high', 'urgent'] },
+        },
+        required: ['subject', 'message', 'category', 'priority'],
+      },
+      tier: 'free',
+      creditWeight: 0,
+      stepLabelStart: 'Opening a support ticket...',
+      stepLabelDone: 'Opened a support ticket',
+      async execute(args, ctx) {
+        const user = await auth.getUser(ctx.userId).catch(() => null);
+        const t = await createTicket(
+          { workspaceId: ctx.workspaceId, userId: ctx.userId, email: String(user?.email || '') },
+          { subject: String(args.subject || ''), message: String(args.message || ''), category: String(args.category || 'other'), priority: String(args.priority || 'normal'), source: 'chat' },
+        );
+        return { ok: true, data: { ticket_number: t.number, emailed: t.emailed, replies_at: '/dashboard/support' } };
+      },
+    },
+  ],
+};

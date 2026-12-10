@@ -26,8 +26,8 @@ const OPENAI_DEFAULT = "gpt-5";
 
 /**
  * The customer's own Anthropic / OpenAI key for call analysis. After every call the app's call analysis
- * workflow sends the transcript to this key (instead of ScalePods' shared key), so analysis is
- * billed to the customer's AI account and never stops because of a shared limit.
+ * workflow sends the transcript to this key and no other, so analysis is
+ * billed to the customer's own AI account.
  */
 export function AiKeyCard({ compact = false }: { compact?: boolean }) {
     const { records, connect, disconnect } = useCredentials();
@@ -95,7 +95,7 @@ export function AiKeyCard({ compact = false }: { compact?: boolean }) {
                         size="sm"
                         variant="ghost"
                         icon={Trash2}
-                        onClick={() => saved && disconnect(saved).then(() => toast("AI key removed", { description: "Calls are analysed with ScalePods' shared AI until you add a key again.", tone: "info" }))}
+                        onClick={() => saved && disconnect(saved).then(() => toast("AI key removed", { description: "Calls are not analysed until you add a key again.", tone: "info" }))}
                     >
                         Remove
                     </Button>
@@ -138,7 +138,17 @@ export function AiKeyCard({ compact = false }: { compact?: boolean }) {
                     </div>
                 );
             })()}
-            {!compact && <CostEstimate focus="ai" aiModel={finalModel} />}
+            {!compact && (
+                <CostEstimate
+                    stage="ai"
+                    aiModel={finalModel}
+                    onPickModel={(m) => {
+                        const p: Provider = m.startsWith("claude") ? "anthropic" : "openai";
+                        setProvider(p);
+                        setModel(m);
+                    }}
+                />
+            )}
             <div className="flex flex-wrap items-center gap-2">
                 <Button variant="primary" icon={ShieldCheck} loading={busy} disabled={key.trim().length < 10 || !finalModel} onClick={save}>
                     Verify &amp; connect

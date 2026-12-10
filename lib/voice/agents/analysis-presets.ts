@@ -9,6 +9,7 @@
  *    tools, behaviour) per industry, each linked to its matching analysis preset.
  */
 import type { AgentAnalysis, AgentConfig, AgentVoice } from "./agent";
+import { inboundGreetingFor, inboundScriptFor } from "./inbound-scripts";
 
 /* ───────────────────────── Call analysis presets ───────────────────────── */
 
@@ -24,7 +25,7 @@ export type AnalysisPreset = {
 const NO_CONTACT_LABELS = ["dnd", "voicemail", "gatekeeper", "ai_screener", "no_answer"];
 const NO_CONTACT_STATUSES = ["Wrong Number", "DND", "Gatekeeper", "Voicemail", "No Answer"];
 
-const READ_FIRST = `Read the whole transcript before deciding. Only lines spoken by a live human count as the prospect's words — recorded greetings, phone menus, carrier messages and call-screening assistants are NOT the prospect. Ignore what the agent says when judging sentiment.`;
+const READ_FIRST = `Read the whole transcript before deciding. The call may be one the agent placed or one the person made to the agent. Only lines spoken by a live human count as the prospect's words — recorded greetings, phone menus, carrier messages and call-screening assistants are NOT the prospect. Ignore what the agent says when judging sentiment.`;
 
 const WHO_PICKED_UP = `STEP 1 — WHO PICKED UP (always check this first)
 - Voicemail / answering machine ("leave a message", "after the tone", "is not available", "the person you are calling", mailbox full) → sentiment "voicemail", is_voicemail true, lead status "Voicemail".
@@ -230,6 +231,240 @@ Set interest_score to the score × 10 when a score was given. In the note always
             ),
         },
     },
+    {
+        id: "insurance",
+        name: "Insurance renewals & quotes",
+        description: "Renewals, new quotes, advisor calls, lapsed policies.",
+        color: "#FDA4AF",
+        analysis: {
+            sentiment_labels: [...["positive", "curious", "neutral", "hesitant", "negative"], ...NO_CONTACT_LABELS],
+            lead_statuses: [...["Renewal Confirmed", "Advisor Call Booked", "Quote Requested", "Callback", "Already Renewed Elsewhere", "Not Interested"], ...NO_CONTACT_STATUSES],
+            positive_labels: ["positive", "curious"],
+            short_call_seconds: 10,
+            analysis_prompt: analysisPrompt(
+                `You are an insurance call analyst for {{company}}. You review calls between the AI voice agent {{agent_name}} and policy holders and people who asked for a quote.`,
+                `STEP 3 — SENTIMENT OF A REAL CONVERSATION
+- positive: wants to renew or buy, agrees to an advisor call.
+- curious: asks about premium, cover or claims.
+- neutral: polite, no decision.
+- hesitant: price concern or comparing insurers.
+- negative: refuses or is annoyed.
+
+STEP 4 — LEAD STATUS (first rule that matches wins)
+1. Agrees to renew now or says payment will be made → "Renewal Confirmed".
+2. A date/time with an advisor was agreed → "Advisor Call Booked" (fill appointment_time).
+3. Asks for a quote or premium details to be sent → "Quote Requested".
+4. Asks to be called later → "Callback".
+5. Already renewed or bought with another insurer → "Already Renewed Elsewhere".
+6. Explicit rejection → "Not Interested".
+In the note always capture: policy type, renewal date, current insurer, premium concern, claim history mentioned.`,
+            ),
+        },
+    },
+    {
+        id: "loan",
+        name: "Loan & credit qualification",
+        description: "Eligibility, documents, advisor calls and drop-offs.",
+        color: "#FCA5A5",
+        analysis: {
+            sentiment_labels: [...["positive", "curious", "neutral", "hesitant", "negative"], ...NO_CONTACT_LABELS],
+            lead_statuses: [...["Documents Requested", "Advisor Call Booked", "Eligible Lead", "Callback", "Not Eligible", "Not Interested"], ...NO_CONTACT_STATUSES],
+            positive_labels: ["positive", "curious"],
+            short_call_seconds: 10,
+            analysis_prompt: analysisPrompt(
+                `You are a lending lead analyst for {{company}}. You review calls between the AI voice agent {{agent_name}} and people who enquired about a loan or credit card.`,
+                `STEP 3 — SENTIMENT OF A REAL CONVERSATION
+- positive: wants the loan and shares details or agrees to next steps.
+- curious: asks about rate, tenure, EMI or documents.
+- neutral: vague, just checking.
+- hesitant: worried about rate, fees or eligibility.
+- negative: refuses or is annoyed.
+
+STEP 4 — LEAD STATUS (first rule that matches wins)
+1. A date/time for an advisor call was agreed → "Advisor Call Booked" (fill appointment_time).
+2. Agrees to send documents or asks for the list → "Documents Requested".
+3. Shares amount, purpose and income and appears to qualify → "Eligible Lead".
+4. Asks to be called later → "Callback".
+5. Clearly does not meet the criteria stated on the call → "Not Eligible".
+6. Explicit rejection → "Not Interested".
+In the note always capture: loan type, amount, purpose, employment, monthly income, existing loans. Never write full ID, card or account numbers.`,
+            ),
+        },
+    },
+    {
+        id: "admissions",
+        name: "Admissions & education enquiries",
+        description: "Counselling sessions, applications, brochures, intake timing.",
+        color: "#C084FC",
+        analysis: {
+            sentiment_labels: [...["positive", "curious", "neutral", "hesitant", "negative"], ...NO_CONTACT_LABELS],
+            lead_statuses: [...["Counselling Booked", "Application Started", "Send Info", "Callback", "Next Intake", "Joined Elsewhere", "Not Interested"], ...NO_CONTACT_STATUSES],
+            positive_labels: ["positive", "curious"],
+            short_call_seconds: 10,
+            analysis_prompt: analysisPrompt(
+                `You are an admissions call analyst for {{company}}. You review calls between the AI voice agent {{agent_name}} and students and parents who enquired about a course or programme.`,
+                `STEP 3 — SENTIMENT OF A REAL CONVERSATION
+- positive: wants to apply or attend counselling.
+- curious: asks about syllabus, fees, placements or eligibility.
+- neutral: polite, undecided.
+- hesitant: fees, timing or needs to ask family.
+- negative: refuses or is annoyed.
+
+STEP 4 — LEAD STATUS (first rule that matches wins)
+1. A counselling session date/time was agreed → "Counselling Booked" (fill appointment_time).
+2. Says they will apply or have started applying → "Application Started".
+3. Asks for brochure or fee details → "Send Info".
+4. Wants a later batch or year → "Next Intake".
+5. Asks to be called later → "Callback".
+6. Already enrolled somewhere else → "Joined Elsewhere".
+7. Explicit rejection → "Not Interested".
+In the note always capture: course of interest, current qualification, preferred intake, mode (online / campus), budget, who decides.`,
+            ),
+        },
+    },
+    {
+        id: "healthcare",
+        name: "Clinic & patient appointments",
+        description: "Confirmed, rescheduled, cancelled and medical callbacks.",
+        color: "#A78BFA",
+        analysis: {
+            sentiment_labels: [...["positive", "neutral", "negative"], ...NO_CONTACT_LABELS],
+            lead_statuses: [...["Confirmed", "Rescheduled", "Cancelled", "Needs Clinical Callback", "Callback"], ...NO_CONTACT_STATUSES],
+            positive_labels: ["positive"],
+            short_call_seconds: 10,
+            analysis_prompt: analysisPrompt(
+                `You are a clinic front-desk call analyst for {{company}}. You review calls between the AI voice agent {{agent_name}} and patients about their appointments.`,
+                `STEP 3 — SENTIMENT OF A REAL CONVERSATION
+- positive: confirms or books a time.
+- neutral: undecided or needs to check.
+- negative: unhappy with the clinic or the call.
+
+STEP 4 — LEAD STATUS (first rule that matches wins)
+1. Describes symptoms or side effects, or asks a medical question → "Needs Clinical Callback"; say it is urgent in next_action if it sounds serious.
+2. Confirms the existing time → "Confirmed" (fill appointment_time).
+3. Agrees a new time → "Rescheduled" (fill appointment_time).
+4. Cancels without a new time → "Cancelled".
+5. Asks to be called later → "Callback".
+In the note always capture: appointment date/time and any preparation question. Keep medical details to the minimum needed for the follow-up.`,
+            ),
+        },
+    },
+    {
+        id: "home_services",
+        name: "Home services & solar",
+        description: "Site surveys, quotes, project timing and ownership.",
+        color: "#FB923C",
+        analysis: {
+            sentiment_labels: [...["hot", "warm", "neutral", "cold", "negative"], ...NO_CONTACT_LABELS],
+            lead_statuses: [...["Site Survey Booked", "Quote Requested", "Warm - Nurture", "Callback", "Not Eligible", "Already Done", "Not Interested"], ...NO_CONTACT_STATUSES],
+            positive_labels: ["hot", "warm"],
+            short_call_seconds: 10,
+            analysis_prompt: analysisPrompt(
+                `You are a home-services lead analyst for {{company}}. You review calls between the AI voice agent {{agent_name}} and homeowners who asked for a quote.`,
+                `STEP 3 — SENTIMENT OF A REAL CONVERSATION
+- hot: wants the work done soon and agrees to a survey.
+- warm: interested but later or comparing quotes.
+- neutral: gives little away.
+- cold: no real plan.
+- negative: refuses or is annoyed.
+
+STEP 4 — LEAD STATUS (first rule that matches wins)
+1. A survey date/time was agreed → "Site Survey Booked" (fill appointment_time).
+2. Asks for a written quote or estimate → "Quote Requested".
+3. Interested but longer timeline → "Warm - Nurture".
+4. Asks to be called later → "Callback".
+5. Rents, is outside the service area or the property is unsuitable → "Not Eligible".
+6. Work already done by someone else → "Already Done".
+7. Explicit rejection → "Not Interested".
+In the note always capture: service needed, property type, owner or tenant, roof / room size or monthly bill, area, timeline.`,
+            ),
+        },
+    },
+    {
+        id: "automotive",
+        name: "Car dealership & test drives",
+        description: "Test drives, showroom visits, quotes, exchange.",
+        color: "#94A3B8",
+        analysis: {
+            sentiment_labels: [...["hot", "warm", "neutral", "cold", "negative"], ...NO_CONTACT_LABELS],
+            lead_statuses: [...["Test Drive Booked", "Quote Requested", "Warm - Nurture", "Callback", "Bought Elsewhere", "Not Interested"], ...NO_CONTACT_STATUSES],
+            positive_labels: ["hot", "warm"],
+            short_call_seconds: 10,
+            analysis_prompt: analysisPrompt(
+                `You are a car-sales lead analyst for {{company}}. You review calls between the AI voice agent {{agent_name}} and people who enquired about a car.`,
+                `STEP 3 — SENTIMENT OF A REAL CONVERSATION
+- hot: wants a test drive or to buy this month.
+- warm: interested, still comparing.
+- neutral: browsing.
+- cold: no plan to buy soon.
+- negative: refuses or is annoyed.
+
+STEP 4 — LEAD STATUS (first rule that matches wins)
+1. A test drive or showroom visit date/time was agreed → "Test Drive Booked" (fill appointment_time).
+2. Asks for price, on-road quote or finance offer → "Quote Requested".
+3. Interested but later → "Warm - Nurture".
+4. Asks to be called later → "Callback".
+5. Already bought another car → "Bought Elsewhere".
+6. Explicit rejection → "Not Interested".
+In the note always capture: model and variant, budget, exchange vehicle, finance need, timeline.`,
+            ),
+        },
+    },
+    {
+        id: "cod_orders",
+        name: "Order confirmation (COD / D2C)",
+        description: "Confirmed, address changes, cancellations and fake orders.",
+        color: "#2DD4BF",
+        analysis: {
+            sentiment_labels: [...["positive", "neutral", "negative"], ...NO_CONTACT_LABELS],
+            lead_statuses: [...["Order Confirmed", "Address Updated", "Cancelled", "Not Ordered", "Callback"], ...NO_CONTACT_STATUSES],
+            positive_labels: ["positive"],
+            short_call_seconds: 10,
+            analysis_prompt: analysisPrompt(
+                `You are an order-confirmation call analyst for {{company}}. You review calls between the AI voice agent {{agent_name}} and customers who placed a cash-on-delivery order.`,
+                `STEP 3 — SENTIMENT OF A REAL CONVERSATION
+- positive: confirms the order.
+- neutral: unsure or needs to check.
+- negative: cancels, complains or denies the order.
+
+STEP 4 — LEAD STATUS (first rule that matches wins)
+1. Says they never placed the order → "Not Ordered".
+2. Cancels the order → "Cancelled" (put the reason in the note).
+3. Confirms but corrects the address or phone → "Address Updated".
+4. Confirms as is → "Order Confirmed".
+5. Asks to be called later → "Callback".
+In the note always capture: order id, the corrected address if any, preferred delivery time, cancellation reason.`,
+            ),
+        },
+    },
+    {
+        id: "reception",
+        name: "Inbound reception & support",
+        description: "Questions answered, messages, transfers, bookings, complaints.",
+        color: "#22D3EE",
+        analysis: {
+            sentiment_labels: [...["positive", "neutral", "negative"], ...NO_CONTACT_LABELS],
+            lead_statuses: [...["Resolved", "Appointment Booked", "Message Taken", "Transferred", "Sales Enquiry", "Complaint"], ...NO_CONTACT_STATUSES],
+            positive_labels: ["positive"],
+            short_call_seconds: 10,
+            analysis_prompt: analysisPrompt(
+                `You are a front-desk call analyst for {{company}}. You review calls between the AI voice agent {{agent_name}} and people who phoned the business.`,
+                `STEP 3 — SENTIMENT OF A REAL CONVERSATION
+- positive: the caller got what they needed or wants to go ahead.
+- neutral: information only.
+- negative: frustrated or complaining.
+
+STEP 4 — LEAD STATUS (first rule that matches wins)
+1. Unhappy about a product, service or earlier contact → "Complaint".
+2. A date/time was agreed → "Appointment Booked" (fill appointment_time).
+3. The call was handed to a person → "Transferred".
+4. Interested in buying or asking for a quote → "Sales Enquiry".
+5. Left a message or needs a call back → "Message Taken".
+6. Question answered, nothing else needed → "Resolved".
+In the note always capture: caller name, callback number, e-mail if given, why they called, what was promised.`,
+            ),
+        },
+    },
 ];
 
 export const presetById = (id?: string | null) => ANALYSIS_PRESETS.find((p) => p.id === id);
@@ -363,6 +598,9 @@ const T = (
         direction: "outbound",
         firstMessage,
         systemPrompt: script(s),
+        templateId: id,
+        inboundSystemPrompt: inboundScriptFor(id),
+        inboundFirstMessage: inboundGreetingFor(id),
         voice,
         voicemail: true,
         voicemailMessage: `Hi {{first_name}}, this is {{agent_name}} from {{business_name}} calling about ${s.gatekeeperReason}. I'll try you again soon — have a great day.`,
@@ -493,7 +731,7 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
         }),
 
     /* ── Healthcare & services ── */
-    T("clinic_reminder", "Clinic appointment reminder", "Healthcare", "#A78BFA", "Confirms, reschedules or cancels patient appointments and shares preparation notes.", "appointments", "Savannah", V("Savannah", "female", "American"),
+    T("clinic_reminder", "Clinic appointment reminder", "Healthcare", "#A78BFA", "Confirms, reschedules or cancels patient appointments and shares preparation notes.", "healthcare", "Savannah", V("Savannah", "female", "American"),
         "Hi, may I speak with {{first_name}}? This is {{agent_name}} from {{business_name}}, calling about your appointment on {{appointment_time}}.",
         {
             role: "a patient coordinator",
@@ -504,7 +742,7 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
             extra: ["Do not discuss medical details, results or diagnoses — say the clinic team will cover that.", "If it is a medical emergency, tell them to call local emergency services."],
         },
         { tools: { transfer: true } as AgentConfig["tools"] }),
-    T("home_services", "Home services / solar lead", "Home services", "#FB923C", "Qualifies home-owner leads (solar, roofing, HVAC, interiors) and books a site survey.", "sales", "Kai", V("Kai", "male", "American"),
+    T("home_services", "Home services / solar lead", "Home services", "#FB923C", "Qualifies home-owner leads (solar, roofing, HVAC, interiors) and books a site survey.", "home_services", "Kai", V("Kai", "male", "American"),
         "Hi {{first_name}}, this is {{agent_name}} from {{business_name}}. You requested a quote recently — do you have a minute so we can get it right?",
         {
             role: "a home-improvement advisor",
@@ -529,7 +767,7 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
             gatekeeperReason: "an account matter (never mention money to anyone else)",
             extra: ["Never threaten, shame or pressure. Never discuss the debt with anyone other than {{first_name}}.", "If they say they are in financial hardship, be empathetic and note it."],
         }),
-    T("insurance", "Insurance renewal & quotes", "Finance", "#FDA4AF", "Calls policy holders before renewal or new quote requests; books a call with an advisor.", "sales", "Dan", V("Dan", "male", "British"),
+    T("insurance", "Insurance renewal & quotes", "Finance", "#FDA4AF", "Calls policy holders before renewal or new quote requests; books a call with an advisor.", "insurance", "Dan", V("Dan", "male", "British"),
         "Hi {{first_name}}, it's {{agent_name}} from {{business_name}}. I'm calling about your insurance — do you have two minutes?",
         {
             role: "an insurance advisor",
@@ -541,7 +779,7 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
             extra: ["Do not quote prices or give regulated advice — the licensed advisor does that."],
         },
         { tools: { bookMeeting: true } as AgentConfig["tools"] }),
-    T("loan", "Loan / credit lead qualification", "Finance", "#FCA5A5", "Qualifies loan or credit-card leads by purpose, amount, income and documents.", "sales", "Sagar", V("Sagar", "male", "Indian"),
+    T("loan", "Loan / credit lead qualification", "Finance", "#FCA5A5", "Qualifies loan or credit-card leads by purpose, amount, income and documents.", "loan", "Sagar", V("Sagar", "male", "Indian"),
         "Hi {{first_name}}, this is {{agent_name}} from {{business_name}}, regarding your loan enquiry. Is this a good time?",
         {
             role: "a loan advisor",
@@ -554,7 +792,7 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
         }),
 
     /* ── Education ── */
-    T("admissions", "Admissions counsellor", "Education", "#C084FC", "Calls course / program enquiries, understands goals and books a counselling session.", "sales", "Zoe", V("Zoe", "female", "American"),
+    T("admissions", "Admissions counsellor", "Education", "#C084FC", "Calls course / program enquiries, understands goals and books a counselling session.", "admissions", "Zoe", V("Zoe", "female", "American"),
         "Hi {{first_name}}, this is {{agent_name}} from {{business_name}}. You enquired about one of our programs — do you have a few minutes?",
         {
             role: "an admissions counsellor",
@@ -567,7 +805,7 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
         { tools: { bookMeeting: true } as AgentConfig["tools"] }),
 
     /* ── Automotive ── */
-    T("auto", "Car dealership test-drive", "Automotive", "#94A3B8", "Follows up car enquiries, learns preferences and trade-in, books a test drive.", "sales", "Zac", V("Zac", "male", "American"),
+    T("auto", "Car dealership test-drive", "Automotive", "#94A3B8", "Follows up car enquiries, learns preferences and trade-in, books a test drive.", "automotive", "Zac", V("Zac", "male", "American"),
         "Hi {{first_name}}, it's {{agent_name}} from {{business_name}}. You were looking at one of our cars — would you like to book a test drive?",
         {
             role: "a sales consultant at a car dealership",
@@ -580,7 +818,7 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
         { tools: { bookMeeting: true } as AgentConfig["tools"] }),
 
     /* ── E-commerce ── */
-    T("cod_confirm", "Order confirmation (COD / D2C)", "E-commerce", "#2DD4BF", "Confirms cash-on-delivery orders and address before dispatch, cuts RTO.", "appointments", "Rohan", V("Rohan", "male", "Indian"),
+    T("cod_confirm", "Order confirmation (COD / D2C)", "E-commerce", "#2DD4BF", "Confirms cash-on-delivery orders and address before dispatch, cuts RTO.", "cod_orders", "Rohan", V("Rohan", "male", "Indian"),
         "Hi {{first_name}}, this is {{agent_name}} from {{business_name}}. I'm calling to confirm your order {{order_id}} — is this a good moment?",
         {
             role: "an order confirmation executive",
@@ -601,7 +839,7 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
             gatekeeperReason: "their recent experience with {{business_name}}",
             extra: ["Do not argue with or defend against feedback — just listen and thank them."],
         }),
-    T("receptionist", "Inbound receptionist", "Support", "#22D3EE", "Answers inbound calls 24/7, answers FAQs from your knowledge base and transfers or takes a message.", "sales", "Clara", V("Clara", "female", "American"),
+    T("receptionist", "Inbound receptionist", "Support", "#22D3EE", "Answers inbound calls 24/7, answers FAQs from your knowledge base and transfers or takes a message.", "reception", "Clara", V("Clara", "female", "American"),
         "Thank you for calling {{business_name}}, this is {{agent_name}}. How can I help you today?",
         {
             role: "the front-desk receptionist",

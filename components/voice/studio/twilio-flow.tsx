@@ -1,14 +1,14 @@
 "use client";
 
+import { confirmDialog } from "@/components/platform/dialogs";
 import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowRight, Check, Download, Globe2, LifeBuoy, Phone, PhoneCall, RefreshCw, Search, ShoppingCart, Trash2, ShieldCheck } from "lucide-react";
-import { openHelp } from "@/components/help/help-center";
+import { openHelp } from "@/components/support/open-help";
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, SecretInput, Select, Toggle, toast } from "@/components/saas/ui";
 import { useVoiceApi } from "@/lib/voice/vapi/client";
 import type { VapiNumber } from "@/lib/voice/vapi/client";
 import type { VoiceAgent } from "@/lib/voice/agents/templates";
 import { ComplianceBundles, ComplianceWizard, bundleStatus } from "./compliance-wizard";
-import { CostEstimate } from "./cost-estimate";
 import type { Bundle, TwAddress } from "./compliance-wizard";
 
 const ACCENT = "#8B5CF6";
@@ -74,7 +74,6 @@ export function TwilioConnect({ onVerified }: { onVerified?: (s: TwilioStatus) =
                     </Button>
                 </div>
             )}
-            {!api.twilioConnected && <CostEstimate focus="twilio" />}
             {status?.type === "Trial" && (
                 <Callout tone="amber" title="This is a Twilio trial account">
                     Trial accounts can only call numbers you have verified in Twilio, and callers hear a trial message first. Upgrade in the Twilio Console (add a card and balance) before calling real leads.
@@ -496,7 +495,7 @@ export function VapiNumbersPanel({ agents }: { agents: VoiceAgent[] }) {
                                                 icon={Trash2}
                                                 aria-label="Remove from Vapi"
                                                 onClick={async () => {
-                                                    if (!window.confirm(`Remove ${n.number} from Vapi? (It stays in your Twilio account.)`)) return;
+                                                    if (!(await confirmDialog({ title: `Remove ${n.number} from Vapi?`, description: "It stays in your Twilio account.", confirmLabel: "Remove", danger: true }))) return;
                                                     try {
                                                         await api.removeNumber(n.id);
                                                         load();

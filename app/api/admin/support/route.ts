@@ -1,3 +1,4 @@
+import { rangeFilter, readRange } from "@/lib/date-range";
 import { HttpError, handle } from "@/lib/platform/api";
 import { SupabaseError, db, eq } from "@/lib/supabase/admin";
 import { auditAdmin, requirePlatformAdmin } from "@/lib/admin/server";
@@ -6,8 +7,9 @@ import { auditAdmin, requirePlatformAdmin } from "@/lib/admin/server";
 export const GET = handle(async (req) => {
     await requirePlatformAdmin();
     const ws = new URL(req.url).searchParams.get("workspace"); // ?workspace=<id> → one client's tickets
+    const dates = rangeFilter("updated_at", readRange(new URL(req.url).searchParams));
     try {
-        const tickets = await db.get<any[]>(`support_tickets?${ws ? `workspace_id=${eq(ws)}&` : ""}select=*,workspaces(name)&order=created_at.desc&limit=${ws ? 100 : 500}`);
+        const tickets = await db.get<any[]>(`support_tickets?${ws ? `workspace_id=${eq(ws)}&` : ""}select=*,workspaces(name)${dates}&order=created_at.desc&limit=${ws ? 100 : 500}`);
         return { configured: true, tickets };
     } catch (e) {
         if (e instanceof SupabaseError && (e.status === 404 || e.code === "PGRST205")) return { configured: false, tickets: [] };

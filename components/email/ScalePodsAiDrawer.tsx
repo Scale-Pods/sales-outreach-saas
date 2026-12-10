@@ -859,7 +859,7 @@ export function ScalePodsAiDrawer({
       {/* Backdrop + Smooth Width/Opacity Drawer (transform: none at rest so nested modals/popovers never clip) */}
       <div
         aria-hidden={!isOpen}
-        className={`fixed inset-0 z-50 flex justify-end transition-opacity duration-200 ease-out ${
+        className={`fixed inset-0 z-[320] flex justify-end transition-opacity duration-200 ease-out ${
           isOpen ? 'opacity-100 pointer-events-auto bg-tint/[0.04]' : 'opacity-0 pointer-events-none bg-transparent'
         }`}
         onClick={(e) => {

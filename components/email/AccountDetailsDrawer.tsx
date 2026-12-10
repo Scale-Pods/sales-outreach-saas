@@ -1,5 +1,6 @@
 'use client';
 
+import { promptDialog } from "@/components/platform/dialogs";
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { SupabaseEmailAccount, CustomTrackingDomainRecord } from '@/lib/email/types';
@@ -104,7 +105,7 @@ export function AccountDetailsDrawer({
 
   if (!account) return null;
 
-  const applyFormat = (tag: 'b' | 'i' | 'u' | 'a') => {
+  const applyFormat = async (tag: 'b' | 'i' | 'u' | 'a') => {
     const el = sigRef.current;
     if (!el) return;
     const start = el.selectionStart;
@@ -112,7 +113,7 @@ export function AccountDetailsDrawer({
     const selected = signatureHtml.slice(start, end) || (tag === 'a' ? 'Website' : 'text');
     let wrapped = `<${tag}>${selected}</${tag}>`;
     if (tag === 'a') {
-      const url = window.prompt('Enter link URL:', 'https://');
+      const url = await promptDialog({ title: 'Add a link', initial: 'https://', confirmLabel: 'Add link' });
       if (!url) return;
       wrapped = `<a href="${url}">${selected}</a>`;
     }

@@ -1,9 +1,10 @@
 "use client";
 
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronUp, LifeBuoy, MessageCircleQuestion, Plus, RefreshCw } from "lucide-react";
 import { Badge, Button, EmptyState, fmtDate } from "@/components/saas/ui";
-import { openHelp } from "@/components/help/help-center";
+import { openHelp } from "@/components/support/open-help";
 
 type Ticket = { id: string; ticket_number: number; subject: string; message: string; category: string; priority: string; status: string; replies: { from: string; text: string; at: string }[]; created_at: string; updated_at: string };
 const STATUS: Record<string, { tone: "amber" | "blue" | "violet" | "green"; label: string }> = {
@@ -15,18 +16,20 @@ const STATUS: Record<string, { tone: "amber" | "blue" | "violet" | "green"; labe
 
 /** The workspace's real support tickets (Supabase) with the developer team's replies. */
 export function MyTickets() {
+    const { query } = useDateRange();
     const [tickets, setTickets] = useState<Ticket[] | null>(null);
     const [open, setOpen] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
     const load = () => {
         setLoading(true);
-        fetch("/api/support/tickets", { cache: "no-store" })
+        fetch(`/api/support/tickets?${query}`, { cache: "no-store" })
             .then((r) => r.json())
             .then((d) => setTickets(d.tickets ?? []))
             .catch(() => setTickets([]))
             .finally(() => setLoading(false));
     };
-    useEffect(load, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    useEffect(load, [query]);
 
     return (
         <div className="space-y-4">
@@ -35,7 +38,8 @@ export function MyTickets() {
                     <h2 className="text-[18px] font-semibold text-fg">Your support tickets</h2>
                     <p className="text-[12.5px] text-fg-3">Our developer team gets every ticket by e-mail and answers here.</p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                    <DateRangePicker />
                     <Button variant="ghost" icon={RefreshCw} loading={loading} onClick={load} aria-label="Refresh" />
                     <Button variant="secondary" icon={MessageCircleQuestion} onClick={() => openHelp({ tab: "chat" })}>
                         Ask the assistant
@@ -46,7 +50,7 @@ export function MyTickets() {
                 </div>
             </div>
             {tickets && tickets.length === 0 ? (
-                <EmptyState icon={LifeBuoy} title="No tickets yet" description="Stuck anywhere? Ask the assistant first, it knows the whole setup. Or open a ticket and a developer will help." />
+                <EmptyState icon={LifeBuoy} title="No tickets in this period" description="Stuck anywhere? Ask the assistant first, it knows the whole setup. Or open a ticket and a developer will help." />
             ) : (
                 <div className="glass divide-y rounded-2xl" style={{ borderColor: "var(--line)" }}>
                     {(tickets ?? []).map((t) => {

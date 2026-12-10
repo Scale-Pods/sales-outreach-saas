@@ -1,5 +1,6 @@
 "use client";
 
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, RefreshCw, Rocket, Search, Users } from "lucide-react";
 import { Badge, Button, EmptyState, Input, Page, PageHeader, Select, fmtDate } from "@/components/saas/ui";
@@ -37,6 +38,7 @@ const toneFor = (s: string | null): "green" | "amber" | "red" | "slate" | "viole
 
 /** Leads uploaded to this workspace's voice campaigns, with what happened on their calls (Supabase). */
 export default function LeadsPage() {
+    const { query: dates } = useDateRange();
     const [q, setQ] = useState("");
     const [query, setQuery] = useState("");
     const [status, setStatus] = useState("");
@@ -60,7 +62,7 @@ export default function LeadsPage() {
         if (query) qs.set("q", query);
         if (status) qs.set("status", status);
         if (campaign) qs.set("campaign", campaign);
-        fetch(`/api/voice/leads?${qs}`, { cache: "no-store" })
+        fetch(`/api/voice/leads?${qs}&${dates}`, { cache: "no-store" })
             .then(async (r) => {
                 const d = await r.json().catch(() => ({}));
                 if (!r.ok) throw new Error(d.error || "Could not load leads");
@@ -71,7 +73,8 @@ export default function LeadsPage() {
             .finally(() => setLoading(false));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    useEffect(load, [query, status, campaign, page]);
+    useEffect(load, [query, status, campaign, page, dates]);
+    useEffect(() => setPage(0), [dates]);
 
     const statusOptions = [
         { value: "", label: `All statuses (${data?.total ?? 0})` },
@@ -90,6 +93,7 @@ export default function LeadsPage() {
                 description="Everyone you've uploaded to a voice campaign and what happened on their calls. New leads are added from a campaign's “Upload leads”."
                 actions={
                     <>
+                        <DateRangePicker />
                         <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={load}>
                             Refresh
                         </Button>

@@ -28,6 +28,7 @@ function GlobalCopilotOverlays() {
     setIsStreaming,
     isSupportOpen,
     setIsSupportOpen,
+    supportPrefill,
     pageContext,
     deepLinkSessionId,
     deepLinkMessageId,
@@ -43,8 +44,9 @@ function GlobalCopilotOverlays() {
     return null;
   }
 
+  // data-guide-allow: the setup guide greys the page out but never blocks help
   return (
-    <>
+    <div data-guide-allow className="contents">
       <DraggableAiLauncher
         isOpen={isOpen}
         isStreaming={isStreaming}
@@ -71,8 +73,9 @@ function GlobalCopilotOverlays() {
           activeThreadKey: pageContext.activeThreadKey,
           activeSettingsSection: pageContext.activeSettingsSection,
         }}
+        prefill={supportPrefill}
       />
-    </>
+    </div>
   );
 }
 

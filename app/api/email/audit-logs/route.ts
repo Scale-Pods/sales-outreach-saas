@@ -1,3 +1,4 @@
+import { readRange } from "@/lib/date-range";
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
@@ -39,6 +40,9 @@ export async function GET(request: NextRequest) {
     if (activityType && activityType !== 'all') {
       query = query.eq('activity_type', activityType);
     }
+    const range = readRange(searchParams);
+    if (range.from) query = query.gte('created_at', range.from);
+    if (range.to) query = query.lte('created_at', range.to);
     if (cursor) {
       query = query.lt('created_at', cursor);
     }

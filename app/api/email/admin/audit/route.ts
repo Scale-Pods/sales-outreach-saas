@@ -1,3 +1,4 @@
+import { readRange } from "@/lib/date-range";
 import { NextRequest } from 'next/server';
 import { isValidUuid } from '@/lib/email/admin/mask';
 import { withAdminAction } from '@/lib/email/admin/withAdminAction';
@@ -25,6 +26,9 @@ export async function GET(request: NextRequest) {
         .order('created_at', { ascending: false })
         .limit(150);
 
+      const range = readRange(sp);
+      if (range.from) query = query.gte('created_at', range.from);
+      if (range.to) query = query.lte('created_at', range.to);
       if (actionFilter) {
         query = query.ilike('action', `%${actionFilter}%`);
       }

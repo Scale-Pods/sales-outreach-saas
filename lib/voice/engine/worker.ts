@@ -1,4 +1,4 @@
-import { runCallMonitor, runCallScheduler, runRecovery } from "./index";
+import { runCallMonitor, runCallScheduler, runHealthWatch, runRecovery } from "./index";
 import { ENGINE_TIMING } from "./config";
 import { reportEngineError, sleep } from "./shared";
 
@@ -16,6 +16,7 @@ export function startVoiceEngineWorker() {
     loop("scheduler", ENGINE_TIMING.schedulerEveryMs, () => runCallScheduler());
     loop("monitor", ENGINE_TIMING.monitorEveryMs, () => runCallMonitor());
     loop("recovery", ENGINE_TIMING.recoveryEveryMs, () => runRecovery());
+    loop("health", ENGINE_TIMING.recoveryEveryMs, () => runHealthWatch());
 }
 
 function loop(name: string, everyMs: number, pass: () => Promise<unknown>) {

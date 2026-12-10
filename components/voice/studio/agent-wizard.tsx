@@ -9,7 +9,8 @@ import { Badge, Button, Callout, Card, ChoiceCard, Field, Input, Select, Slider,
 import { VAPI_BACKGROUND, VAPI_LANGUAGES, VAPI_MODELS } from "@/lib/voice/vapi/catalog";
 import { useVoiceApi } from "@/lib/voice/vapi/client";
 import type { VapiNumber } from "@/lib/voice/vapi/client";
-import { LEAD_VARIABLES, extractVariables, fillAgentVariables, leadVariables, DEFAULT_NOT_PICKED, NOT_PICKED_OPTIONS, danglingVariables, variablesMissingFromPrompt, variablesSignature } from "@/lib/voice/agents/agent";
+import { inboundPromptOf, LEAD_VARIABLES, extractVariables, fillAgentVariables, leadVariables, DEFAULT_NOT_PICKED, NOT_PICKED_OPTIONS, danglingVariables, variablesMissingFromPrompt, variablesSignature } from "@/lib/voice/agents/agent";
+import { inboundGreetingFor, inboundScriptFor } from "@/lib/voice/agents/inbound-scripts";
 import type { AgentAnalysis, AgentConfig, AgentRow } from "@/lib/voice/agents/agent";
 import { agentApi } from "@/lib/voice/agents/client";
 import { ANALYSIS_PRESETS, presetAnalysis, presetById, customAnalysis } from "@/lib/voice/agents/analysis-presets";
@@ -126,7 +127,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
         }
         if (i === 1 && !c.voice?.voiceId) return "Pick a voice";
         if (i === 2 && !kbReady) return "Add at least one knowledge source (website, FAQs, a document or text) and wait until it shows ready";
-        if (i === 2 && c.systemPrompt.trim().length < 40) return "Write a system prompt (at least 40 characters), or use Ask AI";
+        if (i === 2 && c.direction !== "inbound" && c.systemPrompt.trim().length < 40) return "Write a system prompt (at least 40 characters), or use Ask AI";
         if (i === 4 && !row.phone_number_id) return "Pick the phone number this agent calls from";
         if (i === ANALYSIS_STEP && (!row.analysis.sentiment_labels?.length || !row.analysis.lead_statuses?.length)) return "Add at least one sentiment and one lead status";
         return null;
@@ -274,6 +275,8 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                             <Field label="Temperature">
                                 <Slider value={c.temperature} min={0} max={1} step={0.1} onChange={(v) => up({ temperature: v })} format={(v) => v.toFixed(1)} />
                             </Field>
+                            {c.direction !== "inbound" && (
+                                <>
                             <div className="md:col-span-3">
                                 <AskAiPrompt
                                     agentId={row.id}
@@ -296,6 +299,31 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                                     onChange={(v) => up({ systemPrompt: v })}
                                 />
                             </Field>
+                                </>
+                            )}
+                            {c.direction !== "outbound" && (
+                                <>
+                                    <div className="md:col-span-3 border-t border-line pt-4">
+                                        <p className="text-[14px] font-semibold text-fg">Inbound script (when someone calls you)</p>
+                                        <p className="mt-0.5 text-[12px] leading-relaxed text-fg-3">
+                                            {c.direction === "both"
+                                                ? "Deploy creates a second assistant in Vapi for incoming calls with this script, and attaches your number to it. Campaigns keep calling with the outbound script."
+                                                : "The caller is unknown, so this script asks for their name, number, e-mail and details before helping."}
+                                        </p>
+                                    </div>
+                                    <div className="md:col-span-3">
+                                        <AskAiPrompt agentId={row.id} target="inbound" current={inboundPromptOf(c)} kbReady={kbReady ?? 0} onApply={(p) => up({ inboundSystemPrompt: p })} />
+                                    </div>
+                                    <Field label="Inbound system prompt" className="md:col-span-3" aside={`${inboundPromptOf(c).length} chars`}>
+                                        <VariableTextarea rows={14} value={inboundPromptOf(c)} extra={[]} onChange={(v) => up({ inboundSystemPrompt: v })} />
+                                    </Field>
+                                    <div className="md:col-span-3">
+                                        <Button variant="ghost" size="sm" onClick={() => (up({ inboundSystemPrompt: inboundScriptFor(c.templateId, c.useCase), inboundFirstMessage: inboundGreetingFor(c.templateId, c.useCase) }), toast("Ready-made inbound script restored"))}>
+                                            Use the ready-made inbound script
+                                        </Button>
+                                    </div>
+                                </>
+                            )}
                             <div className="md:col-span-3">
                                 <VariableLegend vars={row.variables} />
                             </div>
@@ -673,9 +701,9 @@ function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row;
     const vars = { ...Object.fromEntries(needed.map((k) => [k, ""])), ...c.testVariables };
 
     const checks: { ok: boolean; t: string; optional?: boolean }[] = [
-        { ok: !!(row.name.trim() && c.personaName.trim() && c.businessName.trim() && c.firstMessage.trim()), t: "Basics: names + first message" },
+        { ok: !!(row.name.trim() && c.personaName.trim() && c.businessName.trim() && (c.direction === "inbound" || c.firstMessage.trim())), t: "Basics: names + first message" },
         { ok: !!c.voice?.voiceId, t: `Voice: ${c.voice?.name ?? "—"} (${c.voice?.provider ?? ""})` },
-        { ok: c.systemPrompt.trim().length >= 40, t: "System prompt written" },
+        { ok: c.direction === "inbound" || c.systemPrompt.trim().length >= 40, t: c.direction === "both" ? "Outbound and inbound scripts written" : "System prompt written" },
         { ok: !!row.phone_number_id, t: "Phone number chosen" },
         { ok: !!(row.analysis.sentiment_labels?.length && row.analysis.lead_statuses?.length), t: "Call analysis configured" },
         { ok: (row.kb?.ready ?? 0) > 0, t: `Knowledge base: ${row.kb?.ready ?? 0} source${row.kb?.ready === 1 ? "" : "s"} ready` },

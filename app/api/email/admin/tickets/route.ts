@@ -1,3 +1,4 @@
+import { readRange } from "@/lib/date-range";
 import { NextRequest } from 'next/server';
 import { withAdminAction } from '@/lib/email/admin/withAdminAction';
 import { resolveWorkspaceUsers } from '@/lib/email/workspace-users';
@@ -24,6 +25,9 @@ export async function GET(request: NextRequest) {
         .order('updated_at', { ascending: false })
         .limit(150);
 
+      const range = readRange(request.nextUrl.searchParams);
+      if (range.from) query = query.gte('updated_at', range.from);
+      if (range.to) query = query.lte('updated_at', range.to);
       if (statusFilter && statusFilter !== 'all') {
         query = query.eq('status', statusFilter);
       }

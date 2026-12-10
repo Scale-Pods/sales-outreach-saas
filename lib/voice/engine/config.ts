@@ -57,6 +57,9 @@ export const RECORDINGS_BUCKET = "voice-recordings";
 export const recordingPath = (workspaceId: string, callId: string) => `${workspaceId}/${callId}.wav`;
 export const recordingPublicUrl = (path: string) => `${supabaseUrl()}/storage/v1/object/public/${RECORDINGS_BUCKET}/${path}`;
 
+/** Only our own bucket link is ever stored or shared; Vapi's links are private and expire. */
+export const bucketUrlOnly = (url: unknown): string | null => (typeof url === "string" && url.includes(`/storage/v1/object/public/${RECORDINGS_BUCKET}/`) ? url : null);
+
 /** Engine timing (same as the n8n workflows). */
 export const ENGINE_TIMING = {
     schedulerEveryMs: 10_000,

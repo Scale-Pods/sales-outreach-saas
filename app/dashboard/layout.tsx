@@ -10,10 +10,9 @@ import { FaPhoneAlt, FaWhatsapp } from "react-icons/fa";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import { Logo, LogoMark } from "@/components/brand/logo";
-import { Toaster, cx, toast } from "@/components/saas/ui";
+import { cx, toast } from "@/components/saas/ui";
 import { NetworkGuard } from "@/components/platform/network-guard";
 import { VoiceGuideProvider, useVoiceGuide } from "@/components/voice/guide/voice-guide";
-import { HelpCenter } from "@/components/help/help-center";
 import { useWorkspacePlan } from "@/lib/platform/use-workspace-plan";
 import { usePersistentState } from "@/lib/saas/store";
 import { logout } from "@/app/actions/auth";
@@ -117,6 +116,10 @@ function Shell({ children }: { children: ReactNode }) {
     const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
     const plan = useWorkspacePlan(); // real subscription from Supabase (billing engine)
     const tour = useVoiceGuide();
+    // locks apply after mount: the server render never has them, and a mismatch would rebuild the page
+    const [mounted, setMounted] = useState(false);
+    useEffect(() => setMounted(true), []);
+    const isLocked = (href: string) => mounted && tour.isLocked(href);
 
     useEffect(() => {
         fetch("/api/auth/session")
@@ -171,7 +174,7 @@ function Shell({ children }: { children: ReactNode }) {
         const active = isActive(pathname, item.href, tab);
         const Icon = item.icon;
         const pointed = tour.highlight === item.href && !active;
-        if (tour.isLocked(item.href)) {
+        if (isLocked(item.href)) {
             return (
                 <button
                     key={item.href}
@@ -262,7 +265,7 @@ function Shell({ children }: { children: ReactNode }) {
                             const open = !!openGroups[g.key];
                             const GIcon = g.icon;
                             const groupActive = activeGroup === g.key;
-                            if (g.items.every((i) => tour.isLocked(i.href))) {
+                            if (g.items.every((i) => isLocked(i.href))) {
                                 return (
                                     <button
                                         key={g.key}
@@ -408,9 +411,7 @@ function Shell({ children }: { children: ReactNode }) {
                 <main className="sp-scroll dashboard-main min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-6"><GlobalAiCopilotShell>{children}</GlobalAiCopilotShell></main>
             </div>
 
-            <Toaster />
             <NetworkGuard />
-            <HelpCenter />
         </div>
     );
 }

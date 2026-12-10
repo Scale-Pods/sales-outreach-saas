@@ -1,3 +1,4 @@
+import { rangeFilter, readRange } from "@/lib/date-range";
 import { handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 
@@ -19,14 +20,10 @@ type Row = {
 const connected = (r: Row) =>
     (r.attempt_outcome ?? r.outcome_status) === "completed" && r.call_reply_track !== null && !r.is_voicemail && !["voicemail", "no_answer", "ai_screener", "gatekeeper"].includes(r.sentiment ?? "");
 
-/** Voice overview + analytics for the workspace (real calls only), ?days=7|30|90|0 */
+/** Voice overview + analytics for the workspace (real calls only), ?from=&to= | ?range=all (default last 7 days) */
 export const GET = handle(async (req) => {
     const s = await requireRealWorkspace();
-    const days = Math.max(0, Math.min(365, Number(new URL(req.url).searchParams.get("days") ?? 30)));
-    const from = new Date();
-    from.setHours(0, 0, 0, 0);
-    from.setDate(from.getDate() - Math.max(0, days - 1));
-    const range = days ? `&started_at=gte.${encodeURIComponent(from.toISOString())}` : "";
+    const range = rangeFilter("started_at", readRange(new URL(req.url).searchParams));
     const [rows, counters, campaigns, agents] = await Promise.all([
         db.get<Row[]>(`voice_call_log?workspace_id=${eq(s.workspaceId)}${range}&select=campaign_id,campaign_name,agent_name,started_at,duration_seconds,cost_usd,sentiment,outcome_status,attempt_outcome,is_voicemail,is_positive,call_reply_track&order=started_at.desc&limit=10000`),
         db.get<any[]>(`voice_live_counters?workspace_id=${eq(s.workspaceId)}&select=*`),
@@ -68,7 +65,6 @@ export const GET = handle(async (req) => {
     };
 
     return {
-        days,
         totals: {
             calls: rows.length,
             connected: conn.length,
