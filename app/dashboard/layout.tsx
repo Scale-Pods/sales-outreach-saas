@@ -12,12 +12,12 @@ import type { ComponentType, ReactNode } from "react";
 import { Logo, LogoMark } from "@/components/brand/logo";
 import { Toaster, cx, toast } from "@/components/saas/ui";
 import { NetworkGuard } from "@/components/platform/network-guard";
-import { OnboardingProvider, useOnboarding } from "@/components/onboarding/onboarding";
+import { VoiceGuideProvider, useVoiceGuide } from "@/components/voice/guide/voice-guide";
 import { HelpCenter } from "@/components/help/help-center";
-import { AiCopilotProvider, useOptionalAiCopilot } from "@/components/email/AiCopilotContext";
 import { useWorkspacePlan } from "@/lib/platform/use-workspace-plan";
 import { usePersistentState } from "@/lib/saas/store";
 import { logout } from "@/app/actions/auth";
+import { GlobalAiCopilotShell } from "@/components/ai/GlobalAiCopilotShell";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type NavItem = { title: string; href: string; icon: ComponentType<any> };
@@ -86,14 +86,12 @@ const WORKSPACE: NavItem[] = [
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
     return (
-        <OnboardingProvider>
-            <AiCopilotProvider>
-                {/* useSearchParams (email ?tab= sections) needs a Suspense boundary */}
-                <Suspense fallback={null}>
-                    <Shell>{children}</Shell>
-                </Suspense>
-            </AiCopilotProvider>
-        </OnboardingProvider>
+        <VoiceGuideProvider>
+            {/* useSearchParams (email ?tab= sections) needs a Suspense boundary */}
+            <Suspense fallback={null}>
+                <Shell>{children}</Shell>
+            </Suspense>
+        </VoiceGuideProvider>
     );
 }
 
@@ -117,8 +115,7 @@ function Shell({ children }: { children: ReactNode }) {
     const activeGroup = GROUPS.find((g) => pathname.startsWith(g.base))?.key;
     const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
     const plan = useWorkspacePlan(); // real subscription from Supabase (billing engine)
-    const tour = useOnboarding();
-    const copilot = useOptionalAiCopilot();
+    const tour = useVoiceGuide();
 
     useEffect(() => {
         fetch("/api/auth/session")
@@ -337,7 +334,7 @@ function Shell({ children }: { children: ReactNode }) {
                     {sectionLabel("Workspace")}
                     <div className="space-y-0.5">
                         {WORKSPACE.map((i) => renderLink(i))}
-                        {adminInfo.admin && renderLink({ title: "Developer admin", href: "/dashboard/admin", icon: ShieldCheck }, "#F472B6")}
+                        {adminInfo.admin && renderLink({ title: "Developer portal", href: "/admin", icon: ShieldCheck }, "#F472B6")}
                     </div>
                 </nav>
 
@@ -373,7 +370,8 @@ function Shell({ children }: { children: ReactNode }) {
                         )}
                         <button
                             onClick={async () => {
-                                await logout();
+                                // plain API route: works even when the page's server actions can't (stale deploy, proxy redirect)
+                                await fetch("/api/auth/logout", { method: "POST", cache: "no-store" }).catch(() => logout().catch(() => undefined));
                                 window.location.href = "/";
                             }}
                             title="Sign out"
@@ -400,18 +398,6 @@ function Shell({ children }: { children: ReactNode }) {
                         <span className="truncate font-semibold text-white">{crumbs[1]}</span>
                     </div>
                     <div className="flex items-center gap-2">
-                        {copilot && !pathname.startsWith("/dashboard/admin") && (
-                            <button
-                                type="button"
-                                onClick={copilot.openCopilot}
-                                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#101013]/90 px-2.5 text-[12px] font-medium text-zinc-200 transition-colors hover:border-blue-500/45 hover:text-white"
-                                title="Open ScalePods AI Copilot (Cmd/Ctrl+K)"
-                            >
-                                <Sparkles size={13} className="text-blue-400" />
-                                <span>AI Copilot</span>
-                                <kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">⌘K</kbd>
-                            </button>
-                        )}
                         <Link href="/dashboard/billing" className="sp-btn sp-btn-primary sp-btn-sm">
                             <Rocket /> {plan.paid ? plan.name : "Upgrade"}
                         </Link>
@@ -420,17 +406,17 @@ function Shell({ children }: { children: ReactNode }) {
 
                 {adminInfo.viewingAs && (
                     <div className="flex flex-wrap items-center justify-center gap-3 px-4 py-2 text-[12.5px] font-semibold" style={{ background: "rgba(244,114,182,0.14)", color: "#F9A8D4" }}>
-                        <ShieldCheck size={14} /> Developer view: you are seeing the workspace “{adminInfo.viewingAs}”. Changes you make apply to this client.
+                        <ShieldCheck size={14} /> Developer view: you are inside “{adminInfo.viewingAs}”. Voice changes you make apply to this client (email pages stay on your own login: use the portal's Email tools).
                         <button
                             type="button"
                             className="rounded-md bg-white/10 px-2 py-0.5 text-white hover:bg-white/20"
-                            onClick={() => fetch("/api/admin/impersonate", { method: "DELETE" }).then(() => (window.location.href = "/dashboard/admin"))}
+                            onClick={() => fetch("/api/admin/impersonate", { method: "DELETE" }).then(() => (window.location.href = "/admin"))}
                         >
-                            Back to my workspace
+                            Leave and back to the developer portal
                         </button>
                     </div>
                 )}
-                <main className="sp-scroll dashboard-main min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-6">{children}</main>
+                <main className="sp-scroll dashboard-main min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-6"><GlobalAiCopilotShell>{children}</GlobalAiCopilotShell></main>
             </div>
 
             <Toaster />

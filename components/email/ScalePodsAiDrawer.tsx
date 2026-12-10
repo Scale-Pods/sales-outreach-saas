@@ -18,7 +18,10 @@ import {
   Check,
   AlertTriangle,
   ExternalLink,
-  Loader2,
+  Zap,
+  ArrowRight,
+  Compass,
+  Link2,
   CheckCircle2,
   Trash2,
   Mic,
@@ -29,7 +32,6 @@ import {
   Cpu,
   RotateCcw,
   ChevronDown,
-  ChevronUp,
   UploadCloud,
   LifeBuoy,
 } from 'lucide-react';
@@ -39,12 +41,22 @@ import {
   ScalePodsCheckDraw,
   ScalePodsNeuralPulse,
 } from '@/components/email/ui/animations';
+import { ScalePodsTooltip } from '@/components/email/ui/Tooltip';
+import { SafeAiMarkdown } from '@/components/email/SafeAiMarkdown';
+import {
+  SourcesAndArticleModal,
+  SupportConsentModal,
+  type DrawerSourceItem,
+} from '@/components/email/AiDrawerModals';
+import { redactSupportTranscript, sanitizeMarkdownHref } from '@/lib/ai/ui/markdown-safety';
 
 interface ScalePodsAiDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onStreamingChange?: (streaming: boolean) => void;
   pageContext: PageContext;
+  deepLinkSessionId?: string | null;
+  deepLinkMessageId?: string | null;
 }
 
 interface PendingAttachment {
@@ -57,185 +69,26 @@ interface PendingAttachment {
   signed_url?: string | null;
 }
 
+interface MessageRuntimeMeta {
+  tier?: 'free_chat' | 'metered_agent';
+  usage?: {
+    tier: 'free_chat' | 'metered_agent';
+    model: string;
+    creditsCharged: number;
+    creditsRemaining?: number;
+    tokens: { input: number; cachedInput: number; output: number; reasoning: number };
+    toolSummary: Array<{ name: string; count: number; weight: number }>;
+  };
+  navActions?: Array<{ route: string; label: string; reason?: string }>;
+  upgradeAction?: { label: string; prompt: string; confirmMetered: true } | null;
+  lowCreditNotice?: boolean;
+  sources?: DrawerSourceItem[];
+}
+
 const WIDTH_STORAGE_KEY = 'scalepods_ai_drawer_width';
 const DEFAULT_WIDTH = 480;
 const MIN_WIDTH = 380;
 const MAX_WIDTH = 780;
-
-function renderInlineMarkdown(text: string): React.ReactNode[] {
-  const tokens = text.split(/(\[[^\]]+\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*)/g);
-  return tokens.map((tok, i) => {
-    const linkMatch = tok.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-    if (linkMatch) {
-      const [, label, href] = linkMatch;
-      if (href.startsWith('/#')) {
-        const targetTab = href.slice(2);
-        return (
-          <button
-            key={i}
-            type="button"
-            onClick={() => {
-              window.dispatchEvent(new CustomEvent('scalepods:navigate', { detail: { tab: targetTab } }));
-            }}
-            className="text-blue-400 hover:text-blue-300 underline underline-offset-2 font-medium inline"
-          >
-            {label}
-          </button>
-        );
-      }
-      if (href.startsWith('/help')) {
-        return (
-          <Link
-            key={i}
-            href={href}
-            target="_blank"
-            className="text-blue-400 hover:text-blue-300 underline underline-offset-2 font-medium"
-          >
-            {label}
-          </Link>
-        );
-      }
-      return (
-        <a
-          key={i}
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-blue-400 hover:text-blue-300 underline underline-offset-2"
-        >
-          {label}
-        </a>
-      );
-    }
-
-    if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
-      return (
-        <code key={i} className="px-1.5 py-0.5 rounded bg-[#18181B] border border-[#27272A] text-blue-300 font-mono text-[11px]">
-          {tok.slice(1, -1)}
-        </code>
-      );
-    }
-    if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
-      return (
-        <strong key={i} className="font-semibold text-white">
-          {renderInlineMarkdown(tok.slice(2, -2))}
-        </strong>
-      );
-    }
-    return <React.Fragment key={i}>{tok}</React.Fragment>;
-  });
-}
-
-function MarkdownMessage({ content }: { content: string }) {
-  const lines = (content || '').split('\n');
-  const blocks: React.ReactNode[] = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i];
-
-    // Markdown Table block
-    if (line.trim().startsWith('|') && i + 1 < lines.length && lines[i + 1].trim().includes('---')) {
-      const tableLines: string[] = [];
-      while (i < lines.length && lines[i].trim().startsWith('|')) {
-        tableLines.push(lines[i].trim());
-        i++;
-      }
-      const parseRow = (r: string) =>
-        r
-          .replace(/^\|/, '')
-          .replace(/\|$/, '')
-          .split('|')
-          .map((c) => c.trim());
-      const headers = parseRow(tableLines[0]);
-      const bodyRows = tableLines.slice(2).map(parseRow);
-
-      blocks.push(
-        <div key={`tbl-${i}`} className="my-2 overflow-x-auto rounded-lg border border-[#27272A] bg-[#09090B]">
-          <table className="w-full text-left text-[11px] min-w-[540px]">
-            <thead className="bg-[#18181B] border-b border-[#27272A] text-zinc-300">
-              <tr>
-                {headers.map((h, hIdx) => (
-                  <th key={hIdx} className="px-3 py-2 font-semibold whitespace-nowrap">
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#27272A]">
-              {bodyRows.map((row, rIdx) => (
-                <tr key={rIdx} className="hover:bg-[#18181B]/50">
-                  {row.map((cell, cIdx) => {
-                    const upper = cell.toUpperCase();
-                    const isStatusBadge = ['PASS', 'WARN', 'BLOCKER'].includes(upper);
-                    return (
-                      <td key={cIdx} className="px-3 py-2 text-zinc-300 align-top">
-                        {isStatusBadge ? (
-                          <span
-                            className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold ${
-                              upper === 'PASS'
-                                ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                                : upper === 'WARN'
-                                ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                                : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
-                            }`}
-                          >
-                            {upper}
-                          </span>
-                        ) : (
-                          renderInlineMarkdown(cell)
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      );
-      continue;
-    }
-
-    if (line.startsWith('### ')) {
-      blocks.push(
-        <h4 key={i} className="text-xs font-semibold text-white pt-2">
-          {renderInlineMarkdown(line.slice(4))}
-        </h4>
-      );
-    } else if (line.startsWith('## ')) {
-      blocks.push(
-        <h3 key={i} className="text-sm font-semibold text-white pt-2">
-          {renderInlineMarkdown(line.slice(3))}
-        </h3>
-      );
-    } else if (line.trim().startsWith('- ') || line.trim().startsWith('* ')) {
-      blocks.push(
-        <div key={i} className="flex items-start gap-2 pl-2 text-xs text-zinc-300 leading-relaxed">
-          <span className="text-zinc-500 mt-1">•</span>
-          <span>{renderInlineMarkdown(line.trim().slice(2))}</span>
-        </div>
-      );
-    } else if (/^\d+\.\s/.test(line.trim())) {
-      blocks.push(
-        <div key={i} className="pl-2 text-xs text-zinc-300 leading-relaxed">
-          {renderInlineMarkdown(line.trim())}
-        </div>
-      );
-    } else if (line.trim() === '') {
-      blocks.push(<div key={i} className="h-1.5" />);
-    } else {
-      blocks.push(
-        <p key={i} className="text-xs text-zinc-300 leading-relaxed">
-          {renderInlineMarkdown(line)}
-        </p>
-      );
-    }
-    i++;
-  }
-
-  return <div className="space-y-1">{blocks}</div>;
-}
 
 function DiffPreviewTable({
   rows,
@@ -273,6 +126,8 @@ export function ScalePodsAiDrawer({
   onClose,
   onStreamingChange,
   pageContext,
+  deepLinkSessionId,
+  deepLinkMessageId,
 }: ScalePodsAiDrawerProps) {
   const router = useRouter();
   const [drawerWidth, setDrawerWidth] = useState<number>(DEFAULT_WIDTH);
@@ -291,8 +146,20 @@ export function ScalePodsAiDrawer({
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
 
+  // Live Credits & Runtime Metadata
+  const [creditSummary, setCreditSummary] = useState<{
+    available: number;
+    balance: number;
+    freeUsedToday: number;
+    freeDailyLimit: number;
+  } | null>(null);
+  const [msgMetaById, setMsgMetaById] = useState<Record<string, MessageRuntimeMeta>>({});
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+
   // SSE Streaming & Live Tool Steps
-  const [streamSteps, setStreamSteps] = useState<Array<{ label: string; status: 'running' | 'done' }>>([]);
+  const [streamSteps, setStreamSteps] = useState<
+    Array<{ id?: string; label: string; status: 'running' | 'done' | 'blocked'; tier?: 'free' | 'metered' }>
+  >([]);
   const [streamingText, setStreamingText] = useState('');
   const [activeModel, setActiveModel] = useState<string | null>(null);
   const [isStepsExpanded, setIsStepsExpanded] = useState(true);
@@ -300,10 +167,25 @@ export function ScalePodsAiDrawer({
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   const [executingMsgId, setExecutingMsgId] = useState<string | null>(null);
-  const [sourcesModalList, setSourcesModalList] = useState<any[] | null>(null);
+  const [sourcesModalList, setSourcesModalList] = useState<DrawerSourceItem[] | null>(null);
+  const [supportModalData, setSupportModalData] = useState<{
+    subject: string;
+    redactedBody: string;
+    autoContext: Record<string, any>;
+  } | null>(null);
+  const [feedbackReasonForMsgId, setFeedbackReasonForMsgId] = useState<string | null>(null);
+  const [feedbackReasonText, setFeedbackReasonText] = useState('');
+  const [supportNotice, setSupportNotice] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedLinkMsgId, setCopiedLinkMsgId] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [retryPayload, setRetryPayload] = useState<{
+    message: string;
+    attachmentIds: string[];
+    confirmMetered?: boolean;
+    idempotencyKey: string;
+  } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -312,6 +194,57 @@ export function ScalePodsAiDrawer({
   const audioChunksRef = useRef<Blob[]>([]);
   const abortControllerRef = useRef<AbortController | null>(null);
   const dragCounterRef = useRef<number>(0);
+  const activeSourcesTriggerRef = useRef<HTMLElement | null>(null);
+  const lastDeepLinkRef = useRef<string | null>(null);
+
+  const navigateInApp = useCallback(
+    (rawRoute: string) => {
+      const check = sanitizeMarkdownHref(rawRoute);
+      if (!check.safe) return;
+      const isOnEmailPage =
+        typeof window !== 'undefined' && window.location.pathname.startsWith('/dashboard/email');
+
+      if (check.kind === 'tab' && check.tabTarget) {
+        if (isOnEmailPage) {
+          window.dispatchEvent(
+            new CustomEvent('scalepods:navigate', { detail: { tab: check.tabTarget } })
+          );
+          return;
+        }
+        router.push(`/dashboard/email?tab=${encodeURIComponent(check.tabTarget)}`);
+        return;
+      }
+
+      if (check.href.startsWith('/dashboard/email') && isOnEmailPage) {
+        try {
+          const u = new URL(check.href, window.location.origin);
+          const tab = u.searchParams.get('section') || u.searchParams.get('tab');
+          if (tab) {
+            window.dispatchEvent(new CustomEvent('scalepods:navigate', { detail: { tab } }));
+          }
+        } catch {}
+      }
+      router.push(check.href);
+    },
+    [router]
+  );
+
+  const refreshCredits = useCallback(async () => {
+    try {
+      const res = await fetch('/api/ai/credits');
+      const data = await res.json();
+      if (res.ok && data?.ok && data.credits) {
+        setCreditSummary({
+          available: Number(data.credits.available ?? 0),
+          balance: Number(data.credits.balance ?? 0),
+          freeUsedToday: Number(data.credits.free_chat_count_today ?? 0),
+          freeDailyLimit: 60,
+        });
+      }
+    } catch {
+      // Non-blocking credit header refresh
+    }
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -390,16 +323,45 @@ export function ScalePodsAiDrawer({
   }, []);
 
   useEffect(() => {
-    if (isOpen) {
-      loadSession(activeSessionId);
+    if (!isOpen) return;
+    refreshCredits();
+    if (deepLinkSessionId && lastDeepLinkRef.current !== `${deepLinkSessionId}:${deepLinkMessageId || ''}`) {
+      lastDeepLinkRef.current = `${deepLinkSessionId}:${deepLinkMessageId || ''}`;
+      (async () => {
+        try {
+          const res = await fetch(
+            `/api/email/ai-agent/sessions/${encodeURIComponent(deepLinkSessionId)}`
+          );
+          const data = await res.json();
+          if (res.ok && data.success) {
+            setActiveSessionId(data.session?.id || deepLinkSessionId);
+            setMessages(data.messages || []);
+            if (deepLinkMessageId) {
+              setHighlightedMsgId(deepLinkMessageId);
+              window.setTimeout(() => {
+                const el = document.querySelector(
+                  `[data-ai-message-id="${deepLinkMessageId}"]`
+                );
+                el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }, 120);
+            }
+            // Refresh sidebar session list cleanly
+            loadSession(data.session?.id || deepLinkSessionId);
+            return;
+          }
+        } catch {}
+        loadSession(activeSessionId);
+      })();
+      return;
     }
-  }, [isOpen, loadSession]);
+    loadSession(activeSessionId);
+  }, [isOpen, deepLinkSessionId, deepLinkMessageId, loadSession, refreshCredits]);
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !deepLinkMessageId) {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, isSending, isOpen]);
+  }, [messages, isSending, isOpen, deepLinkMessageId]);
 
   const handleNewChat = () => {
     setActiveSessionId(null);
@@ -536,13 +498,25 @@ export function ScalePodsAiDrawer({
     }
   };
 
-  const handleSendPrompt = async (promptText?: string) => {
+  const handleSendPrompt = async (
+    promptText?: string,
+    opts?: { confirmMetered?: boolean; retryKey?: string; explicitAttachmentIds?: string[] }
+  ) => {
     const text = (promptText ?? input).trim();
     const attachmentsToSend = promptText ? [] : pendingAttachments;
-    if ((!text && attachmentsToSend.length === 0) || isSending || isUploading) return;
+    const attachmentIds =
+      opts?.explicitAttachmentIds ?? attachmentsToSend.map((a) => a.id);
+    if ((!text && attachmentIds.length === 0) || isSending || isUploading) return;
 
     const effectiveMsg = text || 'Please analyze the attached file or screenshot.';
+    const idempotencyKey =
+      opts?.retryKey ||
+      (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `turn_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+
     setErrorMsg(null);
+    setRetryPayload(null);
     if (!promptText) {
       setInput('');
       setPendingAttachments([]);
@@ -564,8 +538,15 @@ export function ScalePodsAiDrawer({
     };
     setMessages((prev) => [...prev, tempUserMsg]);
 
+    let liveSources: DrawerSourceItem[] = [];
+    let liveNavActions: Array<{ route: string; label: string; reason?: string }> = [];
+    let liveUpgradeAction: { label: string; prompt: string; confirmMetered: true } | null = null;
+    let liveUsage: MessageRuntimeMeta['usage'] | undefined;
+    let liveTier: 'free_chat' | 'metered_agent' | undefined;
+    let liveLowCreditNotice = false;
+
     try {
-      const res = await fetch('/api/email/ai-agent/chat', {
+      const res = await fetch('/api/email/ai/chat', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -575,8 +556,10 @@ export function ScalePodsAiDrawer({
         body: JSON.stringify({
           sessionId: activeSessionId,
           message: effectiveMsg,
-          attachmentIds: attachmentsToSend.map((a) => a.id),
+          attachmentIds,
           pageContext,
+          confirmMetered: opts?.confirmMetered === true,
+          idempotencyKey,
           stream: true,
         }),
       });
@@ -620,20 +603,66 @@ export function ScalePodsAiDrawer({
               continue;
             }
 
-            if (ev.type === 'step_start' && ev.label) {
+            if (ev.type === 'step' && ev.label) {
+              setStreamSteps((prev) => {
+                const idx = ev.id ? prev.findIndex((s) => s.id === ev.id) : -1;
+                const entry = {
+                  id: ev.id,
+                  label: ev.label,
+                  status: (ev.status || 'running') as 'running' | 'done' | 'blocked',
+                  tier: ev.tier,
+                };
+                if (idx >= 0) {
+                  const next = [...prev];
+                  next[idx] = entry;
+                  return next;
+                }
+                return [...prev, entry];
+              });
+            } else if (ev.type === 'step_start' && ev.label) {
               setStreamSteps((prev) => [...prev, { label: ev.label, status: 'running' }]);
             } else if (ev.type === 'step_done' && ev.label) {
               setStreamSteps((prev) => {
                 const idx = prev.findIndex((s) => s.status === 'running');
                 if (idx >= 0) {
                   const next = [...prev];
-                  next[idx] = { label: ev.label, status: 'done' };
+                  next[idx] = { ...next[idx], label: ev.label, status: 'done' };
                   return next;
                 }
                 return [...prev, { label: ev.label, status: 'done' }];
               });
             } else if (ev.type === 'token' && typeof ev.delta === 'string') {
               setStreamingText((prev) => prev + ev.delta);
+            } else if (ev.type === 'sources' && Array.isArray(ev.sources)) {
+              liveSources = ev.sources;
+            } else if (ev.type === 'nav' && ev.route && ev.label) {
+              liveNavActions = [
+                ...liveNavActions,
+                { route: ev.route, label: ev.label, reason: ev.reason },
+              ];
+            } else if (ev.type === 'upgrade_action' && ev.action) {
+              liveUpgradeAction = ev.action;
+            } else if (ev.type === 'usage' && ev.usage) {
+              liveUsage = ev.usage;
+              liveTier = ev.usage.tier;
+              if (typeof ev.usage.creditsRemaining === 'number') {
+                setCreditSummary((prev) => ({
+                  available: ev.usage.creditsRemaining,
+                  balance: ev.usage.creditsRemaining,
+                  freeUsedToday: ev.usage.freeUsedToday ?? prev?.freeUsedToday ?? 0,
+                  freeDailyLimit: ev.usage.freeDailyLimit ?? prev?.freeDailyLimit ?? 60,
+                }));
+              } else if (typeof ev.usage.freeUsedToday === 'number') {
+                setCreditSummary((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        freeUsedToday: ev.usage.freeUsedToday,
+                        freeDailyLimit: ev.usage.freeDailyLimit ?? prev.freeDailyLimit,
+                      }
+                    : prev
+                );
+              }
             } else if (ev.type === 'done') {
               if (ev.active_model || ev.model_used) {
                 setActiveModel(ev.active_model || ev.model_used);
@@ -641,6 +670,33 @@ export function ScalePodsAiDrawer({
               if (ev.sessionId) {
                 resolvedSessionId = ev.sessionId;
                 setActiveSessionId(ev.sessionId);
+              }
+              if (ev.tier) liveTier = ev.tier;
+              if (ev.usage) liveUsage = ev.usage;
+              if (Array.isArray(ev.sources)) liveSources = ev.sources;
+              if (Array.isArray(ev.navActions)) liveNavActions = ev.navActions;
+              if (ev.upgradeAction !== undefined) liveUpgradeAction = ev.upgradeAction;
+              if (ev.lowCreditNotice === true) liveLowCreditNotice = true;
+              if (typeof ev.usage?.creditsRemaining === 'number') {
+                setCreditSummary((prev) => ({
+                  available: ev.usage.creditsRemaining,
+                  balance: ev.usage.creditsRemaining,
+                  freeUsedToday: ev.usage.freeUsedToday ?? prev?.freeUsedToday ?? 0,
+                  freeDailyLimit: ev.usage.freeDailyLimit ?? prev?.freeDailyLimit ?? 60,
+                }));
+              }
+              if (ev.messageId) {
+                setMsgMetaById((prev) => ({
+                  ...prev,
+                  [ev.messageId]: {
+                    tier: liveTier,
+                    usage: liveUsage,
+                    navActions: liveNavActions,
+                    upgradeAction: liveUpgradeAction,
+                    lowCreditNotice: liveLowCreditNotice,
+                    sources: liveSources,
+                  },
+                }));
               }
             } else if (ev.type === 'error') {
               throw new Error(ev.message || 'Streaming error');
@@ -660,6 +716,19 @@ export function ScalePodsAiDrawer({
           setActiveModel(data.active_model || data.model_used);
         }
         setActiveSessionId(data.sessionId);
+        if (data.assistantMessage?.id) {
+          setMsgMetaById((prev) => ({
+            ...prev,
+            [data.assistantMessage.id]: {
+              tier: data.tier,
+              usage: data.usage,
+              navActions: data.navActions || [],
+              upgradeAction: data.upgradeAction || null,
+              lowCreditNotice: data.lowCreditNotice === true,
+              sources: data.sources || [],
+            },
+          }));
+        }
         setMessages((prev) => [
           ...prev.filter((m) => m.id !== tempUserMsg.id),
           data.userMessage,
@@ -669,7 +738,6 @@ export function ScalePodsAiDrawer({
       }
     } catch (err: any) {
       if (err?.name === 'AbortError' || controller.signal.aborted) {
-        // User stopped stream cleanly; preserve any partial text as local assistant message
         setStreamingText((currentPartial) => {
           if (currentPartial.trim()) {
             setMessages((prev) => [
@@ -684,8 +752,15 @@ export function ScalePodsAiDrawer({
           }
           return '';
         });
+        refreshCredits();
       } else {
         setErrorMsg(err?.message || 'Failed contacting ScalePods AI');
+        setRetryPayload({
+          message: effectiveMsg,
+          attachmentIds,
+          confirmMetered: opts?.confirmMetered,
+          idempotencyKey,
+        });
       }
     } finally {
       abortControllerRef.current = null;
@@ -754,12 +829,28 @@ export function ScalePodsAiDrawer({
     onStreamingChange?.(isSending);
   }, [isSending, onStreamingChange]);
 
-  const handleFeedback = async (messageId: string, feedback: 'up' | 'down') => {
-    setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, feedback } : m)));
-    await fetch('/api/email/ai-agent/feedback', {
-      method: 'PATCH',
+  const handleFeedback = async (
+    messageId: string,
+    rating: 'up' | 'down',
+    reason?: string
+  ) => {
+    setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, feedback: rating } : m)));
+    if (rating === 'down' && reason === undefined) {
+      setFeedbackReasonForMsgId(messageId);
+      setFeedbackReasonText('');
+    } else if (reason !== undefined) {
+      setFeedbackReasonForMsgId(null);
+      setFeedbackReasonText('');
+    }
+    await fetch('/api/ai/feedback', {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messageId, feedback }),
+      body: JSON.stringify({
+        conversationId: activeSessionId || 'ephemeral',
+        messageId,
+        rating,
+        ...(reason?.trim() ? { reason: reason.trim() } : {}),
+      }),
     }).catch(() => {});
   };
 
@@ -768,7 +859,7 @@ export function ScalePodsAiDrawer({
       {/* Backdrop + Smooth Width/Opacity Drawer (transform: none at rest so nested modals/popovers never clip) */}
       <div
         aria-hidden={!isOpen}
-        className={`fixed inset-0 z-[280] flex justify-end transition-opacity duration-200 ease-out ${
+        className={`fixed inset-0 z-50 flex justify-end transition-opacity duration-200 ease-out ${
           isOpen ? 'opacity-100 pointer-events-auto bg-black/55' : 'opacity-0 pointer-events-none bg-transparent'
         }`}
         onClick={(e) => {
@@ -848,8 +939,19 @@ export function ScalePodsAiDrawer({
                 <Sparkles className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-sm font-semibold text-white truncate">ScalePods AI</h2>
+                  {creditSummary && (
+                    <ScalePodsTooltip content="Basic help & navigation: Free (up to 60/day) · Live workspace tools & vision: metered by tokens + tools">
+                      <span
+                        data-testid="ai-credit-pill"
+                        className="px-2 py-0.5 rounded-full border border-white/[0.08] bg-[#16161A] text-[10px] font-mono text-amber-300 inline-flex items-center gap-1 tabular-nums shrink-0"
+                      >
+                        <Zap className="w-2.5 h-2.5 text-amber-400" />
+                        {creditSummary.available.toFixed(2)} cr
+                      </span>
+                    </ScalePodsTooltip>
+                  )}
                   {activeModel && (
                     <span
                       title={`Active routed model: ${activeModel}`}
@@ -1037,30 +1139,30 @@ export function ScalePodsAiDrawer({
                   </p>
                 </div>
                 <div className="space-y-2 max-w-md mx-auto">
-                  {(pageContext.channel === 'voice'
-                    ? [
-                        'How does Voice Agent deployment & Twilio compliance work?',
-                        'Inspect workspace Email campaigns, leads, and quotas',
-                        'Check workspace worker health or open a support ticket',
-                      ]
-                    : pageContext.channel === 'leads'
-                    ? [
-                        'Search leads in this workspace and check CRM status',
-                        'Move interested leads into another active campaign',
-                        'Check workspace Email quotas and worker health',
-                      ]
-                    : pageContext.channel === 'billing' || pageContext.channel === 'credentials' || pageContext.channel === 'settings'
-                    ? [
-                        'Check workspace plan quotas and active limits',
-                        'List all campaigns and connected inboxes in this workspace',
-                        'Help me find a setting or raise a support ticket',
-                      ]
-                    : [
-                        'Why is my campaign not sending? Run 11-point diagnostics',
-                        'Check workspace Email quotas, inboxes, and worker health',
-                        'Attach or paste a 5-step email sequence to build a campaign',
-                      ]
-                  ).map((starter) => (
+                  {(() => {
+                    const activeDomain =
+                      pageContext.activeDomain ||
+                      (pageContext.channel === 'leads' ? 'leads' : 'email');
+                    if (activeDomain === 'voice') {
+                      return [
+                        'How do I set up Vapi & Twilio credentials?',
+                        'Take me to Credentials',
+                        'How do AI Copilot credits work?',
+                      ];
+                    }
+                    if (activeDomain === 'lead_discovery' || activeDomain === 'leads') {
+                      return [
+                        'How do Apollo, Hunter & PDL credits work?',
+                        'Open Lead Discovery',
+                        'Check my connected email accounts',
+                      ];
+                    }
+                    return [
+                      'Why is my campaign not sending? Run 11-point diagnostics',
+                      'Check workspace Email quotas, inboxes, and worker health',
+                      'Attach or paste a 5-step email sequence to build a campaign',
+                    ];
+                  })().map((starter) => (
                     <button
                       key={starter}
                       type="button"
@@ -1076,7 +1178,16 @@ export function ScalePodsAiDrawer({
               messages.map((msg, idx) => {
                 const isUser = msg.role === 'user';
                 const isLatestAssistant = !isUser && idx === messages.length - 1;
-                const sources = Array.isArray(msg.sources) ? msg.sources : [];
+                const runtimeMeta = msgMetaById[msg.id];
+                const sources: DrawerSourceItem[] =
+                  runtimeMeta?.sources && runtimeMeta.sources.length > 0
+                    ? runtimeMeta.sources
+                    : Array.isArray(msg.sources)
+                    ? msg.sources
+                    : [];
+                const navActions = runtimeMeta?.navActions || [];
+                const upgradeAction = runtimeMeta?.upgradeAction || null;
+                const lowCreditNotice = runtimeMeta?.lowCreditNotice === true;
                 const followUps = Array.isArray(msg.follow_up_suggestions) ? msg.follow_up_suggestions : [];
                 const attachments = Array.isArray(msg.attachments) ? msg.attachments : [];
                 const stagedCards: any[] =
@@ -1090,9 +1201,19 @@ export function ScalePodsAiDrawer({
                   return s || msg.action_status || 'pending';
                 });
                 const pendingIndicesCount = cardStatuses.filter((s) => s === 'pending').length;
+                const prevUserPrompt =
+                  idx > 0 && messages[idx - 1]?.role === 'user' ? String(messages[idx - 1].content || '') : '';
 
                 return (
-                  <div key={msg.id} className="space-y-2.5">
+                  <div
+                    key={msg.id}
+                    data-ai-message-id={msg.id}
+                    className={`space-y-2.5 ${
+                      highlightedMsgId === msg.id
+                        ? 'rounded-xl p-2 -mx-2 bg-blue-950/20 ring-1 ring-blue-500/50 transition-all'
+                        : ''
+                    }`}
+                  >
                     {isUser ? (
                       <div className="ml-auto max-w-[85%] space-y-2">
                         {attachments.length > 0 && (
@@ -1162,7 +1283,60 @@ export function ScalePodsAiDrawer({
                             )}
                           </div>
                         )}
-                        <MarkdownMessage content={msg.content} />
+                        <SafeAiMarkdown content={msg.content} onNavigateInternal={navigateInApp} />
+
+                        {/* Low-Credit Non-Blocking Fallback Banner */}
+                        {lowCreditNotice && (
+                          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200">
+                            <span>
+                              Free Help &amp; Navigation stay active; live workspace tools require AI credits.
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => navigateInApp('/dashboard/billing')}
+                              className="px-2 py-0.5 rounded bg-[#16161A] border border-white/[0.08] text-amber-300 hover:text-white whitespace-nowrap shrink-0"
+                            >
+                              Billing →
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Verified In-App Navigation Chips */}
+                        {navActions.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {navActions.map((nav, nIdx) => (
+                              <button
+                                key={`${msg.id}-nav-${nIdx}`}
+                                type="button"
+                                onClick={() => navigateInApp(nav.route)}
+                                title={nav.reason || nav.route}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] hover:border-blue-500/50 text-xs text-zinc-100 transition-colors"
+                              >
+                                <Compass className="w-3.5 h-3.5 text-blue-400" />
+                                <span>{nav.label}</span>
+                                <ArrowRight className="w-3 h-3 text-zinc-400" />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* One-Click Upgrade Action from Free Chat -> Metered Live Check */}
+                        {upgradeAction && isLatestAssistant && (
+                          <div>
+                            <button
+                              type="button"
+                              disabled={isSending}
+                              onClick={() =>
+                                handleSendPrompt(upgradeAction.prompt, { confirmMetered: true })
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB]/15 border border-blue-500/40 hover:bg-[#2563EB]/25 text-xs font-medium text-blue-200 transition-colors disabled:opacity-50"
+                            >
+                              <Zap className="w-3.5 h-3.5 text-amber-300" />
+                              <span>{upgradeAction.label}</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
 
                         {/* Approval / Review Card(s) */}
                         {stagedCards.length > 0 && (
@@ -1217,8 +1391,6 @@ export function ScalePodsAiDrawer({
                                     ? `Reply Agent (${pa.operation}: ${pa.name || 'AI Reply Agent'})`
                                     : pa.type === 'move_leads_to_campaign'
                                     ? `Move ${pa.lead_ids?.length || 0} Lead(s) -> ${pa.target_campaign_name}`
-                                    : pa.type === 'custom_channel_action'
-                                    ? `${String(pa.channel || '').toUpperCase()} · ${pa.entity_label || pa.action_name}`
                                     : pa.type}
                                 </span>
                               </div>
@@ -1407,12 +1579,6 @@ export function ScalePodsAiDrawer({
                               </div>
                             )}
 
-                            {pa.type === 'custom_channel_action' && pa.summary && (
-                              <div className="p-2.5 rounded-lg bg-[#09090B] border border-white/[0.08] text-[11px] text-zinc-300">
-                                {pa.summary}
-                              </div>
-                            )}
-
                             {pa.type === 'bulk_pause_accounts' && (
                               <div className="space-y-1.5 text-xs">
                                 <div className="text-zinc-300">
@@ -1465,16 +1631,21 @@ export function ScalePodsAiDrawer({
                           </div>
                         )}
 
-                        {/* Action Bar: Sources, Model Badge, Copy, Feedback, ... */}
+                        {/* Action Bar: Sources, Copy, Feedback, Overflow (...) & Model Badge */}
                         <div className="flex items-center justify-between gap-2 pt-1 relative">
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => setSourcesModalList(sources)}
-                              className="px-2.5 py-1 rounded-full bg-[#18181B] border border-[#27272A] hover:border-zinc-500 text-[11px] text-zinc-200 inline-flex items-center gap-1.5"
+                              onClick={(e) => {
+                                activeSourcesTriggerRef.current = e.currentTarget;
+                                setSourcesModalList(sources);
+                              }}
+                              className="px-2.5 py-1 rounded-full bg-[#16161A] border border-white/[0.08] hover:border-zinc-500 text-[11px] text-zinc-200 inline-flex items-center gap-1.5"
                             >
                               <BookOpen className="w-3 h-3 text-blue-400" />
-                              <span>Sources{sources.length > 0 ? ` (${sources.length})` : ''}</span>
+                              <span className="tabular-nums">
+                                Sources{sources.length > 0 ? ` (${sources.length})` : ''}
+                              </span>
                             </button>
 
                             <button
@@ -1499,6 +1670,7 @@ export function ScalePodsAiDrawer({
                               type="button"
                               onClick={() => handleFeedback(msg.id, 'up')}
                               aria-label="Mark reply helpful"
+                              aria-pressed={msg.feedback === 'up'}
                               className={`p-1.5 rounded ${
                                 msg.feedback === 'up' ? 'text-emerald-400' : 'text-zinc-500 hover:text-zinc-200'
                               }`}
@@ -1511,6 +1683,7 @@ export function ScalePodsAiDrawer({
                               type="button"
                               onClick={() => handleFeedback(msg.id, 'down')}
                               aria-label="Mark reply needs improvement"
+                              aria-pressed={msg.feedback === 'down'}
                               className={`p-1.5 rounded ${
                                 msg.feedback === 'down' ? 'text-rose-400' : 'text-zinc-500 hover:text-zinc-200'
                               }`}
@@ -1522,22 +1695,125 @@ export function ScalePodsAiDrawer({
                             <div className="relative">
                               <button
                                 type="button"
+                                aria-haspopup="menu"
+                                aria-expanded={openMenuId === msg.id}
                                 onClick={() => setOpenMenuId(openMenuId === msg.id ? null : msg.id)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Escape') setOpenMenuId(null);
+                                }}
                                 aria-label="More message actions"
                                 className="p-1.5 rounded text-zinc-500 hover:text-zinc-200"
                               >
                                 <MoreHorizontal className="w-3.5 h-3.5" />
                               </button>
                               {openMenuId === msg.id && (
-                                <div className="absolute left-0 bottom-8 w-44 rounded-lg border border-[#27272A] bg-[#18181B] shadow-xl py-1 z-20 text-xs">
-                                  <Link
-                                    href="/help"
-                                    target="_blank"
-                                    className="block px-3 py-1.5 text-zinc-200 hover:bg-[#27272A]"
-                                    onClick={() => setOpenMenuId(null)}
+                                <div
+                                  role="menu"
+                                  aria-label="Message actions"
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Escape') {
+                                      e.stopPropagation();
+                                      setOpenMenuId(null);
+                                    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                                      e.preventDefault();
+                                      const items = Array.from(
+                                        e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')
+                                      );
+                                      const curIdx = items.indexOf(document.activeElement as HTMLElement);
+                                      const nextIdx =
+                                        e.key === 'ArrowDown'
+                                          ? (curIdx + 1) % items.length
+                                          : (curIdx - 1 + items.length) % items.length;
+                                      items[nextIdx]?.focus();
+                                    }
+                                  }}
+                                  className="absolute left-0 bottom-8 w-56 rounded-lg border border-white/[0.08] bg-[#16161A] shadow-2xl py-1 z-30 text-xs"
+                                >
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      const origin =
+                                        typeof window !== 'undefined' ? window.location.origin : '';
+                                      const currentPath =
+                                        (typeof window !== 'undefined' && window.location.pathname) ||
+                                        pageContext.currentPath ||
+                                        pageContext.pathname ||
+                                        '/dashboard/email';
+                                      const deepUrl = activeSessionId
+                                        ? `${origin}${currentPath}?aiSession=${encodeURIComponent(
+                                            activeSessionId
+                                          )}&aiMsg=${encodeURIComponent(msg.id)}`
+                                        : `${origin}${currentPath}`;
+                                      navigator.clipboard?.writeText(deepUrl).catch(() => {});
+                                      setCopiedLinkMsgId(msg.id);
+                                      window.setTimeout(() => setCopiedLinkMsgId(null), 1500);
+                                      setOpenMenuId(null);
+                                    }}
+                                    className="w-full px-3 py-2 text-left text-zinc-200 hover:bg-white/[0.06] flex items-center gap-2 focus:outline-none focus:bg-white/[0.06]"
                                   >
-                                    Browse Help Center
-                                  </Link>
+                                    <Link2 className="w-3.5 h-3.5 text-blue-400" />
+                                    <span>
+                                      {copiedLinkMsgId === msg.id ? 'Copied message link!' : 'Copy message link'}
+                                    </span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      const rawTranscript = [
+                                        prevUserPrompt ? `User Question:\n${prevUserPrompt}\n` : '',
+                                        `ScalePods AI Reply:\n${msg.content || ''}`,
+                                      ]
+                                        .filter(Boolean)
+                                        .join('\n');
+                                      setSupportModalData({
+                                        subject: `ScalePods AI Excerpt (${pageContext.currentView || 'email'})`,
+                                        redactedBody: redactSupportTranscript(rawTranscript),
+                                        autoContext: {
+                                          channel: pageContext.channel || 'email',
+                                          currentView: pageContext.currentView || null,
+                                          activeCampaignId: pageContext.activeCampaignId || null,
+                                          sessionId: activeSessionId || null,
+                                          messageId: msg.id,
+                                          redacted: true,
+                                        },
+                                      });
+                                      setOpenMenuId(null);
+                                    }}
+                                    className="w-full px-3 py-2 text-left text-zinc-200 hover:bg-white/[0.06] flex items-center gap-2 focus:outline-none focus:bg-white/[0.06]"
+                                  >
+                                    <LifeBuoy className="w-3.5 h-3.5 text-blue-400" />
+                                    <span>Send to support</span>
+                                  </button>
+
+                                  <div className="my-1 border-t border-white/[0.06]" />
+                                  <div className="px-3 py-1.5 space-y-0.5">
+                                    <div className="flex items-center justify-between text-[11px]">
+                                      <span className="text-zinc-400">Credits used</span>
+                                      {runtimeMeta?.tier === 'free_chat' ||
+                                      (runtimeMeta?.usage && runtimeMeta.usage.creditsCharged === 0) ? (
+                                        <span className="font-mono font-semibold text-emerald-400">
+                                          Free (0 cr)
+                                        </span>
+                                      ) : runtimeMeta?.usage ? (
+                                        <span className="font-mono font-semibold text-amber-300 tabular-nums">
+                                          {runtimeMeta.usage.creditsCharged.toFixed(2)} credits
+                                        </span>
+                                      ) : (
+                                        <span className="font-mono text-zinc-400 tabular-nums">
+                                          {Number(msg.tokens_used?.total || 0)} tok
+                                        </span>
+                                      )}
+                                    </div>
+                                    {runtimeMeta?.usage && (
+                                      <div className="text-[10px] font-mono text-zinc-500 tabular-nums">
+                                        {runtimeMeta.usage.tokens.input + runtimeMeta.usage.tokens.output} tokens +{' '}
+                                        {runtimeMeta.usage.toolSummary.reduce((a, b) => a + b.count, 0)} tools
+                                      </div>
+                                    )}
+                                  </div>
                                 </div>
                               )}
                             </div>
@@ -1560,17 +1836,51 @@ export function ScalePodsAiDrawer({
                           )}
                         </div>
 
-                        {/* Clickable Follow-up Suggestions */}
+                        {/* Compact optional reason box after Thumbs Down */}
+                        {feedbackReasonForMsgId === msg.id && (
+                          <div className="flex items-center gap-1.5 pt-1">
+                            <input
+                              type="text"
+                              value={feedbackReasonText}
+                              onChange={(e) => setFeedbackReasonText(e.target.value)}
+                              placeholder="Optional: what missed the mark?"
+                              maxLength={500}
+                              className="flex-1 px-2.5 py-1 rounded-lg bg-[#09090B] border border-white/[0.08] text-[11px] text-white placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleFeedback(msg.id, 'down', feedbackReasonText || 'needs_improvement')
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-[11px] text-white font-medium"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFeedbackReasonForMsgId(null)}
+                              className="px-2 py-1 rounded-lg text-[11px] text-zinc-400 hover:text-white"
+                            >
+                              Skip
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Suggested Next Steps Stack */}
                         {isLatestAssistant && followUps.length > 0 && (
                           <div className="space-y-1.5 pt-2">
+                            <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                              Suggested next steps
+                            </div>
                             {followUps.map((promptStr: string, fIdx: number) => (
                               <button
                                 key={fIdx}
                                 type="button"
                                 onClick={() => handleSendPrompt(promptStr)}
-                                className="w-full text-left px-3 py-2 rounded-lg bg-[#141417] border border-[#27272A] hover:border-zinc-500 text-xs text-zinc-300 hover:text-white transition-colors"
+                                className="w-full text-left px-3 py-2 rounded-lg bg-[#101013] border border-white/[0.08] hover:border-blue-500/40 hover:bg-[#16161A] text-xs text-zinc-200 hover:text-white transition-colors flex items-center justify-between gap-2 group"
                               >
-                                {promptStr}
+                                <span className="min-w-0 truncate">{promptStr}</span>
+                                <ArrowRight className="w-3.5 h-3.5 text-zinc-500 group-hover:text-blue-400 shrink-0 transition-transform group-hover:translate-x-0.5" />
                               </button>
                             ))}
                           </div>
@@ -1613,6 +1923,8 @@ export function ScalePodsAiDrawer({
                           <div key={`live-step-${idx}`} className="flex items-center gap-2 text-[11px] text-zinc-300">
                             {s.status === 'running' ? (
                               <ScalePodsMicroLoader variant="orbit" size={14} className="text-blue-400 shrink-0" />
+                            ) : s.status === 'blocked' ? (
+                              <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                             ) : (
                               <ScalePodsCheckDraw size={12} className="text-emerald-400 shrink-0" />
                             )}
@@ -1626,7 +1938,7 @@ export function ScalePodsAiDrawer({
 
                 {streamingText ? (
                   <div className="text-xs text-zinc-200 leading-relaxed">
-                    <MarkdownMessage content={streamingText} />
+                    <SafeAiMarkdown content={streamingText} onNavigateInternal={navigateInApp} />
                     <span className="inline-block w-1.5 h-3.5 align-middle ml-0.5 rounded-[1px] bg-blue-400 sp-caret-blink" />
                   </div>
                 ) : (
@@ -1638,9 +1950,37 @@ export function ScalePodsAiDrawer({
               </div>
             )}
 
+            {supportNotice && (
+              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300 flex items-center justify-between gap-2">
+                <span>{supportNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setSupportNotice(null)}
+                  className="text-emerald-400 hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             {errorMsg && (
-              <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300">
-                {errorMsg}
+              <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-2">
+                <span>{errorMsg}</span>
+                {retryPayload && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSendPrompt(retryPayload.message, {
+                        confirmMetered: retryPayload.confirmMetered,
+                        retryKey: retryPayload.idempotencyKey,
+                        explicitAttachmentIds: retryPayload.attachmentIds,
+                      })
+                    }
+                    className="px-2.5 py-1 rounded bg-rose-600/25 border border-rose-500/40 hover:bg-rose-600/40 text-[11px] font-medium text-white shrink-0"
+                  >
+                    Retry
+                  </button>
+                )}
               </div>
             )}
             <div ref={bottomRef} />
@@ -1764,10 +2104,10 @@ export function ScalePodsAiDrawer({
                     type="button"
                     onClick={handleStopStream}
                     className="px-3 py-1.5 rounded-lg bg-rose-600/15 border border-rose-500/40 hover:bg-rose-600/25 text-xs font-medium text-rose-300 inline-flex items-center gap-1.5"
-                    title="Stop streaming response"
+                    title="Stop generating response"
                   >
                     <Square className="w-3 h-3 fill-rose-400" />
-                    Stop
+                    Stop generating
                   </button>
                 )}
                 <button
@@ -1784,52 +2124,27 @@ export function ScalePodsAiDrawer({
         </aside>
       </div>
 
-      {/* Sources Modal */}
+      {/* Focus-Trapped Sources & Help Article Reader Modal */}
       {sourcesModalList && (
-        <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-md rounded-xl border border-[#27272A] bg-[#18181B] p-5 shadow-2xl space-y-4 animate-modal-enter">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-semibold text-white">Sources</h3>
-                <p className="text-xs text-zinc-400">What ScalePods AI inspected for this reply.</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSourcesModalList(null)}
-                className="p-1 rounded text-zinc-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+        <SourcesAndArticleModal
+          sources={sourcesModalList}
+          onClose={() => setSourcesModalList(null)}
+          onNavigateRoute={navigateInApp}
+          triggerRef={activeSourcesTriggerRef}
+        />
+      )}
 
-            {sourcesModalList.length === 0 ? (
-              <div className="text-xs text-zinc-400 py-4">No external help articles or live tables cited.</div>
-            ) : (
-              <div className="space-y-2">
-                {sourcesModalList.map((src, idx) => (
-                  <Link
-                    key={idx}
-                    href={src.url}
-                    target={src.type === 'help_article' ? '_blank' : undefined}
-                    onClick={() => {
-                      if (src.type !== 'help_article') setSourcesModalList(null);
-                    }}
-                    className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-[#111113] border border-[#27272A] hover:border-zinc-500 text-xs transition-colors"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <BookOpen className="w-4 h-4 text-blue-400 shrink-0" />
-                      <span className="text-zinc-200 truncate">{src.title}</span>
-                    </div>
-                    <span className="text-[11px] text-zinc-500 inline-flex items-center gap-1 shrink-0 font-mono">
-                      {src.type === 'help_article' ? 'help' : 'live'}
-                      <ExternalLink className="w-3 h-3" />
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+      {/* Focus-Trapped Redacted Support Consent Modal */}
+      {supportModalData && (
+        <SupportConsentModal
+          initialSubject={supportModalData.subject}
+          initialRedactedBody={supportModalData.redactedBody}
+          autoContext={supportModalData.autoContext}
+          onClose={() => setSupportModalData(null)}
+          onSubmitted={(ticketNum) => {
+            setSupportNotice(`Support ticket #${ticketNum} submitted with redacted excerpt.`);
+          }}
+        />
       )}
     </>
   );

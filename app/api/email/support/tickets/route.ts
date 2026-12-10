@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
+import { notifySupportTeam } from '@/lib/support/server';
 import { z } from 'zod';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
@@ -155,6 +156,9 @@ export async function POST(request: NextRequest) {
         request,
       });
     }
+
+    // e-mail the developer team (same notifier as every other ticket), after the response is sent
+    after(() => notifySupportTeam(ticket.id, { context: autoContext as Record<string, unknown> }));
 
     return NextResponse.json(
       {

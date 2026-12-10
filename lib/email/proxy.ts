@@ -51,7 +51,8 @@ const BROWSER_CSP = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   `img-src 'self' data: blob: ${SUPABASE_ORIGINS.https} https://cdn.razorpay.com https://user-images.githubusercontent.com`,
   "font-src 'self' data: https://fonts.gstatic.com",
-  `media-src 'self' blob: ${SUPABASE_ORIGINS.https} https://storage.vapi.ai`,
+  // voice samples come from each provider's CDN (ElevenLabs on Google Storage, MiniMax, Cartesia…), so any https audio may play
+  `media-src 'self' blob: https:`,
   "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com",
   `connect-src 'self' ${SUPABASE_ORIGINS.https} ${SUPABASE_ORIGINS.wss} https://api.razorpay.com https://lumberjack.razorpay.com https://cdn.razorpay.com`,
   "object-src 'none'",

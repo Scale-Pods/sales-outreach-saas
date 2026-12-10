@@ -101,7 +101,7 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
 
   if (mode === 'forbidden') {
     return (
-      <div className="min-h-screen bg-[#09090B] text-zinc-100 flex items-center justify-center p-6">
+      <div className="min-h-[70vh] text-zinc-100 flex items-center justify-center p-6">
         <div className="w-full max-w-md bg-[#101013] border border-white/[0.08] rounded-xl p-6 space-y-4">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center justify-center shrink-0">
@@ -134,7 +134,7 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
   }
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-zinc-100 flex items-center justify-center p-6">
+    <div className="min-h-[70vh] text-zinc-100 flex items-center justify-center p-6">
       <div className="w-full max-w-md bg-[#101013] border border-white/[0.08] rounded-xl p-6 space-y-5">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-blue-600/15 border border-blue-500/25 flex items-center justify-center shrink-0">

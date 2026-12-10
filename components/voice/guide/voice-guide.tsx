@@ -1,9 +1,14 @@
 "use client";
 
 /**
- * One-time guided setup of the VOICE channel for new accounts.
+ * VOICE GUIDE — the one-time guided setup of the voice channel for new accounts.
  *
- *  - Shown only when /api/onboarding says status = "active" (new sign-ups). Existing accounts,
+ *  - Voice-only and self-contained: progress lives in user_metadata.voice_guide (API: /api/voice/guide),
+ *    saved by step id, so guides for other channels (email, WhatsApp…) can be added next to it
+ *    without sharing state or step numbers.
+ *  - The tour starts on the Voice overview and only covers voice pages.
+ *
+ *  - Shown only when /api/voice/guide says status = "active" (new sign-ups). Existing accounts,
  *    developer "view as" sessions and anyone who finished / skipped never see it again.
  *  - It does not start on login: the welcome screen appears the first time the user opens the
  *    Voice section (/dashboard/voice…). Until they press "Start", nothing is locked or redirected.
@@ -58,7 +63,7 @@ type Step = {
 
 const STUDIO = "/dashboard/voice/setup";
 
-export const STEPS: Step[] = [
+export const VOICE_GUIDE_STEPS: Step[] = [
     {
         id: "welcome",
         phase: "Welcome",
@@ -69,22 +74,6 @@ export const STEPS: Step[] = [
             "In about 15 minutes you'll have an AI voice agent calling your leads, with every call recorded, transcribed and sorted by outcome.",
             "I'll show you what each page is for, then set everything up with you step by step.",
         ],
-    },
-    {
-        id: "dashboard",
-        phase: "Tour",
-        href: "/dashboard",
-        nav: "/dashboard",
-        title: "Your dashboard",
-        lines: ["This is home: your setup checklist and your calls at a glance (connected calls, voicemails, positive leads, minutes and cost).", "Come back here any time to see how your AI caller is doing."],
-    },
-    {
-        id: "leads",
-        phase: "Tour",
-        href: "/dashboard/leads",
-        nav: "/dashboard/leads",
-        title: "Leads",
-        lines: ["All your contacts live here, with their status after each call (Interested, Meeting booked, Voicemail…).", "You upload new leads inside a campaign, so you don't need to do anything on this page yet."],
     },
     {
         id: "voice",
@@ -127,15 +116,7 @@ export const STEPS: Step[] = [
         href: "/dashboard/voice/analytics",
         nav: "/dashboard/voice/analytics",
         title: "Analytics",
-        lines: ["Charts for your calls: outcomes, answer rate, best hours to call and cost per positive lead."],
-    },
-    {
-        id: "credentials",
-        phase: "Tour",
-        href: "/dashboard/credentials",
-        nav: "/dashboard/credentials",
-        title: "Credentials",
-        lines: ["Your connected accounts. Keys are stored encrypted for your workspace only, and you can disconnect them here.", "That's the tour. Now let's set up your first AI agent together."],
+        lines: ["Charts for your calls: outcomes, answer rate, best hours to call and cost per positive lead.", "That's the tour. Now let's set up your first AI agent together."],
     },
     {
         id: "vapi-account",
@@ -417,20 +398,27 @@ type Ctx = {
     highlight: string | null;
     isLocked: (href: string) => boolean;
 };
-const OnboardingCtx = createContext<Ctx>({ active: false, highlight: null, isLocked: () => false });
-export const useOnboarding = () => useContext(OnboardingCtx);
+const VoiceGuideCtx = createContext<Ctx>({ active: false, highlight: null, isLocked: () => false });
+export const useVoiceGuide = () => useContext(VoiceGuideCtx);
 
 const save = (body: Record<string, unknown>) =>
-    fetch("/api/onboarding", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => undefined);
+    fetch("/api/voice/guide", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => undefined);
+
+/** progress is stored by step id, so adding / removing steps never shifts anyone's place */
+const indexOf = (id: unknown) => Math.max(0, VOICE_GUIDE_STEPS.findIndex((x) => x.id === id));
 
 const pathMatches = (pathname: string, href: string) => pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
 
-export function OnboardingProvider({ children }: { children: ReactNode }) {
+export function VoiceGuideProvider({ children }: { children: ReactNode }) {
     const [state, setState] = useState<{ active: boolean; step: number; maxStep: number; name: string } | null>(null);
     useEffect(() => {
-        fetch("/api/onboarding", { cache: "no-store" })
+        fetch("/api/voice/guide", { cache: "no-store" })
             .then((r) => (r.ok ? r.json() : null))
-            .then((d) => setState(d?.show ? { active: true, step: Math.min(d.step ?? 0, STEPS.length - 1), maxStep: d.maxStep ?? d.step ?? 0, name: d.name ?? "" } : { active: false, step: 0, maxStep: 0, name: "" }))
+            .then((d) => {
+                if (!d?.show) return setState({ active: false, step: 0, maxStep: 0, name: "" });
+                const step = indexOf(d.stepId);
+                setState({ active: true, step, maxStep: Math.max(step, indexOf(d.maxStepId)), name: d.name ?? "" });
+            })
             .catch(() => setState({ active: false, step: 0, maxStep: 0, name: "" }));
     }, []);
 
@@ -441,12 +429,12 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     const onEmail = pathname === "/dashboard/email" || pathname.startsWith("/dashboard/email/");
     const started = !!state && (state.step > 0 || state.maxStep > 0);
     const active = !!state?.active && (started || inVoice) && !onEmail;
-    const step = state ? STEPS[state.step] : null;
+    const step = state ? VOICE_GUIDE_STEPS[state.step] : null;
 
     const unlocked = useMemo(() => {
         if (!state) return new Set<string>();
         const s = new Set<string>(ALWAYS_OPEN);
-        STEPS.slice(0, Math.max(state.step, state.maxStep) + 1).forEach((x) => s.add(x.href));
+        VOICE_GUIDE_STEPS.slice(0, Math.max(state.step, state.maxStep) + 1).forEach((x) => s.add(x.href));
         return s;
     }, [state]);
 
@@ -455,10 +443,10 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     const ctx = useMemo<Ctx>(() => ({ active, highlight: active && step ? step.nav ?? null : null, isLocked }), [active, step, isLocked]);
 
     return (
-        <OnboardingCtx.Provider value={ctx}>
+        <VoiceGuideCtx.Provider value={ctx}>
             {children}
             {active && state && <Coach state={state} setState={setState} unlocked={unlocked} />}
-        </OnboardingCtx.Provider>
+        </VoiceGuideCtx.Provider>
     );
 }
 
@@ -468,9 +456,9 @@ function useLive(enabled: boolean) {
     const [live, setLive] = useState<Live>(EMPTY);
     const [checking, setChecking] = useState(false);
     const [ready, setReady] = useState(false);
-    const refresh = useCallback(async () => {
+    const refresh = useCallback(async (fresh = false) => {
         setChecking(true);
-        const d = await fetch("/api/voice/setup-status", { cache: "no-store" })
+        const d = await fetch(`/api/voice/setup-status${fresh ? "?fresh=1" : ""}`, { cache: "no-store" })
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null);
         if (d) {
@@ -501,8 +489,8 @@ function useLive(enabled: boolean) {
     useEffect(() => {
         if (!enabled) return;
         refresh();
-        const t = setInterval(refresh, 6000);
-        const onCreds = () => refresh();
+        const t = setInterval(() => refresh(), 6000);
+        const onCreds = () => refresh(true);
         window.addEventListener("sp:server-creds", onCreds);
         return () => {
             clearInterval(t);
@@ -524,7 +512,7 @@ function Coach({
     const router = useRouter();
     const pathname = usePathname();
     const idx = state.step;
-    const step = STEPS[idx];
+    const step = VOICE_GUIDE_STEPS[idx];
     const confirms = step.confirms ?? (step.confirm && step.flag ? [{ label: step.confirm, flag: step.flag }] : []);
     const isTask = !!(step.check || step.checks || confirms.length);
     const { live, checking, ready } = useLive(isTask);
@@ -564,7 +552,7 @@ function Coach({
     useEffect(() => () => setGuideStep(null), []);
     useEffect(() => {
         const onFinished = () => {
-            if (step.id === "test" || (step.id === "deploy" && done)) go(STEPS.findIndex((x) => x.id === "test") + (step.id === "test" ? 1 : 0) || idx + 1);
+            if (step.id === "test" || (step.id === "deploy" && done)) go(VOICE_GUIDE_STEPS.findIndex((x) => x.id === "test") + (step.id === "test" ? 1 : 0) || idx + 1);
         };
         window.addEventListener("sp:agent-finished", onFinished);
         return () => window.removeEventListener("sp:agent-finished", onFinished);
@@ -607,19 +595,19 @@ function Coach({
     }, [pathname]);
 
     const go = (i: number) => {
-        const n = Math.max(0, Math.min(STEPS.length - 1, i));
+        const n = Math.max(0, Math.min(VOICE_GUIDE_STEPS.length - 1, i));
         const next = { ...state, step: n, maxStep: Math.max(state.maxStep, n) };
         setState(next);
-        save({ step: n });
+        save({ stepId: VOICE_GUIDE_STEPS[n].id, maxStepId: VOICE_GUIDE_STEPS[next.maxStep].id });
     };
     const finish = async (status: "done" | "skipped") => {
         setClosing(true);
-        await save({ status, step: idx });
+        await save({ status, stepId: step.id });
         setState({ ...state, active: false });
         toast(status === "done" ? "Setup complete" : "Tutorial skipped", { description: "Every page is unlocked now." });
     };
 
-    const tourSteps = STEPS.filter((s) => !s.modal);
+    const tourSteps = VOICE_GUIDE_STEPS.filter((s) => !s.modal);
     const pos = tourSteps.indexOf(step) + 1;
     const pct = Math.round((Math.max(0, pos) / tourSteps.length) * 100);
 
@@ -694,7 +682,7 @@ function Coach({
             ref={panel.ref}
             className="fixed bottom-4 left-4 right-4 z-[300] sm:bottom-auto sm:left-auto sm:right-6 sm:top-[76px] sm:w-[380px]"
             role="dialog"
-            aria-label="Setup guide"
+            aria-label="Voice guide"
             style={{ filter: "drop-shadow(0 24px 50px rgba(0,0,0,0.55))", ...panel.style }}
         >
             <div className="glass overflow-hidden rounded-2xl" style={{ boxShadow: "inset 0 0 0 1px rgba(167,139,250,0.3)", background: "rgba(13,15,23,0.96)" }}>
@@ -710,7 +698,7 @@ function Coach({
                         <Sparkles size={15} className="text-white" />
                     </span>
                     <div className="min-w-0 flex-1 leading-tight">
-                        <p className="text-[12.5px] font-semibold text-white">Setup guide</p>
+                        <p className="text-[12.5px] font-semibold text-white">Voice guide</p>
                         <p className="text-[11px]" style={{ color: phaseColor }}>
                             {step.phase} · step {pos} of {tourSteps.length}
                         </p>

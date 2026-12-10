@@ -60,7 +60,7 @@ export async function POST(
 
       const { data: ticket } = await publicDb
         .from('support_tickets')
-        .select('id, workspace_id, status')
+        .select('id, workspace_id, status, replies')
         .eq('id', ticketId)
         .maybeSingle();
 
@@ -101,6 +101,15 @@ export async function POST(
           status: nextStatus,
           assigned_admin_email: adminCtx.email,
           updated_at: new Date().toISOString(),
+          // also on the ticket itself, so the customer sees it on Help & support (voice / help tickets)
+          ...(bodyText
+            ? {
+                replies: [
+                  ...(Array.isArray((ticket as { replies?: unknown[] }).replies) ? ((ticket as { replies?: unknown[] }).replies as unknown[]) : []),
+                  { from: 'ScalePods support', by: adminCtx.email, text: bodyText.slice(0, 4000), at: new Date().toISOString() },
+                ],
+              }
+            : {}),
         })
         .eq('id', ticketId);
 

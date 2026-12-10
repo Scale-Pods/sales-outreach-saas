@@ -3,12 +3,11 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { AdminAuthError, requirePlatformAdmin } from '@/lib/email/admin/auth';
 import { AdminMfaGate } from '@/components/email/admin/AdminMfaGate';
-import { AdminShell } from '@/components/email/admin/AdminShell';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'ScalePods Ops Console',
+  title: 'ScalePods · Email operations',
   robots: {
     index: false,
     follow: false,
@@ -17,18 +16,9 @@ export const metadata: Metadata = {
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   try {
-    const admin = await requirePlatformAdmin('workspace.inspect');
-    return (
-      <AdminShell
-        admin={{
-          email: admin.email,
-          role: admin.role,
-          aal: admin.aal,
-        }}
-      >
-        {children}
-      </AdminShell>
-    );
+    await requirePlatformAdmin('workspace.inspect');
+    // the developer portal (app/admin/layout.tsx) draws the sidebar; this layout only adds the 2FA gate
+    return <div className="text-zinc-100">{children}</div>;
   } catch (err) {
     if (err instanceof AdminAuthError) {
       if (err.statusCode === 401) {

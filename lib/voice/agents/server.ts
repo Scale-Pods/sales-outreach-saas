@@ -65,6 +65,11 @@ export function cleanConfig(c: any): AgentConfig {
     x.personaName = x.personaName.slice(0, 40);
     x.businessName = x.businessName.slice(0, 80);
     x.firstMessage = x.firstMessage.slice(0, 1000);
+    x.inboundFirstMessage = x.inboundFirstMessage.slice(0, 1000);
+    x.customUseCase = x.customUseCase.slice(0, 1000);
+    x.useCase = String(x.useCase || "Sales").slice(0, 60);
+    x.maxDurationMinutes = Math.min(60, Math.max(1, Math.round(Number(x.maxDurationMinutes) || 5)));
+    x.silenceTimeoutSeconds = Math.min(600, Math.max(10, Math.round(Number(x.silenceTimeoutSeconds) || 15)));
     x.systemPrompt = x.systemPrompt.slice(0, 30000);
     x.voicemailMessage = (x.voicemailMessage || "").slice(0, 500);
     x.testVariables = Object.fromEntries(Object.entries(x.testVariables || {}).slice(0, 40).map(([k, v]) => [k.slice(0, 40), String(v ?? "").slice(0, 300)]));

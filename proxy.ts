@@ -28,6 +28,18 @@ const isEmailPath = (p: string) =>
 /** Supabase Auth session cookie (sb-<project>-auth-token[.n]) that the email channel needs. */
 const hasSupabaseSession = (request: NextRequest) => request.cookies.getAll().some((c) => c.name.startsWith('sb-') && c.name.includes('auth-token'));
 
+/**
+ * Developer accounts (PLATFORM_ADMIN_EMAILS, same list as lib/admin/server.ts) are portal-only: they use /admin
+ * and only see the customer app while inside a client's workspace ("Enter workspace" → viewingAs in the token).
+ */
+const isDeveloper = (email: unknown) =>
+    typeof email === 'string' &&
+    (process.env.PLATFORM_ADMIN_EMAILS || 'info@scalepods.co')
+        .split(',')
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean)
+        .includes(email.toLowerCase());
+
 function toLogin(request: NextRequest, nextPath?: string) {
     const target = nextPath ? `/?next=${encodeURIComponent(nextPath)}` : '/';
     const response = NextResponse.redirect(new URL(target, request.url));
@@ -74,7 +86,10 @@ export async function proxy(request: NextRequest) {
 
         try {
             // Verify JWT
-            await jwtVerify(token, secret);
+            const { payload } = await jwtVerify(token, secret);
+            if (isDeveloper(payload.email) && typeof payload.viewingAs !== 'string') {
+                return applySecurityHeaders(NextResponse.redirect(new URL('/admin', request.url)), pathname);
+            }
         } catch (error) {
             console.error('Invalid token, redirecting:', error);
             // Delete invalid cookie and redirect to login
@@ -87,7 +102,10 @@ export async function proxy(request: NextRequest) {
         const emailSignIn = !!(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY);
         const triedRecently = request.cookies.get('sp_email_session_tried')?.value === '1';
         const isEmailPage = pathname === '/dashboard/email' || pathname.startsWith('/dashboard/email/');
-        if (!hasSupabaseSession(request) && (isEmailPage || (emailSignIn && !triedRecently))) {
+        // Only page loads are sent to re-open the e-mail session: a POST (server actions such as sign-out,
+        // form submits) can't follow that redirect and would fail with 405.
+        const isPageLoad = (request.method === 'GET' || request.method === 'HEAD') && !request.headers.get('next-action');
+        if (isPageLoad && !hasSupabaseSession(request) && (isEmailPage || (emailSignIn && !triedRecently))) {
             const next = encodeURIComponent(pathname + request.nextUrl.search);
             return applySecurityHeaders(
                 NextResponse.redirect(new URL(`/api/auth/email-session?next=${next}`, request.url)),
@@ -101,15 +119,16 @@ export async function proxy(request: NextRequest) {
     // If on landing page and already logged in, honor safe ?next= / ?returnTo= (fallback /dashboard)
     if (pathname === '/' && token) {
         try {
-            await jwtVerify(token, secret);
+            const { payload } = await jwtVerify(token, secret);
+            const home = isDeveloper(payload.email) && typeof payload.viewingAs !== 'string' ? '/admin' : '/dashboard';
             const rawNext =
                 request.nextUrl.searchParams.get('next') ||
                 request.nextUrl.searchParams.get('returnTo') ||
-                '/dashboard';
+                home;
             const safeNext =
                 rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/\\')
                     ? rawNext
-                    : '/dashboard';
+                    : home;
             return applySecurityHeaders(NextResponse.redirect(new URL(safeNext, request.url)), pathname);
         } catch (error) {
             // Token invalid, stay on landing page

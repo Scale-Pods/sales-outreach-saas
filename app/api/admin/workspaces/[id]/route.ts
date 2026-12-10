@@ -18,7 +18,10 @@ export const GET = handle(async (_req, ctx: Ctx) => {
     await requirePlatformAdmin();
     const w = await workspace(ctx);
     const q = (path: string) => db.get<any[]>(path).catch(() => []);
-    const [members, users, settings, creds, agents, campaigns, calls, attempts, kb, appSettings, runs, tickets, twNumbers, twBundles] = await Promise.all([
+    const week = encodeURIComponent(new Date(Date.now() - 7 * 864e5).toISOString());
+    const ws = `workspace_id=${eq(w.id)}`;
+    const n = (path: string) => db.count(path).catch(() => 0);
+    const [members, users, settings, creds, agents, campaigns, calls, attempts, kb, appSettings, runs, tickets, twNumbers, twBundles, audit, inboxes, emailSteps, sent7, replies7, bounced7, unread] = await Promise.all([
         q(`workspace_members?workspace_id=${eq(w.id)}&select=user_id,role,created_at`),
         auth.listUsers().catch(() => []),
         q(`workspace_voice_settings?workspace_id=${eq(w.id)}&select=*`),
@@ -30,10 +33,21 @@ export const GET = handle(async (_req, ctx: Ctx) => {
         q(`voice_kb_sources?workspace_id=${eq(w.id)}&select=id,agent_id,kind,title,url,status,pages,chunks,error,updated_at&order=updated_at.desc&limit=50`),
         q(`workspace_settings?workspace_id=${eq(w.id)}&select=key,value,updated_at&order=key.asc`),
         q(`voice_workflow_runs?workspace_id=${eq(w.id)}&select=workflow,event,status,call_id,summary,created_at&order=created_at.desc&limit=40`),
-        q(`support_tickets?workspace_id=${eq(w.id)}&select=ticket_number,subject,status,priority,created_at&order=created_at.desc&limit=20`),
+        q(`support_tickets?workspace_id=${eq(w.id)}&select=id,ticket_number,global_number,subject,status,priority,user_email,source,created_at&order=created_at.desc&limit=50`).then((r) =>
+            r.length ? r : q(`support_tickets?workspace_id=${eq(w.id)}&select=id,ticket_number,subject,status,priority,user_email,source,created_at&order=created_at.desc&limit=50`),
+        ),
         q(`twilio_phone_numbers?workspace_id=${eq(w.id)}&select=phone_number,country,number_type,purchased_via,status,bundle_sid,vapi_phone_id,purchased_at,last_seen_at&order=created_at.desc&limit=100`),
         q(`twilio_compliance_bundles?workspace_id=${eq(w.id)}&select=bundle_sid,friendly_name,country,number_type,end_user_type,status,documents,problems,created_via,submitted_at,updated_at&order=updated_at.desc&limit=50`),
+        q(`audit_logs?${ws}&select=id,actor_email,action,resource_type,resource_id,created_at&order=created_at.desc&limit=60`),
+        q(`email_accounts?${ws}&select=id,email,display_name,provider,is_active,status,connection_status,daily_send_limit,emails_sent_today,last_error,updated_at&order=created_at.asc`),
+        q(`campaign_steps?${ws}&select=campaign_id`),
+        n(`messages?${ws}&direction=eq.outbound&created_at=gte.${week}`),
+        n(`messages?${ws}&direction=eq.inbound&created_at=gte.${week}`),
+        n(`campaign_leads?${ws}&bounced_at=gte.${week}`),
+        n(`messages?${ws}&direction=eq.inbound&is_read=eq.false`),
     ]);
+    const emailCampaignIds = new Set(emailSteps.map((x: any) => x.campaign_id));
+    const guides = new Map(users.map((u: any) => [u.id, (u.user_metadata?.voice_guide as { status?: string; stepId?: string } | undefined) ?? null]));
     const email = new Map(users.map((u) => [u.id, u.email]));
     const keys = await Promise.all(
         creds.map(async (c) => ({
@@ -44,11 +58,11 @@ export const GET = handle(async (_req, ctx: Ctx) => {
     const s = settings[0] ?? null;
     return {
         workspace: { ...w, owner_email: email.get(w.owner_id) ?? null },
-        members: members.map((m) => ({ ...m, email: email.get(m.user_id) ?? null })),
+        members: members.map((m) => ({ ...m, email: email.get(m.user_id) ?? null, guide: guides.get(m.user_id) ?? null })),
         settings: s ? { ...s, webhook_token: s.webhook_token ? mask(String(s.webhook_token)) : null } : null,
         credentials: keys,
         agents,
-        campaigns,
+        campaigns: campaigns.map((c) => ({ ...c, email: emailCampaignIds.has(c.id) })),
         calls,
         attempts,
         kb,
@@ -57,6 +71,8 @@ export const GET = handle(async (_req, ctx: Ctx) => {
         tickets,
         twNumbers,
         twBundles,
+        audit,
+        email: { inboxes, campaigns: emailCampaignIds.size, sent7, replies7, bounced7, unread },
     };
 });
 

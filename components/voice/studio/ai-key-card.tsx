@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Brain, Check, ExternalLink, ShieldCheck, Trash2 } from "lucide-react";
 import { Badge, Button, Callout, ChoiceCard, Field, Input, SecretInput, Select, toast } from "@/components/saas/ui";
 import { useCredentials } from "@/lib/saas/integrations";
+import { analysisCostPerCall, usd } from "@/lib/voice/setup/cost-estimates";
+import { CostEstimate } from "./cost-estimate";
 
 type Provider = "anthropic" | "openai";
 
@@ -126,6 +128,17 @@ export function AiKeyCard({ compact = false }: { compact?: boolean }) {
                     )}
                 </Field>
             </div>
+            {(() => {
+                const per = analysisCostPerCall(finalModel);
+                return per === null ? (
+                    <p className="text-[12px]" style={{ color: "var(--text-3)" }}>We don&apos;t have a price for this model; check your provider&apos;s pricing page.</p>
+                ) : (
+                    <div className="glass-inset rounded-xl px-3.5 py-2.5 text-[12.5px]" style={{ color: "var(--text-2)" }}>
+                        <b className="text-white">Rough cost with this model:</b> ~{usd(per)} per answered call · ~{usd(per * 1000)} per 1,000 answered calls. Voicemails and unanswered calls cost nothing.
+                    </div>
+                );
+            })()}
+            {!compact && <CostEstimate focus="ai" aiModel={finalModel} />}
             <div className="flex flex-wrap items-center gap-2">
                 <Button variant="primary" icon={ShieldCheck} loading={busy} disabled={key.trim().length < 10 || !finalModel} onClick={save}>
                     Verify &amp; connect

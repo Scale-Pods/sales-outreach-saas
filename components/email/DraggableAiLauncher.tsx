@@ -8,52 +8,109 @@ const POS_STORAGE_KEY = 'scalepods_ai_launcher_pos_v4';
 const LAUNCHER_SIZE = 52;
 const VIEWPORT_MARGIN = 16;
 const DRAG_THRESHOLD_PX = 5;
-const HELP_SAFE_RIGHT_GAP = 144;
-const HELP_SAFE_BOTTOM_GAP = 86;
+const MOBILE_BREAKPOINT_PX = 640;
+
+// Mirrors the global Help pill (`fixed bottom-5 right-5 h-12 px-4`) + 12px clearance
+const HELP_PILL_RIGHT_OFFSET = 20;
+const HELP_PILL_BOTTOM_OFFSET = 20;
+const HELP_PILL_WIDTH = 92;
+const HELP_PILL_HEIGHT = 48;
+const HELP_PILL_GAP = 12;
 
 interface EdgeAnchor {
   anchorX: 'left' | 'right';
   offsetX: number;
   anchorY: 'top' | 'bottom';
   offsetY: number;
+  isDefault?: boolean;
 }
 
-function getDefaultAnchor(): EdgeAnchor {
+function getDefaultAnchor(viewportWidth?: number): EdgeAnchor {
+  const isNarrow =
+    typeof viewportWidth === 'number'
+      ? viewportWidth < MOBILE_BREAKPOINT_PX
+      : typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT_PX;
+
+  if (isNarrow) {
+    // Stack cleanly above the Help pill (`bottom-20 right-4`)
+    return {
+      anchorX: 'right',
+      offsetX: VIEWPORT_MARGIN,
+      anchorY: 'bottom',
+      offsetY: HELP_PILL_BOTTOM_OFFSET + HELP_PILL_HEIGHT + HELP_PILL_GAP, // 80px
+      isDefault: true,
+    };
+  }
+
+  // Dock cleanly to the left of the Help pill (`bottom-5 right-[124px]`, >=12px gap)
   return {
     anchorX: 'right',
-    offsetX: HELP_SAFE_RIGHT_GAP,
+    offsetX: HELP_PILL_RIGHT_OFFSET + HELP_PILL_WIDTH + HELP_PILL_GAP, // 124px
     anchorY: 'bottom',
-    offsetY: 18,
+    offsetY: HELP_PILL_BOTTOM_OFFSET, // 20px
+    isDefault: true,
   };
+}
+
+function avoidHelpPillCollision(
+  x: number,
+  y: number,
+  vw: number,
+  vh: number
+): { x: number; y: number } {
+  const helpLeft = vw - HELP_PILL_RIGHT_OFFSET - HELP_PILL_WIDTH - HELP_PILL_GAP;
+  const helpTop = vh - HELP_PILL_BOTTOM_OFFSET - HELP_PILL_HEIGHT - HELP_PILL_GAP;
+  const helpRight = vw - HELP_PILL_RIGHT_OFFSET + HELP_PILL_GAP;
+  const helpBottom = vh - HELP_PILL_BOTTOM_OFFSET + HELP_PILL_GAP;
+
+  const overlapsHoriz = x + LAUNCHER_SIZE > helpLeft && x < helpRight;
+  const overlapsVert = y + LAUNCHER_SIZE > helpTop && y < helpBottom;
+
+  if (!overlapsHoriz || !overlapsVert) {
+    return { x, y };
+  }
+
+  if (vw < MOBILE_BREAKPOINT_PX) {
+    return {
+      x: Math.max(VIEWPORT_MARGIN, Math.min(vw - LAUNCHER_SIZE - VIEWPORT_MARGIN, x)),
+      y: Math.max(VIEWPORT_MARGIN, helpTop - LAUNCHER_SIZE),
+    };
+  }
+
+  const shiftedLeftX = Math.max(VIEWPORT_MARGIN, helpLeft - LAUNCHER_SIZE);
+  const shiftedUpY = Math.max(VIEWPORT_MARGIN, helpTop - LAUNCHER_SIZE);
+  const distLeft = Math.abs(x - shiftedLeftX);
+  const distUp = Math.abs(y - shiftedUpY);
+
+  return distLeft <= distUp ? { x: shiftedLeftX, y } : { x, y: shiftedUpY };
 }
 
 function clampPosition(x: number, y: number): { x: number; y: number } {
   if (typeof window === 'undefined') return { x: 0, y: 0 };
-  const maxX = Math.max(VIEWPORT_MARGIN, window.innerWidth - LAUNCHER_SIZE - VIEWPORT_MARGIN);
-  const maxY = Math.max(VIEWPORT_MARGIN, window.innerHeight - LAUNCHER_SIZE - VIEWPORT_MARGIN);
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const maxX = Math.max(VIEWPORT_MARGIN, vw - LAUNCHER_SIZE - VIEWPORT_MARGIN);
+  const maxY = Math.max(VIEWPORT_MARGIN, vh - LAUNCHER_SIZE - VIEWPORT_MARGIN);
   const clampedX = Math.round(Math.min(maxX, Math.max(VIEWPORT_MARGIN, x)));
   const clampedY = Math.round(Math.min(maxY, Math.max(VIEWPORT_MARGIN, y)));
-
-  // Collision guard: never overlap the bottom-right Help pill (`right-5 bottom-5`)
-  const safeRightX = Math.max(VIEWPORT_MARGIN, window.innerWidth - LAUNCHER_SIZE - HELP_SAFE_RIGHT_GAP);
-  const safeBottomY = Math.max(VIEWPORT_MARGIN, window.innerHeight - LAUNCHER_SIZE - HELP_SAFE_BOTTOM_GAP);
-  if (clampedX > safeRightX && clampedY > safeBottomY) {
-    return { x: safeRightX, y: clampedY };
-  }
-
-  return { x: clampedX, y: clampedY };
+  const resolved = avoidHelpPillCollision(clampedX, clampedY, vw, vh);
+  return {
+    x: Math.round(Math.min(maxX, Math.max(VIEWPORT_MARGIN, resolved.x))),
+    y: Math.round(Math.min(maxY, Math.max(VIEWPORT_MARGIN, resolved.y))),
+  };
 }
 
 function resolveAnchorToXY(anchor: EdgeAnchor): { x: number; y: number } {
   if (typeof window === 'undefined') return { x: 0, y: 0 };
+  const effective = anchor.isDefault ? getDefaultAnchor(window.innerWidth) : anchor;
   const rawX =
-    anchor.anchorX === 'left'
-      ? anchor.offsetX
-      : window.innerWidth - LAUNCHER_SIZE - anchor.offsetX;
+    effective.anchorX === 'left'
+      ? effective.offsetX
+      : window.innerWidth - LAUNCHER_SIZE - effective.offsetX;
   const rawY =
-    anchor.anchorY === 'top'
-      ? anchor.offsetY
-      : window.innerHeight - LAUNCHER_SIZE - anchor.offsetY;
+    effective.anchorY === 'top'
+      ? effective.offsetY
+      : window.innerHeight - LAUNCHER_SIZE - effective.offsetY;
   return clampPosition(rawX, rawY);
 }
 
@@ -71,7 +128,7 @@ function xyToEdgeAnchor(x: number, y: number): EdgeAnchor {
     anchorY === 'top'
       ? Math.max(VIEWPORT_MARGIN, Math.round(y))
       : Math.max(VIEWPORT_MARGIN, Math.round(window.innerHeight - LAUNCHER_SIZE - y));
-  return { anchorX, offsetX, anchorY, offsetY };
+  return { anchorX, offsetX, anchorY, offsetY, isDefault: false };
 }
 
 export interface DraggableAiLauncherProps {
@@ -101,7 +158,7 @@ export function DraggableAiLauncher({
   } | null>(null);
 
   useEffect(() => {
-    let initialAnchor = getDefaultAnchor();
+    let initialAnchor = getDefaultAnchor(window.innerWidth);
     try {
       const raw = localStorage.getItem(POS_STORAGE_KEY);
       if (raw) {
@@ -112,11 +169,11 @@ export function DraggableAiLauncher({
           typeof parsed?.offsetX === 'number' &&
           typeof parsed?.offsetY === 'number'
         ) {
-          initialAnchor = parsed;
+          initialAnchor = { ...parsed, isDefault: parsed.isDefault === true };
         }
       }
     } catch {
-      initialAnchor = getDefaultAnchor();
+      initialAnchor = getDefaultAnchor(window.innerWidth);
     }
 
     anchorRef.current = initialAnchor;
@@ -181,7 +238,10 @@ export function DraggableAiLauncher({
     setIsDragging(false);
 
     if (st.hasDragged) {
-      const nextAnchor = xyToEdgeAnchor(posRef.current.x, posRef.current.y);
+      const clamped = clampPosition(posRef.current.x, posRef.current.y);
+      posRef.current = clamped;
+      setPos(clamped);
+      const nextAnchor = xyToEdgeAnchor(clamped.x, clamped.y);
       anchorRef.current = nextAnchor;
       setTooltipSide(nextAnchor.anchorX === 'left' ? 'right' : 'left');
       try {
@@ -193,7 +253,7 @@ export function DraggableAiLauncher({
   };
 
   const handleDoubleClick = () => {
-    const def = getDefaultAnchor();
+    const def = getDefaultAnchor(window.innerWidth);
     anchorRef.current = def;
     const synced = resolveAnchorToXY(def);
     posRef.current = synced;
@@ -233,7 +293,7 @@ export function DraggableAiLauncher({
           transform: `translate3d(${pos.x}px, ${pos.y}px, 0) scale(${isOpen ? 0.85 : isDragging ? 1.06 : 1})`,
           touchAction: 'none',
         }}
-        className={`fixed top-0 left-0 z-[240] rounded-2xl border flex items-center justify-center shadow-2xl select-none transition-opacity duration-150 ${
+        className={`fixed top-0 left-0 z-40 rounded-2xl border flex items-center justify-center shadow-2xl select-none transition-opacity duration-150 ${
           isOpen
             ? 'opacity-0 pointer-events-none'
             : 'opacity-100 pointer-events-auto'

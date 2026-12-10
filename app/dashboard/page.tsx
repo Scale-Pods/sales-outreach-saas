@@ -79,7 +79,7 @@ export default function DashboardPage() {
                 .catch(() => {});
         load();
         const t = setInterval(load, 30000);
-        fetch("/api/onboarding", { cache: "no-store" })
+        fetch("/api/voice/guide", { cache: "no-store" })
             .then((r) => (r.ok ? r.json() : null))
             .then((d) => d?.name && setName(String(d.name).split(" ")[0]))
             .catch(() => {});

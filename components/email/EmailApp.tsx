@@ -220,7 +220,7 @@ function DashboardContent() {
       window.fetch = origFetch;
     };
   }, []);
-  const { setPageContext } = useAiCopilot();
+  const { setPageContext, registerEmailTabNavigator } = useAiCopilot();
   const [sidebarPinned, setSidebarPinned] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(() => {
@@ -575,8 +575,24 @@ function DashboardContent() {
       }
     };
     window.addEventListener('scalepods:navigate', onNavigate);
-    return () => window.removeEventListener('scalepods:navigate', onNavigate);
-  }, []);
+    registerEmailTabNavigator((targetTab: string) => {
+      if (targetTab === 'security') {
+        setIsSecurityModalOpen(true);
+        return;
+      }
+      if (SETTINGS_TAB_MAP[targetTab]) {
+        navigateToTab('settings', SETTINGS_TAB_MAP[targetTab]);
+        return;
+      }
+      if (CORE_TABS.includes(targetTab as TabView)) {
+        navigateToTab(targetTab as TabView);
+      }
+    });
+    return () => {
+      window.removeEventListener('scalepods:navigate', onNavigate);
+      registerEmailTabNavigator(null);
+    };
+  }, [registerEmailTabNavigator]);
 
   const handleSignOut = async () => {
     try {

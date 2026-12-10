@@ -112,8 +112,8 @@ export const auth = {
     createUser: (email: string, password: string, name: string) =>
         call<{ id: string; email: string }>("/auth/v1/admin/users", {
             method: "POST",
-            // every account created here is new, so it starts the guided onboarding once
-            body: { email, password, email_confirm: true, user_metadata: { name, onboarding: { status: "active", step: 0 } } },
+            // every account created here is new, so it starts the voice guide once
+            body: { email, password, email_confirm: true, user_metadata: { name, voice_guide: { status: "active", stepId: "welcome" } } },
         }),
     /** Password sign-in; returns the user on success. */
     signIn: async (email: string, password: string) => {
