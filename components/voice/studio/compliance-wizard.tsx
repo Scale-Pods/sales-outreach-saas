@@ -169,15 +169,15 @@ export function ComplianceWizard({ open, onClose, country, type, countryName, on
             <div className="max-h-[55vh] space-y-4 overflow-y-auto pr-1">
                 {step === 0 && (
                     <>
-                        <p className="text-[13px] text-white/70">Is the {countryName} number for a registered business or for a person?</p>
+                        <p className="text-[13px] text-fg-2">Is the {countryName} number for a registered business or for a person?</p>
                         <div className="grid gap-3 sm:grid-cols-2">
-                            <ChoiceCard accent="#60A5FA" selected={endUserType === "business"} onClick={() => setEndUserType("business")}>
-                                <p className="text-[13.5px] font-semibold text-white">Business</p>
-                                <p className="mt-1 text-[12px] text-white/50">A registered company (most common).</p>
+                            <ChoiceCard accent="#3B82F6" selected={endUserType === "business"} onClick={() => setEndUserType("business")}>
+                                <p className="text-[13.5px] font-semibold text-fg">Business</p>
+                                <p className="mt-1 text-[12px] text-fg-3">A registered company (most common).</p>
                             </ChoiceCard>
-                            <ChoiceCard accent="#A78BFA" selected={endUserType === "individual"} onClick={() => setEndUserType("individual")}>
-                                <p className="text-[13.5px] font-semibold text-white">Individual</p>
-                                <p className="mt-1 text-[12px] text-white/50">A sole trader or private person.</p>
+                            <ChoiceCard accent="#8B5CF6" selected={endUserType === "individual"} onClick={() => setEndUserType("individual")}>
+                                <p className="text-[13.5px] font-semibold text-fg">Individual</p>
+                                <p className="mt-1 text-[12px] text-fg-3">A sole trader or private person.</p>
                             </ChoiceCard>
                         </div>
                         {req && !req.required && (
@@ -244,8 +244,8 @@ export function ComplianceWizard({ open, onClose, country, type, countryName, on
                             return (
                                 <div key={g.requirement} className="glass-inset space-y-3 rounded-xl p-3.5">
                                     <div>
-                                        <p className="text-[13px] font-semibold text-white">{g.name}</p>
-                                        {g.description && <p className="mt-0.5 text-[11.5px] text-white/50">{g.description}</p>}
+                                        <p className="text-[13px] font-semibold text-fg">{g.name}</p>
+                                        {g.description && <p className="mt-0.5 text-[11.5px] text-fg-3">{g.description}</p>}
                                     </div>
                                     {g.accepted.length > 1 && (
                                         <Field label="Document you'll provide">
@@ -253,7 +253,7 @@ export function ComplianceWizard({ open, onClose, country, type, countryName, on
                                         </Field>
                                     )}
                                     {autoOnly ? (
-                                        <p className="flex items-center gap-1.5 text-[12px] text-[#6EE7B7]">
+                                        <p className="flex items-center gap-1.5 text-[12px] text-success">
                                             <CheckCircle2 size={13} /> Uses the address from the previous step automatically.
                                         </p>
                                     ) : (
@@ -267,7 +267,7 @@ export function ComplianceWizard({ open, onClose, country, type, countryName, on
                                                     ))}
                                                 </div>
                                             )}
-                                            <label className="glass flex cursor-pointer items-center gap-3 rounded-xl px-3.5 py-3 text-[12.5px] text-white/75 hover:bg-white/[0.04]">
+                                            <label className="glass flex cursor-pointer items-center gap-3 rounded-xl px-3.5 py-3 text-[12.5px] text-fg-2 hover:bg-tint/[0.04]">
                                                 <FileUp size={16} className="text-[#A78BFA]" />
                                                 <span className="flex-1 truncate">{d?.file ? d.file.name : "Upload the document (PDF, JPG or PNG, max 5 MB)"}</span>
                                                 {d?.file ? <Badge tone="green">Ready</Badge> : <Badge tone="amber">Required</Badge>}
@@ -343,8 +343,8 @@ export function ComplianceBundles({ refreshKey = 0 }: { refreshKey?: number }) {
     return (
         <div className="glass-inset rounded-xl p-3.5">
             <div className="mb-2 flex items-center justify-between">
-                <p className="text-[12.5px] font-semibold text-white">Compliance bundles</p>
-                <button type="button" onClick={load} className="flex items-center gap-1 text-[11.5px] text-white/50 hover:text-white">
+                <p className="text-[12.5px] font-semibold text-fg">Compliance bundles</p>
+                <button type="button" onClick={load} className="flex items-center gap-1 text-[11.5px] text-fg-3 hover:text-fg">
                     {loading ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} Refresh
                 </button>
             </div>
@@ -353,7 +353,7 @@ export function ComplianceBundles({ refreshKey = 0 }: { refreshKey?: number }) {
                     const st = bundleStatus(b.status);
                     return (
                         <div key={b.sid} className="flex items-center justify-between gap-2 text-[12px]">
-                            <span className="min-w-0 truncate text-white/80">{b.name}</span>
+                            <span className="min-w-0 truncate text-fg">{b.name}</span>
                             <Badge tone={st.tone}>{st.label}</Badge>
                         </div>
                     );

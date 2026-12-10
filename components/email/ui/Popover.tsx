@@ -24,8 +24,8 @@ export function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         collisionPadding={12}
-        style={{ backgroundColor: '#101013' }}
-        className={`z-[95] rounded-xl bg-[#101013] opacity-100 border border-white/[0.1] shadow-2xl focus:outline-none animate-popover-enter ${className}`}
+        style={{ backgroundColor: 'rgb(var(--surface))' }}
+        className={`z-[95] rounded-xl bg-surface opacity-100 border border-tint/[0.1] shadow-2xl focus:outline-none animate-popover-enter ${className}`}
       >
         {children}
       </PopoverPrimitive.Content>

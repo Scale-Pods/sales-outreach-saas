@@ -52,8 +52,8 @@ type Overview = {
     whatsapp: { live: boolean; sent: number; received: number };
 };
 
-const VOICE = "#A78BFA";
-const EMAIL = "#60A5FA";
+const VOICE = "#8B5CF6";
+const EMAIL = "#3B82F6";
 const WA = "#25D366";
 const n = (v: number | undefined | null) => (v ?? 0).toLocaleString("en-IN");
 const RANGES = [
@@ -158,8 +158,8 @@ export default function DashboardPage() {
             {st?.vapiBillingIssue && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4" style={{ background: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.45)" }}>
                     <div>
-                        <p className="text-[14px] font-semibold text-[#FCA5A5]">Vapi stopped a call for a billing reason</p>
-                        <p className="mt-0.5 text-[12.5px] text-white/70">“{st.vapiBillingIssue.error.slice(0, 160)}”. Add credits or a card in Vapi and turn on auto-recharge ($5 → $10), otherwise campaign calls keep failing.</p>
+                        <p className="text-[14px] font-semibold text-danger">Vapi stopped a call for a billing reason</p>
+                        <p className="mt-0.5 text-[12.5px] text-fg-2">“{st.vapiBillingIssue.error.slice(0, 160)}”. Add credits or a card in Vapi and turn on auto-recharge ($5 → $10), otherwise campaign calls keep failing.</p>
                     </div>
                     <a href="https://dashboard.vapi.ai/org/billing" target="_blank" rel="noreferrer" className="sp-btn sp-btn-primary sp-btn-sm">
                         Open Vapi billing
@@ -168,8 +168,8 @@ export default function DashboardPage() {
             )}
             {e && e.inboxes.needsAttention > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4" style={{ background: "rgba(245,158,11,0.10)", border: "1px solid rgba(245,158,11,0.45)" }}>
-                    <p className="text-[13px] text-white/80">
-                        <b className="text-[#FCD34D]">{e.inboxes.needsAttention} email inbox{e.inboxes.needsAttention === 1 ? "" : "es"} need reconnecting.</b> Sending from {e.inboxes.needsAttention === 1 ? "it is" : "them is"} paused until you reconnect.
+                    <p className="text-[13px] text-fg">
+                        <b className="text-warning">{e.inboxes.needsAttention} email inbox{e.inboxes.needsAttention === 1 ? "" : "es"} need reconnecting.</b> Sending from {e.inboxes.needsAttention === 1 ? "it is" : "them is"} paused until you reconnect.
                     </p>
                     <Link href="/dashboard/email" className="sp-btn sp-btn-primary sp-btn-sm">
                         Open email accounts
@@ -180,13 +180,13 @@ export default function DashboardPage() {
             {/* All channels */}
             <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-white">All channels</h2>
+                    <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-fg">All channels</h2>
                     <Select className="w-[160px]" value={days} onChange={(ev) => setDays(ev.target.value)} options={RANGES} />
                 </div>
                 <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-                    <StatCard label="Leads reached" icon={Users} accent="#818CF8" value={loading ? "…" : n(reached)} hint={`${n(voice?.calls)} called · ${n(e?.contacted)} emailed`} />
-                    <StatCard label="Conversations" icon={MessageSquareReply} accent="#34D399" value={loading ? "…" : n(conversations)} hint={`${n(voice?.replyTracked)} real calls · ${n(e?.replied)} email replies`} />
-                    <StatCard label="Positive outcomes" icon={Target} accent="#F472B6" value={loading ? "…" : n(positive)} hint={`${n(voice?.positive)} calls · ${n(e?.positive)} email leads`} />
+                    <StatCard label="Leads reached" icon={Users} accent="#6366F1" value={loading ? "…" : n(reached)} hint={`${n(voice?.calls)} called · ${n(e?.contacted)} emailed`} />
+                    <StatCard label="Conversations" icon={MessageSquareReply} accent="#10B981" value={loading ? "…" : n(conversations)} hint={`${n(voice?.replyTracked)} real calls · ${n(e?.replied)} email replies`} />
+                    <StatCard label="Positive outcomes" icon={Target} accent="#DB2777" value={loading ? "…" : n(positive)} hint={`${n(voice?.positive)} calls · ${n(e?.positive)} email leads`} />
                     <StatCard label="Outbound activity" icon={Zap} accent="#F59E0B" value={loading ? "…" : n(outbound)} hint={`${n(voice?.calls)} calls · ${n(e?.sent)} emails · ${n(ov?.whatsapp.sent)} WhatsApp`} />
                 </div>
             </section>
@@ -245,20 +245,20 @@ export default function DashboardPage() {
             {/* Email performance */}
             <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em] text-white">
+                    <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em] text-fg">
                         <Mail size={15} style={{ color: EMAIL }} /> Email performance
                     </h2>
-                    <Link href="/dashboard/email?tab=reports" className="inline-flex items-center gap-1 text-[12.5px] font-medium text-white/60 hover:text-white">
+                    <Link href="/dashboard/email?tab=reports" className="inline-flex items-center gap-1 text-[12.5px] font-medium text-fg-2 hover:text-fg">
                         Full email reports <ArrowUpRight size={13} />
                     </Link>
                 </div>
                 <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
                     <StatCard label="Emails sent" icon={Send} accent={EMAIL} value={n(e?.sent)} hint={`${n(e?.contacted)} leads contacted`} />
-                    <StatCard label="Opens" icon={MailOpen} accent="#818CF8" value={n(e?.opens)} hint="Bots and scanners excluded" />
+                    <StatCard label="Opens" icon={MailOpen} accent="#6366F1" value={n(e?.opens)} hint="Bots and scanners excluded" />
                     <StatCard label="Clicks" icon={MousePointerClick} accent="#F59E0B" value={n(e?.clicks)} hint="Tracked link clicks" />
-                    <StatCard label="Replies" icon={MessageSquareReply} accent="#34D399" value={n(e?.replied)} hint={`${e?.replyRate ?? 0}% reply rate · ${n(e?.unreadReplies)} unread`} />
-                    <StatCard label="Positive leads" icon={Sparkles} accent="#F472B6" value={n(e?.positive)} hint="Interested, meeting booked or won" />
-                    <StatCard label="Bounced" icon={Ban} accent="#F87171" value={n(e?.bounced)} hint={`${e?.bounceRate ?? 0}% bounce rate`} />
+                    <StatCard label="Replies" icon={MessageSquareReply} accent="#10B981" value={n(e?.replied)} hint={`${e?.replyRate ?? 0}% reply rate · ${n(e?.unreadReplies)} unread`} />
+                    <StatCard label="Positive leads" icon={Sparkles} accent="#DB2777" value={n(e?.positive)} hint="Interested, meeting booked or won" />
+                    <StatCard label="Bounced" icon={Ban} accent="#EF4444" value={n(e?.bounced)} hint={`${e?.bounceRate ?? 0}% bounce rate`} />
                     <StatCard label="Unsubscribed" icon={Ban} accent="#94A3B8" value={n(e?.unsubscribed)} hint="Removed from future sends" />
                     <StatCard label="Active campaigns" icon={TrendingUp} accent={EMAIL} value={n(e?.campaigns.active)} hint={`${n(e?.campaigns.total)} total · ${n(e?.leads)} leads`} />
                 </div>
@@ -268,10 +268,10 @@ export default function DashboardPage() {
             {/* Voice performance */}
             <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em] text-white">
+                    <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em] text-fg">
                         <PhoneCall size={15} style={{ color: VOICE }} /> Voice performance
                     </h2>
-                    <Link href="/dashboard/voice/analytics" className="inline-flex items-center gap-1 text-[12.5px] font-medium text-white/60 hover:text-white">
+                    <Link href="/dashboard/voice/analytics" className="inline-flex items-center gap-1 text-[12.5px] font-medium text-fg-2 hover:text-fg">
                         Full voice analytics <ArrowUpRight size={13} />
                     </Link>
                 </div>
@@ -285,30 +285,29 @@ export default function DashboardPage() {
 function ChannelCard({ color, icon: Icon, title, subtitle, href, rows, badge, muted }: { color: string; icon: any; title: string; subtitle: string; href: string; rows: [string, string][]; badge?: string; muted?: boolean }) {
     return (
         <Link href={href} className={cx("glass glass-hover group relative block overflow-hidden rounded-2xl p-5", muted && "opacity-80")}>
-            <div className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full" style={{ background: color, opacity: 0.16, filter: "blur(34px)" }} />
             <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl" style={{ background: `${color}22`, border: `1px solid ${color}55` }}>
-                        <Icon size={17} style={{ color }} />
+                    <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-tint/[0.08] bg-tint/[0.04]">
+                        <Icon size={16} style={{ color }} />
                     </span>
                     <div>
-                        <p className="text-[15px] font-semibold text-white">{title}</p>
-                        <p className="text-[12px] text-white/50">{subtitle}</p>
+                        <p className="text-[15px] font-semibold text-fg">{title}</p>
+                        <p className="text-[12px] text-fg-3">{subtitle}</p>
                     </div>
                 </div>
                 {badge ? (
-                    <span className="rounded-full px-2 py-0.5 text-[10.5px] font-bold" style={{ background: `${color}26`, color }}>
+                    <span className="rounded bg-tint/[0.06] px-1.5 py-0.5 text-[11px] font-medium text-fg-3">
                         {badge}
                     </span>
                 ) : (
-                    <ArrowRight size={15} className="mt-1 text-white/30 transition-transform group-hover:translate-x-0.5 group-hover:text-white/70" />
+                    <ArrowRight size={15} className="mt-1 text-fg-4 transition-transform group-hover:translate-x-0.5 group-hover:text-fg-2" />
                 )}
             </div>
             <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
                 {rows.map(([k, v]) => (
                     <div key={k}>
-                        <dt className="text-[11.5px] text-white/45">{k}</dt>
-                        <dd className="text-[17px] font-semibold tabular-nums tracking-[-0.02em] text-white">{v}</dd>
+                        <dt className="text-[11.5px] text-fg-3">{k}</dt>
+                        <dd className="text-[17px] font-semibold tabular-nums tracking-[-0.02em] text-fg">{v}</dd>
                     </div>
                 ))}
             </dl>
@@ -320,7 +319,7 @@ type Item = { label: string; ok: boolean | null; href: string; external?: boolea
 function GettingStarted({ voice, email, loading, twilio }: { voice: Item[]; email: Item[]; loading: boolean; twilio?: VoiceStatus["twilio"] }) {
     if (loading)
         return (
-            <div className="glass flex items-center gap-2 rounded-2xl p-5 text-[13px] text-white/60">
+            <div className="glass flex items-center gap-2 rounded-2xl p-5 text-[13px] text-fg-2">
                 <Loader2 size={15} className="animate-spin" /> Checking your setup…
             </div>
         );
@@ -335,34 +334,34 @@ function GettingStarted({ voice, email, loading, twilio }: { voice: Item[]; emai
         <section className="glass rounded-2xl p-5">
             <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                 <div>
-                    <p className="sp-eyebrow mb-1" style={{ color: VOICE }}>
+                    <p className="sp-eyebrow mb-1">
                         Getting started
                     </p>
-                    <p className="text-[17px] font-semibold tracking-[-0.02em] text-white">Finish setting up your channels</p>
+                    <p className="text-[17px] font-semibold tracking-[-0.02em] text-fg">Finish setting up your channels</p>
                 </div>
-                <p className="text-[13px] text-white/60">
-                    <b className="text-[20px] text-white">{done}</b> / {all.length} done
+                <p className="text-[13px] text-fg-2">
+                    <b className="text-[20px] text-fg">{done}</b> / {all.length} done
                 </p>
             </div>
-            <div className="mb-4 h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
-                <div className="h-full rounded-full transition-all" style={{ width: `${(done / Math.max(1, all.length)) * 100}%`, background: "linear-gradient(90deg,#8B5CF6,#3B82F6,#14B8A6)" }} />
+            <div className="mb-4 h-1.5 overflow-hidden rounded-full bg-tint/[0.07]">
+                <div className="h-full rounded-full transition-all" style={{ width: `${(done / Math.max(1, all.length)) * 100}%`, background: "rgb(var(--brand))" }} />
             </div>
             <div className={cx("grid gap-5", lists.length > 1 && "lg:grid-cols-2")}>
                 {lists.map((l) => (
                     <div key={l.key}>
-                        <p className="mb-2 text-[12px] font-semibold uppercase tracking-[0.12em]" style={{ color: l.color }}>
+                        <p className="mb-2 text-[12px] font-medium " style={{ color: l.color }}>
                             {l.title} · {l.items.filter((i) => i.ok === true).length}/{l.items.length}
                         </p>
                         <div className="grid gap-2">
                             {l.items.map((i) => {
                                 const body = (
                                     <>
-                                        {i.ok === true ? <CheckCircle2 size={16} className="shrink-0 text-[#34D399]" /> : <Circle size={16} className="shrink-0 text-white/30" />}
-                                        <span className={i.ok === true ? "flex-1 text-white/55 line-through" : "flex-1 font-medium text-white"}>{i.label}</span>
-                                        {i.ok !== true && <ArrowRight size={14} className="shrink-0 text-white/40" />}
+                                        {i.ok === true ? <CheckCircle2 size={16} className="shrink-0 text-success" /> : <Circle size={16} className="shrink-0 text-fg-4" />}
+                                        <span className={i.ok === true ? "flex-1 text-fg-2 line-through" : "flex-1 font-medium text-fg"}>{i.label}</span>
+                                        {i.ok !== true && <ArrowRight size={14} className="shrink-0 text-fg-3" />}
                                     </>
                                 );
-                                const cls = "glass-inset flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[13px] transition-colors hover:bg-white/[0.05]";
+                                const cls = "glass-inset flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[13px] transition-colors hover:bg-tint/[0.05]";
                                 return i.external ? (
                                     <a key={i.label} href={i.href} target="_blank" rel="noreferrer" className={cls}>
                                         {body}
@@ -375,8 +374,8 @@ function GettingStarted({ voice, email, loading, twilio }: { voice: Item[]; emai
                             })}
                         </div>
                         {l.key === "voice" && twilio?.balance !== null && twilio?.balance !== undefined && (
-                            <p className="mt-3 text-[12px] text-white/45">
-                                Twilio balance: <b className="text-white/80">{twilio.currency === "USD" || !twilio.currency ? "$" : `${twilio.currency} `}{twilio.balance.toFixed(2)}</b>
+                            <p className="mt-3 text-[12px] text-fg-3">
+                                Twilio balance: <b className="text-fg">{twilio.currency === "USD" || !twilio.currency ? "$" : `${twilio.currency} `}{twilio.balance.toFixed(2)}</b>
                             </p>
                         )}
                     </div>
@@ -389,7 +388,7 @@ function GettingStarted({ voice, email, loading, twilio }: { voice: Item[]; emai
 function EmailPerDay({ rows }: { rows: { day: string; sent: number; replies: number }[] }) {
     if (!rows.length)
         return (
-            <div className="glass rounded-2xl p-5 text-[13px] text-white/50">
+            <div className="glass rounded-2xl p-5 text-[13px] text-fg-3">
                 No emails in this period yet. Connect an inbox and start a campaign to see daily sends and replies here.
             </div>
         );
@@ -398,8 +397,8 @@ function EmailPerDay({ rows }: { rows: { day: string; sent: number; replies: num
     return (
         <div className="glass rounded-2xl p-5">
             <div className="mb-3 flex items-center justify-between">
-                <p className="text-[13px] font-semibold text-white">Emails per day</p>
-                <p className="flex items-center gap-3 text-[11.5px] text-white/50">
+                <p className="text-[13px] font-semibold text-fg">Emails per day</p>
+                <p className="flex items-center gap-3 text-[11.5px] text-fg-3">
                     <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: EMAIL }} /> Sent</span>
                     <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#34D399]" /> Replies</span>
                 </p>

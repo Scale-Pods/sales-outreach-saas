@@ -157,17 +157,17 @@ export function SupabaseBlocklistView({
         <div
           className={`fixed top-5 right-5 z-50 p-3.5 rounded-lg border shadow-xl flex items-center gap-3 text-xs font-medium transition-all ${
             toast.type === 'success'
-              ? 'bg-[#111318] border-emerald-500/40 text-emerald-300'
-              : 'bg-[#111318] border-rose-500/40 text-rose-300'
+              ? 'bg-surface border-emerald-500/40 text-success'
+              : 'bg-surface border-rose-500/40 text-danger'
           }`}
         >
           {toast.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
           ) : (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            <AlertCircle className="w-4 h-4 text-danger shrink-0" />
           )}
           <span>{toast.message}</span>
-          <button onClick={() => setToast(null)} className="text-gray-400 hover:text-white ml-2">
+          <button onClick={() => setToast(null)} className="text-fg-3 hover:text-fg ml-2">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -177,10 +177,10 @@ export function SupabaseBlocklistView({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <Ban className="w-5 h-5 text-rose-400" />
-            <h2 className="text-base font-semibold text-white tracking-tight">Global Blocklist (DNC)</h2>
+            <Ban className="w-5 h-5 text-danger" />
+            <h2 className="text-base font-semibold text-fg tracking-tight">Global Blocklist (DNC)</h2>
           </div>
-          <p className="text-xs text-[#9ca3af] mt-1">
+          <p className="text-xs text-fg-3 mt-1">
             Global Do-Not-Contact list. Suppresses emails and domains across all outreach campaigns.
             Whenever the dispatch engine processes a lead whose email or domain matches, sending is blocked immediately.
           </p>
@@ -188,18 +188,18 @@ export function SupabaseBlocklistView({
 
         <button
           onClick={fetchItems}
-          className="p-2 rounded-lg bg-[#111318] border border-[#1e222b] text-[#9ca3af] hover:text-white hover:border-[#2c313a] transition-colors self-start sm:self-auto"
+          className="p-2 rounded-lg bg-surface border border-line text-fg-3 hover:text-fg hover:border-line transition-colors self-start sm:self-auto"
           title="Refresh blocklist"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-blue-400' : ''}`} />
+          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-brand' : ''}`} />
         </button>
       </div>
 
       {/* Add New Suppression Card */}
-      <div className="bg-[#111318] border border-[#1e222b] rounded-xl p-4">
+      <div className="bg-surface border border-line rounded-xl p-4">
         <form onSubmit={handleAdd} className="space-y-3">
-          <div className="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
-            <Shield className="w-3.5 h-3.5 text-blue-400" />
+          <div className="text-xs font-medium text-fg r flex items-center gap-2">
+            <Shield className="w-3.5 h-3.5 text-brand" />
             <span>Add Suppression Entry</span>
           </div>
 
@@ -210,7 +210,7 @@ export function SupabaseBlocklistView({
                 placeholder="e.g. competitor.com or alex@donotemail.com"
                 value={formValue}
                 onChange={(e) => handleValueChange(e.target.value)}
-                className="w-full bg-[#0a0b0d] border border-[#1e222b] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 font-mono"
+                className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-blue-500 font-mono"
               />
             </div>
 
@@ -258,15 +258,15 @@ export function SupabaseBlocklistView({
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 rounded-xl bg-[#111318] border border-[#1e222b]">
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 rounded-xl bg-surface border border-line">
         <div className="w-full sm:w-72 relative">
-          <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-fg-3 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             placeholder="Search suppressed values..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-[#0a0b0d] border border-[#1e222b] rounded-lg pl-8 pr-3 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 font-mono"
+            className="w-full bg-canvas border border-line rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-blue-500 font-mono"
           />
         </div>
 
@@ -277,8 +277,8 @@ export function SupabaseBlocklistView({
               onClick={() => setTypeFilter(type)}
               className={`px-3 py-1 rounded-md text-xs font-medium capitalize transition-colors ${
                 typeFilter === type
-                  ? 'bg-[#1e222b] text-white shadow-sm'
-                  : 'text-[#9ca3af] hover:text-white'
+                  ? 'bg-surface-3 text-fg shadow-sm'
+                  : 'text-fg-3 hover:text-fg'
               }`}
             >
               {type === 'all' ? 'All Types' : `${type}s`}
@@ -288,17 +288,17 @@ export function SupabaseBlocklistView({
       </div>
 
       {/* Blocklist Table */}
-      <div className="bg-[#111318] border border-[#1e222b] rounded-xl overflow-hidden">
+      <div className="bg-surface border border-line rounded-xl overflow-hidden">
         {isLoading ? (
-          <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-gray-400">
-            <RefreshCw className="w-5 h-5 animate-spin text-blue-400" />
+          <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-fg-3">
+            <RefreshCw className="w-5 h-5 animate-spin text-brand" />
             <span>Loading global blocklist entries...</span>
           </div>
         ) : filteredItems.length === 0 ? (
           <div className="py-16 text-center space-y-2">
-            <Ban className="w-8 h-8 text-gray-600 mx-auto" />
-            <h3 className="text-sm font-medium text-white">No blocked entries</h3>
-            <p className="text-xs text-[#9ca3af] max-w-sm mx-auto">
+            <Ban className="w-8 h-8 text-fg-4 mx-auto" />
+            <h3 className="text-sm font-medium text-fg">No blocked entries</h3>
+            <p className="text-xs text-fg-3 max-w-sm mx-auto">
               {searchQuery
                 ? 'No blocklist entries match your search query.'
                 : 'No emails or domains are currently blocked in this workspace.'}
@@ -308,61 +308,61 @@ export function SupabaseBlocklistView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-[#1e222b] bg-[#0d0e12]">
-                  <th className="py-3 px-4 text-xs font-semibold uppercase tracking-wider text-[#9ca3af]">
+                <tr className="border-b border-line bg-surface">
+                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
                     Value
                   </th>
-                  <th className="py-3 px-4 text-xs font-semibold uppercase tracking-wider text-[#9ca3af]">
+                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
                     Type
                   </th>
-                  <th className="py-3 px-4 text-xs font-semibold uppercase tracking-wider text-[#9ca3af]">
+                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
                     Reason
                   </th>
-                  <th className="py-3 px-4 text-xs font-semibold uppercase tracking-wider text-[#9ca3af]">
+                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
                     Added Date
                   </th>
-                  <th className="py-3 px-4 text-xs font-semibold uppercase tracking-wider text-[#9ca3af] text-right">
+                  <th className="py-3 px-4 text-xs font-medium r text-fg-3 text-right">
                     Actions
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#1e222b]">
+              <tbody className="divide-y divide-line">
                 {filteredItems.map((item) => (
-                  <tr key={item.id} className="hover:bg-[#16191f] transition-colors">
+                  <tr key={item.id} className="hover:bg-surface-2 transition-colors">
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-2">
                         {item.type === 'domain' ? (
-                          <Globe className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                          <Globe className="w-3.5 h-3.5 text-brand shrink-0" />
                         ) : (
-                          <Mail className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                          <Mail className="w-3.5 h-3.5 text-violet2 shrink-0" />
                         )}
-                        <span className="font-mono text-xs text-white font-medium">
+                        <span className="font-mono text-xs text-fg font-medium">
                           {item.value}
                         </span>
                       </div>
                     </td>
 
                     <td className="py-3 px-4">
-                      <span className="px-2 py-0.5 rounded text-[11px] font-mono uppercase bg-[#1e222b] text-[#9ca3af]">
+                      <span className="px-2 py-0.5 rounded text-[11px] font-mono uppercase bg-surface-3 text-fg-3">
                         {item.type}
                       </span>
                     </td>
 
                     <td className="py-3 px-4">
                       <span
-                        className={`px-2 py-0.5 rounded text-[11px] font-medium uppercase tracking-wider border ${
+                        className={`px-2 py-0.5 rounded text-[11px] font-medium r border ${
                           item.reason === 'hard_bounce'
-                            ? 'bg-rose-950/40 border-rose-500/30 text-rose-400'
+                            ? 'bg-danger/10 border-rose-500/30 text-danger'
                             : item.reason === 'unsubscribed'
-                            ? 'bg-amber-950/40 border-amber-500/30 text-amber-400'
-                            : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                            ? 'bg-warning/10 border-amber-500/30 text-warning'
+                            : 'bg-surface border-tint/[0.16] text-fg-3'
                         }`}
                       >
                         {item.reason}
                       </span>
                     </td>
 
-                    <td className="py-3 px-4 text-xs text-[#9ca3af] font-mono">
+                    <td className="py-3 px-4 text-xs text-fg-3 font-mono">
                       {new Date(item.created_at).toLocaleDateString()}
                     </td>
 
@@ -370,13 +370,13 @@ export function SupabaseBlocklistView({
                       {canDeleteBlocklist ? (
                         <button
                           onClick={() => handleDelete(item.id, item.value)}
-                          className="p-1.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-gray-500 hover:text-rose-400 hover:border-rose-500/30 transition-colors"
+                          className="p-1.5 rounded-lg bg-canvas border border-line text-fg-3 hover:text-danger hover:border-rose-500/30 transition-colors"
                           title="Delete entry"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500">
+                        <span className="inline-flex items-center gap-1 text-[11px] text-fg-3">
                           Locked
                           <InfoTooltip content="Requires Workspace Admin or Owner permission" />
                         </span>

@@ -29,7 +29,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{
         classNames: {
           toast:
-            "group toast group-[.toaster]:bg-[#141821] group-[.toaster]:text-slate-100 group-[.toaster]:border group-[.toaster]:border-white/[0.08] group-[.toaster]:shadow-2xl",
+            "group toast group-[.toaster]:bg-surface-2 group-[.toaster]:text-fg group-[.toaster]:border group-[.toaster]:border-tint/[0.08] group-[.toaster]:shadow-2xl",
           description: "group-[.toast]:text-muted-foreground",
           actionButton:
             "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",

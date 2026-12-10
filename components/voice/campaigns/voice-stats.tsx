@@ -16,7 +16,7 @@ type Stats = {
     byAgent: Group[];
 };
 
-const ACCENT = "#A78BFA";
+const ACCENT = "#8B5CF6";
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
 
 function Bars({ items }: { items: { name: string; value: number }[] }) {
@@ -26,10 +26,10 @@ function Bars({ items }: { items: { name: string; value: number }[] }) {
             {items.map((i) => (
                 <div key={i.name} className="grid grid-cols-[120px_1fr_44px] items-center gap-3 text-[12.5px]">
                     <span className="truncate capitalize" style={{ color: "var(--text-2)" }}>{i.name.replace(/_/g, " ")}</span>
-                    <span className="h-2 rounded-full bg-white/[0.06]">
+                    <span className="h-2 rounded-full bg-tint/[0.06]">
                         <span className="block h-2 rounded-full" style={{ width: `${(i.value / max) * 100}%`, background: ACCENT }} />
                     </span>
-                    <span className="text-right tabular-nums text-white">{i.value}</span>
+                    <span className="text-right tabular-nums text-fg">{i.value}</span>
                 </div>
             ))}
         </div>
@@ -68,20 +68,20 @@ export function VoiceStats({ detailed = false }: { detailed?: boolean }) {
         <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-[12.5px]" style={{ color: "var(--text-3)" }}>
-                    Live now: <b className="text-white">{s.live?.active_calls ?? 0}/{s.live?.max_concurrent ?? 4}</b> lines · {s.live?.due_now ?? 0} due · {s.campaigns.active} active campaign{s.campaigns.active === 1 ? "" : "s"} · {s.agents.live} live agent{s.agents.live === 1 ? "" : "s"}
+                    Live now: <b className="text-fg">{s.live?.active_calls ?? 0}/{s.live?.max_concurrent ?? 4}</b> lines · {s.live?.due_now ?? 0} due · {s.campaigns.active} active campaign{s.campaigns.active === 1 ? "" : "s"} · {s.agents.live} live agent{s.agents.live === 1 ? "" : "s"}
                 </p>
                 <Select className="w-[160px]" value={days} onChange={(e) => setDays(e.target.value)} options={[{ value: "1", label: "Today" }, { value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }, { value: "90", label: "Last 90 days" }, { value: "0", label: "All time" }]} />
             </div>
 
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard label="Calls placed" value={t.calls} icon={Phone} accent={ACCENT} hint={`${t.talkMinutes} talk minutes`} />
-                <StatCard label="Connected" value={t.connected} icon={CheckCircle2} accent="#34D399" hint={`${pct(t.connected, t.calls)} of calls · avg ${t.avgDuration}s`} />
+                <StatCard label="Connected" value={t.connected} icon={CheckCircle2} accent="#10B981" hint={`${pct(t.connected, t.calls)} of calls · avg ${t.avgDuration}s`} />
                 <StatCard label="Real conversations" value={t.replyTracked} icon={Sparkles} accent="#F59E0B" hint="Contacted · never called again" />
-                <StatCard label="Positive" value={t.positive} icon={Sparkles} accent="#F472B6" hint={pct(t.positive, t.connected) + " of connected"} />
+                <StatCard label="Positive" value={t.positive} icon={Sparkles} accent="#DB2777" hint={pct(t.positive, t.connected) + " of connected"} />
                 <StatCard label="No answer" value={t.noAnswer} icon={PhoneMissed} accent="#94A3B8" />
-                <StatCard label="Voicemail" value={t.voicemail} icon={Voicemail} accent="#60A5FA" />
-                <StatCard label="Avg. connected call" value={`${t.avgDuration}s`} icon={Clock} accent="#5EEAD4" />
-                <StatCard label="Vapi cost" value={`$${t.cost.toFixed(2)}`} icon={DollarSign} accent="#FCD34D" />
+                <StatCard label="Voicemail" value={t.voicemail} icon={Voicemail} accent="#3B82F6" />
+                <StatCard label="Avg. connected call" value={`${t.avgDuration}s`} icon={Clock} accent="rgb(var(--success))" />
+                <StatCard label="Vapi cost" value={`$${t.cost.toFixed(2)}`} icon={DollarSign} accent="rgb(var(--warning))" />
             </div>
 
             {t.calls === 0 ? (
@@ -98,7 +98,7 @@ export function VoiceStats({ detailed = false }: { detailed?: boolean }) {
                             {s.perDay.slice(-45).map((d) => (
                                 <div key={d.day} className="group relative flex flex-1 flex-col justify-end" title={`${d.day}: ${d.calls} calls, ${d.connected} connected`}>
                                     <div className="flex flex-col justify-end rounded-t" style={{ height: `${(d.calls / maxDay) * 140}px`, background: "rgba(167,139,250,0.35)" }}>
-                                        <div className="rounded-t" style={{ height: `${(d.connected / Math.max(1, d.calls)) * 100}%`, background: "#34D399" }} />
+                                        <div className="rounded-t" style={{ height: `${(d.connected / Math.max(1, d.calls)) * 100}%`, background: "#10B981" }} />
                                     </div>
                                 </div>
                             ))}
@@ -124,7 +124,7 @@ function GroupTable({ title, icon, rows }: { title: string; icon: typeof Rocket;
         <Card title={title} icon={icon} accent={ACCENT} bodyClassName="!px-0">
             <table className="w-full text-left text-[12.5px]">
                 <thead>
-                    <tr className="text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>
+                    <tr className="text-[11px] " style={{ color: "var(--text-3)" }}>
                         <th className="px-5 py-2 font-semibold">Name</th>
                         <th className="px-3 py-2 text-right font-semibold">Calls</th>
                         <th className="px-3 py-2 text-right font-semibold">Connected</th>
@@ -135,7 +135,7 @@ function GroupTable({ title, icon, rows }: { title: string; icon: typeof Rocket;
                 <tbody>
                     {rows.map((r) => (
                         <tr key={r.name} className="border-t" style={{ borderColor: "var(--line)" }}>
-                            <td className="truncate px-5 py-2 text-white">{r.name}</td>
+                            <td className="truncate px-5 py-2 text-fg">{r.name}</td>
                             <td className="px-3 py-2 text-right tabular-nums">{r.calls}</td>
                             <td className="px-3 py-2 text-right tabular-nums">{r.connected} <span style={{ color: "var(--text-3)" }}>({pct(r.connected, r.calls)})</span></td>
                             <td className="px-3 py-2 text-right tabular-nums">{r.positive}</td>

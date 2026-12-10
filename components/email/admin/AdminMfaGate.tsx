@@ -101,28 +101,28 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
 
   if (mode === 'forbidden') {
     return (
-      <div className="min-h-[70vh] text-zinc-100 flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-[#101013] border border-white/[0.08] rounded-xl p-6 space-y-4">
+      <div className="min-h-[70vh] text-fg flex items-center justify-center p-6">
+        <div className="w-full max-w-md bg-surface border border-tint/[0.08] rounded-xl p-6 space-y-4">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center justify-center shrink-0">
-              <ShieldAlert className="w-4 h-4 text-red-400" />
+              <ShieldAlert className="w-4 h-4 text-danger" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-base font-semibold text-zinc-100">Access Denied</h1>
-              <p className="text-xs text-zinc-400 truncate">
+              <h1 className="text-base font-semibold text-fg">Access Denied</h1>
+              <p className="text-xs text-fg-3 truncate">
                 {userEmail || 'Signed-in account'} is not an active platform administrator.
               </p>
             </div>
           </div>
           {errorMessage && (
-            <p className="text-xs text-red-300 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
+            <p className="text-xs text-danger bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
               {errorMessage}
             </p>
           )}
           <div className="pt-2">
             <Link
               href="/dashboard/email"
-              className="inline-flex items-center gap-2 text-xs font-medium text-zinc-300 hover:text-white bg-[#16161A] border border-white/[0.08] rounded-lg px-3.5 py-2 transition-colors"
+              className="inline-flex items-center gap-2 text-xs font-medium text-fg-2 hover:text-fg bg-surface-2 border border-tint/[0.08] rounded-lg px-3.5 py-2 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               Back to Workspace
@@ -134,38 +134,38 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
   }
 
   return (
-    <div className="min-h-[70vh] text-zinc-100 flex items-center justify-center p-6">
-      <div className="w-full max-w-md bg-[#101013] border border-white/[0.08] rounded-xl p-6 space-y-5">
+    <div className="min-h-[70vh] text-fg flex items-center justify-center p-6">
+      <div className="w-full max-w-md bg-surface border border-tint/[0.08] rounded-xl p-6 space-y-5">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-blue-600/15 border border-blue-500/25 flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-4 h-4 text-blue-400" />
+            <ShieldCheck className="w-4 h-4 text-brand" />
           </div>
           <div className="min-w-0">
-            <h1 className="text-base font-semibold text-zinc-100">
+            <h1 className="text-base font-semibold text-fg">
               {mode === 'step_up_required' ? 'Step-Up MFA Verification' : 'AAL2 MFA Verification Required'}
             </h1>
-            <p className="text-xs text-zinc-400 truncate">
+            <p className="text-xs text-fg-3 truncate">
               Enter your authenticator TOTP code to unlock the Ops Plane.
             </p>
           </div>
         </div>
 
         {errMsg && (
-          <div className="text-xs text-red-300 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
+          <div className="text-xs text-danger bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
             {errMsg}
           </div>
         )}
 
         {loading ? (
-          <div className="flex items-center justify-center py-8 text-zinc-400 text-xs gap-2">
+          <div className="flex items-center justify-center py-8 text-fg-3 text-xs gap-2">
             <Loader2 className="w-4 h-4 animate-spin" />
             Checking enrolled TOTP factors...
           </div>
         ) : factors.length > 0 || enrollData ? (
           <form onSubmit={handleVerify} className="space-y-4">
             {enrollData && (
-              <div className="space-y-3 bg-[#16161A] border border-white/[0.08] rounded-lg p-4">
-                <p className="text-xs text-zinc-300">Scan QR code in your authenticator app:</p>
+              <div className="space-y-3 bg-surface-2 border border-tint/[0.08] rounded-lg p-4">
+                <p className="text-xs text-fg-2">Scan QR code in your authenticator app:</p>
                 {enrollData.qr_code.startsWith('data:image/') ? (
                   <div className="bg-white p-2 rounded-md w-40 h-40 mx-auto flex items-center justify-center">
                     <img
@@ -182,14 +182,14 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
                     }}
                   />
                 )}
-                <div className="text-[11px] font-mono text-zinc-400 break-all text-center select-all">
+                <div className="text-[11px] font-mono text-fg-3 break-all text-center select-all">
                   {enrollData.secret}
                 </div>
               </div>
             )}
 
             <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-zinc-300">6-digit TOTP Code</label>
+              <label className="block text-xs font-medium text-fg-2">6-digit TOTP Code</label>
               <input
                 type="text"
                 inputMode="numeric"
@@ -198,14 +198,14 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
                 value={code}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
                 placeholder="000000"
-                className="w-full bg-[#16161A] border border-white/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-sm font-mono tracking-widest text-zinc-100 outline-none tabular-nums"
+                className="w-full bg-surface-2 border border-tint/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-sm font-mono tracking-widest text-fg outline-none tabular-nums"
               />
             </div>
 
             <div className="flex items-center justify-between gap-3 pt-1">
               <Link
                 href="/dashboard/email"
-                className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-200 transition-colors"
+                className="inline-flex items-center gap-1.5 text-xs text-fg-3 hover:text-fg transition-colors"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 Back
@@ -222,13 +222,13 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
           </form>
         ) : (
           <div className="space-y-4">
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-fg-3">
               No verified TOTP authenticator is enrolled on {userEmail || 'your account'}.
             </p>
             <div className="flex items-center justify-between gap-3">
               <Link
                 href="/dashboard/email"
-                className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-200 transition-colors"
+                className="inline-flex items-center gap-1.5 text-xs text-fg-3 hover:text-fg transition-colors"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 Back

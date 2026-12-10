@@ -44,40 +44,40 @@ export function TimezonePicker({
           type="button"
           aria-label={ariaLabel}
           aria-expanded={open}
-          className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs bg-[#0a0b0d] border transition-colors text-left ${
+          className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs bg-canvas border transition-colors text-left ${
             open
-              ? 'border-blue-500 text-white'
-              : 'border-[#1e222b] hover:border-white/[0.2] text-zinc-100'
+              ? 'border-blue-500 text-fg'
+              : 'border-line hover:border-tint/[0.2] text-fg'
           } ${className}`}
         >
           <span className="flex items-center gap-2 min-w-0 truncate">
-            <Globe className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+            <Globe className="w-3.5 h-3.5 text-brand shrink-0" />
             <span className="truncate">{currentLabel}</span>
           </span>
           <ChevronDown
-            className={`w-3.5 h-3.5 text-zinc-500 shrink-0 transition-transform duration-150 ${
-              open ? 'rotate-180 text-zinc-300' : ''
+            className={`w-3.5 h-3.5 text-fg-3 shrink-0 transition-transform duration-150 ${
+              open ? 'rotate-180 text-fg-2' : ''
             }`}
           />
         </button>
       </PopoverTrigger>
 
       <PopoverContent align="start" className="w-[340px] max-w-[calc(100vw-2rem)] p-0 overflow-hidden">
-        <div className="p-2 border-b border-white/[0.08] bg-[#09090B]/70 flex items-center gap-2">
-          <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+        <div className="p-2 border-b border-tint/[0.08] bg-canvas/70 flex items-center gap-2">
+          <Search className="w-3.5 h-3.5 text-fg-3 shrink-0" />
           <input
             type="text"
             autoFocus
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search city, country, EST, UTC+5..."
-            className="w-full bg-transparent text-xs text-white placeholder-zinc-500 focus:outline-none"
+            className="w-full bg-transparent text-xs text-fg placeholder-fg-3 focus:outline-none"
           />
         </div>
 
         <div className="max-h-64 overflow-y-auto p-1 space-y-0.5">
           {filteredOptions.length === 0 ? (
-            <div className="py-6 text-center text-xs text-zinc-500">
+            <div className="py-6 text-center text-xs text-fg-3">
               No IANA timezone matches &ldquo;{search}&rdquo;
             </div>
           ) : (
@@ -94,12 +94,12 @@ export function TimezonePicker({
                   }}
                   className={`w-full px-2.5 py-1.5 rounded-md text-left text-xs flex items-center justify-between gap-2 transition-colors ${
                     isSelected
-                      ? 'bg-blue-600/20 text-blue-300 font-medium'
-                      : 'text-zinc-300 hover:bg-[#18181B] hover:text-white'
+                      ? 'bg-blue-600/20 text-brand font-medium'
+                      : 'text-fg-2 hover:bg-surface-2 hover:text-fg'
                   }`}
                 >
                   <span className="truncate">{opt.label}</span>
-                  {isSelected && <Check className="w-3.5 h-3.5 text-blue-400 shrink-0" />}
+                  {isSelected && <Check className="w-3.5 h-3.5 text-brand shrink-0" />}
                 </button>
               );
             })

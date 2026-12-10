@@ -216,7 +216,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
         <div className="space-y-4">
             <div data-guide="leads-template leads-fill" className="glass-inset flex flex-col gap-3 rounded-xl p-4 md:flex-row md:items-center md:justify-between">
                 <div>
-                    <p className="text-[13px] font-semibold text-white">1 · Download the template for {agent ? `“${agent.name}”` : "this campaign"}</p>
+                    <p className="text-[13px] font-semibold text-fg">1 · Download the template for {agent ? `“${agent.name}”` : "this campaign"}</p>
                     <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-3)" }}>
                         An Excel file with a column for every variable the agent uses; its phone column keeps numbers exactly as you type them (e.g. +919373329763)
                         {agentVars.length ? `: ${agentVars.map((v) => `{{${v}}}`).join(", ")}` : ""}. Using your own sheet? Fine — you map its columns in step 2.
@@ -238,8 +238,8 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
                         onFile(e.dataTransfer.files?.[0]);
                     }}
                 >
-                    <FileSpreadsheet size={22} style={{ color: "#A78BFA" }} />
-                    <p className="text-[13px] font-semibold text-white">{fileName || "2 · Drop your Excel (.xlsx) or CSV file here, or click to choose"}</p>
+                    <FileSpreadsheet size={22} style={{ color: "#8B5CF6" }} />
+                    <p className="text-[13px] font-semibold text-fg">{fileName || "2 · Drop your Excel (.xlsx) or CSV file here, or click to choose"}</p>
                     <p className="text-[11.5px]" style={{ color: "var(--text-3)" }}>Any column names — you choose what each one means below.</p>
                     <input ref={fileRef} type="file" accept=".xlsx,.csv,.tsv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" onChange={(e) => (onFile(e.target.files?.[0]), (e.target.value = ""))} />
                 </div>
@@ -256,11 +256,11 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
 
             {header.length > 0 && (
                 <div className="space-y-3">
-                    <p className="text-[13px] font-semibold text-white">3 · Match your columns ({body.length} rows found)</p>
+                    <p className="text-[13px] font-semibold text-fg">3 · Match your columns ({body.length} rows found)</p>
                     <div className="glass-inset overflow-x-auto rounded-xl">
                         <table className="w-full min-w-[560px] text-left text-[12.5px]">
                             <thead>
-                                <tr className="text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>
+                                <tr className="text-[11px] " style={{ color: "var(--text-3)" }}>
                                     <th className="px-3 py-2 font-semibold">Field / variable</th>
                                     <th className="px-3 py-2 font-semibold">Your column</th>
                                     <th className="px-3 py-2 font-semibold">First row</th>
@@ -271,7 +271,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
                                     const used = agentVars.includes(f.key) || (f.key === "name" && agentVars.includes("first_name"));
                                     return (
                                         <tr key={f.key} className="border-t" style={{ borderColor: "var(--line)" }}>
-                                            <td className="px-3 py-2 text-white">
+                                            <td className="px-3 py-2 text-fg">
                                                 {f.label} {f.required && <Badge tone="red">required</Badge>} {used && <Badge tone="violet">used by agent</Badge>}
                                             </td>
                                             <td className="px-3 py-2">

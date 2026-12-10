@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { SecurityAuditLog } from '@/components/email/ActivityLog';
 import type { VerificationJobRecord } from '@/components/email/VerificationResultsModal';
@@ -127,6 +128,7 @@ import {
   ShieldCheck,
   Loader2,
   Briefcase,
+  Search,
   LifeBuoy,
 } from 'lucide-react';
 
@@ -685,35 +687,35 @@ function DashboardContent() {
 
   return (
     <EmailGuideProvider onNavigateTab={navigateToTab}>
-      <div className={`email-app ${inter.variable} ${jetbrainsMono.variable} bg-[#09090B] text-zinc-100 flex rounded-2xl border border-white/[0.06] overflow-hidden`}>
+      <div className={`email-app ${inter.variable} ${jetbrainsMono.variable} bg-canvas text-fg flex rounded-2xl border border-tint/[0.06] overflow-hidden`}>
       {/* Navigation lives in the dashboard sidebar (Email group); see app/dashboard/layout.tsx */}
       {/* ======================================================== */}
       {/* 2. MAIN APP CONTENT CONTAINER                            */}
       {/* ======================================================== */}
       <div
-        className="flex-1 flex flex-col min-h-[calc(100vh-7rem)] min-w-0 bg-[#09090B]"
+        className="flex-1 flex flex-col min-h-[calc(100vh-7rem)] min-w-0 bg-canvas"
       >
         {/* Minimal Header */}
-        <header className="h-14 border-b border-[#27272A] bg-[#09090B]/95 backdrop-blur-sm px-4 sm:px-6 flex items-center justify-between shrink-0 sticky top-0 z-30">
+        <header className="h-14 border-b border-line bg-canvas/95 backdrop-blur-sm px-4 sm:px-6 flex items-center justify-between shrink-0 sticky top-0 z-30">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              className="hidden p-1.5 rounded-lg bg-[#111113] border border-[#27272A] text-zinc-300 hover:text-white"
+              className="hidden p-1.5 rounded-lg bg-surface border border-line text-fg-2 hover:text-fg"
               aria-label="Open navigation menu"
             >
               <Menu className="w-4 h-4" />
             </button>
-            <h1 className="text-sm font-semibold text-white tracking-tight truncate max-w-[140px] sm:max-w-none">
+            <h1 className="text-sm font-semibold text-fg tracking-tight truncate max-w-[140px] sm:max-w-none">
               {getSectionTitle()}
             </h1>
-            <div className="hidden md:block h-4 w-px bg-[#27272A]" />
+            <div className="hidden md:block h-4 w-px bg-surface-3" />
             {workspaces.length > 1 ? (
               <div className="hidden md:flex items-center gap-1.5 max-w-[230px]">
                 <Select
                   value={workspaceId}
                   onValueChange={handleSwitchWorkspace}
-                  triggerClassName="h-8 px-2.5 py-1 rounded-md bg-[#111113] border-[#27272A] text-xs text-white"
+                  triggerClassName="h-8 px-2.5 py-1 rounded-md bg-surface border-line text-xs text-fg"
                   options={workspaces.map((w) => ({
                     value: w.id,
                     label: `${w.name} (${w.role})`,
@@ -721,14 +723,14 @@ function DashboardContent() {
                 />
               </div>
             ) : (
-              <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#111113] border border-[#27272A] text-xs text-zinc-400 max-w-[190px]">
-                <Building2 className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                <span className="font-medium text-white truncate">{workspaceName}</span>
+              <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface border border-line text-xs text-fg-3 max-w-[190px]">
+                <Building2 className="w-3.5 h-3.5 text-brand shrink-0" />
+                <span className="font-medium text-fg truncate">{workspaceName}</span>
               </div>
             )}
             {workspaceRole && (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#111113] border border-[#27272A] text-[10px] font-mono text-zinc-300 shrink-0">
-                Role: <span className="capitalize text-white">{workspaceRole}</span>
+              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface border border-line text-[10px] font-mono text-fg-2 shrink-0">
+                Role: <span className="capitalize text-fg">{workspaceRole}</span>
                 {workspaceRole === 'member' && (
                   <InfoTooltip content="Requires Workspace Admin or Owner permission for workspace administration" />
                 )}
@@ -739,13 +741,22 @@ function DashboardContent() {
           {/* Right Header Quick Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <EmailSetupGuideHeaderPill />
+            {process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === 'true' && (
+              <Link
+                href="/dashboard/leads/discover"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#2563EB]/15 border border-blue-500/30 hover:border-blue-400 text-xs font-medium text-brand transition-colors shrink-0"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Discover Leads</span>
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => navigateToTab('settings', 'profile')}
               className={`hidden sm:flex items-center gap-2 px-2 sm:px-2.5 py-1 rounded-lg border text-xs transition-colors ${
                 activeTab === 'settings'
-                  ? 'bg-blue-600/15 border-blue-500/40 text-blue-300'
-                  : 'bg-[#111113] border-[#27272A] hover:border-zinc-600 text-zinc-400 hover:text-white'
+                  ? 'bg-blue-600/15 border-blue-500/40 text-brand'
+                  : 'bg-surface border-line hover:border-tint/[0.16] text-fg-3 hover:text-fg'
               }`}
               aria-label="Open Account Profile & Settings"
               title="Open Settings & Workspace Preferences"
@@ -754,14 +765,14 @@ function DashboardContent() {
                 <img
                   src={userAvatarUrl}
                   alt={userFullName || userEmail || 'Profile'}
-                  className="w-4 h-4 rounded-full object-cover border border-white/[0.14] shrink-0"
+                  className="w-4 h-4 rounded-full object-cover border border-tint/[0.14] shrink-0"
                 />
               ) : (
-                <div className="w-4 h-4 rounded-full bg-[#16161A] border border-white/[0.12] flex items-center justify-center text-[9px] font-semibold text-white shrink-0">
+                <div className="w-4 h-4 rounded-full bg-surface-2 border border-tint/[0.12] flex items-center justify-center text-[9px] font-semibold text-fg shrink-0">
                   {(userFullName || userEmail || 'U')[0].toUpperCase()}
                 </div>
               )}
-              <span className="hidden xl:inline font-mono text-zinc-300 max-w-[180px] truncate">
+              <span className="hidden xl:inline font-mono text-fg-2 max-w-[180px] truncate">
                 {userFullName || userEmail || 'Account'}
               </span>
             </button>
@@ -774,10 +785,10 @@ function DashboardContent() {
             <div
               role="alert"
               data-testid="session-expired-banner"
-              className="pointer-events-auto max-w-4xl mx-auto p-3 rounded-xl border bg-amber-950/95 backdrop-blur-md border-amber-500/50 text-amber-100 shadow-2xl flex flex-wrap items-center justify-between gap-3 text-xs font-medium"
+              className="pointer-events-auto max-w-4xl mx-auto p-3 rounded-xl border bg-warning/10 backdrop-blur-md border-amber-500/50 text-warning shadow-2xl flex flex-wrap items-center justify-between gap-3 text-xs font-medium"
             >
               <div className="flex items-center gap-2.5">
-                <AlertCircle className="h-4 w-4 text-amber-400 shrink-0" />
+                <AlertCircle className="h-4 w-4 text-warning shrink-0" />
                 <span>
                   Your session expired. Your unsaved form drafts are safely preserved — sign in again to continue.
                 </span>
@@ -796,7 +807,7 @@ function DashboardContent() {
                 <button
                   type="button"
                   onClick={() => setSessionExpired(false)}
-                  className="p-1 rounded text-amber-300/70 hover:text-white transition-colors"
+                  className="p-1 rounded text-warning/70 hover:text-fg transition-colors"
                   aria-label="Dismiss session warning"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -814,21 +825,21 @@ function DashboardContent() {
               aria-live="polite"
               className={`p-3 rounded-lg border flex items-center justify-between gap-3 text-xs font-medium transition-all ${
                 notification.type === 'success'
-                  ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300'
-                  : 'bg-rose-950/40 border-rose-500/30 text-rose-300'
+                  ? 'bg-success/10 border-emerald-500/30 text-success'
+                  : 'bg-danger/10 border-rose-500/30 text-danger'
               }`}
             >
               <div className="flex items-center gap-2.5">
                 {notification.type === 'success' ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+                  <CheckCircle2 className="h-4 w-4 text-success shrink-0" />
                 ) : (
-                  <AlertCircle className="h-4 w-4 text-rose-400 shrink-0" />
+                  <AlertCircle className="h-4 w-4 text-danger shrink-0" />
                 )}
                 <span>{notification.message}</span>
               </div>
               <button
                 onClick={() => setNotification(null)}
-                className="p-1 rounded text-gray-400 hover:text-white transition-colors"
+                className="p-1 rounded text-fg-3 hover:text-fg transition-colors"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -939,7 +950,7 @@ function DashboardContent() {
             <div
               role="status"
               aria-live="polite"
-              className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-[#101013] border border-blue-500/40 shadow-2xl flex items-center gap-2.5 text-xs text-white tabular-nums"
+              className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-surface border border-blue-500/40 shadow-2xl flex items-center gap-2.5 text-xs text-fg tabular-nums"
             >
               <ScalePodsVerificationSweep active size={22} className="shrink-0" />
               <span>
@@ -954,7 +965,7 @@ function DashboardContent() {
             <button
               type="button"
               onClick={() => setReviewJob(readyJob)}
-              className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-500/40 shadow-2xl flex items-center gap-2 text-xs font-medium text-emerald-200 transition-colors cursor-pointer"
+              className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-success/10 hover:bg-success/10 border border-emerald-500/40 shadow-2xl flex items-center gap-2 text-xs font-medium text-success transition-colors cursor-pointer"
             >
               <ScalePodsVerificationSweep
                 size={20}
@@ -990,7 +1001,7 @@ export default function EmailApp() {
   return (
     <Suspense
       fallback={
-        <div className="email-app bg-[#09090B] p-6 rounded-2xl">
+        <div className="email-app bg-canvas p-6 rounded-2xl">
           <DynamicSkeleton />
         </div>
       }

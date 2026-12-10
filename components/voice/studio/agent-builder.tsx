@@ -14,7 +14,7 @@ import { toDeployable, useAnalysisSettings, useVoiceApi } from "@/lib/voice/vapi
 import type { VapiNumber } from "@/lib/voice/vapi/client";
 import { speak, stopSpeaking } from "./voice-preview";
 
-const ACCENT = "#A78BFA";
+const ACCENT = "#8B5CF6";
 const STEPS = ["Basics", "Voice", "Brain & knowledge", "Behaviour & tools", "Phone number", "Review & deploy"];
 
 /** Brings agents saved before the Vapi catalogue onto valid values. */
@@ -46,7 +46,7 @@ export function AgentBuilder({ agent: initial, onSave, onClose, onOpenSetup }: {
                     <Button variant="secondary" icon={ArrowLeft} aria-label="Back to agents" onClick={onClose} />
                     <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                            <h1 className="truncate text-[20px] font-semibold tracking-[-0.025em] text-white">{a.name || "Untitled agent"}</h1>
+                            <h1 className="truncate text-[20px] font-semibold tracking-[-0.025em] text-fg">{a.name || "Untitled agent"}</h1>
                             <Badge tone={a.status === "live" ? "green" : a.status === "paused" ? "amber" : "slate"} dot>
                                 {a.status}
                             </Badge>
@@ -196,11 +196,11 @@ export function AgentBuilder({ agent: initial, onSave, onClose, onOpenSetup }: {
                                 { k: "whatsappFollowup" as const, icon: MessageCircle, t: "WhatsApp follow-up", d: "Triggered from your CRM webhook after the call." },
                             ].map((tool) => (
                                 <div key={tool.k} className="glass-inset flex items-center gap-3 rounded-xl px-3.5 py-3">
-                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ background: "rgba(245,158,11,0.12)", color: "#FCD34D" }}>
+                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ background: "rgba(245,158,11,0.12)", color: "rgb(var(--warning))" }}>
                                         <tool.icon size={15} />
                                     </span>
                                     <div className="min-w-0 flex-1">
-                                        <p className="text-[13px] font-medium text-white">{tool.t}</p>
+                                        <p className="text-[13px] font-medium text-fg">{tool.t}</p>
                                         <p className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{tool.d}</p>
                                     </div>
                                     <Toggle size="sm" checked={!!a.tools[tool.k]} onChange={(v) => upTools({ [tool.k]: v })} label={tool.t} />
@@ -281,7 +281,7 @@ function VoiceStep({ a, up }: { a: VoiceAgent; up: (p: Partial<VoiceAgent>) => v
                             type="button"
                             onClick={() => setFilter(p)}
                             className="h-8 rounded-full px-3 text-[12px] font-semibold transition-colors"
-                            style={filter === p ? { color: "#fff", background: `${ACCENT}30`, border: `1px solid ${ACCENT}80` } : { color: "var(--text-3)", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.10)" }}
+                            style={filter === p ? { color: "#fff", background: `${ACCENT}30`, border: `1px solid ${ACCENT}80` } : { color: "var(--text-3)", background: "rgb(var(--tint) / 0.04)", border: "1px solid rgb(var(--tint) / 0.1)" }}
                         >
                             {p}
                         </button>
@@ -308,12 +308,12 @@ function VoiceStep({ a, up }: { a: VoiceAgent; up: (p: Partial<VoiceAgent>) => v
                                         play(v.id);
                                     }}
                                     className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition-transform hover:scale-105"
-                                    style={{ background: `linear-gradient(135deg, ${ACCENT}, #6366F1)`, boxShadow: `0 6px 18px -6px ${ACCENT}` }}
+                                    style={{ background: ACCENT }}
                                 >
                                     {playing === v.id ? <Pause size={16} /> : <Play size={16} className="ml-0.5" />}
                                 </button>
                                 <div className="min-w-0 flex-1">
-                                    <p className="truncate text-[13.5px] font-semibold text-white">{v.name}</p>
+                                    <p className="truncate text-[13.5px] font-semibold text-fg">{v.name}</p>
                                     <p className="truncate text-[11.5px]" style={{ color: "var(--text-3)" }}>
                                         {v.accent} · {v.style}
                                     </p>
@@ -378,14 +378,14 @@ function NumberStep({ a, up, onOpenSetup }: { a: VoiceAgent; up: (p: Partial<Voi
         >
             {!api.vapiConnected ? (
                 <Callout tone="amber" title="Connect Vapi first">
-                    <button type="button" className="font-semibold text-[#C4B5FD] hover:underline" onClick={onOpenSetup}>
+                    <button type="button" className="font-semibold text-violet2 hover:underline" onClick={onOpenSetup}>
                         Open Vapi setup →
                     </button>
                 </Callout>
             ) : numbers && numbers.length === 0 ? (
                 <Callout tone="amber" title="No numbers in your Vapi account">
                     Import or buy a Twilio number in Vapi setup (steps 3–4), or skip this step and attach a number later.{" "}
-                    <button type="button" className="font-semibold text-[#C4B5FD] hover:underline" onClick={onOpenSetup}>
+                    <button type="button" className="font-semibold text-violet2 hover:underline" onClick={onOpenSetup}>
                         Open Vapi setup →
                     </button>
                 </Callout>
@@ -395,11 +395,11 @@ function NumberStep({ a, up, onOpenSetup }: { a: VoiceAgent; up: (p: Partial<Voi
                         const taken = n.assistantId && n.assistantId !== a.externalId;
                         return (
                             <ChoiceCard key={n.id} accent={ACCENT} selected={a.numberId === n.id} onClick={() => up({ numberId: a.numberId === n.id ? undefined : n.id })}>
-                                <p className="font-mono text-[15px] font-semibold text-white">{n.number}</p>
+                                <p className="font-mono text-[15px] font-semibold text-fg">{n.number}</p>
                                 <p className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>
                                     {n.name ?? "Unnamed"} · {n.provider}
                                 </p>
-                                {taken && <p className="mt-2 text-[11.5px]" style={{ color: "#FCD34D" }}>Attached to another assistant — deploying moves it here.</p>}
+                                {taken && <p className="mt-2 text-[11.5px]" style={{ color: "rgb(var(--warning))" }}>Attached to another assistant — deploying moves it here.</p>}
                             </ChoiceCard>
                         );
                     })}
@@ -475,8 +475,8 @@ function ReviewStep({ a, setA, onSave, onOpenSetup }: { a: VoiceAgent; setA: (a:
                         { k: "Vapi assistant", v: a.externalId ? a.externalId.slice(0, 13) + "…" : "Not created yet" },
                     ].map((r) => (
                         <div key={r.k} className="glass-inset rounded-xl px-3.5 py-3">
-                            <p className="text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>{r.k}</p>
-                            <p className={cx("mt-1 truncate text-[13px] font-medium text-white", r.k === "Direction" && "capitalize")}>{r.v}</p>
+                            <p className="text-[11px] font-medium " style={{ color: "var(--text-3)" }}>{r.k}</p>
+                            <p className={cx("mt-1 truncate text-[13px] font-medium text-fg", r.k === "Direction" && "capitalize")}>{r.v}</p>
                         </div>
                     ))}
                 </div>
@@ -485,7 +485,7 @@ function ReviewStep({ a, setA, onSave, onOpenSetup }: { a: VoiceAgent; setA: (a:
                         <div key={c.t} className="flex items-center gap-2.5 text-[12.5px]">
                             <span
                                 className="flex h-5 w-5 items-center justify-center rounded-full"
-                                style={{ background: c.ok ? "rgba(16,185,129,0.18)" : c.optional ? "rgba(245,158,11,0.16)" : "rgba(239,68,68,0.16)", color: c.ok ? "#34D399" : c.optional ? "#FCD34D" : "#F87171" }}
+                                style={{ background: c.ok ? "rgba(16,185,129,0.18)" : c.optional ? "rgba(245,158,11,0.16)" : "rgba(239,68,68,0.16)", color: c.ok ? "#10B981" : c.optional ? "rgb(var(--warning))" : "#EF4444" }}
                             >
                                 <Check size={11} />
                             </span>
@@ -511,12 +511,11 @@ function ReviewStep({ a, setA, onSave, onOpenSetup }: { a: VoiceAgent; setA: (a:
 
             <div className="space-y-5">
                 <div className="glass relative overflow-hidden rounded-2xl p-5 text-center">
-                    <div className="pointer-events-none absolute inset-x-0 -top-20 mx-auto h-48 w-48 rounded-full" style={{ background: ACCENT, opacity: talking ? 0.35 : 0.15, filter: "blur(50px)", transition: "opacity 300ms" }} />
                     <div className="relative">
-                        <div className={cx("mx-auto flex h-20 w-20 items-center justify-center rounded-full", talking && "animate-pulse")} style={{ background: `linear-gradient(135deg, ${ACCENT}, #6366F1)`, boxShadow: `0 0 0 10px ${ACCENT}1A, 0 20px 50px -10px ${ACCENT}` }}>
+                        <div className={cx("mx-auto flex h-20 w-20 items-center justify-center rounded-full", talking && "animate-pulse")} style={{ background: ACCENT, boxShadow: `0 0 0 8px ${ACCENT}1A` }}>
                             <Mic size={26} color="#fff" />
                         </div>
-                        <p className="mt-4 text-[14px] font-semibold text-white">Preview opener</p>
+                        <p className="mt-4 text-[14px] font-semibold text-fg">Preview opener</p>
                         <p className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>Browser approximation of the first message.</p>
                         <Button
                             className="mt-4"

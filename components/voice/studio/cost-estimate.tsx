@@ -29,17 +29,17 @@ export function CostEstimate({ focus, aiModel }: { focus: "vapi" | "twilio" | "a
     const row = (k: "vapi" | "twilio" | "ai", label: string, value: string, hint: string) => (
         <div className="flex items-start justify-between gap-3 rounded-lg px-2.5 py-1.5" style={focus === k ? { background: "rgba(167,139,250,0.12)", boxShadow: "inset 0 0 0 1px rgba(167,139,250,0.35)" } : undefined}>
             <div className="min-w-0">
-                <p className="text-[12.5px] font-medium text-white">{label}</p>
+                <p className="text-[12.5px] font-medium text-fg">{label}</p>
                 <p className="text-[11px]" style={{ color: "var(--text-3)" }}>{hint}</p>
             </div>
-            <p className="shrink-0 text-[12.5px] font-semibold text-white">{value}</p>
+            <p className="shrink-0 text-[12.5px] font-semibold text-fg">{value}</p>
         </div>
     );
 
     return (
         <div className="glass-inset rounded-xl p-3.5">
-            <p className="mb-2 flex items-center gap-1.5 text-[12.5px] font-semibold text-white">
-                <Calculator size={14} style={{ color: "#C4B5FD" }} /> Rough monthly cost
+            <p className="mb-2 flex items-center gap-1.5 text-[12.5px] font-semibold text-fg">
+                <Calculator size={14} style={{ color: "rgb(var(--violet))" }} /> Rough monthly cost
             </p>
             <div className="mb-3 grid grid-cols-3 gap-2">
                 <label className="text-[11px]" style={{ color: "var(--text-3)" }}>
@@ -62,7 +62,7 @@ export function CostEstimate({ focus, aiModel }: { focus: "vapi" | "twilio" | "a
             </div>
             <div className="mt-2 flex items-center justify-between border-t pt-2" style={{ borderColor: "var(--line)" }}>
                 <p className="text-[12px]" style={{ color: "var(--text-2)" }}>Total, paid to the providers</p>
-                <p className="text-[13.5px] font-semibold text-white">
+                <p className="text-[13.5px] font-semibold text-fg">
                     {usd(totalLow)}–{usd(totalHigh)}
                 </p>
             </div>

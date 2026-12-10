@@ -54,22 +54,22 @@ export default function PrivacyCenterPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-zinc-100 flex flex-col">
-      <header className="border-b border-[#27272A] bg-[#09090B]">
+    <div className="min-h-screen bg-canvas text-fg flex flex-col">
+      <header className="border-b border-line bg-canvas">
         <div className="max-w-3xl mx-auto px-6 h-14 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-xs text-white">
               S
             </div>
-            <span className="text-sm font-semibold text-white tracking-tight">ScalePods Privacy & Opt-Out Center</span>
+            <span className="text-sm font-semibold text-fg tracking-tight">ScalePods Privacy & Opt-Out Center</span>
           </div>
           <div className="flex items-center gap-4 text-xs">
-            <Link href="/security" className="text-zinc-400 hover:text-white transition-colors">
+            <Link href="/security" className="text-fg-3 hover:text-fg transition-colors">
               Trust & Security Center
             </Link>
             <Link
               href="/dashboard/email"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111113] border border-[#27272A] hover:border-zinc-600 text-zinc-200 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-line hover:border-tint/[0.16] text-fg transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               Sign In
@@ -79,16 +79,16 @@ export default function PrivacyCenterPage() {
       </header>
 
       <main className="flex-1 max-w-3xl w-full mx-auto px-6 py-10 space-y-6">
-        <div className="rounded-xl border border-[#27272A] bg-[#111113] p-6 sm:p-8 space-y-6">
+        <div className="rounded-xl border border-line bg-surface p-6 sm:p-8 space-y-6">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-[11px] font-medium">
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-success text-[11px] font-medium">
               <ShieldCheck className="w-3.5 h-3.5" />
               GDPR / CCPA Self-Serve Rights
             </div>
-            <h1 className="text-xl font-semibold text-white tracking-tight">
+            <h1 className="text-xl font-semibold text-fg tracking-tight">
               Submit a Privacy, Opt-Out, or Data Deletion Request
             </h1>
-            <p className="text-xs text-zinc-400 leading-relaxed">
+            <p className="text-xs text-fg-3 leading-relaxed">
               Use this form to exercise your rights under GDPR, UK GDPR, and CCPA/CPRA. Opt-out and deletion
               requests immediately suppress your email address across active outreach sequences without disclosing
               workspace membership.
@@ -96,20 +96,20 @@ export default function PrivacyCenterPage() {
           </div>
 
           {error && (
-            <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+            <div className="p-3 rounded-lg bg-danger/10 border border-rose-500/30 text-danger text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           {receipt && (
-            <div className="p-4 rounded-lg bg-emerald-950/30 border border-emerald-500/30 space-y-1.5 text-xs">
-              <div className="flex items-center gap-2 font-semibold text-emerald-300">
+            <div className="p-4 rounded-lg bg-success/10 border border-emerald-500/30 space-y-1.5 text-xs">
+              <div className="flex items-center gap-2 font-semibold text-success">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 Request Confirmed ({receipt.status})
               </div>
-              <p className="text-zinc-300">{receipt.message}</p>
-              <div className="text-[11px] text-zinc-400 font-mono pt-1">
+              <p className="text-fg-2">{receipt.message}</p>
+              <div className="text-[11px] text-fg-3 font-mono pt-1">
                 Reference ID: {receipt.requestId} · {new Date(receipt.timestamp).toLocaleString()}
               </div>
             </div>
@@ -117,20 +117,20 @@ export default function PrivacyCenterPage() {
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-2">
-              <label className="block text-xs font-medium text-zinc-300">Request Type</label>
+              <label className="block text-xs font-medium text-fg-2">Request Type</label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <button
                   type="button"
                   onClick={() => setRequestType('opt_out')}
                   className={`p-3 rounded-lg border text-left transition-colors ${
                     requestType === 'opt_out'
-                      ? 'bg-blue-600/10 border-blue-500 text-white'
-                      : 'bg-[#18181B] border-[#27272A] text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-blue-600/10 border-blue-500 text-fg'
+                      : 'bg-surface-2 border-line text-fg-3 hover:text-fg'
                   }`}
                 >
-                  <Ban className="w-4 h-4 mb-1.5 text-blue-400" />
+                  <Ban className="w-4 h-4 mb-1.5 text-brand" />
                   <div className="text-xs font-semibold">Do Not Contact</div>
-                  <div className="text-[11px] text-zinc-400 mt-0.5">CCPA / GDPR Opt-Out</div>
+                  <div className="text-[11px] text-fg-3 mt-0.5">CCPA / GDPR Opt-Out</div>
                 </button>
 
                 <button
@@ -138,13 +138,13 @@ export default function PrivacyCenterPage() {
                   onClick={() => setRequestType('data_deletion')}
                   className={`p-3 rounded-lg border text-left transition-colors ${
                     requestType === 'data_deletion'
-                      ? 'bg-blue-600/10 border-blue-500 text-white'
-                      : 'bg-[#18181B] border-[#27272A] text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-blue-600/10 border-blue-500 text-fg'
+                      : 'bg-surface-2 border-line text-fg-3 hover:text-fg'
                   }`}
                 >
-                  <Trash2 className="w-4 h-4 mb-1.5 text-rose-400" />
+                  <Trash2 className="w-4 h-4 mb-1.5 text-danger" />
                   <div className="text-xs font-semibold">Data Deletion</div>
-                  <div className="text-[11px] text-zinc-400 mt-0.5">Right to Erasure</div>
+                  <div className="text-[11px] text-fg-3 mt-0.5">Right to Erasure</div>
                 </button>
 
                 <button
@@ -152,19 +152,19 @@ export default function PrivacyCenterPage() {
                   onClick={() => setRequestType('data_access')}
                   className={`p-3 rounded-lg border text-left transition-colors ${
                     requestType === 'data_access'
-                      ? 'bg-blue-600/10 border-blue-500 text-white'
-                      : 'bg-[#18181B] border-[#27272A] text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-blue-600/10 border-blue-500 text-fg'
+                      : 'bg-surface-2 border-line text-fg-3 hover:text-fg'
                   }`}
                 >
-                  <FileText className="w-4 h-4 mb-1.5 text-emerald-400" />
+                  <FileText className="w-4 h-4 mb-1.5 text-success" />
                   <div className="text-xs font-semibold">Data Access</div>
-                  <div className="text-[11px] text-zinc-400 mt-0.5">Subject Access Request</div>
+                  <div className="text-[11px] text-fg-3 mt-0.5">Subject Access Request</div>
                 </button>
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="privacy-email" className="block text-xs font-medium text-zinc-300">
+              <label htmlFor="privacy-email" className="block text-xs font-medium text-fg-2">
                 Email Address
               </label>
               <input
@@ -174,7 +174,7 @@ export default function PrivacyCenterPage() {
                 placeholder="name@company.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#18181B] border border-[#27272A] text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-blue-500"
+                className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-sm text-fg placeholder:text-fg-4 focus:outline-none focus:border-blue-500"
               />
             </div>
 

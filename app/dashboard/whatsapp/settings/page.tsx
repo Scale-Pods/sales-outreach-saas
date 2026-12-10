@@ -17,7 +17,7 @@ import { AutomationPanel } from "@/components/saas/automation";
 import { useDraft, usePersistentState, uid } from "@/lib/saas/store";
 import { getIntegration, useCredentials } from "@/lib/saas/integrations";
 
-const ACCENT = "#34D399";
+const ACCENT = "#10B981";
 type TabKey = "connection" | "templates" | "kb" | "ai" | "automation";
 
 type Connection = {
@@ -154,7 +154,7 @@ function ConnectionTab() {
                             </Button>
                         </div>
                     </Card>
-                    <Card title="Where to find these" icon={FileText} accent="#93C5FD">
+                    <Card title="Where to find these" icon={FileText} accent="rgb(var(--brand))">
                         <ol className="space-y-3 text-[12.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
                             {(conn.provider === "meta_whatsapp"
                                 ? [
@@ -265,7 +265,7 @@ function ConnectionTab() {
                             ].map((r) => (
                                 <div key={r.k} className="flex items-center justify-between gap-3 text-[12.5px]">
                                     <span style={{ color: "var(--text-3)" }}>{r.k}</span>
-                                    <span className="truncate font-medium text-white">{r.v}</span>
+                                    <span className="truncate font-medium text-fg">{r.v}</span>
                                 </div>
                             ))}
                         </div>
@@ -296,13 +296,12 @@ function ConnectedView({ conn, onDisconnect }: { conn: Connection; onDisconnect:
     return (
         <div className="space-y-5">
             <div className="glass relative overflow-hidden rounded-2xl p-5">
-                <div className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full" style={{ background: ACCENT, opacity: 0.16, filter: "blur(50px)" }} />
                 <div className="relative flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                     <div className="flex items-center gap-4">
                         <ProviderTile icon={FaWhatsapp} color={ACCENT} size={52} />
                         <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                                <p className="text-[18px] font-semibold tracking-[-0.02em] text-white">{conn.displayName || "WhatsApp Business"}</p>
+                                <p className="text-[18px] font-semibold tracking-[-0.02em] text-fg">{conn.displayName || "WhatsApp Business"}</p>
                                 <BadgeCheck size={17} style={{ color: ACCENT }} />
                             </div>
                             <p className="mt-0.5 text-[13px]" style={{ color: "var(--text-2)" }}>
@@ -324,8 +323,8 @@ function ConnectedView({ conn, onDisconnect }: { conn: Connection; onDisconnect:
 
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard label="Quality rating" value="High" hint="Based on recent feedback" icon={CheckCheck} accent={ACCENT} />
-                <StatCard label="Messaging limit" value="1K" hint="Business-initiated / 24h" icon={Send} accent="#818CF8" />
-                <StatCard label="Name status" value="Approved" hint="Display name review" icon={BadgeCheck} accent="#60A5FA" />
+                <StatCard label="Messaging limit" value="1K" hint="Business-initiated / 24h" icon={Send} accent="#6366F1" />
+                <StatCard label="Name status" value="Approved" hint="Display name review" icon={BadgeCheck} accent="#3B82F6" />
                 <StatCard label="Connected" value={fmtDate(conn.connectedAt)} hint="Webhook active" icon={Phone} accent="#F59E0B" />
             </div>
 
@@ -439,7 +438,7 @@ function TemplatesTab() {
                             {EXAMPLES.map((ex) => (
                                 <ChoiceCard key={ex.name} accent={ACCENT} onClick={() => setEditing({ ...blank(), ...ex })}>
                                     <div className="flex items-center justify-between gap-2">
-                                        <span className="truncate font-mono text-[12.5px] font-semibold text-white">{ex.name}</span>
+                                        <span className="truncate font-mono text-[12.5px] font-semibold text-fg">{ex.name}</span>
                                         <Badge tone={ex.category === "UTILITY" ? "blue" : "violet"}>{ex.category.toLowerCase()}</Badge>
                                     </div>
                                     <p className="mt-2 line-clamp-3 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>{ex.body}</p>
@@ -452,12 +451,12 @@ function TemplatesTab() {
                         {store.items.map((t) => (
                             <div key={t.id} className="glass-inset flex flex-col rounded-xl p-4">
                                 <div className="flex items-center justify-between gap-2">
-                                    <span className="truncate font-mono text-[12.5px] font-semibold text-white">{t.name}</span>
+                                    <span className="truncate font-mono text-[12.5px] font-semibold text-fg">{t.name}</span>
                                     <Badge tone={STATUS_TONE[t.status]} dot>
                                         {t.status.toLowerCase()}
                                     </Badge>
                                 </div>
-                                <p className="mt-1 text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>
+                                <p className="mt-1 text-[11px] " style={{ color: "var(--text-3)" }}>
                                     {t.category} · {t.language}
                                 </p>
                                 <p className="mt-3 line-clamp-3 flex-1 text-[12.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>{t.body}</p>
@@ -592,20 +591,20 @@ function TemplateEditor({ template, onClose, onSave }: { template: Template | nu
                 {/* Live phone preview */}
                 <div>
                     <span className="sp-label">Preview</span>
-                    <div className="overflow-hidden rounded-[28px] border p-2" style={{ borderColor: "rgba(255,255,255,0.12)", background: "#0B141A" }}>
-                        <div className="flex items-center gap-2.5 rounded-t-[22px] px-3 py-2.5" style={{ background: "#202C33" }}>
+                    <div className="overflow-hidden rounded-[28px] border p-2" style={{ borderColor: "rgb(var(--tint) / 0.12)", background: "rgb(var(--surface))" }}>
+                        <div className="flex items-center gap-2.5 rounded-t-[22px] px-3 py-2.5" style={{ background: "rgb(var(--surface-3))" }}>
                             <span className="flex h-8 w-8 items-center justify-center rounded-full" style={{ background: "#25D366" }}>
                                 <FaWhatsapp size={16} color="#fff" />
                             </span>
                             <div>
-                                <p className="text-[12.5px] font-semibold text-white">Your Business</p>
-                                <p className="text-[10.5px]" style={{ color: "rgba(255,255,255,0.55)" }}>Business account</p>
+                                <p className="text-[12.5px] font-semibold text-fg">Your Business</p>
+                                <p className="text-[10.5px]" style={{ color: "rgb(var(--fg-3))" }}>Business account</p>
                             </div>
                         </div>
-                        <div className="min-h-[300px] px-3 py-4" style={{ background: "radial-gradient(circle at 20% 20%, rgba(37,211,102,0.05), transparent 60%), #0B141A" }}>
-                            <div className="max-w-[92%] rounded-lg rounded-tl-none p-2.5 shadow" style={{ background: "#202C33" }}>
-                                {t.header && <p className="mb-1 text-[12.5px] font-bold text-white">{renderVars(t.header)}</p>}
-                                <p className="whitespace-pre-wrap text-[12.5px] leading-relaxed" style={{ color: "#E9EDEF" }}>
+                        <div className="min-h-[300px] px-3 py-4" style={{ background: "rgb(var(--surface-2))" }}>
+                            <div className="max-w-[92%] rounded-lg rounded-tl-none p-2.5 shadow" style={{ background: "rgb(var(--surface-3))" }}>
+                                {t.header && <p className="mb-1 text-[12.5px] font-bold text-fg">{renderVars(t.header)}</p>}
+                                <p className="whitespace-pre-wrap text-[12.5px] leading-relaxed" style={{ color: "rgb(var(--fg))" }}>
                                     {t.body ? renderVars(t.body) : <span style={{ color: "rgba(233,237,239,0.4)" }}>Your message body…</span>}
                                 </p>
                                 {t.footer && <p className="mt-1.5 text-[11px]" style={{ color: "rgba(233,237,239,0.5)" }}>{t.footer}</p>}
@@ -614,7 +613,7 @@ function TemplateEditor({ template, onClose, onSave }: { template: Template | nu
                             {t.buttons.length > 0 && (
                                 <div className="mt-1 max-w-[92%] space-y-1">
                                     {t.buttons.map((b, i) => (
-                                        <div key={i} className="flex items-center justify-center gap-1.5 rounded-lg py-2 text-[12.5px] font-medium" style={{ background: "#202C33", color: "#53BDEB" }}>
+                                        <div key={i} className="flex items-center justify-center gap-1.5 rounded-lg py-2 text-[12.5px] font-medium" style={{ background: "rgb(var(--surface-3))", color: "#53BDEB" }}>
                                             {b.type === "URL" && <ExternalLink size={12} />}
                                             {b.text || "Button"}
                                         </div>

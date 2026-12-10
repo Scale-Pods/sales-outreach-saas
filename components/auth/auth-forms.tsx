@@ -14,9 +14,9 @@ const inputStyle: React.CSSProperties = {
     fontSize: 15,
     fontWeight: 400,
     letterSpacing: '-0.011em',
-    background: 'rgba(255,255,255,0.07)',
-    border: '1px solid rgba(255,255,255,0.10)',
-    color: 'rgba(255,255,255,0.88)',
+    background: 'rgb(var(--tint) / 0.07)',
+    border: '1px solid rgb(var(--tint) / 0.16)',
+    color: 'rgb(var(--fg))',
     outline: 'none',
     transition: 'border-color 150ms ease, box-shadow 150ms ease',
     boxSizing: 'border-box',
@@ -32,7 +32,7 @@ function StyledInput({ id, name, type, placeholder, required, icon }: {
         <div style={{ position: 'relative' }}>
             <div style={{
                 position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)',
-                color: '#8E8E93', pointerEvents: 'none', display: 'flex',
+                color: 'rgb(var(--fg-3))', pointerEvents: 'none', display: 'flex',
             }}>
                 {icon === 'user' ? <User size={16} /> : icon === 'company' ? <Building2 size={16} /> : type === 'email' ? <Mail size={16} /> : <Lock size={16} />}
             </div>
@@ -50,13 +50,13 @@ function StyledInput({ id, name, type, placeholder, required, icon }: {
                 }}
                 onBlur={e => {
                     setFocused(false);
-                    e.currentTarget.style.borderColor = 'rgba(255,255,255,0.10)';
+                    e.currentTarget.style.borderColor = 'rgb(var(--tint) / 0.1)';
                     e.currentTarget.style.boxShadow = 'none';
                 }}
                 style={{
                     ...inputStyle,
                     paddingRight: isPassword ? 42 : 14,
-                    borderColor: focused ? '#0A84FF' : 'rgba(255,255,255,0.10)',
+                    borderColor: focused ? '#0A84FF' : 'rgb(var(--tint) / 0.1)',
                 }}
             />
             {isPassword && (
@@ -68,7 +68,7 @@ function StyledInput({ id, name, type, placeholder, required, icon }: {
                     style={{
                         position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)',
                         background: 'none', border: 'none', cursor: 'pointer', padding: 4,
-                        display: 'flex', color: '#8E8E93',
+                        display: 'flex', color: 'rgb(var(--fg-3))',
                     }}
                     onMouseEnter={e => (e.currentTarget.style.color = '#0A84FF')}
                     onMouseLeave={e => (e.currentTarget.style.color = '#8E8E93')}
@@ -118,8 +118,8 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
         fontSize: 11,
         fontWeight: 600,
         letterSpacing: '0.04em',
-        textTransform: 'uppercase',
-        color: 'rgba(255,255,255,0.30)',
+        textTransform: '',
+        color: 'rgb(var(--fg-2))',
         display: 'block',
         marginBottom: 6,
     };
@@ -135,10 +135,10 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
                 }}>
                     <CheckCircle2 size={26} color="#30D158" />
                 </div>
-                <h2 style={{ fontSize: 22, fontWeight: 600, color: 'rgba(255,255,255,0.92)', letterSpacing: '-0.022em', marginBottom: 8 }}>
+                <h2 style={{ fontSize: 22, fontWeight: 600, color: 'rgb(var(--tint) / 0.92)', letterSpacing: '-0.022em', marginBottom: 8 }}>
                     Check Your Email
                 </h2>
-                <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.44)', lineHeight: 1.6, marginBottom: 16 }}>
+                <p style={{ fontSize: 14, color: 'rgb(var(--fg-3))', lineHeight: 1.6, marginBottom: 16 }}>
                     If an account exists for that address, you&apos;ll receive a password reset link shortly.
                 </p>
                 {forgotState?.demoResetUrl && (
@@ -169,11 +169,11 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
             <div style={{ textAlign: 'center', marginBottom: 28 }}>
                 <h2 style={{
                     fontSize: 26, fontWeight: 600, letterSpacing: '-0.022em',
-                    color: 'rgba(255,255,255,0.92)', marginBottom: 6,
+                    color: 'rgb(var(--tint) / 0.92)', marginBottom: 6,
                 }}>
                     {mode === 'login' ? 'Welcome Back' : mode === 'signup' ? 'Create your workspace' : 'Reset Password'}
                 </h2>
-                <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.40)', letterSpacing: '-0.011em', fontWeight: 400 }}>
+                <p style={{ fontSize: 14, color: 'rgb(var(--fg-3))', letterSpacing: '-0.011em', fontWeight: 400 }}>
                     {mode === 'login'
                         ? 'Enter your credentials to access your dashboard'
                         : mode === 'signup'
@@ -186,9 +186,9 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
                 <div style={{
                     padding: '10px 12px', borderRadius: 10, marginBottom: 16,
                     background: 'rgba(0,102,255,0.08)', border: '1px solid rgba(0,102,255,0.18)',
-                    fontSize: 12, lineHeight: 1.6, color: 'rgba(235,235,245,0.62)', textAlign: 'center',
+                    fontSize: 12, lineHeight: 1.6, color: 'rgb(var(--fg-2))', textAlign: 'center',
                 }}>
-                    <strong style={{ color: 'rgba(255,255,255,0.86)' }}>Demo workspace</strong>
+                    <strong style={{ color: 'rgb(var(--tint) / 0.86)' }}>Demo workspace</strong>
                     <br />
                     demo@scalepods.co · ScalePods2026!
                 </div>
@@ -242,13 +242,13 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
                                 type="button"
                                 onClick={() => setMode('forgot')}
                                 style={{
-                                    fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.30)',
+                                    fontSize: 11, fontWeight: 600, color: 'rgb(var(--fg-2))',
                                     background: 'none', border: 'none', cursor: 'pointer',
-                                    letterSpacing: '0.04em', textTransform: 'uppercase',
+                                    letterSpacing: '0.04em', textTransform: '',
                                     transition: 'color 130ms ease',
                                 }}
                                 onMouseEnter={e => (e.currentTarget.style.color = '#0A84FF')}
-                                onMouseLeave={e => (e.currentTarget.style.color = 'rgba(255,255,255,0.30)')}
+                                onMouseLeave={e => (e.currentTarget.style.color = 'rgb(var(--tint) / 0.3)')}
                             >
                                 Forgot?
                             </button>
@@ -296,7 +296,7 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
             </form>
 
             {mode !== 'forgot' && (
-                <div style={{ textAlign: 'center', marginTop: 18, fontSize: 13, color: 'rgba(255,255,255,0.44)' }}>
+                <div style={{ textAlign: 'center', marginTop: 18, fontSize: 13, color: 'rgb(var(--fg-3))' }}>
                     {mode === 'login' ? 'New to ScalePods? ' : 'Already have an account? '}
                     <button
                         type="button"

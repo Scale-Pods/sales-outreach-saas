@@ -8,6 +8,7 @@ import { Building2, LogOut, ClipboardList, Eye, Inbox, LayoutDashboard, LifeBuoy
 import { LogoMark } from "@/components/brand/logo";
 import { Toaster, cx } from "@/components/saas/ui";
 import { ACCENT } from "./kit";
+import { ThemeToggle } from "@/components/platform/theme";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Item = { href: string; label: string; icon: ComponentType<any>; exact?: boolean; badge?: number };
@@ -28,10 +29,10 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
                 { href: "/admin/audit", label: "Audit log", icon: ClipboardList },
             ],
         },
-        { label: "Voice", color: "#A78BFA", items: [{ href: "/admin/voice", label: "Voice operations", icon: Phone }] },
+        { label: "Voice", color: "#8B5CF6", items: [{ href: "/admin/voice", label: "Voice operations", icon: Phone }] },
         {
             label: "Email · 2FA",
-            color: "#60A5FA",
+            color: "#3B82F6",
             items: [
                 { href: "/admin/email", label: "Email operations", icon: Mail, exact: true },
                 { href: "/admin/email/workspaces", label: "Email workspaces", icon: Inbox },
@@ -47,8 +48,8 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
             <div className="flex items-center gap-2.5 px-4 pb-4 pt-5">
                 <LogoMark size={28} />
                 <div className="min-w-0">
-                    <p className="text-[13px] font-bold text-white">ScalePods</p>
-                    <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em]" style={{ color: ACCENT }}>
+                    <p className="text-[13px] font-semibold text-fg">ScalePods</p>
+                    <p className="text-[11.5px] text-fg-3">
                         Developer portal
                     </p>
                 </div>
@@ -56,7 +57,7 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
             <div className="flex-1 overflow-y-auto px-2 pb-4">
                 {groups.map((g) => (
                     <div key={g.label}>
-                        <p className="px-3 pb-1.5 pt-4 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white/30">{g.label}</p>
+                        <p className="px-3 pb-1.5 pt-5 text-[11.5px] font-medium text-fg-4">{g.label}</p>
                         {g.items.map((i) => {
                             const on = active(i);
                             return (
@@ -64,10 +65,9 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
                                     key={i.href}
                                     href={i.href}
                                     onClick={() => setOpen(false)}
-                                    className={cx("relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors", on ? "bg-white/[0.07] text-white" : "text-white/60 hover:bg-white/[0.04] hover:text-white")}
+                                    className={cx("relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors", on ? "bg-tint/[0.07] text-fg" : "text-fg-2 hover:bg-tint/[0.04] hover:text-fg")}
                                 >
-                                    {on && <span className="absolute left-0 top-2 h-5 w-[3px] rounded-r-full" style={{ background: g.color }} />}
-                                    <i.icon size={15} style={{ color: on ? g.color : undefined }} />
+                                    <i.icon size={15} className={on ? "text-brand" : "text-fg-3"} />
                                     <span className="flex-1 truncate">{i.label}</span>
                                     {!!i.badge && (
                                         <span className="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white" style={{ background: ACCENT }}>
@@ -81,7 +81,7 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
                 ))}
             </div>
             <div className="space-y-2 border-t px-4 py-4" style={{ borderColor: "var(--line)" }}>
-                <p className="truncate text-[11.5px] text-white/60" title={email}>
+                <p className="truncate text-[11.5px] text-fg-2" title={email}>
                     <ShieldCheck size={12} className="mr-1 inline" style={{ color: ACCENT }} />
                     {email}
                 </p>
@@ -91,7 +91,7 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
                         await fetch("/api/auth/logout", { method: "POST", cache: "no-store" }).catch(() => undefined);
                         window.location.href = "/";
                     }}
-                    className="flex items-center gap-2 text-[12px] text-white/50 hover:text-red-300"
+                    className="flex items-center gap-2 text-[12px] text-fg-3 hover:text-danger"
                 >
                     <LogOut size={13} /> Sign out
                 </button>
@@ -102,25 +102,25 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
     return (
         <div className="app-canvas flex h-[100dvh] overflow-hidden">
             <div className="app-grid-overlay" />
-            <aside className="relative z-10 hidden w-60 shrink-0 border-r lg:block" style={{ borderColor: "var(--line)", background: "rgba(8,10,15,0.72)", backdropFilter: "blur(20px)" }}>
+            <aside className="sp-chrome relative z-10 hidden w-60 shrink-0 border-r lg:block">
                 {nav}
             </aside>
             {open && (
                 <div className="fixed inset-0 z-[200] lg:hidden" onClick={() => setOpen(false)}>
                     <div className="absolute inset-0 bg-black/60" />
-                    <aside className="absolute inset-y-0 left-0 w-64 border-r" style={{ borderColor: "var(--line)", background: "#08090E" }} onClick={(e) => e.stopPropagation()}>
+                    <aside className="absolute inset-y-0 left-0 w-64 border-r" style={{ borderColor: "var(--line)", background: "rgb(var(--canvas))" }} onClick={(e) => e.stopPropagation()}>
                         {nav}
                     </aside>
                 </div>
             )}
             <div className="relative z-10 flex min-w-0 flex-1 flex-col">
-                <header className="flex h-12 shrink-0 items-center gap-3 border-b px-4 lg:px-6" style={{ borderColor: "var(--line)", background: "rgba(8,10,15,0.6)" }}>
-                    <button type="button" className="text-white/70 lg:hidden" onClick={() => setOpen((v) => !v)} aria-label="Menu">
+                <header className="sp-chrome flex h-14 shrink-0 items-center gap-3 border-b px-4 lg:px-6">
+                    <button type="button" className="text-fg-2 lg:hidden" onClick={() => setOpen((v) => !v)} aria-label="Menu">
                         {open ? <X size={18} /> : <Menu size={18} />}
                     </button>
-                    <p className="truncate text-[12px] text-white/50">Developer portal · every workspace, voice and email</p>
+                    <p className="truncate text-[12px] text-fg-3">Developer portal · every workspace, voice and email</p>
                     {viewingAs && (
-                        <span className="ml-auto flex items-center gap-2 rounded-full px-3 py-1 text-[11.5px] font-semibold" style={{ background: "rgba(244,114,182,0.14)", color: "#F9A8D4" }}>
+                        <span className="ml-auto flex items-center gap-2 rounded-full px-3 py-1 text-[11.5px] font-semibold" style={{ background: "rgb(var(--warning) / 0.12)", color: "rgb(var(--warning))" }}>
                             <Eye size={12} /> Inside “{viewingAs}”
                             <a href="/dashboard" className="underline">open its app</a>
                             <button
@@ -132,6 +132,7 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
                             </button>
                         </span>
                     )}
+                    <ThemeToggle className={viewingAs ? "" : "ml-auto"} />
                 </header>
                 <main className="min-w-0 flex-1 overflow-y-auto">
                     <div className="mx-auto w-full max-w-[1440px] px-4 py-6 lg:px-8">{children}</div>

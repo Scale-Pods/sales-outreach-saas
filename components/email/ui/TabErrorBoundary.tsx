@@ -49,20 +49,20 @@ export class TabErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="max-w-lg mx-auto my-12 p-6 rounded-xl bg-[#101013] border border-white/[0.08] text-center space-y-3">
+        <div className="max-w-lg mx-auto my-12 p-6 rounded-xl bg-surface border border-tint/[0.08] text-center space-y-3">
           <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center mx-auto">
-            <AlertTriangle className="w-5 h-5 text-rose-400" strokeWidth={1.75} />
+            <AlertTriangle className="w-5 h-5 text-danger" strokeWidth={1.75} />
           </div>
-          <h3 className="text-sm font-semibold text-white">
+          <h3 className="text-sm font-semibold text-fg">
             Unable to render {this.props.tabName}
           </h3>
-          <p className="text-xs text-zinc-400 break-words">
+          <p className="text-xs text-fg-3 break-words">
             {this.state.errorMessage}
           </p>
           <button
             type="button"
             onClick={() => this.setState({ hasError: false, errorMessage: null })}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#16161A] hover:bg-white/[0.06] border border-white/[0.08] text-xs font-medium text-white transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-2 hover:bg-tint/[0.06] border border-tint/[0.08] text-xs font-medium text-fg transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
             <span>Retry View</span>

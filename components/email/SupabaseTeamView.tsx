@@ -117,12 +117,12 @@ export function SupabaseTeamView({
   return (
     <div className="space-y-6 animate-tab-enter">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs text-zinc-400">
-          Workspace access controls &amp; teammate permissions for <strong className="text-zinc-200">{workspaceName}</strong>
+        <div className="text-xs text-fg-3">
+          Workspace access controls &amp; teammate permissions for <strong className="text-fg">{workspaceName}</strong>
         </div>
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#18181B] border border-[#27272A] text-[11px] font-medium text-zinc-300">
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-2 border border-line text-[11px] font-medium text-fg-2">
           <span>
-            Role: <strong className="capitalize text-white">{effectiveRole}</strong>
+            Role: <strong className="capitalize text-fg">{effectiveRole}</strong>
           </span>
           {!canManageTeam && <InfoTooltip content="Requires Workspace Admin or Owner permission" />}
         </div>
@@ -132,8 +132,8 @@ export function SupabaseTeamView({
         <div
           className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
             notice.type === 'success'
-              ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300'
-              : 'bg-rose-950/40 border-rose-500/30 text-rose-300'
+              ? 'bg-success/10 border-emerald-500/30 text-success'
+              : 'bg-danger/10 border-rose-500/30 text-danger'
           }`}
         >
           {notice.type === 'success' ? (
@@ -146,19 +146,19 @@ export function SupabaseTeamView({
       )}
 
       {/* Invite Form (Owner & Admin) */}
-      <div className="rounded-xl border border-[#27272A] bg-[#111113] p-5 space-y-4">
+      <div className="rounded-xl border border-line bg-surface p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-              <MailPlus className="w-4 h-4 text-blue-400" />
+            <h3 className="text-sm font-semibold text-fg flex items-center gap-2">
+              <MailPlus className="w-4 h-4 text-brand" />
               Invite Team Member to {workspaceName}
             </h3>
-            <p className="text-xs text-zinc-400 mt-0.5">
+            <p className="text-xs text-fg-3 mt-0.5">
               Collaborate on Unibox threads, internal notes, and campaign execution.
             </p>
           </div>
           {!canManageTeam && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#18181B] border border-[#27272A] text-[11px] text-zinc-400">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-2 border border-line text-[11px] text-fg-3">
               Admin / Owner only
               <InfoTooltip content="Requires Workspace Admin or Owner permission" />
             </span>
@@ -173,7 +173,7 @@ export function SupabaseTeamView({
             value={inviteEmail}
             onChange={(e) => setInviteEmail(e.target.value)}
             placeholder={canManageTeam ? 'teammate@company.com' : 'Only workspace admins or owners can invite members'}
-            className="flex-1 min-w-[220px] px-3 py-2 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white focus:outline-none focus:border-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex-1 min-w-[220px] px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
           />
           <div className="w-36">
             <Select
@@ -197,16 +197,16 @@ export function SupabaseTeamView({
       </div>
 
       {/* Members List */}
-      <div className="rounded-xl border border-[#27272A] bg-[#111113] overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[#27272A] flex items-center justify-between">
-          <span className="text-xs font-semibold text-white flex items-center gap-2">
-            <Users className="w-4 h-4 text-zinc-400" />
+      <div className="rounded-xl border border-line bg-surface overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-line flex items-center justify-between">
+          <span className="text-xs font-semibold text-fg flex items-center gap-2">
+            <Users className="w-4 h-4 text-fg-3" />
             Workspace Members ({members.length})
           </span>
         </div>
-        <div className="divide-y divide-[#27272A]">
+        <div className="divide-y divide-line">
           {loading && members.length === 0 ? (
-            <div className="p-6 text-xs text-zinc-500 text-center">Loading members...</div>
+            <div className="p-6 text-xs text-fg-3 text-center">Loading members...</div>
           ) : (
             members.map((m) => (
               <div
@@ -214,8 +214,8 @@ export function SupabaseTeamView({
                 className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
               >
                 <div className="min-w-0">
-                  <div className="font-medium text-zinc-100 truncate">{m.name || m.email}</div>
-                  <div className="font-mono text-[11px] text-zinc-400 truncate">{m.email}</div>
+                  <div className="font-medium text-fg truncate">{m.name || m.email}</div>
+                  <div className="font-mono text-[11px] text-fg-3 truncate">{m.email}</div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   {canManageRoles && m.role !== 'owner' ? (
@@ -230,8 +230,8 @@ export function SupabaseTeamView({
                       />
                     </div>
                   ) : (
-                    <span className="px-2 py-0.5 rounded bg-[#18181B] border border-[#27272A] text-[11px] capitalize text-zinc-300 inline-flex items-center gap-1">
-                      <Shield className="w-3 h-3 text-blue-400" />
+                    <span className="px-2 py-0.5 rounded bg-surface-2 border border-line text-[11px] capitalize text-fg-2 inline-flex items-center gap-1">
+                      <Shield className="w-3 h-3 text-brand" />
                       {m.role}
                     </span>
                   )}
@@ -240,7 +240,7 @@ export function SupabaseTeamView({
                     <button
                       type="button"
                       onClick={() => handleRemoveMember(m.user_id, m.email)}
-                      className="p-1.5 rounded bg-[#18181B] border border-[#27272A] text-zinc-400 hover:text-rose-400 hover:border-rose-500/40 transition-colors"
+                      className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-danger hover:border-rose-500/40 transition-colors"
                       title={`Remove ${m.email}`}
                       aria-label={`Remove ${m.email}`}
                     >
@@ -256,16 +256,16 @@ export function SupabaseTeamView({
 
       {/* Pending Invites */}
       {invites.length > 0 && (
-        <div className="rounded-xl border border-[#27272A] bg-[#111113] overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-[#27272A] text-xs font-semibold text-white">
+        <div className="rounded-xl border border-line bg-surface overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-line text-xs font-semibold text-fg">
             Pending Invites ({invites.length})
           </div>
-          <div className="divide-y divide-[#27272A]">
+          <div className="divide-y divide-line">
             {invites.map((inv) => (
               <div key={inv.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div>
-                  <span className="font-mono text-zinc-200">{inv.email}</span>
-                  <span className="ml-2 px-2 py-0.5 rounded bg-[#18181B] border border-[#27272A] text-[10px] capitalize text-zinc-400">
+                  <span className="font-mono text-fg">{inv.email}</span>
+                  <span className="ml-2 px-2 py-0.5 rounded bg-surface-2 border border-line text-[10px] capitalize text-fg-3">
                     {inv.role}
                   </span>
                 </div>
@@ -278,7 +278,7 @@ export function SupabaseTeamView({
                           navigator.clipboard.writeText(`${window.location.origin}/invite/${inv.token}`);
                           setNotice({ type: 'success', text: 'Invite link copied to clipboard' });
                         }}
-                        className="px-2.5 py-1 rounded bg-[#18181B] border border-[#27272A] text-zinc-300 hover:text-white inline-flex items-center gap-1"
+                        className="px-2.5 py-1 rounded bg-surface-2 border border-line text-fg-2 hover:text-fg inline-flex items-center gap-1"
                       >
                         <Copy className="w-3 h-3" />
                         Copy Link
@@ -287,7 +287,7 @@ export function SupabaseTeamView({
                     <button
                       type="button"
                       onClick={() => handleRevokeInvite(inv.id)}
-                      className="p-1.5 rounded bg-[#18181B] border border-[#27272A] text-zinc-400 hover:text-rose-400"
+                      className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-danger"
                       title="Revoke Invite"
                     >
                       <Trash2 className="w-3.5 h-3.5" />

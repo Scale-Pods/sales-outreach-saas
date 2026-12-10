@@ -85,7 +85,7 @@ export function NetworkGuard() {
 
     if (!offline) return null;
     return (
-        <div role="status" className="fixed inset-x-0 top-0 z-[700] flex items-center justify-center gap-2 px-4 py-2 text-[12.5px] font-medium text-[#1F1300]" style={{ background: "#FBBF24" }}>
+        <div role="status" className="fixed inset-x-0 top-0 z-[700] flex items-center justify-center gap-2 px-4 py-2 text-[12.5px] font-medium text-[#1F1300]" style={{ background: "#D97706" }}>
             <WifiOff size={14} /> You're offline. Changes can't be saved until your connection is back.
         </div>
     );

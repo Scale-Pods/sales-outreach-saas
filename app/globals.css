@@ -1,269 +1,142 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,200;0,300;0,400;0,500;0,600;0,700;0,800;1,300;1,400&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 /* ═══════════════════════════════════════════════════════════════
-   Apple Liquid Glass Morphism — Complete Design System
-   macOS Sequoia · iOS 18 · visionOS · Apple HIG 2024
+   ScalePods design tokens. Change a colour here, nowhere else.
+   Channels are "R G B" so Tailwind can apply any opacity.
    ═══════════════════════════════════════════════════════════════ */
 
 :root {
-    /* ─── Backgrounds (Light — "Frosted Daylight") ─── */
-    --bg-app:    #F2F2F7;
-    --bg-layer1: #FFFFFF;
-    --bg-layer2: #F2F2F7;
-    --bg-layer3: #E5E5EA;
+    color-scheme: light;
+    --canvas: 246 247 249;
+    --surface: 255 255 255;
+    --surface-2: 249 250 251;
+    --surface-3: 240 242 245;
+    --line-solid: 226 229 234;
+    --tint: 17 24 39;          /* overlays, hovers, borders */
+    --fg: 17 24 39;
+    --fg-2: 65 74 89;
+    --fg-3: 101 110 125;
+    --fg-4: 140 148 162;
+    --brand: 29 91 214;
+    --success: 4 120 87;
+    --warning: 161 92 7;
+    --danger: 196 43 43;
+    --violet: 109 61 207;
+    --pink-c: 183 36 104;
+    --glass-alpha: 0.78;
+    --shadow-sm: 0 1px 2px rgb(16 24 40 / 0.05);
+    --shadow-md: 0 4px 12px rgb(16 24 40 / 0.08);
+    --shadow-lg: 0 12px 28px rgb(16 24 40 / 0.12);
+    --shadow-xl: 0 20px 48px rgb(16 24 40 / 0.16);
 
-    /* ─── Apple System Fills (Light) ─── */
-    --fill-primary:    rgba(120,120,128,0.20);
-    --fill-secondary:  rgba(120,120,128,0.16);
-    --fill-tertiary:   rgba(118,118,128,0.12);
-    --fill-quaternary: rgba(116,116,128,0.08);
+    --font-display: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --font-text:    var(--font-display);
+    --font-rounded: var(--font-display);
+    --font-mono:    ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    --ls-heading: -0.015em; --ls-body: -0.005em; --ls-metric: -0.02em; --ls-nav-label: 0.04em;
+    --text-caption: 12px; --text-footnote: 13px; --text-body: 14px; --text-title3: 18px;
+    --text-title1: 24px; --text-large: 30px; --text-hero: 44px;
+    --radius-xs: 4px; --radius-sm: 6px; --radius-md: 8px; --radius-lg: 8px;
+    --radius-xl: 10px; --radius-2xl: 12px; --radius-3xl: 14px; --radius-full: 9999px;
+    --space-0-5: 4px; --space-1: 8px; --space-1-5: 12px; --space-2: 16px; --space-3: 24px;
+    --space-4: 32px; --space-5: 40px; --space-6: 48px; --space-8: 64px;
+    --ease-standard: cubic-bezier(0.4,0,0.2,1); --ease-spring: cubic-bezier(0.2,0,0,1);
+    --ease-decel: cubic-bezier(0,0,0.2,1); --ease-accel: cubic-bezier(0.4,0,1,1);
+    --duration-fast: 120ms; --duration-normal: 180ms; --duration-slow: 260ms;
+    --sidebar-width: 240px;
 
-    /* ─── Glass Material (Light) ─── */
-    --glass-fill:       rgba(255,255,255,0.72);
-    --glass-fill-hover: rgba(255,255,255,0.86);
-    --glass-blur:       40px;
-    --glass-saturate:   180%;
-    --glass-border:     rgba(255,255,255,0.90);
-    --glass-shadow:
-        0 1px 2px rgba(0,0,0,0.04),
-        0 4px 8px rgba(0,0,0,0.06),
-        0 16px 32px rgba(0,0,0,0.08),
-        inset 0 1px 0 rgba(255,255,255,1.0);
-    --glass-shadow-hover:
-        0 2px 4px rgba(0,0,0,0.06),
-        0 8px 16px rgba(0,0,0,0.10),
-        0 32px 56px rgba(0,0,0,0.13),
-        inset 0 1px 0 rgba(255,255,255,1.0);
+    --bg-app: rgb(var(--canvas)); --bg-layer1: rgb(var(--surface)); --bg-layer2: rgb(var(--surface-2)); --bg-layer3: rgb(var(--surface-3));
+    --label-primary: rgb(var(--fg)); --label-secondary: rgb(var(--fg-2)); --label-tertiary: rgb(var(--fg-3)); --label-quaternary: rgb(var(--fg-4));
+    --text-1: rgb(var(--fg)); --text-2: rgb(var(--fg-2)); --text-3: rgb(var(--fg-3)); --text-4: rgb(var(--fg-4));
+    --fill-primary: rgb(var(--tint) / 0.14); --fill-secondary: rgb(var(--tint) / 0.09); --fill-tertiary: rgb(var(--tint) / 0.06); --fill-quaternary: rgb(var(--tint) / 0.035);
+    --hairline: rgb(var(--tint) / 0.09); --line: rgb(var(--tint) / 0.09); --line-strong: rgb(var(--tint) / 0.16);
+    --separator: rgb(var(--tint) / 0.16); --separator-opaque: rgb(var(--line-solid));
+    --glass-fill: rgb(var(--surface) / var(--glass-alpha)); --glass-fill-hover: rgb(var(--surface) / 0.96);
+    --glass-border: var(--line); --glass-blur: 16px; --glass-saturate: 140%;
+    --glass-shadow: var(--shadow-sm); --glass-shadow-hover: var(--shadow-md);
+    --shadow-glass: var(--shadow-sm); --shadow-glass-hover: var(--shadow-md);
+    --sidebar-bg: rgb(var(--surface) / var(--glass-alpha)); --sidebar-border: var(--line);
+    --loader-scrim: rgb(var(--canvas) / 0.9);
 
-    /* ─── Labels (Light) ─── */
-    --label-primary:    rgba(0,0,0,0.88);
-    --label-secondary:  rgba(60,60,67,0.60);
-    --label-tertiary:   rgba(60,60,67,0.30);
-    --label-quaternary: rgba(60,60,67,0.18);
+    --blue: rgb(var(--brand)); --green: rgb(var(--success)); --orange: rgb(var(--warning)); --red: rgb(var(--danger));
+    --purple: rgb(var(--violet)); --pink: rgb(var(--pink-c)); --indigo: rgb(var(--brand)); --teal: rgb(var(--success));
+    --yellow: rgb(var(--warning)); --cyan: rgb(var(--brand)); --brown: #8c7355;
+    --ch-email: rgb(var(--brand)); --ch-whatsapp: rgb(var(--success)); --ch-voice: rgb(var(--violet));
 
-    /* ─── Apple System Colours (Light) ─── */
-    --blue:   #007AFF;
-    --green:  #34C759;
-    --indigo: #5856D6;
-    --orange: #FF9500;
-    --pink:   #FF2D55;
-    --purple: #AF52DE;
-    --red:    #FF3B30;
-    --teal:   #5AC8FA;
-    --yellow: #FFCC00;
-    --brown:  #A2845E;
-    --cyan:   #32ADE6;
+    --background: var(--bg-app); --foreground: var(--label-primary);
+    --card: var(--glass-fill); --card-foreground: var(--label-primary);
+    --popover: rgb(var(--surface)); --popover-foreground: var(--label-primary);
+    --primary: var(--blue); --primary-foreground: #fff; --secondary: var(--fill-secondary); --secondary-foreground: var(--label-primary);
+    --muted: var(--fill-tertiary); --muted-foreground: var(--label-secondary);
+    --accent: var(--blue); --accent-foreground: #fff; --destructive: var(--red); --destructive-foreground: #fff;
+    --border: var(--hairline); --input: var(--fill-secondary); --ring: var(--blue);
+    --chart-1: var(--blue); --chart-2: var(--green); --chart-3: var(--orange); --chart-4: var(--purple); --chart-5: var(--red);
 
-    /* ─── Separators (Light) ─── */
-    --separator:        rgba(60,60,67,0.29);
-    --separator-opaque: #C6C6C8;
-    --hairline:         rgba(60,60,67,0.15);
-
-    /* ─── Sidebar (Light) ─── */
-    --sidebar-bg:     rgba(242,242,247,0.82);
-    --sidebar-border: rgba(60,60,67,0.12);
-    --sidebar-width:  240px;
-
-    /* ─── Ambient Gradients (Light) ─── */
-    --ambient-1: radial-gradient(ellipse 120% 60% at 10% 0%,   rgba(88,86,214,0.06) 0%, transparent 55%);
-    --ambient-2: radial-gradient(ellipse 80%  50% at 90% 100%, rgba(10,132,255,0.05) 0%, transparent 50%);
-    --ambient-3: radial-gradient(ellipse 60%  40% at 50% 30%,  rgba(52,199,89,0.03)  0%, transparent 50%);
-
-    /* ─── Typography ─── */
-    --font-display: -apple-system, "Plus Jakarta Sans", BlinkMacSystemFont, system-ui, sans-serif;
-    --font-text:    -apple-system, "Plus Jakarta Sans", BlinkMacSystemFont, system-ui, sans-serif;
-    --font-rounded: ui-rounded, "Plus Jakarta Sans", system-ui, sans-serif;
-    --font-mono:    ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
-
-    --ls-heading:   -0.022em;
-    --ls-body:      -0.011em;
-    --ls-metric:    -0.03em;
-    --ls-nav-label: 0.04em;
-
-    /* ─── Type Scale ─── */
-    --text-caption:  12px;
-    --text-footnote: 13px;
-    --text-body:     15px;
-    --text-title3:   20px;
-    --text-title1:   28px;
-    --text-large:    34px;
-    --text-hero:     48px;
-
-    /* ─── Radius ─── */
-    --radius-xs:   6px;
-    --radius-sm:   8px;
-    --radius-md:   12px;
-    --radius-lg:   16px;
-    --radius-xl:   20px;
-    --radius-2xl:  24px;
-    --radius-3xl:  28px;
-    --radius-full: 9999px;
-
-    /* ─── Spacing (8pt grid) ─── */
-    --space-0-5: 4px;
-    --space-1:   8px;
-    --space-1-5: 12px;
-    --space-2:   16px;
-    --space-3:   24px;
-    --space-4:   32px;
-    --space-5:   40px;
-    --space-6:   48px;
-    --space-8:   64px;
-
-    /* ─── Animation Curves ─── */
-    --ease-standard: cubic-bezier(0.4, 0.0, 0.2, 1);
-    --ease-spring:   cubic-bezier(0.34, 1.56, 0.64, 1);
-    --ease-decel:    cubic-bezier(0.0, 0.0, 0.2, 1);
-    --ease-accel:    cubic-bezier(0.4, 0.0, 1.0, 1);
-
-    /* ─── Loader scrim (theme-aware, semi-opaque) ─── */
-    --loader-scrim: rgba(242, 242, 247, 0.86);
-
-    /* ─── Shadcn compat aliases ─── */
-    --background:   var(--bg-app);
-    --foreground:   var(--label-primary);
-    --card:         var(--glass-fill);
-    --card-foreground: var(--label-primary);
-    --popover:      var(--glass-fill);
-    --popover-foreground: var(--label-primary);
-    --primary:      var(--blue);
-    --primary-foreground: #ffffff;
-    --secondary:    var(--fill-secondary);
-    --secondary-foreground: var(--label-primary);
-    --muted:        var(--fill-tertiary);
-    --muted-foreground: var(--label-secondary);
-    --accent:       var(--blue);
-    --accent-foreground: #ffffff;
-    --destructive:  var(--red);
-    --destructive-foreground: #ffffff;
-    --border:       var(--hairline);
-    --input:        var(--fill-secondary);
-    --ring:         var(--blue);
-
-    --chart-1: var(--blue);
-    --chart-2: var(--green);
-    --chart-3: var(--orange);
-    --chart-4: var(--indigo);
-    --chart-5: var(--red);
-
-    /* ─── Legacy compat ─── */
-    --label:           var(--label-primary);
-    --apple-blue:      var(--blue);
-    --apple-green:     var(--green);
-    --apple-orange:    var(--orange);
-    --apple-red:       var(--red);
-    --apple-purple:    var(--purple);
-    --apple-teal:      var(--teal);
-    --apple-yellow:    var(--yellow);
-    --glass-bg:        var(--glass-fill);
-    --shadow-sm:       0 1px 3px rgba(0,0,0,0.06);
-    --shadow-md:       0 4px 12px rgba(0,0,0,0.08);
-    --shadow-lg:       0 8px 32px rgba(0,0,0,0.10);
-    --shadow-xl:       0 16px 48px rgba(0,0,0,0.12);
-    --shadow-glass:    var(--glass-shadow);
-    --shadow-glass-hover: var(--glass-shadow-hover);
-    --spring-fast:     var(--ease-spring);
-    --spring-smooth:   var(--ease-spring);
-    --ease-out:        var(--ease-decel);
-    --duration-fast:   130ms;
-    --duration-normal: 220ms;
-    --duration-slow:   320ms;
+    --label: var(--label-primary); --apple-blue: var(--blue); --apple-green: var(--green); --apple-orange: var(--orange);
+    --apple-red: var(--red); --apple-purple: var(--purple); --apple-teal: var(--teal); --apple-yellow: var(--yellow);
+    --glass-bg: var(--glass-fill); --spring-fast: var(--ease-spring); --spring-smooth: var(--ease-spring); --ease-out: var(--ease-decel);
+    --ambient-1: none; --ambient-2: none; --ambient-3: none;
 }
 
-/* ─── DARK THEME — "Midnight Glass" ─── */
 .dark {
-    --loader-scrim: rgba(10, 10, 15, 0.88);
+    color-scheme: dark;
+    --canvas: 11 12 15;
+    --surface: 20 22 27;
+    --surface-2: 25 28 34;
+    --surface-3: 33 37 45;
+    --line-solid: 39 43 52;
+    --tint: 255 255 255;
+    --fg: 236 238 242;
+    --fg-2: 189 194 204;
+    --fg-3: 141 148 161;
+    --fg-4: 104 111 124;
+    --brand: 105 160 255;
+    --success: 61 201 145;
+    --warning: 232 175 72;
+    --danger: 244 114 114;
+    --violet: 167 139 250;
+    --pink-c: 244 128 182;
+    --glass-alpha: 0.72;
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
+    --shadow-md: 0 4px 12px rgb(0 0 0 / 0.4);
+    --shadow-lg: 0 12px 28px rgb(0 0 0 / 0.45);
+    --shadow-xl: 0 20px 48px rgb(0 0 0 / 0.55);
 
-    --bg-app:    #06070B;
-    --bg-layer1: #0E1117;
-    --bg-layer2: #141821;
-    --bg-layer3: #1C212C;
+    --bg-app: rgb(var(--canvas)); --bg-layer1: rgb(var(--surface)); --bg-layer2: rgb(var(--surface-2)); --bg-layer3: rgb(var(--surface-3));
+    --label-primary: rgb(var(--fg)); --label-secondary: rgb(var(--fg-2)); --label-tertiary: rgb(var(--fg-3)); --label-quaternary: rgb(var(--fg-4));
+    --text-1: rgb(var(--fg)); --text-2: rgb(var(--fg-2)); --text-3: rgb(var(--fg-3)); --text-4: rgb(var(--fg-4));
+    --fill-primary: rgb(var(--tint) / 0.14); --fill-secondary: rgb(var(--tint) / 0.09); --fill-tertiary: rgb(var(--tint) / 0.06); --fill-quaternary: rgb(var(--tint) / 0.035);
+    --hairline: rgb(var(--tint) / 0.09); --line: rgb(var(--tint) / 0.09); --line-strong: rgb(var(--tint) / 0.16);
+    --separator: rgb(var(--tint) / 0.16); --separator-opaque: rgb(var(--line-solid));
+    --glass-fill: rgb(var(--surface) / var(--glass-alpha)); --glass-fill-hover: rgb(var(--surface) / 0.96);
+    --glass-border: var(--line); --glass-blur: 16px; --glass-saturate: 140%;
+    --glass-shadow: var(--shadow-sm); --glass-shadow-hover: var(--shadow-md);
+    --shadow-glass: var(--shadow-sm); --shadow-glass-hover: var(--shadow-md);
+    --sidebar-bg: rgb(var(--surface) / var(--glass-alpha)); --sidebar-border: var(--line);
+    --loader-scrim: rgb(var(--canvas) / 0.9);
 
-    --fill-primary:    rgba(120,120,128,0.36);
-    --fill-secondary:  rgba(120,120,128,0.32);
-    --fill-tertiary:   rgba(118,118,128,0.24);
-    --fill-quaternary: rgba(116,116,128,0.18);
+    --blue: rgb(var(--brand)); --green: rgb(var(--success)); --orange: rgb(var(--warning)); --red: rgb(var(--danger));
+    --purple: rgb(var(--violet)); --pink: rgb(var(--pink-c)); --indigo: rgb(var(--brand)); --teal: rgb(var(--success));
+    --yellow: rgb(var(--warning)); --cyan: rgb(var(--brand)); --brown: #8c7355;
+    --ch-email: rgb(var(--brand)); --ch-whatsapp: rgb(var(--success)); --ch-voice: rgb(var(--violet));
 
-    --glass-fill:       rgba(255,255,255,0.045);
-    --glass-fill-hover: rgba(255,255,255,0.07);
-    --glass-border:     rgba(255,255,255,0.09);
-    --glass-shadow:
-        0 2px 4px rgba(0,0,0,0.18),
-        0 8px 16px rgba(0,0,0,0.24),
-        0 24px 48px rgba(0,0,0,0.32),
-        inset 0 1px 0 rgba(255,255,255,0.08);
-    --glass-shadow-hover:
-        0 4px 8px rgba(0,0,0,0.22),
-        0 16px 32px rgba(0,0,0,0.30),
-        0 40px 72px rgba(0,0,0,0.38),
-        inset 0 1px 0 rgba(255,255,255,0.12);
+    --background: var(--bg-app); --foreground: var(--label-primary);
+    --card: var(--glass-fill); --card-foreground: var(--label-primary);
+    --popover: rgb(var(--surface)); --popover-foreground: var(--label-primary);
+    --primary: var(--blue); --primary-foreground: #fff; --secondary: var(--fill-secondary); --secondary-foreground: var(--label-primary);
+    --muted: var(--fill-tertiary); --muted-foreground: var(--label-secondary);
+    --accent: var(--blue); --accent-foreground: #fff; --destructive: var(--red); --destructive-foreground: #fff;
+    --border: var(--hairline); --input: var(--fill-secondary); --ring: var(--blue);
+    --chart-1: var(--blue); --chart-2: var(--green); --chart-3: var(--orange); --chart-4: var(--purple); --chart-5: var(--red);
 
-    --label-primary:    rgba(255,255,255,0.92);
-    --label-secondary:  rgba(235,235,245,0.60);
-    --label-tertiary:   rgba(235,235,245,0.30);
-    --label-quaternary: rgba(235,235,245,0.18);
-
-    --blue:   #0A84FF;
-    --green:  #30D158;
-    --indigo: #5E5CE6;
-    --orange: #FF9F0A;
-    --pink:   #FF375F;
-    --purple: #BF5AF2;
-    --red:    #FF453A;
-    --teal:   #40CBE0;
-    --yellow: #FFD60A;
-    --brown:  #AC8E68;
-    --cyan:   #64D2FF;
-
-    --separator:        rgba(84,84,88,0.65);
-    --separator-opaque: #38383A;
-    --hairline:         rgba(255,255,255,0.08);
-
-    --sidebar-bg:     rgba(10,12,18,0.72);
-    --sidebar-border: rgba(84,84,88,0.35);
-
-    --ambient-1: radial-gradient(ellipse 140% 80% at 15% -5%,  rgba(88,86,214,0.14) 0%, transparent 55%);
-    --ambient-2: radial-gradient(ellipse 80%  60% at 85% 95%,  rgba(10,132,255,0.10) 0%, transparent 50%);
-    --ambient-3: radial-gradient(ellipse 60%  40% at 50% 50%,  rgba(48,209,88,0.05)  0%, transparent 50%);
-
-    --shadow-sm:  0 1px 3px rgba(0,0,0,0.24);
-    --shadow-md:  0 4px 12px rgba(0,0,0,0.30);
-    --shadow-lg:  0 8px 32px rgba(0,0,0,0.36);
-    --shadow-xl:  0 16px 48px rgba(0,0,0,0.42);
-    --shadow-glass:       var(--glass-shadow);
-    --shadow-glass-hover: var(--glass-shadow-hover);
-
-    --background:   var(--bg-app);
-    --foreground:   var(--label-primary);
-    --card:         var(--glass-fill);
-    --card-foreground: var(--label-primary);
-    --popover:      var(--glass-fill);
-    --popover-foreground: var(--label-primary);
-    --primary:      var(--blue);
-    --secondary:    var(--fill-secondary);
-    --muted:        var(--fill-tertiary);
-    --muted-foreground: var(--label-secondary);
-    --border:       var(--hairline);
-    --input:        var(--fill-secondary);
-    --ring:         var(--blue);
-
-    --label:           var(--label-primary);
-    --label-secondary: rgba(235,235,245,0.60);
-    --label-tertiary:  rgba(235,235,245,0.30);
-    --label-quaternary:rgba(235,235,245,0.18);
-    --apple-blue:      var(--blue);
-    --apple-green:     var(--green);
-    --apple-orange:    var(--orange);
-    --apple-red:       var(--red);
-    --apple-purple:    var(--purple);
-    --apple-teal:      var(--teal);
-    --apple-yellow:    var(--yellow);
-    --glass-bg:        var(--glass-fill);
-    --glass-blur:      40px;
+    --label: var(--label-primary); --apple-blue: var(--blue); --apple-green: var(--green); --apple-orange: var(--orange);
+    --apple-red: var(--red); --apple-purple: var(--purple); --apple-teal: var(--teal); --apple-yellow: var(--yellow);
+    --glass-bg: var(--glass-fill); --spring-fast: var(--ease-spring); --spring-smooth: var(--ease-spring); --ease-out: var(--ease-decel);
+    --ambient-1: none; --ambient-2: none; --ambient-3: none;
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -1316,28 +1189,24 @@
     }
 }
 
-/* Keep auth inputs dark when the browser autofills / previews them */
-.auth-input {
-    color-scheme: dark;
-    background-color: #2a2a2d !important;
-}
+/* Sign-in fields follow the theme, including browser autofill */
+.auth-input { background-color: rgb(var(--surface)) !important; }
 .auth-input:-webkit-autofill,
 .auth-input:-webkit-autofill:hover,
 .auth-input:-webkit-autofill:focus,
 .auth-input:-webkit-autofill:active,
 .auth-input:-internal-autofill-selected,
 .auth-input:-internal-autofill-previewed {
-    -webkit-text-fill-color: rgba(255, 255, 255, 0.88) !important;
-    caret-color: rgba(255, 255, 255, 0.88);
-    background-color: #2a2a2d !important;
-    -webkit-box-shadow: 0 0 0 1000px #2a2a2d inset !important;
-    box-shadow: 0 0 0 1000px #2a2a2d inset !important;
+    -webkit-text-fill-color: rgb(var(--fg)) !important;
+    caret-color: rgb(var(--fg));
+    -webkit-box-shadow: 0 0 0 1000px rgb(var(--surface)) inset !important;
+    box-shadow: 0 0 0 1000px rgb(var(--surface)) inset !important;
     transition: background-color 9999s ease-in-out 0s;
 }
 .auth-input:focus,
 .auth-input:-webkit-autofill:focus {
-    border-color: #0A84FF !important;
-    box-shadow: 0 0 0 1000px #2a2a2d inset, 0 0 0 3px rgba(10, 132, 255, 0.22) !important;
+    border-color: rgb(var(--brand)) !important;
+    box-shadow: 0 0 0 1000px rgb(var(--surface)) inset, 0 0 0 3px rgb(var(--brand) / 0.2) !important;
 }
 
 /* ═══════════════════════════════════════════════════════════════

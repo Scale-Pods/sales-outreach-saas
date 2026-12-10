@@ -272,9 +272,9 @@ export function SupportTicketDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex justify-end">
-      <div className="w-full max-w-lg bg-[#09090B] border-l border-white/[0.1] h-full flex flex-col">
-        <header className="px-4 py-3.5 bg-[#101013] border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
+    <div className="fixed inset-0 z-[285] bg-black/65 backdrop-blur-xs flex justify-end">
+      <div className="w-full max-w-lg bg-canvas border-l border-tint/[0.1] h-full flex flex-col">
+        <header className="px-4 py-3.5 bg-surface border-b border-tint/[0.08] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             {view !== 'list' && (
               <button
@@ -284,23 +284,23 @@ export function SupportTicketDrawer({
                   setActiveTicket(null);
                   loadTickets();
                 }}
-                className="p-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] text-zinc-300 hover:text-white shrink-0"
+                className="p-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-fg-2 hover:text-fg shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
               </button>
             )}
             <div className="w-7 h-7 rounded-lg bg-[#2563EB]/15 border border-blue-500/30 flex items-center justify-center shrink-0">
-              <LifeBuoy className="w-4 h-4 text-blue-400" />
+              <LifeBuoy className="w-4 h-4 text-brand" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-zinc-100 truncate">
+              <h2 className="text-sm font-semibold text-fg truncate">
                 {view === 'new'
                   ? 'New Support Ticket'
                   : view === 'thread' && activeTicket
                   ? `#${activeTicket.ticket_number} · ${activeTicket.subject}`
                   : 'ScalePods Support'}
               </h2>
-              <p className="text-[11px] text-zinc-400 truncate">
+              <p className="text-[11px] text-fg-3 truncate">
                 Direct channel to engineering with screenshots & video support.
               </p>
             </div>
@@ -320,7 +320,7 @@ export function SupportTicketDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] text-zinc-400 hover:text-white"
+              className="p-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-fg-3 hover:text-fg"
             >
               <X className="w-4 h-4" />
             </button>
@@ -328,7 +328,7 @@ export function SupportTicketDrawer({
         </header>
 
         {error && (
-          <div className="mx-4 mt-3 text-xs text-red-300 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
+          <div className="mx-4 mt-3 text-xs text-danger bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
             {error}
           </div>
         )}
@@ -337,13 +337,13 @@ export function SupportTicketDrawer({
         {view === 'list' && (
           <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
             {loading ? (
-              <div className="py-12 flex items-center justify-center gap-2 text-xs text-zinc-400">
+              <div className="py-12 flex items-center justify-center gap-2 text-xs text-fg-3">
                 <Loader2 className="w-4 h-4 animate-spin" />
                 Loading workspace tickets...
               </div>
             ) : tickets.length === 0 ? (
-              <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-6 text-center space-y-3">
-                <p className="text-xs text-zinc-400">
+              <div className="bg-surface border border-tint/[0.08] rounded-xl p-6 text-center space-y-3">
+                <p className="text-xs text-fg-3">
                   No support tickets yet for this workspace.
                 </p>
                 <button
@@ -364,17 +364,17 @@ export function SupportTicketDrawer({
                     setView('thread');
                     loadThread(t.id);
                   }}
-                  className="w-full text-left bg-[#101013] hover:bg-[#16161A] border border-white/[0.08] rounded-xl p-3.5 space-y-1.5 transition-colors"
+                  className="w-full text-left bg-surface hover:bg-surface-2 border border-tint/[0.08] rounded-xl p-3.5 space-y-1.5 transition-colors"
                 >
                   <div className="flex items-center justify-between gap-2 min-w-0">
-                    <span className="text-xs font-semibold text-zinc-100 truncate">
+                    <span className="text-xs font-semibold text-fg truncate">
                       #{t.ticket_number} · {t.subject}
                     </span>
-                    <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-[#16161A] border border-white/[0.08] text-zinc-300 shrink-0">
+                    <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-surface-2 border border-tint/[0.08] text-fg-2 shrink-0">
                       {t.status}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-[11px] text-zinc-500 tabular-nums">
+                  <div className="flex items-center justify-between text-[11px] text-fg-3 tabular-nums">
                     <span className="font-mono">{t.category}</span>
                     <span>{formatTs(t.updated_at)}</span>
                   </div>
@@ -387,13 +387,13 @@ export function SupportTicketDrawer({
         {/* NEW TICKET FORM */}
         {view === 'new' && (
           <form onSubmit={handleCreateTicket} className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
-            <div className="bg-[#101013] border border-white/[0.08] rounded-lg px-3 py-2 text-[11px] text-zinc-400">
-              Auto-captured context: Tab <span className="font-mono text-zinc-200">{String(autoContext.currentView || 'fleet')}</span>
+            <div className="bg-surface border border-tint/[0.08] rounded-lg px-3 py-2 text-[11px] text-fg-3">
+              Auto-captured context: Tab <span className="font-mono text-fg">{String(autoContext.currentView || 'fleet')}</span>
               {autoContext.activeCampaignId ? ` · Campaign ${String(autoContext.activeCampaignId).slice(0, 8)}` : ''}
             </div>
 
             <div className="space-y-1">
-              <label className="block text-[11px] font-medium text-zinc-300">Subject</label>
+              <label className="block text-[11px] font-medium text-fg-2">Subject</label>
               <input
                 type="text"
                 required
@@ -401,17 +401,17 @@ export function SupportTicketDrawer({
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 placeholder="Brief summary of the issue"
-                className="w-full bg-[#16161A] border border-white/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-xs text-zinc-100 outline-none"
+                className="w-full bg-surface-2 border border-tint/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-xs text-fg outline-none"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="min-w-0">
-                <label className="block text-[11px] font-medium text-zinc-300 mb-1">Category</label>
+                <label className="block text-[11px] font-medium text-fg-2 mb-1">Category</label>
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full min-w-0 truncate pr-8 bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs text-zinc-100 outline-none"
+                  className="w-full min-w-0 truncate pr-8 bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-2 text-xs text-fg outline-none"
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c.value} value={c.value}>
@@ -421,11 +421,11 @@ export function SupportTicketDrawer({
                 </select>
               </div>
               <div className="min-w-0">
-                <label className="block text-[11px] font-medium text-zinc-300 mb-1">Priority</label>
+                <label className="block text-[11px] font-medium text-fg-2 mb-1">Priority</label>
                 <select
                   value={priority}
                   onChange={(e) => setPriority(e.target.value as any)}
-                  className="w-full min-w-0 truncate pr-8 bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs text-zinc-100 outline-none"
+                  className="w-full min-w-0 truncate pr-8 bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-2 text-xs text-fg outline-none"
                 >
                   <option value="low">Low</option>
                   <option value="normal">Normal</option>
@@ -436,7 +436,7 @@ export function SupportTicketDrawer({
             </div>
 
             <div className="space-y-1">
-              <label className="block text-[11px] font-medium text-zinc-300">Details</label>
+              <label className="block text-[11px] font-medium text-fg-2">Details</label>
               <textarea
                 required
                 rows={5}
@@ -444,7 +444,7 @@ export function SupportTicketDrawer({
                 value={initialMessage}
                 onChange={(e) => setInitialMessage(e.target.value)}
                 placeholder="Describe steps to reproduce or what blocked your workflow..."
-                className="w-full bg-[#16161A] border border-white/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-xs text-zinc-100 outline-none resize-y"
+                className="w-full bg-surface-2 border border-tint/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-xs text-fg outline-none resize-y"
               />
             </div>
 
@@ -460,7 +460,7 @@ export function SupportTicketDrawer({
               <button
                 type="button"
                 onClick={() => newFileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16161A] hover:bg-white/[0.06] border border-white/[0.08] text-xs text-zinc-200"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-tint/[0.06] border border-tint/[0.08] text-xs text-fg"
               >
                 <Paperclip className="w-3.5 h-3.5" />
                 Attach Screenshot / Video (max 25 MB)
@@ -470,7 +470,7 @@ export function SupportTicketDrawer({
                   {queuedFiles.map((f, i) => (
                     <span
                       key={i}
-                      className="text-[11px] bg-[#16161A] border border-white/[0.08] rounded px-2 py-1 text-zinc-300"
+                      className="text-[11px] bg-surface-2 border border-tint/[0.08] rounded px-2 py-1 text-fg-2"
                     >
                       {f.name}
                     </span>
@@ -483,7 +483,7 @@ export function SupportTicketDrawer({
               <button
                 type="button"
                 onClick={() => setView('list')}
-                className="px-3.5 py-2 rounded-lg bg-[#16161A] border border-white/[0.08] text-zinc-300"
+                className="px-3.5 py-2 rounded-lg bg-surface-2 border border-tint/[0.08] text-fg-2"
               >
                 Cancel
               </button>
@@ -502,10 +502,10 @@ export function SupportTicketDrawer({
         {/* THREAD VIEW */}
         {view === 'thread' && activeTicket && (
           <>
-            <div className="px-4 py-2 bg-[#101013] border-b border-white/[0.08] flex items-center justify-between text-[11px]">
-              <span className="font-mono text-zinc-400">Status: {activeTicket.status}</span>
+            <div className="px-4 py-2 bg-surface border-b border-tint/[0.08] flex items-center justify-between text-[11px]">
+              <span className="font-mono text-fg-3">Status: {activeTicket.status}</span>
               {activeTicket.status === 'resolved' && (
-                <span className="inline-flex items-center gap-1 text-emerald-400">
+                <span className="inline-flex items-center gap-1 text-success">
                   <CheckCircle2 className="w-3 h-3" />
                   Resolved
                 </span>
@@ -520,11 +520,11 @@ export function SupportTicketDrawer({
                     key={m.id}
                     className={`max-w-[88%] rounded-xl p-3 space-y-2 border ${
                       isCust
-                        ? 'ml-auto bg-[#2563EB]/15 border-blue-500/30 text-zinc-100'
-                        : 'mr-auto bg-[#101013] border-white/[0.08] text-zinc-200'
+                        ? 'ml-auto bg-[#2563EB]/15 border-blue-500/30 text-fg'
+                        : 'mr-auto bg-surface border-tint/[0.08] text-fg'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-3 text-[10px] text-zinc-400">
+                    <div className="flex items-center justify-between gap-3 text-[10px] text-fg-3">
                       <span className="font-medium truncate">
                         {isCust ? 'You' : `${m.sender_label} (Support)`}
                       </span>
@@ -535,7 +535,7 @@ export function SupportTicketDrawer({
                       <div className="space-y-2 pt-1">
                         {m.attachments.map((att, idx) =>
                           att.kind === 'video' && att.signed_url ? (
-                            <div key={idx} className="rounded-lg overflow-hidden border border-white/[0.08] bg-black">
+                            <div key={idx} className="rounded-lg overflow-hidden border border-tint/[0.08] bg-black">
                               <video
                                 src={att.signed_url}
                                 controls
@@ -548,7 +548,7 @@ export function SupportTicketDrawer({
                               key={idx}
                               type="button"
                               onClick={() => setLightboxUrl(att.signed_url || null)}
-                              className="block rounded-lg overflow-hidden border border-white/[0.08] hover:border-blue-500/50 transition-colors"
+                              className="block rounded-lg overflow-hidden border border-tint/[0.08] hover:border-blue-500/50 transition-colors"
                             >
                               <img
                                 src={att.signed_url}
@@ -568,19 +568,19 @@ export function SupportTicketDrawer({
 
             <form
               onSubmit={handleSendReply}
-              className="p-3 bg-[#101013] border-t border-white/[0.08] space-y-2 shrink-0"
+              className="p-3 bg-surface border-t border-tint/[0.08] space-y-2 shrink-0"
             >
               {pendingAttachments.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {pendingAttachments.map((att) => (
                     <span
                       key={att.id}
-                      className="inline-flex items-center gap-1.5 text-[11px] bg-[#16161A] border border-white/[0.08] rounded px-2 py-0.5 text-zinc-300"
+                      className="inline-flex items-center gap-1.5 text-[11px] bg-surface-2 border border-tint/[0.08] rounded px-2 py-0.5 text-fg-2"
                     >
                       {att.kind === 'video' ? (
-                        <Film className="w-3 h-3 text-blue-400" />
+                        <Film className="w-3 h-3 text-brand" />
                       ) : (
-                        <ImageIcon className="w-3 h-3 text-blue-400" />
+                        <ImageIcon className="w-3 h-3 text-brand" />
                       )}
                       <span className="max-w-[140px] truncate">{att.file_name}</span>
                       <button
@@ -588,7 +588,7 @@ export function SupportTicketDrawer({
                         onClick={() =>
                           setPendingAttachments((prev) => prev.filter((x) => x.id !== att.id))
                         }
-                        className="text-zinc-500 hover:text-white"
+                        className="text-fg-3 hover:text-fg"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -611,7 +611,7 @@ export function SupportTicketDrawer({
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploading}
                   title="Attach image or video (max 25MB)"
-                  className="p-2 rounded-lg bg-[#16161A] border border-white/[0.08] text-zinc-300 hover:text-white shrink-0"
+                  className="p-2 rounded-lg bg-surface-2 border border-tint/[0.08] text-fg-2 hover:text-fg shrink-0"
                 >
                   {uploading ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -624,7 +624,7 @@ export function SupportTicketDrawer({
                   value={replyBody}
                   onChange={(e) => setReplyBody(e.target.value)}
                   placeholder="Write a reply to engineering..."
-                  className="flex-1 bg-[#16161A] border border-white/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-xs text-zinc-100 outline-none resize-none"
+                  className="flex-1 bg-surface-2 border border-tint/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-xs text-fg outline-none resize-none"
                 />
                 <button
                   type="submit"
@@ -646,12 +646,12 @@ export function SupportTicketDrawer({
         {lightboxUrl && (
           <div
             onClick={() => setLightboxUrl(null)}
-            className="fixed inset-0 z-[60] bg-black/85 flex items-center justify-center p-6"
+            className="fixed inset-0 z-[300] bg-black/85 flex items-center justify-center p-6"
           >
             <img
               src={lightboxUrl}
               alt="Support attachment preview"
-              className="max-w-full max-h-full rounded-lg border border-white/10"
+              className="max-w-full max-h-full rounded-lg border border-tint/10"
             />
           </div>
         )}

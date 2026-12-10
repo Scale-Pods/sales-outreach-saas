@@ -47,7 +47,7 @@ export default function WorkspacesPage() {
                         onClick={() => router.push(`/admin/workspaces/${w.id}`)}
                         cells={[
                             <span key="n">
-                                <span className="font-medium text-white">{w.name}</span> {w.is_mine && <Badge tone="violet" className="ml-1">you</Badge>}
+                                <span className="font-medium text-fg">{w.name}</span> {w.is_mine && <Badge tone="violet" className="ml-1">you</Badge>}
                                 <span className="block font-mono text-[10.5px]" style={{ color: "var(--text-3)" }}>{w.plan} · {fmtDate(w.created_at)}</span>
                             </span>,
                             <span key="o">{w.owner_email ?? "—"}<span className="block text-[11px]" style={{ color: "var(--text-3)" }}>{w.members} member{w.members === 1 ? "" : "s"}</span></span>,

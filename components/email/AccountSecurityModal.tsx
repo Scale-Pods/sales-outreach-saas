@@ -178,20 +178,20 @@ export function AccountSecurityModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-      <div className="w-full max-w-lg rounded-xl border border-[#27272A] bg-[#111113] shadow-2xl animate-modal-enter">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#27272A]">
+      <div className="w-full max-w-lg rounded-xl border border-line bg-surface shadow-2xl animate-modal-enter">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-line">
           <div className="flex items-center gap-2.5">
-            <div className="p-1.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400">
+            <div className="p-1.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-brand">
               <ShieldCheck className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-white">Account Security & Sessions</h2>
-              <p className="text-[11px] text-zinc-400 font-mono">{userEmail || 'Authenticated User'}</p>
+              <h2 className="text-sm font-semibold text-fg">Account Security & Sessions</h2>
+              <p className="text-[11px] text-fg-3 font-mono">{userEmail || 'Authenticated User'}</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-[#18181B] transition-colors"
+            className="p-1.5 rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors"
             aria-label="Close security modal"
           >
             <X className="w-4 h-4" />
@@ -203,8 +203,8 @@ export function AccountSecurityModal({
             <div
               className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
                 statusMsg.type === 'success'
-                  ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300'
-                  : 'bg-rose-950/40 border-rose-500/30 text-rose-300'
+                  ? 'bg-success/10 border-emerald-500/30 text-success'
+                  : 'bg-danger/10 border-rose-500/30 text-danger'
               }`}
             >
               {statusMsg.type === 'success' ? (
@@ -217,22 +217,22 @@ export function AccountSecurityModal({
           )}
 
           {/* Two-Factor Authentication (TOTP) */}
-          <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-4 space-y-3">
+          <div className="rounded-lg border border-line bg-surface-2 p-4 space-y-3">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <Smartphone className="w-4 h-4 text-zinc-400" />
+                <Smartphone className="w-4 h-4 text-fg-3" />
                 <div>
-                  <div className="text-xs font-semibold text-white">Two-Factor Authentication (TOTP)</div>
-                  <div className="text-[11px] text-zinc-400">
+                  <div className="text-xs font-semibold text-fg">Two-Factor Authentication (TOTP)</div>
+                  <div className="text-[11px] text-fg-3">
                     Protect your workspace with an authenticator app (Google Authenticator, 1Password, Authy).
                   </div>
                 </div>
               </div>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider shrink-0 ${
+                className={`px-2 py-0.5 rounded-full text-[11.5px] font-medium r shrink-0 ${
                   totpFactors.length > 0
-                    ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
-                    : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
+                    ? 'bg-emerald-500/10 text-success border border-emerald-500/30'
+                    : 'bg-surface-3 text-fg-3 border border-tint/[0.16]'
                 }`}
               >
                 {totpFactors.length > 0 ? 'Enabled' : 'Disabled'}
@@ -244,13 +244,13 @@ export function AccountSecurityModal({
                 {totpFactors.map((f) => (
                   <div
                     key={f.id}
-                    className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#111113] border border-[#27272A] text-xs"
+                    className="flex items-center justify-between px-3 py-2 rounded-lg bg-surface border border-line text-xs"
                   >
-                    <span className="text-zinc-200 font-medium">{f.friendly_name || 'Authenticator App'}</span>
+                    <span className="text-fg font-medium">{f.friendly_name || 'Authenticator App'}</span>
                     <button
                       onClick={() => handleUnenroll(f.id)}
                       disabled={loading}
-                      className="inline-flex items-center gap-1 text-[11px] text-rose-400 hover:text-rose-300 disabled:opacity-50"
+                      className="inline-flex items-center gap-1 text-[11px] text-danger hover:text-danger disabled:opacity-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       Disable
@@ -259,7 +259,7 @@ export function AccountSecurityModal({
                 ))}
               </div>
             ) : enrollData ? (
-              <form onSubmit={handleVerifyEnroll} className="space-y-3 pt-2 border-t border-[#27272A]">
+              <form onSubmit={handleVerifyEnroll} className="space-y-3 pt-2 border-t border-line">
                 <div className="flex items-center gap-4">
                   {enrollData.qr_code.startsWith('data:image/') ? (
                     <div className="bg-white p-2 rounded-lg shrink-0 w-36 h-36 flex items-center justify-center">
@@ -279,10 +279,10 @@ export function AccountSecurityModal({
                       }}
                     />
                   )}
-                  <div className="space-y-1.5 text-[11px] text-zinc-400 min-w-0">
-                    <p className="text-zinc-200 font-medium">1. Scan this QR code in your authenticator app.</p>
+                  <div className="space-y-1.5 text-[11px] text-fg-3 min-w-0">
+                    <p className="text-fg font-medium">1. Scan this QR code in your authenticator app.</p>
                     <p>Or enter secret manually:</p>
-                    <code className="block px-2 py-1 rounded bg-[#111113] border border-[#27272A] text-zinc-300 font-mono text-[10px] break-all">
+                    <code className="block px-2 py-1 rounded bg-surface border border-line text-fg-2 font-mono text-[10px] break-all">
                       {enrollData.secret}
                     </code>
                   </div>
@@ -295,7 +295,7 @@ export function AccountSecurityModal({
                     placeholder="Enter 6-digit code"
                     value={verifyCode}
                     onChange={(e) => setVerifyCode(e.target.value)}
-                    className="flex-1 px-3 py-1.5 rounded-lg bg-[#111113] border border-[#27272A] text-xs text-white font-mono focus:outline-none focus:border-blue-500"
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-surface border border-line text-xs text-fg font-mono focus:outline-none focus:border-blue-500"
                   />
                   <button
                     type="submit"
@@ -321,17 +321,17 @@ export function AccountSecurityModal({
           </div>
 
           {/* Global Session Termination */}
-          <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-4 flex items-center justify-between gap-4">
+          <div className="rounded-lg border border-line bg-surface-2 p-4 flex items-center justify-between gap-4">
             <div>
-              <div className="text-xs font-semibold text-white">Active Sessions</div>
-              <div className="text-[11px] text-zinc-400">
+              <div className="text-xs font-semibold text-fg">Active Sessions</div>
+              <div className="text-[11px] text-fg-3">
                 Immediately revoke all active browser & API sessions across every device.
               </div>
             </div>
             <button
               onClick={handleSignOutAllDevices}
               disabled={signingOutAll}
-              className="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-xs font-medium text-rose-300 transition-colors shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
+              className="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-xs font-medium text-danger transition-colors shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               <LogOut className="w-3.5 h-3.5" />
               {signingOutAll ? 'Signing out...' : 'Log out all devices'}
@@ -339,11 +339,11 @@ export function AccountSecurityModal({
           </div>
 
           {/* Data Export & Delete Upon Leaving */}
-          <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-4 space-y-3">
+          <div className="rounded-lg border border-line bg-surface-2 p-4 space-y-3">
             <div className="flex items-center justify-between gap-4">
               <div>
-                <div className="text-xs font-semibold text-white">Workspace Data Portability & Disposal</div>
-                <div className="text-[11px] text-zinc-400">
+                <div className="text-xs font-semibold text-fg">Workspace Data Portability & Disposal</div>
+                <div className="text-[11px] text-fg-3">
                   Export non-secret workspace records or permanently purge this workspace &amp; all encrypted tokens.
                 </div>
               </div>
@@ -351,13 +351,13 @@ export function AccountSecurityModal({
                 <button
                   type="button"
                   onClick={handleExportWorkspace}
-                  className="px-3 py-1.5 rounded-lg bg-[#111113] hover:bg-[#27272A] border border-[#27272A] text-xs font-medium text-zinc-200 transition-colors shrink-0 inline-flex items-center gap-1.5"
+                  className="px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-3 border border-line text-xs font-medium text-fg transition-colors shrink-0 inline-flex items-center gap-1.5"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Export JSON
                 </button>
               ) : (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#111113] border border-[#27272A] text-[11px] text-zinc-500 shrink-0">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface border border-line text-[11px] text-fg-3 shrink-0">
                   Export JSON
                   <InfoTooltip content="Requires Workspace Admin or Owner permission" />
                 </span>
@@ -365,29 +365,29 @@ export function AccountSecurityModal({
             </div>
 
             {!canDeleteWorkspace ? (
-              <div className="pt-2 border-t border-[#27272A] flex items-center justify-between text-[11px] text-zinc-500">
-                <span>Workspace: <strong className="text-zinc-300">{workspaceName}</strong></span>
-                <span className="inline-flex items-center gap-1 text-zinc-500">
+              <div className="pt-2 border-t border-line flex items-center justify-between text-[11px] text-fg-3">
+                <span>Workspace: <strong className="text-fg-2">{workspaceName}</strong></span>
+                <span className="inline-flex items-center gap-1 text-fg-3">
                   Delete Workspace (Owner only)
                   <InfoTooltip content="Requires Workspace Owner permission" />
                 </span>
               </div>
             ) : !showDeleteConfirm ? (
-              <div className="pt-2 border-t border-[#27272A] flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500">Workspace: <strong className="text-zinc-300">{workspaceName}</strong></span>
+              <div className="pt-2 border-t border-line flex items-center justify-between">
+                <span className="text-[11px] text-fg-3">Workspace: <strong className="text-fg-2">{workspaceName}</strong></span>
                 <button
                   type="button"
                   onClick={() => setShowDeleteConfirm(true)}
-                  className="text-[11px] text-rose-400 hover:text-rose-300 font-medium inline-flex items-center gap-1"
+                  className="text-[11px] text-danger hover:text-danger font-medium inline-flex items-center gap-1"
                 >
                   <Trash2 className="w-3 h-3" />
                   Delete Workspace & Purge Data
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleDeleteWorkspace} className="pt-2 border-t border-[#27272A] space-y-2">
-                <p className="text-[11px] text-rose-300">
-                  Type <strong className="font-mono text-white">{workspaceName}</strong> to permanently delete this workspace and purge all connected OAuth/SMTP credentials:
+              <form onSubmit={handleDeleteWorkspace} className="pt-2 border-t border-line space-y-2">
+                <p className="text-[11px] text-danger">
+                  Type <strong className="font-mono text-fg">{workspaceName}</strong> to permanently delete this workspace and purge all connected OAuth/SMTP credentials:
                 </p>
                 <div className="flex items-center gap-2">
                   <input
@@ -395,7 +395,7 @@ export function AccountSecurityModal({
                     value={deleteConfirmText}
                     onChange={(e) => setDeleteConfirmText(e.target.value)}
                     placeholder={workspaceName}
-                    className="flex-1 px-3 py-1.5 rounded-lg bg-[#111113] border border-rose-500/40 text-xs text-white focus:outline-none"
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-surface border border-rose-500/40 text-xs text-fg focus:outline-none"
                   />
                   <button
                     type="button"
@@ -403,7 +403,7 @@ export function AccountSecurityModal({
                       setShowDeleteConfirm(false);
                       setDeleteConfirmText('');
                     }}
-                    className="px-2.5 py-1.5 rounded-lg border border-[#27272A] text-xs text-zinc-400 hover:text-white"
+                    className="px-2.5 py-1.5 rounded-lg border border-line text-xs text-fg-3 hover:text-fg"
                   >
                     Cancel
                   </button>
@@ -419,11 +419,11 @@ export function AccountSecurityModal({
             )}
           </div>
 
-          <div className="flex items-center justify-between text-[11px] text-zinc-500 pt-1">
-            <Link href="/security" target="_blank" className="text-blue-400 hover:text-blue-300 inline-flex items-center gap-1">
+          <div className="flex items-center justify-between text-[11px] text-fg-3 pt-1">
+            <Link href="/security" target="_blank" className="text-brand hover:text-brand inline-flex items-center gap-1">
               Trust & Security Center <ExternalLink className="w-3 h-3" />
             </Link>
-            <Link href="/privacy-center" target="_blank" className="text-blue-400 hover:text-blue-300 inline-flex items-center gap-1">
+            <Link href="/privacy-center" target="_blank" className="text-brand hover:text-brand inline-flex items-center gap-1">
               GDPR / CCPA Privacy Center <ExternalLink className="w-3 h-3" />
             </Link>
           </div>

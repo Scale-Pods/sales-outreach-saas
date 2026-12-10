@@ -1,0 +1,173 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { getSessionUser } from '@/lib/email/supabase/server';
+import { createAdminClient } from '@/lib/email/supabase/admin';
+import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
+import { readBoundedJson, safeApiError } from '@/lib/email/security';
+import { recordWorkspaceAuditLog } from '@/lib/email/workspace-audit';
+import {
+  buildPreviewLinks,
+  createMockLeadGenProvider,
+  createSupabaseLeadGenStore,
+  enrichPreviewLeads,
+  runLeadGenWaterfall,
+  sanitizeIcpFilters,
+  type LeadGenProviderId,
+} from '@/lib/lead-gen';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
+const StringOrArray = z.union([z.string().max(400), z.array(z.string().max(150)).max(20)]).optional();
+
+const SearchSchema = z.object({
+  mode: z.enum(['mock', 'live']).default('live'),
+  // Canonical & legacy ICP filter fields
+  titles: StringOrArray,
+  excludeTitles: StringOrArray,
+  seniorities: StringOrArray,
+  departments: StringOrArray,
+  personLocations: StringOrArray,
+  companyLocations: StringOrArray,
+  locations: StringOrArray,
+  location: z.string().max(200).optional(),
+  industries: StringOrArray,
+  industry: z.string().max(200).optional(),
+  keywords: StringOrArray,
+  excludeKeywords: StringOrArray,
+  companyNames: StringOrArray,
+  companyName: z.string().max(200).optional(),
+  companyDomains: StringOrArray,
+  companySize: z.string().max(60).optional(),
+  companyType: z.string().max(60).optional(),
+  technologies: StringOrArray,
+  revenueRange: z.string().max(80).optional(),
+  fundingStage: z.string().max(80).optional(),
+  yearFoundedMin: z.number().int().min(1800).max(2100).optional(),
+  yearFoundedMax: z.number().int().min(1800).max(2100).optional(),
+  emailStatus: StringOrArray,
+  hasPhone: z.boolean().optional(),
+  revealMode: z.enum(['preview', 'email_only', 'phone_only', 'email_and_phone']).optional(),
+  enrichPreference: z.enum(['preview_only', 'email_only', 'phone_only', 'email_and_phone']).optional(),
+  targetCount: z.number().int().min(1).max(200).default(5),
+  providerOrder: z.array(z.enum(['mock', 'apollo', 'hunter', 'pdl'])).min(1).max(4).optional(),
+});
+
+export async function POST(request: NextRequest) {
+  if (process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL !== 'true') {
+    return NextResponse.json({ ok: false, error: 'Feature disabled' }, { status: 404 });
+  }
+
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user, request);
+    const parsedJson = await readBoundedJson<Record<string, any>>(request, { maxBytes: 64 * 1024 });
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = SearchSchema.safeParse(parsedJson.data);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { ok: false, error: 'Invalid lead discovery filters', details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const { mode, targetCount, providerOrder, ...rawFilters } = parsed.data;
+    const sanitized = sanitizeIcpFilters({ ...rawFilters, limit: targetCount } as any);
+    const links = buildPreviewLinks(sanitized, 'all');
+
+    const adminDb = createAdminClient();
+    let tablesReady = false;
+    try {
+      const { error: probeErr } = await adminDb.from('lead_gen_jobs').select('id').limit(1);
+      tablesReady = !probeErr;
+    } catch {
+      tablesReady = false;
+    }
+
+    const store = createSupabaseLeadGenStore(adminDb, workspace.id, tablesReady);
+
+    const mockProviders =
+      mode === 'mock'
+        ? [
+            createMockLeadGenProvider({
+              id: 'mock',
+              maxReturn: Math.max(1, Math.ceil(targetCount * 0.6)),
+              seedOffset: 0,
+            }),
+            createMockLeadGenProvider({
+              id: 'apollo',
+              seedOffset: 4,
+            }),
+          ]
+        : undefined;
+
+    const result = await runLeadGenWaterfall({
+      workspaceId: workspace.id,
+      createdBy: user.id,
+      icpFilters: sanitized,
+      targetCount,
+      providerOrder:
+        (providerOrder as LeadGenProviderId[] | undefined) ??
+        (mode === 'live' ? ['apollo', 'hunter', 'pdl'] : undefined),
+      providers: mockProviders,
+      store,
+    });
+
+    let finalLeads = result.leads;
+    let enrichErrors: Array<{ lead: string; provider: string; error: string }> = [];
+
+    if (mode === 'live' && sanitized.revealMode !== 'preview' && finalLeads.length > 0) {
+      const enriched = await enrichPreviewLeads({
+        leads: finalLeads,
+        preference: sanitized.revealMode,
+      });
+      finalLeads = enriched.leads;
+      enrichErrors = enriched.errors;
+    }
+
+    void recordWorkspaceAuditLog({
+      workspaceId: workspace.id,
+      actorUserId: user.id,
+      userName: user.email || null,
+      activityType: 'lead_gen.search',
+      request,
+      listId: result.job_id,
+      details: {
+        mode,
+        target_count: targetCount,
+        reveal_mode: sanitized.revealMode,
+        duplicates_skipped: result.duplicates_skipped,
+        provider_runs: result.provider_runs.map((r) => ({
+          provider: r.provider_id,
+          accepted: r.accepted_count,
+          status: r.status,
+          latency_ms: r.latency_ms,
+        })),
+      },
+      affectedCount: finalLeads.length,
+    });
+
+    return NextResponse.json({
+      ok: true,
+      ...result,
+      leads: finalLeads,
+      sanitized_filters: sanitized,
+      preview_links: links,
+      enrichErrors,
+    });
+  } catch (err) {
+    const wsRes = handleWorkspaceError(err);
+    if (wsRes) return wsRes;
+    return safeApiError(err, {
+      service: 'lead_gen',
+      action: 'search',
+      fallbackMessage: 'Failed to run lead discovery waterfall',
+      request,
+    });
+  }
+}

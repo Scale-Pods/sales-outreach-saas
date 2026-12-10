@@ -93,9 +93,9 @@ function CellValue({ value }: { value: string | boolean }) {
         return <Check size={16} style={{ color: GREEN }} aria-label="Included" />;
     }
     if (value === false) {
-        return <Minus size={15} style={{ color: "rgba(235,238,245,0.25)" }} aria-label="Not included" />;
+        return <Minus size={15} style={{ color: "rgb(var(--fg-4))" }} aria-label="Not included" />;
     }
-    return <span className="text-[13px] text-white/75">{value}</span>;
+    return <span className="text-[13px] text-fg-2">{value}</span>;
 }
 
 export default function PricingPage() {
@@ -107,20 +107,20 @@ export default function PricingPage() {
             {/* Header */}
             <div className="mx-auto max-w-2xl text-center">
                 <div
-                    className="mb-5 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em]"
-                    style={{ color: "#8FC5FF", background: "rgba(0,102,255,0.10)", border: "1px solid rgba(0,102,255,0.22)" }}
+                    className="mb-5 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-medium "
+                    style={{ color: "rgb(var(--brand))", background: "rgba(0,102,255,0.10)", border: "1px solid rgba(0,102,255,0.22)" }}
                 >
-                    <Sparkles size={13} /> Simple, transparent pricing
+                    Simple, transparent pricing
                 </div>
                 <h1 className="text-[34px] font-semibold leading-[1.1] tracking-[-0.04em] sm:text-[46px]">
                     Pick the plan that fits your <span style={{ color: BLUE }}>pipeline.</span>
                 </h1>
-                <p className="mx-auto mt-4 max-w-xl text-[15px] leading-relaxed" style={{ color: "rgba(235,238,245,0.52)" }}>
+                <p className="mx-auto mt-4 max-w-xl text-[15px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>
                     Start free, upgrade when your team is ready. Every plan includes the core Sales OS workspace, a shared inbox and reporting.
                 </p>
 
                 {/* Billing toggle */}
-                <div className="mt-8 inline-flex items-center gap-1 rounded-xl p-1" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)" }}>
+                <div className="mt-8 inline-flex items-center gap-1 rounded-xl p-1" style={{ background: "rgb(var(--tint) / 0.04)", border: "1px solid rgb(var(--tint) / 0.09)" }}>
                     <button
                         type="button"
                         onClick={() => setAnnual(false)}
@@ -128,7 +128,7 @@ export default function PricingPage() {
                         className="rounded-lg px-4 py-2 text-[13px] font-medium transition-all"
                         style={{
                             background: !annual ? BLUE : "transparent",
-                            color: !annual ? "#FFFFFF" : "rgba(235,238,245,0.60)",
+                            color: !annual ? "#FFFFFF" : "rgb(var(--fg-2))",
                             boxShadow: !annual ? "0 4px 14px rgba(0,102,255,0.30)" : "none",
                         }}
                     >
@@ -141,7 +141,7 @@ export default function PricingPage() {
                         className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-[13px] font-medium transition-all"
                         style={{
                             background: annual ? BLUE : "transparent",
-                            color: annual ? "#FFFFFF" : "rgba(235,238,245,0.60)",
+                            color: annual ? "#FFFFFF" : "rgb(var(--fg-2))",
                             boxShadow: annual ? "0 4px 14px rgba(0,102,255,0.30)" : "none",
                         }}
                     >
@@ -150,7 +150,7 @@ export default function PricingPage() {
                             className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
                             style={{
                                 color: annual ? "#FFFFFF" : GREEN,
-                                background: annual ? "rgba(255,255,255,0.20)" : "rgba(0,196,140,0.12)",
+                                background: annual ? "rgb(var(--tint) / 0.2)" : "rgba(0,196,140,0.12)",
                             }}
                         >
                             Save 20%
@@ -160,7 +160,7 @@ export default function PricingPage() {
             </div>
 
             {/* Trust bar */}
-            <div className="mt-10 flex flex-wrap items-center justify-center gap-x-7 gap-y-3 text-center text-[12px]" style={{ color: "rgba(235,238,245,0.45)" }}>
+            <div className="mt-10 flex flex-wrap items-center justify-center gap-x-7 gap-y-3 text-center text-[12px]" style={{ color: "rgb(var(--fg-3))" }}>
                 {[
                     { icon: CreditCard, label: "No credit card to start" },
                     { icon: RefreshCw, label: "Cancel anytime" },
@@ -182,54 +182,55 @@ export default function PricingPage() {
                             key={plan.name}
                             className="relative flex flex-col rounded-2xl p-6 sm:p-7"
                             style={{
-                                background: plan.featured ? "rgba(0,102,255,0.07)" : "rgba(255,255,255,0.035)",
-                                border: plan.featured ? `1px solid ${BLUE}` : "1px solid rgba(255,255,255,0.09)",
+                                background: plan.featured ? "rgba(0,102,255,0.07)" : "rgb(var(--tint) / 0.035)",
+                                border: plan.featured ? `1px solid ${BLUE}` : "1px solid rgb(var(--tint) / 0.09)",
                                 boxShadow: plan.featured
                                     ? `0 18px 60px rgba(0,102,255,0.18), inset 0 1px 0 ${BLUE}44`
-                                    : "inset 0 1px 0 rgba(255,255,255,0.04)",
+                                    : "",
                             }}
                         >
                             {plan.featured && (
                                 <div
-                                    className="absolute -top-3 left-6 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-white"
-                                    style={{ background: BLUE, boxShadow: "0 6px 18px rgba(0,102,255,0.40)" }}
+                                    className="absolute -top-3 left-6 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-medium text-white"
+                                    style={{ background: BLUE }}
                                 >
-                                    <Sparkles size={11} /> Most popular
+                                    Most popular
                                 </div>
                             )}
                             <h2 className="text-[18px] font-semibold tracking-[-0.02em]">{plan.name}</h2>
-                            <p className="mt-1.5 min-h-[38px] text-[13px] leading-relaxed" style={{ color: "rgba(235,238,245,0.48)" }}>
+                            <p className="mt-1.5 min-h-[38px] text-[13px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>
                                 {plan.tagline}
                             </p>
 
                             <div className="mt-6 flex items-end gap-1.5">
                                 <span className="text-[40px] font-semibold leading-none tracking-[-0.05em]">{fmt(price)}</span>
-                                <span className="pb-1 text-[13px]" style={{ color: "rgba(235,238,245,0.45)" }}>/ month</span>
+                                <span className="pb-1 text-[13px]" style={{ color: "rgb(var(--fg-3))" }}>/ month</span>
                             </div>
-                            <p className="mt-2 text-[11px]" style={{ color: "rgba(235,238,245,0.35)" }}>
+                            <p className="mt-2 text-[11px]" style={{ color: "rgb(var(--fg-3))" }}>
                                 {annual ? `Billed ${fmt(plan.annual * 12)} once per year` : "Billed monthly · + GST"}
                             </p>
 
                             <Link
                                 href="/#login-form"
-                                className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-[13px] font-semibold text-white transition-all hover:opacity-90 active:scale-[0.99]"
+                                className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-[13px] font-semibold text-fg transition-all hover:opacity-90 active:scale-[0.99]"
                                 style={{
-                                    background: plan.featured ? BLUE : "rgba(255,255,255,0.07)",
-                                    border: plan.featured ? "none" : "1px solid rgba(255,255,255,0.12)",
+                                    background: plan.featured ? BLUE : "rgb(var(--surface))",
+                                    color: plan.featured ? "#fff" : "rgb(var(--fg))",
+                                    border: plan.featured ? "none" : "1px solid rgb(var(--tint) / 0.12)",
                                     boxShadow: plan.featured ? "0 8px 24px rgba(0,102,255,0.28)" : "none",
                                 }}
                             >
                                 {plan.cta} <ArrowRight size={15} />
                             </Link>
 
-                            <div className="my-6 h-px w-full" style={{ background: "rgba(255,255,255,0.07)" }} />
+                            <div className="my-6 h-px w-full" style={{ background: "rgb(var(--tint) / 0.07)" }} />
 
-                            <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: "rgba(235,238,245,0.38)" }}>
+                            <div className="mb-3 text-[11.5px] font-medium " style={{ color: "rgb(var(--fg-3))" }}>
                                 What&apos;s included
                             </div>
                             <ul className="flex flex-col gap-3">
                                 {plan.features.map((feature) => (
-                                    <li key={feature} className="flex items-start gap-2.5 text-[13px]" style={{ color: "rgba(235,238,245,0.72)" }}>
+                                    <li key={feature} className="flex items-start gap-2.5 text-[13px]" style={{ color: "rgb(var(--fg-2))" }}>
                                         <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full" style={{ background: `${GREEN}1A`, color: GREEN }}>
                                             <Check size={11} />
                                         </span>
@@ -244,25 +245,25 @@ export default function PricingPage() {
                 {/* Enterprise contact card */}
                 <div
                     className="relative flex flex-col rounded-2xl p-6 sm:p-7"
-                    style={{ background: "rgba(255,255,255,0.02)", border: "1px dashed rgba(255,255,255,0.18)" }}
+                    style={{ background: "rgb(var(--tint) / 0.02)", border: "1px dashed rgb(var(--tint) / 0.18)" }}
                 >
                     <h2 className="text-[18px] font-semibold tracking-[-0.02em]">Custom</h2>
-                    <p className="mt-1.5 min-h-[38px] text-[13px] leading-relaxed" style={{ color: "rgba(235,238,245,0.48)" }}>
+                    <p className="mt-1.5 min-h-[38px] text-[13px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>
                         Custom volumes, security reviews and onboarding.
                     </p>
                     <div className="mt-6 flex items-end gap-1.5">
                         <span className="text-[40px] font-semibold leading-none tracking-[-0.05em]">Let&apos;s talk</span>
                     </div>
-                    <p className="mt-2 text-[11px]" style={{ color: "rgba(235,238,245,0.35)" }}>Tailored to your team · billed annually</p>
+                    <p className="mt-2 text-[11px]" style={{ color: "rgb(var(--fg-3))" }}>Tailored to your team · billed annually</p>
                     <Link
                         href="mailto:sales@scalepods.co"
-                        className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-[13px] font-semibold text-white transition-all hover:opacity-90 active:scale-[0.99]"
-                        style={{ background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.12)" }}
+                        className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-[13px] font-semibold text-fg transition-all hover:opacity-90 active:scale-[0.99]"
+                        style={{ background: "rgb(var(--tint) / 0.07)", border: "1px solid rgb(var(--tint) / 0.12)" }}
                     >
                         Contact sales <ArrowRight size={15} />
                     </Link>
-                    <div className="my-6 h-px w-full" style={{ background: "rgba(255,255,255,0.07)" }} />
-                    <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: "rgba(235,238,245,0.38)" }}>
+                    <div className="my-6 h-px w-full" style={{ background: "rgb(var(--tint) / 0.07)" }} />
+                    <div className="mb-3 text-[11.5px] font-medium " style={{ color: "rgb(var(--fg-3))" }}>
                         Built for your team
                     </div>
                     <ul className="flex flex-col gap-3">
@@ -274,7 +275,7 @@ export default function PricingPage() {
                             "Quarterly business reviews",
                             "Invoicing and custom terms",
                         ].map((feature) => (
-                            <li key={feature} className="flex items-start gap-2.5 text-[13px]" style={{ color: "rgba(235,238,245,0.72)" }}>
+                            <li key={feature} className="flex items-start gap-2.5 text-[13px]" style={{ color: "rgb(var(--fg-2))" }}>
                                 <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full" style={{ background: `${GREEN}1A`, color: GREEN }}>
                                     <Check size={11} />
                                 </span>
@@ -290,19 +291,19 @@ export default function PricingPage() {
                 <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
                     <div>
                         <h2 className="text-[26px] font-semibold tracking-[-0.035em] sm:text-[32px]">Compare every plan</h2>
-                        <p className="mt-2 text-[13px]" style={{ color: "rgba(235,238,245,0.45)" }}>A closer look at what is included in each tier.</p>
+                        <p className="mt-2 text-[13px]" style={{ color: "rgb(var(--fg-3))" }}>A closer look at what is included in each tier.</p>
                     </div>
-                    <span className="text-[11px]" style={{ color: "rgba(235,238,245,0.32)" }}>
+                    <span className="text-[11px]" style={{ color: "rgb(var(--fg-3))" }}>
                         Prices shown are per month
                     </span>
                 </div>
-                <div className="overflow-x-auto rounded-2xl" style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                <div className="overflow-x-auto rounded-2xl" style={{ background: "rgb(var(--tint) / 0.025)", border: "1px solid rgb(var(--tint) / 0.08)" }}>
                     <table className="w-full min-w-[620px] border-collapse text-left">
                         <thead>
-                            <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.08)", background: "rgba(255,255,255,0.02)" }}>
-                                <th className="px-5 py-4 text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: "rgba(235,238,245,0.42)" }}>Feature</th>
+                            <tr style={{ borderBottom: "1px solid rgb(var(--tint) / 0.08)", background: "rgb(var(--tint) / 0.02)" }}>
+                                <th className="px-5 py-4 text-[11px] font-medium " style={{ color: "rgb(var(--fg-3))" }}>Feature</th>
                                 {PLANS.map((plan) => (
-                                    <th key={plan.name} className="px-5 py-4 text-[13px] font-semibold" style={{ color: plan.featured ? BLUE : "rgba(255,255,255,0.85)" }}>
+                                    <th key={plan.name} className="px-5 py-4 text-[13px] font-semibold" style={{ color: plan.featured ? BLUE : "rgb(var(--tint) / 0.85)" }}>
                                         {plan.name}
                                     </th>
                                 ))}
@@ -310,8 +311,8 @@ export default function PricingPage() {
                         </thead>
                         <tbody>
                             {COMPARISON.map((row, index) => (
-                                <tr key={row.label} style={{ borderBottom: index === COMPARISON.length - 1 ? "none" : "1px solid rgba(255,255,255,0.055)" }}>
-                                    <td className="px-5 py-3.5 text-[13px]" style={{ color: "rgba(235,238,245,0.62)" }}>{row.label}</td>
+                                <tr key={row.label} style={{ borderBottom: index === COMPARISON.length - 1 ? "none" : "1px solid rgb(var(--tint) / 0.055)" }}>
+                                    <td className="px-5 py-3.5 text-[13px]" style={{ color: "rgb(var(--fg-2))" }}>{row.label}</td>
                                     {row.values.map((value, i) => (
                                         <td key={i} className="px-5 py-3.5"><CellValue value={value} /></td>
                                     ))}
@@ -326,23 +327,23 @@ export default function PricingPage() {
             <section className="mt-24">
                 <div className="mb-6">
                     <h2 className="text-[26px] font-semibold tracking-[-0.035em] sm:text-[32px]">Questions, answered</h2>
-                    <p className="mt-2 text-[13px]" style={{ color: "rgba(235,238,245,0.45)" }}>Everything you need to know before you get started.</p>
+                    <p className="mt-2 text-[13px]" style={{ color: "rgb(var(--fg-3))" }}>Everything you need to know before you get started.</p>
                 </div>
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     {FAQS.map((faq) => (
                         <details
                             key={faq.q}
                             className="group rounded-xl px-5 py-4"
-                            style={{ background: "rgba(255,255,255,0.035)", border: "1px solid rgba(255,255,255,0.08)" }}
+                            style={{ background: "rgb(var(--tint) / 0.035)", border: "1px solid rgb(var(--tint) / 0.08)" }}
                         >
                             <summary
                                 className="flex cursor-pointer list-none items-center justify-between gap-4 text-[14px] font-medium [&::-webkit-details-marker]:hidden"
-                                style={{ color: "rgba(255,255,255,0.88)" }}
+                                style={{ color: "rgb(var(--tint) / 0.88)" }}
                             >
                                 {faq.q}
                                 <ChevronDown size={16} className="shrink-0 transition-transform group-open:rotate-180" style={{ color: BLUE }} />
                             </summary>
-                            <p className="mt-3 text-[13px] leading-relaxed" style={{ color: "rgba(235,238,245,0.52)" }}>{faq.a}</p>
+                            <p className="mt-3 text-[13px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>{faq.a}</p>
                         </details>
                     ))}
                 </div>
@@ -351,16 +352,16 @@ export default function PricingPage() {
             {/* Closing CTA */}
             <div
                 className="mt-20 flex flex-col items-center justify-between gap-5 rounded-2xl px-6 py-8 text-center sm:flex-row sm:text-left"
-                style={{ background: `linear-gradient(100deg, rgba(0,102,255,0.14), rgba(0,196,140,0.06))`, border: "1px solid rgba(0,102,255,0.24)" }}
+                style={{ background: "rgb(var(--surface))", border: "1px solid var(--line)" }}
             >
                 <div>
                     <h3 className="text-[20px] font-semibold tracking-[-0.03em]">Ready to keep your pipeline moving?</h3>
-                    <p className="mt-1 text-[13px]" style={{ color: "rgba(235,238,245,0.52)" }}>Your first sequence is a few minutes away. No setup fees, no long contracts.</p>
+                    <p className="mt-1 text-[13px]" style={{ color: "rgb(var(--fg-3))" }}>Your first sequence is a few minutes away. No setup fees, no long contracts.</p>
                 </div>
                 <Link
                     href="/#login-form"
                     className="inline-flex shrink-0 items-center gap-2 rounded-xl px-5 py-3 text-[13px] font-semibold text-white transition-all hover:opacity-90 active:scale-[0.98]"
-                    style={{ background: BLUE, boxShadow: "0 8px 24px rgba(0,102,255,0.30)" }}
+                    style={{ background: BLUE }}
                 >
                     Start for free <ArrowRight size={15} />
                 </Link>

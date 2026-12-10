@@ -77,8 +77,8 @@ export function AutomationPanel({ channel, accent }: { channel: Channel; accent:
                 <div className="grid gap-4 lg:grid-cols-2">
                     <div className="glass-inset rounded-xl p-4">
                         <div className="mb-3 flex items-center gap-2">
-                            <ArrowDownToLine size={15} style={{ color: "#34D399" }} />
-                            <p className="text-[13px] font-semibold text-white">Inbound — n8n → ScalePods</p>
+                            <ArrowDownToLine size={15} style={{ color: "#10B981" }} />
+                            <p className="text-[13px] font-semibold text-fg">Inbound — n8n → ScalePods</p>
                         </div>
                         <div className="space-y-3">
                             <CopyField label="Endpoint URL" value={`${origin}/api/webhooks/${channel}`} />
@@ -94,8 +94,8 @@ export function AutomationPanel({ channel, accent }: { channel: Channel; accent:
                     </div>
                     <div className="glass-inset rounded-xl p-4">
                         <div className="mb-3 flex items-center gap-2">
-                            <KeyRound size={15} style={{ color: "#FCD34D" }} />
-                            <p className="text-[13px] font-semibold text-white">Outbound authentication</p>
+                            <KeyRound size={15} style={{ color: "rgb(var(--warning))" }} />
+                            <p className="text-[13px] font-semibold text-fg">Outbound authentication</p>
                         </div>
                         <div className="space-y-3">
                             <Field label="Header name">
@@ -142,14 +142,14 @@ export function AutomationPanel({ channel, accent }: { channel: Channel; accent:
                 </div>
             </Card>
 
-            <Card title="Events" description="Choose which events are sent to the activity workflow." icon={Webhook} accent="#818CF8">
+            <Card title="Events" description="Choose which events are sent to the activity workflow." icon={Webhook} accent="#6366F1">
                 <div className="grid gap-2.5 sm:grid-cols-2">
                     {CHANNEL_EVENTS[channel].map((ev) => {
                         const on = !!draft.events[ev.value];
                         return (
                             <div key={ev.value} className={cx("glass-inset flex items-center justify-between gap-3 rounded-xl px-3.5 py-3")}>
                                 <div className="min-w-0">
-                                    <p className="text-[13px] font-medium text-white">{ev.label}</p>
+                                    <p className="text-[13px] font-medium text-fg">{ev.label}</p>
                                     <p className="font-mono text-[11px]" style={{ color: "var(--text-3)" }}>{ev.value}</p>
                                 </div>
                                 <Toggle size="sm" checked={on} onChange={(v) => set({ events: { ...draft.events, [ev.value]: v } })} label={ev.label} />
@@ -160,8 +160,8 @@ export function AutomationPanel({ channel, accent }: { channel: Channel; accent:
             </Card>
 
             <Callout title="Payload format">
-                Every outbound call is a JSON <code className="text-[#A5B4FC]">POST</code> with <code className="text-[#A5B4FC]">{"{ event, channel, workspaceId, timestamp, data }"}</code>. Reply-trigger payloads also include{" "}
-                <code className="text-[#A5B4FC]">ai</code> (model, system prompt, matched trigger) and <code className="text-[#A5B4FC]">kb</code> (retrieved chunks).
+                Every outbound call is a JSON <code className="text-brand">POST</code> with <code className="text-brand">{"{ event, channel, workspaceId, timestamp, data }"}</code>. Reply-trigger payloads also include{" "}
+                <code className="text-brand">ai</code> (model, system prompt, matched trigger) and <code className="text-brand">kb</code> (retrieved chunks).
             </Callout>
 
             <SaveBar

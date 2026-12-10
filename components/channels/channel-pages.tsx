@@ -43,7 +43,7 @@ type Overview = {
 const META: Record<ChannelKey, { label: string; color: string; icon: ComponentType<any>; base: string; account: string; messagesLabel: string; intro: string }> = {
     email: {
         label: "Email",
-        color: "#60A5FA",
+        color: "#3B82F6",
         icon: Mail,
         base: "/dashboard/email",
         account: "mailbox",
@@ -133,10 +133,10 @@ export function ChannelOverview({ channel }: { channel: ChannelKey }) {
 
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
                 <StatCard label="Sent (30 days)" value={t ? t.sent.toLocaleString("en-US") : "—"} icon={Send} accent={m.color} />
-                <StatCard label={channel === "email" ? "Opened" : "Read"} value={t ? t.opened.toLocaleString("en-US") : "—"} icon={MailOpen} accent="#A78BFA" />
-                <StatCard label="Replies" value={t ? t.replied.toLocaleString("en-US") : "—"} icon={Reply} accent="#34D399" />
+                <StatCard label={channel === "email" ? "Opened" : "Read"} value={t ? t.opened.toLocaleString("en-US") : "—"} icon={MailOpen} accent="#8B5CF6" />
+                <StatCard label="Replies" value={t ? t.replied.toLocaleString("en-US") : "—"} icon={Reply} accent="#10B981" />
                 <StatCard label="Reply rate" value={t ? `${t.replyRate}%` : "—"} icon={CheckCircle2} accent="#14B8A6" />
-                <StatCard label={channel === "email" ? "Bounced" : "Failed"} value={t ? t.bounced.toLocaleString("en-US") : "—"} icon={TriangleAlert} accent="#F87171" />
+                <StatCard label={channel === "email" ? "Bounced" : "Failed"} value={t ? t.bounced.toLocaleString("en-US") : "—"} icon={TriangleAlert} accent="#EF4444" />
             </div>
 
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
@@ -145,7 +145,7 @@ export function ChannelOverview({ channel }: { channel: ChannelKey }) {
                         <div className="flex h-40 items-end gap-[3px]">
                             {d!.trend.map((x) => (
                                 <div key={x.date} className="flex flex-1 flex-col justify-end gap-[2px]" title={`${x.date}: ${x.sent} sent, ${x.replies} replies`}>
-                                    <div className="rounded-sm" style={{ height: `${(x.replies / maxDay) * 100}%`, background: "#34D399", minHeight: x.replies ? 2 : 0 }} />
+                                    <div className="rounded-sm" style={{ height: `${(x.replies / maxDay) * 100}%`, background: "#10B981", minHeight: x.replies ? 2 : 0 }} />
                                     <div className="rounded-sm" style={{ height: `${(x.sent / maxDay) * 100}%`, background: m.color, opacity: 0.75, minHeight: x.sent ? 2 : 0 }} />
                                 </div>
                             ))}
@@ -160,10 +160,10 @@ export function ChannelOverview({ channel }: { channel: ChannelKey }) {
                     <ul className="space-y-2">
                         {setup.map((s) => (
                             <li key={s.label}>
-                                <Link href={`${m.base}/settings`} className="glass-inset flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[12.5px] transition-colors hover:bg-white/[0.04]">
-                                    {s.done ? <CheckCircle2 size={15} className="text-[#34D399]" /> : <Circle size={15} className="text-white/30" />}
-                                    <span className={s.done ? "font-semibold text-[#6EE7B7]" : "text-white/75"}>{s.label}</span>
-                                    <ArrowRight size={13} className="ml-auto text-white/30" />
+                                <Link href={`${m.base}/settings`} className="glass-inset flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[12.5px] transition-colors hover:bg-tint/[0.04]">
+                                    {s.done ? <CheckCircle2 size={15} className="text-success" /> : <Circle size={15} className="text-fg-4" />}
+                                    <span className={s.done ? "font-semibold text-success" : "text-fg-2"}>{s.label}</span>
+                                    <ArrowRight size={13} className="ml-auto text-fg-4" />
                                 </Link>
                             </li>
                         ))}
@@ -204,13 +204,13 @@ function MessageList({ channel, items }: { channel: ChannelKey; items: Msg[] }) 
             {items.map((x) => (
                 <div key={x.id} className="py-2.5">
                     <button type="button" onClick={() => setOpen(open === x.id ? null : x.id)} className="flex w-full items-center gap-3 text-left">
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full" style={{ background: x.direction === "inbound" ? "rgba(52,211,153,0.15)" : "rgba(96,165,250,0.15)", color: x.direction === "inbound" ? "#34D399" : "#93C5FD" }}>
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full" style={{ background: x.direction === "inbound" ? "rgba(52,211,153,0.15)" : "rgba(96,165,250,0.15)", color: x.direction === "inbound" ? "#10B981" : "rgb(var(--brand))" }}>
                             {x.direction === "inbound" ? <Reply size={13} /> : <Send size={13} />}
                         </span>
                         <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[13px] font-semibold text-white">
+                            <span className="block truncate text-[13px] font-semibold text-fg">
                                 {x.contact_name || x.contact || "Unknown"}
-                                {x.contact_name && x.contact ? <span className="font-normal text-white/40"> · {x.contact}</span> : null}
+                                {x.contact_name && x.contact ? <span className="font-normal text-fg-3"> · {x.contact}</span> : null}
                             </span>
                             <span className="block truncate text-[12px]" style={{ color: "var(--text-3)" }}>
                                 {channel === "email" && x.subject ? `${x.subject} — ` : ""}
@@ -218,13 +218,13 @@ function MessageList({ channel, items }: { channel: ChannelKey; items: Msg[] }) 
                             </span>
                         </span>
                         <Badge tone={STATUS_TONE[x.status] ?? "slate"}>{x.status}</Badge>
-                        <span className="hidden w-[120px] text-right text-[11.5px] text-white/40 md:block">{fmtDate(x.sent_at, true)}</span>
+                        <span className="hidden w-[120px] text-right text-[11.5px] text-fg-3 md:block">{fmtDate(x.sent_at, true)}</span>
                     </button>
                     {open === x.id && (
-                        <div className="glass-inset ml-10 mt-2 whitespace-pre-wrap rounded-xl px-3.5 py-2.5 text-[12.5px] leading-relaxed text-white/80">
-                            {x.sender && <p className="mb-1 text-[11px] text-white/40">{x.direction === "outbound" ? `From ${x.sender}` : `To ${x.sender}`}</p>}
+                        <div className="glass-inset ml-10 mt-2 whitespace-pre-wrap rounded-xl px-3.5 py-2.5 text-[12.5px] leading-relaxed text-fg">
+                            {x.sender && <p className="mb-1 text-[11px] text-fg-3">{x.direction === "outbound" ? `From ${x.sender}` : `To ${x.sender}`}</p>}
                             {x.body || "(empty)"}
-                            {x.error && <p className="mt-2 text-[12px] text-[#FCA5A5]">{x.error}</p>}
+                            {x.error && <p className="mt-2 text-[12px] text-danger">{x.error}</p>}
                         </div>
                     )}
                 </div>
@@ -298,7 +298,7 @@ export function ChannelMessages({ channel }: { channel: ChannelKey }) {
                 <div className="flex flex-1 gap-2 md:justify-end">
                     <Select className="w-[180px]" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: "", label: "Any status" }, ...statuses.map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))]} />
                     <div className="relative w-full max-w-[280px]">
-                        <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/35" />
+                        <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-fg-3" />
                         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={channel === "email" ? "Search name, e-mail, subject" : "Search name or number"} className="pl-8" />
                     </div>
                 </div>

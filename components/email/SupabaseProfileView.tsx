@@ -306,8 +306,8 @@ export function SupabaseProfileView({
   if (isLoading) {
     return (
       <div className="max-w-5xl mx-auto space-y-5">
-        <div className="h-36 rounded-2xl border border-[#27272A] skeleton-shimmer" />
-        <div className="h-64 rounded-2xl border border-[#27272A] skeleton-shimmer" />
+        <div className="h-36 rounded-2xl border border-line skeleton-shimmer" />
+        <div className="h-64 rounded-2xl border border-line skeleton-shimmer" />
       </div>
     );
   }
@@ -315,7 +315,7 @@ export function SupabaseProfileView({
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-12">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#27272A] pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-line pb-5">
         <div className="flex items-center gap-3.5 min-w-0">
           {avatarUrl ? (
             <img
@@ -324,18 +324,18 @@ export function SupabaseProfileView({
               className="w-12 h-12 rounded-2xl object-cover border border-blue-500/30 shrink-0"
             />
           ) : (
-            <div className="w-12 h-12 rounded-2xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-base font-bold text-blue-300 shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-base font-bold text-brand shrink-0">
               {initials}
             </div>
           )}
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-white tracking-tight truncate">
+            <h2 className="text-lg font-semibold text-fg tracking-tight truncate">
               {fullName || 'Account Profile & Notification Preferences'}
             </h2>
-            <p className="text-xs text-zinc-400 font-mono truncate flex items-center gap-1.5">
+            <p className="text-xs text-fg-3 font-mono truncate flex items-center gap-1.5">
               <span className="truncate">{email}</span> ·{' '}
               <span className="inline-flex items-center gap-1">
-                Role: <span className="text-zinc-200 uppercase">{workspaceRole}</span>
+                Role: <span className="text-fg ">{workspaceRole}</span>
                 {!canEditWorkspace && <InfoTooltip content="Requires Workspace Admin or Owner permission" />}
               </span>
             </p>
@@ -346,15 +346,15 @@ export function SupabaseProfileView({
           <button
             type="button"
             onClick={onOpenSecurityModal}
-            className="px-3.5 py-2 rounded-xl bg-[#18181B] border border-[#27272A] hover:border-blue-500/40 text-xs font-medium text-zinc-200 inline-flex items-center gap-2 transition-colors"
+            className="px-3.5 py-2 rounded-xl bg-surface-2 border border-line hover:border-blue-500/40 text-xs font-medium text-fg inline-flex items-center gap-2 transition-colors"
           >
-            <Shield className="w-3.5 h-3.5 text-blue-400" />
+            <Shield className="w-3.5 h-3.5 text-brand" />
             Account Security &amp; 2FA
           </button>
           <button
             type="button"
             onClick={handleLocalSignOut}
-            className="px-3.5 py-2 rounded-xl bg-[#18181B] border border-[#27272A] hover:border-rose-500/40 text-xs font-medium text-rose-400 hover:bg-rose-500/10 inline-flex items-center gap-2 transition-colors"
+            className="px-3.5 py-2 rounded-xl bg-surface-2 border border-line hover:border-rose-500/40 text-xs font-medium text-danger hover:bg-rose-500/10 inline-flex items-center gap-2 transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Sign Out</span>
@@ -368,14 +368,14 @@ export function SupabaseProfileView({
           aria-live="polite"
           className={`fixed bottom-5 right-5 z-50 max-w-md p-3.5 rounded-xl border text-xs shadow-2xl flex items-center gap-2.5 ${
             toast.type === 'success'
-              ? 'bg-[#101013] border-emerald-500/40 text-emerald-300'
-              : 'bg-[#101013] border-rose-500/40 text-rose-300'
+              ? 'bg-surface border-emerald-500/40 text-success'
+              : 'bg-surface border-rose-500/40 text-danger'
           }`}
         >
           {toast.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-success" />
           ) : (
-            <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+            <AlertCircle className="w-4 h-4 shrink-0 text-danger" />
           )}
           <span>{toast.message}</span>
         </div>
@@ -384,28 +384,28 @@ export function SupabaseProfileView({
       <form onSubmit={handleSaveProfile} className="space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Card 1: Personal Profile */}
-          <div className="rounded-2xl bg-[#111113] border border-[#27272A] p-6 space-y-4">
-            <div className="flex items-center gap-2 border-b border-[#27272A] pb-3">
-              <User className="w-4 h-4 text-blue-400" />
-              <h3 className="text-sm font-semibold text-white">Personal Information</h3>
+          <div className="rounded-2xl bg-surface border border-line p-6 space-y-4">
+            <div className="flex items-center gap-2 border-b border-line pb-3">
+              <User className="w-4 h-4 text-brand" />
+              <h3 className="text-sm font-semibold text-fg">Personal Information</h3>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#09090B] border border-[#27272A] flex flex-wrap items-center justify-between gap-3">
+            <div className="p-3.5 rounded-xl bg-canvas border border-line flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 {avatarUrl ? (
                   <img
                     src={avatarUrl}
                     alt={fullName || email || 'Profile picture'}
-                    className="w-11 h-11 rounded-full object-cover border border-white/[0.14] shrink-0"
+                    className="w-11 h-11 rounded-full object-cover border border-tint/[0.14] shrink-0"
                   />
                 ) : (
-                  <div className="w-11 h-11 rounded-full bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-sm font-bold text-blue-300 shrink-0">
+                  <div className="w-11 h-11 rounded-full bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-sm font-bold text-brand shrink-0">
                     {initials}
                   </div>
                 )}
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-white">Profile Picture</div>
-                  <div className="text-[11px] text-zinc-400">
+                  <div className="text-xs font-medium text-fg">Profile Picture</div>
+                  <div className="text-[11px] text-fg-3">
                     PNG, JPG, or WebP up to 2 MB · Defaults to character icon
                   </div>
                 </div>
@@ -422,9 +422,9 @@ export function SupabaseProfileView({
                   type="button"
                   disabled={isUploadingAvatar}
                   onClick={() => avatarInputRef.current?.click()}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] hover:border-blue-500/40 text-xs font-medium text-zinc-200 inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                  className="px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-blue-500/40 text-xs font-medium text-fg inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
                 >
-                  <Camera className="w-3.5 h-3.5 text-blue-400" />
+                  <Camera className="w-3.5 h-3.5 text-brand" />
                   {isUploadingAvatar ? 'Uploading...' : avatarUrl ? 'Change' : 'Upload Photo'}
                 </button>
                 {avatarUrl && (
@@ -433,7 +433,7 @@ export function SupabaseProfileView({
                     disabled={isUploadingAvatar}
                     onClick={handleRemoveAvatar}
                     aria-label="Remove profile picture"
-                    className="px-2.5 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] hover:border-rose-500/40 text-xs font-medium text-rose-400 hover:bg-rose-500/10 inline-flex items-center gap-1 transition-colors disabled:opacity-50"
+                    className="px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-rose-500/40 text-xs font-medium text-danger hover:bg-rose-500/10 inline-flex items-center gap-1 transition-colors disabled:opacity-50"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Remove
@@ -443,29 +443,29 @@ export function SupabaseProfileView({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300 block">Full Name</label>
+              <label className="text-xs font-medium text-fg-2 block">Full Name</label>
               <input
                 type="text"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="e.g. Alex Rivera"
-                className="w-full px-3 py-2 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
+                className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300 block">Account Email (Read-only)</label>
+              <label className="text-xs font-medium text-fg-2 block">Account Email (Read-only)</label>
               <input
                 type="email"
                 value={email}
                 readOnly
                 disabled
-                className="w-full px-3 py-2 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-zinc-400 font-mono cursor-not-allowed"
+                className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-xs text-fg-3 font-mono cursor-not-allowed"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300 block">Default Timezone</label>
+              <label className="text-xs font-medium text-fg-2 block">Default Timezone</label>
               <Select
                 value={defaultTimezone}
                 onValueChange={setDefaultTimezone}
@@ -475,19 +475,19 @@ export function SupabaseProfileView({
           </div>
 
           {/* Card 2: Workspace & Plan Quotas */}
-          <div className="rounded-2xl bg-[#111113] border border-[#27272A] p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-[#27272A] pb-3">
+          <div className="rounded-2xl bg-surface border border-line p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-line pb-3">
               <div className="flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-blue-400" />
-                <h3 className="text-sm font-semibold text-white">Workspace &amp; Plan Quotas</h3>
+                <Building2 className="w-4 h-4 text-brand" />
+                <h3 className="text-sm font-semibold text-fg">Workspace &amp; Plan Quotas</h3>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-blue-600/15 border border-blue-500/30 text-[10px] font-mono uppercase text-blue-300">
+              <span className="px-2 py-0.5 rounded-full bg-blue-600/15 border border-blue-500/30 text-[10px] font-mono uppercase text-brand">
                 {usage?.plan_tier || 'free'} plan
               </span>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300 block">
+              <label className="text-xs font-medium text-fg-2 block">
                 Workspace Name {!canEditWorkspace && '(Owner / Admin only)'}
               </label>
               <input
@@ -495,12 +495,12 @@ export function SupabaseProfileView({
                 value={workspaceName}
                 onChange={(e) => setWorkspaceName(e.target.value)}
                 disabled={!canEditWorkspace}
-                className="w-full px-3 py-2 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white focus:outline-none focus:border-blue-500 disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500 disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300 block" htmlFor="workspace-physical-address">
+              <label className="text-xs font-medium text-fg-2 block" htmlFor="workspace-physical-address">
                 Legal Mailing Address (CAN-SPAM / Compliance) {!canEditWorkspace && '(Owner / Admin only)'}
               </label>
               <textarea
@@ -510,21 +510,21 @@ export function SupabaseProfileView({
                 onChange={(e) => setPhysicalAddress(e.target.value)}
                 disabled={!canEditWorkspace}
                 placeholder="e.g. ScalePods Inc., 548 Market St #41290, San Francisco, CA 94104"
-                className="w-full px-3 py-2 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-blue-500 disabled:opacity-60 disabled:cursor-not-allowed resize-none"
+                className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500 disabled:opacity-60 disabled:cursor-not-allowed resize-none"
               />
-              <p className="text-[11px] text-zinc-500">
-                Available as <code className="text-zinc-300">{'{{physical_address}}'}</code> and auto-appended when Physical Address Footer is enabled in Campaign Settings.
+              <p className="text-[11px] text-fg-3">
+                Available as <code className="text-fg-2">{'{{physical_address}}'}</code> and auto-appended when Physical Address Footer is enabled in Campaign Settings.
               </p>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300 block">Workspace ID</label>
+              <label className="text-xs font-medium text-fg-2 block">Workspace ID</label>
               <div className="flex items-center gap-2">
                 <input
                   type="text"
                   value={workspaceId}
                   readOnly
-                  className="flex-1 px-3 py-2 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-zinc-400 font-mono"
+                  className="flex-1 px-3 py-2 rounded-lg bg-canvas border border-line text-xs text-fg-3 font-mono"
                 />
                 <button
                   type="button"
@@ -533,9 +533,9 @@ export function SupabaseProfileView({
                     setCopiedId(true);
                     setTimeout(() => setCopiedId(false), 1500);
                   }}
-                  className="px-3 py-2 rounded-lg bg-[#18181B] border border-[#27272A] hover:border-zinc-500 text-xs text-zinc-300 inline-flex items-center gap-1.5"
+                  className="px-3 py-2 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-xs text-fg-2 inline-flex items-center gap-1.5"
                 >
-                  {copiedId ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedId ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5" />}
                   {copiedId ? 'Copied' : 'Copy'}
                 </button>
               </div>
@@ -556,12 +556,12 @@ export function SupabaseProfileView({
                   : Shield;
               const badgeCls =
                 planSlug === 'enterprise_monthly'
-                  ? 'bg-amber-500/15 text-amber-200 border-amber-400/35'
+                  ? 'bg-amber-500/15 text-warning border-amber-400/35'
                   : planSlug === 'pro_monthly'
-                  ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/35'
+                  ? 'bg-indigo-500/20 text-brand border-indigo-400/35'
                   : planSlug === 'basic_monthly'
-                  ? 'bg-blue-500/15 text-blue-300 border-blue-500/30'
-                  : 'bg-zinc-800/70 text-zinc-300 border-zinc-700';
+                  ? 'bg-blue-500/15 text-brand border-blue-500/30'
+                  : 'bg-surface-3/70 text-fg-2 border-tint/[0.16]';
               const pillText =
                 subStatus === 'halted'
                   ? 'HALTED'
@@ -573,7 +573,7 @@ export function SupabaseProfileView({
                   ? 'ACTIVE'
                   : subStatus.toUpperCase();
               return (
-                <div className="p-3.5 rounded-xl bg-[#09090B] border border-[#27272A] flex flex-wrap items-center justify-between gap-3">
+                <div className="p-3.5 rounded-xl bg-canvas border border-line flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
@@ -582,11 +582,11 @@ export function SupabaseProfileView({
                         <TierIcon className="w-3.5 h-3.5" />
                         <span>{entitlements.effective_plan?.name || 'Free'} Plan</span>
                       </span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/[0.05] text-zinc-300 border border-white/[0.08]">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-tint/[0.05] text-fg-2 border border-tint/[0.08]">
                         {pillText}
                       </span>
                     </div>
-                    <div className="text-[11px] text-zinc-400">
+                    <div className="text-[11px] text-fg-3">
                       {periodEnd
                         ? `${cancelEnd ? 'Ends on' : 'Renews on'} ${new Date(periodEnd).toLocaleDateString()}`
                         : 'Manage subscription, GSTIN details, Autopay & invoices'}
@@ -601,11 +601,11 @@ export function SupabaseProfileView({
                         window.location.href = '/dashboard/email?tab=settings&section=billing';
                       }
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-[#18181B] hover:bg-zinc-800 border border-[#27272A] text-xs font-medium text-white inline-flex items-center gap-1.5"
+                    className="px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-surface-3 border border-line text-xs font-medium text-fg inline-flex items-center gap-1.5"
                   >
-                    <CreditCard className="w-3.5 h-3.5 text-blue-400" />
+                    <CreditCard className="w-3.5 h-3.5 text-brand" />
                     <span>Manage Billing</span>
-                    <ArrowUpRight className="w-3 h-3 text-zinc-400" />
+                    <ArrowUpRight className="w-3 h-3 text-fg-3" />
                   </button>
                 </div>
               );
@@ -613,21 +613,21 @@ export function SupabaseProfileView({
 
             {usage && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 tabular-nums">
-                <div className="p-2.5 rounded-xl bg-[#09090B] border border-[#27272A]">
-                  <span className="text-[10px] text-zinc-500 block">Inboxes</span>
-                  <span className="text-xs font-semibold text-white font-mono">
+                <div className="p-2.5 rounded-xl bg-canvas border border-line">
+                  <span className="text-[10px] text-fg-3 block">Inboxes</span>
+                  <span className="text-xs font-semibold text-fg font-mono">
                     {usage.inboxes?.used ?? 0} / {formatQuotaLimit(usage.inboxes?.max ?? 5)}
                   </span>
                 </div>
-                <div className="p-2.5 rounded-xl bg-[#09090B] border border-[#27272A]">
-                  <span className="text-[10px] text-zinc-500 block">Active Leads</span>
-                  <span className="text-xs font-semibold text-white font-mono">
+                <div className="p-2.5 rounded-xl bg-canvas border border-line">
+                  <span className="text-[10px] text-fg-3 block">Active Leads</span>
+                  <span className="text-xs font-semibold text-fg font-mono">
                     {(usage.leads?.used ?? 0).toLocaleString()} / {formatQuotaLimit(usage.leads?.max ?? 1000)}
                   </span>
                 </div>
-                <div className="p-2.5 rounded-xl bg-[#09090B] border border-[#27272A]">
-                  <span className="text-[10px] text-zinc-500 block">Monthly Sends</span>
-                  <span className="text-xs font-semibold text-white font-mono">
+                <div className="p-2.5 rounded-xl bg-canvas border border-line">
+                  <span className="text-[10px] text-fg-3 block">Monthly Sends</span>
+                  <span className="text-xs font-semibold text-fg font-mono">
                     {(usage.monthly_sends?.used ?? 0).toLocaleString()} / {formatQuotaLimit(usage.monthly_sends?.max ?? 5000)}
                   </span>
                 </div>
@@ -635,22 +635,22 @@ export function SupabaseProfileView({
             )}
 
             {creditWallet && (
-              <div className="p-3 rounded-xl bg-[#09090B] border border-blue-500/25 space-y-2">
+              <div className="p-3 rounded-xl bg-canvas border border-blue-500/25 space-y-2">
                 <div className="flex items-center justify-between text-xs tabular-nums">
-                  <span className="font-medium text-white">Verification Credit Wallet</span>
-                  <span className="px-2 py-0.5 rounded-full bg-blue-600/15 border border-blue-500/30 text-blue-300 font-semibold">
+                  <span className="font-medium text-fg">Verification Credit Wallet</span>
+                  <span className="px-2 py-0.5 rounded-full bg-blue-600/15 border border-blue-500/30 text-brand font-semibold">
                     {creditWallet.balance.toLocaleString()} available
                   </span>
                 </div>
-                <div className="text-[11px] text-zinc-400 tabular-nums">
+                <div className="text-[11px] text-fg-3 tabular-nums">
                   Lifetime used: {creditWallet.lifetime_used.toLocaleString()} credits · 1 credit = 1 email verification
                 </div>
                 {creditTxns.length > 0 && (
-                  <div className="pt-1.5 border-t border-white/[0.06] space-y-1">
+                  <div className="pt-1.5 border-t border-tint/[0.06] space-y-1">
                     {creditTxns.slice(0, 3).map((tx: any) => (
-                      <div key={tx.id} className="flex items-center justify-between text-[11px] text-zinc-400 tabular-nums">
+                      <div key={tx.id} className="flex items-center justify-between text-[11px] text-fg-3 tabular-nums">
                         <span className="truncate">{tx.reason}</span>
-                        <span className={tx.type === 'refund' || tx.type === 'grant' ? 'text-emerald-400' : 'text-zinc-300'}>
+                        <span className={tx.type === 'refund' || tx.type === 'grant' ? 'text-success' : 'text-fg-2'}>
                           {tx.type === 'deduct' ? '-' : '+'}
                           {tx.amount}
                         </span>
@@ -662,38 +662,38 @@ export function SupabaseProfileView({
             )}
 
             {storageOverview && (
-              <div className="p-3 rounded-xl bg-[#09090B] border border-[#27272A] space-y-2">
+              <div className="p-3 rounded-xl bg-canvas border border-line space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-white">Workspace Storage &amp; Retention</span>
-                  <span className="text-[10px] font-mono text-emerald-400">Auto-Pruning Active</span>
+                  <span className="font-medium text-fg">Workspace Storage &amp; Retention</span>
+                  <span className="text-[10px] font-mono text-success">Auto-Pruning Active</span>
                 </div>
                 <div className="grid grid-cols-4 gap-2 text-center">
-                  <div className="p-2 rounded-lg bg-[#111113] border border-white/[0.05]">
-                    <span className="text-[10px] text-zinc-500 block">Leads</span>
-                    <span className="text-xs font-semibold text-white font-mono tabular-nums">
+                  <div className="p-2 rounded-lg bg-surface border border-tint/[0.05]">
+                    <span className="text-[10px] text-fg-3 block">Leads</span>
+                    <span className="text-xs font-semibold text-fg font-mono tabular-nums">
                       {storageOverview.counts.leads.toLocaleString()}
                     </span>
                   </div>
-                  <div className="p-2 rounded-lg bg-[#111113] border border-white/[0.05]">
-                    <span className="text-[10px] text-zinc-500 block">Campaigns</span>
-                    <span className="text-xs font-semibold text-white font-mono tabular-nums">
+                  <div className="p-2 rounded-lg bg-surface border border-tint/[0.05]">
+                    <span className="text-[10px] text-fg-3 block">Campaigns</span>
+                    <span className="text-xs font-semibold text-fg font-mono tabular-nums">
                       {storageOverview.counts.campaigns.toLocaleString()}
                     </span>
                   </div>
-                  <div className="p-2 rounded-lg bg-[#111113] border border-white/[0.05]">
-                    <span className="text-[10px] text-zinc-500 block">KB Docs</span>
-                    <span className="text-xs font-semibold text-white font-mono tabular-nums">
+                  <div className="p-2 rounded-lg bg-surface border border-tint/[0.05]">
+                    <span className="text-[10px] text-fg-3 block">KB Docs</span>
+                    <span className="text-xs font-semibold text-fg font-mono tabular-nums">
                       {storageOverview.counts.kb_docs.toLocaleString()}
                     </span>
                   </div>
-                  <div className="p-2 rounded-lg bg-[#111113] border border-white/[0.05]">
-                    <span className="text-[10px] text-zinc-500 block">AI Sessions</span>
-                    <span className="text-xs font-semibold text-white font-mono tabular-nums">
+                  <div className="p-2 rounded-lg bg-surface border border-tint/[0.05]">
+                    <span className="text-[10px] text-fg-3 block">AI Sessions</span>
+                    <span className="text-xs font-semibold text-fg font-mono tabular-nums">
                       {storageOverview.counts.ai_sessions.toLocaleString()}
                     </span>
                   </div>
                 </div>
-                <div className="text-[11px] text-zinc-400 font-mono">
+                <div className="text-[11px] text-fg-3 font-mono">
                   {storageOverview.retention_policy}
                 </div>
               </div>
@@ -702,13 +702,13 @@ export function SupabaseProfileView({
         </div>
 
         {/* Card 3: Reply Notification Alerts */}
-        <div className="rounded-2xl bg-[#111113] border border-[#27272A] p-6 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#27272A] pb-4">
+        <div className="rounded-2xl bg-surface border border-line p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-4">
             <div className="flex items-center gap-2.5">
-              <Bell className="w-4 h-4 text-blue-400" />
+              <Bell className="w-4 h-4 text-brand" />
               <div>
-                <h3 className="text-sm font-semibold text-white">Reply Notification Preferences</h3>
-                <p className="text-xs text-zinc-400">
+                <h3 className="text-sm font-semibold text-fg">Reply Notification Preferences</h3>
+                <p className="text-xs text-fg-3">
                   Choose which reply categories send instant email alerts and which destination email receives them.
                 </p>
               </div>
@@ -717,78 +717,78 @@ export function SupabaseProfileView({
               type="button"
               disabled={isTestingNotif}
               onClick={handleSendTestNotification}
-              className="px-3.5 py-2 rounded-lg bg-[#18181B] border border-[#27272A] hover:border-blue-500/40 text-xs font-medium text-zinc-200 inline-flex items-center gap-1.5 self-start sm:self-auto disabled:opacity-50"
+              className="px-3.5 py-2 rounded-lg bg-surface-2 border border-line hover:border-blue-500/40 text-xs font-medium text-fg inline-flex items-center gap-1.5 self-start sm:self-auto disabled:opacity-50"
             >
-              {isTestingNotif ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5 text-blue-400" />}
+              {isTestingNotif ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5 text-brand" />}
               Send Test Notification
             </button>
           </div>
 
           <div className="space-y-1.5 max-w-lg">
-            <label className="text-xs font-medium text-zinc-300 block">Notification Email Address</label>
+            <label className="text-xs font-medium text-fg-2 block">Notification Email Address</label>
             <div className="relative">
-              <Mail className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Mail className="w-3.5 h-3.5 text-fg-3 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="email"
                 value={notifyEmail}
                 onChange={(e) => setNotifyEmail(e.target.value)}
                 placeholder="alerts@yourcompany.com"
-                className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white font-mono focus:outline-none focus:border-blue-500"
+                className="w-full pl-9 pr-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono focus:outline-none focus:border-blue-500"
               />
             </div>
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[11px] text-fg-3">
               Instant reply alerts are sent via your active connected workspace inbox with deduplication per message.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            <div className="p-3.5 rounded-xl bg-[#09090B] border border-[#27272A] flex items-start justify-between gap-3">
+            <div className="p-3.5 rounded-xl bg-canvas border border-line flex items-start justify-between gap-3">
               <div>
-                <div className="text-xs font-medium text-white">Positive Reply Alerts</div>
-                <div className="text-[11px] text-zinc-400 mt-0.5">
-                  Notify when AI classifies a reply as <span className="text-emerald-400">interested</span>,{' '}
-                  <span className="text-emerald-400">meeting_booked</span>, or <span className="text-emerald-400">won</span>.
+                <div className="text-xs font-medium text-fg">Positive Reply Alerts</div>
+                <div className="text-[11px] text-fg-3 mt-0.5">
+                  Notify when AI classifies a reply as <span className="text-success">interested</span>,{' '}
+                  <span className="text-success">meeting_booked</span>, or <span className="text-success">won</span>.
                 </div>
               </div>
               <Checkbox checked={notifyPositive} onCheckedChange={setNotifyPositive} />
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#09090B] border border-[#27272A] flex items-start justify-between gap-3">
+            <div className="p-3.5 rounded-xl bg-canvas border border-line flex items-start justify-between gap-3">
               <div>
-                <div className="text-xs font-medium text-white">Negative Reply Alerts</div>
-                <div className="text-[11px] text-zinc-400 mt-0.5">
-                  Notify when classified as <span className="text-rose-400">not_interested</span>,{' '}
-                  <span className="text-rose-400">wrong_person</span>, or opt-out.
+                <div className="text-xs font-medium text-fg">Negative Reply Alerts</div>
+                <div className="text-[11px] text-fg-3 mt-0.5">
+                  Notify when classified as <span className="text-danger">not_interested</span>,{' '}
+                  <span className="text-danger">wrong_person</span>, or opt-out.
                 </div>
               </div>
               <Checkbox checked={notifyNegative} onCheckedChange={setNotifyNegative} />
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#09090B] border border-[#27272A] flex items-start justify-between gap-3">
+            <div className="p-3.5 rounded-xl bg-canvas border border-line flex items-start justify-between gap-3">
               <div>
-                <div className="text-xs font-medium text-white">Out of Office (OOO) Alerts</div>
-                <div className="text-[11px] text-zinc-400 mt-0.5">
-                  Notify when an auto-responder <span className="text-amber-400">out_of_office</span> reply arrives.
+                <div className="text-xs font-medium text-fg">Out of Office (OOO) Alerts</div>
+                <div className="text-[11px] text-fg-3 mt-0.5">
+                  Notify when an auto-responder <span className="text-warning">out_of_office</span> reply arrives.
                 </div>
               </div>
               <Checkbox checked={notifyOoo} onCheckedChange={setNotifyOoo} />
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#09090B] border border-[#27272A] flex items-start justify-between gap-3">
+            <div className="p-3.5 rounded-xl bg-canvas border border-line flex items-start justify-between gap-3">
               <div>
-                <div className="text-xs font-medium text-white">All Inbound Replies</div>
-                <div className="text-[11px] text-zinc-400 mt-0.5">
+                <div className="text-xs font-medium text-fg">All Inbound Replies</div>
+                <div className="text-[11px] text-fg-3 mt-0.5">
                   Notify on every non-bounce prospect reply regardless of AI category.
                 </div>
               </div>
               <Checkbox checked={notifyAllReplies} onCheckedChange={setNotifyAllReplies} />
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#09090B] border border-[#27272A] flex items-start justify-between gap-3 md:col-span-2">
+            <div className="p-3.5 rounded-xl bg-canvas border border-line flex items-start justify-between gap-3 md:col-span-2">
               <div>
-                <div className="text-xs font-medium text-white">Account Disconnect Notifications</div>
-                <div className="text-[11px] text-zinc-400 mt-0.5">
-                  Alert this address if an inbox token expires (<code className="text-zinc-300">needs_reconnect</code>).
+                <div className="text-xs font-medium text-fg">Account Disconnect Notifications</div>
+                <div className="text-[11px] text-fg-3 mt-0.5">
+                  Alert this address if an inbox token expires (<code className="text-fg-2">needs_reconnect</code>).
                 </div>
               </div>
               <Checkbox checked={notifyDisconnect} onCheckedChange={setNotifyDisconnect} />
@@ -809,17 +809,17 @@ export function SupabaseProfileView({
       </form>
 
       {/* Recent Notification Dispatches */}
-      <div className="rounded-2xl bg-[#111113] border border-[#27272A] p-5 space-y-3">
-        <div className="flex items-center gap-2 text-xs font-semibold text-zinc-300">
-          <Clock className="w-3.5 h-3.5 text-zinc-400" />
+      <div className="rounded-2xl bg-surface border border-line p-5 space-y-3">
+        <div className="flex items-center gap-2 text-xs font-semibold text-fg-2">
+          <Clock className="w-3.5 h-3.5 text-fg-3" />
           Recent Notification Alerts
         </div>
         {notificationLogs.length === 0 ? (
-          <p className="text-xs text-zinc-500">No reply notifications dispatched yet.</p>
+          <p className="text-xs text-fg-3">No reply notifications dispatched yet.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="text-[11px] text-zinc-500 border-b border-[#27272A]">
+              <thead className="text-[11px] text-fg-3 border-b border-line">
                 <tr>
                   <th className="py-2 pr-4">Category</th>
                   <th className="py-2 pr-4">Prospect</th>
@@ -828,24 +828,24 @@ export function SupabaseProfileView({
                   <th className="py-2">Time</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#27272A]">
+              <tbody className="divide-y divide-line">
                 {notificationLogs.map((log) => (
                   <tr key={log.id}>
-                    <td className="py-2 pr-4 font-mono text-zinc-300">{log.category}</td>
-                    <td className="py-2 pr-4 text-zinc-300">{log.lead_email || '-'}</td>
-                    <td className="py-2 pr-4 font-mono text-zinc-300">{log.notify_email}</td>
+                    <td className="py-2 pr-4 font-mono text-fg-2">{log.category}</td>
+                    <td className="py-2 pr-4 text-fg-2">{log.lead_email || '-'}</td>
+                    <td className="py-2 pr-4 font-mono text-fg-2">{log.notify_email}</td>
                     <td className="py-2 pr-4">
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-mono ${
                           log.status === 'sent'
-                            ? 'bg-emerald-500/15 text-emerald-400'
-                            : 'bg-amber-500/15 text-amber-300'
+                            ? 'bg-emerald-500/15 text-success'
+                            : 'bg-amber-500/15 text-warning'
                         }`}
                       >
                         {log.status}
                       </span>
                     </td>
-                    <td className="py-2 text-zinc-500 font-mono">
+                    <td className="py-2 text-fg-3 font-mono">
                       {new Date(log.created_at).toLocaleString()}
                     </td>
                   </tr>

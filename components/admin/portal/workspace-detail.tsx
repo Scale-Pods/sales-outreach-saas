@@ -115,10 +115,10 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
             {tab === "overview" && (
                 <div className="space-y-5">
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-                        <StatCard label="Voice agents" value={d.agents.length} icon={Bot} accent="#A78BFA" hint={`${d.agents.filter((a: any) => a.status === "live").length} live`} />
-                        <StatCard label="Campaigns" value={d.campaigns.length} icon={Megaphone} accent="#C4B5FD" hint={`${em.campaigns} with e-mail steps`} />
-                        <StatCard label="Failed calls" value={failed} icon={Phone} accent="#F87171" hint="In the latest 40 attempts" />
-                        <StatCard label="Inboxes" value={em.inboxes.length} icon={Inbox} accent="#60A5FA" hint={`${em.sent7} sent · ${em.replies7} replies in 7 days`} />
+                        <StatCard label="Voice agents" value={d.agents.length} icon={Bot} accent="#8B5CF6" hint={`${d.agents.filter((a: any) => a.status === "live").length} live`} />
+                        <StatCard label="Campaigns" value={d.campaigns.length} icon={Megaphone} accent="rgb(var(--violet))" hint={`${em.campaigns} with e-mail steps`} />
+                        <StatCard label="Failed calls" value={failed} icon={Phone} accent="#EF4444" hint="In the latest 40 attempts" />
+                        <StatCard label="Inboxes" value={em.inboxes.length} icon={Inbox} accent="#3B82F6" hint={`${em.sent7} sent · ${em.replies7} replies in 7 days`} />
                         <StatCard label="Open tickets" value={openTickets} icon={LifeBuoy} accent="#F59E0B" hint={`${(d.tickets ?? []).length} in total`} />
                     </div>
                     <Card title="Enter this workspace" description="Opens the customer app as this client, on the page you pick. Everything you change applies to them, and it is written to the audit log." icon={LogIn} accent={ACCENT}>
@@ -132,7 +132,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                         <p className="mt-3 text-[11.5px]" style={{ color: "var(--text-3)" }}>Email pages use the client's own login, so for e-mail use the Email tab here (inboxes, queue, campaigns, billing).</p>
                     </Card>
                     <div className="grid gap-5 lg:grid-cols-2">
-                        <Card title="Calling" description="Pause stops new calls at once; live calls finish. Concurrency stays a database-only change." icon={Phone} accent="#A78BFA">
+                        <Card title="Calling" description="Pause stops new calls at once; live calls finish. Concurrency stays a database-only change." icon={Phone} accent="#8B5CF6">
                             {!s ? (
                                 <p className="text-[13px]" style={{ color: "var(--text-3)" }}>Voice is not set up for this workspace yet.</p>
                             ) : (
@@ -154,7 +154,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                             <div className="space-y-2">
                                 {rename === null ? (
                                     <div className="flex items-center justify-between gap-2">
-                                        <p className="text-[13px] text-white">{w.name}</p>
+                                        <p className="text-[13px] text-fg">{w.name}</p>
                                         <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setRename(w.name)}>Rename</Button>
                                     </div>
                                 ) : (
@@ -166,7 +166,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                                 )}
                                 <CopyField label="Workspace id" value={w.id} />
                                 <CopyField label="Owner user id" value={w.owner_id ?? ""} />
-                                <Link href={`/admin/email/workspaces/${w.id}`} className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#93C5FD] hover:underline">
+                                <Link href={`/admin/email/workspaces/${w.id}`} className="inline-flex items-center gap-1 text-[12px] font-semibold text-success hover:underline">
                                     Billing, plan override and the full e-mail inspector <ExternalLink size={11} />
                                 </Link>
                             </div>
@@ -189,7 +189,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                                 {d.credentials.map((c: any) => (
                                     <div key={c.provider + c.label} className="glass-inset rounded-xl p-3">
                                         <div className="flex items-center justify-between gap-2">
-                                            <p className="text-[13px] font-semibold capitalize text-white">{c.provider} <St s={c.status ?? "saved"} /></p>
+                                            <p className="text-[13px] font-semibold capitalize text-fg">{c.provider} <St s={c.status ?? "saved"} /></p>
                                             {(c.provider === "vapi" || c.provider === "twilio") && <Button size="sm" variant="ghost" onClick={() => reveal(c.provider)}>Reveal</Button>}
                                         </div>
                                         <pre className="mt-2 whitespace-pre-wrap break-all font-mono text-[11.5px]" style={{ color: "var(--text-2)" }}>{revealed[c.provider] ?? JSON.stringify(c.values, null, 2)}</pre>
@@ -204,15 +204,15 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                                 )}
                             </div>
                         </Card>
-                        <Card title="Calling settings" icon={Phone} accent="#A78BFA">
+                        <Card title="Calling settings" icon={Phone} accent="#8B5CF6">
                             {!s ? (
                                 <p className="text-[13px]" style={{ color: "var(--text-3)" }}>Not set up.</p>
                             ) : (
                                 <div className="grid gap-2 text-[12px] sm:grid-cols-2">
                                     {["enabled", "paused", "max_concurrent", "concurrency_unlocked", "daily_cap", "timezone", "call_days", "call_window_start", "call_window_end", "ring_timeout_seconds", "max_call_seconds", "short_call_seconds", "stop_on_positive", "stop_on_dnd", "default_assistant_id", "default_phone_number_id"].map((k) => (
                                         <div key={k} className="glass-inset rounded-lg px-3 py-2">
-                                            <p className="text-[10.5px] uppercase tracking-[0.06em]" style={{ color: "var(--text-3)" }}>{k.replace(/_/g, " ")}</p>
-                                            <p className="mt-0.5 truncate text-white" title={String(s[k] ?? "")}>{Array.isArray(s[k]) ? s[k].join(", ") : String(s[k] ?? "—")}</p>
+                                            <p className="text-[11.5px] " style={{ color: "var(--text-3)" }}>{k.replace(/_/g, " ")}</p>
+                                            <p className="mt-0.5 truncate text-fg" title={String(s[k] ?? "")}>{Array.isArray(s[k]) ? s[k].join(", ") : String(s[k] ?? "—")}</p>
                                         </div>
                                     ))}
                                 </div>
@@ -226,7 +226,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                                 <Row
                                     key={a.id}
                                     cells={[
-                                        <span key="n" className="text-white">{a.name}<br /><Mono v={a.id} /></span>,
+                                        <span key="n" className="text-fg">{a.name}<br /><Mono v={a.id} /></span>,
                                         <St key="s" s={a.status} />,
                                         <Mono key="a" v={a.vapi_assistant_id} />,
                                         <Mono key="p" v={a.phone_number_id} />,
@@ -286,7 +286,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                     <Section title={`Campaigns (${d.campaigns.length})`}>
                         <Table head={["Campaign", "Status", "Voice", "E-mail steps", "Assistant", "Created"]}>
                             {d.campaigns.map((c: any) => (
-                                <Row key={c.id} cells={[<span key="n" className="text-white">{c.name}<br /><Mono v={c.id} /></span>, <St key="s" s={c.status} />, c.voice_enabled ? "on" : "off", c.email ? "yes" : "no", <Mono key="a" v={c.voice_assistant_id} />, fmtDate(c.created_at)]} />
+                                <Row key={c.id} cells={[<span key="n" className="text-fg">{c.name}<br /><Mono v={c.id} /></span>, <St key="s" s={c.status} />, c.voice_enabled ? "on" : "off", c.email ? "yes" : "no", <Mono key="a" v={c.voice_assistant_id} />, fmtDate(c.created_at)]} />
                             ))}
                         </Table>
                     </Section>
@@ -328,7 +328,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                         <div className="space-y-2">
                             {(d.appSettings ?? []).map((r: any) => (
                                 <details key={r.key} className="glass-inset rounded-xl px-3 py-2">
-                                    <summary className="cursor-pointer text-[12.5px] font-semibold text-white">{r.key} <span className="font-normal text-white/40">· {fmtDate(r.updated_at, true)}</span></summary>
+                                    <summary className="cursor-pointer text-[12.5px] font-semibold text-fg">{r.key} <span className="font-normal text-fg-3">· {fmtDate(r.updated_at, true)}</span></summary>
                                     <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-all font-mono text-[11.5px]" style={{ color: "var(--text-2)" }}>{JSON.stringify(r.value, null, 2)}</pre>
                                 </details>
                             ))}
@@ -340,11 +340,11 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
             {tab === "email" && (
                 <div className="space-y-5">
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-                        <StatCard label="Inboxes" value={em.inboxes.length} icon={Inbox} accent="#60A5FA" hint={`${em.inboxes.filter((i: any) => i.connection_status === "needs_reconnect" || i.status === "error").length} need attention`} />
-                        <StatCard label="E-mail campaigns" value={em.campaigns} icon={Megaphone} accent="#93C5FD" />
-                        <StatCard label="Sent (7 days)" value={em.sent7} icon={Mail} accent="#60A5FA" />
-                        <StatCard label="Replies (7 days)" value={em.replies7} icon={Mail} accent="#34D399" hint={`${em.unread} unread`} />
-                        <StatCard label="Bounced (7 days)" value={em.bounced7} icon={Mail} accent="#F87171" />
+                        <StatCard label="Inboxes" value={em.inboxes.length} icon={Inbox} accent="#3B82F6" hint={`${em.inboxes.filter((i: any) => i.connection_status === "needs_reconnect" || i.status === "error").length} need attention`} />
+                        <StatCard label="E-mail campaigns" value={em.campaigns} icon={Megaphone} accent="rgb(var(--brand))" />
+                        <StatCard label="Sent (7 days)" value={em.sent7} icon={Mail} accent="#3B82F6" />
+                        <StatCard label="Replies (7 days)" value={em.replies7} icon={Mail} accent="#10B981" hint={`${em.unread} unread`} />
+                        <StatCard label="Bounced (7 days)" value={em.bounced7} icon={Mail} accent="#EF4444" />
                     </div>
                     <Callout tone="blue" title="E-mail fixes">
                         Re-queue stuck sends, test an inbox, inspect and pause campaigns, reveal lead data and override billing in the e-mail inspector. It asks for your 2FA code (stronger protection because it can read client mail data).
@@ -356,7 +356,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                     <Section title={`Inboxes (${em.inboxes.length})`}>
                         <Table head={["Inbox", "Provider", "Connection", "Active", "Sent today", "Error", "Updated"]} empty="No inboxes connected.">
                             {em.inboxes.map((i: any) => (
-                                <Row key={i.id} cells={[<span key="n" className="text-white">{i.email}<br /><span className="text-[11px]" style={{ color: "var(--text-3)" }}>{i.display_name ?? ""}</span></span>, i.provider.replace(/_/g, " "), <St key="c" s={i.connection_status ?? i.status} />, i.is_active ? "yes" : "no", `${i.emails_sent_today ?? 0} / ${i.daily_send_limit ?? "—"}`, <Err key="e" v={i.last_error} />, fmtDate(i.updated_at, true)]} />
+                                <Row key={i.id} cells={[<span key="n" className="text-fg">{i.email}<br /><span className="text-[11px]" style={{ color: "var(--text-3)" }}>{i.display_name ?? ""}</span></span>, i.provider.replace(/_/g, " "), <St key="c" s={i.connection_status ?? i.status} />, i.is_active ? "yes" : "no", `${i.emails_sent_today ?? 0} / ${i.daily_send_limit ?? "—"}`, <Err key="e" v={i.last_error} />, fmtDate(i.updated_at, true)]} />
                             ))}
                         </Table>
                     </Section>
@@ -372,7 +372,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                             <Row
                                 key={m.user_id}
                                 cells={[
-                                    <span key="e" className="text-white">{m.email ?? "—"}<br /><Mono v={m.user_id} /></span>,
+                                    <span key="e" className="text-fg">{m.email ?? "—"}<br /><Mono v={m.user_id} /></span>,
                                     m.role,
                                     m.guide ? `${m.guide.status ?? "—"}${m.guide.stepId ? ` · ${m.guide.stepId}` : ""}` : "—",
                                     fmtDate(m.created_at),
@@ -395,7 +395,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
             )}
 
             {tab === "danger" && (
-                <Card title="Delete this workspace" description="Permanently deletes the workspace and everything in it: agents, knowledge base, campaigns, leads, calls, recordings and saved API keys. Assistants and numbers in the client's own Vapi / Twilio accounts are not touched." icon={Trash2} accent="#F87171">
+                <Card title="Delete this workspace" description="Permanently deletes the workspace and everything in it: agents, knowledge base, campaigns, leads, calls, recordings and saved API keys. Assistants and numbers in the client's own Vapi / Twilio accounts are not touched." icon={Trash2} accent="#EF4444">
                     <Button variant="danger" icon={Trash2} onClick={() => setDel(true)}>Delete workspace…</Button>
                 </Card>
             )}

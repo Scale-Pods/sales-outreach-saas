@@ -910,10 +910,13 @@ const DOMAIN_TOOL_ALLOWLIST: Record<CopilotIntentDomain, string[]> = {
 
 export function getAllowedToolsForDomain<T extends { function?: { name?: string } }>(
   domain: CopilotIntentDomain,
-  allTools: T[]
+  allTools: T[],
+  extraToolNames?: Set<string>
 ): T[] {
   const allowed = new Set(DOMAIN_TOOL_ALLOWLIST[domain] || DOMAIN_TOOL_ALLOWLIST.campaign_ops);
-  const filtered = allTools.filter((t) => t?.function?.name && allowed.has(t.function.name));
+  const filtered = allTools.filter(
+    (t) => t?.function?.name && (allowed.has(t.function.name) || extraToolNames?.has(t.function.name))
+  );
   return filtered.length > 0 ? filtered : allTools;
 }
 

@@ -9,9 +9,9 @@ const buttonVariants = cva(
         variants: {
             variant: {
                 default:
-                    "bg-apple-blue text-white shadow-sm hover:bg-apple-blue/90 active:scale-[0.97]",
+                    "bg-apple-blue text-fg shadow-sm hover:bg-apple-blue/90 active:scale-[0.97]",
                 destructive:
-                    "bg-apple-red text-white shadow-sm hover:bg-apple-red/90 active:scale-[0.97]",
+                    "bg-apple-red text-fg shadow-sm hover:bg-apple-red/90 active:scale-[0.97]",
                 outline:
                     "border border-hairline text-label bg-glass-bg backdrop-blur-[20px] shadow-sm hover:bg-fill-secondary/60 active:scale-[0.97]",
                 secondary:

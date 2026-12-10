@@ -40,34 +40,24 @@ export default function ResetPasswordPage() {
     return (
         <div
             className="min-h-screen flex items-center justify-center p-6"
-            style={{ background: '#131316' }}
+            style={{ background: 'rgb(var(--canvas))' }}
         >
-            {/* ambient glow */}
-            <div className="fixed inset-0 pointer-events-none overflow-hidden">
-                <div className="absolute top-[-20%] left-1/2 -translate-x-1/2 w-[600px] h-[400px] rounded-full"
-                    style={{ background: 'radial-gradient(ellipse, rgba(0,102,255,0.12) 0%, transparent 70%)' }} />
-                <div className="absolute bottom-[-10%] right-[-10%] w-[400px] h-[400px] rounded-full"
-                    style={{ background: 'radial-gradient(ellipse, rgba(0,196,140,0.08) 0%, transparent 70%)' }} />
-            </div>
 
             <div className="relative w-full max-w-[420px]">
                 {/* Card */}
                 <div
                     className="relative rounded-3xl overflow-hidden"
                     style={{
-                        background: 'rgba(28,28,32,0.85)',
+                        background: 'rgb(var(--surface))',
                         backdropFilter: 'blur(40px)',
                         WebkitBackdropFilter: 'blur(40px)',
-                        border: '1px solid rgba(255,255,255,0.08)',
-                        boxShadow: '0 2px 4px rgba(0,0,0,0.3), 0 16px 48px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.08)',
+                        border: '1px solid rgb(var(--tint) / 0.08)',
+                        boxShadow: 'var(--shadow-lg)',
                     }}
                 >
-                    {/* top highlight line */}
-                    <div className="absolute top-0 inset-x-0 h-px"
-                        style={{ background: 'linear-gradient(90deg, transparent, rgba(0,102,255,0.5), transparent)' }} />
 
                     <div className="p-8 pt-9 space-y-7">
-                        {/* ScalePods wordmark on a dark tile */}
+                        {/* ScalePods wordmark on a tile */}
                         <div className="flex justify-center">
                             <Logo size={44} />
                         </div>
@@ -75,8 +65,8 @@ export default function ResetPasswordPage() {
                         {/* ── Verifying link ── */}
                         {checking && !hashError && (
                             <div className="flex flex-col items-center gap-3 py-10">
-                                <Loader2 className="h-7 w-7 animate-spin" style={{ color: 'rgba(235,235,245,0.45)' }} />
-                                <p className="text-sm" style={{ color: 'rgba(235,235,245,0.55)' }}>Verifying your reset link&hellip;</p>
+                                <Loader2 className="h-7 w-7 animate-spin" style={{ color: 'rgb(var(--fg-3))' }} />
+                                <p className="text-sm" style={{ color: 'rgb(var(--fg-2))' }}>Verifying your reset link&hellip;</p>
                             </div>
                         )}
 
@@ -90,10 +80,10 @@ export default function ResetPasswordPage() {
                                     </div>
                                 </div>
                                 <div className="space-y-1.5">
-                                    <h1 className="text-[22px] font-semibold leading-tight" style={{ color: 'rgba(255,255,255,0.92)', letterSpacing: '-0.022em' }}>
+                                    <h1 className="text-[22px] font-semibold leading-tight" style={{ color: 'rgb(var(--tint) / 0.92)', letterSpacing: '-0.022em' }}>
                                         Link Invalid
                                     </h1>
-                                    <p className="text-sm" style={{ color: 'rgba(235,235,245,0.55)' }}>{hashError}</p>
+                                    <p className="text-sm" style={{ color: 'rgb(var(--fg-2))' }}>{hashError}</p>
                                 </div>
                                 <button
                                     onClick={() => router.push('/')}
@@ -116,12 +106,12 @@ export default function ResetPasswordPage() {
                                     </div>
                                 </div>
                                 <div className="space-y-1.5">
-                                    <h1 className="text-[22px] font-semibold leading-tight" style={{ color: 'rgba(255,255,255,0.92)', letterSpacing: '-0.022em' }}>
+                                    <h1 className="text-[22px] font-semibold leading-tight" style={{ color: 'rgb(var(--tint) / 0.92)', letterSpacing: '-0.022em' }}>
                                         Password Updated
                                     </h1>
-                                    <p className="text-sm" style={{ color: 'rgba(235,235,245,0.55)' }}>{state.message}</p>
+                                    <p className="text-sm" style={{ color: 'rgb(var(--fg-2))' }}>{state.message}</p>
                                 </div>
-                                <div className="flex items-center justify-center gap-2 text-xs" style={{ color: 'rgba(235,235,245,0.35)' }}>
+                                <div className="flex items-center justify-center gap-2 text-xs" style={{ color: 'rgb(var(--fg-3))' }}>
                                     <Loader2 className="h-3 w-3 animate-spin" />
                                     Redirecting to login&hellip;
                                 </div>
@@ -132,10 +122,10 @@ export default function ResetPasswordPage() {
                         {!checking && !hashError && !state?.success && (
                             <div className="space-y-6">
                                 <div className="space-y-1.5 text-center">
-                                    <h1 className="text-[22px] font-semibold leading-tight" style={{ color: 'rgba(255,255,255,0.92)', letterSpacing: '-0.02em' }}>
+                                    <h1 className="text-[22px] font-semibold leading-tight" style={{ color: 'rgb(var(--tint) / 0.92)', letterSpacing: '-0.02em' }}>
                                         Set New Password
                                     </h1>
-                                    <p className="text-[13px]" style={{ color: 'rgba(235,235,245,0.50)' }}>
+                                    <p className="text-[13px]" style={{ color: 'rgb(var(--fg-3))' }}>
                                         Choose a strong password for your account
                                     </p>
                                 </div>
@@ -160,15 +150,15 @@ export default function ResetPasswordPage() {
                                     <div className="space-y-2">
                                         <label
                                             htmlFor="password"
-                                            className="block text-xs font-semibold uppercase"
-                                            style={{ color: 'rgba(235,235,245,0.50)', letterSpacing: '0.06em' }}
+                                            className="block text-xs font-medium "
+                                            style={{ color: 'rgb(var(--fg-3))', letterSpacing: '0.06em' }}
                                         >
                                             New Password
                                         </label>
                                         <div className="relative">
                                             <Lock
                                                 className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 pointer-events-none"
-                                                style={{ color: 'rgba(235,235,245,0.30)' }}
+                                                style={{ color: 'rgb(var(--fg-3))' }}
                                             />
                                             <input
                                                 id="password"
@@ -180,19 +170,19 @@ export default function ResetPasswordPage() {
                                                 autoFocus
                                                 className="w-full h-12 pl-10 pr-11 rounded-xl text-sm outline-none transition-all"
                                                 style={{
-                                                    background: 'rgba(255,255,255,0.06)',
-                                                    border: '1px solid rgba(255,255,255,0.10)',
-                                                    color: 'rgba(255,255,255,0.90)',
+                                                    background: 'rgb(var(--tint) / 0.06)',
+                                                    border: '1px solid rgb(var(--tint) / 0.1)',
+                                                    color: 'rgb(var(--tint) / 0.9)',
                                                     caretColor: '#0066FF',
                                                 }}
                                                 onFocus={e => {
                                                     e.currentTarget.style.border = '1px solid rgba(0,102,255,0.60)';
-                                                    e.currentTarget.style.background = 'rgba(255,255,255,0.08)';
+                                                    e.currentTarget.style.background = 'rgb(var(--tint) / 0.08)';
                                                     e.currentTarget.style.boxShadow = '0 0 0 3px rgba(0,102,255,0.12)';
                                                 }}
                                                 onBlur={e => {
-                                                    e.currentTarget.style.border = '1px solid rgba(255,255,255,0.10)';
-                                                    e.currentTarget.style.background = 'rgba(255,255,255,0.06)';
+                                                    e.currentTarget.style.border = '1px solid rgb(var(--tint) / 0.1)';
+                                                    e.currentTarget.style.background = 'rgb(var(--tint) / 0.06)';
                                                     e.currentTarget.style.boxShadow = 'none';
                                                 }}
                                             />
@@ -200,7 +190,7 @@ export default function ResetPasswordPage() {
                                                 type="button"
                                                 onClick={() => setShowPassword(v => !v)}
                                                 className="absolute right-3.5 top-1/2 -translate-y-1/2 p-0.5"
-                                                style={{ color: 'rgba(235,235,245,0.30)' }}
+                                                style={{ color: 'rgb(var(--fg-3))' }}
                                                 tabIndex={-1}
                                             >
                                                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -212,15 +202,15 @@ export default function ResetPasswordPage() {
                                     <div className="space-y-2">
                                         <label
                                             htmlFor="confirmPassword"
-                                            className="block text-xs font-semibold uppercase"
-                                            style={{ color: 'rgba(235,235,245,0.50)', letterSpacing: '0.06em' }}
+                                            className="block text-xs font-medium "
+                                            style={{ color: 'rgb(var(--fg-3))', letterSpacing: '0.06em' }}
                                         >
                                             Confirm Password
                                         </label>
                                         <div className="relative">
                                             <Lock
                                                 className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 pointer-events-none"
-                                                style={{ color: 'rgba(235,235,245,0.30)' }}
+                                                style={{ color: 'rgb(var(--fg-3))' }}
                                             />
                                             <input
                                                 id="confirmPassword"
@@ -230,19 +220,19 @@ export default function ResetPasswordPage() {
                                                 required
                                                 className="w-full h-12 pl-10 pr-11 rounded-xl text-sm outline-none transition-all"
                                                 style={{
-                                                    background: 'rgba(255,255,255,0.06)',
-                                                    border: '1px solid rgba(255,255,255,0.10)',
-                                                    color: 'rgba(255,255,255,0.90)',
+                                                    background: 'rgb(var(--tint) / 0.06)',
+                                                    border: '1px solid rgb(var(--tint) / 0.1)',
+                                                    color: 'rgb(var(--tint) / 0.9)',
                                                     caretColor: '#0066FF',
                                                 }}
                                                 onFocus={e => {
                                                     e.currentTarget.style.border = '1px solid rgba(0,102,255,0.60)';
-                                                    e.currentTarget.style.background = 'rgba(255,255,255,0.08)';
+                                                    e.currentTarget.style.background = 'rgb(var(--tint) / 0.08)';
                                                     e.currentTarget.style.boxShadow = '0 0 0 3px rgba(0,102,255,0.12)';
                                                 }}
                                                 onBlur={e => {
-                                                    e.currentTarget.style.border = '1px solid rgba(255,255,255,0.10)';
-                                                    e.currentTarget.style.background = 'rgba(255,255,255,0.06)';
+                                                    e.currentTarget.style.border = '1px solid rgb(var(--tint) / 0.1)';
+                                                    e.currentTarget.style.background = 'rgb(var(--tint) / 0.06)';
                                                     e.currentTarget.style.boxShadow = 'none';
                                                 }}
                                             />
@@ -250,7 +240,7 @@ export default function ResetPasswordPage() {
                                                 type="button"
                                                 onClick={() => setShowConfirm(v => !v)}
                                                 className="absolute right-3.5 top-1/2 -translate-y-1/2 p-0.5"
-                                                style={{ color: 'rgba(235,235,245,0.30)' }}
+                                                style={{ color: 'rgb(var(--fg-3))' }}
                                                 tabIndex={-1}
                                             >
                                                 {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -266,7 +256,7 @@ export default function ResetPasswordPage() {
                                             background: '#0066FF',
                                             color: '#fff',
                                             opacity: isPending || !accessToken ? 0.6 : 1,
-                                            boxShadow: '0 2px 10px rgba(0,102,255,0.30)',
+
                                         }}
                                         onMouseEnter={e => { if (!isPending && accessToken) e.currentTarget.style.opacity = '0.9'; }}
                                         onMouseLeave={e => { if (!isPending && accessToken) e.currentTarget.style.opacity = '1'; }}
@@ -286,9 +276,9 @@ export default function ResetPasswordPage() {
                                     type="button"
                                     onClick={() => router.push('/')}
                                     className="w-full text-center text-[13px] font-medium transition-colors"
-                                    style={{ color: 'rgba(235,235,245,0.45)', background: 'none', border: 'none', cursor: 'pointer' }}
+                                    style={{ color: 'rgb(var(--fg-3))', background: 'none', border: 'none', cursor: 'pointer' }}
                                     onMouseEnter={e => (e.currentTarget.style.color = '#0066FF')}
-                                    onMouseLeave={e => (e.currentTarget.style.color = 'rgba(235,235,245,0.45)')}
+                                    onMouseLeave={e => (e.currentTarget.style.color = 'rgb(var(--fg-3))')}
                                 >
                                     Back to Login
                                 </button>

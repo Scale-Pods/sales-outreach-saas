@@ -11,7 +11,7 @@ import { CampaignDetail, STATUS_TONE } from "@/components/voice/campaigns/campai
 import { useVoiceApi } from "@/lib/voice/vapi/client";
 import type { VapiNumber } from "@/lib/voice/vapi/client";
 
-const ACCENT = "#A78BFA";
+const ACCENT = "#8B5CF6";
 
 type Workspace = {
     configured: boolean;
@@ -168,7 +168,7 @@ export default function VoiceCampaignsPage() {
                                 return (
                                     <button key={c.id} type="button" onClick={() => openCampaign(c.id)} className="glass glass-hover rounded-2xl p-4 text-left">
                                         <div className="flex items-center justify-between gap-2">
-                                            <p className="truncate text-[14px] font-semibold text-white">{c.name}</p>
+                                            <p className="truncate text-[14px] font-semibold text-fg">{c.name}</p>
                                             <Badge tone={c.status === "active" ? "green" : c.status === "paused" ? "amber" : "slate"} dot>
                                                 {c.status === "active" ? "Calling" : c.status}
                                             </Badge>
@@ -184,7 +184,7 @@ export default function VoiceCampaignsPage() {
                                                 ["Real conversations", s.reply_tracked ?? 0],
                                             ].map(([l, v]) => (
                                                 <div key={l as string} className="glass-inset rounded-lg px-2 py-1.5">
-                                                    <p className="text-[15px] font-bold text-white">{v}</p>
+                                                    <p className="text-[15px] font-bold text-fg">{v}</p>
                                                     <p className="text-[10.5px]" style={{ color: "var(--text-3)" }}>{l}</p>
                                                 </div>
                                             ))}
@@ -254,9 +254,9 @@ function Checklist({
             <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
                 {steps.map((s, i) => (
                     <div key={s.title} className="glass-inset flex items-start gap-3 rounded-xl px-3 py-3">
-                        {s.ok ? <CheckCircle2 size={18} className="mt-0.5 shrink-0" style={{ color: "#34D399" }} /> : <Circle size={18} className="mt-0.5 shrink-0" style={{ color: "var(--text-3)" }} />}
+                        {s.ok ? <CheckCircle2 size={18} className="mt-0.5 shrink-0" style={{ color: "#10B981" }} /> : <Circle size={18} className="mt-0.5 shrink-0" style={{ color: "var(--text-3)" }} />}
                         <div className="min-w-0 flex-1">
-                            <p className="text-[13px] font-semibold text-white">
+                            <p className="text-[13px] font-semibold text-fg">
                                 {i + 1}. {s.title}
                             </p>
                             <p className="mt-0.5 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>{s.text}</p>
@@ -327,27 +327,27 @@ function LivePanel({ live }: { live: Live }) {
         >
             <div className="grid gap-4 lg:grid-cols-3">
                 <div>
-                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>On the line</p>
+                    <p className="mb-2 text-[11px] font-medium " style={{ color: "var(--text-3)" }}>On the line</p>
                     {live.live.length === 0 ? (
                         <p className="text-[12.5px]" style={{ color: "var(--text-3)" }}>No call in progress.</p>
                     ) : (
                         live.live.map((x) => (
                             <div key={x.id} className="mb-1.5 flex items-center justify-between gap-2 text-[12.5px]">
-                                <span className="truncate text-white">{who(x.leads)} · call_{x.call_no}</span>
+                                <span className="truncate text-fg">{who(x.leads)} · call_{x.call_no}</span>
                                 <Badge tone={STATUS_TONE[x.status] ?? "blue"} dot>{x.status.replace("_", " ")}</Badge>
                             </div>
                         ))
                     )}
                 </div>
                 <div>
-                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>Next in queue</p>
+                    <p className="mb-2 text-[11px] font-medium " style={{ color: "var(--text-3)" }}>Next in queue</p>
                     {live.next.length === 0 ? (
                         <p className="text-[12.5px]" style={{ color: "var(--text-3)" }}>Nothing queued.</p>
                     ) : (
                         live.next.slice(0, 6).map((x) => (
                             <div key={x.id} className="mb-1.5 flex items-center justify-between gap-2 text-[12.5px]">
-                                <span className="truncate text-white">{who(x.leads)} · call_{x.call_no}</span>
-                                <span style={{ color: x.error ? "#FCA5A5" : "var(--text-3)" }} title={x.error ?? undefined}>
+                                <span className="truncate text-fg">{who(x.leads)} · call_{x.call_no}</span>
+                                <span style={{ color: x.error ? "rgb(var(--danger))" : "var(--text-3)" }} title={x.error ?? undefined}>
                                     {new Date(x.scheduled_for) <= new Date() ? "due" : fmtDate(x.scheduled_for, true)}
                                     {x.error ? " · retry" : ""}
                                 </span>
@@ -356,13 +356,13 @@ function LivePanel({ live }: { live: Live }) {
                     )}
                 </div>
                 <div>
-                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>Latest results</p>
+                    <p className="mb-2 text-[11px] font-medium " style={{ color: "var(--text-3)" }}>Latest results</p>
                     {live.recent.length === 0 ? (
                         <p className="text-[12.5px]" style={{ color: "var(--text-3)" }}>No finished calls yet.</p>
                     ) : (
                         live.recent.slice(0, 6).map((x) => (
                             <div key={x.call_id} className="mb-1.5 flex items-center justify-between gap-2 text-[12.5px]">
-                                <span className="truncate text-white" title={x.note ?? undefined}>
+                                <span className="truncate text-fg" title={x.note ?? undefined}>
                                     {x.customer_name || x.customer_phone || "—"}
                                     {x.duration_seconds != null ? ` · ${Math.round(Number(x.duration_seconds))}s` : ""}
                                 </span>
@@ -433,7 +433,7 @@ function SettingsCard({ settings, limits, onSaved }: { settings: Record<string, 
                 <Field
                     label={
                         <span className="inline-flex items-center gap-1.5">
-                            Calls at the same time {locked && <Lock size={12} style={{ color: "#FCD34D" }} />}
+                            Calls at the same time {locked && <Lock size={12} style={{ color: "rgb(var(--warning))" }} />}
                         </span>
                     }
                     hint={

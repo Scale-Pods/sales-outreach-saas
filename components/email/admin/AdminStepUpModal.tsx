@@ -53,17 +53,17 @@ export function AdminStepUpModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-sm bg-[#101013] border border-white/[0.12] rounded-xl p-5 space-y-4 shadow-2xl">
+      <div className="w-full max-w-sm bg-surface border border-tint/[0.12] rounded-xl p-5 space-y-4 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-[#2563EB]/15 border border-blue-500/30 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-4 h-4 text-blue-400" />
+              <ShieldCheck className="w-4 h-4 text-brand" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-zinc-100 truncate">
+              <h3 className="text-sm font-semibold text-fg truncate">
                 Step-Up TOTP Required
               </h3>
-              <p className="text-[11px] text-zinc-400 truncate">
+              <p className="text-[11px] text-fg-3 truncate">
                 {actionLabel || 'Re-verify your authenticator (<15m) to apply this write action.'}
               </p>
             </div>
@@ -71,21 +71,21 @@ export function AdminStepUpModal({
           <button
             type="button"
             onClick={onClose}
-            className="text-zinc-500 hover:text-zinc-200 p-1 rounded"
+            className="text-fg-3 hover:text-fg p-1 rounded"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {error && (
-          <div className="text-xs text-red-300 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
+          <div className="text-xs text-danger bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
             {error}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label className="block text-[11px] font-medium text-zinc-300 mb-1">
+            <label className="block text-[11px] font-medium text-fg-2 mb-1">
               6-Digit Authenticator Code
             </label>
             <input
@@ -96,14 +96,14 @@ export function AdminStepUpModal({
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
               placeholder="000000"
-              className="w-full bg-[#16161A] border border-white/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-sm font-mono tracking-widest text-zinc-100 outline-none tabular-nums"
+              className="w-full bg-surface-2 border border-tint/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-sm font-mono tracking-widest text-fg outline-none tabular-nums"
             />
           </div>
           <div className="flex items-center justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] text-xs text-zinc-300 hover:text-white"
+              className="px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg-2 hover:text-fg"
             >
               Cancel
             </button>

@@ -186,14 +186,14 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
   if (loading) {
     return (
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 animate-pulse min-w-0">
-        <div className="xl:col-span-7 bg-[#101013] border border-white/[0.08] rounded-xl p-5 space-y-4">
-          <div className="h-5 w-64 bg-[#16161A] rounded" />
-          <div className="h-40 bg-[#16161A] rounded-lg" />
-          <div className="h-24 bg-[#16161A] rounded-lg" />
+        <div className="xl:col-span-7 bg-surface border border-tint/[0.08] rounded-xl p-5 space-y-4">
+          <div className="h-5 w-64 bg-surface-2 rounded" />
+          <div className="h-40 bg-surface-2 rounded-lg" />
+          <div className="h-24 bg-surface-2 rounded-lg" />
         </div>
-        <div className="xl:col-span-5 bg-[#101013] border border-white/[0.08] rounded-xl p-5 space-y-4">
-          <div className="h-5 w-40 bg-[#16161A] rounded" />
-          <div className="h-64 bg-[#16161A] rounded-lg" />
+        <div className="xl:col-span-5 bg-surface border border-tint/[0.08] rounded-xl p-5 space-y-4">
+          <div className="h-5 w-40 bg-surface-2 rounded" />
+          <div className="h-64 bg-surface-2 rounded-lg" />
         </div>
       </div>
     );
@@ -202,11 +202,11 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
   if (error || !ticket) {
     return (
       <div className="space-y-4">
-        <Link href="/admin/email/tickets" className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white">
+        <Link href="/admin/email/tickets" className="inline-flex items-center gap-1.5 text-xs text-fg-3 hover:text-fg">
           <ArrowLeft className="w-3.5 h-3.5" />
           Back to Tickets
         </Link>
-        <div className="bg-red-500/10 border border-red-500/20 text-red-300 text-xs rounded-lg p-4">
+        <div className="bg-red-500/10 border border-red-500/20 text-danger text-xs rounded-lg p-4">
           {error || 'Ticket not found'}
         </div>
       </div>
@@ -218,12 +218,12 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
       <div className="flex items-center justify-between gap-3 min-w-0">
         <Link
           href="/admin/email/tickets"
-          className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white shrink-0"
+          className="inline-flex items-center gap-1.5 text-xs text-fg-3 hover:text-fg shrink-0"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           All Tickets
         </Link>
-        <div className="text-[11px] font-mono text-zinc-500 truncate">
+        <div className="text-[11px] font-mono text-fg-3 truncate">
           Ticket #{ticket.ticket_number} · {ticket.id}
         </div>
       </div>
@@ -231,14 +231,14 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
       {/* Split-Pane Grid */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start min-w-0">
         {/* LEFT PANE: Live Support Chat */}
-        <div className="xl:col-span-5 bg-[#101013] border border-white/[0.08] rounded-xl flex flex-col h-[calc(100vh-145px)] min-h-[560px] min-w-0">
-          <div className="p-4 border-b border-white/[0.08] space-y-2 shrink-0">
+        <div className="xl:col-span-5 bg-surface border border-tint/[0.08] rounded-xl flex flex-col h-[calc(100vh-145px)] min-h-[560px] min-w-0">
+          <div className="p-4 border-b border-tint/[0.08] space-y-2 shrink-0">
             <div className="flex items-start justify-between gap-2 min-w-0">
               <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-zinc-100 truncate">
+                <h2 className="text-sm font-semibold text-fg truncate">
                   #{ticket.ticket_number} · {ticket.subject}
                 </h2>
-                <p className="text-[11px] text-zinc-400 truncate">
+                <p className="text-[11px] text-fg-3 truncate">
                   {ticket.user_email || 'Customer'} · {ticket.category} · {ticket.priority}
                 </p>
               </div>
@@ -246,7 +246,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                 value={ticket.status}
                 disabled={updatingStatus}
                 onChange={(e) => handleStatusChange(e.target.value)}
-                className="min-w-0 truncate pr-8 bg-[#16161A] border border-white/[0.08] rounded-lg px-2 py-1 text-[11px] font-mono text-zinc-100 outline-none shrink-0"
+                className="min-w-0 truncate pr-8 bg-surface-2 border border-tint/[0.08] rounded-lg px-2 py-1 text-[11px] font-mono text-fg outline-none shrink-0"
               >
                 <option value="open">open</option>
                 <option value="in_progress">in_progress</option>
@@ -257,10 +257,10 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
 
             {ticket.auto_context && Object.keys(ticket.auto_context).length > 0 && (
               <details className="text-[11px]">
-                <summary className="cursor-pointer text-zinc-400 hover:text-zinc-200">
+                <summary className="cursor-pointer text-fg-3 hover:text-fg">
                   Captured Auto Context
                 </summary>
-                <pre className="mt-1.5 p-2 rounded bg-[#09090B] border border-white/[0.08] font-mono text-[10px] text-zinc-300 overflow-x-auto">
+                <pre className="mt-1.5 p-2 rounded bg-canvas border border-tint/[0.08] font-mono text-[10px] text-fg-2 overflow-x-auto">
                   {JSON.stringify(ticket.auto_context, null, 2)}
                 </pre>
               </details>
@@ -275,11 +275,11 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                   key={m.id}
                   className={`max-w-[90%] rounded-xl p-3 space-y-2 border ${
                     isAdmin
-                      ? 'ml-auto bg-[#2563EB]/15 border-blue-500/30 text-zinc-100'
-                      : 'mr-auto bg-[#16161A] border-white/[0.08] text-zinc-200'
+                      ? 'ml-auto bg-[#2563EB]/15 border-blue-500/30 text-fg'
+                      : 'mr-auto bg-surface-2 border-tint/[0.08] text-fg'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-400">
+                  <div className="flex items-center justify-between gap-2 text-[10px] text-fg-3">
                     <span className="font-medium truncate">
                       {m.sender_label} ({m.sender_type})
                     </span>
@@ -290,7 +290,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                     <div className="space-y-2">
                       {m.attachments.map((att, idx) =>
                         att.kind === 'video' && att.signed_url ? (
-                          <div key={idx} className="rounded-lg overflow-hidden border border-white/[0.08] bg-black">
+                          <div key={idx} className="rounded-lg overflow-hidden border border-tint/[0.08] bg-black">
                             <video
                               src={att.signed_url}
                               controls
@@ -303,7 +303,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                             key={idx}
                             type="button"
                             onClick={() => setLightboxUrl(att.signed_url || null)}
-                            className="block rounded-lg overflow-hidden border border-white/[0.08] hover:border-blue-500/50"
+                            className="block rounded-lg overflow-hidden border border-tint/[0.08] hover:border-blue-500/50"
                           >
                             <img
                               src={att.signed_url}
@@ -320,14 +320,14 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
             })}
           </div>
 
-          <form onSubmit={handleSendReply} className="p-3 border-t border-white/[0.08] space-y-2 shrink-0">
+          <form onSubmit={handleSendReply} className="p-3 border-t border-tint/[0.08] space-y-2 shrink-0">
             <div className="flex flex-wrap gap-1.5">
               {SNIPPETS.map((s) => (
                 <button
                   key={s.label}
                   type="button"
                   onClick={() => setReplyBody((prev) => (prev ? `${prev}\n\n${s.text}` : s.text))}
-                  className="text-[10px] px-2 py-0.5 rounded bg-[#16161A] hover:bg-white/[0.06] border border-white/[0.08] text-zinc-300"
+                  className="text-[10px] px-2 py-0.5 rounded bg-surface-2 hover:bg-tint/[0.06] border border-tint/[0.08] text-fg-2"
                 >
                   + {s.label}
                 </button>
@@ -339,12 +339,12 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                 {pendingAttachments.map((att) => (
                   <span
                     key={att.id}
-                    className="inline-flex items-center gap-1 text-[11px] bg-[#16161A] border border-white/[0.08] rounded px-2 py-0.5 text-zinc-300"
+                    className="inline-flex items-center gap-1 text-[11px] bg-surface-2 border border-tint/[0.08] rounded px-2 py-0.5 text-fg-2"
                   >
                     {att.kind === 'video' ? (
-                      <Film className="w-3 h-3 text-blue-400" />
+                      <Film className="w-3 h-3 text-brand" />
                     ) : (
-                      <ImageIcon className="w-3 h-3 text-blue-400" />
+                      <ImageIcon className="w-3 h-3 text-brand" />
                     )}
                     <span className="max-w-[120px] truncate">{att.file_name}</span>
                     <button
@@ -352,7 +352,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                       onClick={() =>
                         setPendingAttachments((prev) => prev.filter((x) => x.id !== att.id))
                       }
-                      className="text-zinc-500 hover:text-white"
+                      className="text-fg-3 hover:text-fg"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -374,7 +374,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
-                className="p-2 rounded-lg bg-[#16161A] border border-white/[0.08] text-zinc-300 hover:text-white shrink-0"
+                className="p-2 rounded-lg bg-surface-2 border border-tint/[0.08] text-fg-2 hover:text-fg shrink-0"
               >
                 {uploading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -387,7 +387,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                 value={replyBody}
                 onChange={(e) => setReplyBody(e.target.value)}
                 placeholder="Reply to customer..."
-                className="flex-1 bg-[#16161A] border border-white/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-xs text-zinc-100 outline-none resize-none"
+                className="flex-1 bg-surface-2 border border-tint/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-xs text-fg outline-none resize-none"
               />
               <button
                 type="submit"
@@ -398,12 +398,12 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
               </button>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+            <div className="flex items-center justify-between text-[11px] text-fg-3">
               <span>After sending, set status to:</span>
               <select
                 value={nextStatus}
                 onChange={(e) => setNextStatus(e.target.value as any)}
-                className="min-w-0 truncate pr-7 bg-[#16161A] border border-white/[0.08] rounded px-2 py-0.5 text-[11px] font-mono text-zinc-200 outline-none"
+                className="min-w-0 truncate pr-7 bg-surface-2 border border-tint/[0.08] rounded px-2 py-0.5 text-[11px] font-mono text-fg outline-none"
               >
                 <option value="waiting_customer">waiting_customer</option>
                 <option value="in_progress">in_progress</option>
@@ -423,7 +423,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
               compact
             />
           ) : (
-            <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-6 text-xs text-zinc-400">
+            <div className="bg-surface border border-tint/[0.08] rounded-xl p-6 text-xs text-fg-3">
               No workspace linked to this ticket.
             </div>
           )}
@@ -439,7 +439,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
           <img
             src={lightboxUrl}
             alt="Support screenshot preview"
-            className="max-w-full max-h-full rounded-lg border border-white/10"
+            className="max-w-full max-h-full rounded-lg border border-tint/10"
           />
         </div>
       )}

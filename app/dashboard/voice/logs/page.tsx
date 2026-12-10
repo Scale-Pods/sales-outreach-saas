@@ -5,7 +5,7 @@ import { ChevronDown, ChevronUp, ListChecks, RefreshCw, Search } from "lucide-re
 import { Badge, Button, EmptyState, Input, Page, PageHeader, Select, fmtDate } from "@/components/saas/ui";
 import { AutomationRuns } from "@/components/voice/campaigns/automation-runs";
 
-const ACCENT = "#A78BFA";
+const ACCENT = "#8B5CF6";
 type Call = {
     call_id: string;
     campaign_id: string | null;
@@ -138,7 +138,7 @@ export default function VoiceCallLogsPage() {
                 <div className="glass overflow-x-auto rounded-2xl" data-guide="results">
                     <table className="w-full min-w-[900px] text-left text-[12.5px]">
                         <thead>
-                            <tr className="text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>
+                            <tr className="text-[11px] " style={{ color: "var(--text-3)" }}>
                                 <th className="px-4 py-3 font-semibold">When</th>
                                 <th className="px-4 py-3 font-semibold">Lead</th>
                                 <th className="px-4 py-3 font-semibold">Campaign · call</th>
@@ -153,10 +153,10 @@ export default function VoiceCallLogsPage() {
                             {(data?.calls ?? []).map((c) => {
                                 const isOpen = open === c.call_id;
                                 return [
-                                    <tr key={c.call_id} className="cursor-pointer border-t transition-colors hover:bg-white/[0.03]" style={{ borderColor: "var(--line)" }} onClick={() => setOpen(isOpen ? null : c.call_id)}>
+                                    <tr key={c.call_id} className="cursor-pointer border-t transition-colors hover:bg-tint/[0.03]" style={{ borderColor: "var(--line)" }} onClick={() => setOpen(isOpen ? null : c.call_id)}>
                                         <td className="whitespace-nowrap px-4 py-3" style={{ color: "var(--text-2)" }}>{c.started_at ? fmtDate(c.started_at, true) : "—"}</td>
                                         <td className="px-4 py-3">
-                                            <p className="font-medium text-white">{c.lead_name || "—"}</p>
+                                            <p className="font-medium text-fg">{c.lead_name || "—"}</p>
                                             <p className="font-mono text-[11.5px]" style={{ color: "var(--text-3)" }}>{c.phone}{c.lead_company ? ` · ${c.lead_company}` : ""}</p>
                                         </td>
                                         <td className="px-4 py-3" style={{ color: "var(--text-2)" }}>
@@ -183,7 +183,7 @@ export default function VoiceCallLogsPage() {
                                                             {c.cost_usd != null && <span>Cost: ${Number(c.cost_usd).toFixed(3)}</span>}
                                                             {c.appointment_time && <span>Appointment: {c.appointment_time}</span>}
                                                         </div>
-                                                        {c.note && <p className="whitespace-pre-line text-[13px] leading-relaxed text-white">{c.note}</p>}
+                                                        {c.note && <p className="whitespace-pre-line text-[13px] leading-relaxed text-fg">{c.note}</p>}
                                                         {c.next_action && <p className="text-[12.5px]" style={{ color: "var(--text-2)" }}>Next: {c.next_action}</p>}
                                                         {(c.has_recording || c.status === "ended") && <audio controls preload="none" src={`/api/voice/recordings/${c.call_id}`} className="h-9 w-full max-w-md" />}
                                                     </div>

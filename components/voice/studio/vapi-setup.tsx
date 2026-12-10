@@ -30,7 +30,7 @@ const GUIDE_CARD: Record<string, number[]> = {
 };
 const guideIds = (n: number) => Object.keys(GUIDE_CARD).filter((k) => GUIDE_CARD[k].includes(n)).join(" ");
 
-const ACCENT = "#A78BFA";
+const ACCENT = "#8B5CF6";
 
 function Step({ n, title, done, active, scroll = true, icon: Icon, children, aside }: { n: number; title: string; done: boolean; active: boolean; scroll?: boolean; icon: any; children: ReactNode; aside?: ReactNode }) {
     const [open, setOpen] = useState(active);
@@ -47,16 +47,16 @@ function Step({ n, title, done, active, scroll = true, icon: Icon, children, asi
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[13px] font-bold"
                     style={{
                         color: "#fff",
-                        background: done ? "linear-gradient(135deg,#10B981,#14B8A6)" : active ? "linear-gradient(135deg,#8B5CF6,#6366F1)" : "rgba(255,255,255,0.06)",
-                        border: "1px solid rgba(255,255,255,0.14)",
+                        background: done ? "#04785A" : active ? "#1D5BD6" : "rgb(var(--tint) / 0.06)",
+                        border: "1px solid rgb(var(--tint) / 0.14)",
                     }}
                 >
                     {done ? <Check size={15} /> : n}
                 </span>
                 <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2">
-                        <Icon size={15} style={{ color: done ? "#34D399" : ACCENT }} />
-                        <span className="text-[14.5px] font-semibold text-white">{title}</span>
+                        <Icon size={15} style={{ color: done ? "#10B981" : ACCENT }} />
+                        <span className="text-[14.5px] font-semibold text-fg">{title}</span>
                     </span>
                 </span>
                 {aside}
@@ -72,7 +72,7 @@ function Steps({ items }: { items: ReactNode[] }) {
         <ol className="space-y-2.5">
             {items.map((s, i) => (
                 <li key={i} className="flex gap-3 text-[13px] leading-relaxed" style={{ color: "var(--text-2)" }}>
-                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10.5px] font-bold" style={{ background: `${ACCENT}22`, color: "#C4B5FD" }}>
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10.5px] font-bold" style={{ background: `${ACCENT}22`, color: "rgb(var(--violet))" }}>
                         {i + 1}
                     </span>
                     <span>{s}</span>
@@ -83,7 +83,7 @@ function Steps({ items }: { items: ReactNode[] }) {
 }
 
 const A = ({ href, children }: { href: string; children: ReactNode }) => (
-    <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-semibold text-[#C4B5FD] hover:underline">
+    <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-semibold text-violet2 hover:underline">
         {children}
         <ArrowUpRight size={12} />
     </a>
@@ -151,24 +151,23 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
     return (
         <div className="space-y-4">
             <div className="glass relative overflow-hidden rounded-2xl p-5">
-                <div className="pointer-events-none absolute -right-10 -top-20 h-56 w-56 rounded-full" style={{ background: ACCENT, opacity: 0.16, filter: "blur(60px)" }} />
                 <div className="relative flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                     <div>
                         <p className="sp-eyebrow mb-1" style={{ color: ACCENT }}>
                             Go live in ~15 minutes
                         </p>
-                        <p className="text-[18px] font-semibold tracking-[-0.02em] text-white">Connect Vapi + Twilio and place your first AI call</p>
+                        <p className="text-[18px] font-semibold tracking-[-0.02em] text-fg">Connect Vapi + Twilio and place your first AI call</p>
                         <p className="mt-1 max-w-2xl text-[13px] leading-relaxed" style={{ color: "var(--text-2)" }}>
                             Your agents, phone numbers and call recordings live in <b>your own</b> Vapi and Twilio accounts — you pay them directly for minutes. ScalePods builds and manages everything through their APIs and runs sentiment analysis on every call.
                         </p>
                     </div>
                     <div className="shrink-0 text-right">
-                        <p className="text-[28px] font-semibold tabular-nums text-white">{doneCount}/6</p>
+                        <p className="text-[28px] font-semibold tabular-nums text-fg">{doneCount}/6</p>
                         <p className="text-[12px]" style={{ color: "var(--text-3)" }}>steps complete</p>
                     </div>
                 </div>
-                <div className="relative mt-4 h-1.5 overflow-hidden rounded-full bg-white/10">
-                    <div className="h-full rounded-full transition-all" style={{ width: `${(doneCount / 6) * 100}%`, background: "linear-gradient(90deg,#8B5CF6,#14B8A6)" }} />
+                <div className="relative mt-4 h-1.5 overflow-hidden rounded-full bg-tint/10">
+                    <div className="h-full rounded-full transition-all" style={{ width: `${(doneCount / 6) * 100}%`, background: "rgb(var(--brand))" }} />
                 </div>
             </div>
 
@@ -180,7 +179,7 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
                             <>Create or name your organization when asked — use your company name.</>,
                             <>Open <A href="https://dashboard.vapi.ai/org/billing">Billing</A> → <b>Add payment method</b> → add a card, then add some credits ($10 is plenty to start).</>,
                             <>
-                                <span className="rounded-md px-1.5 py-0.5 font-semibold text-[#FCD34D]" style={{ background: "rgba(245,158,11,0.14)", border: "1px solid rgba(245,158,11,0.4)" }}>
+                                <span className="rounded-md px-1.5 py-0.5 font-semibold text-warning" style={{ background: "rgba(245,158,11,0.14)", border: "1px solid rgba(245,158,11,0.4)" }}>
                                     Turn on Auto-reload: when the balance drops below $5, recharge $10.
                                 </span>{" "}
                                 Without it calls stop the moment your credits run out.
@@ -346,9 +345,9 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
 
             {current === 6 && (
                 <div className="glass flex items-center gap-4 rounded-2xl p-5" style={{ borderColor: "rgba(52,211,153,0.4)" }}>
-                    <Rocket size={22} style={{ color: "#34D399" }} />
+                    <Rocket size={22} style={{ color: "#10B981" }} />
                     <div>
-                        <p className="text-[14.5px] font-semibold text-white">You&apos;re live</p>
+                        <p className="text-[14.5px] font-semibold text-fg">You&apos;re live</p>
                         <p className="text-[12.5px]" style={{ color: "var(--text-3)" }}>Every call is now recorded, transcribed and scored automatically.</p>
                     </div>
                 </div>

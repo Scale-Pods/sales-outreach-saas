@@ -70,9 +70,9 @@ export function AskAiPrompt({
         {stale.length > 0 && (
             <div className="rounded-xl border p-3.5" style={{ borderColor: "rgba(245,158,11,0.55)", background: "rgba(245,158,11,0.10)", boxShadow: "0 0 0 3px rgba(245,158,11,0.12)" }}>
                 <div className="flex items-start gap-2.5">
-                    <AlertTriangle size={16} className="mt-0.5 shrink-0" style={{ color: "#FCD34D" }} />
+                    <AlertTriangle size={16} className="mt-0.5 shrink-0" style={{ color: "rgb(var(--warning))" }} />
                     <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-semibold text-white">Update your prompt</p>
+                        <p className="text-[13px] font-semibold text-fg">Update your prompt</p>
                         <p className="mt-0.5 text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
                             The agent only uses what the prompt tells it. These changes aren&apos;t in the prompt yet:
                         </p>
@@ -91,16 +91,16 @@ export function AskAiPrompt({
                                 </Button>
                             )}
                         </div>
-                        {kbReady === 0 && <p className="mt-1.5 text-[11.5px]" style={{ color: "#FCD34D" }}>Add a knowledge source below first.</p>}
+                        {kbReady === 0 && <p className="mt-1.5 text-[11.5px]" style={{ color: "rgb(var(--warning))" }}>Add a knowledge source below first.</p>}
                     </div>
                 </div>
             </div>
         )}
         <div className="glass-inset rounded-xl p-3.5">
             <div className="flex items-start gap-2.5">
-                <Wand2 size={16} className="mt-0.5 shrink-0" style={{ color: "#C4B5FD" }} />
+                <Wand2 size={16} className="mt-0.5 shrink-0" style={{ color: "rgb(var(--violet))" }} />
                 <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-semibold text-white">Ask AI to write or update the prompt</p>
+                    <p className="text-[13px] font-semibold text-fg">Ask AI to write or update the prompt</p>
                     <p className="mt-0.5 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>
                         Say what you want. The AI reads your basics, the current prompt, your variables, tools and knowledge base, then puts the new prompt in the field below.
                     </p>
@@ -108,7 +108,7 @@ export function AskAiPrompt({
             </div>
             <div className="mt-3 flex flex-wrap gap-1.5">
                 {IDEAS.map((t) => (
-                    <button key={t} type="button" onClick={() => setInstruction(t)} className="rounded-full border px-2.5 py-1 text-[11.5px] transition-colors hover:bg-white/[0.05]" style={{ borderColor: "var(--line)", color: "var(--text-2)" }}>
+                    <button key={t} type="button" onClick={() => setInstruction(t)} className="rounded-full border px-2.5 py-1 text-[11.5px] transition-colors hover:bg-tint/[0.05]" style={{ borderColor: "var(--line)", color: "var(--text-2)" }}>
                         {t}
                     </button>
                 ))}
@@ -123,7 +123,7 @@ export function AskAiPrompt({
                 onKeyDown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && instruction.trim().length >= 3 && !busy && kbReady > 0 && run()}
             />
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11.5px]" style={{ color: kbReady ? "var(--text-3)" : "#FCD34D" }}>
+                <p className="text-[11.5px]" style={{ color: kbReady ? "var(--text-3)" : "rgb(var(--warning))" }}>
                     {kbReady ? `Uses ${kbReady} knowledge source${kbReady === 1 ? "" : "s"} · replaces the prompt below (you can undo)` : "Add a knowledge source below first, so the AI knows your business."}
                 </p>
                 <div className="flex gap-2">
@@ -139,7 +139,7 @@ export function AskAiPrompt({
             </div>
             {last?.summary && (
                 <div className="mt-3 rounded-lg border px-3 py-2.5 text-[12px] leading-relaxed" style={{ borderColor: "rgba(167,139,250,0.35)", color: "var(--text-2)" }}>
-                    <p className="mb-1 font-semibold text-white">What changed</p>
+                    <p className="mb-1 font-semibold text-fg">What changed</p>
                     <p className="whitespace-pre-line">{last.summary}</p>
                     {last.truncated && <p className="mt-1.5" style={{ color: "var(--text-3)" }}>Your knowledge base is very large, so the AI read the FAQs, texts and documents first and part of the website.</p>}
                 </div>

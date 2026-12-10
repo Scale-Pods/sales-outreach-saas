@@ -83,7 +83,7 @@ export function Slider({
         disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
       } ${className}`}
     >
-      <div className="w-full h-1.5 rounded-full bg-[#18181B] border border-[#27272A] overflow-hidden">
+      <div className="w-full h-1.5 rounded-full bg-surface-2 border border-line overflow-hidden">
         <div
           className="h-full bg-[#2563EB] transition-all duration-75"
           style={{ width: `${percent}%` }}

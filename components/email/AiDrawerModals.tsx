@@ -165,27 +165,27 @@ export function SourcesAndArticleModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="ai-sources-modal-title"
-        className="w-full max-w-lg max-h-[82vh] flex flex-col rounded-xl border border-white/[0.08] bg-[#101013] shadow-2xl overflow-hidden"
+        className="w-full max-w-lg max-h-[82vh] flex flex-col rounded-xl border border-tint/[0.08] bg-surface shadow-2xl overflow-hidden"
       >
-        <div className="px-5 py-4 border-b border-white/[0.08] bg-[#09090B] flex items-start justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 border-b border-tint/[0.08] bg-canvas flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
             {activeArticle ? (
               <button
                 type="button"
                 onClick={() => setActiveArticle(null)}
-                className="inline-flex items-center gap-1.5 text-xs text-blue-400 hover:text-blue-300 mb-1"
+                className="inline-flex items-center gap-1.5 text-xs text-brand hover:text-brand mb-1"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 Back to sources
               </button>
             ) : null}
-            <h3 id="ai-sources-modal-title" className="text-sm font-semibold text-white">
+            <h3 id="ai-sources-modal-title" className="text-sm font-semibold text-fg">
               {activeArticle
                 ? activeArticle.title
                 : 'Sources — What ScalePods AI looked at for this reply'}
             </h3>
             {!activeArticle && (
-              <p className="text-xs text-zinc-400 mt-0.5">
+              <p className="text-xs text-fg-3 mt-0.5">
                 Verified server-side from executed Help Center searches and workspace reads.
               </p>
             )}
@@ -194,7 +194,7 @@ export function SourcesAndArticleModal({
             type="button"
             onClick={onClose}
             aria-label="Close sources modal"
-            className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-[#16161A]"
+            className="p-1 rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2"
           >
             <X className="w-4 h-4" />
           </button>
@@ -202,15 +202,15 @@ export function SourcesAndArticleModal({
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {loadError && (
-            <div className="p-2.5 rounded-lg border border-rose-500/30 bg-rose-950/30 text-xs text-rose-300">
+            <div className="p-2.5 rounded-lg border border-rose-500/30 bg-danger/10 text-xs text-danger">
               {loadError}
             </div>
           )}
 
           {activeArticle ? (
             <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.08]">
-                <span className="px-2 py-0.5 rounded bg-[#16161A] border border-white/[0.08] text-[10px] font-mono text-zinc-400 uppercase">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-tint/[0.08]">
+                <span className="px-2 py-0.5 rounded bg-surface-2 border border-tint/[0.08] text-[10px] font-mono text-fg-3 uppercase">
                   {activeArticle.category}
                 </span>
                 {validAppRoute && (
@@ -236,14 +236,14 @@ export function SourcesAndArticleModal({
               />
             </div>
           ) : sources.length === 0 ? (
-            <div className="text-xs text-zinc-400 py-4 text-center">
+            <div className="text-xs text-fg-3 py-4 text-center">
               No Help Center articles or workspace tables were queried for this reply.
             </div>
           ) : (
             <>
               {helpSources.length > 0 && (
                 <section className="space-y-2">
-                  <h4 className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                  <h4 className="text-[11px] font-medium r text-fg-3">
                     Help center articles
                   </h4>
                   <div className="space-y-1.5">
@@ -254,20 +254,20 @@ export function SourcesAndArticleModal({
                           key={`${src.title}-${idx}`}
                           type="button"
                           onClick={() => handleOpenHelpArticle(src)}
-                          className="w-full flex items-center justify-between gap-3 p-3 rounded-lg bg-[#16161A] border border-white/[0.08] hover:border-blue-500/40 text-left text-xs transition-colors"
+                          className="w-full flex items-center justify-between gap-3 p-3 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-blue-500/40 text-left text-xs transition-colors"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <BookOpen className="w-4 h-4 text-blue-400 shrink-0" />
+                            <BookOpen className="w-4 h-4 text-brand shrink-0" />
                             <div className="min-w-0">
-                              <div className="text-zinc-100 font-medium truncate">{src.title}</div>
+                              <div className="text-fg font-medium truncate">{src.title}</div>
                               {src.category && (
-                                <div className="text-[10px] text-zinc-500 font-mono truncate">
+                                <div className="text-[10px] text-fg-3 font-mono truncate">
                                   {src.category}
                                 </div>
                               )}
                             </div>
                           </div>
-                          <span className="text-[11px] text-blue-400 inline-flex items-center gap-1 shrink-0 font-mono">
+                          <span className="text-[11px] text-brand inline-flex items-center gap-1 shrink-0 font-mono">
                             {loadingSlug === slug ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
                             ) : (
@@ -286,7 +286,7 @@ export function SourcesAndArticleModal({
 
               {workspaceSources.length > 0 && (
                 <section className="space-y-2">
-                  <h4 className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                  <h4 className="text-[11px] font-medium r text-fg-3">
                     Workspace data
                   </h4>
                   <div className="space-y-1.5">
@@ -306,20 +306,20 @@ export function SourcesAndArticleModal({
                               onClose();
                             }
                           }}
-                          className="w-full flex items-center justify-between gap-3 p-3 rounded-lg bg-[#16161A] border border-white/[0.08] hover:border-white/20 text-left text-xs transition-colors disabled:cursor-default"
+                          className="w-full flex items-center justify-between gap-3 p-3 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-tint/20 text-left text-xs transition-colors disabled:cursor-default"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <Database className="w-4 h-4 text-emerald-400 shrink-0" />
+                            <Database className="w-4 h-4 text-success shrink-0" />
                             <div className="min-w-0">
-                              <div className="text-zinc-100 font-medium truncate">{src.title}</div>
+                              <div className="text-fg font-medium truncate">{src.title}</div>
                               {(src.subtitle || src.url) && (
-                                <div className="text-[10px] text-zinc-500 font-mono truncate">
+                                <div className="text-[10px] text-fg-3 font-mono truncate">
                                   {src.subtitle || src.url}
                                 </div>
                               )}
                             </div>
                           </div>
-                          {navTarget && <ExternalLink className="w-3.5 h-3.5 text-zinc-400 shrink-0" />}
+                          {navTarget && <ExternalLink className="w-3.5 h-3.5 text-fg-3 shrink-0" />}
                         </button>
                       );
                     })}
@@ -398,12 +398,12 @@ export function SupportConsentModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="ai-support-consent-title"
-        className="w-full max-w-lg rounded-xl border border-white/[0.08] bg-[#101013] shadow-2xl overflow-hidden"
+        className="w-full max-w-lg rounded-xl border border-tint/[0.08] bg-surface shadow-2xl overflow-hidden"
       >
-        <div className="px-5 py-4 border-b border-white/[0.08] bg-[#09090B] flex items-center justify-between">
+        <div className="px-5 py-4 border-b border-tint/[0.08] bg-canvas flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <LifeBuoy className="w-4 h-4 text-blue-400" />
-            <h3 id="ai-support-consent-title" className="text-sm font-semibold text-white">
+            <LifeBuoy className="w-4 h-4 text-brand" />
+            <h3 id="ai-support-consent-title" className="text-sm font-semibold text-fg">
               Send Redacted Excerpt to Support
             </h3>
           </div>
@@ -411,15 +411,15 @@ export function SupportConsentModal({
             type="button"
             onClick={onClose}
             aria-label="Close support modal"
-            className="p-1 rounded-lg text-zinc-400 hover:text-white"
+            className="p-1 rounded-lg text-fg-3 hover:text-fg"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
-          <div className="flex items-start gap-2 p-2.5 rounded-lg bg-[#16161A] border border-white/[0.08] text-zinc-300">
-            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+          <div className="flex items-start gap-2 p-2.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-fg-2">
+            <ShieldCheck className="w-4 h-4 text-success shrink-0 mt-0.5" />
             <span>
               Emails, phone numbers, JWTs, and API keys are automatically redacted. Review and edit
               below before sending.
@@ -427,41 +427,41 @@ export function SupportConsentModal({
           </div>
 
           <div className="space-y-1">
-            <label className="block text-[11px] font-medium text-zinc-400">Subject</label>
+            <label className="block text-[11px] font-medium text-fg-3">Subject</label>
             <input
               type="text"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               maxLength={200}
               required
-              className="w-full px-3 py-2 rounded-lg bg-[#09090B] border border-white/[0.08] text-white focus:outline-none focus:border-blue-500"
+              className="w-full px-3 py-2 rounded-lg bg-canvas border border-tint/[0.08] text-fg focus:outline-none focus:border-blue-500"
             />
           </div>
 
           <div className="space-y-1">
-            <label className="block text-[11px] font-medium text-zinc-400">Redacted Excerpt</label>
+            <label className="block text-[11px] font-medium text-fg-3">Redacted Excerpt</label>
             <textarea
               rows={7}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               maxLength={8000}
               required
-              className="w-full px-3 py-2 rounded-lg bg-[#09090B] border border-white/[0.08] text-zinc-200 font-mono text-[11px] focus:outline-none focus:border-blue-500 resize-y"
+              className="w-full px-3 py-2 rounded-lg bg-canvas border border-tint/[0.08] text-fg font-mono text-[11px] focus:outline-none focus:border-blue-500 resize-y"
             />
           </div>
 
-          <label className="flex items-start gap-2.5 cursor-pointer select-none text-zinc-200">
+          <label className="flex items-start gap-2.5 cursor-pointer select-none text-fg">
             <input
               type="checkbox"
               checked={approved}
               onChange={(e) => setApproved(e.target.checked)}
-              className="mt-0.5 rounded border-white/20 bg-[#09090B] text-[#2563EB] focus:ring-[#2563EB]"
+              className="mt-0.5 rounded border-tint/20 bg-canvas text-[#2563EB] focus:ring-[#2563EB]"
             />
             <span>I approve sharing this redacted excerpt with ScalePods Support</span>
           </label>
 
           {error && (
-            <div className="p-2.5 rounded-lg border border-rose-500/30 bg-rose-950/30 text-rose-300">
+            <div className="p-2.5 rounded-lg border border-rose-500/30 bg-danger/10 text-danger">
               {error}
             </div>
           )}
@@ -470,7 +470,7 @@ export function SupportConsentModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-2 rounded-lg bg-[#16161A] border border-white/[0.08] text-zinc-300 hover:text-white"
+              className="px-3.5 py-2 rounded-lg bg-surface-2 border border-tint/[0.08] text-fg-2 hover:text-fg"
             >
               Cancel
             </button>

@@ -23,7 +23,7 @@ function DeltaBadge({ delta }: { delta: number }) {
   return (
     <span
       className={`inline-flex items-center gap-0.5 text-[11px] font-medium tabular-nums ${
-        isPositive ? 'text-emerald-400' : 'text-rose-400'
+        isPositive ? 'text-success' : 'text-danger'
       }`}
     >
       {isPositive ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
@@ -38,35 +38,27 @@ function MetricChartCard({
   total,
   dataKey,
   color,
-  gradientId,
   data,
 }: {
   title: string;
   total: number;
   dataKey: string;
   color: string;
-  gradientId: string;
   data: any[];
 }) {
   return (
-    <div className="rounded-xl border border-[#27272A] bg-[#111113] p-4 space-y-3">
+    <div className="rounded-xl border border-line bg-surface p-4 space-y-3">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
-          <span className="text-xs font-medium text-zinc-400">{title}</span>
-          <span className="text-sm font-semibold text-white tabular-nums">{total.toLocaleString()}</span>
+          <span className="text-xs font-medium text-fg-3">{title}</span>
+          <span className="text-sm font-semibold text-fg tabular-nums">{total.toLocaleString()}</span>
         </div>
       </div>
       <div className="h-44 w-full">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={data} margin={{ top: 6, right: 6, left: -24, bottom: 0 }}>
-            <defs>
-              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={color} stopOpacity={0.28} />
-                <stop offset="100%" stopColor={color} stopOpacity={0.0} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid stroke="#27272A" strokeDasharray="3 3" vertical={false} strokeOpacity={0.5} />
+            <CartesianGrid stroke="rgb(var(--line-solid))" strokeDasharray="3 3" vertical={false} strokeOpacity={0.5} />
             <XAxis
               dataKey="date"
               tick={{ fill: '#71717A', fontSize: 10 }}
@@ -82,20 +74,21 @@ function MetricChartCard({
             />
             <Tooltip
               contentStyle={{
-                backgroundColor: '#18181B',
-                borderColor: '#27272A',
+                backgroundColor: 'rgb(var(--surface-2))',
+                borderColor: 'rgb(var(--line-solid))',
                 borderRadius: '8px',
                 fontSize: '12px',
-                color: '#F4F4F5',
+                color: 'rgb(var(--fg))',
               }}
-              itemStyle={{ color: '#F4F4F5' }}
+              itemStyle={{ color: 'rgb(var(--fg))' }}
             />
             <Area
               type="monotone"
               dataKey={dataKey}
               stroke={color}
               strokeWidth={2}
-              fill={`url(#${gradientId})`}
+              fill={color}
+              fillOpacity={0.1}
               activeDot={{ r: 4, fill: color }}
             />
           </AreaChart>
@@ -195,10 +188,10 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
           type="button"
           onClick={fetchReports}
           disabled={loading}
-          className="px-3 py-1.5 rounded-lg bg-[#111113] border border-[#27272A] hover:border-zinc-600 text-xs text-zinc-300 inline-flex items-center gap-1.5 transition-colors"
+          className="px-3 py-1.5 rounded-lg bg-surface border border-line hover:border-tint/[0.16] text-xs text-fg-2 inline-flex items-center gap-1.5 transition-colors"
         >
           {loading ? (
-            <ScalePodsSignalRadar size={14} fast className="text-blue-400" />
+            <ScalePodsSignalRadar size={14} fast className="text-brand" />
           ) : (
             <RefreshCw className="w-3.5 h-3.5" />
           )}
@@ -209,104 +202,104 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
       {/* 8 KPI Cards */}
       {loading && !data ? (
         <div className="space-y-4">
-          <div className="py-6 flex items-center justify-center rounded-xl border border-white/[0.08] bg-[#101013]">
-            <ScalePodsOrbitalLoader size="md" label="Loading analytics..." className="text-blue-400" />
+          <div className="py-6 flex items-center justify-center rounded-xl border border-tint/[0.08] bg-surface">
+            <ScalePodsOrbitalLoader size="md" label="Loading analytics..." className="text-brand" />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="h-28 rounded-xl border border-[#27272A] skeleton-shimmer" />
+              <div key={i} className="h-28 rounded-xl border border-line skeleton-shimmer" />
             ))}
           </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-xl border border-white/[0.08] bg-[#101013] p-4 space-y-2">
-            <div className="flex items-center gap-2 text-xs text-zinc-400">
+          <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
+            <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-blue-500" />
               <span>Total sent</span>
             </div>
-            <div className="text-2xl font-semibold text-white tabular-nums">
+            <div className="text-2xl font-semibold text-fg tabular-nums">
               {(kpis?.totalSent?.value ?? 0).toLocaleString()}
             </div>
             <DeltaBadge delta={kpis?.totalSent?.deltaPct ?? 0} />
           </div>
 
-          <div className="rounded-xl border border-white/[0.08] bg-[#101013] p-4 space-y-2">
-            <div className="flex items-center gap-2 text-xs text-zinc-400">
-              <span className="w-2 h-2 rounded-full bg-zinc-400" />
+          <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
+            <div className="flex items-center gap-2 text-xs text-fg-3">
+              <span className="w-2 h-2 rounded-full bg-fg-4" />
               <span>Sequence started</span>
             </div>
-            <div className="text-2xl font-semibold text-white tabular-nums">
+            <div className="text-2xl font-semibold text-fg tabular-nums">
               {(kpis?.sequenceStarted?.value ?? 0).toLocaleString()}
             </div>
             <DeltaBadge delta={kpis?.sequenceStarted?.deltaPct ?? 0} />
           </div>
 
-          <div className="rounded-xl border border-white/[0.08] bg-[#101013] p-4 space-y-2">
-            <div className="flex items-center gap-2 text-xs text-zinc-400">
+          <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
+            <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
               <span>Reply rate</span>
             </div>
-            <div className="text-2xl font-semibold text-white tabular-nums">
+            <div className="text-2xl font-semibold text-fg tabular-nums">
               {kpis?.replyRate?.value ?? 0}%{' '}
-              <span className="text-xs font-normal text-zinc-500">| {kpis?.replyRate?.count ?? 0}</span>
+              <span className="text-xs font-normal text-fg-3">| {kpis?.replyRate?.count ?? 0}</span>
             </div>
             <DeltaBadge delta={kpis?.replyRate?.deltaPct ?? 0} />
           </div>
 
-          <div className="rounded-xl border border-white/[0.08] bg-[#101013] p-4 space-y-2">
-            <div className="flex items-center gap-2 text-xs text-zinc-400">
+          <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
+            <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-amber-400" />
               <span>Open rate</span>
             </div>
-            <div className="text-2xl font-semibold text-white tabular-nums">
+            <div className="text-2xl font-semibold text-fg tabular-nums">
               {kpis?.openRate?.value ?? 0}%{' '}
-              <span className="text-xs font-normal text-zinc-500">| {kpis?.openRate?.count ?? 0}</span>
+              <span className="text-xs font-normal text-fg-3">| {kpis?.openRate?.count ?? 0}</span>
             </div>
             <DeltaBadge delta={kpis?.openRate?.deltaPct ?? 0} />
           </div>
 
-          <div className="rounded-xl border border-white/[0.08] bg-[#101013] p-4 space-y-2">
-            <div className="flex items-center gap-2 text-xs text-zinc-400">
+          <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
+            <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-cyan-400" />
               <span>Click rate</span>
             </div>
-            <div className="text-2xl font-semibold text-white tabular-nums">
+            <div className="text-2xl font-semibold text-fg tabular-nums">
               {kpis?.clickRate?.value ?? 0}%{' '}
-              <span className="text-xs font-normal text-zinc-500">| {kpis?.clickRate?.count ?? 0}</span>
+              <span className="text-xs font-normal text-fg-3">| {kpis?.clickRate?.count ?? 0}</span>
             </div>
             <DeltaBadge delta={kpis?.clickRate?.deltaPct ?? 0} />
           </div>
 
-          <div className="rounded-xl border border-white/[0.08] bg-[#101013] p-4 space-y-2">
-            <div className="flex items-center gap-2 text-xs text-zinc-400">
+          <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
+            <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-violet-400" />
               <span>Positive reply rate</span>
             </div>
-            <div className="text-2xl font-semibold text-white tabular-nums">
+            <div className="text-2xl font-semibold text-fg tabular-nums">
               {kpis?.positiveReplyRate?.value ?? 0}%{' '}
-              <span className="text-xs font-normal text-zinc-500">| {kpis?.positiveReplyRate?.count ?? 0}</span>
+              <span className="text-xs font-normal text-fg-3">| {kpis?.positiveReplyRate?.count ?? 0}</span>
             </div>
             <DeltaBadge delta={kpis?.positiveReplyRate?.deltaPct ?? 0} />
           </div>
 
-          <div className="rounded-xl border border-white/[0.08] bg-[#101013] p-4 space-y-2">
-            <div className="flex items-center gap-2 text-xs text-zinc-400">
+          <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
+            <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-blue-400" />
               <span>Opportunities</span>
             </div>
-            <div className="text-2xl font-semibold text-white tabular-nums">
+            <div className="text-2xl font-semibold text-fg tabular-nums">
               {(kpis?.opportunities?.value ?? 0).toLocaleString()}
             </div>
             <DeltaBadge delta={kpis?.opportunities?.deltaPct ?? 0} />
           </div>
 
-          <div className="rounded-xl border border-white/[0.08] bg-[#101013] p-4 space-y-2">
-            <div className="flex items-center gap-2 text-xs text-zinc-400">
+          <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
+            <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-emerald-400" />
               <span>Conversions</span>
             </div>
-            <div className="text-2xl font-semibold text-white tabular-nums">
+            <div className="text-2xl font-semibold text-fg tabular-nums">
               {(kpis?.conversions?.value ?? 0).toLocaleString()}
             </div>
             <DeltaBadge delta={kpis?.conversions?.deltaPct ?? 0} />
@@ -321,7 +314,6 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
           total={totals.totalSent}
           dataKey="totalSent"
           color="#3B82F6"
-          gradientId="gradSent"
           data={series}
         />
         <MetricChartCard
@@ -329,7 +321,6 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
           total={totals.totalOpens}
           dataKey="totalOpens"
           color="#F59E0B"
-          gradientId="gradTotalOpens"
           data={series}
         />
         <MetricChartCard
@@ -337,7 +328,6 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
           total={totals.uniqueOpens}
           dataKey="uniqueOpens"
           color="#A855F7"
-          gradientId="gradUniqueOpens"
           data={series}
         />
         <MetricChartCard
@@ -345,7 +335,6 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
           total={totals.totalReplies}
           dataKey="totalReplies"
           color="#10B981"
-          gradientId="gradReplies"
           data={series}
         />
         <MetricChartCard
@@ -353,22 +342,21 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
           total={totals.clicks}
           dataKey="clicks"
           color="#06B6D4"
-          gradientId="gradClicks"
           data={series}
         />
       </div>
 
       {/* Bottom Breakdown Table */}
-      <div className="rounded-xl border border-white/[0.08] bg-[#101013] overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-white/[0.08]">
+      <div className="rounded-xl border border-tint/[0.08] bg-surface overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-tint/[0.08]">
           <div className="flex items-center gap-4">
             <button
               type="button"
               onClick={() => setBreakdownTab('campaigns')}
               className={`pb-1.5 text-xs font-medium border-b-2 transition-colors ${
                 breakdownTab === 'campaigns'
-                  ? 'border-blue-500 text-white'
-                  : 'border-transparent text-zinc-400 hover:text-white'
+                  ? 'border-blue-500 text-fg'
+                  : 'border-transparent text-fg-3 hover:text-fg'
               }`}
             >
               Campaigns
@@ -378,8 +366,8 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
               onClick={() => setBreakdownTab('accounts')}
               className={`pb-1.5 text-xs font-medium border-b-2 transition-colors ${
                 breakdownTab === 'accounts'
-                  ? 'border-blue-500 text-white'
-                  : 'border-transparent text-zinc-400 hover:text-white'
+                  ? 'border-blue-500 text-fg'
+                  : 'border-transparent text-fg-3 hover:text-fg'
               }`}
             >
               Accounts
@@ -388,13 +376,13 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-fg-3 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={tableSearch}
                 onChange={(e) => setTableSearch(e.target.value)}
                 placeholder={`Filter ${breakdownTab}...`}
-                className="pl-8 pr-3 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-blue-500 w-44"
+                className="pl-8 pr-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500 w-44"
               />
             </div>
             <div className="w-32">
@@ -436,15 +424,15 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
 
             const statusBadgeClass = (s: string) => {
               const st = String(s || '').toLowerCase();
-              if (st === 'active') return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
-              if (st === 'paused') return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
-              if (st === 'error') return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
-              return 'bg-zinc-800 text-zinc-300 border-white/[0.08]';
+              if (st === 'active') return 'bg-emerald-500/15 text-success border-emerald-500/30';
+              if (st === 'paused') return 'bg-amber-500/15 text-warning border-amber-500/30';
+              if (st === 'error') return 'bg-rose-500/15 text-danger border-rose-500/30';
+              return 'bg-surface-3 text-fg-2 border-tint/[0.08]';
             };
 
             return (
               <table className="w-full text-left text-xs">
-                <thead className="bg-[#16161A] text-zinc-400 border-b border-white/[0.08]">
+                <thead className="bg-surface-2 text-fg-3 border-b border-tint/[0.08]">
                   <tr>
                     <th className="px-4 py-3 font-medium">
                       {breakdownTab === 'campaigns' ? 'Campaign' : 'Email Account'}
@@ -454,7 +442,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
                       <button
                         type="button"
                         onClick={() => toggleSort('sent')}
-                        className="inline-flex items-center gap-1 hover:text-white"
+                        className="inline-flex items-center gap-1 hover:text-fg"
                       >
                         Sent
                         <ArrowUpDown className="w-3 h-3" />
@@ -464,7 +452,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
                       <button
                         type="button"
                         onClick={() => toggleSort('open_rate')}
-                        className="inline-flex items-center gap-1 hover:text-white"
+                        className="inline-flex items-center gap-1 hover:text-fg"
                       >
                         Open Rate
                         <ArrowUpDown className="w-3 h-3" />
@@ -475,7 +463,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
                       <button
                         type="button"
                         onClick={() => toggleSort('reply_rate')}
-                        className="inline-flex items-center gap-1 hover:text-white"
+                        className="inline-flex items-center gap-1 hover:text-fg"
                       >
                         Reply Rate
                         <ArrowUpDown className="w-3 h-3" />
@@ -486,7 +474,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
                       <button
                         type="button"
                         onClick={() => toggleSort('won')}
-                        className="inline-flex items-center gap-1 hover:text-white"
+                        className="inline-flex items-center gap-1 hover:text-fg"
                       >
                         Won
                         <ArrowUpDown className="w-3 h-3" />
@@ -494,10 +482,10 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/[0.06] tabular-nums">
+                <tbody className="divide-y divide-tint/[0.06] tabular-nums">
                   {filtered.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-5 py-8 text-center text-zinc-500">
+                      <td colSpan={8} className="px-5 py-8 text-center text-fg-3">
                         No {breakdownTab} match the active filters.
                       </td>
                     </tr>
@@ -506,11 +494,11 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
                       <tr
                         key={row.id}
                         onClick={() => breakdownTab === 'campaigns' && onOpenCampaign?.(row.id)}
-                        className={`hover:bg-[#16161A]/80 transition-colors ${
+                        className={`hover:bg-surface-2/80 transition-colors ${
                           breakdownTab === 'campaigns' ? 'cursor-pointer' : ''
                         }`}
                       >
-                        <td className="px-4 py-3 font-medium text-blue-400 hover:text-blue-300 max-w-[240px] truncate">
+                        <td className="px-4 py-3 font-medium text-brand hover:text-brand max-w-[240px] truncate">
                           {row.name || row.email}
                         </td>
                         <td className="px-4 py-3">
@@ -522,25 +510,25 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
                             {row.status || 'draft'}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-right text-zinc-200 font-medium">
+                        <td className="px-4 py-3 text-right text-fg font-medium">
                           {(row.sent || 0).toLocaleString()}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <span className="text-amber-300 font-medium">{row.open_rate ?? 0}%</span>
-                          <span className="text-zinc-500 ml-1.5">| {row.opened || 0}</span>
+                          <span className="text-warning font-medium">{row.open_rate ?? 0}%</span>
+                          <span className="text-fg-3 ml-1.5">| {row.opened || 0}</span>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <span className="text-cyan-300 font-medium">{row.click_rate ?? 0}%</span>
-                          <span className="text-zinc-500 ml-1.5">| {row.clicked || 0}</span>
+                          <span className="text-brand font-medium">{row.click_rate ?? 0}%</span>
+                          <span className="text-fg-3 ml-1.5">| {row.clicked || 0}</span>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <span className="text-emerald-300 font-medium">{row.reply_rate ?? 0}%</span>
-                          <span className="text-zinc-500 ml-1.5">| {row.replied || 0}</span>
+                          <span className="text-success font-medium">{row.reply_rate ?? 0}%</span>
+                          <span className="text-fg-3 ml-1.5">| {row.replied || 0}</span>
                         </td>
-                        <td className="px-4 py-3 text-right text-zinc-200">
+                        <td className="px-4 py-3 text-right text-fg">
                           {(row.opportunities || 0).toLocaleString()}
                         </td>
-                        <td className="px-4 py-3 text-right text-amber-300 font-semibold">
+                        <td className="px-4 py-3 text-right text-warning font-semibold">
                           {(row.won || 0).toLocaleString()}
                         </td>
                       </tr>

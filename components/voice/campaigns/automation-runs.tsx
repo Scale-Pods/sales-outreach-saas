@@ -67,13 +67,13 @@ export function AutomationRuns() {
                         return (
                             <div key={r.id} className="py-2.5">
                                 <button type="button" onClick={() => setOpen(open === r.id ? null : r.id)} className="flex w-full items-center gap-3 text-left">
-                                    <Icon size={15} className={r.status === "error" ? "text-[#F87171]" : "text-[#2DD4BF]"} />
-                                    <span className="w-[150px] shrink-0 text-[12px] text-white/45">{fmtDate(r.created_at, true)}</span>
-                                    <span className="w-[170px] shrink-0 text-[12.5px] font-semibold text-white">{EVENT_LABEL[r.event] ?? r.event}</span>
-                                    <span className="min-w-0 flex-1 truncate text-[12.5px] text-white/65">{r.summary}</span>
+                                    <Icon size={15} className={r.status === "error" ? "text-[#F87171]" : "text-success"} />
+                                    <span className="w-[150px] shrink-0 text-[12px] text-fg-3">{fmtDate(r.created_at, true)}</span>
+                                    <span className="w-[170px] shrink-0 text-[12.5px] font-semibold text-fg">{EVENT_LABEL[r.event] ?? r.event}</span>
+                                    <span className="min-w-0 flex-1 truncate text-[12.5px] text-fg-2">{r.summary}</span>
                                     {r.workflow === "sentiment" && d.ai?.model && <Badge tone="slate">{d.ai.provider === "scalepods" ? "ScalePods AI" : d.ai.model}</Badge>}
                                     {r.status === "error" ? <Badge tone="red">error</Badge> : <Badge tone="green">ok</Badge>}
-                                    {open === r.id ? <ChevronUp size={14} className="text-white/40" /> : <ChevronDown size={14} className="text-white/40" />}
+                                    {open === r.id ? <ChevronUp size={14} className="text-fg-3" /> : <ChevronDown size={14} className="text-fg-3" />}
                                 </button>
                                 {open === r.id && (
                                     <div className="mt-2 grid gap-2 pl-7 text-[12px] sm:grid-cols-2">
@@ -84,8 +84,8 @@ export function AutomationRuns() {
                                                 <Info k="AI" v={d.ai ? `${d.ai.provider === "scalepods" ? "ScalePods shared key" : `Your ${d.ai.provider} key`} · ${d.ai.model}` : "Not needed (no conversation)"} />
                                                 <Info k="Result" v={`${d.lead_status ?? "—"} · ${d.sentiment ?? "—"}${d.interest_score != null ? ` · interest ${d.interest_score}/100` : ""}`} />
                                                 <div className="glass-inset rounded-lg px-3 py-2 sm:col-span-2">
-                                                    <p className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-white/40">Lead stages it could choose from</p>
-                                                    <p className="mt-1 text-white/80">{(d.stages_used ?? []).join(" · ") || "—"}</p>
+                                                    <p className="text-[11.5px] font-medium text-fg-3">Lead stages it could choose from</p>
+                                                    <p className="mt-1 text-fg">{(d.stages_used ?? []).join(" · ") || "—"}</p>
                                                 </div>
                                                 {d.error && <Info k="Error" v={d.error} red />}
                                             </>
@@ -110,8 +110,8 @@ export function AutomationRuns() {
 function Info({ k, v, red }: { k: string; v: string; red?: boolean }) {
     return (
         <div className="glass-inset min-w-0 rounded-lg px-3 py-2">
-            <p className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-white/40">{k}</p>
-            <p className={red ? "mt-0.5 break-words text-[#FCA5A5]" : "mt-0.5 break-words text-white/85"}>{v}</p>
+            <p className="text-[11.5px] font-medium text-fg-3">{k}</p>
+            <p className={red ? "mt-0.5 break-words text-danger" : "mt-0.5 break-words text-fg"}>{v}</p>
         </div>
     );
 }

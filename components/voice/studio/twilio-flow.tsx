@@ -11,7 +11,7 @@ import { ComplianceBundles, ComplianceWizard, bundleStatus } from "./compliance-
 import { CostEstimate } from "./cost-estimate";
 import type { Bundle, TwAddress } from "./compliance-wizard";
 
-const ACCENT = "#A78BFA";
+const ACCENT = "#8B5CF6";
 
 export type TwilioStatus = { type: string; friendlyName: string; numbers: { sid: string; number: string; friendlyName: string }[] };
 
@@ -175,8 +175,8 @@ export function TwilioBuy({ onBought }: { onBought: (number: string) => void }) 
                 </Button>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2.5" style={{ background: "rgba(56,189,248,0.10)", border: "1px solid rgba(56,189,248,0.45)", boxShadow: "0 0 18px rgba(56,189,248,0.10)" }}>
-                <p className="text-[12.5px] text-white/80">
-                    <b className="text-[#7DD3FC]">Want us to get the number for you?</b> Our team can buy it and handle the documents with you.
+                <p className="text-[12.5px] text-fg">
+                    <b className="text-success">Want us to get the number for you?</b> Our team can buy it and handle the documents with you.
                 </p>
                 <Button
                     size="sm"
@@ -196,7 +196,7 @@ export function TwilioBuy({ onBought }: { onBought: (number: string) => void }) 
             </div>
             {country !== "US" && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2.5" style={{ background: "rgba(96,165,250,0.08)", border: "1px solid rgba(96,165,250,0.25)" }}>
-                    <p className="text-[12px] text-white/70">Numbers in {countryName} may need your business details, address and documents (a Twilio “bundle”).</p>
+                    <p className="text-[12px] text-fg-2">Numbers in {countryName} may need your business details, address and documents (a Twilio “bundle”).</p>
                     <Button size="sm" variant="secondary" icon={ShieldCheck} onClick={() => setWizard(true)}>
                         Start compliance for {countryName}
                     </Button>
@@ -209,11 +209,11 @@ export function TwilioBuy({ onBought }: { onBought: (number: string) => void }) 
                     {results.map((n) => (
                         <div key={n.number} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
                             <div className="min-w-0">
-                                <p className="font-mono text-[13px] font-semibold text-white">{n.friendlyName}</p>
+                                <p className="font-mono text-[13px] font-semibold text-fg">{n.friendlyName}</p>
                                 <p className="truncate text-[11.5px]" style={{ color: "var(--text-3)" }}>
                                     {n.locality || countryName}
                                 </p>
-                                {n.addressRequired && <p className="text-[11px] text-[#FCD34D]">{REQ_TEXT[n.addressRequirement] ?? "Address required"}</p>}
+                                {n.addressRequired && <p className="text-[11px] text-warning">{REQ_TEXT[n.addressRequirement] ?? "Address required"}</p>}
                             </div>
                             <Button size="sm" variant="secondary" icon={ShoppingCart} onClick={() => setConfirm(n)}>
                                 Buy
@@ -334,8 +334,8 @@ export function TwilioGeo() {
                     {list.map((c) => (
                         <div key={c.code} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2" style={{ borderColor: "var(--line)" }}>
                             <div className="min-w-0">
-                                <p className="truncate text-[13px] font-medium text-white">{c.name}</p>
-                                <p className="truncate text-[11px]" style={{ color: c.error ? "#FCA5A5" : c.enabled ? "#6EE7B7" : "var(--text-3)" }}>
+                                <p className="truncate text-[13px] font-medium text-fg">{c.name}</p>
+                                <p className="truncate text-[11px]" style={{ color: c.error ? "rgb(var(--danger))" : c.enabled ? "rgb(var(--success))" : "var(--text-3)" }}>
                                     {c.error ? c.error : c.enabled ? "Calls allowed" : "Blocked: turn on to call"}
                                 </p>
                             </div>
@@ -452,7 +452,7 @@ export function VapiNumbersPanel({ agents }: { agents: VoiceAgent[] }) {
                     <div className="glass-inset overflow-x-auto rounded-xl">
                         <table className="w-full min-w-[640px] text-left">
                             <thead>
-                                <tr className="text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>
+                                <tr className="text-[11px] font-medium " style={{ color: "var(--text-3)" }}>
                                     <th className="px-4 py-3 font-semibold">Number</th>
                                     <th className="px-4 py-3 font-semibold">Provider</th>
                                     <th className="px-4 py-3 font-semibold">Assigned agent</th>
@@ -463,7 +463,7 @@ export function VapiNumbersPanel({ agents }: { agents: VoiceAgent[] }) {
                                 {numbers.map((n) => (
                                     <tr key={n.id} className="border-t" style={{ borderColor: "var(--line)" }}>
                                         <td className="px-4 py-3">
-                                            <p className="font-mono text-[13.5px] font-semibold text-white">{n.number}</p>
+                                            <p className="font-mono text-[13.5px] font-semibold text-fg">{n.number}</p>
                                             {n.name && <p className="text-[11.5px]" style={{ color: "var(--text-3)" }}>{n.name}</p>}
                                         </td>
                                         <td className="px-4 py-3">

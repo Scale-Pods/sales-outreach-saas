@@ -23,21 +23,21 @@ function FencedCodeBlock({ lang, code }: { lang: string; code: string }) {
   };
 
   return (
-    <div className="my-2 rounded-lg border border-white/[0.08] bg-[#09090B] overflow-hidden">
-      <div className="flex items-center justify-between px-3 py-1.5 bg-[#101013] border-b border-white/[0.08]">
-        <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+    <div className="my-2 rounded-lg border border-tint/[0.08] bg-canvas overflow-hidden">
+      <div className="flex items-center justify-between px-3 py-1.5 bg-surface border-b border-tint/[0.08]">
+        <span className="text-[10px] font-mono uppercase tracking-wider text-fg-3">
           {lang || 'code'}
         </span>
         <button
           type="button"
           onClick={handleCopy}
           aria-label="Copy code block"
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#16161A] border border-white/[0.08] hover:border-white/20 text-[10px] text-zinc-300"
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-2 border border-tint/[0.08] hover:border-tint/20 text-[10px] text-fg-2"
         >
           {copied ? (
             <>
-              <Check className="w-3 h-3 text-emerald-400" />
-              <span className="text-emerald-300">Copied</span>
+              <Check className="w-3 h-3 text-success" />
+              <span className="text-success">Copied</span>
             </>
           ) : (
             <>
@@ -47,7 +47,7 @@ function FencedCodeBlock({ lang, code }: { lang: string; code: string }) {
           )}
         </button>
       </div>
-      <pre className="p-3 overflow-x-auto text-[11px] font-mono text-zinc-200 leading-relaxed">
+      <pre className="p-3 overflow-x-auto text-[11px] font-mono text-fg leading-relaxed">
         <code>{code}</code>
       </pre>
     </div>
@@ -72,7 +72,7 @@ function renderInlineTokens(
       if (!check.safe) {
         // Inert plain text for blocked/unsafe links
         return (
-          <span key={idx} className="text-zinc-300 underline decoration-zinc-600/50 decoration-dotted">
+          <span key={idx} className="text-fg-2 underline decoration-zinc-600/50 decoration-dotted">
             {label}
           </span>
         );
@@ -84,7 +84,7 @@ function renderInlineTokens(
             key={idx}
             type="button"
             onClick={() => navigateInternal(check.href, check.tabTarget)}
-            className="text-blue-400 hover:text-blue-300 underline underline-offset-2 font-medium inline text-left"
+            className="text-brand hover:text-brand underline underline-offset-2 font-medium inline text-left"
           >
             {label}
           </button>
@@ -98,7 +98,7 @@ function renderInlineTokens(
             href={check.href}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-blue-400 hover:text-blue-300 underline underline-offset-2 font-medium"
+            className="text-brand hover:text-brand underline underline-offset-2 font-medium"
           >
             {label}
           </Link>
@@ -111,7 +111,7 @@ function renderInlineTokens(
           href={check.href}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-blue-400 hover:text-blue-300 underline underline-offset-2"
+          className="text-brand hover:text-brand underline underline-offset-2"
         >
           {label}
         </a>
@@ -122,7 +122,7 @@ function renderInlineTokens(
       return (
         <code
           key={idx}
-          className="px-1.5 py-0.5 rounded bg-[#16161A] border border-white/[0.08] text-blue-300 font-mono text-[11px]"
+          className="px-1.5 py-0.5 rounded bg-surface-2 border border-tint/[0.08] text-brand font-mono text-[11px]"
         >
           {tok.slice(1, -1)}
         </code>
@@ -131,7 +131,7 @@ function renderInlineTokens(
 
     if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
       return (
-        <strong key={idx} className="font-semibold text-white">
+        <strong key={idx} className="font-semibold text-fg">
           {renderInlineTokens(tok.slice(2, -2), navigateInternal)}
         </strong>
       );
@@ -139,7 +139,7 @@ function renderInlineTokens(
 
     if (tok.startsWith('*') && tok.endsWith('*') && tok.length > 2) {
       return (
-        <em key={idx} className="italic text-zinc-200">
+        <em key={idx} className="italic text-fg">
           {renderInlineTokens(tok.slice(1, -1), navigateInternal)}
         </em>
       );
@@ -218,9 +218,9 @@ export function SafeAiMarkdown({ content, onNavigateInternal }: SafeAiMarkdownPr
       const bodyRows = tableLines.slice(2).map(parseRow);
 
       blocks.push(
-        <div key={`tbl-${i}`} className="my-2 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#09090B]">
+        <div key={`tbl-${i}`} className="my-2 overflow-x-auto rounded-lg border border-tint/[0.08] bg-canvas">
           <table className="w-full text-left text-[11px] min-w-[480px]">
-            <thead className="bg-[#16161A] border-b border-white/[0.08] text-zinc-300">
+            <thead className="bg-surface-2 border-b border-tint/[0.08] text-fg-2">
               <tr>
                 {headers.map((h, hIdx) => (
                   <th key={hIdx} className="px-3 py-2 font-semibold whitespace-nowrap">
@@ -229,22 +229,22 @@ export function SafeAiMarkdown({ content, onNavigateInternal }: SafeAiMarkdownPr
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.06]">
+            <tbody className="divide-y divide-tint/[0.06]">
               {bodyRows.map((row, rIdx) => (
-                <tr key={rIdx} className="hover:bg-white/[0.02]">
+                <tr key={rIdx} className="hover:bg-tint/[0.02]">
                   {row.map((cell, cIdx) => {
                     const upper = cell.toUpperCase();
                     const isStatusBadge = ['PASS', 'WARN', 'BLOCKER'].includes(upper);
                     return (
-                      <td key={cIdx} className="px-3 py-2 text-zinc-300 align-top">
+                      <td key={cIdx} className="px-3 py-2 text-fg-2 align-top">
                         {isStatusBadge ? (
                           <span
                             className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold ${
                               upper === 'PASS'
-                                ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                                ? 'bg-emerald-500/15 text-success border border-emerald-500/30'
                                 : upper === 'WARN'
-                                ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                                : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                                ? 'bg-amber-500/15 text-warning border border-amber-500/30'
+                                : 'bg-rose-500/15 text-danger border border-rose-500/30'
                             }`}
                           >
                             {upper}
@@ -266,7 +266,7 @@ export function SafeAiMarkdown({ content, onNavigateInternal }: SafeAiMarkdownPr
 
     // Horizontal rules
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
-      blocks.push(<hr key={`hr-${i}`} className="my-2.5 border-white/[0.08]" />);
+      blocks.push(<hr key={`hr-${i}`} className="my-2.5 border-tint/[0.08]" />);
       i++;
       continue;
     }
@@ -274,25 +274,25 @@ export function SafeAiMarkdown({ content, onNavigateInternal }: SafeAiMarkdownPr
     // Headings
     if (line.startsWith('#### ')) {
       blocks.push(
-        <h5 key={`h4-${i}`} className="text-xs font-semibold text-white pt-1.5">
+        <h5 key={`h4-${i}`} className="text-xs font-semibold text-fg pt-1.5">
           {renderInlineTokens(line.slice(5), navigateInternal)}
         </h5>
       );
     } else if (line.startsWith('### ')) {
       blocks.push(
-        <h4 key={`h3-${i}`} className="text-xs font-semibold text-white pt-2">
+        <h4 key={`h3-${i}`} className="text-xs font-semibold text-fg pt-2">
           {renderInlineTokens(line.slice(4), navigateInternal)}
         </h4>
       );
     } else if (line.startsWith('## ')) {
       blocks.push(
-        <h3 key={`h2-${i}`} className="text-sm font-semibold text-white pt-2">
+        <h3 key={`h2-${i}`} className="text-sm font-semibold text-fg pt-2">
           {renderInlineTokens(line.slice(3), navigateInternal)}
         </h3>
       );
     } else if (line.startsWith('# ')) {
       blocks.push(
-        <h2 key={`h1-${i}`} className="text-sm font-bold text-white pt-2">
+        <h2 key={`h1-${i}`} className="text-sm font-bold text-fg pt-2">
           {renderInlineTokens(line.slice(2), navigateInternal)}
         </h2>
       );
@@ -300,23 +300,23 @@ export function SafeAiMarkdown({ content, onNavigateInternal }: SafeAiMarkdownPr
       blocks.push(
         <blockquote
           key={`bq-${i}`}
-          className="border-l-2 border-blue-500/40 pl-3 py-0.5 text-xs text-zinc-300 italic"
+          className="border-l-2 border-blue-500/40 pl-3 py-0.5 text-xs text-fg-2 italic"
         >
           {renderInlineTokens(trimmed.slice(2), navigateInternal)}
         </blockquote>
       );
     } else if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
       blocks.push(
-        <div key={`ul-${i}`} className="flex items-start gap-2 pl-2 text-xs text-zinc-300 leading-relaxed">
-          <span className="text-zinc-500 mt-0.5 shrink-0">•</span>
+        <div key={`ul-${i}`} className="flex items-start gap-2 pl-2 text-xs text-fg-2 leading-relaxed">
+          <span className="text-fg-3 mt-0.5 shrink-0">•</span>
           <span className="min-w-0 break-words">{renderInlineTokens(trimmed.slice(2), navigateInternal)}</span>
         </div>
       );
     } else if (/^\d+\.\s+/.test(trimmed)) {
       const m = trimmed.match(/^(\d+\.)\s+(.*)$/);
       blocks.push(
-        <div key={`ol-${i}`} className="flex items-start gap-2 pl-1.5 text-xs text-zinc-300 leading-relaxed">
-          <span className="text-blue-400 font-mono font-semibold shrink-0 tabular-nums">{m?.[1]}</span>
+        <div key={`ol-${i}`} className="flex items-start gap-2 pl-1.5 text-xs text-fg-2 leading-relaxed">
+          <span className="text-brand font-mono font-semibold shrink-0 tabular-nums">{m?.[1]}</span>
           <span className="min-w-0 break-words">{renderInlineTokens(m?.[2] || trimmed, navigateInternal)}</span>
         </div>
       );
@@ -324,7 +324,7 @@ export function SafeAiMarkdown({ content, onNavigateInternal }: SafeAiMarkdownPr
       blocks.push(<div key={`sp-${i}`} className="h-1.5" />);
     } else {
       blocks.push(
-        <p key={`p-${i}`} className="text-xs text-zinc-300 leading-relaxed break-words">
+        <p key={`p-${i}`} className="text-xs text-fg-2 leading-relaxed break-words">
           {renderInlineTokens(line, navigateInternal)}
         </p>
       );

@@ -33,9 +33,9 @@ const SECTIONS: { id: string; number: string; title: string; icon: any }[] = [
 
 function TermsSection({ id, number, title, icon: Icon, children }: { id: string; number: string; title: string; icon: any; children: ReactNode }) {
     return (
-        <section id={id} className="scroll-mt-24 border-t pt-9" style={{ borderColor: "rgba(255,255,255,0.07)" }}>
+        <section id={id} className="scroll-mt-24 border-t pt-9" style={{ borderColor: "rgb(var(--tint) / 0.07)" }}>
             <div className="mb-4 flex items-center gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: `${BLUE}1A`, color: "#8FC5FF", border: `1px solid ${BLUE}33` }}>
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: `${BLUE}1A`, color: "rgb(var(--brand))", border: `1px solid ${BLUE}33` }}>
                     <Icon size={17} />
                 </span>
                 <h2 className="text-[19px] font-semibold tracking-[-0.025em]">
@@ -43,7 +43,7 @@ function TermsSection({ id, number, title, icon: Icon, children }: { id: string;
                     {title}
                 </h2>
             </div>
-            <div className="space-y-4 pl-0 text-[14px] leading-[1.8] sm:pl-12" style={{ color: "rgba(235,238,245,0.62)" }}>
+            <div className="space-y-4 pl-0 text-[14px] leading-[1.8] sm:pl-12" style={{ color: "rgb(var(--fg-2))" }}>
                 {children}
             </div>
         </section>
@@ -57,26 +57,26 @@ export default function TermsPage() {
                 {/* Header */}
                 <div className="max-w-3xl">
                     <div
-                        className="mb-5 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em]"
-                        style={{ color: "#8FC5FF", background: "rgba(0,102,255,0.10)", border: "1px solid rgba(0,102,255,0.22)" }}
+                        className="mb-5 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-medium "
+                        style={{ color: "rgb(var(--brand))", background: "rgba(0,102,255,0.10)", border: "1px solid rgba(0,102,255,0.22)" }}
                     >
                         <FileSignature size={13} /> Legal
                     </div>
                     <h1 className="text-[34px] font-semibold leading-[1.1] tracking-[-0.04em] sm:text-[46px]">Terms of Service</h1>
-                    <p className="mt-3 text-[13px]" style={{ color: "rgba(235,238,245,0.45)" }}>
+                    <p className="mt-3 text-[13px]" style={{ color: "rgb(var(--fg-3))" }}>
                         Last updated: November 23, 2026
                     </p>
-                    <p className="mt-5 text-[15px] leading-relaxed" style={{ color: "rgba(235,238,245,0.58)" }}>
-                        These terms govern your use of ScalePods Sales OS, operated by <strong className="font-semibold text-white">Scalepods LLP</strong>, our sales engagement workspace for email, WhatsApp and AI voice outreach. By creating an account or using the platform you agree to them, so please read them carefully.
+                    <p className="mt-5 text-[15px] leading-relaxed" style={{ color: "rgb(var(--fg-2))" }}>
+                        These terms govern your use of ScalePods Sales OS, operated by <strong className="font-semibold text-fg">Scalepods LLP</strong>, our sales engagement workspace for email, WhatsApp and AI voice outreach. By creating an account or using the platform you agree to them, so please read them carefully.
                     </p>
                 </div>
 
                 {/* Contents */}
-                <div className="mt-10 rounded-xl p-5 sm:p-6" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
-                    <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: "rgba(235,238,245,0.38)" }}>In these terms</div>
+                <div className="mt-10 rounded-xl p-5 sm:p-6" style={{ background: "rgb(var(--tint) / 0.03)", border: "1px solid rgb(var(--tint) / 0.08)" }}>
+                    <div className="mb-3 text-[11.5px] font-medium " style={{ color: "rgb(var(--fg-3))" }}>In these terms</div>
                     <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
                         {SECTIONS.map((section) => (
-                            <a key={section.id} href={`#${section.id}`} className="text-[13px] transition-colors hover:text-white" style={{ color: "rgba(235,238,245,0.54)" }}>
+                            <a key={section.id} href={`#${section.id}`} className="text-[13px] transition-colors hover:text-fg" style={{ color: "rgb(var(--fg-3))" }}>
                                 {section.number}. {section.title}
                             </a>
                         ))}
@@ -99,7 +99,7 @@ export default function TermsPage() {
                             You are responsible for providing accurate account information, keeping your password secure and managing access for teammates you invite. Any activity that happens under your account is your responsibility.
                         </p>
                         <p>
-                            Notify us promptly at <a href="mailto:support@scalepods.co" className="font-medium text-white hover:underline">support@scalepods.co</a> if you suspect unauthorised access. We may suspend a workspace where we reasonably believe its security has been compromised.
+                            Notify us promptly at <a href="mailto:support@scalepods.co" className="font-medium text-fg hover:underline">support@scalepods.co</a> if you suspect unauthorised access. We may suspend a workspace where we reasonably believe its security has been compromised.
                         </p>
                     </TermsSection>
 
@@ -141,7 +141,7 @@ export default function TermsPage() {
 
                     <TermsSection id="availability" number="06" title="Service availability" icon={Server}>
                         <p>
-                            We aim to keep the service available and secure, but access may be interrupted by maintenance, upstream provider issues or events outside our control. We work to restore service quickly and publish incident updates on our <Link href="/dashboard/status" className="font-medium text-white hover:underline">status page</Link>.
+                            We aim to keep the service available and secure, but access may be interrupted by maintenance, upstream provider issues or events outside our control. We work to restore service quickly and publish incident updates on our <Link href="/dashboard/status" className="font-medium text-fg hover:underline">status page</Link>.
                         </p>
                         <p>
                             The service is provided on an “as is” basis. Except where a service level agreement is agreed in writing, we do not guarantee uninterrupted or error-free operation.
@@ -176,10 +176,10 @@ export default function TermsPage() {
                         <div className="mt-1 flex flex-col gap-3 rounded-xl p-5 sm:flex-row sm:items-center sm:justify-between" style={{ background: `${BLUE}0D`, border: `1px solid ${BLUE}2A` }}>
                             <div>
                                 <div className="text-[13px] font-semibold">Scalepods LLP legal &amp; support</div>
-                                <a href="mailto:support@scalepods.co" className="text-[13px] hover:underline" style={{ color: "#8FC5FF" }}>support@scalepods.co</a>
+                                <a href="mailto:support@scalepods.co" className="text-[13px] hover:underline" style={{ color: "rgb(var(--brand))" }}>support@scalepods.co</a>
                             </div>
                             <div className="flex items-center gap-4 text-[12px] font-medium">
-                                <Link href="/dashboard/support" className="inline-flex items-center gap-1.5 text-white hover:underline">
+                                <Link href="/dashboard/support" className="inline-flex items-center gap-1.5 text-fg hover:underline">
                                     <LifeBuoy size={13} /> Support
                                 </Link>
                                 <Link href="/privacy" className="inline-flex items-center gap-1.5 hover:underline" style={{ color: GREEN }}>

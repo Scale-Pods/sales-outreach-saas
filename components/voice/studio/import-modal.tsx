@@ -104,7 +104,7 @@ export function ImportAgentModal({ open, onClose, onImport }: { open: boolean; o
                                 style={platform === p.id ? { borderColor: `${i.color}AA`, background: `${i.color}17` } : undefined}
                             >
                                 <ProviderTile icon={i.icon} color={i.color} size={32} />
-                                <span className="text-[12.5px] font-semibold text-white">{p.name}</span>
+                                <span className="text-[12.5px] font-semibold text-fg">{p.name}</span>
                                 {records[p.id] && <Badge tone="green">Connected</Badge>}
                             </button>
                         );
@@ -144,17 +144,17 @@ export function ImportAgentModal({ open, onClose, onImport }: { open: boolean; o
                                     key={r.id}
                                     type="button"
                                     onClick={() => setPicked((p) => (on ? p.filter((x) => x !== r.id) : [...p, r.id]))}
-                                    className={cx("flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-white/[0.04]", i > 0 && "border-t")}
+                                    className={cx("flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-tint/[0.04]", i > 0 && "border-t")}
                                     style={{ borderColor: "var(--line)" }}
                                 >
                                     <span
                                         className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md"
-                                        style={{ background: on ? "#6366F1" : "transparent", border: `1px solid ${on ? "#6366F1" : "rgba(255,255,255,0.2)"}` }}
+                                        style={{ background: on ? "#6366F1" : "transparent", border: `1px solid ${on ? "#6366F1" : "rgb(var(--tint) / 0.2)"}` }}
                                     >
                                         {on && <Check size={12} color="#fff" />}
                                     </span>
                                     <div className="min-w-0 flex-1">
-                                        <p className="truncate text-[13px] font-semibold text-white">{r.name}</p>
+                                        <p className="truncate text-[13px] font-semibold text-fg">{r.name}</p>
                                         <p className="truncate font-mono text-[11px]" style={{ color: "var(--text-3)" }}>
                                             {[r.model, r.voice].filter(Boolean).join(" · ") || r.id}
                                         </p>

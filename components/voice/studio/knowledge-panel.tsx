@@ -5,7 +5,7 @@ import { BookOpen, ChevronDown, FileText, Globe, HelpCircle, Loader2, Plus, Refr
 import { Badge, Button, Callout, Card, Field, Input, NumberInput, Textarea, fmtDate, toast } from "@/components/saas/ui";
 import { api } from "@/lib/voice/agents/client";
 
-const ACCENT = "#A78BFA";
+const ACCENT = "#8B5CF6";
 type Source = { id: string; agent_id: string | null; kind: "website" | "file" | "faq" | "text"; title: string; url: string | null; status: "queued" | "crawling" | "ready" | "error"; pages: number; chunks: number; chars: number; error: string | null; created_at: string };
 
 const ICON = { website: Globe, file: FileText, faq: HelpCircle, text: BookOpen };
@@ -109,25 +109,25 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
         >
             <div className="glass-inset mb-3 rounded-xl">
                 <button type="button" onClick={() => setHowOpen((v) => !v)} className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left">
-                    <span className="text-[12.5px] font-semibold text-white">How the agent uses this knowledge</span>
-                    <ChevronDown size={15} className={`shrink-0 text-white/50 transition-transform ${howOpen ? "rotate-180" : ""}`} />
+                    <span className="text-[12.5px] font-semibold text-fg">How the agent uses this knowledge</span>
+                    <ChevronDown size={15} className={`shrink-0 text-fg-3 transition-transform ${howOpen ? "rotate-180" : ""}`} />
                 </button>
                 {howOpen && (
                     <div className="space-y-2 border-t px-3.5 pb-3.5 pt-3 text-[12.5px] leading-relaxed" style={{ borderColor: "var(--line)", color: "var(--text-2)" }}>
                         <p>
-                            <b className="text-white">All four go to the same place.</b> Whatever you add (website, FAQs, a document or pasted text) is split into short passages and saved in your workspace for this agent only. Nothing goes into the prompt, so it can be as long as you like.
+                            <b className="text-fg">All four go to the same place.</b> Whatever you add (website, FAQs, a document or pasted text) is split into short passages and saved in your workspace for this agent only. Nothing goes into the prompt, so it can be as long as you like.
                         </p>
                         <p>
-                            <b className="text-white">During a call</b>, when a lead asks a factual question (“How much is it?”, “Do you work in Dubai?”, “What&apos;s your refund policy?”), the agent says “One moment, let me check that”, searches these passages and answers in its own words from the best matches. If nothing matches, it says it will check with the team instead of guessing.
+                            <b className="text-fg">During a call</b>, when a lead asks a factual question (“How much is it?”, “Do you work in Dubai?”, “What&apos;s your refund policy?”), the agent says “One moment, let me check that”, searches these passages and answers in its own words from the best matches. If nothing matches, it says it will check with the team instead of guessing.
                         </p>
                         <ul className="list-disc space-y-1 pl-5">
-                            <li><b className="text-white">Website</b>: your public pages (services, about, pricing). Use ↻ to read it again after you change the site.</li>
-                            <li><b className="text-white">FAQs</b>: the exact answers you want given to common questions and objections. Best for short, precise facts.</li>
-                            <li><b className="text-white">Document</b>: brochures, price lists, product sheets, policies (PDF, TXT, MD, CSV).</li>
-                            <li><b className="text-white">Paste text</b>: anything not on your site, like current offers, internal pricing or delivery times.</li>
+                            <li><b className="text-fg">Website</b>: your public pages (services, about, pricing). Use ↻ to read it again after you change the site.</li>
+                            <li><b className="text-fg">FAQs</b>: the exact answers you want given to common questions and objections. Best for short, precise facts.</li>
+                            <li><b className="text-fg">Document</b>: brochures, price lists, product sheets, policies (PDF, TXT, MD, CSV).</li>
+                            <li><b className="text-fg">Paste text</b>: anything not on your site, like current offers, internal pricing or delivery times.</li>
                         </ul>
                         <p>
-                            How to behave on the call (tone, steps, what to ask) belongs in the <b className="text-white">system prompt</b> above. Facts the lead might ask about belong here. Use <i>Test it</i> below to see exactly what the agent would receive.
+                            How to behave on the call (tone, steps, what to ask) belongs in the <b className="text-fg">system prompt</b> above. Facts the lead might ask about belong here. Use <i>Test it</i> below to see exactly what the agent would receive.
                         </p>
                     </div>
                 )}
@@ -152,12 +152,12 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
                         key={o.k}
                         type="button"
                         onClick={() => (o.k === "file" ? fileRef.current?.click() : setMode(mode === o.k ? null : o.k))}
-                        className="glass-inset flex items-start gap-2.5 rounded-xl p-3 text-left transition-colors hover:bg-white/[0.04]"
+                        className="glass-inset flex items-start gap-2.5 rounded-xl p-3 text-left transition-colors hover:bg-tint/[0.04]"
                         style={mode === o.k ? { borderColor: `${ACCENT}AA` } : undefined}
                     >
-                        <o.icon size={16} style={{ color: "#C4B5FD" }} className="mt-0.5 shrink-0" />
+                        <o.icon size={16} style={{ color: "rgb(var(--violet))" }} className="mt-0.5 shrink-0" />
                         <span>
-                            <span className="block text-[13px] font-semibold text-white">{o.t}</span>
+                            <span className="block text-[13px] font-semibold text-fg">{o.t}</span>
                             <span className="block text-[11.5px]" style={{ color: "var(--text-3)" }}>{o.d}</span>
                         </span>
                     </button>
@@ -222,10 +222,10 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
                         const Icon = ICON[s.kind];
                         return (
                             <div key={s.id} className="glass-inset flex items-center gap-3 rounded-xl px-3.5 py-2.5">
-                                <Icon size={15} style={{ color: "#C4B5FD" }} className="shrink-0" />
+                                <Icon size={15} style={{ color: "rgb(var(--violet))" }} className="shrink-0" />
                                 <div className="min-w-0 flex-1">
-                                    <p className="truncate text-[13px] font-medium text-white">{s.url || s.title}</p>
-                                    <p className="truncate text-[11.5px]" style={{ color: s.error ? "#FCA5A5" : "var(--text-3)" }}>
+                                    <p className="truncate text-[13px] font-medium text-fg">{s.url || s.title}</p>
+                                    <p className="truncate text-[11.5px]" style={{ color: s.error ? "rgb(var(--danger))" : "var(--text-3)" }}>
                                         {s.error ?? `${s.kind === "website" ? `${s.pages} pages · ` : ""}${s.chunks} passages · ${Math.round(s.chars / 1000)}k characters · ${fmtDate(s.created_at, true)}${s.agent_id ? "" : " · whole workspace"}`}
                                     </p>
                                 </div>

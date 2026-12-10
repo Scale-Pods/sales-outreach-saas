@@ -81,7 +81,7 @@ const CHANNELS: { icon: any; color: string; name: string; steps: string[]; note:
     },
     {
         icon: FaPhoneAlt,
-        color: "#38BDF8",
+        color: "#0EA5E9",
         name: "Voice",
         steps: [
             "Create an AI agent in Settings → Voice and choose its goal.",
@@ -119,11 +119,11 @@ const CONCEPTS: { icon: LucideIcon; title: string; body: string }[] = [
 function SectionTitle({ id, eyebrow, icon: Icon, title, intro }: { id: string; eyebrow: string; icon: any; title: string; intro: string }) {
     return (
         <div id={id} className="scroll-mt-24">
-            <div className="mb-3 inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: GREEN }}>
+            <div className="mb-3 inline-flex items-center gap-2 text-[11px] font-medium " style={{ color: GREEN }}>
                 <Icon size={13} /> {eyebrow}
             </div>
             <h2 className="text-[26px] font-semibold tracking-[-0.035em] sm:text-[30px]">{title}</h2>
-            <p className="mt-2 max-w-2xl text-[14px] leading-relaxed" style={{ color: "rgba(235,238,245,0.50)" }}>{intro}</p>
+            <p className="mt-2 max-w-2xl text-[14px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>{intro}</p>
         </div>
     );
 }
@@ -135,29 +135,29 @@ export default function DocsPage() {
             {/* Header */}
             <div className="max-w-3xl">
                 <div
-                    className="mb-5 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em]"
-                    style={{ color: "#8FC5FF", background: "rgba(0,102,255,0.10)", border: "1px solid rgba(0,102,255,0.22)" }}
+                    className="mb-5 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-medium "
+                    style={{ color: "rgb(var(--brand))", background: "rgba(0,102,255,0.10)", border: "1px solid rgba(0,102,255,0.22)" }}
                 >
                     <BookOpen size={13} /> Documentation
                 </div>
                 <h1 className="text-[34px] font-semibold leading-[1.1] tracking-[-0.04em] sm:text-[46px]">
                     Get started with <span style={{ color: BLUE }}>ScalePods Sales OS</span>
                 </h1>
-                <p className="mt-4 text-[15px] leading-relaxed" style={{ color: "rgba(235,238,245,0.52)" }}>
+                <p className="mt-4 text-[15px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>
                     Everything you need to connect channels, launch your first sequence and keep every conversation moving in one workspace.
                 </p>
                 <div className="mt-6 flex flex-wrap gap-3">
                     <Link
                         href="/#login-form"
                         className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-[13px] font-semibold text-white transition-all hover:opacity-90 active:scale-[0.98]"
-                        style={{ background: BLUE, boxShadow: "0 6px 22px rgba(0,102,255,0.28)" }}
+                        style={{ background: BLUE }}
                     >
                         Open your workspace <ArrowRight size={15} />
                     </Link>
                     <Link
                         href="/dashboard/status"
-                        className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-[13px] font-medium text-white/80 transition-colors hover:bg-white/[0.06] hover:text-white"
-                        style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.10)" }}
+                        className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-[13px] font-medium text-fg transition-colors hover:bg-tint/[0.06] hover:text-fg"
+                        style={{ background: "rgb(var(--tint) / 0.03)", border: "1px solid rgb(var(--tint) / 0.1)" }}
                     >
                         <Activity size={15} /> System status
                     </Link>
@@ -169,16 +169,16 @@ export default function DocsPage() {
                 {/* On-page contents */}
                 <aside className="hidden lg:block">
                     <div className="sticky top-24">
-                        <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: "rgba(235,238,245,0.35)" }}>On this page</div>
-                        <nav className="flex flex-col gap-1" style={{ borderLeft: "1px solid rgba(255,255,255,0.09)" }}>
+                        <div className="mb-3 text-[11.5px] font-medium " style={{ color: "rgb(var(--fg-3))" }}>On this page</div>
+                        <nav className="flex flex-col gap-1" style={{ borderLeft: "1px solid rgb(var(--tint) / 0.09)" }}>
                             {CONTENTS.map((item, index) => (
                                 <a
                                     key={item.id}
                                     href={`#${item.id}`}
-                                    className="-ml-px border-l-2 py-2 pl-4 text-[13px] transition-colors hover:text-white"
+                                    className="-ml-px border-l-2 py-2 pl-4 text-[13px] transition-colors hover:text-fg"
                                     style={{
                                         borderColor: index === 0 ? BLUE : "transparent",
-                                        color: index === 0 ? "#FFFFFF" : "rgba(235,238,245,0.48)",
+                                        color: index === 0 ? "rgb(var(--fg))" : "rgb(var(--fg-3))",
                                     }}
                                 >
                                     {item.label}
@@ -189,10 +189,10 @@ export default function DocsPage() {
                             <div className="mb-1.5 flex items-center gap-2 text-[12px] font-semibold" style={{ color: GREEN }}>
                                 <Check size={13} /> Need a hand?
                             </div>
-                            <p className="text-[12px] leading-relaxed" style={{ color: "rgba(235,238,245,0.48)" }}>
+                            <p className="text-[12px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>
                                 Our team can help you configure your first workspace.
                             </p>
-                            <Link href="/dashboard/support" className="mt-2 inline-flex items-center gap-1 text-[12px] font-medium text-white hover:underline">
+                            <Link href="/dashboard/support" className="mt-2 inline-flex items-center gap-1 text-[12px] font-medium text-fg hover:underline">
                                 Visit support <ArrowUpRight size={12} />
                             </Link>
                         </div>
@@ -206,7 +206,7 @@ export default function DocsPage() {
                             key={item.id}
                             href={`#${item.id}`}
                             className="rounded-full px-3 py-1.5 text-[12px]"
-                            style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)", color: "rgba(235,238,245,0.65)" }}
+                            style={{ background: "rgb(var(--tint) / 0.04)", border: "1px solid rgb(var(--tint) / 0.09)", color: "rgb(var(--fg-2))" }}
                         >
                             {item.label}
                         </a>
@@ -225,7 +225,7 @@ export default function DocsPage() {
                         />
                         <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
                             {CHANNELS.map(({ icon: Icon, color, name }) => (
-                                <div key={name} className="flex items-center gap-3 rounded-xl px-4 py-4" style={{ background: "rgba(255,255,255,0.035)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                                <div key={name} className="flex items-center gap-3 rounded-xl px-4 py-4" style={{ background: "rgb(var(--tint) / 0.035)", border: "1px solid rgb(var(--tint) / 0.08)" }}>
                                     <span className="flex h-9 w-9 items-center justify-center rounded-lg" style={{ background: `${color}1A`, color }}>
                                         <Icon size={17} />
                                     </span>
@@ -245,13 +245,13 @@ export default function DocsPage() {
                         />
                         <div className="mt-6 flex flex-col gap-3">
                             {QUICKSTART.map((step, index) => (
-                                <div key={step.title} className="flex gap-4 rounded-xl p-5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
-                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[13px] font-semibold" style={{ background: `${BLUE}1F`, color: "#8FC5FF", border: `1px solid ${BLUE}44` }}>
+                                <div key={step.title} className="flex gap-4 rounded-xl p-5" style={{ background: "rgb(var(--tint) / 0.03)", border: "1px solid rgb(var(--tint) / 0.08)" }}>
+                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[13px] font-semibold" style={{ background: `${BLUE}1F`, color: "rgb(var(--brand))", border: `1px solid ${BLUE}44` }}>
                                         {index + 1}
                                     </span>
                                     <div>
                                         <h3 className="text-[14px] font-semibold">{step.title}</h3>
-                                        <p className="mt-1.5 text-[13px] leading-relaxed" style={{ color: "rgba(235,238,245,0.50)" }}>{step.body}</p>
+                                        <p className="mt-1.5 text-[13px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>{step.body}</p>
                                     </div>
                                 </div>
                             ))}
@@ -268,7 +268,7 @@ export default function DocsPage() {
                         />
                         <div className="mt-6 flex flex-col gap-4">
                             {CHANNELS.map(({ icon: Icon, color, name, steps, note }) => (
-                                <div key={name} className="rounded-2xl p-5 sm:p-6" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                                <div key={name} className="rounded-2xl p-5 sm:p-6" style={{ background: "rgb(var(--tint) / 0.03)", border: "1px solid rgb(var(--tint) / 0.08)" }}>
                                     <div className="mb-4 flex items-center gap-3">
                                         <span className="flex h-10 w-10 items-center justify-center rounded-xl" style={{ background: `${color}1A`, color, border: `1px solid ${color}33` }}>
                                             <Icon size={19} />
@@ -277,14 +277,14 @@ export default function DocsPage() {
                                     </div>
                                     <ol className="flex flex-col gap-2.5">
                                         {steps.map((step, index) => (
-                                            <li key={step} className="flex gap-3 text-[13px] leading-relaxed" style={{ color: "rgba(235,238,245,0.65)" }}>
+                                            <li key={step} className="flex gap-3 text-[13px] leading-relaxed" style={{ color: "rgb(var(--fg-2))" }}>
                                                 <span className="font-semibold" style={{ color }}>{String(index + 1).padStart(2, "0")}</span>
                                                 {step}
                                             </li>
                                         ))}
                                     </ol>
-                                    <p className="mt-4 rounded-lg px-3 py-2.5 text-[12px] leading-relaxed" style={{ background: `${color}0D`, color: "rgba(235,238,245,0.55)" }}>
-                                        <span className="font-semibold text-white/80">Tip: </span>{note}
+                                    <p className="mt-4 rounded-lg px-3 py-2.5 text-[12px] leading-relaxed" style={{ background: `${color}0D`, color: "rgb(var(--fg-2))" }}>
+                                        <span className="font-semibold text-fg">Tip: </span>{note}
                                     </p>
                                 </div>
                             ))}
@@ -301,12 +301,12 @@ export default function DocsPage() {
                         />
                         <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
                             {CONCEPTS.map(({ icon: Icon, title, body }) => (
-                                <div key={title} className="rounded-xl p-5" style={{ background: "rgba(255,255,255,0.035)", border: "1px solid rgba(255,255,255,0.08)" }}>
-                                    <span className="mb-3 flex h-9 w-9 items-center justify-center rounded-lg" style={{ background: `${BLUE}1A`, color: "#8FC5FF" }}>
+                                <div key={title} className="rounded-xl p-5" style={{ background: "rgb(var(--tint) / 0.035)", border: "1px solid rgb(var(--tint) / 0.08)" }}>
+                                    <span className="mb-3 flex h-9 w-9 items-center justify-center rounded-lg" style={{ background: `${BLUE}1A`, color: "rgb(var(--brand))" }}>
                                         <Icon size={17} />
                                     </span>
                                     <h3 className="text-[14px] font-semibold">{title}</h3>
-                                    <p className="mt-1.5 text-[13px] leading-relaxed" style={{ color: "rgba(235,238,245,0.50)" }}>{body}</p>
+                                    <p className="mt-1.5 text-[13px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>{body}</p>
                                 </div>
                             ))}
                         </div>
@@ -321,11 +321,11 @@ export default function DocsPage() {
                             intro="Create an API key under Settings → Credentials. Keys are scoped to your workspace and should be stored as server-side secrets, never in client code."
                         />
                         <div className="mt-6 flex flex-col gap-4">
-                            <div className="rounded-2xl p-5 sm:p-6" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                            <div className="rounded-2xl p-5 sm:p-6" style={{ background: "rgb(var(--tint) / 0.03)", border: "1px solid rgb(var(--tint) / 0.08)" }}>
                                 <div className="mb-3 flex items-center gap-2 text-[13px] font-semibold"><Terminal size={15} style={{ color: BLUE }} /> Authenticated request</div>
                                 <pre
                                     className="overflow-x-auto rounded-xl p-4 text-[12px] leading-relaxed"
-                                    style={{ background: "#0B0E13", border: "1px solid rgba(255,255,255,0.07)", color: "rgba(235,238,245,0.72)" }}
+                                    style={{ background: "rgb(var(--surface))", border: "1px solid rgb(var(--tint) / 0.07)", color: "rgb(var(--fg-2))" }}
                                 >
                                     <code>{`curl https://api.scalepods.co/v1/leads \\
   -H "Authorization: Bearer $SCALEPODS_API_KEY" \\
@@ -334,18 +334,18 @@ export default function DocsPage() {
                                 </pre>
                             </div>
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                <div className="rounded-xl p-5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                                <div className="rounded-xl p-5" style={{ background: "rgb(var(--tint) / 0.03)", border: "1px solid rgb(var(--tint) / 0.08)" }}>
                                     <div className="mb-3 flex items-center gap-2 text-[13px] font-semibold"><KeyRound size={15} style={{ color: GREEN }} /> Common endpoints</div>
-                                    <ul className="flex flex-col gap-2 text-[12px]" style={{ color: "rgba(235,238,245,0.55)" }}>
-                                        <li><span className="font-semibold text-white/80">POST</span> /v1/leads</li>
-                                        <li><span className="font-semibold text-white/80">POST</span> /v1/sequences/:id/enroll</li>
-                                        <li><span className="font-semibold text-white/80">GET</span> /v1/campaigns/:id/metrics</li>
-                                        <li><span className="font-semibold text-white/80">GET</span> /v1/webhooks</li>
+                                    <ul className="flex flex-col gap-2 text-[12px]" style={{ color: "rgb(var(--fg-2))" }}>
+                                        <li><span className="font-semibold text-fg">POST</span> /v1/leads</li>
+                                        <li><span className="font-semibold text-fg">POST</span> /v1/sequences/:id/enroll</li>
+                                        <li><span className="font-semibold text-fg">GET</span> /v1/campaigns/:id/metrics</li>
+                                        <li><span className="font-semibold text-fg">GET</span> /v1/webhooks</li>
                                     </ul>
                                 </div>
-                                <div className="rounded-xl p-5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
-                                    <div className="mb-3 flex items-center gap-2 text-[13px] font-semibold"><Webhook size={15} style={{ color: "#38BDF8" }} /> Webhook events</div>
-                                    <ul className="flex flex-col gap-2 text-[12px]" style={{ color: "rgba(235,238,245,0.55)" }}>
+                                <div className="rounded-xl p-5" style={{ background: "rgb(var(--tint) / 0.03)", border: "1px solid rgb(var(--tint) / 0.08)" }}>
+                                    <div className="mb-3 flex items-center gap-2 text-[13px] font-semibold"><Webhook size={15} style={{ color: "#0EA5E9" }} /> Webhook events</div>
+                                    <ul className="flex flex-col gap-2 text-[12px]" style={{ color: "rgb(var(--fg-2))" }}>
                                         <li>lead.created · lead.updated</li>
                                         <li>email.replied · email.bounced</li>
                                         <li>whatsapp.received</li>
@@ -353,8 +353,8 @@ export default function DocsPage() {
                                     </ul>
                                 </div>
                             </div>
-                            <p className="rounded-xl px-5 py-4 text-[12px] leading-relaxed" style={{ background: `${BLUE}0D`, border: `1px solid ${BLUE}2A`, color: "rgba(235,238,245,0.55)" }}>
-                                Verify the <span className="font-semibold text-white/80">X-ScalePods-Signature</span> header on every delivery, respond with a 2xx within 10 seconds, and make handlers idempotent — failed deliveries are retried with backoff.
+                            <p className="rounded-xl px-5 py-4 text-[12px] leading-relaxed" style={{ background: `${BLUE}0D`, border: `1px solid ${BLUE}2A`, color: "rgb(var(--fg-2))" }}>
+                                Verify the <span className="font-semibold text-fg">X-ScalePods-Signature</span> header on every delivery, respond with a 2xx within 10 seconds, and make handlers idempotent — failed deliveries are retried with backoff.
                             </p>
                         </div>
                     </section>
@@ -368,19 +368,19 @@ export default function DocsPage() {
                             intro="If something is unclear or a channel is not behaving as expected, reach out and we will help you get back to selling."
                         />
                         <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <Link href="/dashboard/support" className="group flex items-center justify-between rounded-xl p-5 transition-transform hover:-translate-y-0.5" style={{ background: "rgba(255,255,255,0.035)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                            <Link href="/dashboard/support" className="group flex items-center justify-between rounded-xl p-5 transition-transform hover:-translate-y-0.5" style={{ background: "rgb(var(--tint) / 0.035)", border: "1px solid rgb(var(--tint) / 0.08)" }}>
                                 <div>
                                     <div className="text-[14px] font-semibold">Help center & tickets</div>
-                                    <p className="mt-1 text-[12px]" style={{ color: "rgba(235,238,245,0.48)" }}>Guides, answers and a form to contact the team.</p>
+                                    <p className="mt-1 text-[12px]" style={{ color: "rgb(var(--fg-3))" }}>Guides, answers and a form to contact the team.</p>
                                 </div>
-                                <ArrowUpRight size={17} className="shrink-0 group-hover:text-white" style={{ color: BLUE }} />
+                                <ArrowUpRight size={17} className="shrink-0 group-hover:text-fg" style={{ color: BLUE }} />
                             </Link>
-                            <Link href="/dashboard/status" className="group flex items-center justify-between rounded-xl p-5 transition-transform hover:-translate-y-0.5" style={{ background: "rgba(255,255,255,0.035)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                            <Link href="/dashboard/status" className="group flex items-center justify-between rounded-xl p-5 transition-transform hover:-translate-y-0.5" style={{ background: "rgb(var(--tint) / 0.035)", border: "1px solid rgb(var(--tint) / 0.08)" }}>
                                 <div>
                                     <div className="text-[14px] font-semibold">System status</div>
-                                    <p className="mt-1 text-[12px]" style={{ color: "rgba(235,238,245,0.48)" }}>Live uptime and incident history for every service.</p>
+                                    <p className="mt-1 text-[12px]" style={{ color: "rgb(var(--fg-3))" }}>Live uptime and incident history for every service.</p>
                                 </div>
-                                <ArrowUpRight size={17} className="shrink-0 group-hover:text-white" style={{ color: GREEN }} />
+                                <ArrowUpRight size={17} className="shrink-0 group-hover:text-fg" style={{ color: GREEN }} />
                             </Link>
                         </div>
                     </section>

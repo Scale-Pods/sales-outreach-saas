@@ -112,23 +112,23 @@ export function HelpCenter() {
                     onClick={() => setOpen(true)}
                     data-guide-allow
                     className="fixed bottom-5 right-5 z-[250] flex h-12 items-center gap-2 rounded-full px-4 text-[13px] font-semibold text-white shadow-2xl transition-transform hover:scale-[1.03]"
-                    style={{ background: "linear-gradient(135deg,#8B5CF6,#3B82F6)", boxShadow: "0 12px 30px rgba(99,102,241,0.45)" }}
+                    style={{ background: "#1D5BD6" }}
                     aria-label="Open help"
                 >
                     <MessageCircleQuestion size={18} /> Help
                 </button>
             )}
             {open && (
-                <div className="fixed bottom-4 left-4 right-4 z-[320] flex max-h-[min(640px,calc(100dvh-100px))] flex-col overflow-hidden rounded-2xl sm:left-auto sm:right-5 sm:w-[400px]" style={{ background: "rgba(13,15,23,0.98)", boxShadow: "0 30px 70px rgba(0,0,0,0.6), inset 0 0 0 1px rgba(129,140,248,0.3)" }} role="dialog" aria-label="Help">
+                <div className="fixed bottom-4 left-4 right-4 z-[320] flex max-h-[min(640px,calc(100dvh-100px))] flex-col overflow-hidden rounded-2xl sm:left-auto sm:right-5 sm:w-[400px]" style={{ background: "rgb(var(--surface) / 0.98)", boxShadow: "0 30px 70px rgba(0,0,0,0.6), inset 0 0 0 1px rgba(129,140,248,0.3)" }} role="dialog" aria-label="Help">
                     <div className="flex items-center gap-2.5 border-b px-4 py-3" style={{ borderColor: "var(--line)" }}>
-                        <span className="flex h-8 w-8 items-center justify-center rounded-full" style={{ background: "linear-gradient(135deg,#8B5CF6,#3B82F6)" }}>
-                            <LifeBuoy size={15} className="text-white" />
+                        <span className="flex h-8 w-8 items-center justify-center rounded-full" style={{ background: "#1D5BD6" }}>
+                            <LifeBuoy size={15} className="text-fg" />
                         </span>
                         <div className="flex-1 leading-tight">
-                            <p className="text-[13px] font-semibold text-white">Help</p>
-                            <p className="text-[11px] text-white/45">Ask anything, or reach our team</p>
+                            <p className="text-[13px] font-semibold text-fg">Help</p>
+                            <p className="text-[11px] text-fg-3">Ask anything, or reach our team</p>
                         </div>
-                        <button type="button" onClick={() => setOpen(false)} className="flex h-7 w-7 items-center justify-center rounded-md text-white/50 hover:bg-white/[0.06] hover:text-white" aria-label="Close help">
+                        <button type="button" onClick={() => setOpen(false)} className="flex h-7 w-7 items-center justify-center rounded-md text-fg-3 hover:bg-tint/[0.06] hover:text-fg" aria-label="Close help">
                             <X size={15} />
                         </button>
                     </div>
@@ -141,24 +141,24 @@ export function HelpCenter() {
                             <div className="sp-scroll min-h-[220px] flex-1 space-y-3 overflow-y-auto px-4 py-3">
                                 {msgs.length === 0 && (
                                     <div className="space-y-2">
-                                        <p className="text-[12.5px] leading-relaxed text-white/70">Hi! I know every page of ScalePods and I can see your setup. Ask me what to do next or why something isn&apos;t working. I can also take you to the right page.</p>
+                                        <p className="text-[12.5px] leading-relaxed text-fg-2">Hi! I know every page of ScalePods and I can see your setup. Ask me what to do next or why something isn&apos;t working. I can also take you to the right page.</p>
                                         {STARTERS.map((s) => (
-                                            <button key={s} type="button" onClick={() => ask(s)} className="glass-inset flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[12.5px] text-white/80 hover:bg-white/[0.05]">
-                                                {s} <ArrowRight size={13} className="shrink-0 text-white/35" />
+                                            <button key={s} type="button" onClick={() => ask(s)} className="glass-inset flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[12.5px] text-fg hover:bg-tint/[0.05]">
+                                                {s} <ArrowRight size={13} className="shrink-0 text-fg-3" />
                                             </button>
                                         ))}
                                     </div>
                                 )}
                                 {msgs.map((m, i) => (
                                     <div key={i} className={m.role === "user" ? "flex justify-end" : ""}>
-                                        <div className={m.role === "user" ? "max-w-[85%] rounded-2xl rounded-br-sm px-3.5 py-2 text-[13px] text-white" : "max-w-[92%] rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-[13px] leading-relaxed text-white/85"} style={m.role === "user" ? { background: "linear-gradient(135deg,#7C3AED,#4F46E5)" } : { background: "rgba(139,92,246,0.10)", border: "1px solid rgba(139,92,246,0.2)" }}>
+                                        <div className={m.role === "user" ? "max-w-[85%] rounded-2xl rounded-br-sm px-3.5 py-2 text-[13px] text-white" : "max-w-[92%] rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-[13px] leading-relaxed text-white/85"} style={m.role === "user" ? { background: "#1D5BD6" } : { background: "rgba(139,92,246,0.10)", border: "1px solid rgba(139,92,246,0.2)" }}>
                                             <p className="whitespace-pre-wrap">{m.content}</p>
-                                            {m.note && <p className="mt-2 whitespace-pre-wrap border-t pt-2 text-[11.5px] text-[#C4B5FD]" style={{ borderColor: "rgba(139,92,246,0.25)" }}>{m.note}</p>}
+                                            {m.note && <p className="mt-2 whitespace-pre-wrap border-t pt-2 text-[11.5px] text-violet2" style={{ borderColor: "rgba(139,92,246,0.25)" }}>{m.note}</p>}
                                         </div>
                                     </div>
                                 ))}
                                 {thinking && (
-                                    <p className="flex items-center gap-2 text-[12px] text-white/45">
+                                    <p className="flex items-center gap-2 text-[12px] text-fg-3">
                                         <Loader2 size={13} className="animate-spin" /> Looking into it…
                                     </p>
                                 )}
@@ -169,7 +169,7 @@ export function HelpCenter() {
                                     <Input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && (e.preventDefault(), ask(draft))} placeholder="Type your question…" />
                                     <Button variant="primary" icon={Send} disabled={!draft.trim() || thinking} onClick={() => ask(draft)} aria-label="Send" />
                                 </div>
-                                <button type="button" onClick={() => setTab("ticket")} className="mt-2 text-[11.5px] text-white/45 hover:text-white/80">
+                                <button type="button" onClick={() => setTab("ticket")} className="mt-2 text-[11.5px] text-fg-3 hover:text-fg">
                                     Prefer a person? Contact support →
                                 </button>
                             </div>
@@ -178,9 +178,9 @@ export function HelpCenter() {
                         <div className="sp-scroll flex-1 space-y-3 overflow-y-auto px-4 py-3">
                             {sent ? (
                                 <div className="space-y-3 py-6 text-center">
-                                    <CheckCircle2 size={34} className="mx-auto text-[#34D399]" />
-                                    <p className="text-[15px] font-semibold text-white">Ticket #{sent.number} sent</p>
-                                    <p className="text-[12.5px] leading-relaxed text-white/60">Our developer team has your message and your current setup details{sent.emailed ? " by e-mail" : ""}. Replies show up under Help &amp; support.</p>
+                                    <CheckCircle2 size={34} className="mx-auto text-success" />
+                                    <p className="text-[15px] font-semibold text-fg">Ticket #{sent.number} sent</p>
+                                    <p className="text-[12.5px] leading-relaxed text-fg-2">Our developer team has your message and your current setup details{sent.emailed ? " by e-mail" : ""}. Replies show up under Help &amp; support.</p>
                                     <div className="flex justify-center gap-2">
                                         <Button size="sm" variant="secondary" onClick={() => router.push("/dashboard/support")}>
                                             See my tickets
@@ -192,7 +192,7 @@ export function HelpCenter() {
                                 </div>
                             ) : (
                                 <>
-                                    <p className="text-[12px] leading-relaxed text-white/55">We attach the page you&apos;re on and your setup state (never your keys), so you don&apos;t have to explain the details.</p>
+                                    <p className="text-[12px] leading-relaxed text-fg-2">We attach the page you&apos;re on and your setup state (never your keys), so you don&apos;t have to explain the details.</p>
                                     <Field label="Subject">
                                         <Input value={ticket.subject} onChange={(e) => setTicket((t) => ({ ...t, subject: e.target.value }))} placeholder="e.g. Calls are not going out" />
                                     </Field>

@@ -394,10 +394,10 @@ export function SupabaseLeadsCrmView() {
   return (
     <div className="w-full max-w-full min-w-0 grid grid-cols-1 lg:grid-cols-12 gap-5 animate-tab-enter overflow-x-hidden">
       {/* Left Rail: Reusable Lead Lists */}
-      <aside className="lg:col-span-3 rounded-xl border border-[#27272A] bg-[#111113] p-4 space-y-4 h-fit">
+      <aside className="lg:col-span-3 rounded-xl border border-line bg-surface p-4 space-y-4 h-fit">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold text-white">Lead Lists</h3>
-          <span className="text-[11px] text-zinc-500 tabular-nums">{lists.length}</span>
+          <h3 className="text-xs font-semibold text-fg">Lead Lists</h3>
+          <span className="text-[11px] text-fg-3 tabular-nums">{lists.length}</span>
         </div>
 
         <form onSubmit={handleCreateList} className="flex items-center gap-1.5">
@@ -406,7 +406,7 @@ export function SupabaseLeadsCrmView() {
             value={newListName}
             onChange={(e) => setNewListName(e.target.value)}
             placeholder="New list name..."
-            className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white focus:outline-none focus:border-blue-500"
+            className="flex-1 px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
           />
           <button
             type="submit"
@@ -423,8 +423,8 @@ export function SupabaseLeadsCrmView() {
             onClick={() => setListFilter('all')}
             className={`w-full px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
               listFilter === 'all'
-                ? 'bg-blue-600/15 text-blue-300 border border-blue-500/30'
-                : 'text-zinc-400 hover:text-white hover:bg-[#18181B]'
+                ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                : 'text-fg-3 hover:text-fg hover:bg-surface-2'
             }`}
           >
             <span className="flex items-center gap-2">
@@ -438,8 +438,8 @@ export function SupabaseLeadsCrmView() {
               key={lst.id}
               className={`px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
                 listFilter === lst.id
-                  ? 'bg-blue-600/15 text-blue-300 border border-blue-500/30'
-                  : 'text-zinc-400 hover:text-white hover:bg-[#18181B]'
+                  ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                  : 'text-fg-3 hover:text-fg hover:bg-surface-2'
               }`}
             >
               <button
@@ -447,12 +447,12 @@ export function SupabaseLeadsCrmView() {
                 onClick={() => setListFilter(lst.id)}
                 className="flex-1 text-left truncate"
               >
-                {lst.name} <span className="text-zinc-500 font-mono">({lst.member_count})</span>
+                {lst.name} <span className="text-fg-3 font-mono">({lst.member_count})</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleDeleteList(lst.id)}
-                className="text-zinc-500 hover:text-rose-400 ml-2"
+                className="text-fg-3 hover:text-danger ml-2"
                 title="Delete List"
               >
                 <Trash2 className="w-3 h-3" />
@@ -465,7 +465,7 @@ export function SupabaseLeadsCrmView() {
       {/* Main Master Leads Directory */}
       <div className="lg:col-span-9 min-w-0 space-y-4">
         {toast && (
-          <div className="p-3 rounded-lg bg-emerald-950/40 border border-emerald-500/30 text-xs text-emerald-300">
+          <div className="p-3 rounded-lg bg-success/10 border border-emerald-500/30 text-xs text-success">
             {toast}
           </div>
         )}
@@ -482,59 +482,59 @@ export function SupabaseLeadsCrmView() {
           };
           const reachPct = stats.total > 0 ? Math.min(100, Math.round((stats.reached_out / stats.total) * 100)) : 0;
           return (
-            <div className="rounded-xl border border-[#27272A] bg-[#111113] p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 overflow-hidden">
+            <div className="rounded-xl border border-line bg-surface p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 overflow-hidden">
               <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 text-xs tabular-nums min-w-0">
                 <ScalePodsTooltip content="Total unique leads currently stored in your workspace Master Leads CRM.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#09090B] border border-[#27272A] cursor-default">
-                    <Users className="w-3.5 h-3.5 text-zinc-400" />
-                    <span className="font-semibold text-white">{stats.total}</span>
-                    <span className="text-zinc-500">Total</span>
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line cursor-default">
+                    <Users className="w-3.5 h-3.5 text-fg-3" />
+                    <span className="font-semibold text-fg">{stats.total}</span>
+                    <span className="text-fg-3">Total</span>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads verified Deliverable (Safe) with valid MX/SMTP checks.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#09090B] border border-[#27272A] cursor-default">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                    <span className="font-semibold text-emerald-300">{stats.verified_safe}</span>
-                    <span className="text-zinc-500">Safe</span>
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line cursor-default">
+                    <ShieldCheck className="w-3.5 h-3.5 text-success" />
+                    <span className="font-semibold text-success">{stats.verified_safe}</span>
+                    <span className="text-fg-3">Safe</span>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Positive replies classified Interested, Meeting Booked, Meeting Completed, or Won.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#09090B] border border-[#27272A] cursor-default">
-                    <Zap className="w-3.5 h-3.5 text-amber-400" />
-                    <span className="font-semibold text-amber-300">{stats.interested}</span>
-                    <span className="text-zinc-500">Interested</span>
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line cursor-default">
+                    <Zap className="w-3.5 h-3.5 text-warning" />
+                    <span className="font-semibold text-warning">{stats.interested}</span>
+                    <span className="text-fg-3">Interested</span>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads with one or more hard bounces across campaigns.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#09090B] border border-[#27272A] cursor-default">
-                    <AlertCircle className="w-3.5 h-3.5 text-rose-400" />
-                    <span className="font-semibold text-rose-300">{stats.bounced}</span>
-                    <span className="text-zinc-500">Bounced</span>
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line cursor-default">
+                    <AlertCircle className="w-3.5 h-3.5 text-danger" />
+                    <span className="font-semibold text-danger">{stats.bounced}</span>
+                    <span className="text-fg-3">Bounced</span>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads that finished every step across enrolled outreach sequences.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#09090B] border border-[#27272A] cursor-default">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-blue-400" />
-                    <span className="font-semibold text-blue-300">{stats.completed}</span>
-                    <span className="text-zinc-500">Completed</span>
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line cursor-default">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-brand" />
+                    <span className="font-semibold text-brand">{stats.completed}</span>
+                    <span className="text-fg-3">Completed</span>
                   </div>
                 </ScalePodsTooltip>
                 {quota && (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#09090B] border border-[#27272A] tabular-nums">
-                    <Database className="w-3.5 h-3.5 text-zinc-400" />
-                    <span className="font-semibold text-white">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line tabular-nums">
+                    <Database className="w-3.5 h-3.5 text-fg-3" />
+                    <span className="font-semibold text-fg">
                       {quota.current_leads.toLocaleString()} / {formatQuotaLimit(quota.max_leads)}
                     </span>
-                    <span className="text-zinc-500">quota</span>
+                    <span className="text-fg-3">quota</span>
                   </div>
                 )}
               </div>
               <div className="w-full lg:w-64 shrink-0 space-y-1">
                 <div className="flex items-center justify-between text-[11px] tabular-nums">
-                  <span className="font-medium text-zinc-300">{reachPct}% reached out</span>
-                  <span className="text-zinc-400 font-mono">{stats.reached_out} / {stats.total} leads</span>
+                  <span className="font-medium text-fg-2">{reachPct}% reached out</span>
+                  <span className="text-fg-3 font-mono">{stats.reached_out} / {stats.total} leads</span>
                 </div>
-                <div className="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
+                <div className="h-1.5 w-full rounded-full bg-surface-3 overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${
                       reachPct >= 100 ? 'bg-emerald-500' : 'bg-blue-500'
@@ -558,16 +558,16 @@ export function SupabaseLeadsCrmView() {
             (engReplied ? 1 : 0);
 
           return (
-            <div className="rounded-xl border border-[#27272A] bg-[#111113] p-3 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="rounded-xl border border-line bg-surface p-3 flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
                 <div className="relative flex-1 min-w-[200px] max-w-sm">
-                  <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-3.5 h-3.5 text-fg-3 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search email, name, or company..."
-                    className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white focus:outline-none focus:border-blue-500"
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
                   />
                 </div>
 
@@ -578,8 +578,8 @@ export function SupabaseLeadsCrmView() {
                       type="button"
                       className={`px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                         activeCount > 0
-                          ? 'bg-blue-600/15 border-blue-500/40 text-blue-300'
-                          : 'bg-[#18181B] border-[#27272A] hover:border-zinc-600 text-zinc-200'
+                          ? 'bg-blue-600/15 border-blue-500/40 text-brand'
+                          : 'bg-surface-2 border-line hover:border-tint/[0.16] text-fg'
                       }`}
                     >
                       <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -589,12 +589,12 @@ export function SupabaseLeadsCrmView() {
                           {activeCount}
                         </span>
                       )}
-                      <ChevronDown className="w-3 h-3 text-zinc-500" />
+                      <ChevronDown className="w-3 h-3 text-fg-3" />
                     </button>
                   </PopoverTrigger>
                   <PopoverContent align="start" sideOffset={6} className="w-[440px] max-w-[92vw] p-0 overflow-hidden">
                     <div className="grid grid-cols-12 min-h-[240px]">
-                      <div className="col-span-5 bg-[#09090B] border-r border-white/[0.08] p-2 space-y-1">
+                      <div className="col-span-5 bg-canvas border-r border-tint/[0.08] p-2 space-y-1">
                         {[
                           { id: 'crm_status', label: 'CRM Status', icon: UserCheck, active: crmFilter !== 'all' },
                           { id: 'verification', label: 'Verification', icon: ShieldCheck, active: verificationFilter !== 'all' },
@@ -609,16 +609,16 @@ export function SupabaseLeadsCrmView() {
                               type="button"
                               onClick={() => setFilterCat(cat.id as any)}
                               className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
-                                isSelected ? 'bg-[#16161A] text-white font-medium' : 'text-zinc-400 hover:text-white hover:bg-[#141519]'
+                                isSelected ? 'bg-surface-2 text-fg font-medium' : 'text-fg-3 hover:text-fg hover:bg-surface-2'
                               }`}
                             >
                               <span className="flex items-center gap-2 truncate">
-                                <CatIcon className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                                <CatIcon className="w-3.5 h-3.5 text-fg-3 shrink-0" />
                                 <span className="truncate">{cat.label}</span>
                               </span>
                               <span className="flex items-center gap-1 shrink-0">
                                 {cat.active && <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />}
-                                <ChevronRight className="w-3 h-3 text-zinc-600" />
+                                <ChevronRight className="w-3 h-3 text-fg-4" />
                               </span>
                             </button>
                           );
@@ -627,15 +627,15 @@ export function SupabaseLeadsCrmView() {
                       <div className="col-span-7 p-2.5 max-h-[260px] overflow-y-auto space-y-1">
                         {filterCat === 'crm_status' &&
                           [
-                            { value: 'all', label: 'All CRM', icon: ListFilter, color: 'text-zinc-400' },
-                            { value: 'lead', label: 'Lead', icon: Users, color: 'text-zinc-300' },
-                            { value: 'interested', label: 'Interested', icon: ThumbsUp, color: 'text-emerald-400' },
-                            { value: 'meeting_booked', label: 'Meeting Booked', icon: CalendarCheck, color: 'text-blue-400' },
-                            { value: 'won', label: 'Won', icon: Trophy, color: 'text-amber-400' },
-                            { value: 'out_of_office', label: 'Out of Office', icon: Plane, color: 'text-sky-400' },
-                            { value: 'wrong_person', label: 'Wrong Person', icon: UserX, color: 'text-orange-400' },
-                            { value: 'not_interested', label: 'Not Interested', icon: ThumbsDown, color: 'text-rose-400' },
-                            { value: 'lost', label: 'Lost', icon: XCircle, color: 'text-zinc-400' },
+                            { value: 'all', label: 'All CRM', icon: ListFilter, color: 'text-fg-3' },
+                            { value: 'lead', label: 'Lead', icon: Users, color: 'text-fg-2' },
+                            { value: 'interested', label: 'Interested', icon: ThumbsUp, color: 'text-success' },
+                            { value: 'meeting_booked', label: 'Meeting Booked', icon: CalendarCheck, color: 'text-brand' },
+                            { value: 'won', label: 'Won', icon: Trophy, color: 'text-warning' },
+                            { value: 'out_of_office', label: 'Out of Office', icon: Plane, color: 'text-brand' },
+                            { value: 'wrong_person', label: 'Wrong Person', icon: UserX, color: 'text-warning' },
+                            { value: 'not_interested', label: 'Not Interested', icon: ThumbsDown, color: 'text-danger' },
+                            { value: 'lost', label: 'Lost', icon: XCircle, color: 'text-fg-3' },
                           ].map((opt) => {
                             const Icon = opt.icon;
                             const selected = crmFilter === opt.value;
@@ -645,14 +645,14 @@ export function SupabaseLeadsCrmView() {
                                 type="button"
                                 onClick={() => setCrmFilter(opt.value)}
                                 className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
-                                  selected ? 'bg-blue-600/15 text-white font-medium' : 'text-zinc-300 hover:bg-[#16161A]'
+                                  selected ? 'bg-blue-600/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
                                 }`}
                               >
                                 <span className="flex items-center gap-2">
                                   <Icon className={`w-3.5 h-3.5 ${opt.color}`} />
                                   <span>{opt.label}</span>
                                 </span>
-                                {selected && <Check className="w-3.5 h-3.5 text-blue-400" />}
+                                {selected && <Check className="w-3.5 h-3.5 text-brand" />}
                               </button>
                             );
                           })}
@@ -675,14 +675,14 @@ export function SupabaseLeadsCrmView() {
                               type="button"
                               onClick={() => setVerificationFilter(opt.value)}
                               className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
-                                verificationFilter === opt.value ? 'bg-blue-600/15 text-white font-medium' : 'text-zinc-300 hover:bg-[#16161A]'
+                                verificationFilter === opt.value ? 'bg-blue-600/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
                               }`}
                             >
                               <span className="flex items-center gap-2">
-                                <ShieldCheck className={`w-3.5 h-3.5 ${opt.value === 'safe' || opt.value === 'valid' ? 'text-emerald-400' : 'text-zinc-400'}`} />
+                                <ShieldCheck className={`w-3.5 h-3.5 ${opt.value === 'safe' || opt.value === 'valid' ? 'text-success' : 'text-fg-3'}`} />
                                 <span>{opt.label}</span>
                               </span>
-                              {verificationFilter === opt.value && <Check className="w-3.5 h-3.5 text-blue-400" />}
+                              {verificationFilter === opt.value && <Check className="w-3.5 h-3.5 text-brand" />}
                             </button>
                           ))}
 
@@ -698,14 +698,14 @@ export function SupabaseLeadsCrmView() {
                               type="button"
                               onClick={() => setEspFilter(opt.value)}
                               className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
-                                espFilter === opt.value ? 'bg-blue-600/15 text-white font-medium' : 'text-zinc-300 hover:bg-[#16161A]'
+                                espFilter === opt.value ? 'bg-blue-600/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
                               }`}
                             >
                               <span className="flex items-center gap-2">
-                                <Mail className="w-3.5 h-3.5 text-blue-400" />
+                                <Mail className="w-3.5 h-3.5 text-brand" />
                                 <span>{opt.label}</span>
                               </span>
-                              {espFilter === opt.value && <Check className="w-3.5 h-3.5 text-blue-400" />}
+                              {espFilter === opt.value && <Check className="w-3.5 h-3.5 text-brand" />}
                             </button>
                           ))}
 
@@ -723,14 +723,14 @@ export function SupabaseLeadsCrmView() {
                                   type="button"
                                   onClick={item.toggle}
                                   className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
-                                    item.checked ? 'bg-blue-600/15 text-white font-medium' : 'text-zinc-300 hover:bg-[#16161A]'
+                                    item.checked ? 'bg-blue-600/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
                                   }`}
                                 >
                                   <span className="flex items-center gap-2">
-                                    <EngIcon className="w-3.5 h-3.5 text-blue-400" />
+                                    <EngIcon className="w-3.5 h-3.5 text-brand" />
                                     <span>{item.label}</span>
                                   </span>
-                                  {item.checked && <Check className="w-3.5 h-3.5 text-blue-400" />}
+                                  {item.checked && <Check className="w-3.5 h-3.5 text-brand" />}
                                 </button>
                               );
                             })}
@@ -739,8 +739,8 @@ export function SupabaseLeadsCrmView() {
                       </div>
                     </div>
                     {activeCount > 0 && (
-                      <div className="border-t border-white/[0.08] bg-[#09090B] px-3 py-2 flex items-center justify-between text-xs">
-                        <span className="text-zinc-400">Active filters: {activeCount}</span>
+                      <div className="border-t border-tint/[0.08] bg-canvas px-3 py-2 flex items-center justify-between text-xs">
+                        <span className="text-fg-3">Active filters: {activeCount}</span>
                         <button
                           type="button"
                           onClick={() => {
@@ -751,7 +751,7 @@ export function SupabaseLeadsCrmView() {
                             setEngClicked(false);
                             setEngReplied(false);
                           }}
-                          className="text-blue-400 hover:text-blue-300 font-medium"
+                          className="text-brand hover:text-brand font-medium"
                         >
                           Clear all
                         </button>
@@ -765,16 +765,16 @@ export function SupabaseLeadsCrmView() {
                   <PopoverTrigger asChild>
                     <button
                       type="button"
-                      className="px-3 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] hover:border-zinc-600 text-xs font-medium text-zinc-200 inline-flex items-center gap-1.5 transition-colors"
+                      className="px-3 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-xs font-medium text-fg inline-flex items-center gap-1.5 transition-colors"
                     >
-                      <ArrowUpDown className="w-3.5 h-3.5 text-zinc-400" />
+                      <ArrowUpDown className="w-3.5 h-3.5 text-fg-3" />
                       <span>Sort</span>
-                      <ChevronDown className="w-3 h-3 text-zinc-500" />
+                      <ChevronDown className="w-3 h-3 text-fg-3" />
                     </button>
                   </PopoverTrigger>
                   <PopoverContent align="start" sideOffset={6} className="w-[380px] max-w-[92vw] p-0 overflow-hidden">
                     <div className="grid grid-cols-12">
-                      <div className="col-span-6 border-r border-white/[0.08] p-2 space-y-0.5">
+                      <div className="col-span-6 border-r border-tint/[0.08] p-2 space-y-0.5">
                         {[
                           { field: 'first_name', label: 'First Name' },
                           { field: 'last_name', label: 'Last Name' },
@@ -794,17 +794,17 @@ export function SupabaseLeadsCrmView() {
                             }}
                             className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
                               sortHoverField === opt.field || sortField === opt.field
-                                ? 'bg-[#16161A] text-white font-medium'
-                                : 'text-zinc-400 hover:text-white hover:bg-[#141519]'
+                                ? 'bg-surface-2 text-fg font-medium'
+                                : 'text-fg-3 hover:text-fg hover:bg-surface-2'
                             }`}
                           >
                             <span>{opt.label}</span>
-                            <ChevronRight className={`w-3 h-3 ${sortField === opt.field ? 'text-blue-400' : 'text-zinc-600'}`} />
+                            <ChevronRight className={`w-3 h-3 ${sortField === opt.field ? 'text-brand' : 'text-fg-4'}`} />
                           </button>
                         ))}
                       </div>
-                      <div className="col-span-6 p-2 bg-[#09090B] space-y-1 flex flex-col justify-center">
-                        <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                      <div className="col-span-6 p-2 bg-canvas space-y-1 flex flex-col justify-center">
+                        <div className="px-2 py-1 text-[11.5px] font-medium r text-fg-3">
                           Direction
                         </div>
                         <button
@@ -816,8 +816,8 @@ export function SupabaseLeadsCrmView() {
                           }}
                           className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
                             sortField === sortHoverField && sortDir === 'asc'
-                              ? 'bg-blue-600/15 text-blue-300 font-medium'
-                              : 'text-zinc-300 hover:bg-[#16161A]'
+                              ? 'bg-blue-600/15 text-brand font-medium'
+                              : 'text-fg-2 hover:bg-surface-2'
                           }`}
                         >
                           <span className="flex items-center gap-1.5">
@@ -835,8 +835,8 @@ export function SupabaseLeadsCrmView() {
                           }}
                           className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
                             sortField === sortHoverField && sortDir === 'desc'
-                              ? 'bg-blue-600/15 text-blue-300 font-medium'
-                              : 'text-zinc-300 hover:bg-[#16161A]'
+                              ? 'bg-blue-600/15 text-brand font-medium'
+                              : 'text-fg-2 hover:bg-surface-2'
                           }`}
                         >
                           <span className="flex items-center gap-1.5">
@@ -879,16 +879,26 @@ export function SupabaseLeadsCrmView() {
                   type="button"
                   onClick={handleScoreLeads}
                   disabled={isScoringLeads}
-                  className="px-3 py-1.5 rounded-lg bg-blue-600/15 border border-blue-500/30 hover:bg-blue-600/25 text-xs text-blue-300 inline-flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-3 py-1.5 rounded-lg bg-blue-600/15 border border-blue-500/30 hover:bg-blue-600/25 text-xs text-brand inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <Zap className={`w-3.5 h-3.5 ${isScoringLeads ? 'animate-pulse' : ''}`} />
                   {isScoringLeads ? 'Scoring...' : 'Score Leads'}
                 </button>
 
+                {process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === 'true' && (
+                  <a
+                    href="/dashboard/leads/discover"
+                    className="px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    Discover Leads
+                  </a>
+                )}
+
                 <button
                   type="button"
                   onClick={handleExportCsv}
-                  className="px-3 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] hover:border-zinc-600 text-xs text-zinc-200 inline-flex items-center gap-1.5"
+                  className="px-3 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-xs text-fg inline-flex items-center gap-1.5"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Export CSV
@@ -897,10 +907,10 @@ export function SupabaseLeadsCrmView() {
                 <button
                   type="button"
                   onClick={() => fetchAll()}
-                  className="p-1.5 rounded-lg bg-[#18181B] border border-[#27272A] text-zinc-300 hover:text-white"
+                  className="p-1.5 rounded-lg bg-surface-2 border border-line text-fg-2 hover:text-fg"
                   aria-label="Refresh Master Leads"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-blue-400' : ''}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-brand' : ''}`} />
                 </button>
               </div>
             </div>
@@ -909,8 +919,8 @@ export function SupabaseLeadsCrmView() {
 
         {/* Bulk Action Bar */}
         {selectedIds.length > 0 && (
-          <div className="rounded-xl border border-blue-500/30 bg-[#141417] p-3 flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs font-medium text-white">{selectedIds.length} lead(s) selected</span>
+          <div className="rounded-xl border border-blue-500/30 bg-surface p-3 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs font-medium text-fg">{selectedIds.length} lead(s) selected</span>
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5">
                 <div className="w-40">
@@ -927,7 +937,7 @@ export function SupabaseLeadsCrmView() {
                   type="button"
                   onClick={handleBulkAddToList}
                   disabled={!targetListId}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-zinc-200 hover:text-white disabled:opacity-50 inline-flex items-center gap-1"
+                  className="px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg hover:text-fg disabled:opacity-50 inline-flex items-center gap-1"
                 >
                   <FolderPlus className="w-3.5 h-3.5" />
                   Add to List
@@ -989,7 +999,7 @@ export function SupabaseLeadsCrmView() {
                   setSelectedIds([]);
                   fetchAll();
                 }}
-                className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 text-xs text-emerald-300 inline-flex items-center gap-1 tabular-nums"
+                className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 text-xs text-success inline-flex items-center gap-1 tabular-nums"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>
@@ -1005,7 +1015,7 @@ export function SupabaseLeadsCrmView() {
               <button
                 type="button"
                 onClick={handleBulkBlocklist}
-                className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 inline-flex items-center gap-1"
+                className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-danger inline-flex items-center gap-1"
               >
                 <Ban className="w-3.5 h-3.5" />
                 Blocklist
@@ -1043,12 +1053,12 @@ export function SupabaseLeadsCrmView() {
         )}
 
         {/* Table */}
-        <div className="w-full max-w-full rounded-xl border border-[#27272A] bg-[#111113] overflow-hidden">
+        <div className="w-full max-w-full rounded-xl border border-line bg-surface overflow-hidden">
           <div className="w-full overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#18181B] border-b border-[#27272A] text-zinc-400">
+              <thead className="bg-surface-2 border-b border-line text-fg-3">
                 <tr>
-                  <th className="px-2.5 py-2.5 w-9 sticky left-0 z-10 bg-[#18181B]">
+                  <th className="px-2.5 py-2.5 w-9 sticky left-0 z-10 bg-surface-2">
                     <Checkbox
                       checked={leads.length > 0 && leads.every((l) => selectedIds.includes(l.id))}
                       onCheckedChange={(checked) =>
@@ -1056,7 +1066,7 @@ export function SupabaseLeadsCrmView() {
                       }
                     />
                   </th>
-                  <th className="px-2.5 py-2.5 font-medium sticky left-9 z-10 bg-[#18181B] border-r border-[#27272A]">Email</th>
+                  <th className="px-2.5 py-2.5 font-medium sticky left-9 z-10 bg-surface-2 border-r border-line">Email</th>
                   <th className="px-2.5 py-2.5 font-medium">Name</th>
                   <th className="px-2.5 py-2.5 font-medium">Company</th>
                   <th className="px-2.5 py-2.5 font-medium whitespace-nowrap">ICP / Role</th>
@@ -1066,7 +1076,7 @@ export function SupabaseLeadsCrmView() {
                   <th className="px-2.5 py-2.5 font-medium text-right whitespace-nowrap">Camps</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#27272A]">
+              <tbody className="divide-y divide-line">
                 {loading && leads.length === 0 ? (
                   Array.from({ length: 8 }).map((_, idx) => (
                     <tr key={idx}>
@@ -1102,8 +1112,8 @@ export function SupabaseLeadsCrmView() {
                   <tr>
                     <td colSpan={9} className="px-4 py-12 text-center">
                       <div className="flex flex-col items-center gap-2.5">
-                        <ScalePodsEmptyEmblem size={44} icon={<Users className="w-4 h-4 text-zinc-400" />} />
-                        <span className="text-zinc-400 font-medium">No leads match the current filters.</span>
+                        <ScalePodsEmptyEmblem size={44} icon={<Users className="w-4 h-4 text-fg-3" />} />
+                        <span className="text-fg-3 font-medium">No leads match the current filters.</span>
                       </div>
                     </td>
                   </tr>
@@ -1112,10 +1122,10 @@ export function SupabaseLeadsCrmView() {
                     <tr
                       key={lead.id}
                       onClick={() => setActiveContactLeadId(lead.id)}
-                      className="group hover:bg-[#18181B]/60 cursor-pointer transition-colors"
+                      className="group hover:bg-surface-2/60 cursor-pointer transition-colors"
                     >
                       <td
-                        className="px-2.5 py-2.5 w-9 sticky left-0 z-10 bg-[#111113] group-hover:bg-[#18181B]"
+                        className="px-2.5 py-2.5 w-9 sticky left-0 z-10 bg-surface group-hover:bg-surface-2"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <Checkbox
@@ -1127,39 +1137,39 @@ export function SupabaseLeadsCrmView() {
                           }
                         />
                       </td>
-                      <td className="px-2.5 py-2.5 font-mono text-white max-w-[185px] truncate sticky left-9 z-10 bg-[#111113] group-hover:bg-[#18181B] border-r border-[#27272A]" title={lead.email}>
+                      <td className="px-2.5 py-2.5 font-mono text-fg max-w-[185px] truncate sticky left-9 z-10 bg-surface group-hover:bg-surface-2 border-r border-line" title={lead.email}>
                         {lead.email}
                       </td>
-                      <td className="px-2.5 py-2.5 text-zinc-300 max-w-[120px] truncate">
+                      <td className="px-2.5 py-2.5 text-fg-2 max-w-[120px] truncate">
                         {[lead.first_name, lead.last_name].filter(Boolean).join(' ') || '-'}
                       </td>
-                      <td className="px-2.5 py-2.5 text-zinc-400 max-w-[130px] truncate" title={lead.company || ''}>
+                      <td className="px-2.5 py-2.5 text-fg-3 max-w-[130px] truncate" title={lead.company || ''}>
                         {lead.company || '-'}
                       </td>
                       <td className="px-2.5 py-2.5 whitespace-nowrap">
                         {lead.buyer_role ? (
                           <div className="flex items-center gap-1">
-                            <span className="px-1.5 py-0.5 rounded bg-blue-950/30 border border-blue-500/25 text-[10px] font-medium text-blue-300 capitalize">
+                            <span className="px-1.5 py-0.5 rounded bg-brand/10 border border-blue-500/25 text-[10px] font-medium text-brand capitalize">
                               {String(lead.buyer_role).replace('_', ' ')}
                             </span>
                             {typeof lead.icp_fit_score === 'number' && (
-                              <span className="text-[10px] font-mono text-emerald-400 tabular-nums">
+                              <span className="text-[10px] font-mono text-success tabular-nums">
                                 {Math.round(lead.icp_fit_score * 100)}%
                               </span>
                             )}
                           </div>
                         ) : (
-                          <span className="text-[11px] text-zinc-600">-</span>
+                          <span className="text-[11px] text-fg-4">-</span>
                         )}
                       </td>
                       <td className="px-2.5 py-2.5 whitespace-nowrap">
-                        <span className="px-1.5 py-0.5 rounded bg-[#18181B] border border-[#27272A] text-[10px] text-zinc-300 capitalize">
+                        <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-line text-[10px] text-fg-2 capitalize">
                           {(lead.crm_status || 'lead').replace('_', ' ')}
                         </span>
                       </td>
-                      <td className="px-2.5 py-2.5 text-zinc-400 capitalize whitespace-nowrap">{lead.esp_type}</td>
-                      <td className="px-2.5 py-2.5 text-zinc-300 capitalize whitespace-nowrap">{lead.verification_status}</td>
-                      <td className="px-2.5 py-2.5 text-right tabular-nums text-zinc-400">
+                      <td className="px-2.5 py-2.5 text-fg-3 capitalize whitespace-nowrap">{lead.esp_type}</td>
+                      <td className="px-2.5 py-2.5 text-fg-2 capitalize whitespace-nowrap">{lead.verification_status}</td>
+                      <td className="px-2.5 py-2.5 text-right tabular-nums text-fg-3">
                         {lead.campaigns_count}
                       </td>
                     </tr>
@@ -1170,24 +1180,24 @@ export function SupabaseLeadsCrmView() {
             </table>
           </div>
           {pagination.total > 0 && (
-            <div className="px-4 pr-24 py-2.5 border-t border-[#27272A] bg-[#0d0e12] flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+            <div className="px-4 pr-24 py-2.5 border-t border-line bg-surface flex flex-wrap items-center justify-between gap-2 text-xs text-fg-3">
               <div className="tabular-nums">
                 Showing{' '}
-                <strong className="text-zinc-200">
+                <strong className="text-fg">
                   {Math.min((pagination.page - 1) * pagination.limit + 1, pagination.total)}
                 </strong>
                 –
-                <strong className="text-zinc-200">
+                <strong className="text-fg">
                   {Math.min((pagination.page - 1) * pagination.limit + leads.length, pagination.total)}
                 </strong>{' '}
-                of <strong className="text-zinc-200">{pagination.total.toLocaleString()}</strong> leads
+                of <strong className="text-fg">{pagination.total.toLocaleString()}</strong> leads
               </div>
               <div className="flex items-center gap-2">
                 <select
                   aria-label="Rows per page"
                   value={pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value) || 50)}
-                  className="bg-[#18181B] border border-[#27272A] rounded-lg px-2 py-1 text-xs text-zinc-200 focus:outline-none focus:border-blue-500"
+                  className="bg-surface-2 border border-line rounded-lg px-2 py-1 text-xs text-fg focus:outline-none focus:border-blue-500"
                 >
                   <option value={25}>25 / page</option>
                   <option value={50}>50 / page</option>
@@ -1197,18 +1207,18 @@ export function SupabaseLeadsCrmView() {
                   type="button"
                   disabled={page <= 1 || loading}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="px-2.5 py-1 rounded-lg bg-[#18181B] border border-[#27272A] hover:border-zinc-600 text-xs text-zinc-200 disabled:opacity-40"
+                  className="px-2.5 py-1 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-xs text-fg disabled:opacity-40"
                 >
                   Previous
                 </button>
-                <span className="text-xs font-mono tabular-nums text-zinc-300 px-1">
+                <span className="text-xs font-mono tabular-nums text-fg-2 px-1">
                   Page {pagination.page} / {pagination.total_pages}
                 </span>
                 <button
                   type="button"
                   disabled={!pagination.has_more || page >= pagination.total_pages || loading}
                   onClick={() => setPage((p) => p + 1)}
-                  className="px-2.5 py-1 rounded-lg bg-[#18181B] border border-[#27272A] hover:border-zinc-600 text-xs text-zinc-200 disabled:opacity-40"
+                  className="px-2.5 py-1 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-xs text-fg disabled:opacity-40"
                 >
                   Next
                 </button>

@@ -10,7 +10,7 @@ function Body() {
     const reason = useSearchParams().get("reason");
     return (
         <Page>
-            <PageHeader icon={Mail} accent="#60A5FA" eyebrow="Email" title="Email isn't available yet" description="Voice and the rest of the dashboard keep working normally." />
+            <PageHeader icon={Mail} accent="#3B82F6" eyebrow="Email" title="Email isn't available yet" description="Voice and the rest of the dashboard keep working normally." />
             {reason === "key" ? (
                 <Callout tone="amber" title="One setting is missing on the server">
                     The email channel signs in through Supabase and needs <b>SUPABASE_PUBLISHABLE_KEY</b>. Copy it from Supabase → Project Settings → API Keys (the

@@ -52,15 +52,15 @@ const STATUS_META: Array<{
   barColor: string;
   defaultDiscard: boolean;
 }> = [
-  { key: 'safe', label: 'Deliverable / Safe', color: 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10', barColor: 'bg-emerald-500', defaultDiscard: false },
-  { key: 'catch_all', label: 'Catch-All', color: 'text-amber-300 border-amber-500/30 bg-amber-500/10', barColor: 'bg-amber-500', defaultDiscard: false },
-  { key: 'role_account', label: 'Role Account', color: 'text-blue-300 border-blue-500/30 bg-blue-500/10', barColor: 'bg-blue-500', defaultDiscard: false },
-  { key: 'invalid', label: 'Invalid', color: 'text-rose-300 border-rose-500/30 bg-rose-500/10', barColor: 'bg-rose-500', defaultDiscard: true },
-  { key: 'disposable', label: 'Disposable', color: 'text-rose-300 border-rose-500/30 bg-rose-500/10', barColor: 'bg-rose-600', defaultDiscard: true },
-  { key: 'spamtrap', label: 'Spamtrap', color: 'text-rose-300 border-rose-500/40 bg-rose-500/15', barColor: 'bg-rose-700', defaultDiscard: true },
-  { key: 'disabled', label: 'Disabled', color: 'text-rose-300 border-rose-500/30 bg-rose-500/10', barColor: 'bg-rose-400', defaultDiscard: true },
-  { key: 'inbox_full', label: 'Inbox Full', color: 'text-orange-300 border-orange-500/30 bg-orange-500/10', barColor: 'bg-orange-500', defaultDiscard: false },
-  { key: 'unknown', label: 'Unknown (Refunded)', color: 'text-zinc-300 border-white/[0.1] bg-zinc-800/60', barColor: 'bg-zinc-500', defaultDiscard: false },
+  { key: 'safe', label: 'Deliverable / Safe', color: 'text-success border-emerald-500/30 bg-emerald-500/10', barColor: 'bg-emerald-500', defaultDiscard: false },
+  { key: 'catch_all', label: 'Catch-All', color: 'text-warning border-amber-500/30 bg-amber-500/10', barColor: 'bg-amber-500', defaultDiscard: false },
+  { key: 'role_account', label: 'Role Account', color: 'text-brand border-blue-500/30 bg-blue-500/10', barColor: 'bg-blue-500', defaultDiscard: false },
+  { key: 'invalid', label: 'Invalid', color: 'text-danger border-rose-500/30 bg-rose-500/10', barColor: 'bg-rose-500', defaultDiscard: true },
+  { key: 'disposable', label: 'Disposable', color: 'text-danger border-rose-500/30 bg-rose-500/10', barColor: 'bg-rose-600', defaultDiscard: true },
+  { key: 'spamtrap', label: 'Spamtrap', color: 'text-danger border-rose-500/40 bg-rose-500/15', barColor: 'bg-rose-700', defaultDiscard: true },
+  { key: 'disabled', label: 'Disabled', color: 'text-danger border-rose-500/30 bg-rose-500/10', barColor: 'bg-rose-400', defaultDiscard: true },
+  { key: 'inbox_full', label: 'Inbox Full', color: 'text-warning border-orange-500/30 bg-orange-500/10', barColor: 'bg-orange-500', defaultDiscard: false },
+  { key: 'unknown', label: 'Unknown (Refunded)', color: 'text-fg-2 border-tint/[0.1] bg-surface-3/60', barColor: 'bg-fg-4', defaultDiscard: false },
 ];
 
 export function VerificationResultsModal({
@@ -126,7 +126,7 @@ export function VerificationResultsModal({
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <ScalePodsCheckDraw size={18} withRing className="text-emerald-400" />
+            <ScalePodsCheckDraw size={18} withRing className="text-success" />
             Email Verification Results ({job.total_emails} emails)
           </DialogTitle>
           <DialogDescription>
@@ -136,7 +136,7 @@ export function VerificationResultsModal({
 
         <div className="space-y-4 py-2 overflow-y-auto max-h-[60vh] pr-1">
           {errorMsg && (
-            <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300">
+            <div className="p-3 rounded-lg bg-danger/10 border border-rose-500/30 text-xs text-danger">
               {errorMsg}
             </div>
           )}
@@ -158,25 +158,25 @@ export function VerificationResultsModal({
               i < validDots ? 'valid' : i < validDots + catchDots ? 'catch' : 'dnc'
             );
             return (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-3.5 rounded-lg bg-[#16161A] border border-white/[0.08] text-xs tabular-nums">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-3.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs tabular-nums">
                 <div className="flex items-center gap-3.5">
                   <ScalePodsVerificationSweep results={dotResults} size={60} />
                   <div className="space-y-1">
-                    <div className="font-semibold text-white">Reoon Verification Sweep</div>
+                    <div className="font-semibold text-fg">Reoon Verification Sweep</div>
                     <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono">
-                      <span className="text-emerald-400">● {safeN} valid</span>
-                      <span className="text-amber-300">● {catchN} catch</span>
-                      <span className="text-rose-400">● {dncN} risky/dnc</span>
+                      <span className="text-success">● {safeN} valid</span>
+                      <span className="text-warning">● {catchN} catch</span>
+                      <span className="text-danger">● {dncN} risky/dnc</span>
                     </div>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-zinc-300">
-                    <Coins className="w-3.5 h-3.5 text-blue-400" />
-                    Credits used: <strong className="text-white">{job.credits_deducted}</strong>
+                  <span className="inline-flex items-center gap-1.5 text-fg-2">
+                    <Coins className="w-3.5 h-3.5 text-brand" />
+                    Credits used: <strong className="text-fg">{job.credits_deducted}</strong>
                   </span>
                   {job.credits_refunded > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-medium">
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-success text-[11px] font-medium">
                       +{job.credits_refunded} Credits Refunded (Unknown)
                     </span>
                   )}
@@ -186,7 +186,7 @@ export function VerificationResultsModal({
           })()}
 
           {/* Stacked Visual Breakdown Bar */}
-          <div className="h-2.5 w-full rounded-full bg-zinc-800 overflow-hidden flex">
+          <div className="h-2.5 w-full rounded-full bg-surface-3 overflow-hidden flex">
             {STATUS_META.map((m) => {
               const count = counts[m.key] || 0;
               if (count <= 0) return null;
@@ -213,8 +213,8 @@ export function VerificationResultsModal({
                   key={m.key}
                   className={`p-3 rounded-lg border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                     isChecked
-                      ? 'bg-[#16161A] border-rose-500/40'
-                      : 'bg-[#101013] border-white/[0.08] hover:border-zinc-600'
+                      ? 'bg-surface-2 border-rose-500/40'
+                      : 'bg-surface border-tint/[0.08] hover:border-tint/[0.16]'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -223,8 +223,8 @@ export function VerificationResultsModal({
                       onCheckedChange={() => toggleStatus(m.key)}
                     />
                     <div className="min-w-0">
-                      <div className="text-xs font-medium text-white truncate">{m.label}</div>
-                      <div className="text-[11px] text-zinc-400 tabular-nums">
+                      <div className="text-xs font-medium text-fg truncate">{m.label}</div>
+                      <div className="text-[11px] text-fg-3 tabular-nums">
                         {count} ({pct}%)
                       </div>
                     </div>
@@ -240,14 +240,14 @@ export function VerificationResultsModal({
           </div>
         </div>
 
-        <DialogFooter className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.08]">
+        <DialogFooter className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-tint/[0.08]">
           <button
             type="button"
             disabled={isSubmitting}
             onClick={() => handleResolve('keep_all')}
-            className="px-3 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] hover:border-zinc-600 text-xs text-zinc-200 disabled:opacity-50 inline-flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-tint/[0.16] text-xs text-fg disabled:opacity-50 inline-flex items-center gap-1.5"
           >
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-success" />
             Keep All Leads
           </button>
 
@@ -256,7 +256,7 @@ export function VerificationResultsModal({
               type="button"
               disabled={isSubmitting || selectedStatuses.length === 0}
               onClick={() => handleResolve('discard_from_campaign')}
-              className="px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 hover:bg-amber-500/25 text-xs font-medium text-amber-300 disabled:opacity-40 inline-flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 hover:bg-amber-500/25 text-xs font-medium text-warning disabled:opacity-40 inline-flex items-center gap-1.5"
             >
               {isSubmitting ? (
                 <ScalePodsMicroLoader variant="orbit" size={14} />

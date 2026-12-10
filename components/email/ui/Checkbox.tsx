@@ -40,7 +40,7 @@ export function Checkbox({
       className={`w-4 h-4 rounded flex items-center justify-center shrink-0 transition-colors border focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
         checked
           ? 'bg-[#2563EB] border-[#2563EB] text-white'
-          : 'bg-[#18181B] border-[#27272A] hover:border-zinc-500 text-transparent'
+          : 'bg-surface-2 border-line hover:border-tint/[0.16] text-transparent'
       } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'} ${className}`}
     >
       <Check className={`w-3 h-3 stroke-[2.5] transition-opacity ${checked ? 'opacity-100' : 'opacity-0'}`} />

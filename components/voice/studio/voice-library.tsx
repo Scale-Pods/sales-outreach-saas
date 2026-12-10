@@ -6,7 +6,7 @@ import { Badge, Button, Callout, Card, Field, Input, Select, Slider, toast } fro
 import type { AgentConfig, AgentVoice } from "@/lib/voice/agents/agent";
 import { api } from "@/lib/voice/agents/client";
 
-const ACCENT = "#A78BFA";
+const ACCENT = "#8B5CF6";
 const PAGE = 30;
 type V = AgentVoice & { recommended?: string | null };
 type Lib = { providers: { id: string; label: string }[]; total: number; voices: V[] };
@@ -130,7 +130,7 @@ export function VoiceLibrary({ c, up }: { c: AgentConfig; up: (p: Partial<AgentC
                                 setPage(1);
                             }}
                             className="h-8 rounded-full px-3 text-[12px] font-semibold transition-colors"
-                            style={provider === p.id ? { color: "#fff", background: `${ACCENT}30`, border: `1px solid ${ACCENT}80` } : { color: "var(--text-3)", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.10)" }}
+                            style={provider === p.id ? { color: "#fff", background: `${ACCENT}30`, border: `1px solid ${ACCENT}80` } : { color: "var(--text-3)", background: "rgb(var(--tint) / 0.04)", border: "1px solid rgb(var(--tint) / 0.1)" }}
                         >
                             {p.id === "recommended" && <Star size={11} className="-mt-0.5 mr-1 inline" />}
                             {p.label}
@@ -180,16 +180,16 @@ export function VoiceLibrary({ c, up }: { c: AgentConfig; up: (p: Partial<AgentC
                                                 play(v);
                                             }}
                                             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white transition-transform enabled:hover:scale-105 disabled:opacity-30"
-                                            style={{ background: `linear-gradient(135deg, ${ACCENT}, #6366F1)` }}
+                                            style={{ background: ACCENT }}
                                         >
                                             {playing === `${v.provider}:${v.voiceId}` ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}
                                         </button>
                                         <div className="min-w-0 flex-1">
-                                            <p className="truncate text-[13.5px] font-semibold text-white">
+                                            <p className="truncate text-[13.5px] font-semibold text-fg">
                                                 {v.name}
                                                 {provider === "recommended" && <span className="ml-1.5 text-[10.5px] font-medium" style={{ color: "var(--text-3)" }}>{lib?.providers.find((p) => p.id === v.provider)?.label ?? v.provider}</span>}
                                             </p>
-                                            {v.recommended && <p className="mt-0.5 truncate text-[11px] font-semibold" style={{ color: "#FCD34D" }}>★ {v.recommended}</p>}
+                                            {v.recommended && <p className="mt-0.5 truncate text-[11px] font-semibold" style={{ color: "rgb(var(--warning))" }}>★ {v.recommended}</p>}
                                             <p className="truncate text-[11.5px]" style={{ color: "var(--text-3)" }}>
                                                 {[v.gender && v.gender[0].toUpperCase() + v.gender.slice(1), v.accent, v.language].filter(Boolean).join(" · ") || "—"}
                                             </p>

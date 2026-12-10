@@ -17,6 +17,7 @@ import { HelpCenter } from "@/components/help/help-center";
 import { useWorkspacePlan } from "@/lib/platform/use-workspace-plan";
 import { usePersistentState } from "@/lib/saas/store";
 import { logout } from "@/app/actions/auth";
+import { ThemeToggle } from "@/components/platform/theme";
 import { GlobalAiCopilotShell } from "@/components/ai/GlobalAiCopilotShell";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -32,7 +33,7 @@ const GROUPS: NavGroup[] = [
     {
         key: "voice",
         label: "Voice",
-        color: "#A78BFA",
+        color: "#8B5CF6",
         icon: FaPhoneAlt,
         base: "/dashboard/voice",
         items: [
@@ -46,7 +47,7 @@ const GROUPS: NavGroup[] = [
     {
         key: "email",
         label: "Email",
-        color: "#60A5FA",
+        color: "#3B82F6",
         icon: Mail,
         base: "/dashboard/email",
         // sections of the email app (components/email/EmailApp.tsx), chosen with ?tab=
@@ -155,18 +156,18 @@ function Shell({ children }: { children: ReactNode }) {
 
     const crumbs = useMemo(() => {
         for (const g of GROUPS) {
-            const item = g.items.find((i) => i.href === pathname);
+            const item = g.items.find((i) => isActive(pathname, i.href, tab));
             if (item) return [g.label, item.title === "Overview" ? "Overview" : item.title];
             if (pathname.startsWith(g.base)) return [g.label, "Details"];
         }
         const all = [...OVERVIEW, ...WORKSPACE];
         const hit = all.find((i) => i.href === pathname);
         return ["Workspace", hit?.title ?? "Dashboard"];
-    }, [pathname]);
+    }, [pathname, tab]);
 
     const toggleCollapsed = () => patchUi((p) => ({ sidebarCollapsed: !p.sidebarCollapsed }));
 
-    const renderLink = (item: NavItem, color?: string) => {
+    const renderLink = (item: NavItem) => {
         const active = isActive(pathname, item.href, tab);
         const Icon = item.icon;
         const pointed = tour.highlight === item.href && !active;
@@ -177,7 +178,7 @@ function Shell({ children }: { children: ReactNode }) {
                     type="button"
                     onClick={lockedToast}
                     title={narrow ? `${item.title} (locked)` : "Locked during setup"}
-                    className={cx("flex h-9 w-full cursor-not-allowed items-center gap-3 rounded-[10px] text-[13px] font-medium text-white/25", narrow ? "justify-center px-0" : "px-3")}
+                    className={cx("flex h-9 w-full cursor-not-allowed items-center gap-3 rounded-[10px] text-[13px] font-medium text-fg-4", narrow ? "justify-center px-0" : "px-3")}
                 >
                     <Icon size={16} className="shrink-0 opacity-50" />
                     {!narrow && <span className="flex-1 truncate text-left">{item.title}</span>}
@@ -193,21 +194,14 @@ function Shell({ children }: { children: ReactNode }) {
                 className={cx(
                     "group relative flex h-9 items-center gap-3 rounded-[10px] text-[13px] transition-colors",
                     narrow ? "justify-center px-0" : "px-3",
-                    active ? "font-semibold text-white" : "font-medium text-white/55 hover:bg-white/[0.05] hover:text-white",
+                    active ? "bg-tint/[0.07] font-semibold text-fg" : "font-medium text-fg-2 hover:bg-tint/[0.04] hover:text-fg",
                 )}
-                style={
-                    active
-                        ? { background: "linear-gradient(90deg, rgba(99,102,241,0.22), rgba(99,102,241,0.06))", boxShadow: "inset 0 0 0 1px rgba(129,140,248,0.28)" }
-                        : pointed
-                          ? { boxShadow: "0 0 0 2px rgba(167,139,250,0.7), 0 0 18px rgba(167,139,250,0.45)", animation: "sp-tour-pulse 1.6s ease-in-out infinite" }
-                          : undefined
-                }
+                style={pointed ? { boxShadow: "0 0 0 2px rgb(var(--brand))" } : undefined}
             >
-                {active && <span className="absolute left-0 top-2 h-5 w-[3px] rounded-r-full" style={{ background: color ?? "#818CF8" }} />}
-                <Icon size={16} className="shrink-0" style={{ color: active ? color ?? "#A5B4FC" : undefined, opacity: active ? 1 : 0.8 }} />
+                <Icon size={16} className={cx("shrink-0", active ? "text-brand" : "text-fg-3")} />
                 {!narrow && <span className="truncate">{item.title}</span>}
                 {pointed && !narrow && (
-                    <span className="ml-auto rounded-full px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide" style={{ background: "rgba(167,139,250,0.2)", color: "#C4B5FD" }}>
+                    <span className="ml-auto rounded-full px-1.5 py-0.5 text-[10.5px] font-medium" style={{ background: "rgb(var(--brand) / 0.12)", color: "rgb(var(--brand))" }}>
                         Here
                     </span>
                 )}
@@ -216,47 +210,41 @@ function Shell({ children }: { children: ReactNode }) {
     };
 
     const sectionLabel = (c: ReactNode) =>
-        narrow ? <div className="mx-auto my-3 h-px w-6 bg-white/10" /> : <div className="px-3 pb-1.5 pt-4 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white/30">{c}</div>;
+        narrow ? <div className="mx-auto my-3 h-px w-6 bg-tint/10" /> : <div className="px-3 pb-1.5 pt-5 text-[11.5px] font-medium text-fg-4">{c}</div>;
 
     return (
         <div className="app-canvas flex h-[100dvh] overflow-hidden">
             <div className="app-grid-overlay" />
 
             {/* Mobile top bar */}
-            <div className="mobile-topbar fixed inset-x-0 top-0 z-[180] h-14 items-center gap-3 border-b px-4" style={{ background: "rgba(8,10,15,0.85)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", borderColor: "var(--line)" }}>
+            <div className="mobile-topbar sp-chrome fixed inset-x-0 top-0 z-[180] h-14 items-center gap-3 border-b px-4">
                 <button
                     onClick={() => setMobileOpen((v) => !v)}
                     aria-label={mobileOpen ? "Close menu" : "Open menu"}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border text-white"
-                    style={{ background: "rgba(255,255,255,0.05)", borderColor: "var(--line-strong)" }}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border text-fg"
+                    style={{ background: "rgb(var(--tint) / 0.05)", borderColor: "var(--line-strong)" }}
                 >
                     {mobileOpen ? <XIcon size={18} /> : <Menu size={18} />}
                 </button>
                 <Logo size={28} compact />
-                <span className="ml-auto mr-12 truncate text-[13px] font-semibold text-white/80">{crumbs[1]}</span>
+                <span className="ml-auto truncate text-[13px] font-semibold text-fg">{crumbs[1]}</span>
+                <ThemeToggle compact />
             </div>
 
             <div className={`sidebar-backdrop${mobileOpen ? " is-open" : ""}`} onClick={() => setMobileOpen(false)} />
 
             {/* Sidebar */}
             <aside
-                className={cx("sp-sidebar flex shrink-0 flex-col border-r", mobileOpen && "is-open")}
-                style={{
-                    width: narrow ? 72 : 256,
-                    background: "linear-gradient(180deg, rgba(14,17,24,0.78), rgba(9,11,16,0.82))",
-                    backdropFilter: "blur(28px) saturate(150%)",
-                    WebkitBackdropFilter: "blur(28px) saturate(150%)",
-                    borderColor: "var(--line)",
-                    transition: "width 220ms cubic-bezier(0.4,0,0.2,1), transform 280ms cubic-bezier(0.4,0,0.2,1)",
-                }}
+                className={cx("sp-sidebar sp-chrome flex shrink-0 flex-col border-r", mobileOpen && "is-open")}
+                style={{ width: narrow ? 72 : 248, transition: "width 180ms ease, transform 220ms ease" }}
             >
                 {/* Brand */}
-                <div className={cx("flex h-16 shrink-0 items-center border-b", narrow ? "justify-center px-0" : "justify-between px-4")} style={{ borderColor: "var(--line)" }}>
+                <div className={cx("flex h-14 shrink-0 items-center border-b", narrow ? "justify-center px-0" : "justify-between px-4")} style={{ borderColor: "var(--line)" }}>
                     <Link href="/dashboard" className="flex items-center" aria-label="ScalePods home">
                         {narrow ? <LogoMark size={32} /> : <Logo size={32} />}
                     </Link>
                     {!narrow && (
-                        <button onClick={toggleCollapsed} aria-label="Collapse sidebar" className="hidden h-7 w-7 items-center justify-center rounded-md text-white/40 transition-colors hover:bg-white/[0.06] hover:text-white lg:flex">
+                        <button onClick={toggleCollapsed} aria-label="Collapse sidebar" className="hidden h-7 w-7 items-center justify-center rounded-md text-fg-3 transition-colors hover:bg-tint/[0.06] hover:text-fg lg:flex">
                             <ChevronsLeft size={15} />
                         </button>
                     )}
@@ -281,10 +269,10 @@ function Shell({ children }: { children: ReactNode }) {
                                         type="button"
                                         onClick={lockedToast}
                                         title={`${g.label} (locked)`}
-                                        className={cx("flex h-9 w-full cursor-not-allowed items-center gap-3 rounded-[10px] text-[13px] font-semibold text-white/25", narrow ? "justify-center px-0" : "px-3")}
+                                        className={cx("flex h-9 w-full cursor-not-allowed items-center gap-3 rounded-[10px] text-[13px] font-semibold text-fg-4", narrow ? "justify-center px-0" : "px-3")}
                                     >
-                                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-50" style={{ background: `${g.color}1F`, color: g.color }}>
-                                            <GIcon size={12} />
+                                        <span className="flex h-4 w-4 shrink-0 items-center justify-center opacity-50">
+                                            <GIcon size={13} />
                                         </span>
                                         {!narrow && <span className="flex-1 text-left">{g.label}</span>}
                                         {!narrow && <Lock size={12} className="opacity-60" />}
@@ -297,10 +285,10 @@ function Shell({ children }: { children: ReactNode }) {
                                         key={g.key}
                                         href={g.items[0].href}
                                         title={g.label}
-                                        className="flex h-9 items-center justify-center rounded-[10px] transition-colors hover:bg-white/[0.05]"
-                                        style={groupActive ? { background: `${g.color}1F`, boxShadow: `inset 0 0 0 1px ${g.color}44` } : undefined}
+                                        className="flex h-9 items-center justify-center rounded-[10px] transition-colors hover:bg-tint/[0.05]"
+                                        style={groupActive ? { background: "rgb(var(--tint) / 0.07)" } : undefined}
                                     >
-                                        <GIcon size={15} style={{ color: g.color }} />
+                                        <GIcon size={15} className={groupActive ? "text-brand" : "text-fg-3"} />
                                     </Link>
                                 );
                             }
@@ -308,22 +296,22 @@ function Shell({ children }: { children: ReactNode }) {
                                 <div key={g.key}>
                                     <button
                                         onClick={() => setOpenGroups((s) => ({ ...s, [g.key]: !open }))}
-                                        className="flex h-9 w-full items-center gap-3 rounded-[10px] px-3 text-[13px] font-semibold text-white/80 transition-colors hover:bg-white/[0.05] hover:text-white"
+                                        className="flex h-9 w-full items-center gap-3 rounded-[10px] px-3 text-[13px] font-semibold text-fg transition-colors hover:bg-tint/[0.05] hover:text-fg"
                                     >
-                                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md" style={{ background: `${g.color}1F`, color: g.color }}>
-                                            <GIcon size={12} />
+                                        <span className="flex h-4 w-4 shrink-0 items-center justify-center text-fg-3">
+                                            <GIcon size={13} />
                                         </span>
                                         <span className="flex-1 text-left">{g.label}</span>
                                         {g.badge && (
-                                            <span className="rounded-full px-1.5 py-[1px] text-[9.5px] font-bold uppercase tracking-wide" style={{ background: `${g.color}1F`, color: g.color }}>
+                                            <span className="rounded bg-tint/[0.06] px-1.5 py-[1px] text-[10.5px] font-medium text-fg-3">
                                                 {g.badge}
                                             </span>
                                         )}
-                                        <ChevronDown size={14} className="text-white/35 transition-transform" style={{ transform: open ? "rotate(180deg)" : "none" }} />
+                                        <ChevronDown size={14} className="text-fg-3 transition-transform" style={{ transform: open ? "rotate(180deg)" : "none" }} />
                                     </button>
                                     {open && (
                                         <div className="ml-[22px] mt-0.5 space-y-0.5 border-l pl-2" style={{ borderColor: "var(--line)" }}>
-                                            {g.items.map((i) => renderLink(i, g.color))}
+                                            {g.items.map((i) => renderLink(i))}
                                         </div>
                                     )}
                                 </div>
@@ -334,7 +322,7 @@ function Shell({ children }: { children: ReactNode }) {
                     {sectionLabel("Workspace")}
                     <div className="space-y-0.5">
                         {WORKSPACE.map((i) => renderLink(i))}
-                        {adminInfo.admin && renderLink({ title: "Developer portal", href: "/admin", icon: ShieldCheck }, "#F472B6")}
+                        {adminInfo.admin && renderLink({ title: "Developer portal", href: "/admin", icon: ShieldCheck })}
                     </div>
                 </nav>
 
@@ -343,29 +331,29 @@ function Shell({ children }: { children: ReactNode }) {
                     {!narrow ? (
                         <Link href="/dashboard/billing" className="glass glass-hover block rounded-xl p-3">
                             <div className="flex items-center justify-between gap-2">
-                                <span className="text-[12.5px] font-semibold text-white">{plan.name} plan</span>
-                                <span className="rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ background: !plan.paid ? "rgba(245,158,11,0.16)" : "rgba(16,185,129,0.16)", color: !plan.paid ? "#FCD34D" : "#6EE7B7" }}>
+                                <span className="text-[12.5px] font-semibold text-fg">{plan.name} plan</span>
+                                <span className={cx("rounded px-1.5 py-0.5 text-[10.5px] font-medium", !plan.paid ? "bg-warning/10 text-warning" : "bg-success/10 text-success")}>
                                     {!plan.loaded ? "…" : plan.paid ? (plan.status === "pending" ? "Payment due" : "Active") : "Free"}
                                 </span>
                             </div>
-                            <span className="mt-2.5 flex h-8 items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold text-white" style={{ background: "linear-gradient(135deg,#3B82F6,#6366F1)", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.2)" }}>
-                                <Rocket size={13} /> {plan.paid ? "Manage plan" : "Upgrade now"}
+                            <span className="sp-btn sp-btn-secondary sp-btn-sm mt-2.5 w-full">
+                                <Rocket /> {plan.paid ? "Manage plan" : "Upgrade now"}
                             </span>
                         </Link>
                     ) : (
-                        <Link href="/dashboard/billing" title="Upgrade" className="flex h-9 items-center justify-center rounded-[10px] text-white" style={{ background: "linear-gradient(135deg,#3B82F6,#6366F1)" }}>
+                        <Link href="/dashboard/billing" title="Upgrade" className="sp-btn sp-btn-secondary w-full !px-0">
                             <Rocket size={15} />
                         </Link>
                     )}
 
                     <div className={cx("flex items-center gap-2.5 rounded-xl", narrow ? "flex-col" : "px-1 py-1")}>
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-bold text-white" style={{ background: "linear-gradient(135deg,#3B82F6,#14B8A6)" }}>
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-tint/[0.08] text-[12px] font-semibold text-fg">
                             {(userEmail?.[0] ?? "U").toUpperCase()}
                         </div>
                         {!narrow && (
                             <div className="min-w-0 flex-1 leading-tight">
-                                <p className="truncate text-[12.5px] font-semibold text-white">{userEmail ? userEmail.split("@")[0] : "Account"}</p>
-                                <p className="truncate text-[11px] text-white/40">{userEmail ?? "Signed in"}</p>
+                                <p className="truncate text-[12.5px] font-semibold text-fg">{userEmail ? userEmail.split("@")[0] : "Account"}</p>
+                                <p className="truncate text-[11px] text-fg-3">{userEmail ?? "Signed in"}</p>
                             </div>
                         )}
                         <button
@@ -376,13 +364,13 @@ function Shell({ children }: { children: ReactNode }) {
                             }}
                             title="Sign out"
                             aria-label="Sign out"
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/45 transition-colors hover:bg-red-500/10 hover:text-red-300"
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-fg-3 transition-colors hover:bg-red-500/10 hover:text-danger"
                         >
                             <LogOut size={15} />
                         </button>
                     </div>
                     {narrow && (
-                        <button onClick={toggleCollapsed} aria-label="Expand sidebar" className="hidden h-8 w-full items-center justify-center rounded-lg text-white/40 hover:bg-white/[0.06] hover:text-white lg:flex">
+                        <button onClick={toggleCollapsed} aria-label="Expand sidebar" className="hidden h-8 w-full items-center justify-center rounded-lg text-fg-3 hover:bg-tint/[0.06] hover:text-fg lg:flex">
                             <ChevronsRight size={15} />
                         </button>
                     )}
@@ -391,13 +379,14 @@ function Shell({ children }: { children: ReactNode }) {
 
             {/* Main */}
             <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-                <header className="hidden h-16 shrink-0 items-center justify-between gap-4 border-b px-6 lg:flex" style={{ background: "rgba(8,10,15,0.55)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", borderColor: "var(--line)" }}>
+                <header className="sp-chrome hidden h-14 shrink-0 items-center justify-between gap-4 border-b px-6 lg:flex">
                     <div className="flex min-w-0 items-center gap-2 text-[13px]">
-                        <span className="text-white/40">{crumbs[0]}</span>
-                        <ChevronRight size={13} className="text-white/25" />
-                        <span className="truncate font-semibold text-white">{crumbs[1]}</span>
+                        <span className="text-fg-3">{crumbs[0]}</span>
+                        <ChevronRight size={13} className="text-fg-4" />
+                        <span className="truncate font-semibold text-fg">{crumbs[1]}</span>
                     </div>
                     <div className="flex items-center gap-2">
+                        <ThemeToggle />
                         <Link href="/dashboard/billing" className="sp-btn sp-btn-primary sp-btn-sm">
                             <Rocket /> {plan.paid ? plan.name : "Upgrade"}
                         </Link>
@@ -405,11 +394,11 @@ function Shell({ children }: { children: ReactNode }) {
                 </header>
 
                 {adminInfo.viewingAs && (
-                    <div className="flex flex-wrap items-center justify-center gap-3 px-4 py-2 text-[12.5px] font-semibold" style={{ background: "rgba(244,114,182,0.14)", color: "#F9A8D4" }}>
+                    <div className="flex flex-wrap items-center justify-center gap-3 px-4 py-2 text-[12.5px] font-semibold" style={{ background: "rgb(var(--warning) / 0.12)", color: "rgb(var(--warning))" }}>
                         <ShieldCheck size={14} /> Developer view: you are inside “{adminInfo.viewingAs}”. Voice changes you make apply to this client (email pages stay on your own login: use the portal's Email tools).
                         <button
                             type="button"
-                            className="rounded-md bg-white/10 px-2 py-0.5 text-white hover:bg-white/20"
+                            className="rounded-md bg-tint/10 px-2 py-0.5 text-fg hover:bg-tint/20"
                             onClick={() => fetch("/api/admin/impersonate", { method: "DELETE" }).then(() => (window.location.href = "/admin"))}
                         >
                             Leave and back to the developer portal
@@ -422,7 +411,6 @@ function Shell({ children }: { children: ReactNode }) {
             <Toaster />
             <NetworkGuard />
             <HelpCenter />
-            <style>{`@keyframes sp-tour-pulse { 0%,100% { box-shadow: 0 0 0 2px rgba(167,139,250,0.7), 0 0 10px rgba(167,139,250,0.3) } 50% { box-shadow: 0 0 0 2px rgba(167,139,250,1), 0 0 22px rgba(167,139,250,0.6) } }`}</style>
         </div>
     );
 }

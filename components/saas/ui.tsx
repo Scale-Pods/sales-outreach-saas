@@ -20,13 +20,11 @@ export function Page({ children, width = "max-w-6xl" }: { children: ReactNode; w
 }
 
 export function PageHeader({
-    icon: Icon,
-    accent = "#6366F1",
-    eyebrow,
     title,
     description,
     actions,
 }: {
+    /** kept so callers can describe the page; the header itself stays plain */
     icon?: IconType;
     accent?: string;
     eyebrow?: string;
@@ -35,26 +33,10 @@ export function PageHeader({
     actions?: ReactNode;
 }) {
     return (
-        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-            <div className="flex min-w-0 items-start gap-4">
-                {Icon && (
-                    <span
-                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"
-                        style={{
-                            color: accent,
-                            background: `linear-gradient(180deg, ${accent}26, ${accent}10)`,
-                            border: `1px solid ${accent}40`,
-                            boxShadow: `0 10px 30px -12px ${accent}80, inset 0 1px 0 rgba(255,255,255,0.08)`,
-                        }}
-                    >
-                        <Icon size={22} />
-                    </span>
-                )}
-                <div className="min-w-0">
-                    {eyebrow && <div className="sp-eyebrow mb-1.5" style={{ color: accent }}>{eyebrow}</div>}
-                    <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.03em] text-white md:text-[26px]">{title}</h1>
-                    {description && <p className="mt-1.5 max-w-2xl text-[13.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>{description}</p>}
-                </div>
+        <div className="flex flex-col gap-3 border-b border-tint/[0.08] pb-5 md:flex-row md:items-end md:justify-between">
+            <div className="min-w-0">
+                <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.02em] text-fg">{title}</h1>
+                {description && <p className="mt-1 max-w-2xl text-[13.5px] leading-relaxed text-fg-3">{description}</p>}
             </div>
             {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
         </div>
@@ -65,7 +47,6 @@ export function Card({
     title,
     description,
     icon: Icon,
-    accent = "#818CF8",
     actions,
     children,
     className,
@@ -88,16 +69,9 @@ export function Card({
             {hasHeader && (
                 <header className="flex items-start justify-between gap-4 px-5 pb-4 pt-5">
                     <div className="flex min-w-0 items-start gap-3">
-                        {Icon && (
-                            <span
-                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-                                style={{ color: accent, background: `${accent}18`, border: `1px solid ${accent}33` }}
-                            >
-                                <Icon size={16} />
-                            </span>
-                        )}
+                        {Icon && <Icon size={16} className="mt-0.5 shrink-0 text-fg-3" />}
                         <div className="min-w-0 pt-0.5">
-                            {title && <h2 className="text-[14.5px] font-semibold tracking-[-0.015em] text-white">{title}</h2>}
+                            {title && <h2 className="text-[14.5px] font-semibold tracking-[-0.015em] text-fg">{title}</h2>}
                             {description && <p className="mt-0.5 text-[12.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{description}</p>}
                         </div>
                     </div>
@@ -189,7 +163,7 @@ export function Field({
                     {label && (
                         <label className="sp-label">
                             {label}
-                            {required && <span style={{ color: "#F87171" }}> *</span>}
+                            {required && <span style={{ color: "#EF4444" }}> *</span>}
                         </label>
                     )}
                     {aside && <div className="mb-1.5 text-[11px]" style={{ color: "var(--text-3)" }}>{aside}</div>}
@@ -208,7 +182,7 @@ export function Input({ className, mono, ...props }: InputHTMLAttributes<HTMLInp
 /** Whole-number field with − and + buttons. Typing works too; the value stays between min and max. */
 export function NumberInput({ value, onChange, min = 0, max = Number.MAX_SAFE_INTEGER, step = 1, className, disabled, "aria-label": ariaLabel }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; className?: string; disabled?: boolean; "aria-label"?: string }) {
     const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n)));
-    const btn = "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-white/70 transition-colors hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-30";
+    const btn = "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-2 transition-colors hover:bg-tint/10 hover:text-fg disabled:pointer-events-none disabled:opacity-30";
     return (
         <div className={cx("sp-input flex items-center gap-1 !px-1 focus-within:!border-indigo-500/75", disabled && "opacity-50", className)}>
             <button type="button" className={btn} aria-label="Decrease" disabled={disabled || value <= min} onClick={() => onChange(clamp(value - step))}>
@@ -227,7 +201,7 @@ export function NumberInput({ value, onChange, min = 0, max = Number.MAX_SAFE_IN
                     if (e.key === "ArrowUp") (e.preventDefault(), onChange(clamp(value + step)));
                     if (e.key === "ArrowDown") (e.preventDefault(), onChange(clamp(value - step)));
                 }}
-                className="h-full w-full min-w-0 bg-transparent text-center text-[13.5px] tabular-nums text-white outline-none"
+                className="h-full w-full min-w-0 bg-transparent text-center text-[13.5px] tabular-nums text-fg outline-none"
             />
             <button type="button" className={btn} aria-label="Increase" disabled={disabled || value >= max} onClick={() => onChange(clamp(value + step))}>
                 <Plus size={14} />
@@ -274,7 +248,7 @@ export function Select({
                 onChange?.({ target: { value: real }, currentTarget: { value: real } });
             }}
         >
-            <RSelect.Trigger className={cx("sp-input flex items-center justify-between gap-2 text-left data-[placeholder]:text-white/40", disabled && "cursor-not-allowed opacity-50", className)} aria-label={rest["aria-label"] as string | undefined} id={rest.id}>
+            <RSelect.Trigger className={cx("sp-input flex items-center justify-between gap-2 text-left data-[placeholder]:text-fg-3", disabled && "cursor-not-allowed opacity-50", className)} aria-label={rest["aria-label"] as string | undefined} id={rest.id}>
                 <span className="min-w-0 flex-1 truncate">
                     <RSelect.Value placeholder={placeholder ?? "Select…"} />
                 </span>
@@ -287,21 +261,21 @@ export function Select({
                     position="popper"
                     sideOffset={6}
                     className="z-[1000] max-h-[min(360px,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border p-1 shadow-2xl"
-                    style={{ background: "rgba(16,19,27,0.98)", borderColor: "var(--line-strong)", backdropFilter: "blur(20px)" }}
+                    style={{ background: "rgb(var(--surface))", borderColor: "var(--line-strong)" }}
                 >
                     <RSelect.Viewport className="p-0.5">
                         {list.map((o) => (
                             <RSelect.Item
                                 key={o.value}
                                 value={o.value === "" ? EMPTY : o.value}
-                                className="relative flex cursor-pointer select-none items-center gap-2 rounded-lg py-2 pl-8 pr-3 text-[13px] text-white/85 outline-none data-[highlighted]:bg-white/[0.07] data-[state=checked]:font-semibold data-[state=checked]:text-white"
+                                className="relative flex cursor-pointer select-none items-center gap-2 rounded-lg py-2 pl-8 pr-3 text-[13px] text-fg outline-none data-[highlighted]:bg-tint/[0.07] data-[state=checked]:font-semibold data-[state=checked]:text-fg"
                             >
                                 <RSelect.ItemIndicator className="absolute left-2.5 flex items-center">
-                                    <Check size={14} style={{ color: "#A78BFA" }} />
+                                    <Check size={14} style={{ color: "#8B5CF6" }} />
                                 </RSelect.ItemIndicator>
                                 <span className="min-w-0 flex-1">
                                     <RSelect.ItemText>{o.label}</RSelect.ItemText>
-                                    {o.hint && <span className="block text-[11px] font-normal text-white/40">{o.hint}</span>}
+                                    {o.hint && <span className="block text-[11px] font-normal text-fg-3">{o.hint}</span>}
                                 </span>
                             </RSelect.Item>
                         ))}
@@ -321,15 +295,15 @@ export function Checkbox({ checked, onChange, label, description, disabled, clas
                 disabled={disabled}
                 onCheckedChange={(v) => onChange(v === true)}
                 className="mt-[1px] flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border transition-colors data-[state=checked]:border-transparent"
-                style={{ borderColor: "var(--line-strong)", background: checked ? "linear-gradient(135deg,#8B5CF6,#6366F1)" : "rgba(255,255,255,0.04)" }}
+                style={{ borderColor: "var(--line-strong)", background: checked ? "#1D5BD6" : "rgb(var(--surface))" }}
             >
                 <RCheckbox.Indicator>
-                    <Check size={13} strokeWidth={3} className="text-white" />
+                    <Check size={13} strokeWidth={3} className="text-fg" />
                 </RCheckbox.Indicator>
             </RCheckbox.Root>
             {(label || description) && (
                 <span className="min-w-0 leading-tight">
-                    {label && <span className="block text-[13px] text-white/85">{label}</span>}
+                    {label && <span className="block text-[13px] text-fg">{label}</span>}
                     {description && <span className="mt-0.5 block text-[11.5px]" style={{ color: "var(--text-3)" }}>{description}</span>}
                 </span>
             )}
@@ -363,14 +337,14 @@ export function NumberStepper({ value, onChange, min = 0, max = 1_000_000, step 
     const clamp = (v: number) => Math.min(max, Math.max(min, Number.isFinite(v) ? v : min));
     const [text, setText] = useState(String(value));
     useEffect(() => setText(String(value)), [value]);
-    const btn = "flex h-full w-9 shrink-0 items-center justify-center text-white/60 transition-colors hover:bg-white/[0.07] hover:text-white disabled:opacity-30";
+    const btn = "flex h-full w-9 shrink-0 items-center justify-center text-fg-2 transition-colors hover:bg-tint/[0.07] hover:text-fg disabled:opacity-30";
     return (
         <div className={cx("sp-input flex h-10 items-stretch overflow-hidden p-0", disabled && "opacity-50", className)}>
             <button type="button" className={btn} disabled={disabled || value <= min} onClick={() => onChange(clamp(value - step))} aria-label="Decrease">
                 <Minus size={14} />
             </button>
             <input
-                className="min-w-0 flex-1 bg-transparent text-center text-[13px] tabular-nums text-white outline-none"
+                className="min-w-0 flex-1 bg-transparent text-center text-[13px] tabular-nums text-fg outline-none"
                 inputMode="numeric"
                 value={text}
                 disabled={disabled}
@@ -382,7 +356,7 @@ export function NumberStepper({ value, onChange, min = 0, max = 1_000_000, step 
                 }}
                 onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
             />
-            {suffix && <span className="flex items-center pr-1 text-[12px] text-white/40">{suffix}</span>}
+            {suffix && <span className="flex items-center pr-1 text-[12px] text-fg-3">{suffix}</span>}
             <button type="button" className={btn} disabled={disabled || value >= max} onClick={() => onChange(clamp(value + step))} aria-label="Increase">
                 <Plus size={14} />
             </button>
@@ -408,7 +382,7 @@ export function SecretInput({ value, onChange, placeholder }: { value: string; o
                 type="button"
                 onClick={() => setShow((s) => !s)}
                 aria-label={show ? "Hide value" : "Show value"}
-                className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md transition-colors hover:bg-white/10"
+                className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md transition-colors hover:bg-tint/10"
                 style={{ color: "var(--text-3)" }}
             >
                 {show ? <EyeOff size={14} /> : <Eye size={14} />}
@@ -434,8 +408,8 @@ export function CopyField({ value, label }: { value: string; label?: string }) {
                         setTimeout(() => setCopied(false), 1400);
                     }}
                     aria-label="Copy"
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-white/10"
-                    style={{ color: copied ? "#34D399" : "var(--text-3)" }}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-tint/10"
+                    style={{ color: copied ? "#10B981" : "var(--text-3)" }}
                 >
                     {copied ? <Check size={14} /> : <Copy size={14} />}
                 </button>
@@ -459,9 +433,8 @@ export function Toggle({ checked, onChange, label, size = "md" }: { checked: boo
             style={{
                 width: w,
                 height: h,
-                background: checked ? "linear-gradient(135deg,#3B82F6,#6366F1)" : "rgba(255,255,255,0.12)",
-                border: "1px solid rgba(255,255,255,0.12)",
-                boxShadow: checked ? "0 0 14px -2px rgba(99,102,241,0.6)" : "none",
+                background: checked ? "#1D5BD6" : "rgb(var(--tint) / 0.18)",
+                border: "1px solid transparent",
             }}
         >
             <span
@@ -476,7 +449,7 @@ export function ToggleRow({ title, description, checked, onChange }: { title: st
     return (
         <div className="flex items-center justify-between gap-4 py-3">
             <div className="min-w-0">
-                <p className="text-[13px] font-medium text-white">{title}</p>
+                <p className="text-[13px] font-medium text-fg">{title}</p>
                 {description && <p className="mt-0.5 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>{description}</p>}
             </div>
             <Toggle checked={checked} onChange={onChange} label={title} />
@@ -510,7 +483,7 @@ export function Slider({
                 value={value}
                 onChange={(e) => onChange(Number(e.target.value))}
                 className="h-1.5 flex-1"
-                style={{ background: `linear-gradient(90deg,#6366F1 ${pct}%, rgba(255,255,255,0.10) ${pct}%)`, borderRadius: 999 }}
+                style={{ background: `linear-gradient(90deg, rgb(var(--brand)) ${pct}%, rgb(var(--tint) / 0.12) ${pct}%)`, borderRadius: 999 }}
             />
             <span className="glass-inset w-14 shrink-0 rounded-md py-1 text-center font-mono text-[11.5px]" style={{ color: "var(--text-2)" }}>
                 {format ? format(value) : value}
@@ -522,24 +495,25 @@ export function Slider({
 /* ───────────────────────── Status ───────────────────────── */
 
 type Tone = "blue" | "green" | "amber" | "red" | "violet" | "slate" | "teal";
+const tone = (v: string) => ({ fg: `rgb(var(--${v}))`, bg: `rgb(var(--${v}) / 0.09)`, bd: `rgb(var(--${v}) / 0.22)` });
 const TONES: Record<Tone, { fg: string; bg: string; bd: string }> = {
-    blue: { fg: "#93C5FD", bg: "rgba(59,130,246,0.12)", bd: "rgba(59,130,246,0.28)" },
-    green: { fg: "#6EE7B7", bg: "rgba(16,185,129,0.12)", bd: "rgba(16,185,129,0.28)" },
-    amber: { fg: "#FCD34D", bg: "rgba(245,158,11,0.12)", bd: "rgba(245,158,11,0.28)" },
-    red: { fg: "#FCA5A5", bg: "rgba(239,68,68,0.12)", bd: "rgba(239,68,68,0.28)" },
-    violet: { fg: "#C4B5FD", bg: "rgba(139,92,246,0.12)", bd: "rgba(139,92,246,0.28)" },
-    teal: { fg: "#5EEAD4", bg: "rgba(20,184,166,0.12)", bd: "rgba(20,184,166,0.28)" },
-    slate: { fg: "rgba(226,232,240,0.7)", bg: "rgba(255,255,255,0.06)", bd: "rgba(255,255,255,0.12)" },
+    blue: tone("brand"),
+    green: tone("success"),
+    amber: tone("warning"),
+    red: tone("danger"),
+    violet: tone("violet"),
+    teal: tone("success"),
+    slate: { fg: "rgb(var(--fg-2))", bg: "rgb(var(--tint) / 0.05)", bd: "rgb(var(--tint) / 0.12)" },
 };
 
 export function Badge({ tone = "slate", children, dot, className }: { tone?: Tone; children: ReactNode; dot?: boolean; className?: string }) {
     const t = TONES[tone];
     return (
         <span
-            className={cx("inline-flex h-[22px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[11px] font-semibold", className)}
+            className={cx("inline-flex h-[22px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[11.5px] font-medium", className)}
             style={{ color: t.fg, background: t.bg, border: `1px solid ${t.bd}` }}
         >
-            {dot && <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.fg, boxShadow: `0 0 6px ${t.fg}` }} />}
+            {dot && <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.fg }} />}
             {children}
         </span>
     );
@@ -617,18 +591,17 @@ export function Stepper({ steps, current, onStep }: { steps: string[]; current: 
                                 className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11.5px] font-bold"
                                 style={{
                                     color: done || active ? "#fff" : "var(--text-3)",
-                                    background: done ? "linear-gradient(135deg,#10B981,#14B8A6)" : active ? "linear-gradient(135deg,#3B82F6,#6366F1)" : "rgba(255,255,255,0.05)",
-                                    border: `1px solid ${done || active ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.10)"}`,
-                                    boxShadow: active ? "0 0 0 4px rgba(99,102,241,0.18)" : "none",
+                                    background: done ? "#04785A" : active ? "#1D5BD6" : "rgb(var(--tint) / 0.05)",
+                                    border: `1px solid ${done || active ? "rgb(var(--tint) / 0.18)" : "rgb(var(--tint) / 0.1)"}`,
                                 }}
                             >
                                 {done ? <Check size={13} /> : i + 1}
                             </span>
-                            <span className="truncate text-[12.5px] font-semibold" style={{ color: active ? "#fff" : done ? "var(--text-2)" : "var(--text-3)" }}>
+                            <span className="truncate text-[12.5px] font-semibold" style={{ color: active ? "rgb(var(--fg))" : done ? "var(--text-2)" : "var(--text-3)" }}>
                                 {s}
                             </span>
                         </button>
-                        {i < steps.length - 1 && <span className="h-px min-w-[16px] flex-1" style={{ background: done ? "rgba(52,211,153,0.5)" : "var(--line)" }} />}
+                        {i < steps.length - 1 && <span className="h-px min-w-[16px] flex-1" style={{ background: done ? "rgb(var(--success) / 0.5)" : "var(--line)" }} />}
                     </li>
                 );
             })}
@@ -646,10 +619,9 @@ export function ProviderTile({ icon: Icon, color, size = 40, text }: { icon?: Ic
                 width: size,
                 height: size,
                 color,
-                background: `linear-gradient(180deg, ${color}22, ${color}0D)`,
-                border: `1px solid ${color}38`,
+                background: `${color}14`,
+                border: `1px solid ${color}33`,
                 fontSize: size * 0.36,
-                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.06)",
             }}
         >
             {Icon ? <Icon size={Math.round(size * 0.46)} /> : text}
@@ -660,10 +632,10 @@ export function ProviderTile({ icon: Icon, color, size = 40, text }: { icon?: Ic
 export function EmptyState({ icon: Icon, title, description, action }: { icon: IconType; title: string; description?: string; action?: ReactNode }) {
     return (
         <div className="glass-inset flex flex-col items-center justify-center rounded-2xl px-6 py-12 text-center" style={{ borderStyle: "dashed" }}>
-            <span className="flex h-12 w-12 items-center justify-center rounded-2xl" style={{ background: "rgba(99,102,241,0.12)", color: "#A5B4FC", border: "1px solid rgba(99,102,241,0.25)" }}>
+            <span className="flex h-12 w-12 items-center justify-center rounded-2xl" style={{ background: "rgb(var(--tint) / 0.05)", color: "rgb(var(--fg-3))", border: "1px solid var(--line)" }}>
                 <Icon size={20} />
             </span>
-            <p className="mt-4 text-[14px] font-semibold text-white">{title}</p>
+            <p className="mt-4 text-[14px] font-semibold text-fg">{title}</p>
             {description && <p className="mt-1 max-w-sm text-[12.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{description}</p>}
             {action && <div className="mt-5">{action}</div>}
         </div>
@@ -677,22 +649,21 @@ export function Callout({ tone = "blue", title, children, icon }: { tone?: Tone;
         <div className="flex items-start gap-3 rounded-xl px-4 py-3" style={{ background: t.bg, border: `1px solid ${t.bd}` }}>
             <Icon size={15} className="mt-0.5 shrink-0" style={{ color: t.fg }} />
             <div className="min-w-0 text-[12.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
-                {title && <p className="mb-0.5 font-semibold text-white">{title}</p>}
+                {title && <p className="mb-0.5 font-semibold text-fg">{title}</p>}
                 {children}
             </div>
         </div>
     );
 }
 
-export function StatCard({ label, value, hint, icon: Icon, accent = "#818CF8" }: { label: string; value: ReactNode; hint?: ReactNode; icon?: IconType; accent?: string }) {
+export function StatCard({ label, value, hint, icon: Icon }: { label: string; value: ReactNode; hint?: ReactNode; icon?: IconType; accent?: string }) {
     return (
         <div className="glass relative overflow-hidden rounded-2xl p-4">
-            <div className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full" style={{ background: accent, opacity: 0.14, filter: "blur(30px)" }} />
             <div className="flex items-center justify-between gap-2">
                 <span className="text-[12px] font-medium" style={{ color: "var(--text-3)" }}>{label}</span>
-                {Icon && <Icon size={15} style={{ color: accent }} />}
+                {Icon && <Icon size={15} className="text-fg-4" />}
             </div>
-            <div className="mt-2 text-[24px] font-semibold tabular-nums tracking-[-0.03em] text-white">{value}</div>
+            <div className="mt-2 text-[24px] font-semibold tabular-nums tracking-[-0.03em] text-fg">{value}</div>
             {hint && <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-3)" }}>{hint}</div>}
         </div>
     );
@@ -725,8 +696,8 @@ export function ChoiceCard({
                     onClick?.();
                 }
             }}
-            className={cx("glass glass-hover relative flex w-full cursor-pointer flex-col items-start justify-start rounded-2xl p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30", className)}
-            style={selected ? { borderColor: `${accent}99`, boxShadow: `0 0 0 3px ${accent}26, inset 0 1px 0 rgba(255,255,255,0.08)` } : undefined}
+            className={cx("glass glass-hover relative flex w-full cursor-pointer flex-col items-start justify-start rounded-2xl p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tint/30", className)}
+            style={selected ? { borderColor: `${accent}99`, boxShadow: `0 0 0 3px ${accent}26` } : undefined}
         >
             {selected && (
                 <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full text-white" style={{ background: accent }}>
@@ -769,13 +740,13 @@ export function Modal({
     return createPortal(
         <div data-guide-allow className="fixed inset-0 z-[500] flex items-center justify-center p-4">
             <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-            <div role="dialog" aria-modal="true" className="glass-strong sp-rise relative flex max-h-[90dvh] w-full flex-col rounded-3xl" style={{ maxWidth: width }}>
+            <div role="dialog" aria-modal="true" className="glass-strong sp-rise relative flex max-h-[90dvh] w-full flex-col rounded-2xl" style={{ maxWidth: width }}>
                 <div className="flex items-start justify-between gap-4 px-6 pb-4 pt-6">
                     <div className="min-w-0">
-                        <h3 className="text-[17px] font-semibold tracking-[-0.02em] text-white">{title}</h3>
+                        <h3 className="text-[17px] font-semibold tracking-[-0.02em] text-fg">{title}</h3>
                         {description && <p className="mt-1 text-[12.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{description}</p>}
                     </div>
-                    <button type="button" onClick={onClose} aria-label="Close" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/10" style={{ color: "var(--text-3)" }}>
+                    <button type="button" onClick={onClose} aria-label="Close" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-tint/10" style={{ color: "var(--text-3)" }}>
                         <X size={16} />
                     </button>
                 </div>
@@ -821,7 +792,7 @@ export function Toaster() {
     return createPortal(
         <div data-guide-allow className="pointer-events-none fixed bottom-5 left-1/2 z-[600] flex w-[min(380px,calc(100vw-32px))] -translate-x-1/2 flex-col gap-2">
             {items.map((t) => {
-                const color = t.tone === "error" ? "#F87171" : t.tone === "warning" ? "#FBBF24" : t.tone === "info" ? "#93C5FD" : "#34D399";
+                const color = t.tone === "error" ? "#EF4444" : t.tone === "warning" ? "#D97706" : t.tone === "info" ? "rgb(var(--brand))" : "#10B981";
                 const Icon = t.tone === "error" || t.tone === "warning" ? AlertTriangle : t.tone === "info" ? Info : CheckCircle2;
                 return (
                     <div
@@ -832,10 +803,10 @@ export function Toaster() {
                     >
                         <Icon size={16} className="mt-0.5 shrink-0" style={{ color }} />
                         <div className="min-w-0 flex-1">
-                            <p className="text-[13px] font-semibold text-white">{t.title}</p>
+                            <p className="text-[13px] font-semibold text-fg">{t.title}</p>
                             {t.description && <p className="mt-0.5 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>{t.description}</p>}
                         </div>
-                        <button type="button" aria-label="Dismiss" onClick={() => setItems((prev) => prev.filter((x) => x.id !== t.id))} className="-mr-1 shrink-0 rounded-md p-1 text-white/35 hover:bg-white/10 hover:text-white">
+                        <button type="button" aria-label="Dismiss" onClick={() => setItems((prev) => prev.filter((x) => x.id !== t.id))} className="-mr-1 shrink-0 rounded-md p-1 text-fg-3 hover:bg-tint/10 hover:text-fg">
                             <X size={13} />
                         </button>
                     </div>

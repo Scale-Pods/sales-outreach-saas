@@ -36,7 +36,7 @@ export const SalesOSLoader = ({ fullScreen = true }: SalesOSLoaderProps) => {
                 flexDirection: "column",
                 alignItems: "center",
                 justifyContent: "center",
-                background: "var(--loader-scrim, rgba(8,10,14,0.92))",
+                background: "var(--loader-scrim, rgb(var(--canvas) / 0.92))",
                 backdropFilter: "blur(10px)",
                 WebkitBackdropFilter: "blur(10px)",
                 borderRadius: fullScreen ? 0 : "inherit",
@@ -62,17 +62,7 @@ export const SalesOSLoader = ({ fullScreen = true }: SalesOSLoaderProps) => {
                             position: "absolute",
                             inset: 0,
                             borderRadius: "50%",
-                            background: "rgba(0,102,255,0.20)",
-                            filter: "blur(16px)",
-                        }}
-                        className="animate-pulse"
-                    />
-                    <div
-                        style={{
-                            position: "absolute",
-                            inset: 0,
-                            borderRadius: "50%",
-                            border: "2px solid rgba(255,255,255,0.08)",
+                            border: "2px solid rgb(var(--tint) / 0.08)",
                         }}
                     />
                     <div
@@ -90,7 +80,7 @@ export const SalesOSLoader = ({ fullScreen = true }: SalesOSLoaderProps) => {
                             position: "absolute",
                             inset: 8,
                             borderRadius: "50%",
-                            border: "1.5px solid rgba(255,255,255,0.06)",
+                            border: "1.5px solid rgb(var(--tint) / 0.06)",
                         }}
                     />
                     <div

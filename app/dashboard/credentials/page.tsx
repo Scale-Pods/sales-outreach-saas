@@ -40,7 +40,7 @@ export default function CredentialsPage() {
         <Page>
             <PageHeader
                 icon={KeyRound}
-                accent="#818CF8"
+                accent="#6366F1"
                 eyebrow="Workspace"
                 title="Credentials & integrations"
                 description="Your Vapi and Twilio connections. Keys are stored encrypted for this workspace only; the app only ever shows a masked version."
@@ -54,7 +54,7 @@ export default function CredentialsPage() {
             />
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <StatCard label="Connected" value={connectedCount} hint={`of ${INTEGRATIONS.length} available`} icon={CheckCircle2} accent="#34D399" />
+                <StatCard label="Connected" value={connectedCount} hint={`of ${INTEGRATIONS.length} available`} icon={CheckCircle2} accent="#10B981" />
                 <StatCard label="Voice AI (Vapi)" value={byCat("voice") ? "Connected" : "Not connected"} hint="Runs your AI agents" icon={Plug} accent={CHANNEL_META.voice.color} />
                 <StatCard label="Telephony (Twilio)" value={byCat("telephony") ? "Connected" : "Not connected"} hint="Your phone numbers" icon={Plug} accent="#F22F46" />
             </div>
@@ -65,7 +65,7 @@ export default function CredentialsPage() {
                     onChange={setFilter}
                     tabs={[
                         { value: "all", label: "All" },
-                        { value: "connected", label: "Connected", badge: connectedCount ? <span className="rounded-full bg-emerald-500/20 px-1.5 text-[10px] font-bold text-emerald-300">{connectedCount}</span> : undefined },
+                        { value: "connected", label: "Connected", badge: connectedCount ? <span className="rounded-full bg-emerald-500/20 px-1.5 text-[10px] font-bold text-success">{connectedCount}</span> : undefined },
                         { value: "voice", label: "Voice AI" },
                         { value: "telephony", label: "Telephony" },
                     ]}
@@ -84,7 +84,7 @@ export default function CredentialsPage() {
                 grouped.map(({ cat, items }) => (
                     <section key={cat} className="space-y-3">
                         <div>
-                            <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-white">{CATEGORY_META[cat].label}</h2>
+                            <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-fg">{CATEGORY_META[cat].label}</h2>
                             <p className="mt-0.5 text-[12.5px]" style={{ color: "var(--text-3)" }}>{CATEGORY_META[cat].description}</p>
                         </div>
                         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -96,7 +96,7 @@ export default function CredentialsPage() {
                                             <ProviderTile icon={i.icon} color={i.color} />
                                             <div className="min-w-0 flex-1">
                                                 <div className="flex items-center gap-2">
-                                                    <p className="truncate text-[14px] font-semibold text-white">{i.name}</p>
+                                                    <p className="truncate text-[14px] font-semibold text-fg">{i.name}</p>
                                                     {i.popular && !rec && <Badge tone="violet">Popular</Badge>}
                                                 </div>
                                                 <p className="mt-1 text-[12.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{i.description}</p>

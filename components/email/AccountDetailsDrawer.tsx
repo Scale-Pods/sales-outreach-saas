@@ -173,18 +173,18 @@ export function AccountDetailsDrawer({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md bg-[#101013] border-l border-white/[0.08] h-full flex flex-col shadow-2xl">
+      <div className="w-full max-w-md bg-surface border-l border-tint/[0.08] h-full flex flex-col shadow-2xl">
         {/* Header */}
-        <div className="px-5 pt-4 pb-0 border-b border-white/[0.08] space-y-3 shrink-0">
+        <div className="px-5 pt-4 pb-0 border-b border-tint/[0.08] space-y-3 shrink-0">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h2 className="text-sm font-semibold text-white">Account Details</h2>
-              <p className="text-xs text-zinc-400 mt-0.5 tabular-nums">{account.email}</p>
+              <h2 className="text-sm font-semibold text-fg">Account Details</h2>
+              <p className="text-xs text-fg-3 mt-0.5 tabular-nums">{account.email}</p>
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-[#16161A] transition-colors"
+              className="p-1.5 rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -197,8 +197,8 @@ export function AccountDetailsDrawer({
                 onClick={() => setDrawerTab('activity')}
                 className={`pb-2.5 font-medium border-b-2 transition-colors ${
                   drawerTab === 'activity'
-                    ? 'border-blue-500 text-white'
-                    : 'border-transparent text-zinc-400 hover:text-white'
+                    ? 'border-blue-500 text-fg'
+                    : 'border-transparent text-fg-3 hover:text-fg'
                 }`}
               >
                 Activity
@@ -208,8 +208,8 @@ export function AccountDetailsDrawer({
                 onClick={() => setDrawerTab('settings')}
                 className={`pb-2.5 font-medium border-b-2 transition-colors ${
                   drawerTab === 'settings'
-                    ? 'border-blue-500 text-white'
-                    : 'border-transparent text-zinc-400 hover:text-white'
+                    ? 'border-blue-500 text-fg'
+                    : 'border-transparent text-fg-3 hover:text-fg'
                 }`}
               >
                 Settings
@@ -219,8 +219,8 @@ export function AccountDetailsDrawer({
                 onClick={() => setDrawerTab('campaigns')}
                 className={`pb-2.5 font-medium border-b-2 transition-colors ${
                   drawerTab === 'campaigns'
-                    ? 'border-blue-500 text-white'
-                    : 'border-transparent text-zinc-400 hover:text-white'
+                    ? 'border-blue-500 text-fg'
+                    : 'border-transparent text-fg-3 hover:text-fg'
                 }`}
               >
                 Campaigns
@@ -230,7 +230,7 @@ export function AccountDetailsDrawer({
             <button
               type="button"
               onClick={() => onToggleActive(account.id, account.is_active)}
-              className="mb-2 px-2.5 py-1 rounded-md border border-[#27272A] bg-[#18181B] hover:border-zinc-600 text-[11px] font-medium text-zinc-200 inline-flex items-center gap-1.5"
+              className="mb-2 px-2.5 py-1 rounded-md border border-line bg-surface-2 hover:border-tint/[0.16] text-[11px] font-medium text-fg inline-flex items-center gap-1.5"
             >
               {account.is_active ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
               {account.is_active ? 'Pause' : 'Activate'}
@@ -241,7 +241,7 @@ export function AccountDetailsDrawer({
         {/* Body */}
         {drawerTab === 'activity' ? (
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
-            <div className="rounded-xl border border-white/[0.08] bg-[#16161A] p-4 space-y-3">
+            <div className="rounded-xl border border-tint/[0.08] bg-surface-2 p-4 space-y-3">
               {(() => {
                 const bouncePct =
                   activitySummary.sent > 0
@@ -252,20 +252,20 @@ export function AccountDetailsDrawer({
                   Math.min(100, Math.round(100 - bouncePct * 8 - (!account.is_active ? 15 : 0)))
                 );
                 return (
-                  <div className="flex items-center justify-between gap-3 pb-1 border-b border-white/[0.06]">
+                  <div className="flex items-center justify-between gap-3 pb-1 border-b border-tint/[0.06]">
                     <div className="flex items-center gap-3">
                       <ScalePodsHealthOrb score={healthScore} size={48} />
                       <div>
-                        <div className="text-xs font-semibold text-white">Summary for Past 7 Days</div>
-                        <div className="text-[11px] font-mono text-zinc-400 tabular-nums">
+                        <div className="text-xs font-semibold text-fg">Summary for Past 7 Days</div>
+                        <div className="text-[11px] font-mono text-fg-3 tabular-nums">
                           Deliverability Health:{' '}
                           <span
                             className={
                               healthScore >= 85
-                                ? 'text-emerald-400 font-semibold'
+                                ? 'text-success font-semibold'
                                 : healthScore >= 60
-                                ? 'text-amber-300 font-semibold'
-                                : 'text-rose-400 font-semibold'
+                                ? 'text-warning font-semibold'
+                                : 'text-danger font-semibold'
                             }
                           >
                             {healthScore}/100
@@ -273,42 +273,42 @@ export function AccountDetailsDrawer({
                         </div>
                       </div>
                     </div>
-                    {loadingActivity && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />}
+                    {loadingActivity && <Loader2 className="w-3.5 h-3.5 animate-spin text-brand" />}
                   </div>
                 );
               })()}
               <div className="grid grid-cols-2 gap-3 tabular-nums">
-                <div className="p-3 rounded-lg bg-[#101013] border border-white/[0.06]">
-                  <div className="text-lg font-semibold text-white">{activitySummary.sent}</div>
-                  <div className="text-[11px] text-zinc-400">Emails Sent</div>
+                <div className="p-3 rounded-lg bg-surface border border-tint/[0.06]">
+                  <div className="text-lg font-semibold text-fg">{activitySummary.sent}</div>
+                  <div className="text-[11px] text-fg-3">Emails Sent</div>
                 </div>
-                <div className="p-3 rounded-lg bg-[#101013] border border-white/[0.06]">
-                  <div className="text-lg font-semibold text-amber-400">{activitySummary.opened}</div>
-                  <div className="text-[11px] text-zinc-400">Opened</div>
+                <div className="p-3 rounded-lg bg-surface border border-tint/[0.06]">
+                  <div className="text-lg font-semibold text-warning">{activitySummary.opened}</div>
+                  <div className="text-[11px] text-fg-3">Opened</div>
                 </div>
-                <div className="p-3 rounded-lg bg-[#101013] border border-white/[0.06]">
-                  <div className="text-lg font-semibold text-emerald-400">{activitySummary.replied}</div>
-                  <div className="text-[11px] text-zinc-400">Replied</div>
+                <div className="p-3 rounded-lg bg-surface border border-tint/[0.06]">
+                  <div className="text-lg font-semibold text-success">{activitySummary.replied}</div>
+                  <div className="text-[11px] text-fg-3">Replied</div>
                 </div>
-                <div className="p-3 rounded-lg bg-[#101013] border border-white/[0.06]">
-                  <div className="text-lg font-semibold text-rose-400">{activitySummary.bounced}</div>
-                  <div className="text-[11px] text-zinc-400">Bounced</div>
+                <div className="p-3 rounded-lg bg-surface border border-tint/[0.06]">
+                  <div className="text-lg font-semibold text-danger">{activitySummary.bounced}</div>
+                  <div className="text-[11px] text-fg-3">Bounced</div>
                 </div>
               </div>
             </div>
 
-            <div className="rounded-xl border border-white/[0.08] bg-[#16161A] p-4 space-y-3">
-              <div className="text-xs font-semibold text-white">Daily Send &amp; Bounce Volume</div>
+            <div className="rounded-xl border border-tint/[0.08] bg-surface-2 p-4 space-y-3">
+              <div className="text-xs font-semibold text-fg">Daily Send &amp; Bounce Volume</div>
               <div className="h-52 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={activitySeries}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--tint) / 0.06)" vertical={false} />
                     <XAxis dataKey="label" stroke="#71717a" fontSize={10} tickLine={false} />
                     <YAxis stroke="#71717a" fontSize={10} tickLine={false} allowDecimals={false} />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: '#101013',
-                        borderColor: 'rgba(255,255,255,0.1)',
+                        backgroundColor: 'rgb(var(--surface))',
+                        borderColor: 'rgb(var(--tint) / 0.1)',
                         borderRadius: '8px',
                         fontSize: '11px',
                       }}
@@ -318,7 +318,7 @@ export function AccountDetailsDrawer({
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-              <div className="flex items-center justify-center gap-4 text-[11px] text-zinc-400">
+              <div className="flex items-center justify-center gap-4 text-[11px] text-fg-3">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-sm bg-blue-500" />
                   Emails sent
@@ -333,55 +333,55 @@ export function AccountDetailsDrawer({
         ) : drawerTab === 'settings' ? (
           <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-5 space-y-4">
             {errorMsg && (
-              <div className="p-2.5 rounded-lg bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300">
+              <div className="p-2.5 rounded-lg bg-danger/10 border border-rose-500/30 text-xs text-danger">
                 {errorMsg}
               </div>
             )}
 
             {/* Sender Name */}
-            <div className="rounded-xl border border-[#27272A] bg-[#141417] p-4 space-y-3">
-              <div className="text-xs font-medium text-white">Sender Name</div>
+            <div className="rounded-xl border border-line bg-surface p-4 space-y-3">
+              <div className="text-xs font-medium text-fg">Sender Name</div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-[11px] text-zinc-400 block">First Name</label>
+                  <label className="text-[11px] text-fg-3 block">First Name</label>
                   <input
                     type="text"
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
                     placeholder="Elena"
-                    className="w-full px-3 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] text-zinc-400 block">Last Name</label>
+                  <label className="text-[11px] text-fg-3 block">Last Name</label>
                   <input
                     type="text"
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
                     placeholder="Whitmore"
-                    className="w-full px-3 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
                   />
                 </div>
               </div>
             </div>
 
             {/* Signature */}
-            <div className="rounded-xl border border-[#27272A] bg-[#141417] p-4 space-y-2.5">
-              <div className="text-xs font-medium text-white">Signature</div>
-              <div className="rounded-lg border border-[#27272A] bg-[#18181B] overflow-hidden">
+            <div className="rounded-xl border border-line bg-surface p-4 space-y-2.5">
+              <div className="text-xs font-medium text-fg">Signature</div>
+              <div className="rounded-lg border border-line bg-surface-2 overflow-hidden">
                 <textarea
                   ref={sigRef}
                   rows={4}
                   value={signatureHtml}
                   onChange={(e) => setSignatureHtml(e.target.value)}
                   placeholder="Warm Regards,<br/>Elena Whitmore<br/>ScalePods"
-                  className="w-full p-3 bg-transparent text-xs text-zinc-100 font-mono focus:outline-none resize-none"
+                  className="w-full p-3 bg-transparent text-xs text-fg font-mono focus:outline-none resize-none"
                 />
-                <div className="flex items-center gap-1 px-2.5 py-1.5 border-t border-[#27272A] bg-[#111113]">
+                <div className="flex items-center gap-1 px-2.5 py-1.5 border-t border-line bg-surface">
                   <button
                     type="button"
                     onClick={() => applyFormat('b')}
-                    className="p-1.5 rounded text-zinc-400 hover:text-white hover:bg-[#18181B]"
+                    className="p-1.5 rounded text-fg-3 hover:text-fg hover:bg-surface-2"
                     title="Bold"
                   >
                     <Bold className="w-3.5 h-3.5" />
@@ -389,7 +389,7 @@ export function AccountDetailsDrawer({
                   <button
                     type="button"
                     onClick={() => applyFormat('i')}
-                    className="p-1.5 rounded text-zinc-400 hover:text-white hover:bg-[#18181B]"
+                    className="p-1.5 rounded text-fg-3 hover:text-fg hover:bg-surface-2"
                     title="Italic"
                   >
                     <Italic className="w-3.5 h-3.5" />
@@ -397,7 +397,7 @@ export function AccountDetailsDrawer({
                   <button
                     type="button"
                     onClick={() => applyFormat('u')}
-                    className="p-1.5 rounded text-zinc-400 hover:text-white hover:bg-[#18181B]"
+                    className="p-1.5 rounded text-fg-3 hover:text-fg hover:bg-surface-2"
                     title="Underline"
                   >
                     <Underline className="w-3.5 h-3.5" />
@@ -405,7 +405,7 @@ export function AccountDetailsDrawer({
                   <button
                     type="button"
                     onClick={() => applyFormat('a')}
-                    className="p-1.5 rounded text-zinc-400 hover:text-white hover:bg-[#18181B]"
+                    className="p-1.5 rounded text-fg-3 hover:text-fg hover:bg-surface-2"
                     title="Insert Link"
                   >
                     <Link2 className="w-3.5 h-3.5" />
@@ -415,10 +415,10 @@ export function AccountDetailsDrawer({
             </div>
 
             {/* Tags */}
-            <div className="rounded-xl border border-[#27272A] bg-[#141417] p-4 space-y-2.5">
+            <div className="rounded-xl border border-line bg-surface p-4 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-white flex items-center gap-1.5">
-                  <Tag className="w-3.5 h-3.5 text-zinc-400" />
+                <span className="text-xs font-medium text-fg flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5 text-fg-3" />
                   Tags
                 </span>
               </div>
@@ -426,13 +426,13 @@ export function AccountDetailsDrawer({
                 {tags.map((t) => (
                   <span
                     key={t}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#18181B] border border-[#27272A] text-[11px] text-zinc-200"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-2 border border-line text-[11px] text-fg"
                   >
                     {t}
                     <button
                       type="button"
                       onClick={() => setTags(tags.filter((x) => x !== t))}
-                      className="text-zinc-500 hover:text-rose-400"
+                      className="text-fg-3 hover:text-danger"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -451,12 +451,12 @@ export function AccountDetailsDrawer({
                     }
                   }}
                   placeholder="Create or add tag..."
-                  className="flex-1 px-3 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white focus:outline-none focus:border-blue-500"
+                  className="flex-1 px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
                 />
                 <button
                   type="button"
                   onClick={handleAddTag}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] hover:border-zinc-600 text-xs text-zinc-200 inline-flex items-center gap-1"
+                  className="px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-xs text-fg inline-flex items-center gap-1"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Add
@@ -465,43 +465,43 @@ export function AccountDetailsDrawer({
             </div>
 
             {/* Campaign Settings */}
-            <div className="rounded-xl border border-[#27272A] bg-[#141417] p-4 space-y-4">
-              <div className="text-xs font-medium text-white">Campaign Settings</div>
+            <div className="rounded-xl border border-line bg-surface p-4 space-y-4">
+              <div className="text-xs font-medium text-fg">Campaign Settings</div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-[11px] text-zinc-400 block">Daily campaign limit</label>
-                  <div className="flex items-center rounded-lg bg-[#18181B] border border-[#27272A] px-3 py-1.5">
+                  <label className="text-[11px] text-fg-3 block">Daily campaign limit</label>
+                  <div className="flex items-center rounded-lg bg-surface-2 border border-line px-3 py-1.5">
                     <input
                       type="number"
                       min={1}
                       max={500}
                       value={dailyLimit}
                       onChange={(e) => setDailyLimit(Number(e.target.value) || 30)}
-                      className="w-full bg-transparent text-xs text-white tabular-nums focus:outline-none"
+                      className="w-full bg-transparent text-xs text-fg tabular-nums focus:outline-none"
                     />
-                    <span className="text-[11px] text-zinc-500 whitespace-nowrap ml-2">emails/day</span>
+                    <span className="text-[11px] text-fg-3 whitespace-nowrap ml-2">emails/day</span>
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] text-zinc-400 block">Minimum wait time</label>
-                  <div className="flex items-center rounded-lg bg-[#18181B] border border-[#27272A] px-3 py-1.5">
+                  <label className="text-[11px] text-fg-3 block">Minimum wait time</label>
+                  <div className="flex items-center rounded-lg bg-surface-2 border border-line px-3 py-1.5">
                     <input
                       type="number"
                       min={0}
                       max={1440}
                       value={minWaitMinutes}
                       onChange={(e) => setMinWaitMinutes(Number(e.target.value) || 0)}
-                      className="w-full bg-transparent text-xs text-white tabular-nums focus:outline-none"
+                      className="w-full bg-transparent text-xs text-fg tabular-nums focus:outline-none"
                     />
-                    <span className="text-[11px] text-zinc-500 whitespace-nowrap ml-2">minute(s)</span>
+                    <span className="text-[11px] text-fg-3 whitespace-nowrap ml-2">minute(s)</span>
                   </div>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3 items-start pt-1">
                 <div className="space-y-1.5">
-                  <div className="text-[11px] text-zinc-300 font-medium">Campaign slow ramp</div>
-                  <p className="text-[10px] text-zinc-500 leading-relaxed">
+                  <div className="text-[11px] text-fg-2 font-medium">Campaign slow ramp</div>
+                  <p className="text-[10px] text-fg-3 leading-relaxed">
                     Gradually ramp daily sends up to daily cap
                   </p>
                   <div className="flex items-center gap-2 pt-0.5">
@@ -509,7 +509,7 @@ export function AccountDetailsDrawer({
                       checked={slowRampEnabled}
                       onCheckedChange={setSlowRampEnabled}
                     />
-                    <span className="text-xs text-zinc-200">Enable</span>
+                    <span className="text-xs text-fg">Enable</span>
                     <span className="px-1.5 py-0.5 rounded bg-blue-600 text-[10px] font-medium text-white">
                       Recommended
                     </span>
@@ -517,22 +517,22 @@ export function AccountDetailsDrawer({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[11px] text-zinc-400 block">Reply-to Address</label>
+                  <label className="text-[11px] text-fg-3 block">Reply-to Address</label>
                   <input
                     type="email"
                     value={replyToEmail}
                     onChange={(e) => setReplyToEmail(e.target.value)}
                     placeholder="reply@example.com"
-                    className="w-full px-3 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white font-mono focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono focus:outline-none focus:border-blue-500"
                   />
                 </div>
               </div>
 
               {slowRampEnabled && (
-                <div className="rounded-lg border border-[#27272A] bg-[#0F0F12] p-3 space-y-2.5">
+                <div className="rounded-lg border border-line bg-surface p-3 space-y-2.5">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-zinc-400">Effective Limit Today</span>
-                    <span className="font-mono text-emerald-400 font-medium tabular-nums">
+                    <span className="text-fg-3">Effective Limit Today</span>
+                    <span className="font-mono text-success font-medium tabular-nums">
                       {(() => {
                         const startTs = account.slow_ramp_started_at
                           ? new Date(account.slow_ramp_started_at).getTime()
@@ -545,25 +545,25 @@ export function AccountDetailsDrawer({
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <label className="text-[10px] text-zinc-400 block">Start Limit (Day 0)</label>
+                      <label className="text-[10px] text-fg-3 block">Start Limit (Day 0)</label>
                       <input
                         type="number"
                         min={1}
                         max={500}
                         value={slowRampStartLimit}
                         onChange={(e) => setSlowRampStartLimit(Math.max(1, Number(e.target.value) || 5))}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white font-mono tabular-nums focus:outline-none focus:border-blue-500"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono tabular-nums focus:outline-none focus:border-blue-500"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[10px] text-zinc-400 block">Daily Increment (+/day)</label>
+                      <label className="text-[10px] text-fg-3 block">Daily Increment (+/day)</label>
                       <input
                         type="number"
                         min={1}
                         max={100}
                         value={slowRampIncrement}
                         onChange={(e) => setSlowRampIncrement(Math.max(1, Number(e.target.value) || 2))}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white font-mono tabular-nums focus:outline-none focus:border-blue-500"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono tabular-nums focus:outline-none focus:border-blue-500"
                       />
                     </div>
                   </div>
@@ -572,11 +572,11 @@ export function AccountDetailsDrawer({
             </div>
 
             {/* Custom Tracking Domain */}
-            <div className="rounded-xl border border-[#27272A] bg-[#141417] p-4 space-y-3">
+            <div className="rounded-xl border border-line bg-surface p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <div>
-                  <div className="text-xs font-medium text-white">Custom Tracking Domain</div>
-                  <div className="text-[11px] text-zinc-500">Use custom tracking domain</div>
+                  <div className="text-xs font-medium text-fg">Custom Tracking Domain</div>
+                  <div className="text-[11px] text-fg-3">Use custom tracking domain</div>
                 </div>
                 <Checkbox checked={useCustomTracking} onCheckedChange={setUseCustomTracking} />
               </div>
@@ -598,12 +598,12 @@ export function AccountDetailsDrawer({
                     <div className="flex items-center gap-1.5 text-[11px]">
                       <CheckCircle2
                         className={`w-3.5 h-3.5 ${
-                          selectedDomain.status === 'verified' ? 'text-emerald-400' : 'text-amber-400'
+                          selectedDomain.status === 'verified' ? 'text-success' : 'text-warning'
                         }`}
                       />
                       <span
                         className={
-                          selectedDomain.status === 'verified' ? 'text-emerald-400' : 'text-amber-400'
+                          selectedDomain.status === 'verified' ? 'text-success' : 'text-warning'
                         }
                       >
                         {selectedDomain.status === 'verified' ? 'CNAME verified' : 'Pending DNS verification'}
@@ -614,7 +614,7 @@ export function AccountDetailsDrawer({
               )}
             </div>
 
-            <div className="sticky bottom-0 pt-2 pb-1 bg-[#111113] flex justify-end border-t border-[#27272A]">
+            <div className="sticky bottom-0 pt-2 pb-1 bg-surface flex justify-end border-t border-line">
               <button
                 type="submit"
                 disabled={saving}
@@ -627,21 +627,21 @@ export function AccountDetailsDrawer({
           </form>
         ) : (
           <div className="flex-1 overflow-y-auto p-5 space-y-3">
-            <div className="rounded-xl border border-[#27272A] bg-[#141417] p-4 space-y-2 text-xs">
-              <div className="font-medium text-white">Sending Status & Utilization</div>
-              <div className="flex items-center justify-between text-zinc-400">
+            <div className="rounded-xl border border-line bg-surface p-4 space-y-2 text-xs">
+              <div className="font-medium text-fg">Sending Status & Utilization</div>
+              <div className="flex items-center justify-between text-fg-3">
                 <span>Daily Sent</span>
-                <span className="font-mono text-white">
+                <span className="font-mono text-fg">
                   {account.emails_sent_today} / {account.daily_send_limit}
                 </span>
               </div>
-              <div className="flex items-center justify-between text-zinc-400">
+              <div className="flex items-center justify-between text-fg-3">
                 <span>Slow Ramp</span>
-                <span className="text-zinc-200">{account.slow_ramp_enabled ? 'Active (14-day)' : 'Off'}</span>
+                <span className="text-fg">{account.slow_ramp_enabled ? 'Active (14-day)' : 'Off'}</span>
               </div>
-              <div className="flex items-center justify-between text-zinc-400">
+              <div className="flex items-center justify-between text-fg-3">
                 <span>Min Wait Between Sends</span>
-                <span className="font-mono text-zinc-200">{account.min_wait_minutes ?? 1} min</span>
+                <span className="font-mono text-fg">{account.min_wait_minutes ?? 1} min</span>
               </div>
             </div>
           </div>

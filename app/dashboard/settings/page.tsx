@@ -24,7 +24,7 @@ export default function SettingsPage() {
 
     return (
         <Page>
-            <PageHeader icon={Settings} accent="#818CF8" eyebrow="Workspace" title="Settings" description="Manage your workspace, team, notifications and API access." />
+            <PageHeader icon={Settings} accent="#6366F1" eyebrow="Workspace" title="Settings" description="Manage your workspace, team, notifications and API access." />
             <Tabs
                 value={tab}
                 onChange={go}
@@ -64,7 +64,7 @@ function GeneralTab() {
     });
     return (
         <div className="space-y-5">
-            <Card title="Workspace" description="Shown on invoices, emails and the AI's {{company}} variable." icon={Building2} accent="#818CF8">
+            <Card title="Workspace" description="Shown on invoices, emails and the AI's {{company}} variable." icon={Building2} accent="#6366F1">
                 <div className="grid gap-4 md:grid-cols-2">
                     <Field label="Company name" required>
                         <Input value={draft.name} onChange={(e) => set({ name: e.target.value })} />
@@ -80,7 +80,7 @@ function GeneralTab() {
                     </Field>
                 </div>
             </Card>
-            <Card title="Regional" icon={Settings} accent="#60A5FA">
+            <Card title="Regional" icon={Settings} accent="#3B82F6">
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                     <Field label="Timezone">
                         <Select value={draft.timezone} onChange={(e) => set({ timezone: e.target.value })} options={["Asia/Kolkata", "Asia/Dubai", "Asia/Qatar", "Europe/London", "America/New_York", "Asia/Singapore"]} />
@@ -114,13 +114,13 @@ function ProfileTab() {
     const { draft, set, save, reset, dirty } = useDraft("workspace.profile", { fullName: "", title: "", phone: "" });
     return (
         <div className="space-y-5">
-            <Card title="Your profile" icon={UserCircle2} accent="#818CF8">
+            <Card title="Your profile" icon={UserCircle2} accent="#6366F1">
                 <div className="mb-5 flex items-center gap-4">
-                    <div className="flex h-14 w-14 items-center justify-center rounded-full text-[20px] font-bold text-white" style={{ background: "linear-gradient(135deg,#3B82F6,#14B8A6)" }}>
+                    <div className="flex h-14 w-14 items-center justify-center rounded-full text-[20px] font-bold text-white" style={{ background: "#1D5BD6" }}>
                         {(draft.fullName || email || "U")[0].toUpperCase()}
                     </div>
                     <div>
-                        <p className="text-[14px] font-semibold text-white">{draft.fullName || "Add your name"}</p>
+                        <p className="text-[14px] font-semibold text-fg">{draft.fullName || "Add your name"}</p>
                         <p className="text-[12.5px]" style={{ color: "var(--text-3)" }}>{email || "—"}</p>
                     </div>
                 </div>
@@ -194,7 +194,7 @@ function TeamTab() {
                 title="Team members"
                 description="Invite teammates to manage campaigns, inboxes and agents."
                 icon={Users}
-                accent="#818CF8"
+                accent="#6366F1"
                 actions={
                     <Button size="sm" variant="primary" icon={Plus} onClick={() => setOpen(true)}>
                         Invite member
@@ -204,7 +204,7 @@ function TeamTab() {
                 <div className="glass-inset overflow-x-auto rounded-xl">
                     <table className="w-full min-w-[560px] text-left">
                         <thead>
-                            <tr className="text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>
+                            <tr className="text-[11px] font-medium " style={{ color: "var(--text-3)" }}>
                                 <th className="px-4 py-3 font-semibold">Member</th>
                                 <th className="px-4 py-3 font-semibold">Role</th>
                                 <th className="px-4 py-3 font-semibold">Status</th>
@@ -216,10 +216,10 @@ function TeamTab() {
                                 <tr key={m.id} className="border-t" style={{ borderColor: "var(--line)" }}>
                                     <td className="px-4 py-3">
                                         <div className="flex items-center gap-3">
-                                            <span className="flex h-8 w-8 items-center justify-center rounded-full text-[12px] font-bold text-white" style={{ background: "linear-gradient(135deg,#6366F1,#14B8A6)" }}>
+                                            <span className="flex h-8 w-8 items-center justify-center rounded-full text-[12px] font-bold text-white" style={{ background: "#1D5BD6" }}>
                                                 {m.email[0]?.toUpperCase()}
                                             </span>
-                                            <span className="text-[13px] font-medium text-white">{m.email}</span>
+                                            <span className="text-[13px] font-medium text-fg">{m.email}</span>
                                         </div>
                                     </td>
                                     <td className="px-4 py-3">
@@ -246,7 +246,7 @@ function TeamTab() {
                     </table>
                 </div>
             </Card>
-            <Card title="Roles" icon={KeyRound} accent="#60A5FA">
+            <Card title="Roles" icon={KeyRound} accent="#3B82F6">
                 <div className="grid gap-3 md:grid-cols-3">
                     {[
                         { r: "Admin", d: "Everything except billing ownership and workspace deletion." },
@@ -254,7 +254,7 @@ function TeamTab() {
                         { r: "Viewer", d: "Read-only access to dashboards, chats and call logs." },
                     ].map((x) => (
                         <div key={x.r} className="glass-inset rounded-xl p-4">
-                            <p className="text-[13px] font-semibold text-white">{x.r}</p>
+                            <p className="text-[13px] font-semibold text-fg">{x.r}</p>
                             <p className="mt-1 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>{x.d}</p>
                         </div>
                     ))}
@@ -330,7 +330,7 @@ function NotificationsTab() {
                     ))}
                 </div>
             </Card>
-            <Card title="Delivery" icon={Mail} accent="#60A5FA">
+            <Card title="Delivery" icon={Mail} accent="#3B82F6">
                 <Field label="Send notifications via" className="max-w-xs">
                     <Select
                         value={draft.channel}
@@ -367,7 +367,7 @@ function ApiTab() {
 
     return (
         <div className="space-y-5">
-            <Card title="API keys" description="Use these from n8n, Zapier or your backend to push leads and read results." icon={Code2} accent="#818CF8">
+            <Card title="API keys" description="Use these from n8n, Zapier or your backend to push leads and read results." icon={Code2} accent="#6366F1">
                 <div className="flex flex-col gap-2 sm:flex-row">
                     <Input className="min-w-0 flex-1" value={name} placeholder="Key name, e.g. n8n production" onChange={(e) => setName(e.target.value)} />
                     <Button variant="primary" icon={Plus} onClick={create}>
@@ -378,9 +378,9 @@ function ApiTab() {
                     <div className="glass-inset mt-4 overflow-hidden rounded-xl">
                         {store.keys.map((k, i) => (
                             <div key={k.id} className="flex items-center gap-3 px-4 py-3" style={i ? { borderTop: "1px solid var(--line)" } : undefined}>
-                                <KeyRound size={15} style={{ color: "#A5B4FC" }} />
+                                <KeyRound size={15} style={{ color: "rgb(var(--brand))" }} />
                                 <div className="min-w-0 flex-1">
-                                    <p className="truncate text-[13px] font-semibold text-white">{k.name}</p>
+                                    <p className="truncate text-[13px] font-semibold text-fg">{k.name}</p>
                                     <p className="font-mono text-[11.5px]" style={{ color: "var(--text-3)" }}>
                                         {k.prefix}•••••••• · created {fmtDate(k.createdAt)}
                                     </p>
@@ -392,7 +392,7 @@ function ApiTab() {
                 )}
             </Card>
             <Callout title="Using the API">
-                Send <code className="text-[#A5B4FC]">Authorization: Bearer sp_live_…</code> with every request. Channel webhooks for n8n are configured on each channel&apos;s Settings → n8n automation tab.
+                Send <code className="text-brand">Authorization: Bearer sp_live_…</code> with every request. Channel webhooks for n8n are configured on each channel&apos;s Settings → n8n automation tab.
             </Callout>
             <Modal
                 open={!!created}
@@ -414,7 +414,7 @@ function ApiTab() {
                     </Button>
                 }
             >
-                <div className="glass-inset break-all rounded-xl p-4 font-mono text-[12.5px] text-white">{created}</div>
+                <div className="glass-inset break-all rounded-xl p-4 font-mono text-[12.5px] text-fg">{created}</div>
             </Modal>
         </div>
     );
@@ -425,11 +425,11 @@ function ApiTab() {
 function DangerTab() {
     const [confirm, setConfirm] = useState("");
     return (
-        <Card title="Danger zone" icon={AlertTriangle} accent="#F87171">
+        <Card title="Danger zone" icon={AlertTriangle} accent="#EF4444">
             <div className="space-y-4">
                 <div className="glass-inset flex flex-col gap-3 rounded-xl p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                        <p className="text-[13px] font-semibold text-white">Export workspace data</p>
+                        <p className="text-[13px] font-semibold text-fg">Export workspace data</p>
                         <p className="text-[12px]" style={{ color: "var(--text-3)" }}>Download leads, conversations and call logs as CSV.</p>
                     </div>
                     <Button variant="secondary" size="sm" onClick={() => toast("Export requested", { description: "We'll email you a download link.", tone: "info" })}>
@@ -438,7 +438,7 @@ function DangerTab() {
                 </div>
                 <div className="flex flex-col gap-3 rounded-xl p-4 sm:flex-row sm:items-end sm:justify-between" style={{ background: "rgba(239,68,68,0.06)", border: "1px solid rgba(239,68,68,0.22)" }}>
                     <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-semibold text-white">Reset local workspace settings</p>
+                        <p className="text-[13px] font-semibold text-fg">Reset local workspace settings</p>
                         <p className="mb-3 text-[12px]" style={{ color: "var(--text-3)" }}>Clears this workspace's saved channel settings (email, WhatsApp, team, billing view, tickets). Agents, leads, calls and connected keys are kept. Type RESET to confirm.</p>
                         <Input className="max-w-[200px]" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="RESET" />
                     </div>

@@ -13,6 +13,7 @@ import { mapWithConcurrency, scoreLeadProfile } from '@/lib/email/decision-engin
 import { queryInChunks, writeInChunks } from '@/lib/email/chunked-supabase';
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import {BULK_IMPORT_MAX_JSON_BYTES, readBoundedJson, safeApiError } from '@/lib/email/security';
+import { recordWorkspaceAuditLog } from '@/lib/email/workspace-audit';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -623,6 +624,22 @@ export async function POST(
             }
 
             const updatedQuota = await getWorkspaceLeadQuotaStatus(workspace.id);
+
+            void recordWorkspaceAuditLog({
+              workspaceId: workspace.id,
+              actorUserId: user.id,
+              userName: user.email || null,
+              activityType: 'leads.import',
+              request,
+              campaignId: campaign.id,
+              details: {
+                imported,
+                duplicates,
+                blocked_dnc: blockedCount,
+                total_submitted: leadsToInsert.length,
+              },
+              affectedCount: imported,
+            });
 
             return NextResponse.json({
               success: true,

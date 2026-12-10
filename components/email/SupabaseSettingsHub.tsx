@@ -64,6 +64,10 @@ const ActivityLog = dynamic(
   () => import('@/components/email/ActivityLog').then((m) => m.ActivityLog),
   { ssr: false, loading: SettingsSectionSkeleton }
 );
+const WorkspaceAuditLogsView = dynamic(
+  () => import('@/components/email/WorkspaceAuditLogsView').then((m) => m.WorkspaceAuditLogsView),
+  { ssr: false, loading: SettingsSectionSkeleton }
+);
 
 export type SettingsSection =
   | 'profile'
@@ -120,6 +124,7 @@ export function SupabaseSettingsHub({
   const canViewAuditLogs = workspaceRole === 'owner' || workspaceRole === 'admin';
   const searchParams = useSearchParams();
   const [section, setSection] = useState<SettingsSection>(initialSection);
+  const [auditSubTab, setAuditSubTab] = useState<'workspace' | 'security'>('workspace');
 
   useEffect(() => {
     const syncSection = () => {
@@ -143,11 +148,11 @@ export function SupabaseSettingsHub({
   return (
     <div className="flex flex-col lg:flex-row gap-6 items-start">
       {/* Left Settings Sub-Nav */}
-      <aside className="w-full lg:w-56 shrink-0 rounded-xl border border-white/[0.08] bg-[#101013] p-2 space-y-1">
-        <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+      <aside className="w-full lg:w-56 shrink-0 rounded-xl border border-tint/[0.08] bg-surface p-2 space-y-1">
+        <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11.5px] font-medium r text-fg-3">
           <span>Settings</span>
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#18181B] border border-[#27272A] text-[10px] font-mono text-zinc-300 normal-case">
-            Role: <span className="capitalize text-white">{workspaceRole}</span>
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-2 border border-line text-[10px] font-mono text-fg-2 normal-case">
+            Role: <span className="capitalize text-fg">{workspaceRole}</span>
             {workspaceRole === 'member' && (
               <InfoTooltip content="Requires Workspace Admin or Owner permission" />
             )}
@@ -163,8 +168,8 @@ export function SupabaseSettingsHub({
               onClick={() => handleSelectSection(item.id)}
               className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                 active
-                  ? 'bg-blue-600/15 text-blue-300 border border-blue-500/30'
-                  : 'text-zinc-400 hover:text-white hover:bg-[#16161A] border border-transparent'
+                  ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                  : 'text-fg-3 hover:text-fg hover:bg-surface-2 border border-transparent'
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
@@ -202,22 +207,52 @@ export function SupabaseSettingsHub({
 
         {section === 'activity' &&
           (canViewAuditLogs ? (
-            <ActivityLog
-              logs={logs}
-              auditLogs={auditLogs}
-              auditTableReady={auditTableReady}
-              onRefresh={onRefreshLogs}
-              isRefreshing={isRefreshingLogs}
-            />
+            <div className="space-y-4">
+              <div className="inline-flex items-center gap-1 rounded-lg bg-surface border border-tint/[0.08] p-1">
+                <button
+                  type="button"
+                  onClick={() => setAuditSubTab('workspace')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                    auditSubTab === 'workspace'
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-fg-3 hover:text-fg'
+                  }`}
+                >
+                  Workspace Audit Logs
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuditSubTab('security')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                    auditSubTab === 'security'
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-fg-3 hover:text-fg'
+                  }`}
+                >
+                  Outreach &amp; Security Log
+                </button>
+              </div>
+              {auditSubTab === 'workspace' ? (
+                <WorkspaceAuditLogsView />
+              ) : (
+                <ActivityLog
+                  logs={logs}
+                  auditLogs={auditLogs}
+                  auditTableReady={auditTableReady}
+                  onRefresh={onRefreshLogs}
+                  isRefreshing={isRefreshingLogs}
+                />
+              )}
+            </div>
           ) : (
-            <div className="rounded-xl border border-[#27272A] bg-[#111113] p-8 text-center space-y-2">
-              <History className="w-7 h-7 text-zinc-500 mx-auto" />
-              <p className="text-xs font-semibold text-zinc-200">
+            <div className="rounded-xl border border-line bg-surface p-8 text-center space-y-2">
+              <History className="w-7 h-7 text-fg-3 mx-auto" />
+              <p className="text-xs font-semibold text-fg">
                 Security Audit Logs Restricted
               </p>
-              <p className="text-xs text-zinc-400 max-w-md mx-auto">
-                Viewing workspace audit logs requires <strong className="text-zinc-200">Admin</strong> or{' '}
-                <strong className="text-zinc-200">Owner</strong> permission.
+              <p className="text-xs text-fg-3 max-w-md mx-auto">
+                Viewing workspace audit logs requires <strong className="text-fg">Admin</strong> or{' '}
+                <strong className="text-fg">Owner</strong> permission.
               </p>
             </div>
           ))}
