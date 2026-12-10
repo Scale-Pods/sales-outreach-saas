@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { FaEnvelope, FaPhoneAlt, FaRobot, FaWhatsapp } from "react-icons/fa";
 import { AuthForms } from "@/components/auth/auth-forms";
+import { ThemeToggle } from "@/components/platform/theme";
 
 const BLUE = "#0066FF";
 const GREEN = "#00C48C";
@@ -22,8 +23,8 @@ const GREEN = "#00C48C";
 const channels = [
     { label: "Email", icon: FaEnvelope, color: BLUE },
     { label: "WhatsApp", icon: FaWhatsapp, color: GREEN },
-    { label: "Voice", icon: FaPhoneAlt, color: "#38BDF8" },
-    { label: "AI follow-ups", icon: FaRobot, color: "#A78BFA" },
+    { label: "Voice", icon: FaPhoneAlt, color: "#0EA5E9" },
+    { label: "AI follow-ups", icon: FaRobot, color: "#8B5CF6" },
 ];
 
 const features = [
@@ -45,7 +46,7 @@ const features = [
     },
     {
         icon: FaPhoneAlt,
-        color: "#38BDF8",
+        color: "#0EA5E9",
         tag: "03 / VOICE",
         title: "AI agents that call",
         description:
@@ -53,7 +54,7 @@ const features = [
     },
     {
         icon: FaRobot,
-        color: "#A78BFA",
+        color: "#8B5CF6",
         tag: "04 / AUTOMATION",
         title: "AI that works the pipeline",
         description:
@@ -65,14 +66,14 @@ const features = [
 function FooterLinks({ title, links }: { title: string; links: { label: string; href: string }[] }) {
     return (
         <div>
-            <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/60">{title}</div>
+            <div className="mb-3 text-[11.5px] font-medium text-fg-2">{title}</div>
             <div className="flex flex-col gap-2">
                 {links.map((link) => (
                     <Link
                         key={link.href}
                         href={link.href}
-                        className="w-fit text-[11px] transition-colors hover:text-white"
-                        style={{ color: "rgba(235,238,245,0.40)" }}
+                        className="w-fit text-[11px] transition-colors hover:text-fg"
+                        style={{ color: "rgb(var(--fg-3))" }}
                     >
                         {link.label}
                     </Link>
@@ -87,51 +88,16 @@ export default function LandingPage() {
         document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
     return (
-        <div className="min-h-screen overflow-x-hidden text-white" style={{ background: "#08090C" }}>
-            {/* Ambient grid + glows */}
-            <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
-                <div
-                    style={{
-                        position: "absolute",
-                        top: -220,
-                        left: "50%",
-                        transform: "translateX(-50%)",
-                        width: 1000,
-                        height: 560,
-                        background: "radial-gradient(ellipse, rgba(0,102,255,0.17) 0%, transparent 68%)",
-                    }}
-                />
-                <div
-                    style={{
-                        position: "absolute",
-                        right: "-12%",
-                        bottom: "-18%",
-                        width: 640,
-                        height: 520,
-                        background: "radial-gradient(ellipse, rgba(0,196,140,0.10) 0%, transparent 70%)",
-                    }}
-                />
-                <div
-                    style={{
-                        position: "absolute",
-                        inset: 0,
-                        backgroundImage:
-                            "linear-gradient(rgba(255,255,255,0.022) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.022) 1px, transparent 1px)",
-                        backgroundSize: "64px 64px",
-                        WebkitMaskImage: "radial-gradient(ellipse 75% 55% at 50% 0%, #000 0%, transparent 100%)",
-                        maskImage: "radial-gradient(ellipse 75% 55% at 50% 0%, #000 0%, transparent 100%)",
-                    }}
-                />
-            </div>
+        <div className="min-h-screen overflow-x-hidden text-fg" style={{ background: "rgb(var(--canvas))" }}>
 
             {/* Header */}
             <header
                 className="fixed inset-x-0 top-0 z-50"
                 style={{
-                    background: "rgba(8,9,12,0.72)",
+                    background: "rgb(var(--canvas) / 0.72)",
                     backdropFilter: "blur(24px) saturate(160%)",
                     WebkitBackdropFilter: "blur(24px) saturate(160%)",
-                    borderBottom: "1px solid rgba(255,255,255,0.07)",
+                    borderBottom: "1px solid rgb(var(--tint) / 0.07)",
                 }}
             >
                 <div className="mx-auto flex h-16 max-w-[1720px] items-center justify-between gap-3 px-4 sm:px-8 lg:px-12">
@@ -142,38 +108,39 @@ export default function LandingPage() {
                     <nav className="hidden items-center gap-6 md:flex">
                         <button
                             onClick={() => scrollTo("features")}
-                            className="text-[13px] font-medium transition-colors hover:text-white"
-                            style={{ color: "rgba(255,255,255,0.55)" }}
+                            className="text-[13px] font-medium transition-colors hover:text-fg"
+                            style={{ color: "rgb(var(--fg-3))" }}
                         >
                             Platform
                         </button>
                         <button
                             onClick={() => scrollTo("channels")}
-                            className="text-[13px] font-medium transition-colors hover:text-white"
-                            style={{ color: "rgba(255,255,255,0.55)" }}
+                            className="text-[13px] font-medium transition-colors hover:text-fg"
+                            style={{ color: "rgb(var(--fg-3))" }}
                         >
                             Channels
                         </button>
-                        <Link href="/pricing" className="text-[13px] font-medium transition-colors hover:text-white" style={{ color: "rgba(255,255,255,0.55)" }}>
+                        <Link href="/pricing" className="text-[13px] font-medium transition-colors hover:text-fg" style={{ color: "rgb(var(--fg-3))" }}>
                             Pricing
                         </Link>
-                        <Link href="/docs" className="text-[13px] font-medium transition-colors hover:text-white" style={{ color: "rgba(255,255,255,0.55)" }}>
+                        <Link href="/docs" className="text-[13px] font-medium transition-colors hover:text-fg" style={{ color: "rgb(var(--fg-3))" }}>
                             Docs
                         </Link>
                     </nav>
 
                     <div className="flex items-center gap-2">
+                        <ThemeToggle compact />
                         <button
                             onClick={() => scrollTo("login-form")}
-                            className="hidden rounded-lg px-3 py-2 text-[13px] font-medium transition-colors hover:text-white sm:block"
-                            style={{ color: "rgba(255,255,255,0.60)" }}
+                            className="hidden rounded-lg px-3 py-2 text-[13px] font-medium transition-colors hover:text-fg sm:block"
+                            style={{ color: "rgb(var(--fg-3))" }}
                         >
                             Sign in
                         </button>
                         <button
                             onClick={() => scrollTo("login-form")}
                             className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[13px] font-semibold text-white transition-all hover:opacity-90 active:scale-[0.98]"
-                            style={{ background: BLUE, boxShadow: "0 4px 16px rgba(0,102,255,0.32)" }}
+                            style={{ background: BLUE }}
                         >
                             Get started <ArrowRight size={14} />
                         </button>
@@ -185,31 +152,29 @@ export default function LandingPage() {
             <section id="top" className="relative mx-auto grid max-w-[1720px] grid-cols-1 items-center gap-12 px-4 pb-16 pt-28 sm:px-8 lg:px-12 lg:min-h-screen lg:grid-cols-[1.05fr_minmax(400px,0.95fr)] lg:gap-16 lg:pb-20 lg:pt-24">
                 <div className="flex flex-col text-center lg:text-left">
                     <div
-                        className="mb-6 inline-flex w-fit items-center gap-2 self-center rounded-full px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] lg:self-start"
+                        className="mb-6 inline-flex w-fit items-center gap-2 self-center rounded-md px-2.5 py-1 text-[12px] font-medium lg:self-start"
                         style={{
-                            color: "#8FC5FF",
+                            color: "rgb(var(--brand))",
                             background: "rgba(0,102,255,0.10)",
                             border: "1px solid rgba(0,102,255,0.22)",
                         }}
                     >
-                        <Sparkles size={13} /> AI sales engagement platform
+                        AI sales engagement platform
                     </div>
 
                     <h1 className="text-[34px] font-semibold leading-[1.08] tracking-[-0.04em] sm:text-[52px] lg:text-[58px] xl:text-[64px]">
                         <span className="block">ScalePods</span>
-                        <span
-                            className="block bg-gradient-to-r from-[#4D9FFF] via-[#7CB8FF] to-[#00C48C] bg-clip-text text-transparent"
-                        >
+                        <span className="block text-brand">
                             Sales OS
                         </span>
-                        <span className="mt-2 block text-[22px] font-normal leading-snug tracking-[-0.025em] text-white/70 sm:text-[28px] lg:text-[26px]">
+                        <span className="mt-2 block text-[22px] font-normal leading-snug tracking-[-0.025em] text-fg-2 sm:text-[28px] lg:text-[26px]">
                             Sales outreach that never goes quiet.
                         </span>
                     </h1>
 
                     <p
                         className="mx-auto mt-6 max-w-xl text-[15px] leading-relaxed sm:text-[17px] lg:mx-0"
-                        style={{ color: "rgba(235,238,245,0.55)" }}
+                        style={{ color: "rgb(var(--fg-2))" }}
                     >
                         Run email, WhatsApp and AI voice sequences from one fast workspace. Capture leads, follow up at the right moment, and keep every deal moving.
                     </p>
@@ -219,10 +184,10 @@ export default function LandingPage() {
                         {channels.map(({ label, icon: Icon, color }) => (
                             <div
                                 key={label}
-                                className="inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-medium text-white/80"
+                                className="inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-medium text-fg"
                                 style={{
-                                    background: "rgba(255,255,255,0.04)",
-                                    border: "1px solid rgba(255,255,255,0.09)",
+                                    background: "rgb(var(--tint) / 0.04)",
+                                    border: "1px solid rgb(var(--tint) / 0.09)",
                                 }}
                             >
                                 <span
@@ -240,20 +205,20 @@ export default function LandingPage() {
                         <button
                             onClick={() => scrollTo("login-form")}
                             className="inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold text-white transition-all hover:opacity-90 active:scale-[0.98]"
-                            style={{ background: BLUE, boxShadow: "0 6px 22px rgba(0,102,255,0.30)" }}
+                            style={{ background: BLUE }}
                         >
                             Start your workspace <ArrowRight size={16} />
                         </button>
                         <button
                             onClick={() => scrollTo("features")}
-                            className="inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-medium text-white/80 transition-colors hover:bg-white/[0.06] hover:text-white"
-                            style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.10)" }}
+                            className="inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-medium text-fg transition-colors hover:bg-tint/[0.06] hover:text-fg"
+                            style={{ background: "rgb(var(--tint) / 0.03)", border: "1px solid rgb(var(--tint) / 0.1)" }}
                         >
                             Explore the platform <ArrowUpRight size={15} />
                         </button>
                     </div>
 
-                    <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[12px] lg:justify-start" style={{ color: "rgba(235,238,245,0.38)" }}>
+                    <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[12px] lg:justify-start" style={{ color: "rgb(var(--fg-3))" }}>
                         {["Email + AI voice in one workspace", "AI reply copilot & call analysis", "Live performance analytics"].map((item) => (
                             <span key={item} className="inline-flex items-center gap-1.5">
                                 <Check size={13} style={{ color: GREEN }} /> {item}
@@ -265,23 +230,15 @@ export default function LandingPage() {
                 {/* Login card */}
                 <div id="login-form" className="mx-auto w-full max-w-[460px] min-w-0 scroll-mt-24">
                     <div
-                        className="relative overflow-hidden rounded-3xl"
+                        className="relative overflow-hidden rounded-2xl"
                         style={{
-                            background: "rgba(16,18,23,0.92)",
-                            border: "1px solid rgba(255,255,255,0.09)",
-                            boxShadow: "0 2px 8px rgba(0,0,0,0.30), 0 32px 80px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.07)",
+                            background: "rgb(var(--surface) / 0.92)",
+                            border: "1px solid rgb(var(--tint) / 0.09)",
+                            boxShadow: "var(--shadow-lg)",
                             backdropFilter: "blur(32px)",
                             WebkitBackdropFilter: "blur(32px)",
                         }}
                     >
-                        <div
-                            className="absolute inset-x-0 top-0 h-px"
-                            style={{ background: `linear-gradient(90deg, transparent, ${BLUE}, transparent)` }}
-                        />
-                        <div
-                            className="pointer-events-none absolute -top-24 left-1/2 h-40 w-64 -translate-x-1/2 rounded-full blur-[70px]"
-                            style={{ background: "rgba(0,102,255,0.16)" }}
-                        />
                         <div className="relative px-6 pb-8 pt-8 sm:px-9 sm:pb-10 sm:pt-9">
                             <div className="mb-7 flex justify-center">
                                 <Logo size={44} />
@@ -289,7 +246,7 @@ export default function LandingPage() {
                             <AuthForms defaultMode="login" />
                             <div
                                 className="mt-7 flex items-center justify-center gap-2 border-t pt-5 text-[11px]"
-                                style={{ borderColor: "rgba(255,255,255,0.07)", color: "rgba(235,238,245,0.35)" }}
+                                style={{ borderColor: "rgb(var(--tint) / 0.07)", color: "rgb(var(--fg-3))" }}
                             >
                                 <span className="h-1.5 w-1.5 rounded-full" style={{ background: GREEN }} />
                                 Secure demo workspace · No setup required
@@ -300,18 +257,18 @@ export default function LandingPage() {
             </section>
 
             {/* Platform / channels */}
-            <section id="features" className="relative border-t px-4 py-20 sm:px-8 lg:px-12 sm:py-24" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
+            <section id="features" className="relative border-t px-4 py-20 sm:px-8 lg:px-12 sm:py-24" style={{ borderColor: "rgb(var(--tint) / 0.06)" }}>
                 <div className="mx-auto max-w-[1720px]">
                     <div id="channels" className="mb-10 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                         <div>
-                            <div className="mb-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: GREEN }}>
+                            <div className="mb-3 flex items-center gap-2 text-[11px] font-medium " style={{ color: GREEN }}>
                                 <BarChart3 size={13} /> One place for every conversation
                             </div>
                             <h2 className="text-[28px] font-semibold tracking-[-0.035em] sm:text-[36px]">
                                 Built for modern sales teams
                             </h2>
                         </div>
-                        <p className="max-w-sm text-[14px] leading-relaxed" style={{ color: "rgba(235,238,245,0.45)" }}>
+                        <p className="max-w-sm text-[14px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>
                             Swap disconnected tools for a single outreach engine with shared leads, sequences and reporting.
                         </p>
                     </div>
@@ -322,9 +279,9 @@ export default function LandingPage() {
                                 key={title}
                                 className="group relative overflow-hidden rounded-2xl p-5 transition-transform duration-300 hover:-translate-y-1"
                                 style={{
-                                    background: "rgba(255,255,255,0.035)",
-                                    border: "1px solid rgba(255,255,255,0.08)",
-                                    boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
+                                    background: "rgb(var(--tint) / 0.035)",
+                                    border: "1px solid rgb(var(--tint) / 0.08)",
+                                    boxShadow: "",
                                 }}
                             >
                                 <div
@@ -341,7 +298,7 @@ export default function LandingPage() {
                                     {tag}
                                 </div>
                                 <h3 className="mb-2 text-[16px] font-semibold tracking-[-0.02em]">{title}</h3>
-                                <p className="text-[13px] leading-relaxed" style={{ color: "rgba(235,238,245,0.45)" }}>
+                                <p className="text-[13px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>
                                     {description}
                                 </p>
                             </div>
@@ -351,11 +308,11 @@ export default function LandingPage() {
             </section>
 
             {/* Footer */}
-            <footer className="border-t px-4 py-12 sm:px-8 lg:px-12" style={{ borderColor: "rgba(255,255,255,0.06)", background: "#08090C" }}>
+            <footer className="border-t px-4 py-12 sm:px-8 lg:px-12" style={{ borderColor: "rgb(var(--tint) / 0.06)", background: "rgb(var(--canvas))" }}>
                 <div className="mx-auto grid max-w-[1720px] gap-8 sm:grid-cols-2 lg:grid-cols-4">
                     <div>
                         <Logo size={30} />
-                        <p className="mt-3 max-w-[220px] text-[11px] leading-relaxed" style={{ color: "rgba(235,238,245,0.34)" }}>
+                        <p className="mt-3 max-w-[220px] text-[11px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>
                             Sales outreach that never goes quiet.
                         </p>
                     </div>
@@ -374,8 +331,8 @@ export default function LandingPage() {
                         { label: "Contact", href: "/contact" },
                     ]} />
                     <div>
-                        <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/60">Contact</div>
-                        <a href="mailto:support@scalepods.co" className="text-[11px] transition-colors hover:text-white" style={{ color: "rgba(235,238,245,0.40)" }}>
+                        <div className="mb-3 text-[11.5px] font-medium text-fg-2">Contact</div>
+                        <a href="mailto:support@scalepods.co" className="text-[11px] transition-colors hover:text-fg" style={{ color: "rgb(var(--fg-3))" }}>
                             support@scalepods.co
                         </a>
                         <div className="mt-3 inline-flex items-center gap-1.5 text-[10px]" style={{ color: GREEN }}>
@@ -383,7 +340,7 @@ export default function LandingPage() {
                         </div>
                     </div>
                 </div>
-                <div className="mx-auto mt-10 max-w-[1720px] border-t pt-6 text-center text-[11px]" style={{ borderColor: "rgba(255,255,255,0.06)", color: "rgba(235,238,245,0.30)" }}>
+                <div className="mx-auto mt-10 max-w-[1720px] border-t pt-6 text-center text-[11px]" style={{ borderColor: "rgb(var(--tint) / 0.06)", color: "rgb(var(--fg-3))" }}>
                     © 2026 ScalePods. Sales outreach, simplified.
                 </div>
             </footer>

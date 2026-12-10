@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "./saas.css";
 import "@/components/email/email.css";
+import { AppThemeProvider } from "@/components/platform/theme";
 import { ScalePodsTooltipProvider } from "@/components/email/ui/Tooltip";
 
 export const metadata: Metadata = {
@@ -15,10 +16,12 @@ export default function RootLayout({
     children: React.ReactNode;
 }>) {
     return (
-        <html lang="en" className="antialiased dark">
+        <html lang="en" className="antialiased" suppressHydrationWarning>
             <body>
                 {/* tooltips used across the email channel (was the email app root layout) */}
-                <ScalePodsTooltipProvider>{children}</ScalePodsTooltipProvider>
+                <AppThemeProvider>
+                    <ScalePodsTooltipProvider>{children}</ScalePodsTooltipProvider>
+                </AppThemeProvider>
             </body>
         </html>
     );

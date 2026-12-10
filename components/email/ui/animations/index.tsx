@@ -102,7 +102,7 @@ export const ScalePodsOrbitalLoader = React.memo(function ScalePodsOrbitalLoader
           ))}
         </g>
       </svg>
-      {label && <span className="text-xs font-mono text-zinc-400">{label}</span>}
+      {label && <span className="text-xs font-mono text-fg-3">{label}</span>}
     </div>
   );
 });
@@ -238,7 +238,7 @@ export const ScalePodsSignalRadar = React.memo(function ScalePodsSignalRadar({
  */
 export const ScalePodsCheckDraw = React.memo(function ScalePodsCheckDraw({
   size = 14,
-  className = 'text-emerald-400',
+  className = 'text-success',
   withRing = false,
   ariaLabel,
 }: {
@@ -288,7 +288,7 @@ const BEACON_COLORS = {
   blue: { dot: 'bg-blue-400', ring: 'bg-blue-400/60' },
   amber: { dot: 'bg-amber-400', ring: 'bg-amber-400/60' },
   rose: { dot: 'bg-rose-400', ring: 'bg-rose-400/60' },
-  zinc: { dot: 'bg-zinc-500', ring: 'bg-zinc-500/40' },
+  zinc: { dot: 'bg-fg-4', ring: 'bg-tint/10' },
 } as const;
 
 /**
@@ -336,10 +336,10 @@ export const ScalePodsEmptyEmblem = React.memo(function ScalePodsEmptyEmblem({
       <ScalePodsOrbitalLoader
         size={size}
         mode="ambient"
-        className="text-zinc-700/75"
+        className="text-fg-4/75"
       />
       {icon && (
-        <div className="absolute inset-0 flex items-center justify-center text-zinc-300">
+        <div className="absolute inset-0 flex items-center justify-center text-fg-2">
           {icon}
         </div>
       )}
@@ -399,7 +399,7 @@ export const ScalePodsNeuralPulse = React.memo(function ScalePodsNeuralPulse({
           cx={30}
           cy={30}
           r={5.4}
-          className="sp-breathe-core text-blue-400"
+          className="sp-breathe-core text-brand"
           style={{ animationDuration: '1.35s' }}
         />
         {NEURAL_MID_DOTS.map((d, i) => (
@@ -408,7 +408,7 @@ export const ScalePodsNeuralPulse = React.memo(function ScalePodsNeuralPulse({
             cx={d.x}
             cy={d.y}
             r={d.r}
-            className="sp-micro-pulse-dot text-blue-400"
+            className="sp-micro-pulse-dot text-brand"
             style={{
               animationDuration: '1.35s',
               animationDelay: `${(0.14 + i * 0.09).toFixed(2)}s`,
@@ -421,7 +421,7 @@ export const ScalePodsNeuralPulse = React.memo(function ScalePodsNeuralPulse({
             cx={d.x}
             cy={d.y}
             r={d.r}
-            className="sp-micro-pulse-dot text-emerald-400"
+            className="sp-micro-pulse-dot text-success"
             style={{
               animationDuration: '1.35s',
               animationDelay: `${(0.38 + i * 0.07).toFixed(2)}s`,
@@ -429,7 +429,7 @@ export const ScalePodsNeuralPulse = React.memo(function ScalePodsNeuralPulse({
           />
         ))}
       </svg>
-      {label && <span className="text-[11px] font-mono text-zinc-400">{label}</span>}
+      {label && <span className="text-[11px] font-mono text-fg-3">{label}</span>}
     </div>
   );
 });
@@ -499,7 +499,7 @@ export const ScalePodsVerificationSweep = React.memo(function ScalePodsVerificat
             r={d.r}
             fill={VERIFY_COLORS[status]}
             opacity={active ? 0.25 + ((i % 5) * 0.14) : status === 'idle' ? 0.2 : 1}
-            className={active ? 'sp-micro-pulse-dot text-blue-400' : undefined}
+            className={active ? 'sp-micro-pulse-dot text-brand' : undefined}
             style={
               active
                 ? { animationDelay: `${(i * 0.06).toFixed(2)}s` }
@@ -649,7 +649,7 @@ export const ScalePodsCampaignIgnition = React.memo(function ScalePodsCampaignIg
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className={`text-zinc-100 shrink-0 ${className}`}
+      className={`text-fg shrink-0 ${className}`}
       style={{ width: size, height: size }}
     />
   );
@@ -792,7 +792,7 @@ export const ScalePodsHeroReveal = React.memo(function ScalePodsHeroReveal({
 
   return (
     <div
-      className={`inline-flex items-center font-extrabold tracking-[-0.04em] text-white ${sizeClass} ${className}`}
+      className={`inline-flex items-center font-semibold tracking-[-0.04em] text-fg ${sizeClass} ${className}`}
       aria-label="ScalePods"
     >
       <span
@@ -805,7 +805,7 @@ export const ScalePodsHeroReveal = React.memo(function ScalePodsHeroReveal({
         ScaleP
       </span>
       <svg
-        className={`${iconSizeClass} overflow-visible mx-0.5 mt-0.5 text-blue-400 shrink-0`}
+        className={`${iconSizeClass} overflow-visible mx-0.5 mt-0.5 text-brand shrink-0`}
         viewBox="0 0 60 60"
         fill="currentColor"
         aria-hidden="true"

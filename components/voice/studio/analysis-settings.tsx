@@ -8,7 +8,7 @@ import type { AnalysisSettings } from "@/lib/voice/vapi/catalog";
 import { useAnalysisSettings, useVoiceApi } from "@/lib/voice/vapi/client";
 import type { VoiceAgent } from "@/lib/voice/agents/templates";
 
-const ACCENT = "#A78BFA";
+const ACCENT = "#8B5CF6";
 
 function ChipEditor({ values, onChange, placeholder, highlight, onToggleHighlight }: { values: string[]; onChange: (v: string[]) => void; placeholder: string; highlight?: string[]; onToggleHighlight?: (v: string) => void }) {
     const [draft, setDraft] = useState("");
@@ -27,7 +27,7 @@ function ChipEditor({ values, onChange, placeholder, highlight, onToggleHighligh
                         <span
                             key={v}
                             className="inline-flex h-8 items-center gap-1.5 rounded-full border pl-3 pr-1.5 text-[12.5px] font-medium"
-                            style={{ color: on ? "#6EE7B7" : "var(--text-1)", background: on ? "rgba(16,185,129,0.12)" : "rgba(255,255,255,0.05)", borderColor: on ? "rgba(16,185,129,0.35)" : "rgba(255,255,255,0.12)" }}
+                            style={{ color: on ? "rgb(var(--success))" : "var(--text-1)", background: on ? "rgba(16,185,129,0.12)" : "rgb(var(--tint) / 0.05)", borderColor: on ? "rgba(16,185,129,0.35)" : "rgb(var(--tint) / 0.12)" }}
                         >
                             {onToggleHighlight ? (
                                 <button type="button" onClick={() => onToggleHighlight(v)} title="Toggle 'positive' (triggers alerts)">
@@ -36,7 +36,7 @@ function ChipEditor({ values, onChange, placeholder, highlight, onToggleHighligh
                             ) : (
                                 v
                             )}
-                            <button type="button" aria-label={`Remove ${v}`} onClick={() => onChange(values.filter((x) => x !== v))} className="flex h-5 w-5 items-center justify-center rounded-full hover:bg-white/10">
+                            <button type="button" aria-label={`Remove ${v}`} onClick={() => onChange(values.filter((x) => x !== v))} className="flex h-5 w-5 items-center justify-center rounded-full hover:bg-tint/10">
                                 <X size={12} />
                             </button>
                         </span>
@@ -156,7 +156,7 @@ export function AnalysisSettingsPanel({ agents }: { agents: VoiceAgent[] }) {
                 </Card>
 
                 <div className="space-y-5">
-                    <Card title="Sentiment labels" description="Click a label to mark it positive (positive labels trigger alerts)." icon={Tags} accent="#34D399">
+                    <Card title="Sentiment labels" description="Click a label to mark it positive (positive labels trigger alerts)." icon={Tags} accent="#10B981">
                         <ChipEditor
                             values={draft.sentiments}
                             onChange={(v) => set({ sentiments: v })}
@@ -165,7 +165,7 @@ export function AnalysisSettingsPanel({ agents }: { agents: VoiceAgent[] }) {
                             onToggleHighlight={(v) => set({ positive: draft.positive.includes(v) ? draft.positive.filter((x) => x !== v) : [...draft.positive, v] })}
                         />
                     </Card>
-                    <Card title="Lead statuses" description="The AI must pick exactly one of these for every call." icon={Tags} accent="#60A5FA">
+                    <Card title="Lead statuses" description="The AI must pick exactly one of these for every call." icon={Tags} accent="#3B82F6">
                         <ChipEditor values={draft.statuses} onChange={(v) => set({ statuses: v })} placeholder="e.g. Demo Requested" />
                     </Card>
                     <Card title="Rules" icon={RefreshCw} accent="#F59E0B">

@@ -95,13 +95,13 @@ export function SupportAdmin({ workspaceId, query = "" }: { workspaceId?: string
                     {list.map((t) => (
                         <div key={t.id} id={`ticket-${t.id}`} className="px-4 py-3">
                             <button type="button" onClick={() => setOpen(open === t.id ? null : t.id)} className="flex w-full items-center gap-3 text-left">
-                                <span className="w-16 shrink-0 font-mono text-[12px] leading-tight text-white/40" title="Ticket number within this workspace · platform reference">
+                                <span className="w-16 shrink-0 font-mono text-[12px] leading-tight text-fg-3" title="Ticket number within this workspace · platform reference">
                                     #{t.ticket_number}
-                                    {t.global_number ? <span className="block text-[10px] text-white/25">SP-{t.global_number}</span> : null}
+                                    {t.global_number ? <span className="block text-[10px] text-fg-4">SP-{t.global_number}</span> : null}
                                 </span>
                                 <span className="min-w-0 flex-1">
-                                    <span className="block truncate text-[13.5px] font-semibold text-white">{t.subject}</span>
-                                    <span className="block truncate text-[11.5px] text-white/45">
+                                    <span className="block truncate text-[13.5px] font-semibold text-fg">{t.subject}</span>
+                                    <span className="block truncate text-[11.5px] text-fg-3">
                                         {t.workspaces?.name ?? t.workspace_id} · {t.user_email} · {t.category} · via {t.source}
                                     </span>
                                 </span>
@@ -109,16 +109,16 @@ export function SupportAdmin({ workspaceId, query = "" }: { workspaceId?: string
                                 <Badge tone={t.status === "resolved" ? "green" : t.status === "open" ? "amber" : "violet"} dot>
                                     {t.status.replace("_", " ")}
                                 </Badge>
-                                <span className="hidden w-[130px] text-right text-[11.5px] text-white/40 md:block">{fmtDate(t.created_at, true)}</span>
-                                {open === t.id ? <ChevronUp size={14} className="text-white/40" /> : <ChevronDown size={14} className="text-white/40" />}
+                                <span className="hidden w-[130px] text-right text-[11.5px] text-fg-3 md:block">{fmtDate(t.created_at, true)}</span>
+                                {open === t.id ? <ChevronUp size={14} className="text-fg-3" /> : <ChevronDown size={14} className="text-fg-3" />}
                             </button>
                             {open === t.id && (
                                 <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
                                     <div className="space-y-2">
-                                        <div className="glass-inset whitespace-pre-wrap rounded-xl px-3.5 py-2.5 text-[13px] text-white/85">{t.message}</div>
+                                        <div className="glass-inset whitespace-pre-wrap rounded-xl px-3.5 py-2.5 text-[13px] text-fg">{t.message}</div>
                                         {t.replies?.map((r, i) => (
-                                            <div key={i} className="whitespace-pre-wrap rounded-xl px-3.5 py-2.5 text-[13px] text-white/85" style={{ background: "rgba(139,92,246,0.10)", border: "1px solid rgba(139,92,246,0.25)" }}>
-                                                <p className="mb-1 text-[11px] font-semibold text-[#C4B5FD]">
+                                            <div key={i} className="whitespace-pre-wrap rounded-xl px-3.5 py-2.5 text-[13px] text-fg" style={{ background: "rgba(139,92,246,0.10)", border: "1px solid rgba(139,92,246,0.25)" }}>
+                                                <p className="mb-1 text-[11px] font-semibold text-violet2">
                                                     {r.by ?? r.from} · {fmtDate(r.at, true)}
                                                 </p>
                                                 {r.text}
@@ -130,21 +130,21 @@ export function SupportAdmin({ workspaceId, query = "" }: { workspaceId?: string
                                                 Send reply
                                             </Button>
                                             <Select className="w-[200px]" value={t.status} onChange={(e) => patch(t.id, { status: e.target.value })} options={[{ value: "open", label: "Open" }, { value: "in_progress", label: "In progress" }, { value: "waiting", label: "Waiting for customer" }, { value: "waiting_customer", label: "Waiting for customer (email)" }, { value: "resolved", label: "Resolved" }]} />
-                                            <a className="inline-flex h-8 items-center px-2 text-[12px] font-semibold text-[#C4B5FD] hover:underline" href={`/admin/email/tickets/${t.id}`}>
+                                            <a className="inline-flex h-8 items-center px-2 text-[12px] font-semibold text-violet2 hover:underline" href={`/admin/email/tickets/${t.id}`}>
                                                 Open in workbench
                                             </a>
                                             {!workspaceId && (
-                                                <Link className="inline-flex h-8 items-center px-2 text-[12px] font-semibold text-[#F9A8D4] hover:underline" href={`/admin/workspaces/${t.workspace_id}`}>
+                                                <Link className="inline-flex h-8 items-center px-2 text-[12px] font-semibold text-brand hover:underline" href={`/admin/workspaces/${t.workspace_id}`}>
                                                     Open workspace
                                                 </Link>
                                             )}
                                         </div>
                                     </div>
                                     <div className="glass-inset rounded-xl p-3">
-                                        <p className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-white/40">
+                                        <p className="mb-1 text-[11.5px] font-medium text-fg-3">
                                             Setup when sent · page {t.page ?? "—"} · {t.emailed_at ? "e-mailed" : "not e-mailed"}
                                         </p>
-                                        <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-white/70">{JSON.stringify(t.context, null, 2)}</pre>
+                                        <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-fg-2">{JSON.stringify(t.context, null, 2)}</pre>
                                     </div>
                                 </div>
                             )}

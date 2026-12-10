@@ -663,8 +663,8 @@ export function LeadImportModal({
               onClick={() => setTab('csv')}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                 tab === 'csv'
-                  ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
-                  : 'text-zinc-400 hover:text-white'
+                  ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                  : 'text-fg-3 hover:text-fg'
               }`}
             >
               Upload File
@@ -674,8 +674,8 @@ export function LeadImportModal({
               onClick={() => setTab('sheets')}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                 tab === 'sheets'
-                  ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
-                  : 'text-zinc-400 hover:text-white'
+                  ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                  : 'text-fg-3 hover:text-fg'
               }`}
             >
               Google Sheets
@@ -685,8 +685,8 @@ export function LeadImportModal({
               onClick={() => setTab('manual')}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                 tab === 'manual'
-                  ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
-                  : 'text-zinc-400 hover:text-white'
+                  ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                  : 'text-fg-3 hover:text-fg'
               }`}
             >
               Enter Manually
@@ -694,7 +694,7 @@ export function LeadImportModal({
             <button
               type="button"
               onClick={() => onOpenChange(false)}
-              className="p-1 rounded-md text-zinc-400 hover:text-white ml-1"
+              className="p-1 rounded-md text-fg-3 hover:text-fg ml-1"
               aria-label="Close Add Leads modal"
             >
               <X className="w-4 h-4" />
@@ -706,13 +706,13 @@ export function LeadImportModal({
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
           {/* Live Workspace Lead Quota Meter */}
           {quotaInfo && (
-            <div className="rounded-xl bg-[#101013] border border-white/[0.08] px-3.5 py-2.5 space-y-1.5">
+            <div className="rounded-xl bg-surface border border-tint/[0.08] px-3.5 py-2.5 space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
-                <span className="flex items-center gap-1.5 text-zinc-300 font-medium">
-                  <Database className="w-3.5 h-3.5 text-blue-400" />
+                <span className="flex items-center gap-1.5 text-fg-2 font-medium">
+                  <Database className="w-3.5 h-3.5 text-brand" />
                   <span>
                     Workspace Lead Quota:{' '}
-                    <strong className="text-white">
+                    <strong className="text-fg">
                       {quotaInfo.current_leads.toLocaleString()} / {formatQuotaLimit(quotaInfo.max_leads)}
                     </strong>{' '}
                     used
@@ -721,18 +721,18 @@ export function LeadImportModal({
                 <span
                   className={`font-mono text-[11px] font-medium ${
                     isUnlimitedLeads
-                      ? 'text-emerald-400'
+                      ? 'text-success'
                       : quotaInfo.remaining_leads === 0
-                      ? 'text-rose-400'
+                      ? 'text-danger'
                       : quotaUsedPct >= 85
-                      ? 'text-amber-300'
-                      : 'text-emerald-400'
+                      ? 'text-warning'
+                      : 'text-success'
                   }`}
                 >
                   {isUnlimitedLeads ? 'Unlimited' : `${quotaInfo.remaining_leads.toLocaleString()} remaining`}
                 </span>
               </div>
-              <div className="h-1.5 w-full rounded-full bg-[#16161A] border border-white/[0.06] overflow-hidden">
+              <div className="h-1.5 w-full rounded-full bg-surface-2 border border-tint/[0.06] overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all duration-300 ${
                     quotaInfo.remaining_leads === 0
@@ -750,7 +750,7 @@ export function LeadImportModal({
           {tab === 'manual' && (
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1.5">
+                <label className="block text-xs font-medium text-fg-3 mb-1.5">
                   Single Lead Quick Add
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
@@ -759,43 +759,43 @@ export function LeadImportModal({
                     placeholder="email@company.com"
                     value={singleEmail}
                     onChange={(e) => setSingleEmail(e.target.value)}
-                    className="bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+                    className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg focus:outline-none focus:border-blue-500"
                   />
                   <input
                     type="text"
                     placeholder="First Name"
                     value={singleFirstName}
                     onChange={(e) => setSingleFirstName(e.target.value)}
-                    className="bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+                    className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg focus:outline-none focus:border-blue-500"
                   />
                   <input
                     type="text"
                     placeholder="Last Name"
                     value={singleLastName}
                     onChange={(e) => setSingleLastName(e.target.value)}
-                    className="bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+                    className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg focus:outline-none focus:border-blue-500"
                   />
                   <input
                     type="text"
                     placeholder="Company"
                     value={singleCompany}
                     onChange={(e) => setSingleCompany(e.target.value)}
-                    className="bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+                    className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg focus:outline-none focus:border-blue-500"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                  Bulk Paste (One per line: <code className="text-zinc-300">email</code> or{' '}
-                  <code className="text-zinc-300">email, first_name, last_name, company</code>)
+                <label className="block text-xs font-medium text-fg-3 mb-1.5">
+                  Bulk Paste (One per line: <code className="text-fg-2">email</code> or{' '}
+                  <code className="text-fg-2">email, first_name, last_name, company</code>)
                 </label>
                 <textarea
                   rows={6}
                   value={manualText}
                   onChange={(e) => setManualText(e.target.value)}
                   placeholder="alex@acmeglobal.com, Alex, Rider, Acme Global&#10;sara@northstar.io, Sara, Connor, NorthStar"
-                  className="w-full bg-[#16161A] border border-white/[0.08] rounded-lg p-3 text-xs text-white focus:outline-none focus:border-blue-500 leading-relaxed"
+                  className="w-full bg-surface-2 border border-tint/[0.08] rounded-lg p-3 text-xs text-fg focus:outline-none focus:border-blue-500 leading-relaxed"
                 />
               </div>
             </div>
@@ -803,8 +803,8 @@ export function LeadImportModal({
 
           {tab === 'sheets' && (
             <div className="space-y-3">
-              <div className="p-4 rounded-xl bg-[#16161A] border border-white/[0.08] space-y-2.5">
-                <label className="block text-xs font-medium text-white">
+              <div className="p-4 rounded-xl bg-surface-2 border border-tint/[0.08] space-y-2.5">
+                <label className="block text-xs font-medium text-fg">
                   Google Sheets Share Link (set to &ldquo;Anyone with the link can view&rdquo;)
                 </label>
                 <div className="flex items-center gap-2">
@@ -813,7 +813,7 @@ export function LeadImportModal({
                     value={sheetUrl}
                     onChange={(e) => setSheetUrl(e.target.value)}
                     placeholder="https://docs.google.com/spreadsheets/d/..."
-                    className="flex-1 bg-[#09090B] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
+                    className="flex-1 bg-canvas border border-tint/[0.08] rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-blue-500"
                   />
                   <button
                     type="button"
@@ -852,8 +852,8 @@ export function LeadImportModal({
                 onDrop={handleDrop}
                 className={`group relative rounded-xl border-2 border-dashed p-6 text-center cursor-pointer select-none transition-all duration-200 will-change-transform ${
                   isDragOver
-                    ? 'border-blue-500 bg-blue-500/10 shadow-[0_0_24px_-6px_rgba(37,99,235,0.45)] scale-[1.01]'
-                    : 'border-white/[0.14] bg-[#101013] hover:bg-[#16161A] hover:border-blue-500/50'
+                    ? 'border-blue-500 bg-blue-500/10 scale-[1.01]'
+                    : 'border-tint/[0.14] bg-surface hover:bg-surface-2 hover:border-blue-500/50'
                 }`}
               >
                 <input
@@ -868,12 +868,12 @@ export function LeadImportModal({
                 <div
                   className={`mx-auto mb-2.5 w-11 h-11 rounded-xl flex items-center justify-center border transition-transform duration-200 will-change-transform ${
                     isDragOver
-                      ? 'bg-blue-600/20 border-blue-400/50 -translate-y-1.5 scale-105 text-blue-300'
-                      : 'bg-[#16161A] border-white/[0.08] group-hover:-translate-y-0.5 text-blue-400'
+                      ? 'bg-blue-600/20 border-blue-400/50 -translate-y-1.5 scale-105 text-brand'
+                      : 'bg-surface-2 border-tint/[0.08] group-hover:-translate-y-0.5 text-brand'
                   }`}
                 >
                   {isParsingFile ? (
-                    <RefreshCw className="w-5 h-5 animate-spin text-blue-400" />
+                    <RefreshCw className="w-5 h-5 animate-spin text-brand" />
                   ) : isDragOver ? (
                     <Sparkles className="w-5 h-5" />
                   ) : (
@@ -881,7 +881,7 @@ export function LeadImportModal({
                   )}
                 </div>
 
-                <div className="text-xs font-semibold text-white">
+                <div className="text-xs font-semibold text-fg">
                   {isParsingFile
                     ? 'Inspecting file signature & parsing rows...'
                     : isDragOver
@@ -889,28 +889,28 @@ export function LeadImportModal({
                     : 'Drag & drop spreadsheet here, or click to browse'}
                 </div>
 
-                <div className="text-[11px] text-zinc-400 mt-1">
+                <div className="text-[11px] text-fg-3 mt-1">
                   CSV, TSV, TXT, XLSX, XLS, ODS, JSON · Max 15 MB
                 </div>
               </div>
 
               {/* Validated Loaded File Chip */}
               {importFileName && parsedImportRows.length > 0 && (
-                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#16161A] border border-emerald-500/25 text-xs">
+                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-surface-2 border border-emerald-500/25 text-xs">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <FileCheck2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span className="px-1.5 py-0.5 rounded bg-blue-600/20 border border-blue-500/30 text-[10px] font-mono font-semibold text-blue-300 shrink-0">
+                    <FileCheck2 className="w-4 h-4 text-success shrink-0" />
+                    <span className="px-1.5 py-0.5 rounded bg-blue-600/20 border border-blue-500/30 text-[10px] font-mono font-semibold text-brand shrink-0">
                       {importFileFormat || 'FILE'}
                     </span>
-                    <span className="font-medium text-white truncate">{importFileName}</span>
+                    <span className="font-medium text-fg truncate">{importFileName}</span>
                     {importFileSize > 0 && (
-                      <span className="text-zinc-500 font-mono text-[11px] shrink-0">
+                      <span className="text-fg-3 font-mono text-[11px] shrink-0">
                         ({formatFileSize(importFileSize)})
                       </span>
                     )}
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
-                    <span className="font-mono text-[11px] text-emerald-300 font-medium tabular-nums">
+                    <span className="font-mono text-[11px] text-success font-medium tabular-nums">
                       {parsedImportRows.length.toLocaleString()} rows
                     </span>
                     <button
@@ -919,7 +919,7 @@ export function LeadImportModal({
                         e.stopPropagation();
                         resetLoadedFile();
                       }}
-                      className="p-1 rounded-md text-zinc-400 hover:text-rose-400 hover:bg-white/[0.04]"
+                      className="p-1 rounded-md text-fg-3 hover:text-danger hover:bg-tint/[0.04]"
                       aria-label="Remove selected file"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -932,11 +932,11 @@ export function LeadImportModal({
               {parseError && (
                 <div
                   role="alert"
-                  className="p-3.5 rounded-xl bg-rose-950/35 border border-rose-500/40 text-xs text-rose-200 flex items-start gap-2.5"
+                  className="p-3.5 rounded-xl bg-danger/10 border border-rose-500/40 text-xs text-danger flex items-start gap-2.5"
                 >
-                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                   <div className="space-y-0.5">
-                    <div className="font-semibold text-rose-300">File Rejected</div>
+                    <div className="font-semibold text-danger">File Rejected</div>
                     <div>{parseError}</div>
                   </div>
                 </div>
@@ -950,23 +950,23 @@ export function LeadImportModal({
             return (
               <div className="space-y-3 pt-1">
                 <div className="flex items-center justify-between">
-                  <div className="text-xs font-semibold text-white">
+                  <div className="text-xs font-semibold text-fg">
                     Column Mapping ({csvHeaders.length} columns)
                   </div>
                   <span
                     className={`px-2.5 py-1 rounded-full border text-[11px] tabular-nums font-medium ${
                       customCount >= MAX_CUSTOM_VARIABLES
-                        ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
-                        : 'bg-[#16161A] border-white/[0.08] text-zinc-300'
+                        ? 'bg-amber-500/15 border-amber-500/30 text-warning'
+                        : 'bg-surface-2 border-tint/[0.08] text-fg-2'
                     }`}
                   >
                     Custom Variables: {customCount} / {MAX_CUSTOM_VARIABLES}
                   </span>
                 </div>
 
-                <div className="border border-white/[0.08] rounded-xl overflow-hidden">
+                <div className="border border-tint/[0.08] rounded-xl overflow-hidden">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-[#16161A] border-b border-white/[0.08] text-[11px] text-zinc-400">
+                    <thead className="bg-surface-2 border-b border-tint/[0.08] text-[11px] text-fg-3">
                       <tr>
                         <th className="px-3 py-2 font-medium">Source Column</th>
                         <th className="px-3 py-2 font-medium">Sample Value</th>
@@ -974,15 +974,15 @@ export function LeadImportModal({
                         <th className="px-3 py-2 font-medium text-right">Quick Action</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/[0.06]">
+                    <tbody className="divide-y divide-tint/[0.06]">
                       {csvHeaders.map((header, idx) => {
                         const mapped = csvColumnMap[header] || 'skip';
                         return (
-                          <tr key={header} className="bg-[#101013]">
-                            <td className="px-3 py-2 font-medium text-white truncate max-w-[180px]">
+                          <tr key={header} className="bg-surface">
+                            <td className="px-3 py-2 font-medium text-fg truncate max-w-[180px]">
                               {header}
                             </td>
-                            <td className="px-3 py-2 text-zinc-400 truncate max-w-[160px]">
+                            <td className="px-3 py-2 text-fg-3 truncate max-w-[160px]">
                               {csvPreviewRows[0]?.[idx] || '-'}
                             </td>
                             <td className="px-3 py-2 w-48">
@@ -1008,7 +1008,7 @@ export function LeadImportModal({
                                   type="button"
                                   disabled={customCount >= MAX_CUSTOM_VARIABLES}
                                   onClick={() => handleColumnMapChange(header, 'custom')}
-                                  className="px-2 py-1 rounded-md bg-[#16161A] border border-white/[0.08] hover:border-blue-500/40 text-[11px] text-zinc-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                                  className="px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-blue-500/40 text-[11px] text-fg-2 hover:text-fg disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
                                 >
                                   + Custom Var
                                 </button>
@@ -1016,12 +1016,12 @@ export function LeadImportModal({
                                 <button
                                   type="button"
                                   onClick={() => handleColumnMapChange(header, 'skip')}
-                                  className="text-[11px] text-zinc-400 hover:text-rose-400"
+                                  className="text-[11px] text-fg-3 hover:text-danger"
                                 >
                                   Skip
                                 </button>
                               ) : (
-                                <span className="text-[10px] text-emerald-400 font-medium">Mapped</span>
+                                <span className="text-[10px] text-success font-medium">Mapped</span>
                               )}
                             </td>
                           </tr>
@@ -1040,13 +1040,13 @@ export function LeadImportModal({
               role="alert"
               className={`p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ${
                 quotaPreview.remaining_leads === 0
-                  ? 'bg-rose-950/35 border-rose-500/40 text-rose-200'
-                  : 'bg-amber-950/35 border-amber-500/40 text-amber-200'
+                  ? 'bg-danger/10 border-rose-500/40 text-danger'
+                  : 'bg-warning/10 border-amber-500/40 text-warning'
               }`}
             >
               <AlertTriangle
                 className={`w-4 h-4 shrink-0 mt-0.5 ${
-                  quotaPreview.remaining_leads === 0 ? 'text-rose-400' : 'text-amber-400'
+                  quotaPreview.remaining_leads === 0 ? 'text-danger' : 'text-warning'
                 }`}
               />
               <div className="space-y-1">
@@ -1084,15 +1084,15 @@ export function LeadImportModal({
             const avail = creditBalance ?? 0;
             const hasEnough = creditBalance === null || avail >= cost;
             return (
-              <div className="p-3.5 rounded-xl border border-white/[0.08] bg-[#16161A] space-y-2.5">
+              <div className="p-3.5 rounded-xl border border-tint/[0.08] bg-surface-2 space-y-2.5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-2.5">
-                    <ShieldCheck className="w-4 h-4 text-emerald-400 mt-0.5 shrink-0" />
+                    <ShieldCheck className="w-4 h-4 text-success mt-0.5 shrink-0" />
                     <div>
-                      <div className="text-xs font-semibold text-white">
+                      <div className="text-xs font-semibold text-fg">
                         Verify Emails Before Sending (Reoon Power)
                       </div>
-                      <ul className="mt-1 space-y-0.5 text-[11px] text-zinc-400">
+                      <ul className="mt-1 space-y-0.5 text-[11px] text-fg-3">
                         <li>• Prevents high bounce rates &amp; protects domain reputation</li>
                         <li>• Avoids automatic campaign pauses from invalid/disposable addresses</li>
                         <li>• Improves primary inbox placement across Google &amp; Microsoft</li>
@@ -1105,15 +1105,15 @@ export function LeadImportModal({
                     onCheckedChange={(v) => setVerifyOnUpload(Boolean(v))}
                   />
                 </div>
-                <div className="flex items-center justify-between pt-1.5 border-t border-white/[0.06] text-[11px] tabular-nums">
-                  <span className="text-zinc-300">
-                    Cost: <strong className="text-white">{cost} credits</strong>{' '}
-                    <span className="text-zinc-400">
+                <div className="flex items-center justify-between pt-1.5 border-t border-tint/[0.06] text-[11px] tabular-nums">
+                  <span className="text-fg-2">
+                    Cost: <strong className="text-fg">{cost} credits</strong>{' '}
+                    <span className="text-fg-3">
                       (Available: {creditBalance !== null ? creditBalance.toLocaleString() : '...'} credits)
                     </span>
                   </span>
                   {!hasEnough && (
-                    <span className="text-rose-400 font-medium">Insufficient credits</span>
+                    <span className="text-danger font-medium">Insufficient credits</span>
                   )}
                 </div>
               </div>
@@ -1122,19 +1122,19 @@ export function LeadImportModal({
 
           {/* Multi-Stage Lead Upload Progress Bar & Summary */}
           {uploadProgress && (
-            <div className="p-3.5 rounded-xl bg-[#16161A] border border-white/[0.08] space-y-2">
+            <div className="p-3.5 rounded-xl bg-surface-2 border border-tint/[0.08] space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-white flex items-center gap-2">
+                <span className="font-medium text-fg flex items-center gap-2">
                   {uploadProgress.active ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-400" />
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-brand" />
                   ) : (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-success" />
                   )}
                   <span>{uploadProgress.stage}</span>
                 </span>
-                <span className="font-mono text-zinc-400">{uploadProgress.percent}%</span>
+                <span className="font-mono text-fg-3">{uploadProgress.percent}%</span>
               </div>
-              <div className="w-full h-1.5 rounded-full bg-[#09090B] border border-[#27272A] overflow-hidden">
+              <div className="w-full h-1.5 rounded-full bg-canvas border border-line overflow-hidden">
                 <div
                   className={`h-full transition-all duration-300 ${
                     uploadProgress.percent === 100 ? 'bg-emerald-500' : 'bg-[#2563EB]'
@@ -1149,26 +1149,26 @@ export function LeadImportModal({
             <div
               className={`p-3.5 rounded-xl border text-xs ${
                 uploadSummary.error
-                  ? 'bg-rose-950/30 border-rose-500/30 text-rose-300'
-                  : 'bg-emerald-950/20 border-emerald-500/30 text-emerald-200'
+                  ? 'bg-danger/10 border-rose-500/30 text-danger'
+                  : 'bg-success/10 border-emerald-500/30 text-success'
               }`}
             >
               {uploadSummary.error ? (
                 <div className="flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <AlertCircle className="w-4 h-4 text-danger shrink-0" />
                   <span>{uploadSummary.error}</span>
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-white">Upload Complete:</span>
+                  <span className="font-semibold text-fg">Upload Complete:</span>
                   <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
-                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-success border border-emerald-500/30 whitespace-nowrap">
                       Added: {uploadSummary.imported.toLocaleString()}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-[#27272A] whitespace-nowrap">
+                    <span className="px-2 py-0.5 rounded bg-surface-3 text-fg-2 border border-line whitespace-nowrap">
                       Skipped Duplicates: {uploadSummary.duplicates.toLocaleString()}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 whitespace-nowrap">
+                    <span className="px-2 py-0.5 rounded bg-rose-500/15 text-danger border border-rose-500/30 whitespace-nowrap">
                       Blocked (DNC): {uploadSummary.blocked_dnc.toLocaleString()}
                     </span>
                   </div>
@@ -1182,7 +1182,7 @@ export function LeadImportModal({
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="px-3.5 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] text-xs text-zinc-300 hover:text-white transition-colors"
+            className="px-3.5 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg-2 hover:text-fg transition-colors"
           >
             {uploadSummary && !uploadSummary.error ? 'Done' : 'Cancel'}
           </button>

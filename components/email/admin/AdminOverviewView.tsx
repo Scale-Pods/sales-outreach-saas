@@ -201,7 +201,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 min-w-0">
         <div className="min-w-0">
           <div className="flex items-center gap-2 min-w-0">
-            <h1 className="text-lg font-semibold text-zinc-100 tracking-tight truncate">
+            <h1 className="text-lg font-semibold text-fg tracking-tight truncate">
               {directoryOnly ? 'Workspace Directory' : 'Platform Overview'}
             </h1>
             <InfoHoverCard
@@ -209,7 +209,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
               description="Metrics are served from ops.platform_daily_metrics and inspected via AAL2-gated service_role wrappers."
             />
           </div>
-          <p className="text-xs text-zinc-400 truncate">
+          <p className="text-xs text-fg-3 truncate">
             {directoryOnly
               ? 'Search tenants by workspace name, UUID, owner email, or Razorpay subscription ID.'
               : 'Rollup KPIs, live background worker heartbeats, and searchable workspace directory.'}
@@ -219,7 +219,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
         {!directoryOnly && (
           <div className="flex items-center gap-2.5 shrink-0">
             {metrics?.updated_at && (
-              <span className="text-[11px] text-zinc-500 tabular-nums hidden md:inline">
+              <span className="text-[11px] text-fg-3 tabular-nums hidden md:inline">
                 Updated {formatTimestamp(metrics.updated_at)}
               </span>
             )}
@@ -237,7 +237,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
       </div>
 
       {error && (
-        <div className="bg-red-500/10 border border-red-500/20 text-red-300 text-xs rounded-lg px-4 py-3">
+        <div className="bg-red-500/10 border border-red-500/20 text-danger text-xs rounded-lg px-4 py-3">
           {error}
         </div>
       )}
@@ -250,88 +250,88 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
               {Array.from({ length: 6 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-2.5 animate-pulse"
+                  className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-2.5 animate-pulse"
                 >
-                  <div className="h-3 w-20 bg-[#16161A] rounded" />
-                  <div className="h-6 w-16 bg-[#16161A] rounded" />
-                  <div className="h-2.5 w-24 bg-[#16161A] rounded" />
+                  <div className="h-3 w-20 bg-surface-2 rounded" />
+                  <div className="h-6 w-16 bg-surface-2 rounded" />
+                  <div className="h-2.5 w-24 bg-surface-2 rounded" />
                 </div>
               ))}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
-            <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-1 min-w-0">
-              <div className="text-[11px] text-zinc-400 truncate">Total Users</div>
-              <div className="text-xl font-semibold text-zinc-100 tabular-nums">
+            <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-1 min-w-0">
+              <div className="text-[11px] text-fg-3 truncate">Total Users</div>
+              <div className="text-xl font-semibold text-fg tabular-nums">
                 {metrics ? metrics.total_users.toLocaleString() : '—'}
               </div>
-              <div className="text-[11px] text-zinc-500 tabular-nums truncate">
+              <div className="text-[11px] text-fg-3 tabular-nums truncate">
                 {metrics ? `${metrics.total_workspaces.toLocaleString()} workspaces` : 'Rollup pending'}
               </div>
             </div>
 
-            <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-1 min-w-0">
-              <div className="text-[11px] text-zinc-400 truncate">Active Subscriptions</div>
-              <div className="text-xl font-semibold text-zinc-100 tabular-nums">
+            <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-1 min-w-0">
+              <div className="text-[11px] text-fg-3 truncate">Active Subscriptions</div>
+              <div className="text-xl font-semibold text-fg tabular-nums">
                 {metrics
                   ? (metrics.active_subs_inr + metrics.active_subs_usd).toLocaleString()
                   : '—'}
               </div>
-              <div className="text-[11px] text-zinc-500 tabular-nums truncate">
+              <div className="text-[11px] text-fg-3 tabular-nums truncate">
                 {metrics
                   ? `${metrics.active_subs_inr} INR · ${metrics.active_subs_usd} USD`
                   : 'INR / USD split'}
               </div>
             </div>
 
-            <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-1 min-w-0">
+            <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-1 min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-[11px] text-zinc-400 truncate">MRR (INR)</span>
+                <span className="text-[11px] text-fg-3 truncate">MRR (INR)</span>
                 <InfoHoverCard
                   title="INR Subscriptions MRR"
                   description="Sum of active Indian Razorpay subscriptions in paise rendered in ₹ without FX conversion."
                 />
               </div>
-              <div className="text-xl font-semibold text-zinc-100 tabular-nums">
+              <div className="text-xl font-semibold text-fg tabular-nums">
                 {metrics ? formatInr(metrics.mrr_inr_paise) : '—'}
               </div>
-              <div className="text-[11px] text-zinc-500 tabular-nums truncate">
+              <div className="text-[11px] text-fg-3 tabular-nums truncate">
                 {metrics ? `${metrics.active_subs_inr} active INR subs` : ''}
               </div>
             </div>
 
-            <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-1 min-w-0">
+            <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-1 min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-[11px] text-zinc-400 truncate">MRR (USD)</span>
+                <span className="text-[11px] text-fg-3 truncate">MRR (USD)</span>
                 <InfoHoverCard
                   title="USD Subscriptions MRR"
                   description="Sum of active international USD subscriptions kept separate from INR billing."
                 />
               </div>
-              <div className="text-xl font-semibold text-zinc-100 tabular-nums">
+              <div className="text-xl font-semibold text-fg tabular-nums">
                 {metrics ? formatUsd(metrics.mrr_usd_cents) : '—'}
               </div>
-              <div className="text-[11px] text-zinc-500 tabular-nums truncate">
+              <div className="text-[11px] text-fg-3 tabular-nums truncate">
                 {metrics ? `${metrics.active_subs_usd} active USD subs` : ''}
               </div>
             </div>
 
-            <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-1 min-w-0">
-              <div className="text-[11px] text-zinc-400 truncate">24h Emails Sent</div>
-              <div className="text-xl font-semibold text-zinc-100 tabular-nums">
+            <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-1 min-w-0">
+              <div className="text-[11px] text-fg-3 truncate">24h Emails Sent</div>
+              <div className="text-xl font-semibold text-fg tabular-nums">
                 {metrics ? metrics.emails_sent_24h.toLocaleString() : '—'}
               </div>
-              <div className="text-[11px] text-zinc-500 tabular-nums truncate">
+              <div className="text-[11px] text-fg-3 tabular-nums truncate">
                 {metrics ? `${metrics.connected_inboxes} connected inboxes` : ''}
               </div>
             </div>
 
-            <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-1 min-w-0">
-              <div className="text-[11px] text-zinc-400 truncate">Global Bounce Rate (24h)</div>
-              <div className="text-xl font-semibold text-zinc-100 tabular-nums">
+            <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-1 min-w-0">
+              <div className="text-[11px] text-fg-3 truncate">Global Bounce Rate (24h)</div>
+              <div className="text-xl font-semibold text-fg tabular-nums">
                 {metrics ? `${Number(metrics.bounce_rate_24h || 0).toFixed(2)}%` : '—'}
               </div>
-              <div className="text-[11px] text-zinc-500 tabular-nums truncate">
+              <div className="text-[11px] text-fg-3 tabular-nums truncate">
                 From ops.send_attempts
               </div>
             </div>
@@ -339,15 +339,15 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
           )}
 
           {/* Live Worker Heartbeat Strip */}
-          <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
+          <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
             <div className="flex items-center justify-between gap-2 min-w-0">
               <div className="flex items-center gap-2 min-w-0">
-                <Activity className="w-4 h-4 text-zinc-400 shrink-0" />
-                <h2 className="text-xs font-semibold text-zinc-200 truncate">
+                <Activity className="w-4 h-4 text-fg-3 shrink-0" />
+                <h2 className="text-xs font-semibold text-fg truncate">
                   Worker Heartbeats
                 </h2>
               </div>
-              <span className="text-[11px] text-zinc-500 tabular-nums shrink-0">
+              <span className="text-[11px] text-fg-3 tabular-nums shrink-0">
                 Stale threshold: 30m
               </span>
             </div>
@@ -359,21 +359,21 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                 return (
                   <div
                     key={hb.worker_name}
-                    className="bg-[#16161A] border border-white/[0.08] rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-3 min-w-0"
+                    className="bg-surface-2 border border-tint/[0.08] rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-3 min-w-0"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       {isHealthy ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
                       ) : isError ? (
-                        <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+                        <AlertTriangle className="w-4 h-4 text-danger shrink-0" />
                       ) : (
-                        <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+                        <Clock className="w-4 h-4 text-warning shrink-0" />
                       )}
                       <div className="min-w-0">
-                        <div className="text-xs font-mono text-zinc-100 truncate">
+                        <div className="text-xs font-mono text-fg truncate">
                           {hb.worker_name}
                         </div>
-                        <div className="text-[11px] text-zinc-500 tabular-nums truncate">
+                        <div className="text-[11px] text-fg-3 tabular-nums truncate">
                           {formatTimestamp(hb.last_seen_at)}
                         </div>
                       </div>
@@ -381,10 +381,10 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                     <span
                       className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded border shrink-0 ${
                         isHealthy
-                          ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                          ? 'bg-emerald-500/10 text-success border-emerald-500/20'
                           : isError
-                          ? 'bg-red-500/10 text-red-300 border-red-500/20'
-                          : 'bg-amber-500/10 text-amber-300 border-amber-500/20'
+                          ? 'bg-red-500/10 text-danger border-red-500/20'
+                          : 'bg-amber-500/10 text-warning border-amber-500/20'
                       }`}
                     >
                       {hb.health}
@@ -397,15 +397,15 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
 
           {/* Recent ops.error_events Strip (Direct Workspace Error Jump) */}
           {recentErrors.length > 0 && (
-            <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
+            <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
               <div className="flex items-center justify-between gap-2 min-w-0">
                 <div className="flex items-center gap-2 min-w-0">
-                  <AlertOctagon className="w-4 h-4 text-red-400 shrink-0" />
-                  <h2 className="text-xs font-semibold text-zinc-200 truncate">
+                  <AlertOctagon className="w-4 h-4 text-danger shrink-0" />
+                  <h2 className="text-xs font-semibold text-fg truncate">
                     Recent Error Events (24h · {recentErrors.length})
                   </h2>
                 </div>
-                <span className="text-[11px] text-zinc-500 shrink-0">
+                <span className="text-[11px] text-fg-3 shrink-0">
                   Click any event to inspect workspace errors
                 </span>
               </div>
@@ -415,30 +415,30 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                     <div className="flex items-start justify-between gap-2.5 min-w-0">
                       <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-red-500/10 text-red-300 border border-red-500/20 shrink-0">
+                          <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-red-500/10 text-danger border border-red-500/20 shrink-0">
                             {ev.source} {ev.status_code ?? ''}
                           </span>
-                          <span className="text-xs font-medium text-zinc-100 truncate">
+                          <span className="text-xs font-medium text-fg truncate">
                             {ev.workspace_name}
                           </span>
                         </div>
-                        <div className="text-[11px] text-zinc-400 truncate">{ev.message}</div>
+                        <div className="text-[11px] text-fg-3 truncate">{ev.message}</div>
                       </div>
-                      <ArrowUpRight className="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5" />
+                      <ArrowUpRight className="w-3.5 h-3.5 text-fg-3 shrink-0 mt-0.5" />
                     </div>
                   );
                   return ev.workspace_id ? (
                     <Link
                       key={ev.id}
                       href={`/admin/email/workspaces/${ev.workspace_id}?tab=errors`}
-                      className="bg-[#16161A] hover:border-red-500/40 border border-white/[0.08] rounded-lg px-3 py-2.5 transition-colors min-w-0 block"
+                      className="bg-surface-2 hover:border-red-500/40 border border-tint/[0.08] rounded-lg px-3 py-2.5 transition-colors min-w-0 block"
                     >
                       {inner}
                     </Link>
                   ) : (
                     <div
                       key={ev.id}
-                      className="bg-[#16161A] border border-white/[0.08] rounded-lg px-3 py-2.5 min-w-0"
+                      className="bg-surface-2 border border-tint/[0.08] rounded-lg px-3 py-2.5 min-w-0"
                     >
                       {inner}
                     </div>
@@ -451,10 +451,10 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
       )}
 
       {/* Searchable Workspace Directory */}
-      <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-4 min-w-0">
+      <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-4 min-w-0">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 min-w-0">
           <div className="flex flex-wrap items-center gap-3 min-w-0">
-            <h2 className="text-sm font-semibold text-zinc-100 truncate">
+            <h2 className="text-sm font-semibold text-fg truncate">
               Workspaces ({filteredWorkspaces.length})
             </h2>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -473,7 +473,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                   className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors tabular-nums ${
                     statusFilter === pill.id
                       ? 'bg-[#2563EB] text-white border-blue-500/40'
-                      : 'bg-[#16161A] text-zinc-400 border-white/[0.08] hover:text-zinc-100'
+                      : 'bg-surface-2 text-fg-3 border-tint/[0.08] hover:text-fg'
                   }`}
                 >
                   {pill.label}
@@ -484,28 +484,28 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
 
           <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 w-full lg:w-auto min-w-0">
             <div className="relative flex-1 sm:w-80 min-w-0">
-              <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-fg-3 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="Search workspace, UUID, email, sub_..."
-                className="w-full bg-[#16161A] border border-white/[0.08] focus:border-blue-500 rounded-lg pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
+                className="w-full bg-surface-2 border border-tint/[0.08] focus:border-blue-500 rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg placeholder:text-fg-3 outline-none"
               />
             </div>
             <button
               type="submit"
-              className="px-3 py-1.5 rounded-lg bg-[#16161A] hover:bg-white/[0.06] border border-white/[0.08] text-xs font-medium text-zinc-200 transition-colors shrink-0"
+              className="px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-tint/[0.06] border border-tint/[0.08] text-xs font-medium text-fg transition-colors shrink-0"
             >
               Search
             </button>
           </form>
         </div>
 
-        <div className="w-full max-w-full overflow-x-auto border border-white/[0.08] rounded-lg">
+        <div className="w-full max-w-full overflow-x-auto border border-tint/[0.08] rounded-lg">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-[#16161A] border-b border-white/[0.08] text-[11px] font-medium text-zinc-400">
+              <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] font-medium text-fg-3">
                 <th className="py-2.5 px-3 whitespace-nowrap">Workspace</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Owner Email</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Plan / Status</th>
@@ -517,38 +517,38 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                 <th className="py-2.5 px-3 whitespace-nowrap text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.06]">
+            <tbody className="divide-y divide-tint/[0.06]">
               {loading ? (
                 Array.from({ length: 5 }).map((_, idx) => (
                   <tr key={idx} className="animate-pulse">
                     {Array.from({ length: 9 }).map((__, colIdx) => (
                       <td key={colIdx} className="py-3 px-3">
-                        <div className="h-3.5 w-20 bg-[#16161A] rounded" />
+                        <div className="h-3.5 w-20 bg-surface-2 rounded" />
                       </td>
                     ))}
                   </tr>
                 ))
               ) : filteredWorkspaces.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-zinc-500">
+                  <td colSpan={9} className="py-10 text-center text-fg-3">
                     No matching workspaces found.
                   </td>
                 </tr>
               ) : (
                 filteredWorkspaces.map((ws) => (
-                  <tr key={ws.id} className="hover:bg-white/[0.02] transition-colors">
+                  <tr key={ws.id} className="hover:bg-tint/[0.02] transition-colors">
                     <td className="py-2.5 px-3 max-w-[230px]">
-                      <div className="font-medium text-zinc-100 truncate">{ws.name}</div>
+                      <div className="font-medium text-fg truncate">{ws.name}</div>
                       <div className="flex items-center gap-1 min-w-0">
-                        <span className="text-[11px] font-mono text-zinc-500 truncate">{ws.id}</span>
+                        <span className="text-[11px] font-mono text-fg-3 truncate">{ws.id}</span>
                         <button
                           type="button"
                           onClick={() => copyId(ws.id)}
                           title="Copy workspace ID"
-                          className="text-zinc-500 hover:text-zinc-200 shrink-0 p-0.5"
+                          className="text-fg-3 hover:text-fg shrink-0 p-0.5"
                         >
                           {copiedId === ws.id ? (
-                            <Check className="w-3 h-3 text-emerald-400" />
+                            <Check className="w-3 h-3 text-success" />
                           ) : (
                             <Copy className="w-3 h-3" />
                           )}
@@ -556,19 +556,19 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                       </div>
                     </td>
                     <td className="py-2.5 px-3 max-w-[200px]">
-                      <div className="text-zinc-300 truncate">{ws.owner_email || '—'}</div>
+                      <div className="text-fg-2 truncate">{ws.owner_email || '—'}</div>
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#16161A] border border-white/[0.08] font-mono text-[11px] text-zinc-200">
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface-2 border border-tint/[0.08] font-mono text-[11px] text-fg">
                         <span>{ws.plan_slug}</span>
-                        <span className="text-zinc-500">·</span>
+                        <span className="text-fg-3">·</span>
                         <span
                           className={
                             ws.subscription_status === 'active'
-                              ? 'text-emerald-400'
+                              ? 'text-success'
                               : ws.subscription_status === 'halted'
-                              ? 'text-red-400'
-                              : 'text-zinc-400'
+                              ? 'text-danger'
+                              : 'text-fg-3'
                           }
                         >
                           {ws.subscription_status}
@@ -579,37 +579,37 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                       {Number(ws.error_count_24h || 0) > 0 ? (
                         <Link
                           href={`/admin/email/workspaces/${ws.id}?tab=errors`}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/10 text-red-300 border border-red-500/20 font-mono text-[11px] hover:bg-red-500/20 transition-colors"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/10 text-danger border border-red-500/20 font-mono text-[11px] hover:bg-red-500/20 transition-colors"
                         >
                           {ws.error_count_24h}
                         </Link>
                       ) : (
-                        <span className="text-zinc-500 font-mono text-[11px]">0</span>
+                        <span className="text-fg-3 font-mono text-[11px]">0</span>
                       )}
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-zinc-300 whitespace-nowrap">
+                    <td className="py-2.5 px-3 font-mono text-fg-2 whitespace-nowrap">
                       {ws.billing_country}
                     </td>
                     <td className="py-2.5 px-3 tabular-nums whitespace-nowrap">
-                      <span className="text-zinc-200">
+                      <span className="text-fg">
                         {ws.inboxes_connected}/{ws.inboxes_total}
                       </span>
                       {ws.inboxes_needs_reconnect > 0 && (
-                        <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">
+                        <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-warning border border-amber-500/20">
                           {ws.inboxes_needs_reconnect} reconnect
                         </span>
                       )}
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-[11px] text-zinc-400 whitespace-nowrap">
+                    <td className="py-2.5 px-3 font-mono text-[11px] text-fg-3 whitespace-nowrap">
                       {ws.razorpay_subscription_id || '—'}
                     </td>
-                    <td className="py-2.5 px-3 text-zinc-400 tabular-nums whitespace-nowrap">
+                    <td className="py-2.5 px-3 text-fg-3 tabular-nums whitespace-nowrap">
                       {formatTimestamp(ws.created_at)}
                     </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <Link
                         href={`/admin/email/workspaces/${ws.id}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#16161A] hover:bg-[#2563EB] hover:text-white border border-white/[0.08] text-xs font-medium text-zinc-200 transition-colors"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-surface-2 hover:bg-[#2563EB] hover:text-fg border border-tint/[0.08] text-xs font-medium text-fg transition-colors"
                       >
                         Inspect
                         <ArrowUpRight className="w-3 h-3" />

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "@/components/saas/ui";
 
-export const ACCENT = "#F472B6";
+export const ACCENT = "rgb(var(--brand))";
 
 /** JSON fetch for the developer portal APIs (throws the server's error message). */
 export async function api<T = any>(url: string, init?: RequestInit): Promise<T> {
@@ -66,7 +66,7 @@ export function Table({ head, children, min = 860, empty }: { head: string[]; ch
         <div className="glass overflow-x-auto rounded-2xl">
             <table className="w-full text-left text-[12.5px]" style={{ minWidth: min }}>
                 <thead>
-                    <tr className="text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>
+                    <tr className="text-[11px] " style={{ color: "var(--text-3)" }}>
                         {head.map((h, i) => (
                             <th key={i} className="px-4 py-3 font-semibold">
                                 {h}
@@ -91,7 +91,7 @@ export function Table({ head, children, min = 860, empty }: { head: string[]; ch
 
 export function Row({ cells, onClick }: { cells: ReactNode[]; onClick?: () => void }) {
     return (
-        <tr className={`border-t ${onClick ? "cursor-pointer hover:bg-white/[0.03]" : ""}`} style={{ borderColor: "var(--line)" }} onClick={onClick}>
+        <tr className={`border-t ${onClick ? "cursor-pointer hover:bg-tint/[0.03]" : ""}`} style={{ borderColor: "var(--line)" }} onClick={onClick}>
             {cells.map((c, i) => (
                 <td key={i} className="px-4 py-2.5 align-top text-[12px]" style={{ color: "var(--text-2)" }}>
                     {c}
@@ -106,14 +106,14 @@ export function Mono({ v }: { v?: string | null }) {
 }
 
 export function Err({ v }: { v?: string | null }) {
-    return v ? <span className="text-[11.5px] text-[#FCA5A5]">{v}</span> : null;
+    return v ? <span className="text-[11.5px] text-danger">{v}</span> : null;
 }
 
 export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
     return (
         <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-                <p className="text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>
+                <p className="text-[12px] font-medium " style={{ color: "var(--text-3)" }}>
                     {title}
                 </p>
                 {action}
@@ -140,7 +140,7 @@ export function LinkBtn({ children, onClick, tone = "pink" }: { children: ReactN
                 e.stopPropagation();
                 onClick();
             }}
-            className={`mr-2 whitespace-nowrap text-[11.5px] font-semibold hover:underline ${tone === "red" ? "text-[#FCA5A5]" : "text-[#F9A8D4]"}`}
+            className={`mr-2 whitespace-nowrap text-[11.5px] font-semibold hover:underline ${tone === "red" ? "text-danger" : "text-brand"}`}
         >
             {children}
         </button>

@@ -26,7 +26,7 @@ export default function AuditPage() {
                                 fmtDate(a.created_at, true),
                                 a.actor_email ?? "—",
                                 <Badge key="a" tone={String(a.action).startsWith("admin.") ? "violet" : "slate"}>{a.action}</Badge>,
-                                <Link key="w" href={`/admin/workspaces/${a.workspace_id}?tab=activity`} className="text-[#F9A8D4] hover:underline">{a.workspace}</Link>,
+                                <Link key="w" href={`/admin/workspaces/${a.workspace_id}?tab=activity`} className="text-brand hover:underline">{a.workspace}</Link>,
                                 <span key="r">{a.resource_type ?? ""} <Mono v={a.resource_id} /></span>,
                             ]}
                         />

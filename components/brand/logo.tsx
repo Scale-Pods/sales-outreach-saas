@@ -23,6 +23,7 @@ export function Wordmark({ height = 24, className }: { height?: number; classNam
                 src="/scalepods-logo.avif"
                 alt="ScalePods"
                 draggable={false}
+                className="sp-wordmark"
                 style={{
                     position: "absolute",
                     left: -BAND.x * scale,
@@ -60,7 +61,7 @@ export function Logo({ size = 32, compact = false, className }: { size?: number;
             {!compact && (
                 <span
                     className="font-semibold uppercase leading-none"
-                    style={{ fontSize: Math.max(9, Math.round(size * 0.27)), letterSpacing: "0.22em", color: "rgba(226,232,240,0.45)" }}
+                    style={{ fontSize: Math.max(9, Math.round(size * 0.27)), letterSpacing: "0.22em", color: "rgb(var(--fg-3))" }}
                 >
                     Sales OS
                 </span>

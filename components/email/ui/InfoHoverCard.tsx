@@ -15,7 +15,7 @@ export interface InfoHoverCardProps {
 }
 
 /**
- * Progressive-disclosure hover/focus card (`150ms ease-out`, max-w-xs, `#16161A`, `border-white/[0.12]`).
+ * Progressive-disclosure hover/focus card (`150ms ease-out`, max-w-xs, `rgb(var(--surface-2))`, `border-tint/[0.12]`).
  * Renders via Portal to `document.body` so cards/tables with `overflow-hidden` never clip the popover.
  */
 export function InfoHoverCard({
@@ -105,7 +105,7 @@ export function InfoHoverCard({
           if (open) setOpen(false);
           else handleOpen();
         }}
-        className="inline-flex items-center justify-center w-4 h-4 rounded-full text-zinc-500 hover:text-zinc-200 focus-visible:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-colors shrink-0"
+        className="inline-flex items-center justify-center w-4 h-4 rounded-full text-fg-3 hover:text-fg focus-visible:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-colors shrink-0"
       >
         <HelpCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
       </button>
@@ -125,22 +125,22 @@ export function InfoHoverCard({
                 ? 'translateY(-100%)'
                 : 'translateY(0)',
           }}
-          className="z-[140] max-w-xs rounded-xl bg-[#16161A] border border-white/[0.12] p-3.5 shadow-2xl text-left transition-all duration-150 ease-out opacity-100 animate-popover-enter"
+          className="z-[140] max-w-xs rounded-xl bg-surface-2 border border-tint/[0.12] p-3.5 shadow-2xl text-left transition-all duration-150 ease-out opacity-100 animate-popover-enter"
         >
-          <div className="text-xs font-semibold text-white mb-1">{title}</div>
-          <p className="text-[11px] leading-relaxed text-zinc-300">{description}</p>
+          <div className="text-xs font-semibold text-fg mb-1">{title}</div>
+          <p className="text-[11px] leading-relaxed text-fg-2">{description}</p>
           {example && (
-            <div className="mt-2.5 pt-2 border-t border-white/[0.08]">
+            <div className="mt-2.5 pt-2 border-t border-tint/[0.08]">
               {typeof example === 'string' ? (
-                <code className="block text-[10px] font-mono text-zinc-200 bg-[#09090B] border border-white/[0.08] rounded-md px-2 py-1.5 break-all">
+                <code className="block text-[10px] font-mono text-fg bg-canvas border border-tint/[0.08] rounded-md px-2 py-1.5 break-all">
                   {example}
                 </code>
               ) : (
                 <div className="space-y-1 text-[10px]">
                   {example.map((item) => (
                     <div key={item.label} className="flex items-center justify-between gap-2">
-                      <span className="text-zinc-500">{item.label}</span>
-                      <span className="font-mono text-zinc-200 truncate">{item.value}</span>
+                      <span className="text-fg-3">{item.label}</span>
+                      <span className="font-mono text-fg truncate">{item.value}</span>
                     </div>
                   ))}
                 </div>

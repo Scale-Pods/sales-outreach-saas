@@ -7,7 +7,7 @@ import { useAnalysisSettings, useVoiceApi } from "@/lib/voice/vapi/client";
 import type { CallAnalysis, VapiCall } from "@/lib/voice/vapi/client";
 import type { VoiceAgent } from "@/lib/voice/agents/templates";
 
-const ACCENT = "#A78BFA";
+const ACCENT = "#8B5CF6";
 
 function sentimentTone(s: string | null, positive: string[]) {
     if (!s) return "slate" as const;
@@ -63,7 +63,7 @@ export function CallsPanel({ agents }: { agents: VoiceAgent[] }) {
         <div className="space-y-5">
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard label="Calls" value={list.length} hint="Latest 100 from Vapi" icon={PhoneCall} accent={ACCENT} />
-                <StatCard label="Analysed" value={analysed.length} hint={store?.configured === false ? "Analysis store not set up" : "Sentiment scored"} icon={Smile} accent="#34D399" />
+                <StatCard label="Analysed" value={analysed.length} hint={store?.configured === false ? "Analysis store not set up" : "Sentiment scored"} icon={Smile} accent="#10B981" />
                 <StatCard label="Positive" value={positive} hint={analysis.positive.join(", ")} icon={Smile} accent="#10B981" />
                 <StatCard label="Avg. duration" value={dur(Math.round(avg) || null)} hint={`${voicemail} voicemails`} icon={Clock} accent="#F59E0B" />
             </div>
@@ -88,7 +88,7 @@ export function CallsPanel({ agents }: { agents: VoiceAgent[] }) {
                 <div className="glass overflow-x-auto rounded-2xl">
                     <table className="w-full min-w-[860px] text-left">
                         <thead>
-                            <tr className="text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>
+                            <tr className="text-[11px] font-medium " style={{ color: "var(--text-3)" }}>
                                 <th className="px-4 py-3 font-semibold">Contact</th>
                                 <th className="px-4 py-3 font-semibold">Agent</th>
                                 <th className="px-4 py-3 font-semibold">When</th>
@@ -105,19 +105,19 @@ export function CallsPanel({ agents }: { agents: VoiceAgent[] }) {
                                 const Dir = c.type === "inboundPhoneCall" ? PhoneIncoming : PhoneOutgoing;
                                 return (
                                     <Fragment key={c.id}>
-                                        <tr className={cx("cursor-pointer border-t transition-colors hover:bg-white/[0.03]", isOpen && "bg-white/[0.03]")} style={{ borderColor: "var(--line)" }} onClick={() => setOpen(isOpen ? null : c.id)}>
+                                        <tr className={cx("cursor-pointer border-t transition-colors hover:bg-tint/[0.03]", isOpen && "bg-tint/[0.03]")} style={{ borderColor: "var(--line)" }} onClick={() => setOpen(isOpen ? null : c.id)}>
                                             <td className="px-4 py-3">
                                                 <div className="flex items-center gap-2.5">
                                                     <Dir size={14} style={{ color: ACCENT }} />
                                                     <div className="min-w-0">
-                                                        <p className="truncate text-[13px] font-semibold text-white">{c.customerName || c.customerNumber || "Web call"}</p>
+                                                        <p className="truncate text-[13px] font-semibold text-fg">{c.customerName || c.customerNumber || "Web call"}</p>
                                                         {c.customerName && <p className="font-mono text-[11.5px]" style={{ color: "var(--text-3)" }}>{c.customerNumber}</p>}
                                                     </div>
                                                 </div>
                                             </td>
                                             <td className="px-4 py-3 text-[12.5px]" style={{ color: "var(--text-2)" }}>{(c.assistantId && names.get(c.assistantId)) || "—"}</td>
                                             <td className="px-4 py-3 text-[12.5px]" style={{ color: "var(--text-2)" }}>{c.startedAt ? fmtDate(c.startedAt, true) : "—"}</td>
-                                            <td className="px-4 py-3 font-mono text-[12.5px] text-white">{dur(c.durationSeconds)}</td>
+                                            <td className="px-4 py-3 font-mono text-[12.5px] text-fg">{dur(c.durationSeconds)}</td>
                                             <td className="px-4 py-3">
                                                 {r ? (
                                                     <Badge tone={sentimentTone(r.sentiment, analysis.positive)} dot>
@@ -127,7 +127,7 @@ export function CallsPanel({ agents }: { agents: VoiceAgent[] }) {
                                                     <span className="text-[12px]" style={{ color: "var(--text-4)" }}>{c.status === "ended" ? "pending" : c.status}</span>
                                                 )}
                                             </td>
-                                            <td className="px-4 py-3 text-[12.5px] text-white">{r?.lead_status ?? "—"}</td>
+                                            <td className="px-4 py-3 text-[12.5px] text-fg">{r?.lead_status ?? "—"}</td>
                                             <td className="px-4 py-3">
                                                 <ChevronDown size={15} className="transition-transform" style={{ color: "var(--text-3)", transform: isOpen ? "rotate(180deg)" : "none" }} />
                                             </td>
@@ -147,7 +147,7 @@ export function CallsPanel({ agents }: { agents: VoiceAgent[] }) {
                                                             {r?.note && (
                                                                 <div className="glass-inset rounded-xl p-3.5">
                                                                     <p className="sp-eyebrow mb-1">AI note</p>
-                                                                    <p className="text-[12.5px] leading-relaxed text-white">{r.note}</p>
+                                                                    <p className="text-[12.5px] leading-relaxed text-fg">{r.note}</p>
                                                                 </div>
                                                             )}
                                                             <div className="glass-inset space-y-1.5 rounded-xl p-3.5 text-[12px]">
@@ -161,7 +161,7 @@ export function CallsPanel({ agents }: { agents: VoiceAgent[] }) {
                                                                 ].map(([k, v]) => (
                                                                     <div key={k} className="flex justify-between gap-3">
                                                                         <span style={{ color: "var(--text-3)" }}>{k}</span>
-                                                                        <span className="text-right text-white">{v || "—"}</span>
+                                                                        <span className="text-right text-fg">{v || "—"}</span>
                                                                     </div>
                                                                 ))}
                                                             </div>

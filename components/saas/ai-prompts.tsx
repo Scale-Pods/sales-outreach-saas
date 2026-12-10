@@ -37,9 +37,9 @@ export function AiPrompts({ channel, accent }: { channel: Channel; accent: strin
                             aside={`${draft.systemPrompt.length} chars`}
                             hint={
                                 <>
-                                    Variables: <code className="text-[#A5B4FC]">{"{{persona}}"}</code> <code className="text-[#A5B4FC]">{"{{company}}"}</code>{" "}
-                                    <code className="text-[#A5B4FC]">{"{{first_name}}"}</code> <code className="text-[#A5B4FC]">{"{{booking_link}}"}</code>{" "}
-                                    <code className="text-[#A5B4FC]">{"{{kb_context}}"}</code>
+                                    Variables: <code className="text-brand">{"{{persona}}"}</code> <code className="text-brand">{"{{company}}"}</code>{" "}
+                                    <code className="text-brand">{"{{first_name}}"}</code> <code className="text-brand">{"{{booking_link}}"}</code>{" "}
+                                    <code className="text-brand">{"{{kb_context}}"}</code>
                                 </>
                             }
                         >
@@ -57,7 +57,7 @@ export function AiPrompts({ channel, accent }: { channel: Channel; accent: strin
                 </Card>
 
                 <div className="space-y-5">
-                    <Card title="Model" description="LLM used to classify and write replies." icon={Sparkles} accent="#A78BFA">
+                    <Card title="Model" description="LLM used to classify and write replies." icon={Sparkles} accent="#8B5CF6">
                         <div className="space-y-4">
                             <Field label="Provider">
                                 <Select
@@ -81,7 +81,7 @@ export function AiPrompts({ channel, accent }: { channel: Channel; accent: strin
                         </div>
                     </Card>
 
-                    <Card title="Guardrails" icon={ShieldCheck} accent="#34D399">
+                    <Card title="Guardrails" icon={ShieldCheck} accent="#10B981">
                         <div className="-my-3 divide-y" style={{ borderColor: "var(--line)" }}>
                             <ToggleRow title="Approve first replies" description="A human approves the first AI reply in every new thread." checked={draft.requireApprovalFirst} onChange={(v) => set({ requireApprovalFirst: v })} />
                             <ToggleRow title="Business hours only" description="Queue replies outside working hours." checked={draft.businessHoursOnly} onChange={(v) => set({ businessHoursOnly: v })} />
@@ -169,12 +169,12 @@ function TriggerRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyT
         <div className={cx("glass-inset rounded-xl transition-opacity", !t.enabled && "opacity-60")}>
             <div className="flex items-center gap-3 px-3 py-2.5">
                 <GripVertical size={14} className="shrink-0" style={{ color: "var(--text-4)" }} />
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md font-mono text-[11px]" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-3)" }}>
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md font-mono text-[11px]" style={{ background: "rgb(var(--tint) / 0.06)", color: "var(--text-3)" }}>
                     {index + 1}
                 </span>
                 <button type="button" onClick={() => setOpen((o) => !o)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                     <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-semibold text-white">{t.name}</span>
+                        <span className="block truncate text-[13px] font-semibold text-fg">{t.name}</span>
                         <span className="block truncate text-[11.5px]" style={{ color: "var(--text-3)" }}>
                             When <span style={{ color: "var(--text-2)" }}>{intent}</span> → <span style={{ color: "var(--text-2)" }}>{action}</span>
                             {t.delayMinutes > 0 && ` · after ${t.delayMinutes} min`}
@@ -274,7 +274,7 @@ function TestPlayground({ config, accent }: { config: AiConfig; accent: string }
                         <div className="space-y-3">
                             <div className="flex flex-wrap items-center gap-2">
                                 <Badge tone="green" dot>Matched</Badge>
-                                <span className="text-[13px] font-semibold text-white">{match.name}</span>
+                                <span className="text-[13px] font-semibold text-fg">{match.name}</span>
                             </div>
                             <div className="flex flex-wrap gap-2">
                                 <Badge tone="violet">{TRIGGER_ACTIONS.find((a) => a.value === match.action)?.label}</Badge>

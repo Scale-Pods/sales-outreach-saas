@@ -23,7 +23,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
                         This is usually temporary. Try again in a moment. If it keeps happening, email support@scalepods.co{error.digest ? ` with the reference ${error.digest}` : ""}.
                     </p>
                     <div style={{ marginTop: 24, display: "flex", gap: 8, flexWrap: "wrap" }}>
-                        <button type="button" onClick={reset} style={{ ...btn, background: "linear-gradient(135deg,#3B82F6,#6366F1)", color: "#fff", border: "none" }}>
+                        <button type="button" onClick={reset} style={{ ...btn, background: "#1D5BD6", color: "#fff", border: "none" }}>
                             Try again
                         </button>
                         <a href="/" style={{ ...btn, background: "rgba(255,255,255,0.06)", color: "#fff", border: "1px solid rgba(255,255,255,0.12)" }}>

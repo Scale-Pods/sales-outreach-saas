@@ -9,7 +9,7 @@ import { ScheduleEditor, scheduleSummary } from "./schedule-editor";
 import type { CallSchedule } from "./schedule-editor";
 import { LeadUpload } from "./lead-upload";
 
-const ACCENT = "#A78BFA";
+const ACCENT = "#8B5CF6";
 
 type CallRow = {
     call_no: number;
@@ -136,7 +136,7 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
                 <div>
                     <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={onBack}>All campaigns</Button>
                     <div className="mt-2 flex items-center gap-3">
-                        <h1 className="text-[22px] font-bold tracking-[-0.02em] text-white">{c.name}</h1>
+                        <h1 className="text-[22px] font-bold tracking-[-0.02em] text-fg">{c.name}</h1>
                         <Badge tone={active ? "green" : c.status === "paused" ? "amber" : "slate"} dot>{active ? "Calling" : c.status}</Badge>
                     </div>
                     <p className="mt-1 text-[12.5px]" style={{ color: "var(--text-3)" }}>{scheduleSummary(c.schedule)}</p>
@@ -182,10 +182,10 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
             <div data-guide="watch" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
                 <StatCard label="Leads" value={s.leads ?? 0} icon={Users} accent={ACCENT} hint={`${s.scheduled ?? 0} calls queued`} />
                 <StatCard label="Live now" value={s.live ?? 0} icon={Radio} accent="#2DD4BF" hint={`${s.due_now ?? 0} due now`} />
-                <StatCard label="Dialed" value={s.dialed ?? 0} icon={PhoneCall} accent="#60A5FA" hint={`${s.no_answer ?? 0} no answer · ${s.voicemail ?? 0} voicemail`} />
-                <StatCard label="Connected" value={s.connected ?? 0} icon={CheckCircle2} accent="#34D399" hint={`${s.failed ?? 0} failed`} />
+                <StatCard label="Dialed" value={s.dialed ?? 0} icon={PhoneCall} accent="#3B82F6" hint={`${s.no_answer ?? 0} no answer · ${s.voicemail ?? 0} voicemail`} />
+                <StatCard label="Connected" value={s.connected ?? 0} icon={CheckCircle2} accent="#10B981" hint={`${s.failed ?? 0} failed`} />
                 <StatCard label="Real conversations" value={s.reply_tracked ?? 0} icon={CheckCircle2} accent="#F59E0B" hint="Contacted · never called again" />
-                <StatCard label="Positive" value={s.positive ?? 0} icon={CheckCircle2} accent="#F472B6" hint="AI sentiment" />
+                <StatCard label="Positive" value={s.positive ?? 0} icon={CheckCircle2} accent="#DB2777" hint="AI sentiment" />
             </div>
 
             {(showUpload || !leads.length) && (
@@ -220,7 +220,7 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
                     <div className="overflow-x-auto">
                         <table className="w-full min-w-[860px] text-left text-[12.5px]">
                             <thead>
-                                <tr style={{ color: "var(--text-3)" }} className="text-[11px] uppercase tracking-[0.06em]">
+                                <tr style={{ color: "var(--text-3)" }} className="text-[11px] ">
                                     <th className="px-5 py-2 font-semibold">Lead</th>
                                     <th className="px-3 py-2 font-semibold">Calls</th>
                                     <th className="px-3 py-2 font-semibold">Sentiment</th>
@@ -234,12 +234,12 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
                                     const name = [l.first_name, l.last_name].filter(Boolean).join(" ") || "—";
                                     return (
                                         <Fragment key={l.campaign_lead_id}>
-                                            <tr className="cursor-pointer border-t hover:bg-white/[0.03]" style={{ borderColor: "var(--line)" }} onClick={() => setOpen(isOpen ? null : l.campaign_lead_id)}>
+                                            <tr className="cursor-pointer border-t hover:bg-tint/[0.03]" style={{ borderColor: "var(--line)" }} onClick={() => setOpen(isOpen ? null : l.campaign_lead_id)}>
                                                 <td className="px-5 py-2.5">
                                                     <div className="flex items-center gap-2">
                                                         {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                                                         <div className="min-w-0">
-                                                            <p className="truncate font-semibold text-white">{name}</p>
+                                                            <p className="truncate font-semibold text-fg">{name}</p>
                                                             <p className="truncate text-[11.5px]" style={{ color: "var(--text-3)" }}>
                                                                 {l.phone}
                                                                 {l.company ? ` · ${l.company}` : ""}
@@ -257,7 +257,7 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
                                                         {!l.calls.length && <span style={{ color: "var(--text-3)" }}>—</span>}
                                                     </div>
                                                 </td>
-                                                <td className="px-3 py-2.5 capitalize text-white">{l.last_sentiment ? label(l.last_sentiment) : "—"}</td>
+                                                <td className="px-3 py-2.5 capitalize text-fg">{l.last_sentiment ? label(l.last_sentiment) : "—"}</td>
                                                 <td className="px-3 py-2.5">
                                                     {l.call_reply_track ? (
                                                         <Badge tone="amber">Yes · {Math.round(l.call_reply_duration_seconds ?? 0)}s</Badge>
@@ -344,7 +344,7 @@ function LeadCalls({ lead }: { lead: LeadRow }) {
             {lead.calls.map((x) => (
                 <div key={x.call_no} className="rounded-lg border px-3 py-2.5" style={{ borderColor: "var(--line)" }}>
                     <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                        <span className="font-bold text-white">call_{x.call_no}</span>
+                        <span className="font-bold text-fg">call_{x.call_no}</span>
                         <Badge tone={STATUS_TONE[x.status] ?? "slate"} dot={LIVE.includes(x.status)}>{label(x.status)}</Badge>
                         {x.sentiment && <Badge tone="violet">{label(x.sentiment)}</Badge>}
                         {x.call_reply_track && <Badge tone="amber">contacted</Badge>}
@@ -354,7 +354,7 @@ function LeadCalls({ lead }: { lead: LeadRow }) {
                         </span>
                     </div>
                     {x.note && <p className="mt-2 whitespace-pre-line text-[12.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>{x.note}</p>}
-                    {x.error && <p className="mt-1 text-[12px]" style={{ color: "#FCA5A5" }}>{x.error}</p>}
+                    {x.error && <p className="mt-1 text-[12px]" style={{ color: "rgb(var(--danger))" }}>{x.error}</p>}
                     {x.call_id && (x.recording_url || x.status === "completed") && <audio controls preload="none" src={`/api/voice/recordings/${x.call_id}`} className="mt-2 h-9 w-full max-w-md" />}
                 </div>
             ))}

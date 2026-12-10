@@ -299,12 +299,12 @@ export function DraggableAiLauncher({
             : 'opacity-100 pointer-events-auto'
         } ${
           isStreaming
-            ? 'bg-[#101013] border-blue-500/60 shadow-[0_0_24px_rgba(59,130,246,0.28)]'
-            : 'bg-[#101013] border-white/[0.14] hover:border-blue-500/50 hover:bg-[#16161A]'
+            ? 'bg-surface border-blue-500/60 '
+            : 'bg-surface border-tint/[0.14] hover:border-blue-500/50 hover:bg-surface-2'
         } ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
       >
         {isStreaming ? (
-          <ScalePodsNeuralPulse size={36} className="text-blue-400" />
+          <ScalePodsNeuralPulse size={36} className="text-brand" />
         ) : (
           <span className="relative flex items-center justify-center w-9 h-9">
             <span

@@ -16,35 +16,35 @@ export default function RefundPolicyPage() {
       activePath="/refund-policy"
     >
       <section className="space-y-2">
-        <h2 className="text-base font-semibold text-white">1. Subscription Cancellation</h2>
+        <h2 className="text-base font-semibold text-fg">1. Subscription Cancellation</h2>
         <p>
           You may cancel your paid ScalePods Sales Pod subscription at any time directly from{' '}
-          <strong className="text-white">Settings → Billing &amp; Plans</strong> inside your workspace:
+          <strong className="text-fg">Settings → Billing &amp; Plans</strong> inside your workspace:
         </p>
-        <ul className="list-disc pl-5 space-y-1 text-zinc-300">
+        <ul className="list-disc pl-5 space-y-1 text-fg-2">
           <li>
-            <strong className="text-white">Cancel at End of Cycle:</strong> Your recurring Razorpay autopay mandate
+            <strong className="text-fg">Cancel at End of Cycle:</strong> Your recurring Razorpay autopay mandate
             stops immediately, and your workspace retains full paid quotas until the end of the current billing
             period with zero further charges.
           </li>
           <li>
-            <strong className="text-white">Cancel Immediately:</strong> Ends the active mandate right away and
+            <strong className="text-fg">Cancel Immediately:</strong> Ends the active mandate right away and
             reverts workspace limits to the Free tier.
           </li>
         </ul>
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-base font-semibold text-white">2. Refund Eligibility</h2>
+        <h2 className="text-base font-semibold text-fg">2. Refund Eligibility</h2>
         <p>Refunds are evaluated promptly and issued under the following circumstances:</p>
-        <ul className="list-disc pl-5 space-y-1 text-zinc-300">
+        <ul className="list-disc pl-5 space-y-1 text-fg-2">
           <li>
-            <strong className="text-white">Duplicate Charges or Billing Errors:</strong> Any duplicate debit or
+            <strong className="text-fg">Duplicate Charges or Billing Errors:</strong> Any duplicate debit or
             verified payment processing error is refunded in full.
           </li>
           <li>
-            <strong className="text-white">7-Day Initial Subscription Guarantee:</strong> First-time paid
-            subscribers may request a full refund within <strong className="text-white">7 calendar days</strong> of
+            <strong className="text-fg">7-Day Initial Subscription Guarantee:</strong> First-time paid
+            subscribers may request a full refund within <strong className="text-fg">7 calendar days</strong> of
             initial purchase if the workspace has not exhausted material outbound sending or verification quotas.
           </li>
           <li>
@@ -55,30 +55,30 @@ export default function RefundPolicyPage() {
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-base font-semibold text-white">3. How to Request a Refund &amp; Timeline</h2>
+        <h2 className="text-base font-semibold text-fg">3. How to Request a Refund &amp; Timeline</h2>
         <p>
           To request a refund, email{' '}
-          <a href="mailto:info@scalepods.tech" className="text-blue-400 hover:text-blue-300 underline">
+          <a href="mailto:info@scalepods.tech" className="text-brand hover:text-brand underline">
             info@scalepods.tech
           </a>{' '}
           from your workspace owner email with your workspace name and Razorpay payment or invoice number (visible
-          under <strong className="text-white">Settings → Billing &amp; Plans → GST Tax Invoices</strong>).
+          under <strong className="text-fg">Settings → Billing &amp; Plans → GST Tax Invoices</strong>).
         </p>
         <p>
           Approved refunds are initiated via Razorpay and credited back to your original payment method within{' '}
-          <strong className="text-white">5–7 business days</strong> (subject to issuing bank or card network settlement
+          <strong className="text-fg">5–7 business days</strong> (subject to issuing bank or card network settlement
           timelines).
         </p>
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-base font-semibold text-white">4. Upgrades, Downgrades &amp; Proration</h2>
+        <h2 className="text-base font-semibold text-fg">4. Upgrades, Downgrades &amp; Proration</h2>
         <p>
           Mid-cycle plan upgrades unlock higher quotas immediately and automatically calculate usage-adjusted
           proration credit for remaining cycle days and unused send quota, while replacing your previous Razorpay
           mandate to prevent double billing. Scheduled downgrades take effect cleanly at the start of the next
           billing cycle. For billing assistance, see{' '}
-          <Link href="/contact" className="text-blue-400 hover:text-blue-300 underline">
+          <Link href="/contact" className="text-brand hover:text-brand underline">
             Contact Us
           </Link>
           .

@@ -385,16 +385,16 @@ export function AdminWorkspaceInspector({
   if (loading) {
     return (
       <div className="space-y-4 min-w-0 animate-pulse">
-        <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-2.5">
-          <div className="h-5 w-48 bg-[#16161A] rounded" />
-          <div className="h-3 w-80 bg-[#16161A] rounded" />
+        <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-2.5">
+          <div className="h-5 w-48 bg-surface-2 rounded" />
+          <div className="h-3 w-80 bg-surface-2 rounded" />
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {Array.from({ length: 3 }).map((_, idx) => (
-            <div key={idx} className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 h-20" />
+            <div key={idx} className="bg-surface border border-tint/[0.08] rounded-xl p-4 h-20" />
           ))}
         </div>
-        <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 h-64" />
+        <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 h-64" />
       </div>
     );
   }
@@ -405,13 +405,13 @@ export function AdminWorkspaceInspector({
         {!compact && (
           <Link
             href="/admin/email"
-            className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white"
+            className="inline-flex items-center gap-1.5 text-xs text-fg-3 hover:text-fg"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Back to Overview
           </Link>
         )}
-        <div className="bg-red-500/10 border border-red-500/20 text-red-300 text-xs rounded-lg p-4">
+        <div className="bg-red-500/10 border border-red-500/20 text-danger text-xs rounded-lg p-4">
           {error || 'Workspace diagnostics unavailable'}
         </div>
       </div>
@@ -445,34 +445,34 @@ export function AdminWorkspaceInspector({
         {!compact && (
           <Link
             href="/admin/email"
-            className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white transition-colors"
+            className="inline-flex items-center gap-1.5 text-xs text-fg-3 hover:text-fg transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Back to Overview
           </Link>
         )}
 
-        <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 min-w-0">
+        <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 min-w-0">
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <h1 className="text-base font-semibold text-zinc-100 truncate">{ws.name}</h1>
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#2563EB]/15 text-blue-300 border border-blue-500/30">
+              <h1 className="text-base font-semibold text-fg truncate">{ws.name}</h1>
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#2563EB]/15 text-brand border border-blue-500/30">
                 {sub?.plan_slug || 'free'} · {sub?.subscription_status || 'free'}
               </span>
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#16161A] text-zinc-300 border border-white/[0.08]">
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-surface-2 text-fg-2 border border-tint/[0.08]">
                 {profile?.billing_country || 'IN'}
               </span>
             </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 font-mono min-w-0">
+            <div className="flex items-center gap-1.5 text-[11px] text-fg-3 font-mono min-w-0">
               <span className="truncate">{ws.id}</span>
               <button
                 type="button"
                 onClick={copyWorkspaceId}
                 title="Copy workspace ID"
-                className="text-zinc-500 hover:text-zinc-200 shrink-0 p-0.5"
+                className="text-fg-3 hover:text-fg shrink-0 p-0.5"
               >
                 {copiedWsId ? (
-                  <Check className="w-3 h-3 text-emerald-400" />
+                  <Check className="w-3 h-3 text-success" />
                 ) : (
                   <Copy className="w-3 h-3" />
                 )}
@@ -489,12 +489,12 @@ export function AdminWorkspaceInspector({
               value={ticketInput}
               onChange={(e) => setTicketInput(e.target.value)}
               placeholder="Audit Ticket ID"
-              className="w-36 bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-zinc-100 placeholder:text-zinc-500 outline-none"
+              className="w-36 bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-fg placeholder:text-fg-3 outline-none"
             />
             <button
               type="button"
               onClick={loadWorkspace}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#16161A] hover:bg-white/[0.06] border border-white/[0.08] text-xs text-zinc-200"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-2 hover:bg-tint/[0.06] border border-tint/[0.08] text-xs text-fg"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Refresh
@@ -507,8 +507,8 @@ export function AdminWorkspaceInspector({
         <div
           className={`text-xs rounded-lg px-3.5 py-2.5 border ${
             actionBanner.type === 'ok'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-              : 'bg-red-500/10 border-red-500/20 text-red-300'
+              ? 'bg-emerald-500/10 border-emerald-500/20 text-success'
+              : 'bg-red-500/10 border-red-500/20 text-danger'
           }`}
         >
           {actionBanner.text}
@@ -516,7 +516,7 @@ export function AdminWorkspaceInspector({
       )}
 
       {/* Tabs */}
-      <div className="flex items-center gap-1.5 border-b border-white/[0.08] overflow-x-auto pb-2">
+      <div className="flex items-center gap-1.5 border-b border-tint/[0.08] overflow-x-auto pb-2">
         {tabs.map((t) => {
           const Icon = t.icon;
           const active = tab === t.id;
@@ -528,7 +528,7 @@ export function AdminWorkspaceInspector({
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
                 active
                   ? 'bg-[#2563EB] text-white'
-                  : 'text-zinc-400 hover:text-zinc-100 hover:bg-[#16161A]'
+                  : 'text-fg-3 hover:text-fg hover:bg-surface-2'
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -540,24 +540,24 @@ export function AdminWorkspaceInspector({
 
       {/* Tab 0: Errors & Bugs */}
       {tab === 'errors' && (
-        <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
+        <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
           <div className="flex items-center justify-between gap-2 min-w-0">
-            <h2 className="text-xs font-semibold text-zinc-200 truncate">
+            <h2 className="text-xs font-semibold text-fg truncate">
               Unified Error & Crash Feed ({errorEvents.length})
             </h2>
-            <span className="text-[11px] text-zinc-500 shrink-0">
+            <span className="text-[11px] text-fg-3 shrink-0">
               API 5xx · Auth/Billing 4xx · Client ErrorBoundaries
             </span>
           </div>
           {errorEvents.length === 0 ? (
-            <div className="py-8 text-center text-xs text-zinc-500 border border-white/[0.08] rounded-lg">
+            <div className="py-8 text-center text-xs text-fg-3 border border-tint/[0.08] rounded-lg">
               No error events recorded for this workspace.
             </div>
           ) : (
-            <div className="w-full max-w-full overflow-x-auto border border-white/[0.08] rounded-lg">
+            <div className="w-full max-w-full overflow-x-auto border border-tint/[0.08] rounded-lg">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[#16161A] border-b border-white/[0.08] text-[11px] text-zinc-400">
+                  <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] text-fg-3">
                     <th className="py-2 px-3">Time</th>
                     <th className="py-2 px-3">Source</th>
                     <th className="py-2 px-3">Route</th>
@@ -566,35 +566,35 @@ export function AdminWorkspaceInspector({
                     <th className="py-2 px-3">Correlation</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/[0.06]">
+                <tbody className="divide-y divide-tint/[0.06]">
                   {errorEvents.map((ev) => (
                     <tr key={ev.id}>
-                      <td className="py-2 px-3 tabular-nums whitespace-nowrap text-zinc-400">
+                      <td className="py-2 px-3 tabular-nums whitespace-nowrap text-fg-3">
                         {formatTs(ev.created_at)}
                       </td>
                       <td className="py-2 px-3 font-mono whitespace-nowrap">
                         <span
                           className={`text-[10px] px-1.5 py-0.5 rounded border ${
                             ev.source === 'client'
-                              ? 'bg-purple-500/10 text-purple-300 border-purple-500/20'
+                              ? 'bg-purple-500/10 text-violet2 border-purple-500/20'
                               : ev.source === 'worker'
-                              ? 'bg-amber-500/10 text-amber-300 border-amber-500/20'
-                              : 'bg-red-500/10 text-red-300 border-red-500/20'
+                              ? 'bg-amber-500/10 text-warning border-amber-500/20'
+                              : 'bg-red-500/10 text-danger border-red-500/20'
                           }`}
                         >
                           {ev.source}
                         </span>
                       </td>
-                      <td className="py-2 px-3 font-mono text-zinc-300 max-w-[180px] truncate">
+                      <td className="py-2 px-3 font-mono text-fg-2 max-w-[180px] truncate">
                         {ev.route || '—'}
                       </td>
-                      <td className="py-2 px-3 font-mono whitespace-nowrap text-zinc-300 tabular-nums">
+                      <td className="py-2 px-3 font-mono whitespace-nowrap text-fg-2 tabular-nums">
                         {ev.status_code || '—'} {ev.error_code || ''}
                       </td>
-                      <td className="py-2 px-3 text-red-300 max-w-[260px] truncate">
+                      <td className="py-2 px-3 text-danger max-w-[260px] truncate">
                         {ev.message}
                       </td>
-                      <td className="py-2 px-3 font-mono text-[11px] text-zinc-500 max-w-[120px] truncate">
+                      <td className="py-2 px-3 font-mono text-[11px] text-fg-3 max-w-[120px] truncate">
                         {ev.correlation_id || '—'}
                       </td>
                     </tr>
@@ -609,16 +609,16 @@ export function AdminWorkspaceInspector({
       {/* Tab 1: Dispatch & Campaigns */}
       {tab === 'dispatch' && (
         <div className="space-y-4 min-w-0">
-          <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
+          <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-              <h2 className="text-xs font-semibold text-zinc-200 truncate">
+              <h2 className="text-xs font-semibold text-fg truncate">
                 Campaigns ({data.dispatch.campaigns.length})
               </h2>
               <button
                 type="button"
                 onClick={handleRequeueJobs}
                 disabled={requeuing}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#16161A] hover:bg-white/[0.06] border border-white/[0.08] text-[11px] font-medium text-zinc-200"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-2 hover:bg-tint/[0.06] border border-tint/[0.08] text-[11px] font-medium text-fg"
               >
                 {requeuing ? (
                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -628,10 +628,10 @@ export function AdminWorkspaceInspector({
                 Requeue Failed / Stuck Jobs
               </button>
             </div>
-            <div className="w-full max-w-full overflow-x-auto border border-white/[0.08] rounded-lg">
+            <div className="w-full max-w-full overflow-x-auto border border-tint/[0.08] rounded-lg">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[#16161A] border-b border-white/[0.08] text-[11px] text-zinc-400">
+                  <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] text-fg-3">
                     <th className="py-2 px-3">Campaign</th>
                     <th className="py-2 px-3">Status</th>
                     <th className="py-2 px-3">Timezone & Window</th>
@@ -639,10 +639,10 @@ export function AdminWorkspaceInspector({
                     <th className="py-2 px-3 text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/[0.06]">
+                <tbody className="divide-y divide-tint/[0.06]">
                   {data.dispatch.campaigns.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-6 text-center text-zinc-500">
+                      <td colSpan={5} className="py-6 text-center text-fg-3">
                         No campaigns in this workspace.
                       </td>
                     </tr>
@@ -650,21 +650,21 @@ export function AdminWorkspaceInspector({
                     data.dispatch.campaigns.map((c) => (
                       <tr key={c.id}>
                         <td className="py-2 px-3 max-w-[200px]">
-                          <div className="text-zinc-100 font-medium truncate">{c.name}</div>
-                          <div className="text-[11px] font-mono text-zinc-500 truncate">{c.id}</div>
+                          <div className="text-fg font-medium truncate">{c.name}</div>
+                          <div className="text-[11px] font-mono text-fg-3 truncate">{c.id}</div>
                         </td>
                         <td className="py-2 px-3 font-mono whitespace-nowrap">{c.status}</td>
-                        <td className="py-2 px-3 tabular-nums whitespace-nowrap text-zinc-300">
+                        <td className="py-2 px-3 tabular-nums whitespace-nowrap text-fg-2">
                           {c.timezone} · {c.send_window_start}-{c.send_window_end}
                         </td>
-                        <td className="py-2 px-3 text-amber-300 max-w-[200px] truncate">
+                        <td className="py-2 px-3 text-warning max-w-[200px] truncate">
                           {c.pause_reason || '—'}
                         </td>
                         <td className="py-2 px-3 text-right whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => setEditingCampaignId(c.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#16161A] hover:bg-[#2563EB] border border-white/[0.08] text-[11px] text-zinc-200 hover:text-white transition-colors"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface-2 hover:bg-[#2563EB] border border-tint/[0.08] text-[11px] text-fg hover:text-fg transition-colors"
                           >
                             <SlidersHorizontal className="w-3 h-3" />
                             Inspect & Edit
@@ -678,14 +678,14 @@ export function AdminWorkspaceInspector({
             </div>
           </div>
 
-          <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
-            <h2 className="text-xs font-semibold text-zinc-200">
+          <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
+            <h2 className="text-xs font-semibold text-fg">
               Recent Send Attempts ({data.dispatch.send_attempts.length})
             </h2>
-            <div className="w-full max-w-full overflow-x-auto border border-white/[0.08] rounded-lg">
+            <div className="w-full max-w-full overflow-x-auto border border-tint/[0.08] rounded-lg">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[#16161A] border-b border-white/[0.08] text-[11px] text-zinc-400">
+                  <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] text-fg-3">
                     <th className="py-2 px-3">Time</th>
                     <th className="py-2 px-3">Status</th>
                     <th className="py-2 px-3">Provider Code</th>
@@ -693,27 +693,27 @@ export function AdminWorkspaceInspector({
                     <th className="py-2 px-3">Error</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/[0.06]">
+                <tbody className="divide-y divide-tint/[0.06]">
                   {data.dispatch.send_attempts.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-6 text-center text-zinc-500">
+                      <td colSpan={5} className="py-6 text-center text-fg-3">
                         No send_attempts recorded yet.
                       </td>
                     </tr>
                   ) : (
                     data.dispatch.send_attempts.map((a) => (
                       <tr key={a.id}>
-                        <td className="py-2 px-3 tabular-nums whitespace-nowrap text-zinc-400">
+                        <td className="py-2 px-3 tabular-nums whitespace-nowrap text-fg-3">
                           {formatTs(a.created_at)}
                         </td>
                         <td className="py-2 px-3 font-mono whitespace-nowrap">{a.status}</td>
-                        <td className="py-2 px-3 font-mono whitespace-nowrap text-zinc-300">
+                        <td className="py-2 px-3 font-mono whitespace-nowrap text-fg-2">
                           {a.provider_code || '—'}
                         </td>
                         <td className="py-2 px-3 tabular-nums whitespace-nowrap">
                           {a.latency_ms != null ? `${a.latency_ms}ms` : '—'}
                         </td>
-                        <td className="py-2 px-3 text-red-300 max-w-[240px] truncate">
+                        <td className="py-2 px-3 text-danger max-w-[240px] truncate">
                           {a.error_message || '—'}
                         </td>
                       </tr>
@@ -724,14 +724,14 @@ export function AdminWorkspaceInspector({
             </div>
           </div>
 
-          <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
-            <h2 className="text-xs font-semibold text-zinc-200">
+          <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
+            <h2 className="text-xs font-semibold text-fg">
               Job Events ({data.dispatch.job_events.length})
             </h2>
-            <div className="w-full max-w-full overflow-x-auto border border-white/[0.08] rounded-lg">
+            <div className="w-full max-w-full overflow-x-auto border border-tint/[0.08] rounded-lg">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[#16161A] border-b border-white/[0.08] text-[11px] text-zinc-400">
+                  <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] text-fg-3">
                     <th className="py-2 px-3">Time</th>
                     <th className="py-2 px-3">Queue</th>
                     <th className="py-2 px-3">State</th>
@@ -739,23 +739,23 @@ export function AdminWorkspaceInspector({
                     <th className="py-2 px-3">Error</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/[0.06]">
+                <tbody className="divide-y divide-tint/[0.06]">
                   {data.dispatch.job_events.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-6 text-center text-zinc-500">
+                      <td colSpan={5} className="py-6 text-center text-fg-3">
                         No job_events recorded yet.
                       </td>
                     </tr>
                   ) : (
                     data.dispatch.job_events.map((j) => (
                       <tr key={j.id}>
-                        <td className="py-2 px-3 tabular-nums whitespace-nowrap text-zinc-400">
+                        <td className="py-2 px-3 tabular-nums whitespace-nowrap text-fg-3">
                           {formatTs(j.created_at)}
                         </td>
                         <td className="py-2 px-3 font-mono">{j.queue}</td>
                         <td className="py-2 px-3 font-mono">{j.state}</td>
-                        <td className="py-2 px-3 font-mono text-zinc-400">{j.worker_id || '—'}</td>
-                        <td className="py-2 px-3 text-red-300 max-w-[240px] truncate">
+                        <td className="py-2 px-3 font-mono text-fg-3">{j.worker_id || '—'}</td>
+                        <td className="py-2 px-3 text-danger max-w-[240px] truncate">
                           {j.error_message || '—'}
                         </td>
                       </tr>
@@ -771,11 +771,11 @@ export function AdminWorkspaceInspector({
       {/* Tab 2: Inboxes & OAuth */}
       {tab === 'inboxes' && (
         <div className="space-y-4 min-w-0">
-          <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
+          <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
             <div className="flex items-center justify-between gap-3 min-w-0">
               <div className="flex items-center gap-2 min-w-0">
-                <Mail className="w-4 h-4 text-zinc-400 shrink-0" />
-                <h2 className="text-xs font-semibold text-zinc-200 truncate">
+                <Mail className="w-4 h-4 text-fg-3 shrink-0" />
+                <h2 className="text-xs font-semibold text-fg truncate">
                   Email Channel Diagnostics ({data.channels.email.accounts.length})
                 </h2>
                 <InfoHoverCard
@@ -783,14 +783,14 @@ export function AdminWorkspaceInspector({
                   description="Handshake tests run strictly server-side and return only pass/fail diagnostics without decrypted secrets."
                 />
               </div>
-              <div className="text-[11px] text-zinc-400 tabular-nums shrink-0">
+              <div className="text-[11px] text-fg-3 tabular-nums shrink-0">
                 {data.channels.email.quota.accountsUsed}/{data.channels.email.quota.accountsLimit} inboxes
               </div>
             </div>
 
             <div className="space-y-3">
               {data.channels.email.accounts.length === 0 ? (
-                <div className="py-6 text-center text-xs text-zinc-500 border border-white/[0.08] rounded-lg">
+                <div className="py-6 text-center text-xs text-fg-3 border border-tint/[0.08] rounded-lg">
                   No email accounts connected.
                 </div>
               ) : (
@@ -799,14 +799,14 @@ export function AdminWorkspaceInspector({
                   return (
                     <div
                       key={acc.id}
-                      className="bg-[#16161A] border border-white/[0.08] rounded-lg p-3.5 space-y-2.5 min-w-0"
+                      className="bg-surface-2 border border-tint/[0.08] rounded-lg p-3.5 space-y-2.5 min-w-0"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-zinc-100 truncate">
+                          <div className="text-xs font-semibold text-fg truncate">
                             {acc.address}
                           </div>
-                          <div className="text-[11px] font-mono text-zinc-400 truncate">
+                          <div className="text-[11px] font-mono text-fg-3 truncate">
                             {acc.provider} · {acc.espType || 'unknown'} ·{' '}
                             <span className="tabular-nums">
                               {acc.emailsSentToday}/{acc.dailySendLimit}
@@ -817,8 +817,8 @@ export function AdminWorkspaceInspector({
                           <span
                             className={`text-[11px] font-mono px-2 py-0.5 rounded border ${
                               acc.connectionStatus === 'connected' && acc.isActive
-                                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                                : 'bg-amber-500/10 text-amber-300 border-amber-500/20'
+                                ? 'bg-emerald-500/10 text-success border-emerald-500/20'
+                                : 'bg-amber-500/10 text-warning border-amber-500/20'
                             }`}
                           >
                             {acc.connectionStatus}
@@ -841,20 +841,20 @@ export function AdminWorkspaceInspector({
 
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
                         <div>
-                          <span className="text-zinc-500">Token Expiry: </span>
-                          <span className="text-zinc-200 tabular-nums">
+                          <span className="text-fg-3">Token Expiry: </span>
+                          <span className="text-fg tabular-nums">
                             {formatTs(acc.tokenExpiresAt)}
                           </span>
                         </div>
                         <div>
-                          <span className="text-zinc-500">Last Sync: </span>
-                          <span className="text-zinc-200 tabular-nums">
+                          <span className="text-fg-3">Last Sync: </span>
+                          <span className="text-fg tabular-nums">
                             {formatTs(acc.lastSyncedAt)}
                           </span>
                         </div>
                         <div>
-                          <span className="text-zinc-500">DNS: </span>
-                          <span className="text-zinc-200 font-mono">
+                          <span className="text-fg-3">DNS: </span>
+                          <span className="text-fg font-mono">
                             {acc.dnsHealth
                               ? `${(acc.dnsHealth as any).spf?.valid ? 'SPF✓' : 'SPF✕'} / ${
                                   (acc.dnsHealth as any).dkim?.valid ? 'DKIM✓' : 'DKIM✕'
@@ -865,13 +865,13 @@ export function AdminWorkspaceInspector({
                       </div>
 
                       {diag && (
-                        <pre className="p-2.5 rounded bg-[#09090B] border border-white/[0.08] text-[11px] font-mono text-zinc-300 overflow-x-auto">
+                        <pre className="p-2.5 rounded bg-canvas border border-tint/[0.08] text-[11px] font-mono text-fg-2 overflow-x-auto">
                           {JSON.stringify(diag, null, 2)}
                         </pre>
                       )}
 
                       {(acc.pauseReason || acc.lastError) && (
-                        <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded px-3 py-1.5">
+                        <div className="text-xs text-warning bg-amber-500/10 border border-amber-500/20 rounded px-3 py-1.5">
                           {acc.pauseReason || acc.lastError}
                         </div>
                       )}
@@ -882,36 +882,36 @@ export function AdminWorkspaceInspector({
             </div>
           </div>
 
-          <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
-            <h2 className="text-xs font-semibold text-zinc-200">
+          <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
+            <h2 className="text-xs font-semibold text-fg">
               Connection Events ({data.channels.email.recent_errors.length})
             </h2>
-            <div className="w-full max-w-full overflow-x-auto border border-white/[0.08] rounded-lg">
+            <div className="w-full max-w-full overflow-x-auto border border-tint/[0.08] rounded-lg">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[#16161A] border-b border-white/[0.08] text-[11px] text-zinc-400">
+                  <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] text-fg-3">
                     <th className="py-2 px-3">Time</th>
                     <th className="py-2 px-3">Event</th>
                     <th className="py-2 px-3">Code</th>
                     <th className="py-2 px-3">Message</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/[0.06]">
+                <tbody className="divide-y divide-tint/[0.06]">
                   {data.channels.email.recent_errors.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="py-6 text-center text-zinc-500">
+                      <td colSpan={4} className="py-6 text-center text-fg-3">
                         No connection errors recorded.
                       </td>
                     </tr>
                   ) : (
                     data.channels.email.recent_errors.map((ev) => (
                       <tr key={ev.id}>
-                        <td className="py-2 px-3 tabular-nums whitespace-nowrap text-zinc-400">
+                        <td className="py-2 px-3 tabular-nums whitespace-nowrap text-fg-3">
                           {formatTs(ev.createdAt)}
                         </td>
                         <td className="py-2 px-3 font-mono">{ev.eventType}</td>
-                        <td className="py-2 px-3 font-mono text-zinc-300">{ev.errorCode || '—'}</td>
-                        <td className="py-2 px-3 text-red-300 max-w-[300px] truncate">
+                        <td className="py-2 px-3 font-mono text-fg-2">{ev.errorCode || '—'}</td>
+                        <td className="py-2 px-3 text-danger max-w-[300px] truncate">
                           {ev.errorMessage || '—'}
                         </td>
                       </tr>
@@ -928,9 +928,9 @@ export function AdminWorkspaceInspector({
       {tab === 'billing' && (
         <div className="space-y-4 min-w-0">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 text-xs min-w-0">
+            <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 text-xs min-w-0">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-semibold text-zinc-200">Subscription & Force Sync</h2>
+                <h2 className="font-semibold text-fg">Subscription & Force Sync</h2>
                 <button
                   type="button"
                   onClick={handleBillingReconcile}
@@ -946,16 +946,16 @@ export function AdminWorkspaceInspector({
                 </button>
               </div>
               <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                <span className="text-zinc-500">Plan:</span>
-                <span className="font-mono text-zinc-200">{sub?.plan_slug || 'free'}</span>
-                <span className="text-zinc-500">Status:</span>
-                <span className="font-mono text-zinc-200">{sub?.subscription_status || 'free'}</span>
-                <span className="text-zinc-500">Razorpay Sub ID:</span>
-                <span className="font-mono text-zinc-300 truncate">
+                <span className="text-fg-3">Plan:</span>
+                <span className="font-mono text-fg">{sub?.plan_slug || 'free'}</span>
+                <span className="text-fg-3">Status:</span>
+                <span className="font-mono text-fg">{sub?.subscription_status || 'free'}</span>
+                <span className="text-fg-3">Razorpay Sub ID:</span>
+                <span className="font-mono text-fg-2 truncate">
                   {sub?.razorpay_subscription_id || '—'}
                 </span>
-                <span className="text-zinc-500">Credit Balance:</span>
-                <span className="tabular-nums text-zinc-200">
+                <span className="text-fg-3">Credit Balance:</span>
+                <span className="tabular-nums text-fg">
                   ₹{((Number(profile?.credit_balance_paise || 0)) / 100).toFixed(2)}
                 </span>
               </div>
@@ -963,14 +963,14 @@ export function AdminWorkspaceInspector({
 
             <form
               onSubmit={handleGrantOverride}
-              className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 text-xs min-w-0"
+              className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 text-xs min-w-0"
             >
-              <h2 className="font-semibold text-zinc-200">Time-Boxed Entitlement Override</h2>
+              <h2 className="font-semibold text-fg">Time-Boxed Entitlement Override</h2>
               <div className="grid grid-cols-2 gap-2">
                 <select
                   value={overridePlan}
                   onChange={(e) => setOverridePlan(e.target.value)}
-                  className="min-w-0 truncate pr-8 bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 outline-none"
+                  className="min-w-0 truncate pr-8 bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg outline-none"
                 >
                   <option value="basic_monthly">basic_monthly</option>
                   <option value="pro_monthly">pro_monthly</option>
@@ -983,7 +983,7 @@ export function AdminWorkspaceInspector({
                   value={overrideHours}
                   onChange={(e) => setOverrideHours(Number(e.target.value))}
                   placeholder="Hours (72)"
-                  className="bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 tabular-nums outline-none"
+                  className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg tabular-nums outline-none"
                 />
               </div>
               <div className="flex items-center gap-2">
@@ -992,12 +992,12 @@ export function AdminWorkspaceInspector({
                   value={overrideReason}
                   onChange={(e) => setOverrideReason(e.target.value)}
                   placeholder="Override reason (required)"
-                  className="flex-1 min-w-0 bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 outline-none"
+                  className="flex-1 min-w-0 bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg outline-none"
                 />
                 <button
                   type="submit"
                   disabled={grantingOverride}
-                  className="px-3 py-1.5 rounded-lg bg-[#16161A] hover:bg-white/[0.08] border border-white/[0.12] text-xs font-medium text-zinc-100 shrink-0"
+                  className="px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-tint/[0.08] border border-tint/[0.12] text-xs font-medium text-fg shrink-0"
                 >
                   {grantingOverride ? 'Granting...' : 'Grant Override'}
                 </button>
@@ -1006,21 +1006,21 @@ export function AdminWorkspaceInspector({
           </div>
 
           {overrides.length > 0 && (
-            <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-2">
-              <h2 className="text-xs font-semibold text-zinc-200">
+            <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-2">
+              <h2 className="text-xs font-semibold text-fg">
                 Active & Historical Overrides ({overrides.length})
               </h2>
               <div className="space-y-1.5">
                 {overrides.map((ov) => (
                   <div
                     key={ov.id}
-                    className="flex items-center justify-between gap-3 bg-[#16161A] border border-white/[0.06] rounded px-3 py-2 text-xs"
+                    className="flex items-center justify-between gap-3 bg-surface-2 border border-tint/[0.06] rounded px-3 py-2 text-xs"
                   >
                     <div className="min-w-0">
-                      <span className="font-mono text-blue-300">{ov.plan_tier}</span>
-                      <span className="text-zinc-400"> · {ov.reason}</span>
+                      <span className="font-mono text-brand">{ov.plan_tier}</span>
+                      <span className="text-fg-3"> · {ov.reason}</span>
                     </div>
-                    <span className="text-[11px] text-zinc-400 tabular-nums shrink-0">
+                    <span className="text-[11px] text-fg-3 tabular-nums shrink-0">
                       Expires {formatTs(ov.expires_at)}
                     </span>
                   </div>
@@ -1029,13 +1029,13 @@ export function AdminWorkspaceInspector({
             </div>
           )}
 
-          <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
-            <h2 className="text-xs font-semibold text-zinc-200">
+          <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
+            <h2 className="text-xs font-semibold text-fg">
               Razorpay Webhook Events ({data.billing.webhook_events.length})
             </h2>
             <div className="space-y-2">
               {data.billing.webhook_events.length === 0 ? (
-                <div className="py-6 text-center text-xs text-zinc-500 border border-white/[0.08] rounded-lg">
+                <div className="py-6 text-center text-xs text-fg-3 border border-tint/[0.08] rounded-lg">
                   No billing webhook events logged for this workspace.
                 </div>
               ) : (
@@ -1045,27 +1045,27 @@ export function AdminWorkspaceInspector({
                   return (
                     <div
                       key={ev.id}
-                      className="bg-[#16161A] border border-white/[0.08] rounded-lg overflow-hidden"
+                      className="bg-surface-2 border border-tint/[0.08] rounded-lg overflow-hidden"
                     >
                       <button
                         type="button"
                         onClick={() => toggleExpanded(key)}
-                        className="w-full px-3.5 py-2 flex items-center justify-between gap-3 text-left text-xs hover:bg-white/[0.02]"
+                        className="w-full px-3.5 py-2 flex items-center justify-between gap-3 text-left text-xs hover:bg-tint/[0.02]"
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           {open ? (
-                            <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                            <ChevronDown className="w-3.5 h-3.5 text-fg-3 shrink-0" />
                           ) : (
-                            <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                            <ChevronRight className="w-3.5 h-3.5 text-fg-3 shrink-0" />
                           )}
-                          <span className="font-mono text-zinc-100 truncate">{ev.event_type}</span>
+                          <span className="font-mono text-fg truncate">{ev.event_type}</span>
                         </div>
-                        <span className="text-[11px] text-zinc-400 tabular-nums shrink-0">
+                        <span className="text-[11px] text-fg-3 tabular-nums shrink-0">
                           {formatTs(ev.created_at)}
                         </span>
                       </button>
                       {open && (
-                        <pre className="p-3 bg-[#09090B] border-t border-white/[0.08] text-[11px] font-mono text-zinc-300 overflow-x-auto">
+                        <pre className="p-3 bg-canvas border-t border-tint/[0.08] text-[11px] font-mono text-fg-2 overflow-x-auto">
                           {JSON.stringify(ev.raw_payload, null, 2)}
                         </pre>
                       )}
@@ -1080,12 +1080,12 @@ export function AdminWorkspaceInspector({
 
       {/* Tab 4: Config History */}
       {tab === 'history' && (
-        <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
-          <h2 className="text-xs font-semibold text-zinc-200">
+        <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
+          <h2 className="text-xs font-semibold text-fg">
             Config History ({data.config_history.length})
           </h2>
           {data.config_history.length === 0 ? (
-            <div className="py-6 text-center text-xs text-zinc-500 border border-white/[0.08] rounded-lg">
+            <div className="py-6 text-center text-xs text-fg-3 border border-tint/[0.08] rounded-lg">
               No configuration mutations recorded yet.
             </div>
           ) : (
@@ -1096,34 +1096,34 @@ export function AdminWorkspaceInspector({
                 return (
                   <div
                     key={ch.id}
-                    className="bg-[#16161A] border border-white/[0.08] rounded-lg overflow-hidden"
+                    className="bg-surface-2 border border-tint/[0.08] rounded-lg overflow-hidden"
                   >
                     <button
                       type="button"
                       onClick={() => toggleExpanded(key)}
-                      className="w-full px-3.5 py-2 flex items-center justify-between gap-3 text-left text-xs hover:bg-white/[0.02]"
+                      className="w-full px-3.5 py-2 flex items-center justify-between gap-3 text-left text-xs hover:bg-tint/[0.02]"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         {open ? (
-                          <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                          <ChevronDown className="w-3.5 h-3.5 text-fg-3 shrink-0" />
                         ) : (
-                          <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                          <ChevronRight className="w-3.5 h-3.5 text-fg-3 shrink-0" />
                         )}
-                        <span className="font-mono text-zinc-100">{ch.table_name}</span>
-                        <span className="text-[11px] font-mono text-zinc-500 truncate">
+                        <span className="font-mono text-fg">{ch.table_name}</span>
+                        <span className="text-[11px] font-mono text-fg-3 truncate">
                           {ch.record_id}
                         </span>
                       </div>
-                      <span className="text-[11px] text-zinc-400 tabular-nums shrink-0">
+                      <span className="text-[11px] text-fg-3 tabular-nums shrink-0">
                         {formatTs(ch.created_at)}
                       </span>
                     </button>
                     {open && (
-                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 p-3 bg-[#09090B] border-t border-white/[0.08]">
-                        <pre className="text-[11px] font-mono text-zinc-300 overflow-x-auto">
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 p-3 bg-canvas border-t border-tint/[0.08]">
+                        <pre className="text-[11px] font-mono text-fg-2 overflow-x-auto">
                           {JSON.stringify(ch.old_data, null, 2)}
                         </pre>
-                        <pre className="text-[11px] font-mono text-zinc-300 overflow-x-auto">
+                        <pre className="text-[11px] font-mono text-fg-2 overflow-x-auto">
                           {JSON.stringify(ch.new_data, null, 2)}
                         </pre>
                       </div>
@@ -1138,13 +1138,13 @@ export function AdminWorkspaceInspector({
 
       {/* Tab 5: Leads (PII Masked) */}
       {tab === 'leads' && (
-        <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-4 min-w-0">
+        <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-4 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
             <div className="min-w-0">
-              <h2 className="text-xs font-semibold text-zinc-200 truncate">
+              <h2 className="text-xs font-semibold text-fg truncate">
                 Workspace Leads ({data.leads.length})
               </h2>
-              <p className="text-[11px] text-zinc-500 truncate">
+              <p className="text-[11px] text-fg-3 truncate">
                 Masked by default; revealing PII records an audited workspace.reveal_pii event.
               </p>
             </div>
@@ -1164,7 +1164,7 @@ export function AdminWorkspaceInspector({
           </div>
 
           {piiRevealedAt && (
-            <div className="flex items-center gap-2 text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+            <div className="flex items-center gap-2 text-xs text-warning bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
               <ShieldAlert className="w-4 h-4 shrink-0" />
               <span className="tabular-nums">
                 PII revealed at {formatTs(piiRevealedAt)} — audited as workspace.reveal_pii.
@@ -1172,10 +1172,10 @@ export function AdminWorkspaceInspector({
             </div>
           )}
 
-          <div className="w-full max-w-full overflow-x-auto border border-white/[0.08] rounded-lg">
+          <div className="w-full max-w-full overflow-x-auto border border-tint/[0.08] rounded-lg">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-[#16161A] border-b border-white/[0.08] text-[11px] text-zinc-400">
+                <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] text-fg-3">
                   <th className="py-2 px-3">Email</th>
                   <th className="py-2 px-3">Name</th>
                   <th className="py-2 px-3">Company</th>
@@ -1183,25 +1183,25 @@ export function AdminWorkspaceInspector({
                   <th className="py-2 px-3">Verification</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.06]">
+              <tbody className="divide-y divide-tint/[0.06]">
                 {data.leads.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-6 text-center text-zinc-500">
+                    <td colSpan={5} className="py-6 text-center text-fg-3">
                       No leads found in this workspace.
                     </td>
                   </tr>
                 ) : (
                   data.leads.map((lead) => (
                     <tr key={lead.id}>
-                      <td className="py-2 px-3 font-mono text-zinc-200">{lead.email}</td>
-                      <td className="py-2 px-3 text-zinc-300">
+                      <td className="py-2 px-3 font-mono text-fg">{lead.email}</td>
+                      <td className="py-2 px-3 text-fg-2">
                         {[lead.first_name, lead.last_name].filter(Boolean).join(' ') || '—'}
                       </td>
-                      <td className="py-2 px-3 text-zinc-400">{lead.company || '—'}</td>
-                      <td className="py-2 px-3 text-zinc-400">{lead.job_title || '—'}</td>
+                      <td className="py-2 px-3 text-fg-3">{lead.company || '—'}</td>
+                      <td className="py-2 px-3 text-fg-3">{lead.job_title || '—'}</td>
                       <td className="py-2 px-3 font-mono">
                         {lead.verification_status === 'valid' ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-400">
+                          <span className="inline-flex items-center gap-1 text-success">
                             <CheckCircle2 className="w-3 h-3" />
                             valid
                           </span>

@@ -88,55 +88,55 @@ export function AdminAuditLogView() {
     <div className="space-y-5 min-w-0">
       <div className="min-w-0">
         <div className="flex items-center gap-2 min-w-0">
-          <ClipboardList className="w-4 h-4 text-zinc-400 shrink-0" />
-          <h1 className="text-lg font-semibold text-zinc-100 truncate">Immutable Admin Audit Log</h1>
+          <ClipboardList className="w-4 h-4 text-fg-3 shrink-0" />
+          <h1 className="text-lg font-semibold text-fg truncate">Immutable Admin Audit Log</h1>
           <InfoHoverCard
             title="Append-Only Guarantee"
             description="ops.admin_audit_logs revokes UPDATE/DELETE/TRUNCATE and blocks row mutation triggers at Postgres level."
           />
         </div>
-        <p className="text-xs text-zinc-400 truncate">
+        <p className="text-xs text-fg-3 truncate">
           Every /api/admin call records actor identity, target workspace, ticket, IP, and state diffs.
         </p>
       </div>
 
       {error && (
-        <div className="bg-red-500/10 border border-red-500/20 text-red-300 text-xs rounded-lg px-4 py-3">
+        <div className="bg-red-500/10 border border-red-500/20 text-danger text-xs rounded-lg px-4 py-3">
           {error}
         </div>
       )}
 
       <form
         onSubmit={handleFilterSubmit}
-        className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
+        className="bg-surface border border-tint/[0.08] rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
       >
         <input
           type="text"
           value={actionFilter}
           onChange={(e) => setActionFilter(e.target.value)}
           placeholder="Filter action (e.g. reveal_pii)"
-          className="bg-[#16161A] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
+          className="bg-surface-2 border border-tint/[0.08] rounded-lg px-3 py-1.5 text-xs text-fg placeholder:text-fg-3 outline-none"
         />
         <input
           type="text"
           value={adminEmailFilter}
           onChange={(e) => setAdminEmailFilter(e.target.value)}
           placeholder="Admin email"
-          className="bg-[#16161A] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
+          className="bg-surface-2 border border-tint/[0.08] rounded-lg px-3 py-1.5 text-xs text-fg placeholder:text-fg-3 outline-none"
         />
         <input
           type="text"
           value={workspaceFilter}
           onChange={(e) => setWorkspaceFilter(e.target.value)}
           placeholder="Workspace UUID"
-          className="bg-[#16161A] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none font-mono"
+          className="bg-surface-2 border border-tint/[0.08] rounded-lg px-3 py-1.5 text-xs text-fg placeholder:text-fg-3 outline-none font-mono"
         />
         <input
           type="text"
           value={ticketFilter}
           onChange={(e) => setTicketFilter(e.target.value)}
           placeholder="Ticket ID"
-          className="bg-[#16161A] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
+          className="bg-surface-2 border border-tint/[0.08] rounded-lg px-3 py-1.5 text-xs text-fg placeholder:text-fg-3 outline-none"
         />
         <button
           type="submit"
@@ -147,11 +147,11 @@ export function AdminAuditLogView() {
         </button>
       </form>
 
-      <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 min-w-0">
-        <div className="w-full max-w-full overflow-x-auto border border-white/[0.08] rounded-lg">
+      <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 min-w-0">
+        <div className="w-full max-w-full overflow-x-auto border border-tint/[0.08] rounded-lg">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
-              <tr className="bg-[#16161A] border-b border-white/[0.08] text-[11px] text-zinc-400">
+              <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] text-fg-3">
                 <th className="py-2.5 px-3">Timestamp</th>
                 <th className="py-2.5 px-3">Admin</th>
                 <th className="py-2.5 px-3">Action</th>
@@ -160,10 +160,10 @@ export function AdminAuditLogView() {
                 <th className="py-2.5 px-3 text-right">State</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.06]">
+            <tbody className="divide-y divide-tint/[0.06]">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-zinc-400">
+                  <td colSpan={6} className="py-10 text-center text-fg-3">
                     <span className="inline-flex items-center gap-2">
                       <Loader2 className="w-4 h-4 animate-spin" />
                       Loading audit logs...
@@ -172,7 +172,7 @@ export function AdminAuditLogView() {
                 </tr>
               ) : logs.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-zinc-500">
+                  <td colSpan={6} className="py-10 text-center text-fg-3">
                     No matching audit records.
                   </td>
                 </tr>
@@ -182,21 +182,21 @@ export function AdminAuditLogView() {
                   const open = expandedIds.has(row.id);
                   return (
                     <React.Fragment key={row.id}>
-                      <tr className="hover:bg-white/[0.02]">
-                        <td className="py-2.5 px-3 tabular-nums whitespace-nowrap text-zinc-400">
+                      <tr className="hover:bg-tint/[0.02]">
+                        <td className="py-2.5 px-3 tabular-nums whitespace-nowrap text-fg-3">
                           {formatTs(row.created_at)}
                         </td>
-                        <td className="py-2.5 px-3 max-w-[180px] truncate text-zinc-200">
+                        <td className="py-2.5 px-3 max-w-[180px] truncate text-fg">
                           {row.admin_email}
                         </td>
-                        <td className="py-2.5 px-3 font-mono text-blue-300 whitespace-nowrap">
+                        <td className="py-2.5 px-3 font-mono text-brand whitespace-nowrap">
                           {row.action}
                         </td>
                         <td className="py-2.5 px-3 font-mono text-[11px] whitespace-nowrap">
                           {row.target_workspace_id ? (
                             <Link
                               href={`/admin/email/workspaces/${row.target_workspace_id}`}
-                              className="text-zinc-300 hover:text-white underline decoration-white/20"
+                              className="text-fg-2 hover:text-fg underline decoration-white/20"
                             >
                               {row.target_workspace_id.slice(0, 8)}…
                             </Link>
@@ -204,7 +204,7 @@ export function AdminAuditLogView() {
                             '—'
                           )}
                         </td>
-                        <td className="py-2.5 px-3 max-w-[260px] truncate text-zinc-400">
+                        <td className="py-2.5 px-3 max-w-[260px] truncate text-fg-3">
                           {[row.ticket_id, row.reason].filter(Boolean).join(' · ') || '—'}
                         </td>
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
@@ -212,7 +212,7 @@ export function AdminAuditLogView() {
                             <button
                               type="button"
                               onClick={() => toggleRow(row.id)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#16161A] border border-white/[0.08] text-[11px] text-zinc-300 hover:text-white"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-2 border border-tint/[0.08] text-[11px] text-fg-2 hover:text-fg"
                             >
                               {open ? (
                                 <ChevronDown className="w-3 h-3" />
@@ -222,27 +222,27 @@ export function AdminAuditLogView() {
                               JSON
                             </button>
                           ) : (
-                            <span className="text-zinc-600">—</span>
+                            <span className="text-fg-4">—</span>
                           )}
                         </td>
                       </tr>
                       {open && hasDiff && (
                         <tr>
-                          <td colSpan={6} className="p-3 bg-[#09090B]">
+                          <td colSpan={6} className="p-3 bg-canvas">
                             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                               <div className="min-w-0">
-                                <div className="text-[10px] font-mono uppercase text-zinc-500 mb-1">
+                                <div className="text-[10px] font-mono uppercase text-fg-3 mb-1">
                                   before_state
                                 </div>
-                                <pre className="text-[11px] font-mono text-zinc-300 overflow-x-auto">
+                                <pre className="text-[11px] font-mono text-fg-2 overflow-x-auto">
                                   {JSON.stringify(row.before_state, null, 2)}
                                 </pre>
                               </div>
                               <div className="min-w-0">
-                                <div className="text-[10px] font-mono uppercase text-zinc-500 mb-1">
+                                <div className="text-[10px] font-mono uppercase text-fg-3 mb-1">
                                   after_state
                                 </div>
-                                <pre className="text-[11px] font-mono text-zinc-300 overflow-x-auto">
+                                <pre className="text-[11px] font-mono text-fg-2 overflow-x-auto">
                                   {JSON.stringify(row.after_state, null, 2)}
                                 </pre>
                               </div>

@@ -70,7 +70,7 @@ export function AiKeyCard({ compact = false }: { compact?: boolean }) {
                         const Icon = I as typeof Brain;
                         return (
                             <div key={t as string} className="glass-inset rounded-xl p-3.5">
-                                <p className="flex items-center gap-2 text-[13px] font-semibold text-white">
+                                <p className="flex items-center gap-2 text-[13px] font-semibold text-fg">
                                     <Icon size={14} className="text-[#A78BFA]" /> {t as string}
                                 </p>
                                 <p className="mt-1 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>{d as string}</p>
@@ -86,9 +86,9 @@ export function AiKeyCard({ compact = false }: { compact?: boolean }) {
                         <Badge tone="green" dot>
                             Connected
                         </Badge>
-                        <span className="text-[13px] text-white">
-                            {saved === "anthropic" ? "Anthropic (Claude)" : "OpenAI"} · <span className="font-mono text-white/60">{rec.masked?.apiKey ?? "••••"}</span>
-                            {rec.masked?.model || rec.values?.model ? <span className="text-white/50"> · {rec.values?.model ?? rec.masked?.model}</span> : null}
+                        <span className="text-[13px] text-fg">
+                            {saved === "anthropic" ? "Anthropic (Claude)" : "OpenAI"} · <span className="font-mono text-fg-2">{rec.masked?.apiKey ?? "••••"}</span>
+                            {rec.masked?.model || rec.values?.model ? <span className="text-fg-3"> · {rec.values?.model ?? rec.masked?.model}</span> : null}
                         </span>
                     </div>
                     <Button
@@ -104,11 +104,11 @@ export function AiKeyCard({ compact = false }: { compact?: boolean }) {
 
             <div className="grid gap-3 sm:grid-cols-2">
                 <ChoiceCard accent="#D97757" selected={provider === "anthropic"} onClick={() => (setProvider("anthropic"), setModel("claude-opus-5-5"))}>
-                    <p className="text-[13.5px] font-semibold text-white">Anthropic (Claude)</p>
+                    <p className="text-[13.5px] font-semibold text-fg">Anthropic (Claude)</p>
                     <p className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>Recommended. Best at reading real phone conversations.</p>
                 </ChoiceCard>
                 <ChoiceCard accent="#10A37F" selected={provider === "openai"} onClick={() => (setProvider("openai"), setModel(OPENAI_DEFAULT))}>
-                    <p className="text-[13.5px] font-semibold text-white">OpenAI</p>
+                    <p className="text-[13.5px] font-semibold text-fg">OpenAI</p>
                     <p className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>Use it if you already pay for OpenAI.</p>
                 </ChoiceCard>
             </div>
@@ -134,7 +134,7 @@ export function AiKeyCard({ compact = false }: { compact?: boolean }) {
                     <p className="text-[12px]" style={{ color: "var(--text-3)" }}>We don&apos;t have a price for this model; check your provider&apos;s pricing page.</p>
                 ) : (
                     <div className="glass-inset rounded-xl px-3.5 py-2.5 text-[12.5px]" style={{ color: "var(--text-2)" }}>
-                        <b className="text-white">Rough cost with this model:</b> ~{usd(per)} per answered call · ~{usd(per * 1000)} per 1,000 answered calls. Voicemails and unanswered calls cost nothing.
+                        <b className="text-fg">Rough cost with this model:</b> ~{usd(per)} per answered call · ~{usd(per * 1000)} per 1,000 answered calls. Voicemails and unanswered calls cost nothing.
                     </div>
                 );
             })()}
@@ -143,7 +143,7 @@ export function AiKeyCard({ compact = false }: { compact?: boolean }) {
                 <Button variant="primary" icon={ShieldCheck} loading={busy} disabled={key.trim().length < 10 || !finalModel} onClick={save}>
                     Verify &amp; connect
                 </Button>
-                <a className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[#C4B5FD] hover:underline" href={provider === "anthropic" ? "https://console.anthropic.com/settings/keys" : "https://platform.openai.com/api-keys"} target="_blank" rel="noreferrer">
+                <a className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-violet2 hover:underline" href={provider === "anthropic" ? "https://console.anthropic.com/settings/keys" : "https://platform.openai.com/api-keys"} target="_blank" rel="noreferrer">
                     Get a key <ExternalLink size={12} />
                 </a>
             </div>

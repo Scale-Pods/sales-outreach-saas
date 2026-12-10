@@ -43,27 +43,27 @@ export function ErrorScreen({
     fullScreen?: boolean;
     footer?: ReactNode;
 }) {
-    const color = tone === "red" ? "#F87171" : tone === "amber" ? "#FBBF24" : "#60A5FA";
+    const color = tone === "red" ? "#EF4444" : tone === "amber" ? "#D97706" : "#3B82F6";
     const card = (
         <div className="relative w-full max-w-[620px]">
             {code && (
                 <p
                     aria-hidden
-                    className="pointer-events-none absolute -top-[104px] left-1/2 -translate-x-1/2 select-none text-[120px] font-black leading-none tracking-[-0.06em] sm:-top-[136px] sm:text-[160px]"
-                    style={{ background: `linear-gradient(180deg, ${color}66, ${color}08 90%)`, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}
+                    className="pointer-events-none absolute -top-[104px] left-1/2 -translate-x-1/2 select-none text-[120px] font-semibold leading-none tracking-[-0.06em] sm:-top-[136px] sm:text-[160px]"
+                    style={{ color }}
                 >
                     {code}
                 </p>
             )}
             <div className="glass-strong sp-rise relative rounded-3xl p-7 sm:p-9">
                 <span className="mb-5 flex h-12 w-12 items-center justify-center rounded-2xl" style={{ background: `${color}1F`, border: `1px solid ${color}55` }}>
-                    <Icon size={22} className="text-white" />
+                    <Icon size={22} className="text-fg" />
                 </span>
-                <p className="text-[11px] font-bold uppercase tracking-[0.16em]" style={{ color }}>
+                <p className="text-[11px] font-medium " style={{ color }}>
                     {eyebrow}
                 </p>
-                <h1 className="mt-2 text-[24px] font-semibold leading-tight tracking-[-0.02em] text-white sm:text-[28px]">{title}</h1>
-                <div className="mt-3 text-[14px] leading-relaxed" style={{ color: "rgba(235,238,245,0.68)" }}>
+                <h1 className="mt-2 text-[24px] font-semibold leading-tight tracking-[-0.02em] text-fg sm:text-[28px]">{title}</h1>
+                <div className="mt-3 text-[14px] leading-relaxed" style={{ color: "rgb(var(--fg-2))" }}>
                     {message}
                 </div>
 
@@ -88,15 +88,15 @@ export function ErrorScreen({
                 </div>
 
                 {links && links.length > 0 && (
-                    <div className="mt-7 border-t pt-5" style={{ borderColor: "rgba(255,255,255,0.08)" }}>
-                        <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/40">Popular places</p>
+                    <div className="mt-7 border-t pt-5" style={{ borderColor: "rgb(var(--tint) / 0.08)" }}>
+                        <p className="mb-3 text-[11px] font-medium text-fg-3">Popular places</p>
                         <div className="grid gap-2 sm:grid-cols-2">
                             {links.map((l) => (
                                 <Link key={l.href} href={l.href} className="glass-inset glass-hover flex items-center gap-3 rounded-xl px-3.5 py-2.5">
-                                    {l.icon && <l.icon size={15} className="shrink-0 text-white/60" />}
+                                    {l.icon && <l.icon size={15} className="shrink-0 text-fg-2" />}
                                     <span className="min-w-0">
-                                        <span className="block truncate text-[13px] font-medium text-white">{l.label}</span>
-                                        {l.hint && <span className="block truncate text-[11.5px] text-white/45">{l.hint}</span>}
+                                        <span className="block truncate text-[13px] font-medium text-fg">{l.label}</span>
+                                        {l.hint && <span className="block truncate text-[11.5px] text-fg-3">{l.hint}</span>}
                                     </span>
                                 </Link>
                             ))}
@@ -118,12 +118,12 @@ export function ErrorScreen({
                 <Link href="/" aria-label="ScalePods home">
                     <Logo size={30} />
                 </Link>
-                <Link href="/dashboard/support" className="text-[12.5px] font-medium text-white/55 hover:text-white">
+                <Link href="/dashboard/support" className="text-[12.5px] font-medium text-fg-2 hover:text-fg">
                     Help & support
                 </Link>
             </header>
             <main className="flex flex-1 items-center justify-center px-4 pb-16 pt-24">{card}</main>
-            <footer className="pb-6 text-center text-[11px] text-white/30">© {new Date().getFullYear()} ScalePods · support@scalepods.co</footer>
+            <footer className="pb-6 text-center text-[11px] text-fg-4">© {new Date().getFullYear()} ScalePods · support@scalepods.co</footer>
         </div>
     );
 }
@@ -134,12 +134,12 @@ function TechInfo({ reference, details }: { reference?: string; details?: string
         .filter(Boolean)
         .join("\n");
     return (
-        <div className="mt-6 rounded-xl px-3.5 py-3 text-[12px]" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
+        <div className="mt-6 rounded-xl px-3.5 py-3 text-[12px]" style={{ background: "rgb(var(--tint) / 0.03)", border: "1px solid rgb(var(--tint) / 0.07)" }}>
             <div className="flex items-center justify-between gap-3">
-                <span className="text-white/50">
+                <span className="text-fg-3">
                     {reference ? (
                         <>
-                            Reference <code className="font-mono text-white/80">{reference}</code>
+                            Reference <code className="font-mono text-fg">{reference}</code>
                         </>
                     ) : (
                         "Technical details"
@@ -153,15 +153,15 @@ function TechInfo({ reference, details }: { reference?: string; details?: string
                             setTimeout(() => setCopied(false), 1800);
                         });
                     }}
-                    className="inline-flex items-center gap-1.5 font-medium text-white/60 hover:text-white"
+                    className="inline-flex items-center gap-1.5 font-medium text-fg-2 hover:text-fg"
                 >
                     {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? "Copied" : "Copy for support"}
                 </button>
             </div>
             {details && (
                 <details className="mt-2">
-                    <summary className="cursor-pointer text-white/40 hover:text-white/70">Show error message</summary>
-                    <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[11.5px] text-white/60">{details}</pre>
+                    <summary className="cursor-pointer text-fg-3 hover:text-fg-2">Show error message</summary>
+                    <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[11.5px] text-fg-2">{details}</pre>
                 </details>
             )}
         </div>

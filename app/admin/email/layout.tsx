@@ -18,7 +18,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   try {
     await requirePlatformAdmin('workspace.inspect');
     // the developer portal (app/admin/layout.tsx) draws the sidebar; this layout only adds the 2FA gate
-    return <div className="text-zinc-100">{children}</div>;
+    return <div className="text-fg">{children}</div>;
   } catch (err) {
     if (err instanceof AdminAuthError) {
       if (err.statusCode === 401) {

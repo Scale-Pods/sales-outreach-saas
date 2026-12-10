@@ -202,7 +202,7 @@ export function DateRangePicker({
                     <div className="p-2.5 border-t border-[var(--glass-border)] flex items-center justify-end gap-2 bg-[var(--fill-quaternary)]">
                         <button
                             onClick={handleClear}
-                            className="mr-auto px-3 py-1 rounded-[6px] text-[11px] font-semibold text-red-400 hover:bg-red-500/10 transition-colors"
+                            className="mr-auto px-3 py-1 rounded-[6px] text-[11px] font-semibold text-danger hover:bg-red-500/10 transition-colors"
                         >
                             Clear
                         </button>
@@ -214,7 +214,7 @@ export function DateRangePicker({
                         </button>
                         <button
                             onClick={handleApply}
-                            className="px-4 py-1 rounded-[6px] text-[11px] font-semibold text-white bg-[var(--blue)] hover:opacity-90 transition-opacity shadow-sm"
+                            className="px-4 py-1 rounded-[6px] text-[11px] font-semibold text-fg bg-[var(--blue)] hover:opacity-90 transition-opacity shadow-sm"
                         >
                             Apply
                         </button>

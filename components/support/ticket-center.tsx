@@ -154,35 +154,35 @@ const STATUS_LABELS: Record<Status, string> = {
 };
 
 const CATEGORY_COLORS: Record<Category, string> = {
-    Billing: "#A78BFA",
+    Billing: "#8B5CF6",
     Technical: BLUE,
     Integration: GREEN,
-    "Feature request": "#38BDF8",
-    Other: "rgba(235,238,245,0.60)",
+    "Feature request": "#0EA5E9",
+    Other: "rgb(var(--fg-2))",
 };
 
 const PRIORITY_COLORS: Record<Priority, string> = {
     Low: GREEN,
-    Medium: "#38BDF8",
-    High: "#FBBF24",
-    Urgent: "#F87171",
+    Medium: "#0EA5E9",
+    High: "#D97706",
+    Urgent: "#EF4444",
 };
 
 const STATUS_COLORS: Record<Status, string> = {
     open: "#6CB0FF",
-    in_progress: "#FBBF24",
+    in_progress: "#D97706",
     resolved: GREEN,
 };
 
 const inputClass =
-    "w-full rounded-lg border border-white/[0.10] bg-[#0B0E13] px-3 py-2.5 text-[13px] text-white outline-none transition-colors placeholder:text-white/25 focus:border-[#0066FF]";
-const labelClass = "mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.08em] text-white/40";
-const eyebrowClass = "text-[10px] font-semibold uppercase tracking-[0.10em] text-white/30";
+    "w-full rounded-lg border border-tint/[0.10] bg-surface px-3 py-2.5 text-[13px] text-fg outline-none transition-colors placeholder:text-fg-4 focus:border-[#0066FF]";
+const labelClass = "mb-1.5 block text-[11px] font-medium text-fg-3";
+const eyebrowClass = "text-[11.5px] font-medium text-fg-4";
 
 const panelStyle: CSSProperties = {
-    background: "#101319",
-    border: "1px solid rgba(255,255,255,0.08)",
-    boxShadow: "inset 0 1px 0 rgba(255,255,255,0.03)",
+    background: "rgb(var(--surface))",
+    border: "1px solid rgb(var(--tint) / 0.08)",
+    boxShadow: "",
 };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -228,7 +228,7 @@ function StatusBadge({ status }: { status: Status }) {
 function FieldError({ message }: { message?: string }) {
     if (!message) return null;
     return (
-        <p className="mt-1 flex items-center gap-1 text-[11px]" style={{ color: "#F87171" }} role="alert">
+        <p className="mt-1 flex items-center gap-1 text-[11px]" style={{ color: "#EF4444" }} role="alert">
             <AlertCircle size={11} /> {message}
         </p>
     );
@@ -421,13 +421,13 @@ export function TicketCenter() {
             <section className="rounded-2xl p-5 sm:p-6" style={panelStyle} aria-labelledby="ticket-form-heading">
                 <div className="flex items-start justify-between gap-3">
                     <div>
-                        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: BLUE }}>
+                        <div className="flex items-center gap-2 text-[11px] font-medium " style={{ color: BLUE }}>
                             <Plus size={13} /> New request
                         </div>
-                        <h2 id="ticket-form-heading" className="mt-2 text-[19px] font-semibold tracking-[-0.03em] text-white">
+                        <h2 id="ticket-form-heading" className="mt-2 text-[19px] font-semibold tracking-[-0.03em] text-fg">
                             Create a support ticket
                         </h2>
-                        <p className="mt-1.5 text-[12px] leading-relaxed" style={{ color: "rgba(235,238,245,0.44)" }}>
+                        <p className="mt-1.5 text-[12px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>
                             Tell us what you need and we&apos;ll get back to you by email.
                         </p>
                     </div>
@@ -440,15 +440,15 @@ export function TicketCenter() {
                         role="status"
                     >
                         <CheckCircle2 size={16} className="mt-0.5 shrink-0" style={{ color: GREEN }} />
-                        <p className="flex-1 text-[12px] leading-relaxed" style={{ color: "rgba(255,255,255,0.78)" }}>
+                        <p className="flex-1 text-[12px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>
                             {success}
                         </p>
                         <button
                             type="button"
                             onClick={() => setSuccess(null)}
                             aria-label="Dismiss confirmation"
-                            className="shrink-0 rounded p-0.5 transition-colors hover:bg-white/[0.08]"
-                            style={{ color: "rgba(255,255,255,0.45)" }}
+                            className="shrink-0 rounded p-0.5 transition-colors hover:bg-tint/[0.08]"
+                            style={{ color: "rgb(var(--fg-3))" }}
                         >
                             <X size={13} />
                         </button>
@@ -491,7 +491,7 @@ export function TicketCenter() {
                             <select
                                 id="ticket-category"
                                 className={inputClass}
-                                style={{ colorScheme: "dark" }}
+                                style={{ }}
                                 value={form.category}
                                 onChange={(event) => setField("category", event.target.value as Category)}
                             >
@@ -505,7 +505,7 @@ export function TicketCenter() {
                             <select
                                 id="ticket-priority"
                                 className={inputClass}
-                                style={{ colorScheme: "dark" }}
+                                style={{ }}
                                 value={form.priority}
                                 onChange={(event) => setField("priority", event.target.value as Priority)}
                             >
@@ -545,9 +545,9 @@ export function TicketCenter() {
                     </div>
 
                     <div>
-                        <span className={labelClass}>Attachment <span className="normal-case tracking-normal text-white/25">(optional)</span></span>
+                        <span className={labelClass}>Attachment <span className="normal-case tracking-normal text-fg-4">(optional)</span></span>
                         <label
-                            className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-dashed border-white/[0.14] bg-[#0B0E13] px-3 py-2.5 transition-colors hover:border-[#0066FF]/60"
+                            className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-dashed border-tint/[0.14] bg-surface px-3 py-2.5 transition-colors hover:border-[#0066FF]/60"
                         >
                             <input
                                 type="file"
@@ -557,8 +557,8 @@ export function TicketCenter() {
                                     setField("attachmentNote", file ? file.name : "");
                                 }}
                             />
-                            <Paperclip size={15} style={{ color: "rgba(235,238,245,0.45)" }} />
-                            <span className="min-w-0 flex-1 truncate text-[12px]" style={{ color: form.attachmentNote ? "#FFFFFF" : "rgba(235,238,245,0.38)" }}>
+                            <Paperclip size={15} style={{ color: "rgb(var(--fg-3))" }} />
+                            <span className="min-w-0 flex-1 truncate text-[12px]" style={{ color: form.attachmentNote ? "rgb(var(--fg))" : "rgb(var(--fg-3))" }}>
                                 {form.attachmentNote || "Choose a file (demo only)"}
                             </span>
                             <span className="shrink-0 text-[11px] font-semibold" style={{ color: "#6CB0FF" }}>Browse</span>
@@ -571,7 +571,7 @@ export function TicketCenter() {
                             placeholder="Or add a note, e.g. screenshot of the invoice"
                             aria-label="Attachment note"
                         />
-                        <p className="mt-1.5 text-[10px]" style={{ color: "rgba(235,238,245,0.28)" }}>
+                        <p className="mt-1.5 text-[10px]" style={{ color: "rgb(var(--fg-4))" }}>
                             Demo mode: files are not uploaded — only the name or note is saved with the ticket.
                         </p>
                     </div>
@@ -579,7 +579,7 @@ export function TicketCenter() {
                     <button
                         type="submit"
                         className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg text-[13px] font-semibold text-white transition-all hover:opacity-90 active:scale-[0.99]"
-                        style={{ background: BLUE, boxShadow: "0 4px 16px rgba(0,102,255,0.28)" }}
+                        style={{ background: BLUE }}
                     >
                         <Plus size={15} /> Submit ticket
                     </button>
@@ -587,8 +587,8 @@ export function TicketCenter() {
 
                 <a
                     href="mailto:support@scalepods.co?subject=ScalePods%20support%20request"
-                    className="mt-4 flex items-center justify-center gap-2 text-[12px] font-medium transition-colors hover:text-white"
-                    style={{ color: "rgba(235,238,245,0.48)" }}
+                    className="mt-4 flex items-center justify-center gap-2 text-[12px] font-medium transition-colors hover:text-fg"
+                    style={{ color: "rgb(var(--fg-3))" }}
                 >
                     <Mail size={13} /> Or email support@scalepods.co directly
                 </a>
@@ -598,14 +598,14 @@ export function TicketCenter() {
             <section className="rounded-2xl p-5 sm:p-6" style={panelStyle} aria-labelledby="ticket-list-heading">
                 <div className="flex flex-wrap items-end justify-between gap-3">
                     <div>
-                        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: GREEN }}>
+                        <div className="flex items-center gap-2 text-[11px] font-medium " style={{ color: GREEN }}>
                             <Inbox size={13} /> Your tickets
                         </div>
-                        <h2 id="ticket-list-heading" className="mt-2 text-[19px] font-semibold tracking-[-0.03em] text-white">
+                        <h2 id="ticket-list-heading" className="mt-2 text-[19px] font-semibold tracking-[-0.03em] text-fg">
                             Track conversations
                         </h2>
                     </div>
-                    <span className="inline-flex items-center gap-1.5 text-[11px]" style={{ color: "rgba(235,238,245,0.38)" }}>
+                    <span className="inline-flex items-center gap-1.5 text-[11px]" style={{ color: "rgb(var(--fg-3))" }}>
                         <Clock size={12} /> Replies stored locally
                     </span>
                 </div>
@@ -615,7 +615,7 @@ export function TicketCenter() {
                         <Search
                             size={15}
                             className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
-                            style={{ color: "rgba(235,238,245,0.35)" }}
+                            style={{ color: "rgb(var(--fg-3))" }}
                         />
                         <input
                             type="search"
@@ -639,8 +639,8 @@ export function TicketCenter() {
                                     className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors"
                                     style={
                                         active
-                                            ? { background: "rgba(0,102,255,0.16)", border: "1px solid rgba(0,102,255,0.34)", color: "#8FC5FF" }
-                                            : { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.09)", color: "rgba(255,255,255,0.52)" }
+                                            ? { background: "rgba(0,102,255,0.16)", border: "1px solid rgba(0,102,255,0.34)", color: "rgb(var(--brand))" }
+                                            : { background: "rgb(var(--tint) / 0.03)", border: "1px solid rgb(var(--tint) / 0.09)", color: "rgb(var(--fg-3))" }
                                     }
                                 >
                                     {filter.label}
@@ -653,14 +653,14 @@ export function TicketCenter() {
 
                 <div className="mt-4">
                     {!hydrated ? (
-                        <div className="rounded-xl px-4 py-10 text-center" style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.06)" }}>
-                            <p className="text-[12px]" style={{ color: "rgba(235,238,245,0.42)" }}>Loading your tickets…</p>
+                        <div className="rounded-xl px-4 py-10 text-center" style={{ background: "rgb(var(--tint) / 0.025)", border: "1px solid rgb(var(--tint) / 0.06)" }}>
+                            <p className="text-[12px]" style={{ color: "rgb(var(--fg-3))" }}>Loading your tickets…</p>
                         </div>
                     ) : filteredTickets.length === 0 ? (
-                        <div className="rounded-xl px-4 py-10 text-center" style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.06)" }}>
-                            <Inbox size={22} className="mx-auto" style={{ color: "rgba(235,238,245,0.28)" }} />
-                            <p className="mt-2 text-[13px] font-medium text-white">No tickets found</p>
-                            <p className="mt-1 text-[11px]" style={{ color: "rgba(235,238,245,0.38)" }}>
+                        <div className="rounded-xl px-4 py-10 text-center" style={{ background: "rgb(var(--tint) / 0.025)", border: "1px solid rgb(var(--tint) / 0.06)" }}>
+                            <Inbox size={22} className="mx-auto" style={{ color: "rgb(var(--fg-4))" }} />
+                            <p className="mt-2 text-[13px] font-medium text-fg">No tickets found</p>
+                            <p className="mt-1 text-[11px]" style={{ color: "rgb(var(--fg-3))" }}>
                                 Try another search term or status filter.
                             </p>
                             <button
@@ -680,48 +680,48 @@ export function TicketCenter() {
                                     <div
                                         key={ticket.id}
                                         className="overflow-hidden rounded-xl"
-                                        style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.07)" }}
+                                        style={{ background: "rgb(var(--tint) / 0.025)", border: "1px solid rgb(var(--tint) / 0.07)" }}
                                     >
                                         <button
                                             type="button"
                                             onClick={() => setExpandedId(expanded ? null : ticket.id)}
                                             aria-expanded={expanded}
-                                            className="flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-white/[0.03]"
+                                            className="flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-tint/[0.03]"
                                         >
                                             <ChevronRight
                                                 size={15}
                                                 className="shrink-0 transition-transform"
-                                                style={{ transform: expanded ? "rotate(90deg)" : "none", color: "rgba(235,238,245,0.35)" }}
+                                                style={{ transform: expanded ? "rotate(90deg)" : "none", color: "rgb(var(--fg-3))" }}
                                             />
                                             <div className="min-w-0 flex-1">
                                                 <div className="flex flex-wrap items-center gap-1.5">
-                                                    <span className="font-mono text-[10px]" style={{ color: "rgba(235,238,245,0.38)" }}>{ticket.id}</span>
+                                                    <span className="font-mono text-[10px]" style={{ color: "rgb(var(--fg-3))" }}>{ticket.id}</span>
                                                     <CategoryBadge category={ticket.category} />
                                                     <PriorityBadge priority={ticket.priority} />
                                                     <StatusBadge status={ticket.status} />
                                                 </div>
-                                                <p className="mt-1.5 truncate text-[13px] font-medium text-white">{ticket.subject}</p>
-                                                <p className="mt-0.5 text-[11px]" style={{ color: "rgba(235,238,245,0.32)" }}>
+                                                <p className="mt-1.5 truncate text-[13px] font-medium text-fg">{ticket.subject}</p>
+                                                <p className="mt-0.5 text-[11px]" style={{ color: "rgb(var(--fg-3))" }}>
                                                     {ticket.name} · updated {formatDate(ticket.updatedAt)}
                                                 </p>
                                             </div>
                                             {ticket.replies.length > 0 && (
-                                                <span className="hidden shrink-0 items-center gap-1 text-[11px] sm:inline-flex" style={{ color: "rgba(235,238,245,0.35)" }}>
+                                                <span className="hidden shrink-0 items-center gap-1 text-[11px] sm:inline-flex" style={{ color: "rgb(var(--fg-3))" }}>
                                                     <MessageSquare size={12} /> {ticket.replies.length}
                                                 </span>
                                             )}
                                         </button>
 
                                         {expanded && (
-                                            <div className="border-t px-3.5 py-4" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
+                                            <div className="border-t px-3.5 py-4" style={{ borderColor: "rgb(var(--tint) / 0.06)" }}>
                                                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_230px]">
                                                     <div className="min-w-0">
                                                         <p className={eyebrowClass}>Description</p>
-                                                        <p className="mt-1.5 whitespace-pre-wrap text-[12px] leading-relaxed" style={{ color: "rgba(255,255,255,0.66)" }}>
+                                                        <p className="mt-1.5 whitespace-pre-wrap text-[12px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>
                                                             {ticket.description}
                                                         </p>
                                                         {ticket.attachmentNote && (
-                                                            <div className="mt-3 inline-flex max-w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.62)" }}>
+                                                            <div className="mt-3 inline-flex max-w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px]" style={{ background: "rgb(var(--tint) / 0.04)", border: "1px solid rgb(var(--tint) / 0.08)", color: "rgb(var(--fg-3))" }}>
                                                                 <Paperclip size={12} className="shrink-0" />
                                                                 <span className="truncate">{ticket.attachmentNote}</span>
                                                             </div>
@@ -730,7 +730,7 @@ export function TicketCenter() {
                                                         <div className="mt-4">
                                                             <p className={eyebrowClass}>Conversation</p>
                                                             {ticket.replies.length === 0 ? (
-                                                                <p className="mt-1.5 text-[11px]" style={{ color: "rgba(235,238,245,0.32)" }}>
+                                                                <p className="mt-1.5 text-[11px]" style={{ color: "rgb(var(--fg-3))" }}>
                                                                     No replies yet — add a note below.
                                                                 </p>
                                                             ) : (
@@ -742,10 +742,10 @@ export function TicketCenter() {
                                                                             style={{ background: "rgba(0,102,255,0.06)", border: "1px solid rgba(0,102,255,0.14)" }}
                                                                         >
                                                                             <div className="flex flex-wrap items-center gap-2">
-                                                                                <span className="text-[11px] font-semibold text-white">{reply.author}</span>
-                                                                                <span className="text-[10px]" style={{ color: "rgba(235,238,245,0.30)" }}>{formatDate(reply.createdAt)}</span>
+                                                                                <span className="text-[11px] font-semibold text-fg">{reply.author}</span>
+                                                                                <span className="text-[10px]" style={{ color: "rgb(var(--fg-3))" }}>{formatDate(reply.createdAt)}</span>
                                                                             </div>
-                                                                            <p className="mt-1 whitespace-pre-wrap text-[12px] leading-relaxed" style={{ color: "rgba(255,255,255,0.66)" }}>{reply.body}</p>
+                                                                            <p className="mt-1 whitespace-pre-wrap text-[12px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>{reply.body}</p>
                                                                         </div>
                                                                     ))}
                                                                 </div>
@@ -777,10 +777,10 @@ export function TicketCenter() {
                                                     </div>
 
                                                     <div className="space-y-3">
-                                                        <div className="rounded-lg px-3 py-3" style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                                                        <div className="rounded-lg px-3 py-3" style={{ background: "rgb(var(--tint) / 0.025)", border: "1px solid rgb(var(--tint) / 0.06)" }}>
                                                             <div className="flex items-center justify-between gap-2">
                                                                 <span className={eyebrowClass}>Submitted by</span>
-                                                                <span className="text-[11px] font-medium text-white">{ticket.name}</span>
+                                                                <span className="text-[11px] font-medium text-fg">{ticket.name}</span>
                                                             </div>
                                                             {ticket.email && (
                                                                 <div className="mt-2 flex items-center justify-between gap-2">
@@ -790,11 +790,11 @@ export function TicketCenter() {
                                                             )}
                                                             <div className="mt-2 flex items-center justify-between gap-2">
                                                                 <span className={eyebrowClass}>Created</span>
-                                                                <span className="text-[11px]" style={{ color: "rgba(255,255,255,0.70)" }}>{formatDate(ticket.createdAt)}</span>
+                                                                <span className="text-[11px]" style={{ color: "rgb(var(--fg-3))" }}>{formatDate(ticket.createdAt)}</span>
                                                             </div>
                                                             <div className="mt-2 flex items-center justify-between gap-2">
                                                                 <span className={eyebrowClass}>Updated</span>
-                                                                <span className="text-[11px]" style={{ color: "rgba(255,255,255,0.70)" }}>{formatDate(ticket.updatedAt)}</span>
+                                                                <span className="text-[11px]" style={{ color: "rgb(var(--fg-3))" }}>{formatDate(ticket.updatedAt)}</span>
                                                             </div>
                                                         </div>
 
@@ -803,8 +803,8 @@ export function TicketCenter() {
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => updateStatus(ticket.id, "in_progress")}
-                                                                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold transition-colors hover:bg-white/[0.08]"
-                                                                    style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.10)", color: "rgba(255,255,255,0.76)" }}
+                                                                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold transition-colors hover:bg-tint/[0.08]"
+                                                                    style={{ background: "rgb(var(--tint) / 0.04)", border: "1px solid rgb(var(--tint) / 0.1)", color: "rgb(var(--fg-3))" }}
                                                                 >
                                                                     <Clock size={13} /> Mark in progress
                                                                 </button>
@@ -822,8 +822,8 @@ export function TicketCenter() {
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => updateStatus(ticket.id, "open")}
-                                                                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold transition-colors hover:bg-white/[0.08]"
-                                                                    style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.10)", color: "rgba(255,255,255,0.76)" }}
+                                                                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold transition-colors hover:bg-tint/[0.08]"
+                                                                    style={{ background: "rgb(var(--tint) / 0.04)", border: "1px solid rgb(var(--tint) / 0.1)", color: "rgb(var(--fg-3))" }}
                                                                 >
                                                                     <RotateCcw size={13} /> Reopen ticket
                                                                 </button>

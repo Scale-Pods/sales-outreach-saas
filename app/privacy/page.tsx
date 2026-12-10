@@ -31,9 +31,9 @@ const SECTIONS: { id: string; number: string; title: string; icon: any }[] = [
 
 function PolicySection({ id, number, title, icon: Icon, children }: { id: string; number: string; title: string; icon: any; children: ReactNode }) {
     return (
-        <section id={id} className="scroll-mt-24 border-t pt-9" style={{ borderColor: "rgba(255,255,255,0.07)" }}>
+        <section id={id} className="scroll-mt-24 border-t pt-9" style={{ borderColor: "rgb(var(--tint) / 0.07)" }}>
             <div className="mb-4 flex items-center gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: `${BLUE}1A`, color: "#8FC5FF", border: `1px solid ${BLUE}33` }}>
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: `${BLUE}1A`, color: "rgb(var(--brand))", border: `1px solid ${BLUE}33` }}>
                     <Icon size={17} />
                 </span>
                 <h2 className="text-[19px] font-semibold tracking-[-0.025em]">
@@ -41,7 +41,7 @@ function PolicySection({ id, number, title, icon: Icon, children }: { id: string
                     {title}
                 </h2>
             </div>
-            <div className="space-y-4 pl-0 text-[14px] leading-[1.8] sm:pl-12" style={{ color: "rgba(235,238,245,0.62)" }}>
+            <div className="space-y-4 pl-0 text-[14px] leading-[1.8] sm:pl-12" style={{ color: "rgb(var(--fg-2))" }}>
                 {children}
             </div>
         </section>
@@ -55,26 +55,26 @@ export default function PrivacyPage() {
                 {/* Header */}
                 <div className="max-w-3xl">
                     <div
-                        className="mb-5 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em]"
+                        className="mb-5 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-medium "
                         style={{ color: GREEN, background: "rgba(0,196,140,0.10)", border: "1px solid rgba(0,196,140,0.24)" }}
                     >
                         <ShieldCheck size={13} /> Legal
                     </div>
                     <h1 className="text-[34px] font-semibold leading-[1.1] tracking-[-0.04em] sm:text-[46px]">Privacy Policy</h1>
-                    <p className="mt-3 text-[13px]" style={{ color: "rgba(235,238,245,0.45)" }}>
+                    <p className="mt-3 text-[13px]" style={{ color: "rgb(var(--fg-3))" }}>
                         Last updated: November 23, 2026
                     </p>
-                    <p className="mt-5 text-[15px] leading-relaxed" style={{ color: "rgba(235,238,245,0.58)" }}>
-                        This policy explains what information ScalePods Sales OS, operated by <strong className="font-semibold text-white">Scalepods LLP</strong>, collects when you use our sales engagement workspace, why we use it, and the controls you have over it. We keep it written in plain language and we will let you know if anything material changes.
+                    <p className="mt-5 text-[15px] leading-relaxed" style={{ color: "rgb(var(--fg-2))" }}>
+                        This policy explains what information ScalePods Sales OS, operated by <strong className="font-semibold text-fg">Scalepods LLP</strong>, collects when you use our sales engagement workspace, why we use it, and the controls you have over it. We keep it written in plain language and we will let you know if anything material changes.
                     </p>
                 </div>
 
                 {/* Contents */}
-                <div className="mt-10 rounded-xl p-5 sm:p-6" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
-                    <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: "rgba(235,238,245,0.38)" }}>In this policy</div>
+                <div className="mt-10 rounded-xl p-5 sm:p-6" style={{ background: "rgb(var(--tint) / 0.03)", border: "1px solid rgb(var(--tint) / 0.08)" }}>
+                    <div className="mb-3 text-[11.5px] font-medium " style={{ color: "rgb(var(--fg-3))" }}>In this policy</div>
                     <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
                         {SECTIONS.map((section) => (
-                            <a key={section.id} href={`#${section.id}`} className="text-[13px] transition-colors hover:text-white" style={{ color: "rgba(235,238,245,0.54)" }}>
+                            <a key={section.id} href={`#${section.id}`} className="text-[13px] transition-colors hover:text-fg" style={{ color: "rgb(var(--fg-3))" }}>
                                 {section.number}. {section.title}
                             </a>
                         ))}
@@ -85,16 +85,16 @@ export default function PrivacyPage() {
                 <div className="mt-12 flex flex-col gap-10">
                     <PolicySection id="information" number="01" title="Information we collect" icon={Database}>
                         <p>
-                            <strong className="font-semibold text-white/90">Account and workspace data.</strong> When you create an account we collect your name, work email address, company name, password hash and workspace settings. If you invite teammates, we store the details needed to give them access.
+                            <strong className="font-semibold text-fg">Account and workspace data.</strong> When you create an account we collect your name, work email address, company name, password hash and workspace settings. If you invite teammates, we store the details needed to give them access.
                         </p>
                         <p>
-                            <strong className="font-semibold text-white/90">Lead and conversation data.</strong> We store the leads you import or create, their contact details, custom fields, tags and the full history of email, WhatsApp and voice interactions generated through the platform, including message content, call transcripts and outcomes.
+                            <strong className="font-semibold text-fg">Lead and conversation data.</strong> We store the leads you import or create, their contact details, custom fields, tags and the full history of email, WhatsApp and voice interactions generated through the platform, including message content, call transcripts and outcomes.
                         </p>
                         <p>
-                            <strong className="font-semibold text-white/90">Usage and technical data.</strong> We collect IP addresses, browser and device information, timestamps, feature usage and performance logs to keep the service secure, debug issues and understand which features are useful.
+                            <strong className="font-semibold text-fg">Usage and technical data.</strong> We collect IP addresses, browser and device information, timestamps, feature usage and performance logs to keep the service secure, debug issues and understand which features are useful.
                         </p>
                         <p>
-                            <strong className="font-semibold text-white/90">Billing data.</strong> Plan selections, invoices and payment status are handled by our payment provider. We do not store full card numbers on our systems.
+                            <strong className="font-semibold text-fg">Billing data.</strong> Plan selections, invoices and payment status are handled by our payment provider. We do not store full card numbers on our systems.
                         </p>
                     </PolicySection>
 
@@ -116,10 +116,10 @@ export default function PrivacyPage() {
                     <PolicySection id="sharing" number="03" title="How we share data" icon={Users}>
                         <p>We only share data where it is needed to run the service or where the law requires it:</p>
                         <ul className="list-disc space-y-2 pl-5">
-                            <li><strong className="font-semibold text-white/90">Service providers.</strong> Hosting, email delivery, WhatsApp Business API, voice agents, analytics and payment processors act on our instructions under data processing agreements.</li>
-                            <li><strong className="font-semibold text-white/90">Within your workspace.</strong> Teammates you invite can see leads, conversations and reports according to the roles you assign.</li>
-                            <li><strong className="font-semibold text-white/90">Legal requests.</strong> We may disclose information if required by law, court order or a valid government request, and will notify you where we are permitted to do so.</li>
-                            <li><strong className="font-semibold text-white/90">Business transfers.</strong> If ScalePods is involved in a merger, acquisition or sale of assets, data may be transferred as part of that transaction, subject to this policy.</li>
+                            <li><strong className="font-semibold text-fg">Service providers.</strong> Hosting, email delivery, WhatsApp Business API, voice agents, analytics and payment processors act on our instructions under data processing agreements.</li>
+                            <li><strong className="font-semibold text-fg">Within your workspace.</strong> Teammates you invite can see leads, conversations and reports according to the roles you assign.</li>
+                            <li><strong className="font-semibold text-fg">Legal requests.</strong> We may disclose information if required by law, court order or a valid government request, and will notify you where we are permitted to do so.</li>
+                            <li><strong className="font-semibold text-fg">Business transfers.</strong> If ScalePods is involved in a merger, acquisition or sale of assets, data may be transferred as part of that transaction, subject to this policy.</li>
                         </ul>
                     </PolicySection>
 
@@ -151,7 +151,7 @@ export default function PrivacyPage() {
                             <li>lodge a complaint with your local data protection authority.</li>
                         </ul>
                         <p>
-                            To exercise any of these rights, email <a href="mailto:support@scalepods.co" className="font-medium text-white hover:underline">support@scalepods.co</a>. We will verify your identity and respond within the timeframe required by law. If you manage leads on behalf of a company, that company may act as the controller and we will direct your request to them where appropriate.
+                            To exercise any of these rights, email <a href="mailto:support@scalepods.co" className="font-medium text-fg hover:underline">support@scalepods.co</a>. We will verify your identity and respond within the timeframe required by law. If you manage leads on behalf of a company, that company may act as the controller and we will direct your request to them where appropriate.
                         </p>
                     </PolicySection>
 
@@ -171,9 +171,9 @@ export default function PrivacyPage() {
                         <div className="mt-1 flex flex-col gap-3 rounded-xl p-5 sm:flex-row sm:items-center sm:justify-between" style={{ background: `${BLUE}0D`, border: `1px solid ${BLUE}2A` }}>
                             <div>
                                 <div className="text-[13px] font-semibold">Scalepods LLP privacy team</div>
-                                <a href="mailto:support@scalepods.co" className="text-[13px] hover:underline" style={{ color: "#8FC5FF" }}>support@scalepods.co</a>
+                                <a href="mailto:support@scalepods.co" className="text-[13px] hover:underline" style={{ color: "rgb(var(--brand))" }}>support@scalepods.co</a>
                             </div>
-                            <Link href="/dashboard/support" className="inline-flex items-center gap-1.5 text-[12px] font-medium text-white hover:underline">
+                            <Link href="/dashboard/support" className="inline-flex items-center gap-1.5 text-[12px] font-medium text-fg hover:underline">
                                 Open a support ticket <ArrowUpRight size={13} />
                             </Link>
                         </div>

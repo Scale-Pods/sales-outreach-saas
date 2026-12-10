@@ -21,7 +21,7 @@ export function KnowledgeBase({ channel, accent }: { channel: Channel; accent: s
         <div className="space-y-5">
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard label="Documents" value={kb.docs.length} hint={formatBytes(totalSize)} icon={FileText} accent={accent} />
-                <StatCard label="Websites" value={kb.sites.length} hint={`${kb.sites.reduce((a, s) => a + s.pages, 0)} pages crawled`} icon={Globe} accent="#818CF8" />
+                <StatCard label="Websites" value={kb.sites.length} hint={`${kb.sites.reduce((a, s) => a + s.pages, 0)} pages crawled`} icon={Globe} accent="#6366F1" />
                 <StatCard label="FAQ pairs" value={kb.faqs.length} hint="Exact-answer overrides" icon={HelpCircle} accent="#F59E0B" />
                 <StatCard label="Indexed chunks" value={totalChunks.toLocaleString("en-US")} hint={kb.embeddingModel} icon={BookOpen} accent="#14B8A6" />
             </div>
@@ -124,12 +124,12 @@ function DocsPanel({ kb, patch, accent }: PanelProps & { accent: string }) {
                 }}
                 onClick={() => inputRef.current?.click()}
                 className={cx("glass flex cursor-pointer flex-col items-center justify-center rounded-2xl px-6 py-10 text-center transition-colors")}
-                style={{ borderStyle: "dashed", borderColor: drag ? accent : "rgba(255,255,255,0.14)", background: drag ? `${accent}12` : undefined }}
+                style={{ borderStyle: "dashed", borderColor: drag ? accent : "rgb(var(--tint) / 0.14)", background: drag ? `${accent}12` : undefined }}
             >
                 <span className="flex h-12 w-12 items-center justify-center rounded-2xl" style={{ color: accent, background: `${accent}1A`, border: `1px solid ${accent}40` }}>
                     <CloudUpload size={22} />
                 </span>
-                <p className="mt-3 text-[14px] font-semibold text-white">Drop files here or click to upload</p>
+                <p className="mt-3 text-[14px] font-semibold text-fg">Drop files here or click to upload</p>
                 <p className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>
                     PDF, DOCX, TXT, MD, CSV, XLSX, PPTX · up to 25 MB each
                 </p>
@@ -146,7 +146,7 @@ function DocsPanel({ kb, patch, accent }: PanelProps & { accent: string }) {
                                 {d.type.slice(0, 4)}
                             </span>
                             <div className="min-w-0 flex-1">
-                                <p className="truncate text-[13px] font-medium text-white">{d.name}</p>
+                                <p className="truncate text-[13px] font-medium text-fg">{d.name}</p>
                                 <p className="text-[11.5px]" style={{ color: "var(--text-3)" }}>
                                     {formatBytes(d.size)} · {d.status === "indexed" ? `${d.chunks} chunks` : "processing"} · {fmtDate(d.addedAt)}
                                 </p>
@@ -187,7 +187,7 @@ function SitesPanel({ kb, patch }: PanelProps) {
 
     return (
         <div className="space-y-4">
-            <Card title="Crawl a website" description="We'll fetch the pages, strip navigation and add the content to the knowledge base." icon={Globe} accent="#818CF8">
+            <Card title="Crawl a website" description="We'll fetch the pages, strip navigation and add the content to the knowledge base." icon={Globe} accent="#6366F1">
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_160px_auto] sm:items-end">
                     <Field label="Website URL">
                         <Input value={url} placeholder="https://yourcompany.com" onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
@@ -215,9 +215,9 @@ function SitesPanel({ kb, patch }: PanelProps) {
                 <div className="glass overflow-hidden rounded-2xl">
                     {kb.sites.map((s, i) => (
                         <div key={s.id} className={cx("flex items-center gap-3 px-4 py-3", i > 0 && "border-t")} style={{ borderColor: "var(--line)" }}>
-                            <Globe size={16} className="shrink-0" style={{ color: "#A5B4FC" }} />
+                            <Globe size={16} className="shrink-0" style={{ color: "rgb(var(--brand))" }} />
                             <div className="min-w-0 flex-1">
-                                <p className="truncate text-[13px] font-medium text-white">{s.url}</p>
+                                <p className="truncate text-[13px] font-medium text-fg">{s.url}</p>
                                 <p className="text-[11.5px]" style={{ color: "var(--text-3)" }}>
                                     Depth {s.depth} · {s.status === "indexed" ? `${s.pages} pages` : "crawling…"}
                                 </p>
@@ -266,9 +266,9 @@ function FaqPanel({ kb, patch }: PanelProps) {
                 <div className="grid gap-3">
                     {kb.faqs.map((f) => (
                         <div key={f.id} className="glass flex items-start gap-3 rounded-2xl p-4">
-                            <HelpCircle size={16} className="mt-0.5 shrink-0" style={{ color: "#FCD34D" }} />
+                            <HelpCircle size={16} className="mt-0.5 shrink-0" style={{ color: "rgb(var(--warning))" }} />
                             <div className="min-w-0 flex-1">
-                                <p className="text-[13px] font-semibold text-white">{f.question}</p>
+                                <p className="text-[13px] font-semibold text-fg">{f.question}</p>
                                 <p className="mt-1 whitespace-pre-wrap text-[12.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>{f.answer}</p>
                             </div>
                             <Button variant="ghost" size="sm" icon={Trash2} aria-label="Remove FAQ" onClick={() => patch({ faqs: kb.faqs.filter((x) => x.id !== f.id) })} />

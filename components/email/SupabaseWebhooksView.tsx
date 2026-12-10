@@ -251,19 +251,19 @@ export function SupabaseWebhooksView({
         <div
           className={`p-3 rounded-lg border text-xs flex items-center justify-between ${
             toast.type === 'success'
-              ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300'
-              : 'bg-rose-950/40 border-rose-500/30 text-rose-300'
+              ? 'bg-success/10 border-emerald-500/30 text-success'
+              : 'bg-danger/10 border-rose-500/30 text-danger'
           }`}
         >
           <div className="flex items-center gap-2">
             {toast.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
             ) : (
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <AlertCircle className="w-4 h-4 text-danger shrink-0" />
             )}
             <span>{toast.message}</span>
           </div>
-          <button onClick={() => setToast(null)} className="p-1 hover:text-white">
+          <button onClick={() => setToast(null)} className="p-1 hover:text-fg">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -272,11 +272,11 @@ export function SupabaseWebhooksView({
       {/* Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-white flex items-center gap-2">
-            <Webhook className="w-4 h-4 text-blue-400" />
+          <h2 className="text-sm font-medium r text-fg flex items-center gap-2">
+            <Webhook className="w-4 h-4 text-brand" />
             <span>Outbound Webhooks</span>
           </h2>
-          <p className="text-xs text-gray-400 mt-1">
+          <p className="text-xs text-fg-3 mt-1">
             SSRF-safe real-time webhook events signed with HMAC-SHA256 (`X-Scalepods-Signature-256`).
           </p>
         </div>
@@ -290,35 +290,35 @@ export function SupabaseWebhooksView({
             <span>Add Webhook</span>
           </button>
         ) : (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-zinc-400 self-start sm:self-auto">
-            Role: <strong className="text-white capitalize">{workspaceRole}</strong>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg-3 self-start sm:self-auto">
+            Role: <strong className="text-fg capitalize">{workspaceRole}</strong>
             <InfoTooltip content="Requires Workspace Admin or Owner permission" />
           </span>
         )}
       </div>
 
       {!canManageWebhooks ? (
-        <div className="bg-[#111318] border border-[#1e222b] rounded-xl p-8 text-center space-y-2">
-          <Webhook className="w-7 h-7 text-zinc-500 mx-auto" />
-          <p className="text-xs font-semibold text-zinc-200">
+        <div className="bg-surface border border-line rounded-xl p-8 text-center space-y-2">
+          <Webhook className="w-7 h-7 text-fg-3 mx-auto" />
+          <p className="text-xs font-semibold text-fg">
             Webhooks &amp; HMAC Signing Secrets Restricted
           </p>
-          <p className="text-xs text-zinc-400 max-w-md mx-auto">
-            Viewing or modifying workspace webhooks requires <strong className="text-zinc-200">Admin</strong> or{' '}
-            <strong className="text-zinc-200">Owner</strong> permission.
+          <p className="text-xs text-fg-3 max-w-md mx-auto">
+            Viewing or modifying workspace webhooks requires <strong className="text-fg">Admin</strong> or{' '}
+            <strong className="text-fg">Owner</strong> permission.
           </p>
         </div>
       ) : (
       <>
       {/* Webhooks List */}
-      <div className="bg-[#111318] border border-[#1e222b] rounded-xl overflow-hidden divide-y divide-[#1e222b]">
+      <div className="bg-surface border border-line rounded-xl overflow-hidden divide-y divide-line">
         {isLoading ? (
-          <div className="p-8 text-center text-xs text-gray-500">Loading webhooks...</div>
+          <div className="p-8 text-center text-xs text-fg-3">Loading webhooks...</div>
         ) : webhooks.length === 0 ? (
           <div className="p-10 text-center space-y-3">
-            <Webhook className="w-8 h-8 text-gray-600 mx-auto" />
-            <h4 className="text-xs font-semibold text-gray-300">No webhooks configured</h4>
-            <p className="text-xs text-gray-500 max-w-sm mx-auto">
+            <Webhook className="w-8 h-8 text-fg-4 mx-auto" />
+            <h4 className="text-xs font-semibold text-fg-2">No webhooks configured</h4>
+            <p className="text-xs text-fg-3 max-w-sm mx-auto">
               Connect external CRMs, Slack alerts, or your n8n workflows by registering a webhook URL.
             </p>
           </div>
@@ -327,17 +327,17 @@ export function SupabaseWebhooksView({
             <div key={w.id} className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-1.5 min-w-0">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-xs font-semibold text-white">{w.name}</h3>
+                  <h3 className="text-xs font-semibold text-fg">{w.name}</h3>
                   <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono border ${
                     w.is_active
-                      ? 'bg-emerald-950/50 text-emerald-300 border-emerald-500/30'
-                      : 'bg-gray-800 text-gray-400 border-gray-700'
+                      ? 'bg-success/10 text-success border-emerald-500/30'
+                      : 'bg-surface-3 text-fg-3 border-tint/[0.16]'
                   }`}>
                     {w.is_active ? 'Active' : 'Disabled'}
                   </span>
                 </div>
 
-                <div className="text-xs text-gray-400 font-mono truncate max-w-xl">
+                <div className="text-xs text-fg-3 font-mono truncate max-w-xl">
                   {w.url}
                 </div>
 
@@ -345,7 +345,7 @@ export function SupabaseWebhooksView({
                   {w.events.map((ev) => (
                     <span
                       key={ev}
-                      className="px-2 py-0.5 rounded text-[10px] bg-[#1a1e28] text-blue-300 border border-blue-900/30 font-mono"
+                      className="px-2 py-0.5 rounded text-[10px] bg-surface-3 text-brand border border-brand/30 font-mono"
                     >
                       {ev}
                     </span>
@@ -358,16 +358,16 @@ export function SupabaseWebhooksView({
                 <button
                   onClick={() => handleCopySecret(w.id, w.secret)}
                   title="Copy HMAC Secret"
-                  className="px-2.5 py-1.5 rounded-lg bg-[#0a0b0d] hover:bg-[#161922] border border-[#1e222b] text-xs text-gray-300 flex items-center gap-1.5 transition-colors"
+                  className="px-2.5 py-1.5 rounded-lg bg-canvas hover:bg-surface-2 border border-line text-xs text-fg-2 flex items-center gap-1.5 transition-colors"
                 >
                   {copiedSecretId === w.id ? (
                     <>
-                      <Check className="w-3 h-3 text-emerald-400" />
-                      <span className="text-emerald-400 font-mono text-[11px]">Copied</span>
+                      <Check className="w-3 h-3 text-success" />
+                      <span className="text-success font-mono text-[11px]">Copied</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3 h-3 text-gray-400" />
+                      <Copy className="w-3 h-3 text-fg-3" />
                       <span className="font-mono text-[11px]">Secret</span>
                     </>
                   )}
@@ -376,7 +376,7 @@ export function SupabaseWebhooksView({
                 <button
                   onClick={() => handleTestWebhook(w.id)}
                   disabled={testingId === w.id}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#0a0b0d] hover:bg-blue-600/10 border border-[#1e222b] hover:border-blue-500/30 text-xs text-blue-400 flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                  className="px-2.5 py-1.5 rounded-lg bg-canvas hover:bg-blue-600/10 border border-line hover:border-blue-500/30 text-xs text-brand flex items-center gap-1.5 transition-colors disabled:opacity-50"
                 >
                   <Play className={`w-3 h-3 ${testingId === w.id ? 'animate-spin' : ''}`} />
                   <span>{testingId === w.id ? 'Pinging...' : 'Test'}</span>
@@ -385,7 +385,7 @@ export function SupabaseWebhooksView({
                 <button
                   onClick={() => handleDeleteWebhook(w.id)}
                   title="Delete Webhook"
-                  className="p-1.5 rounded-lg bg-[#0a0b0d] hover:bg-rose-950/30 border border-[#1e222b] hover:border-rose-500/30 text-gray-400 hover:text-rose-400 transition-colors"
+                  className="p-1.5 rounded-lg bg-canvas hover:bg-danger/10 border border-line hover:border-rose-500/30 text-fg-3 hover:text-danger transition-colors"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -413,27 +413,27 @@ export function SupabaseWebhooksView({
           return (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="p-3.5 rounded-xl bg-[#101013] border border-white/[0.08] tabular-nums">
-                  <div className="text-[11px] text-zinc-400">Total Deliveries</div>
-                  <div className="text-lg font-semibold text-white mt-0.5">{totalDeliveries}</div>
+                <div className="p-3.5 rounded-xl bg-surface border border-tint/[0.08] tabular-nums">
+                  <div className="text-[11px] text-fg-3">Total Deliveries</div>
+                  <div className="text-lg font-semibold text-fg mt-0.5">{totalDeliveries}</div>
                 </div>
-                <div className="p-3.5 rounded-xl bg-[#101013] border border-white/[0.08] tabular-nums">
-                  <div className="text-[11px] text-zinc-400">Succeeded (2xx)</div>
-                  <div className="text-lg font-semibold text-emerald-400 mt-0.5">{okCount}</div>
+                <div className="p-3.5 rounded-xl bg-surface border border-tint/[0.08] tabular-nums">
+                  <div className="text-[11px] text-fg-3">Succeeded (2xx)</div>
+                  <div className="text-lg font-semibold text-success mt-0.5">{okCount}</div>
                 </div>
-                <div className="p-3.5 rounded-xl bg-[#101013] border border-white/[0.08] tabular-nums">
-                  <div className="text-[11px] text-zinc-400">Rate-Limited / Failed</div>
-                  <div className="text-lg font-semibold text-amber-400 mt-0.5">{errCount}</div>
+                <div className="p-3.5 rounded-xl bg-surface border border-tint/[0.08] tabular-nums">
+                  <div className="text-[11px] text-fg-3">Rate-Limited / Failed</div>
+                  <div className="text-lg font-semibold text-warning mt-0.5">{errCount}</div>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300 flex items-center gap-2">
-                  <Clock className="w-3.5 h-3.5 text-blue-400" />
+                <h3 className="text-xs font-medium r text-fg-2 flex items-center gap-2">
+                  <Clock className="w-3.5 h-3.5 text-brand" />
                   <span>Recent Webhook Deliveries (Audit Log)</span>
                 </h3>
                 <div className="flex items-center gap-2">
-                  <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#101013] p-0.5 text-[11px]">
+                  <div className="inline-flex rounded-lg border border-tint/[0.08] bg-surface p-0.5 text-[11px]">
                     {(['all', 'ok', 'errors'] as const).map((f) => (
                       <button
                         key={f}
@@ -442,7 +442,7 @@ export function SupabaseWebhooksView({
                         className={`px-2.5 py-1 rounded-md font-medium ${
                           deliveryFilter === f
                             ? 'bg-blue-600 text-white'
-                            : 'text-zinc-400 hover:text-white'
+                            : 'text-fg-3 hover:text-fg'
                         }`}
                       >
                         {f === 'ok' ? '2xx' : f === 'errors' ? 'Errors / 429' : 'All'}
@@ -452,17 +452,17 @@ export function SupabaseWebhooksView({
                   <button
                     onClick={() => fetchDeliveries()}
                     disabled={isLoadingDeliveries}
-                    className="p-1.5 rounded-lg bg-[#101013] border border-white/[0.08] text-zinc-400 hover:text-white transition-colors"
+                    className="p-1.5 rounded-lg bg-surface border border-tint/[0.08] text-fg-3 hover:text-fg transition-colors"
                     title="Refresh deliveries"
                   >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isLoadingDeliveries ? 'animate-spin text-blue-400' : ''}`} />
+                    <RefreshCw className={`w-3.5 h-3.5 ${isLoadingDeliveries ? 'animate-spin text-brand' : ''}`} />
                   </button>
                 </div>
               </div>
 
-              <div className="bg-[#101013] border border-white/[0.08] rounded-xl overflow-x-auto">
+              <div className="bg-surface border border-tint/[0.08] rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#16161A] text-zinc-400 text-[10px] uppercase tracking-wider border-b border-white/[0.08]">
+                  <thead className="bg-surface-2 text-fg-3 text-[11.5px] r border-b border-tint/[0.08]">
                     <tr>
                       <th className="p-3">Status</th>
                       <th className="p-3">Event Type</th>
@@ -471,10 +471,10 @@ export function SupabaseWebhooksView({
                       <th className="p-3 text-right">Details</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-white/[0.06]">
+                  <tbody className="divide-y divide-tint/[0.06]">
                     {filteredDeliveries.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="p-6 text-center text-zinc-500">
+                        <td colSpan={5} className="p-6 text-center text-fg-3">
                           {deliveries.length === 0
                             ? 'No delivery records logged yet'
                             : 'No deliveries match the selected filter'}
@@ -488,31 +488,31 @@ export function SupabaseWebhooksView({
 
                   return (
                     <React.Fragment key={d.id}>
-                      <tr className="hover:bg-[#14161c] transition-colors">
+                      <tr className="hover:bg-surface-2 transition-colors">
                         <td className="p-3">
                           <span
                             className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
                               isOk
-                                ? 'bg-emerald-950/50 text-emerald-300 border-emerald-500/30'
+                                ? 'bg-success/10 text-success border-emerald-500/30'
                                 : isSsrf
-                                ? 'bg-rose-950/50 text-rose-300 border-rose-500/30 font-semibold'
-                                : 'bg-amber-950/50 text-amber-300 border-amber-500/30'
+                                ? 'bg-danger/10 text-danger border-rose-500/30 font-semibold'
+                                : 'bg-warning/10 text-warning border-amber-500/30'
                             }`}
                           >
                             {isSsrf ? 'SSRF BLOCKED' : d.status_code ? `HTTP ${d.status_code}` : 'TIMEOUT'}
                           </span>
                         </td>
-                        <td className="p-3 font-mono text-gray-200">{d.event_type}</td>
-                        <td className="p-3 font-mono text-gray-400 truncate max-w-xs">
+                        <td className="p-3 font-mono text-fg">{d.event_type}</td>
+                        <td className="p-3 font-mono text-fg-3 truncate max-w-xs">
                           {d.webhooks?.url || d.webhook_id}
                         </td>
-                        <td className="p-3 text-gray-500 font-mono">
+                        <td className="p-3 text-fg-3 font-mono">
                           {new Date(d.delivered_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                         </td>
                         <td className="p-3 text-right">
                           <button
                             onClick={() => setExpandedDeliveryId(isExpanded ? null : d.id)}
-                            className="p-1 rounded text-gray-400 hover:text-white"
+                            className="p-1 rounded text-fg-3 hover:text-fg"
                           >
                             {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                           </button>
@@ -520,17 +520,17 @@ export function SupabaseWebhooksView({
                       </tr>
 
                       {isExpanded && (
-                        <tr className="bg-[#0a0b0d]">
-                          <td colSpan={5} className="p-4 border-t border-[#1e222b]">
+                        <tr className="bg-canvas">
+                          <td colSpan={5} className="p-4 border-t border-line">
                             <div className="space-y-2">
-                              <span className="text-[11px] font-semibold text-gray-400">Payload Envelope:</span>
-                              <pre className="p-3 bg-[#0d0f12] rounded-lg border border-[#1e222b] text-[11px] font-mono text-gray-300 overflow-x-auto max-h-48">
+                              <span className="text-[11px] font-semibold text-fg-3">Payload Envelope:</span>
+                              <pre className="p-3 bg-surface rounded-lg border border-line text-[11px] font-mono text-fg-2 overflow-x-auto max-h-48">
                                 {JSON.stringify(d.payload, null, 2)}
                               </pre>
                               {d.response_body && (
                                 <>
-                                  <span className="text-[11px] font-semibold text-gray-400">Response / Error:</span>
-                                  <pre className="p-2 bg-[#0d0f12] rounded-lg border border-[#1e222b] text-[11px] font-mono text-rose-400">
+                                  <span className="text-[11px] font-semibold text-fg-3">Response / Error:</span>
+                                  <pre className="p-2 bg-surface rounded-lg border border-line text-[11px] font-mono text-danger">
                                     {d.response_body}
                                   </pre>
                                 </>
@@ -554,15 +554,15 @@ export function SupabaseWebhooksView({
       {/* Add Webhook Modal */}
       {addModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-          <div className="bg-[#111318] border border-[#1e222b] rounded-xl w-full max-w-lg overflow-hidden shadow-2xl">
-            <div className="p-4 border-b border-[#1e222b] flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-white flex items-center gap-2">
-                <Webhook className="w-4 h-4 text-blue-400" />
+          <div className="bg-surface border border-line rounded-xl w-full max-w-lg overflow-hidden shadow-2xl">
+            <div className="p-4 border-b border-line flex items-center justify-between">
+              <h3 className="text-xs font-medium r text-fg flex items-center gap-2">
+                <Webhook className="w-4 h-4 text-brand" />
                 <span>Register Outbound Webhook</span>
               </h3>
               <button
                 onClick={() => setAddModalOpen(false)}
-                className="p-1 rounded text-gray-400 hover:text-white"
+                className="p-1 rounded text-fg-3 hover:text-fg"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -570,14 +570,14 @@ export function SupabaseWebhooksView({
 
             <form onSubmit={handleCreateWebhook} className="p-5 space-y-4">
               {formError && (
-                <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 shrink-0 text-rose-400" />
+                <div className="p-3 rounded-lg bg-danger/10 border border-rose-500/30 text-danger text-xs flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 shrink-0 text-danger" />
                   <span>{formError}</span>
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-medium text-gray-300 mb-1">
+                <label className="block text-xs font-medium text-fg-2 mb-1">
                   Webhook Name
                 </label>
                 <input
@@ -586,12 +586,12 @@ export function SupabaseWebhooksView({
                   placeholder="e.g. Production n8n CRM Sync"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-[#0a0b0d] border border-[#1e222b] rounded-lg text-white placeholder-gray-600 focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 text-xs bg-canvas border border-line rounded-lg text-fg placeholder-fg-4 focus:outline-none focus:border-blue-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-gray-300 mb-1">
+                <label className="block text-xs font-medium text-fg-2 mb-1">
                   Destination URL (SSRF Protected)
                 </label>
                 <input
@@ -600,15 +600,15 @@ export function SupabaseWebhooksView({
                   placeholder="https://n8n.yourdomain.com/webhook/..."
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-[#0a0b0d] border border-[#1e222b] rounded-lg text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 font-mono"
+                  className="w-full px-3 py-2 text-xs bg-canvas border border-line rounded-lg text-fg placeholder-fg-4 focus:outline-none focus:border-blue-500 font-mono"
                 />
-                <span className="text-[10px] text-gray-500 mt-1 block">
+                <span className="text-[10px] text-fg-3 mt-1 block">
                   Loopback, private RFC 1918 subnets, and cloud metadata hostnames are strictly blocked.
                 </span>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-gray-300 mb-1">
+                <label className="block text-xs font-medium text-fg-2 mb-1">
                   Custom HMAC Secret (Optional)
                 </label>
                 <input
@@ -616,12 +616,12 @@ export function SupabaseWebhooksView({
                   placeholder="Leave empty to auto-generate a 48-char hex secret"
                   value={secret}
                   onChange={(e) => setSecret(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-[#0a0b0d] border border-[#1e222b] rounded-lg text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 font-mono"
+                  className="w-full px-3 py-2 text-xs bg-canvas border border-line rounded-lg text-fg placeholder-fg-4 focus:outline-none focus:border-blue-500 font-mono"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-gray-300 mb-2">
+                <label className="block text-xs font-medium text-fg-2 mb-2">
                   Subscribed Trigger Events
                 </label>
                 <div className="space-y-2">
@@ -637,7 +637,7 @@ export function SupabaseWebhooksView({
                             setSelectedEvents(selectedEvents.filter((id) => id !== ev.id));
                           }
                         }}
-                        className="flex items-start gap-2.5 p-2 rounded-lg bg-[#18181B] border border-[#27272A] cursor-pointer hover:border-zinc-600 transition-colors"
+                        className="flex items-start gap-2.5 p-2 rounded-lg bg-surface-2 border border-line cursor-pointer hover:border-tint/[0.16] transition-colors"
                       >
                         <Checkbox
                           checked={isChecked}
@@ -652,8 +652,8 @@ export function SupabaseWebhooksView({
                           ariaLabel={ev.label}
                         />
                         <div>
-                          <div className="text-xs font-medium text-white">{ev.label}</div>
-                          <div className="text-[10px] text-gray-500">{ev.desc}</div>
+                          <div className="text-xs font-medium text-fg">{ev.label}</div>
+                          <div className="text-[10px] text-fg-3">{ev.desc}</div>
                         </div>
                       </div>
                     );
@@ -661,11 +661,11 @@ export function SupabaseWebhooksView({
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-[#1e222b] flex items-center justify-end gap-3">
+              <div className="pt-3 border-t border-line flex items-center justify-end gap-3">
                 <button
                   type="button"
                   onClick={() => setAddModalOpen(false)}
-                  className="px-3.5 py-1.5 rounded-lg border border-[#1e222b] hover:bg-[#161922] text-xs text-gray-300 font-medium transition-colors"
+                  className="px-3.5 py-1.5 rounded-lg border border-line hover:bg-surface-2 text-xs text-fg-2 font-medium transition-colors"
                 >
                   Cancel
                 </button>

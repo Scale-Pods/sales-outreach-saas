@@ -69,7 +69,7 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
         <div className="space-y-6">
             {/* when calls may happen */}
             <div className="glass-inset rounded-2xl p-4">
-                <p className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-white">
+                <p className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-fg">
                     <Clock size={15} className="text-[#A78BFA]" /> Calling hours
                 </p>
                 <div className="grid gap-4 sm:grid-cols-3">
@@ -83,18 +83,18 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
                         <TimeSelect value={value.windowEnd} onChange={(v) => set({ windowEnd: v })} />
                     </Field>
                 </div>
-                {badWindow && <p className="mt-2 text-[12px] text-[#FCA5A5]">“Until” must be later than “From”.</p>}
+                {badWindow && <p className="mt-2 text-[12px] text-danger">“Until” must be later than “From”.</p>}
 
                 <div className="mt-5">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-[12.5px] font-semibold text-white">Preferred calling days</p>
+                        <p className="text-[12.5px] font-semibold text-fg">Preferred calling days</p>
                         <div className="flex gap-1.5">
                             {[
                                 ["Weekdays", ["mon", "tue", "wed", "thu", "fri"]],
                                 ["Every day", DAY_LABELS.map(([d]) => d)],
                                 ["Mon–Sat", ["mon", "tue", "wed", "thu", "fri", "sat"]],
                             ].map(([l, d]) => (
-                                <button key={l as string} type="button" onClick={() => dayPreset(d as string[])} className="rounded-md px-2 py-1 text-[11.5px] font-medium text-white/55 hover:bg-white/[0.06] hover:text-white">
+                                <button key={l as string} type="button" onClick={() => dayPreset(d as string[])} className="rounded-md px-2 py-1 text-[11.5px] font-medium text-fg-2 hover:bg-tint/[0.06] hover:text-fg">
                                     {l as string}
                                 </button>
                             ))}
@@ -110,7 +110,7 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
                                     aria-pressed={on}
                                     onClick={() => toggleDay(d)}
                                     className={cx("flex h-10 items-center justify-center gap-1 rounded-lg text-[12.5px] font-semibold transition-colors")}
-                                    style={on ? { background: "rgba(167,139,250,0.18)", border: "1px solid rgba(167,139,250,0.55)", color: "#EDE9FE" } : { background: "rgba(255,255,255,0.03)", border: "1px solid var(--line)", color: "var(--text-3)" }}
+                                    style={on ? { background: "rgba(167,139,250,0.18)", border: "1px solid rgba(167,139,250,0.55)", color: "rgb(var(--fg))" } : { background: "rgb(var(--tint) / 0.03)", border: "1px solid var(--line)", color: "var(--text-3)" }}
                                 >
                                     {on && <Check size={12} />} {l}
                                 </button>
@@ -118,7 +118,7 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
                         })}
                     </div>
                     <p className="mt-1.5 text-[11.5px]" style={{ color: "var(--text-3)" }}>
-                        {value.days.length === 0 ? <span className="text-[#FCA5A5]">Pick at least one day.</span> : "A call that falls on another day moves to the next preferred day."}
+                        {value.days.length === 0 ? <span className="text-danger">Pick at least one day.</span> : "A call that falls on another day moves to the next preferred day."}
                     </p>
                 </div>
             </div>
@@ -126,7 +126,7 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
             {/* the call sequence */}
             <div>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <p className="flex items-center gap-2 text-[13px] font-semibold text-white">
+                    <p className="flex items-center gap-2 text-[13px] font-semibold text-fg">
                         <CalendarDays size={15} className="text-[#A78BFA]" /> Calls per lead
                     </p>
                     <span className="text-[11.5px]" style={{ color: "var(--text-3)" }}>
@@ -137,16 +137,16 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
                 <ol className="relative space-y-3 border-l pl-5" style={{ borderColor: "rgba(167,139,250,0.3)" }}>
                     {value.calls.map((c, i) => (
                         <li key={i} className="relative">
-                            <span className="absolute -left-[31px] top-4 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ background: "linear-gradient(135deg,#8B5CF6,#6366F1)" }}>
+                            <span className="absolute -left-[31px] top-4 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ background: "#1D5BD6" }}>
                                 {i + 1}
                             </span>
                             <div className="glass-inset rounded-xl p-3.5">
                                 <div className="mb-3 flex items-center justify-between gap-2">
-                                    <p className="text-[13px] font-semibold text-white">
-                                        Call {i + 1} <span className="font-normal text-white/40">· day {timeline[i]}</span>
+                                    <p className="text-[13px] font-semibold text-fg">
+                                        Call {i + 1} <span className="font-normal text-fg-3">· day {timeline[i]}</span>
                                     </p>
                                     {value.calls.length > 1 && (
-                                        <button type="button" onClick={() => set({ calls: value.calls.filter((_, j) => j !== i) })} className="flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] text-white/45 hover:bg-red-500/10 hover:text-red-300" aria-label={`Remove call ${i + 1}`}>
+                                        <button type="button" onClick={() => set({ calls: value.calls.filter((_, j) => j !== i) })} className="flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] text-fg-3 hover:bg-red-500/10 hover:text-danger" aria-label={`Remove call ${i + 1}`}>
                                             <Trash2 size={12} /> Remove
                                         </button>
                                     )}
@@ -166,7 +166,7 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
                                         />
                                     </Field>
                                     <Field label="Time">
-                                        {c.time ? <TimeSelect value={c.time} onChange={(v) => setCall(i, { time: v })} /> : <div className="sp-input flex h-10 items-center text-[12.5px] text-white/35">Automatic</div>}
+                                        {c.time ? <TimeSelect value={c.time} onChange={(v) => setCall(i, { time: v })} /> : <div className="sp-input flex h-10 items-center text-[12.5px] text-fg-3">Automatic</div>}
                                     </Field>
                                 </div>
                             </div>
@@ -178,7 +178,7 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
                     <Button size="sm" variant="secondary" icon={Plus} disabled={value.calls.length >= maxCalls} onClick={() => set({ calls: [...value.calls, { gapDays: 2, time: null }] })}>
                         Add call {value.calls.length + 1}
                     </Button>
-                    <span className="text-[11.5px]" style={{ color: tooLong ? "#FCA5A5" : "var(--text-3)" }}>
+                    <span className="text-[11.5px]" style={{ color: tooLong ? "rgb(var(--danger))" : "var(--text-3)" }}>
                         {tooLong ? `Last call on day ${lastDay}: must be before day ${maxDays}` : `Sequence length: ${lastDay + 1} day${lastDay ? "s" : ""}`}
                     </span>
                 </div>

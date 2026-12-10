@@ -9,11 +9,11 @@ const badgeVariants = cva(
         variants: {
             variant: {
                 default:
-                    "border-transparent bg-apple-blue text-white shadow-sm",
+                    "border-transparent bg-apple-blue text-fg shadow-sm",
                 secondary:
                     "border-transparent bg-fill-secondary text-label-secondary",
                 destructive:
-                    "border-transparent bg-apple-red text-white shadow-sm",
+                    "border-transparent bg-apple-red text-fg shadow-sm",
                 outline: "border-hairline text-label-secondary bg-glass-bg",
             },
         },

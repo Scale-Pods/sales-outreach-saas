@@ -614,12 +614,12 @@ function Coach({
     if (step.modal) {
         const welcome = step.id === "welcome";
         return (
-            <div className="fixed inset-0 z-[300] flex items-center justify-center p-4" style={{ background: "rgba(3,5,10,0.72)", backdropFilter: "blur(6px)" }}>
+            <div className="fixed inset-0 z-[300] flex items-center justify-center p-4" style={{ background: "rgb(var(--canvas) / 0.72)", backdropFilter: "blur(6px)" }}>
                 <div className="glass w-full max-w-[520px] rounded-3xl p-7" style={{ boxShadow: "0 30px 80px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(167,139,250,0.25)" }}>
-                    <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl" style={{ background: "linear-gradient(135deg,#8B5CF6,#3B82F6)" }}>
-                        {welcome ? <Sparkles size={22} className="text-white" /> : <PartyPopper size={22} className="text-white" />}
+                    <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl" style={{ background: "#1D5BD6" }}>
+                        {welcome ? <Sparkles size={22} className="text-fg" /> : <PartyPopper size={22} className="text-fg" />}
                     </div>
-                    <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-white">
+                    <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-fg">
                         {welcome && state.name ? `Welcome, ${state.name.split(" ")[0]}!` : step.title}
                     </h2>
                     {step.lines.map((l) => (
@@ -636,13 +636,13 @@ function Coach({
                                 ["Launch a campaign", "upload leads and start calling", "2 min"],
                             ].map(([t, d, m], i) => (
                                 <li key={t} className="glass-inset flex items-center gap-3 rounded-xl px-3.5 py-2.5">
-                                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11.5px] font-bold text-white" style={{ background: "rgba(139,92,246,0.35)" }}>
+                                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11.5px] font-bold text-fg" style={{ background: "rgba(139,92,246,0.35)" }}>
                                         {i + 1}
                                     </span>
-                                    <span className="flex-1 text-[13px] text-white">
-                                        <b className="font-semibold">{t}</b> <span style={{ color: "var(--text-3, rgba(255,255,255,0.5))" }}>— {d}</span>
+                                    <span className="flex-1 text-[13px] text-fg">
+                                        <b className="font-semibold">{t}</b> <span style={{ color: "var(--text-3, rgb(var(--tint) / 0.5))" }}>— {d}</span>
                                     </span>
-                                    <span className="text-[11.5px] text-white/40">{m}</span>
+                                    <span className="text-[11.5px] text-fg-3">{m}</span>
                                 </li>
                             ))}
                         </ol>
@@ -650,7 +650,7 @@ function Coach({
                     <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
                         {welcome ? (
                             <>
-                                <button type="button" disabled={closing} onClick={() => finish("skipped")} className="text-[12.5px] font-medium text-white/45 hover:text-white/80">
+                                <button type="button" disabled={closing} onClick={() => finish("skipped")} className="text-[12.5px] font-medium text-fg-3 hover:text-fg">
                                     Skip tutorial — I'll explore on my own
                                 </button>
                                 <button type="button" onClick={() => go(idx + 1)} className="sp-btn sp-btn-primary">
@@ -673,7 +673,7 @@ function Coach({
         );
     }
 
-    const phaseColor = step.phase === "Tour" ? "#60A5FA" : step.phase === "Setup" ? "#A78BFA" : "#34D399";
+    const phaseColor = step.phase === "Tour" ? "#3B82F6" : step.phase === "Setup" ? "#8B5CF6" : "#10B981";
 
     return (
         <>
@@ -685,7 +685,7 @@ function Coach({
             aria-label="Voice guide"
             style={{ filter: "drop-shadow(0 24px 50px rgba(0,0,0,0.55))", ...panel.style }}
         >
-            <div className="glass overflow-hidden rounded-2xl" style={{ boxShadow: "inset 0 0 0 1px rgba(167,139,250,0.3)", background: "rgba(13,15,23,0.96)" }}>
+            <div className="glass overflow-hidden rounded-2xl" style={{ boxShadow: "inset 0 0 0 1px rgba(167,139,250,0.3)", background: "rgb(var(--surface) / 0.96)" }}>
                 {/* header: drag it to move the guide */}
                 <div
                     className={`flex select-none items-center gap-2.5 border-b px-4 py-3 ${panel.dragging ? "sm:cursor-grabbing" : "sm:cursor-grab"}`}
@@ -694,11 +694,11 @@ function Coach({
                     onDoubleClick={panel.reset}
                     title="Drag to move. Double-click to put it back."
                 >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: "linear-gradient(135deg,#8B5CF6,#3B82F6)" }}>
-                        <Sparkles size={15} className="text-white" />
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: "#1D5BD6" }}>
+                        <Sparkles size={15} className="text-fg" />
                     </span>
                     <div className="min-w-0 flex-1 leading-tight">
-                        <p className="text-[12.5px] font-semibold text-white">Voice guide</p>
+                        <p className="text-[12.5px] font-semibold text-fg">Voice guide</p>
                         <p className="text-[11px]" style={{ color: phaseColor }}>
                             {step.phase} · step {pos} of {tourSteps.length}
                         </p>
@@ -706,27 +706,27 @@ function Coach({
                     <button
                         type="button"
                         onClick={() => openHelp({ tab: "chat" })}
-                        className="flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-semibold text-[#C4B5FD] hover:bg-white/[0.06]"
+                        className="flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-semibold text-violet2 hover:bg-tint/[0.06]"
                         title="Ask the assistant or contact support"
                     >
                         <LifeBuoy size={13} /> Need help?
                     </button>
-                    <button type="button" onClick={() => setMinimised((m) => !m)} aria-label={minimised ? "Expand guide" : "Minimise guide"} className="flex h-7 w-7 items-center justify-center rounded-md text-white/50 hover:bg-white/[0.06] hover:text-white">
+                    <button type="button" onClick={() => setMinimised((m) => !m)} aria-label={minimised ? "Expand guide" : "Minimise guide"} className="flex h-7 w-7 items-center justify-center rounded-md text-fg-3 hover:bg-tint/[0.06] hover:text-fg">
                         {minimised ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                     </button>
-                    <button type="button" onClick={() => setAskSkip(true)} aria-label="Skip tutorial" title="Skip tutorial" className="flex h-7 w-7 items-center justify-center rounded-md text-white/50 hover:bg-white/[0.06] hover:text-white">
+                    <button type="button" onClick={() => setAskSkip(true)} aria-label="Skip tutorial" title="Skip tutorial" className="flex h-7 w-7 items-center justify-center rounded-md text-fg-3 hover:bg-tint/[0.06] hover:text-fg">
                         <X size={15} />
                     </button>
                 </div>
-                <div className="h-1 bg-white/[0.06]">
-                    <div className="h-full transition-all duration-500" style={{ width: `${pct}%`, background: "linear-gradient(90deg,#8B5CF6,#3B82F6,#14B8A6)" }} />
+                <div className="h-1 bg-tint/[0.06]">
+                    <div className="h-full transition-all duration-500" style={{ width: `${pct}%`, background: "rgb(var(--brand))" }} />
                 </div>
 
                 {!minimised && (
                     <div className="max-h-[60vh] overflow-y-auto px-4 pb-4 pt-3.5">
                         {askSkip ? (
                             <div className="py-1">
-                                <p className="text-[14px] font-semibold text-white">Skip the tutorial?</p>
+                                <p className="text-[14px] font-semibold text-fg">Skip the tutorial?</p>
                                 <p className="mt-1 text-[13px] leading-relaxed" style={{ color: "var(--text-2)" }}>
                                     Every page unlocks and the guide won't show again. You can still set everything up on your own from Agent studio.
                                 </p>
@@ -741,10 +741,10 @@ function Coach({
                             </div>
                         ) : (
                             <>
-                                <p className="text-[15px] font-semibold tracking-[-0.01em] text-white">{step.title}</p>
+                                <p className="text-[15px] font-semibold tracking-[-0.01em] text-fg">{step.title}</p>
                                 <div className="mt-2.5 space-y-2">
                                     {step.lines.map((l) => (
-                                        <div key={l} className="rounded-2xl rounded-tl-md px-3.5 py-2.5 text-[13px] leading-relaxed text-white/85" style={{ background: "rgba(139,92,246,0.10)", border: "1px solid rgba(139,92,246,0.18)" }}>
+                                        <div key={l} className="rounded-2xl rounded-tl-md px-3.5 py-2.5 text-[13px] leading-relaxed text-fg" style={{ background: "rgba(139,92,246,0.10)", border: "1px solid rgba(139,92,246,0.18)" }}>
                                             {l}
                                         </div>
                                     ))}
@@ -752,7 +752,7 @@ function Coach({
                                 {step.links && (
                                     <div className="mt-3 flex flex-wrap gap-2">
                                         {step.links.map((k) => (
-                                            <a key={k.href} href={k.href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold text-[#C4B5FD] hover:bg-white/[0.06]" style={{ border: "1px solid rgba(167,139,250,0.3)" }}>
+                                            <a key={k.href} href={k.href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold text-violet2 hover:bg-tint/[0.06]" style={{ border: "1px solid rgba(167,139,250,0.3)" }}>
                                                 {k.label} <ExternalLink size={12} />
                                             </a>
                                         ))}
@@ -761,8 +761,8 @@ function Coach({
                                 {step.id === "number" && !done && <NumberHelper live={live} />}
                                 {step.support && (
                                     <div className="mt-3 rounded-xl px-3.5 py-3" style={{ background: "rgba(56,189,248,0.10)", border: "1px solid rgba(56,189,248,0.45)", boxShadow: "0 0 18px rgba(56,189,248,0.12)" }}>
-                                        <p className="text-[12.5px] font-bold text-[#7DD3FC]">{step.support.title}</p>
-                                        <p className="mt-1 text-[12.5px] leading-relaxed text-white/85">{step.support.body}</p>
+                                        <p className="text-[12.5px] font-bold text-success">{step.support.title}</p>
+                                        <p className="mt-1 text-[12.5px] leading-relaxed text-fg">{step.support.body}</p>
                                         <button
                                             type="button"
                                             onClick={() =>
@@ -774,7 +774,7 @@ function Coach({
                                                 })
                                             }
                                             className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-semibold text-white"
-                                            style={{ background: "linear-gradient(135deg,#0EA5E9,#6366F1)" }}
+                                            style={{ background: "#1D5BD6" }}
                                         >
                                             <LifeBuoy size={13} /> Ask ScalePods to help
                                         </button>
@@ -782,8 +782,8 @@ function Coach({
                                 )}
                                 {step.callout && (
                                     <div className="mt-3 rounded-xl px-3.5 py-3" style={{ background: "rgba(245,158,11,0.10)", border: "1px solid rgba(245,158,11,0.45)", boxShadow: "0 0 18px rgba(245,158,11,0.12)" }}>
-                                        <p className="text-[12.5px] font-bold text-[#FCD34D]">⚡ {step.callout.title}</p>
-                                        <p className="mt-1 text-[12.5px] leading-relaxed text-white/85">{step.callout.body}</p>
+                                        <p className="text-[12.5px] font-bold text-warning">⚡ {step.callout.title}</p>
+                                        <p className="mt-1 text-[12.5px] leading-relaxed text-fg">{step.callout.body}</p>
                                     </div>
                                 )}
                                 {isTask && (
@@ -793,8 +793,8 @@ function Coach({
                                             if (r === null && ready) return null; // not detectable: the confirm box below is enough
                                             return (
                                                 <div key={c.label} className="glass-inset flex items-center gap-2 rounded-xl px-3 py-2 text-[12.5px]">
-                                                    {r === true ? <CheckCircle2 size={15} className="text-[#34D399]" /> : !ready || checking ? <Loader2 size={15} className="animate-spin text-white/40" /> : <Circle size={15} className="text-white/30" />}
-                                                    <span className={r === true ? "font-semibold text-[#6EE7B7]" : "text-white/60"}>
+                                                    {r === true ? <CheckCircle2 size={15} className="text-success" /> : !ready || checking ? <Loader2 size={15} className="animate-spin text-fg-3" /> : <Circle size={15} className="text-fg-4" />}
+                                                    <span className={r === true ? "font-semibold text-success" : "text-fg-2"}>
                                                         {c.label}
                                                         {r === false && " — not yet"}
                                                     </span>
@@ -803,8 +803,8 @@ function Coach({
                                         })}
                                         {step.check && step.checkLabel && (
                                             <div className="glass-inset flex items-center gap-2 rounded-xl px-3 py-2 text-[12.5px]">
-                                                {done ? <CheckCircle2 size={15} className="text-[#34D399]" /> : !ready || checking ? <Loader2 size={15} className="animate-spin text-white/40" /> : <Circle size={15} className="text-white/30" />}
-                                                <span className={done ? "font-semibold text-[#6EE7B7]" : "text-white/60"}>{done ? step.checkLabel : `Waiting: ${step.checkLabel.toLowerCase()}`}</span>
+                                                {done ? <CheckCircle2 size={15} className="text-success" /> : !ready || checking ? <Loader2 size={15} className="animate-spin text-fg-3" /> : <Circle size={15} className="text-fg-4" />}
+                                                <span className={done ? "font-semibold text-success" : "text-fg-2"}>{done ? step.checkLabel : `Waiting: ${step.checkLabel.toLowerCase()}`}</span>
                                             </div>
                                         )}
                                         {!done &&
@@ -827,7 +827,7 @@ function Coach({
                                     )}
                                     <div className="flex-1" />
                                     {step.optional && !canNext && (
-                                        <button type="button" onClick={() => go(idx + 1)} className="text-[12px] font-medium text-white/45 hover:text-white/80">
+                                        <button type="button" onClick={() => go(idx + 1)} className="text-[12px] font-medium text-fg-3 hover:text-fg">
                                             Skip this step
                                         </button>
                                     )}
@@ -842,8 +842,8 @@ function Coach({
                                     </button>
                                 </div>
                                 {!canNext && (
-                                    <p className="mt-2 flex items-center justify-between text-[11px] text-white/35">
-                                        <button type="button" className="font-semibold text-[#C4B5FD] hover:underline" onClick={() => openHelp({ tab: "ticket", subject: `Stuck on setup: ${step.title}` })}>
+                                    <p className="mt-2 flex items-center justify-between text-[11px] text-fg-3">
+                                        <button type="button" className="font-semibold text-violet2 hover:underline" onClick={() => openHelp({ tab: "ticket", subject: `Stuck on setup: ${step.title}` })}>
                                             Stuck? Contact support
                                         </button>
                                         <span>Next unlocks when this step is done.</span>
@@ -1064,9 +1064,9 @@ function Spotlight({ id, tour, nav, onRects }: { id: string; tour?: boolean; nav
                     ))}
                 </mask>
             </defs>
-            <rect width="100%" height="100%" fill="rgba(3,5,10,0.72)" mask="url(#sp-spotlight)" />
+            <rect width="100%" height="100%" fill="rgb(var(--canvas) / 0.72)" mask="url(#sp-spotlight)" />
             {rects.map((r, i) => (
-                <rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} rx={20} fill="none" stroke="#A78BFA" strokeOpacity={0.85} strokeWidth={2} className="animate-pulse" />
+                <rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} rx={20} fill="none" stroke="#8B5CF6" strokeOpacity={0.85} strokeWidth={2} className="animate-pulse" />
             ))}
         </svg>
     );
@@ -1094,10 +1094,10 @@ function NumberHelper({ live }: { live: Live }) {
         <div className="mt-3 space-y-2">
             {live.notInVapi.length > 0 && (
                 <div className="glass-inset rounded-xl px-3 py-2.5">
-                    <p className="text-[12px] font-semibold text-white">You already have {live.twilioNumbers} number{live.twilioNumbers === 1 ? "" : "s"} on Twilio</p>
+                    <p className="text-[12px] font-semibold text-fg">You already have {live.twilioNumbers} number{live.twilioNumbers === 1 ? "" : "s"} on Twilio</p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                         {live.notInVapi.slice(0, 6).map((n) => (
-                            <button key={n} type="button" disabled={!!busy} onClick={() => connectNumber(n)} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-mono text-[11.5px] font-semibold text-[#C4B5FD] hover:bg-white/[0.06] disabled:opacity-50" style={{ border: "1px solid rgba(167,139,250,0.35)" }}>
+                            <button key={n} type="button" disabled={!!busy} onClick={() => connectNumber(n)} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-mono text-[11.5px] font-semibold text-violet2 hover:bg-tint/[0.06] disabled:opacity-50" style={{ border: "1px solid rgba(167,139,250,0.35)" }}>
                                 {busy === n ? <Loader2 size={12} className="animate-spin" /> : null} Connect {n}
                             </button>
                         ))}
@@ -1105,7 +1105,7 @@ function NumberHelper({ live }: { live: Live }) {
                 </div>
             )}
             {(live.approvedBundles > 0 || live.pendingBundles > 0) && (
-                <p className="text-[11.5px] text-white/50">
+                <p className="text-[11.5px] text-fg-3">
                     Compliance bundles: {live.approvedBundles} approved{live.pendingBundles ? `, ${live.pendingBundles} in review` : ""}. Approved bundles appear in the buy dialog.
                 </p>
             )}

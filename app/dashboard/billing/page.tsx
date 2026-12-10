@@ -32,17 +32,17 @@ export default function BillingPage() {
 
     // real voice usage from this workspace (Supabase call log + the tenant's Vapi account)
     const usage = [
-        { label: "Voice minutes (last 30 days)", used: real.minutes, limit: limits.voiceMinutes, icon: FaPhoneAlt, color: "#A78BFA" },
+        { label: "Voice minutes (last 30 days)", used: real.minutes, limit: limits.voiceMinutes, icon: FaPhoneAlt, color: "#8B5CF6" },
         { label: "AI agents deployed", used: real.agents, limit: limits.agents, icon: Sparkles, color: "#F59E0B" },
-        { label: "Phone numbers", used: real.numbers, limit: limits.numbers, icon: Zap, color: "#60A5FA" },
-        { label: "Calls placed (last 30 days)", used: real.calls, limit: Math.max(real.calls, 1), icon: Users, color: "#34D399", noLimit: true },
+        { label: "Phone numbers", used: real.numbers, limit: limits.numbers, icon: Zap, color: "#3B82F6" },
+        { label: "Calls placed (last 30 days)", used: real.calls, limit: Math.max(real.calls, 1), icon: Users, color: "#10B981", noLimit: true },
     ];
 
     return (
         <Page>
             <PageHeader
                 icon={CreditCard}
-                accent="#A78BFA"
+                accent="#8B5CF6"
                 eyebrow="Workspace · Billing"
                 title="Plans & billing"
                 description="One plan covers voice and email. Upgrade, track usage, manage your billing profile and download invoices. Payments are processed securely by Razorpay."
@@ -54,7 +54,7 @@ export default function BillingPage() {
             />
 
             <section className="space-y-3">
-                <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-white">
+                <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-fg">
                     Voice usage {plan.planId ? `· ${plan.name} limits` : "· shown against Basic limits"}
                 </h2>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -66,21 +66,21 @@ export default function BillingPage() {
                                     <span className="text-[12px] font-medium" style={{ color: "var(--text-3)" }}>{u.label}</span>
                                     <u.icon size={14} style={{ color: u.color }} />
                                 </div>
-                                <p className="mt-2 text-[22px] font-semibold tabular-nums tracking-[-0.03em] text-white">
+                                <p className="mt-2 text-[22px] font-semibold tabular-nums tracking-[-0.03em] text-fg">
                                     {u.used.toLocaleString("en-US")}
                                     {!u.noLimit && <span className="text-[12.5px] font-medium" style={{ color: "var(--text-3)" }}> / {u.limit.toLocaleString("en-US")}</span>}
                                 </p>
-                                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
-                                    <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: pct > 85 ? "#F87171" : u.color }} />
+                                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-tint/[0.07]">
+                                    <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: pct > 85 ? "#EF4444" : u.color }} />
                                 </div>
-                                <p className="mt-2 text-[11.5px]" style={{ color: pct > 85 ? "#FCA5A5" : "var(--text-3)" }}>{pct}% used</p>
+                                <p className="mt-2 text-[11.5px]" style={{ color: pct > 85 ? "rgb(var(--danger))" : "var(--text-3)" }}>{pct}% used</p>
                             </div>
                         );
                     })}
                 </div>
             </section>
 
-            <section className="email-app rounded-2xl border border-white/[0.06] bg-[#09090B] p-4 sm:p-6">
+            <section className="email-app rounded-2xl border border-tint/[0.06] bg-canvas p-4 sm:p-6">
                 <SupabaseBillingView />
             </section>
         </Page>

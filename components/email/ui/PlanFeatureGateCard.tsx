@@ -11,15 +11,15 @@ export function PlanFeatureGateCard({
   currentPlanName?: string;
 }) {
   return (
-    <div className="max-w-lg mx-auto my-10 p-6 rounded-xl bg-[#101013] border border-white/[0.08] text-center space-y-3">
+    <div className="max-w-lg mx-auto my-10 p-6 rounded-xl bg-surface border border-tint/[0.08] text-center space-y-3">
       <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/25 flex items-center justify-center mx-auto">
-        <Lock className="w-5 h-5 text-indigo-300" />
+        <Lock className="w-5 h-5 text-brand" />
       </div>
-      <h3 className="text-sm font-semibold text-white">{featureName} Requires Growth or Enterprise</h3>
-      <p className="text-xs text-zinc-400">
+      <h3 className="text-sm font-semibold text-fg">{featureName} Requires Growth or Enterprise</h3>
+      <p className="text-xs text-fg-3">
         Your workspace is currently on the{' '}
-        <strong className="text-zinc-200">{currentPlanName || 'Free'}</strong> plan. Upgrade in{' '}
-        <strong className="text-zinc-200">Settings &rarr; Billing &amp; Plans</strong> to unlock this
+        <strong className="text-fg">{currentPlanName || 'Free'}</strong> plan. Upgrade in{' '}
+        <strong className="text-fg">Settings &rarr; Billing &amp; Plans</strong> to unlock this
         capability.
       </p>
       <a

@@ -77,30 +77,30 @@ export function TimePicker({
         aria-label={ariaLabel || 'Select time'}
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-mono bg-[#18181B] border transition-colors ${
+        className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-mono bg-surface-2 border transition-colors ${
           open
-            ? 'border-[#2563EB] text-white'
-            : 'border-[#27272A] hover:border-zinc-600 text-zinc-100'
+            ? 'border-[#2563EB] text-fg'
+            : 'border-line hover:border-tint/[0.16] text-fg'
         }`}
       >
         <span className="flex items-center gap-2 whitespace-nowrap">
-          <Clock className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+          <Clock className="w-3.5 h-3.5 text-fg-3 shrink-0" />
           <span>{formatDisplay12h(value || '09:00')}</span>
         </span>
         <ChevronDown
-          className={`w-3.5 h-3.5 text-zinc-500 transition-transform duration-150 shrink-0 ${
-            open ? 'rotate-180 text-zinc-300' : ''
+          className={`w-3.5 h-3.5 text-fg-3 transition-transform duration-150 shrink-0 ${
+            open ? 'rotate-180 text-fg-2' : ''
           }`}
         />
       </button>
 
       {open && (
-        <div className="absolute left-0 z-[90] mt-1.5 w-72 rounded-xl bg-[#111113] border border-[#27272A] shadow-2xl p-3 space-y-3 animate-popover-enter">
-          <div className="flex items-center justify-between border-b border-[#27272A] pb-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+        <div className="absolute left-0 z-[90] mt-1.5 w-72 rounded-xl bg-surface border border-line shadow-2xl p-3 space-y-3 animate-popover-enter">
+          <div className="flex items-center justify-between border-b border-line pb-2">
+            <span className="text-[11px] font-medium r text-fg-3">
               Select Time
             </span>
-            <div className="inline-flex rounded-md bg-[#09090B] border border-[#27272A] p-0.5">
+            <div className="inline-flex rounded-md bg-canvas border border-line p-0.5">
               {(['AM', 'PM'] as const).map((p) => (
                 <button
                   key={p}
@@ -109,7 +109,7 @@ export function TimePicker({
                   className={`px-2 py-0.5 rounded text-[11px] font-mono font-semibold transition-colors ${
                     parsed.period === p
                       ? 'bg-[#2563EB] text-white'
-                      : 'text-zinc-400 hover:text-white'
+                      : 'text-fg-3 hover:text-fg'
                   }`}
                 >
                   {p}
@@ -120,7 +120,7 @@ export function TimePicker({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <div className="text-[10px] font-medium text-zinc-500 uppercase tracking-wider mb-1.5">
+              <div className="text-[11.5px] font-medium text-fg-3 r mb-1.5">
                 Hour
               </div>
               <div className="grid grid-cols-4 gap-1">
@@ -134,7 +134,7 @@ export function TimePicker({
                       className={`py-1 rounded text-[11px] font-mono transition-colors ${
                         selected
                           ? 'bg-[#2563EB] text-white font-semibold'
-                          : 'bg-[#18181B] text-zinc-300 hover:bg-zinc-800 border border-[#27272A]/60'
+                          : 'bg-surface-2 text-fg-2 hover:bg-surface-3 border border-line/60'
                       }`}
                     >
                       {String(h).padStart(2, '0')}
@@ -145,7 +145,7 @@ export function TimePicker({
             </div>
 
             <div>
-              <div className="text-[10px] font-medium text-zinc-500 uppercase tracking-wider mb-1.5">
+              <div className="text-[11.5px] font-medium text-fg-3 r mb-1.5">
                 Minute
               </div>
               <div className="grid grid-cols-4 gap-1">
@@ -159,7 +159,7 @@ export function TimePicker({
                       className={`py-1 rounded text-[11px] font-mono transition-colors ${
                         selected
                           ? 'bg-[#2563EB] text-white font-semibold'
-                          : 'bg-[#18181B] text-zinc-300 hover:bg-zinc-800 border border-[#27272A]/60'
+                          : 'bg-surface-2 text-fg-2 hover:bg-surface-3 border border-line/60'
                       }`}
                     >
                       {String(m).padStart(2, '0')}
@@ -170,7 +170,7 @@ export function TimePicker({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 pt-2 border-t border-[#27272A]">
+          <div className="flex flex-wrap items-center gap-1 pt-2 border-t border-line">
             {QUICK_TIMES.map((qt) => (
               <button
                 key={qt.val}
@@ -181,8 +181,8 @@ export function TimePicker({
                 }}
                 className={`px-2 py-1 rounded text-[10px] font-mono border transition-colors ${
                   value === qt.val
-                    ? 'bg-[#2563EB]/20 border-[#2563EB] text-blue-300'
-                    : 'bg-[#18181B] border-[#27272A] text-zinc-400 hover:text-white'
+                    ? 'bg-[#2563EB]/20 border-[#2563EB] text-brand'
+                    : 'bg-surface-2 border-line text-fg-3 hover:text-fg'
                 }`}
               >
                 {qt.label}

@@ -97,20 +97,20 @@ function DiffPreviewTable({
 }) {
   if (!Array.isArray(rows) || rows.length === 0) return null;
   return (
-    <div className="rounded-lg bg-[#09090B] border border-white/[0.08] overflow-hidden">
-      <div className="px-2.5 py-1.5 bg-[#101013] border-b border-white/[0.08] text-[10px] font-medium uppercase tracking-wider text-zinc-400">
+    <div className="rounded-lg bg-canvas border border-tint/[0.08] overflow-hidden">
+      <div className="px-2.5 py-1.5 bg-surface border-b border-tint/[0.08] text-[11.5px] font-medium r text-fg-3">
         Proposed Diff Preview
       </div>
-      <div className="divide-y divide-white/[0.06] text-[11px] font-mono">
+      <div className="divide-y divide-tint/[0.06] text-[11px] font-mono">
         {rows.map((r, idx) => (
           <div key={`${r.field}-${idx}`} className="px-2.5 py-1.5 space-y-0.5 min-w-0">
-            <div className="text-zinc-400 truncate">{r.field}</div>
+            <div className="text-fg-3 truncate">{r.field}</div>
             <div className="flex items-center gap-2 flex-wrap tabular-nums">
-              <span className="px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-300 line-through break-all">
+              <span className="px-1.5 py-0.5 rounded bg-rose-500/10 text-danger line-through break-all">
                 {r.before}
               </span>
-              <span className="text-zinc-500">-&gt;</span>
-              <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 break-all">
+              <span className="text-fg-3">-&gt;</span>
+              <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-success break-all">
                 {r.after}
               </span>
             </div>
@@ -860,7 +860,7 @@ export function ScalePodsAiDrawer({
       <div
         aria-hidden={!isOpen}
         className={`fixed inset-0 z-50 flex justify-end transition-opacity duration-200 ease-out ${
-          isOpen ? 'opacity-100 pointer-events-auto bg-black/55' : 'opacity-0 pointer-events-none bg-transparent'
+          isOpen ? 'opacity-100 pointer-events-auto bg-tint/[0.04]' : 'opacity-0 pointer-events-none bg-transparent'
         }`}
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
@@ -896,17 +896,17 @@ export function ScalePodsAiDrawer({
             width: isOpen ? `${drawerWidth}px` : '0px',
             maxWidth: '100vw',
           }}
-          className={`relative h-full bg-[#111113] border-l border-[#27272A] flex flex-col shadow-2xl overflow-hidden ${
+          className={`relative h-full bg-surface border-l border-line flex flex-col shadow-2xl overflow-hidden ${
             isResizing ? '' : 'transition-[width,opacity] duration-200 ease-out'
           } ${isOpen ? 'opacity-100' : 'opacity-0 border-l-0'}`}
         >
           {isDraggingFile && (
-            <div className="absolute inset-0 z-50 bg-[#09090B]/90 backdrop-blur-sm border-2 border-dashed border-blue-500/70 m-2 rounded-xl flex flex-col items-center justify-center gap-2 pointer-events-none animate-fade-in">
-              <div className="w-11 h-11 rounded-full bg-blue-600/15 border border-blue-500/40 flex items-center justify-center text-blue-400">
+            <div className="absolute inset-0 z-50 bg-canvas/90 backdrop-blur-sm border-2 border-dashed border-blue-500/70 m-2 rounded-xl flex flex-col items-center justify-center gap-2 pointer-events-none animate-fade-in">
+              <div className="w-11 h-11 rounded-full bg-blue-600/15 border border-blue-500/40 flex items-center justify-center text-brand">
                 <UploadCloud className="w-5 h-5" />
               </div>
-              <p className="text-sm font-medium text-white">Drop image or document to attach</p>
-              <p className="text-xs text-zinc-400">PNG, JPG, WEBP, TXT, MD, CSV supported</p>
+              <p className="text-sm font-medium text-fg">Drop image or document to attach</p>
+              <p className="text-xs text-fg-3">PNG, JPG, WEBP, TXT, MD, CSV supported</p>
             </div>
           )}
           {/* Left-edge drag resize handle */}
@@ -926,28 +926,28 @@ export function ScalePodsAiDrawer({
             >
               <div
                 className={`w-0.5 h-10 rounded-full transition-colors ${
-                  isResizing ? 'bg-blue-400' : 'bg-[#27272A] group-hover:bg-blue-400'
+                  isResizing ? 'bg-blue-400' : 'bg-surface-3 group-hover:bg-blue-400'
                 }`}
               />
             </div>
           )}
 
           {/* Header */}
-          <header className="px-4 py-3 border-b border-[#27272A] flex items-center justify-between bg-[#09090B] shrink-0">
+          <header className="px-4 py-3 border-b border-line flex items-center justify-between bg-canvas shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-lg bg-blue-600/15 border border-blue-500/30 flex items-center justify-center text-blue-400 shrink-0">
+              <div className="w-7 h-7 rounded-lg bg-blue-600/15 border border-blue-500/30 flex items-center justify-center text-brand shrink-0">
                 <Sparkles className="w-4 h-4" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-sm font-semibold text-white truncate">ScalePods AI</h2>
+                  <h2 className="text-sm font-semibold text-fg truncate">ScalePods AI</h2>
                   {creditSummary && (
                     <ScalePodsTooltip content="Basic help & navigation: Free (up to 60/day) · Live workspace tools & vision: metered by tokens + tools">
                       <span
                         data-testid="ai-credit-pill"
-                        className="px-2 py-0.5 rounded-full border border-white/[0.08] bg-[#16161A] text-[10px] font-mono text-amber-300 inline-flex items-center gap-1 tabular-nums shrink-0"
+                        className="px-2 py-0.5 rounded-full border border-tint/[0.08] bg-surface-2 text-[10px] font-mono text-warning inline-flex items-center gap-1 tabular-nums shrink-0"
                       >
-                        <Zap className="w-2.5 h-2.5 text-amber-400" />
+                        <Zap className="w-2.5 h-2.5 text-warning" />
                         {creditSummary.available.toFixed(2)} cr
                       </span>
                     </ScalePodsTooltip>
@@ -957,8 +957,8 @@ export function ScalePodsAiDrawer({
                       title={`Active routed model: ${activeModel}`}
                       className={`px-1.5 py-0.5 rounded border text-[9px] font-mono inline-flex items-center gap-1 shrink-0 ${
                         activeModel.includes('claude')
-                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                          : 'bg-blue-600/10 border-blue-500/30 text-blue-300'
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-success'
+                          : 'bg-blue-600/10 border-blue-500/30 text-brand'
                       }`}
                     >
                       <Cpu className="w-2.5 h-2.5" />
@@ -966,7 +966,7 @@ export function ScalePodsAiDrawer({
                     </span>
                   )}
                 </div>
-                <p className="text-[10px] text-zinc-500 font-mono truncate">
+                <p className="text-[10px] text-fg-3 font-mono truncate">
                   {pageContext.channel
                     ? pageContext.channel.charAt(0).toUpperCase() + pageContext.channel.slice(1)
                     : 'Workspace'}
@@ -994,24 +994,24 @@ export function ScalePodsAiDrawer({
               <button
                 type="button"
                 onClick={() => window.dispatchEvent(new CustomEvent('scalepods:open-support'))}
-                className="px-2 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] hover:border-blue-500/40 text-[11px] text-zinc-200 inline-flex items-center gap-1"
+                className="px-2 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-blue-500/40 text-[11px] text-fg inline-flex items-center gap-1"
                 title="Open Support / Raise Ticket"
               >
-                <LifeBuoy className="w-3.5 h-3.5 text-blue-400" />
+                <LifeBuoy className="w-3.5 h-3.5 text-brand" />
                 <span className="hidden sm:inline">Support</span>
               </button>
               <Link
                 href="/help"
                 target="_blank"
-                className="px-2 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] hover:border-zinc-600 text-[11px] text-zinc-300 inline-flex items-center gap-1"
+                className="px-2 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-[11px] text-fg-2 inline-flex items-center gap-1"
               >
-                <BookOpen className="w-3.5 h-3.5 text-blue-400" />
+                <BookOpen className="w-3.5 h-3.5 text-brand" />
                 <span className="hidden sm:inline">Help</span>
               </Link>
               <button
                 type="button"
                 onClick={handleNewChat}
-                className="p-1.5 rounded-lg bg-[#18181B] border border-[#27272A] text-zinc-300 hover:text-white"
+                className="p-1.5 rounded-lg bg-surface-2 border border-line text-fg-2 hover:text-fg"
                 title="New Chat"
               >
                 <Plus className="w-4 h-4" />
@@ -1021,8 +1021,8 @@ export function ScalePodsAiDrawer({
                 onClick={() => setShowHistory(!showHistory)}
                 className={`p-1.5 rounded-lg border transition-colors ${
                   showHistory
-                    ? 'bg-blue-600/20 border-blue-500/40 text-blue-300'
-                    : 'bg-[#18181B] border-[#27272A] text-zinc-300 hover:text-white'
+                    ? 'bg-blue-600/20 border-blue-500/40 text-brand'
+                    : 'bg-surface-2 border-line text-fg-2 hover:text-fg'
                 }`}
                 title="Chat History (auto-deleted after 30 days)"
               >
@@ -1031,28 +1031,28 @@ export function ScalePodsAiDrawer({
               <button
                 type="button"
                 onClick={() => setShowHeaderMenu((prev) => !prev)}
-                className="p-1.5 rounded-lg bg-[#18181B] border border-[#27272A] text-zinc-300 hover:text-white"
+                className="p-1.5 rounded-lg bg-surface-2 border border-line text-fg-2 hover:text-fg"
                 title="Panel options"
               >
                 <MoreHorizontal className="w-4 h-4" />
               </button>
 
               {showHeaderMenu && (
-                <div className="absolute right-8 top-10 w-44 rounded-lg border border-[#27272A] bg-[#18181B] shadow-2xl py-1 z-40 text-xs">
+                <div className="absolute right-8 top-10 w-44 rounded-lg border border-line bg-surface-2 shadow-2xl py-1 z-40 text-xs">
                   <button
                     type="button"
                     onClick={handleResetWidth}
-                    className="w-full px-3 py-1.5 text-left text-zinc-200 hover:bg-[#27272A] flex items-center gap-2"
+                    className="w-full px-3 py-1.5 text-left text-fg hover:bg-surface-3 flex items-center gap-2"
                   >
-                    <RotateCcw className="w-3.5 h-3.5 text-zinc-400" />
+                    <RotateCcw className="w-3.5 h-3.5 text-fg-3" />
                     Reset panel width
                   </button>
                   <button
                     type="button"
                     onClick={handleNewChat}
-                    className="w-full px-3 py-1.5 text-left text-zinc-200 hover:bg-[#27272A] flex items-center gap-2"
+                    className="w-full px-3 py-1.5 text-left text-fg hover:bg-surface-3 flex items-center gap-2"
                   >
-                    <Plus className="w-3.5 h-3.5 text-zinc-400" />
+                    <Plus className="w-3.5 h-3.5 text-fg-3" />
                     New chat session
                   </button>
                 </div>
@@ -1061,7 +1061,7 @@ export function ScalePodsAiDrawer({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-2 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] text-zinc-300 hover:text-white inline-flex items-center gap-1 text-[11px]"
+                className="px-2 py-1.5 rounded-lg bg-surface-2 border border-line text-fg-2 hover:text-fg inline-flex items-center gap-1 text-[11px]"
                 aria-label="Hide AI drawer"
                 title="Hide ScalePods AI sidebar"
               >
@@ -1073,21 +1073,21 @@ export function ScalePodsAiDrawer({
 
           {/* Session History Panel */}
           {showHistory && (
-            <div className="border-b border-[#27272A] bg-[#09090B] p-3 max-h-52 overflow-y-auto space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400 px-2 pb-1">
+            <div className="border-b border-line bg-canvas p-3 max-h-52 overflow-y-auto space-y-1">
+              <div className="flex items-center justify-between text-[11px] font-medium text-fg-3 px-2 pb-1">
                 <span>Recent Sessions</span>
-                <span className="font-mono text-[10px] text-zinc-500">30-day retention</span>
+                <span className="font-mono text-[10px] text-fg-3">30-day retention</span>
               </div>
               {sessions.length === 0 ? (
-                <div className="text-xs text-zinc-500 px-2 py-2">No previous chats yet.</div>
+                <div className="text-xs text-fg-3 px-2 py-2">No previous chats yet.</div>
               ) : (
                 sessions.map((s) => (
                   <div
                     key={s.id}
                     className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs cursor-pointer ${
                       s.id === activeSessionId
-                        ? 'bg-blue-600/15 text-blue-300 border border-blue-500/30'
-                        : 'text-zinc-300 hover:bg-[#18181B]'
+                        ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                        : 'text-fg-2 hover:bg-surface-2'
                     }`}
                   >
                     <button
@@ -1108,7 +1108,7 @@ export function ScalePodsAiDrawer({
                         if (s.id === activeSessionId) handleNewChat();
                         loadSession(s.id === activeSessionId ? null : activeSessionId);
                       }}
-                      className="text-zinc-500 hover:text-rose-400 ml-2"
+                      className="text-fg-3 hover:text-danger ml-2"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1128,14 +1128,14 @@ export function ScalePodsAiDrawer({
             {messages.length === 0 ? (
               <div className="py-8 space-y-6">
                 <div className="text-center space-y-2">
-                  <div className="w-10 h-10 rounded-xl bg-blue-600/15 border border-blue-500/30 text-blue-400 flex items-center justify-center mx-auto">
+                  <div className="w-10 h-10 rounded-xl bg-blue-600/15 border border-blue-500/30 text-brand flex items-center justify-center mx-auto">
                     <Sparkles className="w-5 h-5" />
                   </div>
-                  <h3 className="text-sm font-semibold text-white">ScalePods AI Copilot</h3>
-                  <p className="text-xs text-zinc-400 max-w-md mx-auto">
-                    Calibrated by <code className="text-emerald-300">gemini-decision-1</code> · Dynamic{' '}
-                    <code className="text-blue-300">claude-haiku-5-5</code> &amp;{' '}
-                    <code className="text-zinc-300">gpt-6-luna</code> routing. Upload UI screenshots, paste long 1–10 email briefs, speak via mic, or ask where any setting lives.
+                  <h3 className="text-sm font-semibold text-fg">ScalePods AI Copilot</h3>
+                  <p className="text-xs text-fg-3 max-w-md mx-auto">
+                    Calibrated by <code className="text-success">gemini-decision-1</code> · Dynamic{' '}
+                    <code className="text-brand">claude-haiku-5-5</code> &amp;{' '}
+                    <code className="text-fg-2">gpt-6-luna</code> routing. Upload UI screenshots, paste long 1–10 email briefs, speak via mic, or ask where any setting lives.
                   </p>
                 </div>
                 <div className="space-y-2 max-w-md mx-auto">
@@ -1167,7 +1167,7 @@ export function ScalePodsAiDrawer({
                       key={starter}
                       type="button"
                       onClick={() => handleSendPrompt(starter)}
-                      className="w-full text-left px-3.5 py-2.5 rounded-lg bg-[#18181B] border border-[#27272A] hover:border-zinc-500 text-xs text-zinc-200 transition-colors"
+                      className="w-full text-left px-3.5 py-2.5 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-xs text-fg transition-colors"
                     >
                       {starter}
                     </button>
@@ -1210,7 +1210,7 @@ export function ScalePodsAiDrawer({
                     data-ai-message-id={msg.id}
                     className={`space-y-2.5 ${
                       highlightedMsgId === msg.id
-                        ? 'rounded-xl p-2 -mx-2 bg-blue-950/20 ring-1 ring-blue-500/50 transition-all'
+                        ? 'rounded-xl p-2 -mx-2 bg-brand/10 ring-1 ring-blue-500/50 transition-all'
                         : ''
                     }`}
                   >
@@ -1221,32 +1221,32 @@ export function ScalePodsAiDrawer({
                             {attachments.map((att: any) => (
                               <div
                                 key={att.id}
-                                className="rounded-lg border border-[#27272A] bg-[#09090B] p-1.5 flex items-center gap-2 text-[11px] text-zinc-300"
+                                className="rounded-lg border border-line bg-canvas p-1.5 flex items-center gap-2 text-[11px] text-fg-2"
                               >
                                 {att.kind === 'image' && att.signed_url ? (
                                   <img
                                     src={att.signed_url}
                                     alt={att.file_name}
-                                    className="w-16 h-12 object-cover rounded border border-[#27272A]"
+                                    className="w-16 h-12 object-cover rounded border border-line"
                                   />
                                 ) : att.kind === 'image' ? (
-                                  <ImageIcon className="w-3.5 h-3.5 text-blue-400" />
+                                  <ImageIcon className="w-3.5 h-3.5 text-brand" />
                                 ) : (
-                                  <FileText className="w-3.5 h-3.5 text-blue-400" />
+                                  <FileText className="w-3.5 h-3.5 text-brand" />
                                 )}
                                 <span className="max-w-[140px] truncate font-mono">{att.file_name}</span>
                               </div>
                             ))}
                           </div>
                         )}
-                        <div className="rounded-xl bg-[#18181B] border border-[#27272A] px-3.5 py-2.5 text-xs text-white whitespace-pre-wrap">
+                        <div className="rounded-xl bg-surface-2 border border-line px-3.5 py-2.5 text-xs text-fg whitespace-pre-wrap">
                           {msg.content}
                         </div>
                       </div>
                     ) : (
                       <div className="space-y-3">
                         {Array.isArray(msg.progress_steps) && msg.progress_steps.length > 0 && (
-                          <div className="rounded-lg border border-white/[0.08] bg-[#101013] px-3 py-2 text-xs">
+                          <div className="rounded-lg border border-tint/[0.08] bg-surface px-3 py-2 text-xs">
                             <button
                               type="button"
                               onClick={() =>
@@ -1255,27 +1255,27 @@ export function ScalePodsAiDrawer({
                                   [msg.id]: !prev[msg.id],
                                 }))
                               }
-                              className="w-full flex items-center justify-between text-zinc-300 hover:text-white"
+                              className="w-full flex items-center justify-between text-fg-2 hover:text-fg"
                             >
                               <span className="inline-flex items-center gap-1.5 font-medium">
-                                <ScalePodsCheckDraw size={14} withRing className="text-emerald-400" />
+                                <ScalePodsCheckDraw size={14} withRing className="text-success" />
                                 Finished {msg.progress_steps.length}{' '}
                                 {msg.progress_steps.length === 1 ? 'step' : 'steps'}
                               </span>
                               <ChevronDown
-                                className={`w-3.5 h-3.5 text-zinc-500 transition-transform duration-200 ${
+                                className={`w-3.5 h-3.5 text-fg-3 transition-transform duration-200 ${
                                   expandedMsgSteps[msg.id] ? 'rotate-180' : ''
                                 }`}
                               />
                             </button>
                             {expandedMsgSteps[msg.id] && (
-                              <div className="mt-2 pt-2 border-t border-white/[0.06] space-y-1">
+                              <div className="mt-2 pt-2 border-t border-tint/[0.06] space-y-1">
                                 {msg.progress_steps.map((stepLabel: string, idx: number) => (
                                   <div
                                     key={`${msg.id}-step-${idx}`}
-                                    className="flex items-center gap-2 text-[11px] text-zinc-400"
+                                    className="flex items-center gap-2 text-[11px] text-fg-3"
                                   >
-                                    <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                                    <CheckCircle2 className="w-3 h-3 text-success shrink-0" />
                                     <span>{stepLabel}</span>
                                   </div>
                                 ))}
@@ -1287,14 +1287,14 @@ export function ScalePodsAiDrawer({
 
                         {/* Low-Credit Non-Blocking Fallback Banner */}
                         {lowCreditNotice && (
-                          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200">
+                          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[11px] text-warning">
                             <span>
                               Free Help &amp; Navigation stay active; live workspace tools require AI credits.
                             </span>
                             <button
                               type="button"
                               onClick={() => navigateInApp('/dashboard/billing')}
-                              className="px-2 py-0.5 rounded bg-[#16161A] border border-white/[0.08] text-amber-300 hover:text-white whitespace-nowrap shrink-0"
+                              className="px-2 py-0.5 rounded bg-surface-2 border border-tint/[0.08] text-warning hover:text-fg whitespace-nowrap shrink-0"
                             >
                               Billing →
                             </button>
@@ -1310,11 +1310,11 @@ export function ScalePodsAiDrawer({
                                 type="button"
                                 onClick={() => navigateInApp(nav.route)}
                                 title={nav.reason || nav.route}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] hover:border-blue-500/50 text-xs text-zinc-100 transition-colors"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-blue-500/50 text-xs text-fg transition-colors"
                               >
-                                <Compass className="w-3.5 h-3.5 text-blue-400" />
+                                <Compass className="w-3.5 h-3.5 text-brand" />
                                 <span>{nav.label}</span>
-                                <ArrowRight className="w-3 h-3 text-zinc-400" />
+                                <ArrowRight className="w-3 h-3 text-fg-3" />
                               </button>
                             ))}
                           </div>
@@ -1329,9 +1329,9 @@ export function ScalePodsAiDrawer({
                               onClick={() =>
                                 handleSendPrompt(upgradeAction.prompt, { confirmMetered: true })
                               }
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB]/15 border border-blue-500/40 hover:bg-[#2563EB]/25 text-xs font-medium text-blue-200 transition-colors disabled:opacity-50"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB]/15 border border-blue-500/40 hover:bg-[#2563EB]/25 text-xs font-medium text-white transition-colors disabled:opacity-50"
                             >
-                              <Zap className="w-3.5 h-3.5 text-amber-300" />
+                              <Zap className="w-3.5 h-3.5 text-warning" />
                               <span>{upgradeAction.label}</span>
                               <ArrowRight className="w-3.5 h-3.5" />
                             </button>
@@ -1342,8 +1342,8 @@ export function ScalePodsAiDrawer({
                         {stagedCards.length > 0 && (
                           <div className="space-y-3">
                             {stagedCards.length > 1 && pendingIndicesCount > 1 && (
-                              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#16161A] border border-blue-500/30 text-xs">
-                                <span className="text-zinc-200 font-medium">
+                              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface-2 border border-blue-500/30 text-xs">
+                                <span className="text-fg font-medium">
                                   {pendingIndicesCount} actions staged for approval
                                 </span>
                                 <button
@@ -1364,10 +1364,10 @@ export function ScalePodsAiDrawer({
                             {stagedCards.map((pa, cardIdx) => {
                               const cardStatus = cardStatuses[cardIdx] || 'pending';
                               return (
-                          <div key={`${msg.id}-card-${cardIdx}`} className="rounded-xl border border-blue-500/30 bg-[#141418] p-4 space-y-3">
-                            <div className="flex items-center justify-between gap-2 border-b border-[#27272A] pb-2.5">
-                              <div className="flex items-center gap-2 text-xs font-semibold text-white">
-                                <AlertTriangle className="w-4 h-4 text-amber-400" />
+                          <div key={`${msg.id}-card-${cardIdx}`} className="rounded-xl border border-blue-500/30 bg-surface p-4 space-y-3">
+                            <div className="flex items-center justify-between gap-2 border-b border-line pb-2.5">
+                              <div className="flex items-center gap-2 text-xs font-semibold text-fg">
+                                <AlertTriangle className="w-4 h-4 text-warning" />
                                 <span>
                                   {stagedCards.length > 1 ? `#${cardIdx + 1} · ` : ''}
                                   Approval Required:{' '}
@@ -1397,10 +1397,10 @@ export function ScalePodsAiDrawer({
                               <span
                                 className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase ${
                                   cardStatus === 'executed'
-                                    ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                                    ? 'bg-emerald-500/15 text-success border border-emerald-500/30'
                                     : cardStatus === 'cancelled'
-                                    ? 'bg-zinc-800 text-zinc-400 border border-zinc-700'
-                                    : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                                    ? 'bg-surface-3 text-fg-3 border border-tint/[0.16]'
+                                    : 'bg-amber-500/15 text-warning border border-amber-500/30'
                                 }`}
                               >
                                 {cardStatus}
@@ -1409,20 +1409,20 @@ export function ScalePodsAiDrawer({
 
                             {pa.type === 'create_campaign_from_brief' && (
                               <div className="space-y-2.5 text-xs">
-                                <div className="grid grid-cols-2 gap-2 text-[11px] bg-[#09090B] p-2.5 rounded-lg border border-[#27272A]">
+                                <div className="grid grid-cols-2 gap-2 text-[11px] bg-canvas p-2.5 rounded-lg border border-line">
                                   <div>
-                                    <span className="text-zinc-500 block">Campaign Name</span>
-                                    <span className="text-white font-medium">{pa.name}</span>
+                                    <span className="text-fg-3 block">Campaign Name</span>
+                                    <span className="text-fg font-medium">{pa.name}</span>
                                   </div>
                                   <div>
-                                    <span className="text-zinc-500 block">Window &amp; Status</span>
-                                    <span className="text-zinc-200 font-mono">
+                                    <span className="text-fg-3 block">Window &amp; Status</span>
+                                    <span className="text-fg font-mono">
                                       Draft · {pa.timezone} ({pa.send_window_start}-{pa.send_window_end})
                                     </span>
                                   </div>
                                   <div className="col-span-2">
-                                    <span className="text-zinc-500 block">Assigned Accounts</span>
-                                    <span className="text-zinc-300 font-mono">
+                                    <span className="text-fg-3 block">Assigned Accounts</span>
+                                    <span className="text-fg-2 font-mono">
                                       {pa.assigned_account_emails?.length > 0
                                         ? pa.assigned_account_emails.join(', ')
                                         : 'None assigned yet (can select in Campaign Settings)'}
@@ -1434,19 +1434,19 @@ export function ScalePodsAiDrawer({
                                   {pa.steps?.map((st: any) => (
                                     <div
                                       key={st.step_order}
-                                      className="p-2.5 rounded-lg bg-[#09090B] border border-[#27272A] space-y-1 text-[11px]"
+                                      className="p-2.5 rounded-lg bg-canvas border border-line space-y-1 text-[11px]"
                                     >
-                                      <div className="flex items-center justify-between text-zinc-400 font-mono">
-                                        <span className="text-blue-400 font-semibold">Step {st.step_order}</span>
+                                      <div className="flex items-center justify-between text-fg-3 font-mono">
+                                        <span className="text-brand font-semibold">Step {st.step_order}</span>
                                         <span>
                                           Wait +{st.delay_days || 0}d {st.delay_hours || 0}h {st.delay_minutes || 0}m ·{' '}
                                           {st.variants?.length || 1} variant(s)
                                         </span>
                                       </div>
-                                      <div className="text-white font-medium truncate">
+                                      <div className="text-fg font-medium truncate">
                                         Subject: {st.variants?.[0]?.subject || '(Same Thread)'}
                                       </div>
-                                      <div className="text-zinc-400 line-clamp-2">{st.variants?.[0]?.body}</div>
+                                      <div className="text-fg-3 line-clamp-2">{st.variants?.[0]?.body}</div>
                                     </div>
                                   ))}
                                 </div>
@@ -1455,8 +1455,8 @@ export function ScalePodsAiDrawer({
 
                             {pa.type === 'update_campaign_steps' && (
                               <div className="space-y-2 text-xs">
-                                <div className="text-[11px] text-zinc-400 font-mono bg-[#09090B] px-2.5 py-1.5 rounded-lg border border-[#27272A]">
-                                  Mode: <span className="text-white uppercase">{pa.mode}</span> · {pa.steps?.length || 0} step(s)
+                                <div className="text-[11px] text-fg-3 font-mono bg-canvas px-2.5 py-1.5 rounded-lg border border-line">
+                                  Mode: <span className="text-fg ">{pa.mode}</span> · {pa.steps?.length || 0} step(s)
                                   {pa.timezone ? ` · TZ ${pa.timezone}` : ''}
                                   {pa.status ? ` · Status -> ${pa.status}` : ''}
                                 </div>
@@ -1464,16 +1464,16 @@ export function ScalePodsAiDrawer({
                                   {pa.steps?.map((st: any, idx: number) => (
                                     <div
                                       key={idx}
-                                      className="p-2.5 rounded-lg bg-[#09090B] border border-[#27272A] space-y-1 text-[11px]"
+                                      className="p-2.5 rounded-lg bg-canvas border border-line space-y-1 text-[11px]"
                                     >
-                                      <div className="flex items-center justify-between text-zinc-400 font-mono">
-                                        <span className="text-blue-400 font-semibold">Step {st.step_order}</span>
+                                      <div className="flex items-center justify-between text-fg-3 font-mono">
+                                        <span className="text-brand font-semibold">Step {st.step_order}</span>
                                         <span>{st.schedule_mode || 'relative'} · {st.variants?.length || 1} variant(s)</span>
                                       </div>
-                                      <div className="text-white font-medium truncate">
+                                      <div className="text-fg font-medium truncate">
                                         Subject: {st.variants?.[0]?.subject || '(Same Thread)'}
                                       </div>
-                                      <div className="text-zinc-400 line-clamp-2">{st.variants?.[0]?.body}</div>
+                                      <div className="text-fg-3 line-clamp-2">{st.variants?.[0]?.body}</div>
                                     </div>
                                   ))}
                                 </div>
@@ -1482,28 +1482,28 @@ export function ScalePodsAiDrawer({
 
                             {pa.type === 'manage_subsequences' && (
                               <div className="space-y-2 text-xs">
-                                <div className="text-[11px] text-zinc-400 font-mono bg-[#09090B] px-2.5 py-1.5 rounded-lg border border-[#27272A]">
-                                  Campaign: <span className="text-white">{pa.campaign_name}</span> ·{' '}
-                                  <span className="text-amber-300">{pa.operations?.length || 0} operation(s)</span>
+                                <div className="text-[11px] text-fg-3 font-mono bg-canvas px-2.5 py-1.5 rounded-lg border border-line">
+                                  Campaign: <span className="text-fg">{pa.campaign_name}</span> ·{' '}
+                                  <span className="text-warning">{pa.operations?.length || 0} operation(s)</span>
                                 </div>
                                 <div className="max-h-52 overflow-y-auto space-y-2">
                                   {(pa.operations || []).map((op: any, idx: number) => (
                                     <div
                                       key={idx}
-                                      className="p-2.5 rounded-lg bg-[#09090B] border border-[#27272A] space-y-1 text-[11px]"
+                                      className="p-2.5 rounded-lg bg-canvas border border-line space-y-1 text-[11px]"
                                     >
                                       <div className="flex items-center justify-between gap-2 font-mono">
-                                        <span className="text-amber-300 font-semibold uppercase">
+                                        <span className="text-warning font-medium ">
                                           {op.operation} · {op.name || op.subsequence_id}
                                         </span>
-                                        <span className="text-zinc-400">
+                                        <span className="text-fg-3">
                                           {op.trigger_type || 'crm_status'}
                                           {op.trigger_crm_statuses?.length ? ` (${op.trigger_crm_statuses.join(', ')})` : ''}
                                           {op.trigger_keywords?.length ? ` (${op.trigger_keywords.join(', ')})` : ''}
                                         </span>
                                       </div>
                                       {(op.subject || op.body) && (
-                                        <div className="text-zinc-300 line-clamp-2">
+                                        <div className="text-fg-2 line-clamp-2">
                                           {op.subject ? `Subj: ${op.subject} — ` : ''}
                                           {op.body}
                                         </div>
@@ -1515,26 +1515,26 @@ export function ScalePodsAiDrawer({
                             )}
 
                             {pa.type === 'update_campaign_settings' && (
-                              <div className="p-2.5 rounded-lg bg-[#09090B] border border-[#27272A] text-[11px] font-mono text-zinc-300 space-y-1">
+                              <div className="p-2.5 rounded-lg bg-canvas border border-line text-[11px] font-mono text-fg-2 space-y-1">
                                 {Object.entries(pa.settings || {}).map(([k, v]) => (
                                   <div key={k} className="flex justify-between gap-2">
-                                    <span className="text-zinc-500">{k}</span>
-                                    <span className="text-white truncate">{Array.isArray(v) ? v.join(', ') : String(v)}</span>
+                                    <span className="text-fg-3">{k}</span>
+                                    <span className="text-fg truncate">{Array.isArray(v) ? v.join(', ') : String(v)}</span>
                                   </div>
                                 ))}
                               </div>
                             )}
 
                             {pa.type === 'set_campaign_status' && (
-                              <div className="p-2.5 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-zinc-300">
-                                Transition <strong className="text-white">{pa.campaign_name}</strong> to{' '}
-                                <span className="font-mono uppercase text-blue-300">{pa.status}</span>
+                              <div className="p-2.5 rounded-lg bg-canvas border border-line text-xs text-fg-2">
+                                Transition <strong className="text-fg">{pa.campaign_name}</strong> to{' '}
+                                <span className="font-mono uppercase text-brand">{pa.status}</span>
                               </div>
                             )}
 
                             {pa.type === 'update_account_settings' && (
-                              <div className="p-2.5 rounded-lg bg-[#09090B] border border-[#27272A] text-[11px] text-zinc-300 space-y-1 font-mono">
-                                <div>Inboxes: <span className="text-white">{(pa.emails || []).join(', ')}</span></div>
+                              <div className="p-2.5 rounded-lg bg-canvas border border-line text-[11px] text-fg-2 space-y-1 font-mono">
+                                <div>Inboxes: <span className="text-fg">{(pa.emails || []).join(', ')}</span></div>
                                 {pa.daily_send_limit !== undefined && <div>daily_send_limit: {pa.daily_send_limit}</div>}
                                 {pa.slow_ramp_enabled !== undefined && <div>slow_ramp_enabled: {String(pa.slow_ramp_enabled)}</div>}
                                 {pa.is_active !== undefined && <div>is_active: {String(pa.is_active)}</div>}
@@ -1542,8 +1542,8 @@ export function ScalePodsAiDrawer({
                             )}
 
                             {pa.type === 'lead_crm_action' && (
-                              <div className="p-2.5 rounded-lg bg-[#09090B] border border-[#27272A] text-[11px] text-zinc-300 space-y-1 font-mono">
-                                <div>Action: <span className="text-amber-300">{pa.action}</span>{pa.crm_status ? ` -> ${pa.crm_status}` : ''}</div>
+                              <div className="p-2.5 rounded-lg bg-canvas border border-line text-[11px] text-fg-2 space-y-1 font-mono">
+                                <div>Action: <span className="text-warning">{pa.action}</span>{pa.crm_status ? ` -> ${pa.crm_status}` : ''}</div>
                                 {pa.lead_emails?.length > 0 && <div>Leads: {pa.lead_emails.join(', ')}</div>}
                                 {pa.blocklist_entries?.length > 0 && (
                                   <div>Blocklist: {pa.blocklist_entries.map((b: any) => b.value).join(', ')}</div>
@@ -1552,8 +1552,8 @@ export function ScalePodsAiDrawer({
                             )}
 
                             {pa.type === 'manage_reply_agent' && (
-                              <div className="p-2.5 rounded-lg bg-[#09090B] border border-[#27272A] text-[11px] text-zinc-300 space-y-1 font-mono">
-                                <div>Agent: <span className="text-white">{pa.name}</span> ({pa.mode})</div>
+                              <div className="p-2.5 rounded-lg bg-canvas border border-line text-[11px] text-fg-2 space-y-1 font-mono">
+                                <div>Agent: <span className="text-fg">{pa.name}</span> ({pa.mode})</div>
                                 <div>Skip OOO: {String(pa.skip_ooo)} · Skip Auto-Replies: {String(pa.skip_auto_replies)}</div>
                                 {pa.calendar_link && <div className="truncate">Calendar: {pa.calendar_link}</div>}
                               </div>
@@ -1564,15 +1564,15 @@ export function ScalePodsAiDrawer({
                             )}
 
                             {pa.type === 'move_leads_to_campaign' && (
-                              <div className="p-2.5 rounded-lg bg-[#09090B] border border-white/[0.08] text-[11px] font-mono text-zinc-300 space-y-1">
+                              <div className="p-2.5 rounded-lg bg-canvas border border-tint/[0.08] text-[11px] font-mono text-fg-2 space-y-1">
                                 <div>
-                                  Target: <span className="text-white">{pa.target_campaign_name}</span>
+                                  Target: <span className="text-fg">{pa.target_campaign_name}</span>
                                 </div>
                                 {pa.source_campaign_name && (
                                   <div>From: {pa.source_campaign_name}</div>
                                 )}
                                 {Array.isArray(pa.lead_emails) && pa.lead_emails.length > 0 && (
-                                  <div className="truncate text-zinc-400">
+                                  <div className="truncate text-fg-3">
                                     Leads ({pa.lead_ids?.length || pa.lead_emails.length}): {pa.lead_emails.join(', ')}
                                   </div>
                                 )}
@@ -1581,12 +1581,12 @@ export function ScalePodsAiDrawer({
 
                             {pa.type === 'bulk_pause_accounts' && (
                               <div className="space-y-1.5 text-xs">
-                                <div className="text-zinc-300">
+                                <div className="text-fg-2">
                                   Affected Inboxes (<strong>{pa.emails?.length || 0}</strong>):{' '}
-                                  <span className="font-mono text-white">{(pa.emails || []).join(', ')}</span>
+                                  <span className="font-mono text-fg">{(pa.emails || []).join(', ')}</span>
                                 </div>
                                 {pa.consequence_note && (
-                                  <p className="text-[11px] text-amber-300">{pa.consequence_note}</p>
+                                  <p className="text-[11px] text-warning">{pa.consequence_note}</p>
                                 )}
                               </div>
                             )}
@@ -1612,7 +1612,7 @@ export function ScalePodsAiDrawer({
                                   type="button"
                                   disabled={executingMsgId === msg.id}
                                   onClick={() => handleDecision(msg.id, 'cancel', { actionIndex: cardIdx })}
-                                  className="px-3 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] hover:border-zinc-600 text-xs text-zinc-300"
+                                  className="px-3 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-xs text-fg-2"
                                 >
                                   Cancel
                                 </button>
@@ -1620,8 +1620,8 @@ export function ScalePodsAiDrawer({
                             )}
 
                             {cardIdx === stagedCards.length - 1 && msg.execution_summary && (
-                              <div className="flex items-center gap-1.5 text-xs text-emerald-400 pt-1">
-                                <ScalePodsCheckDraw size={14} withRing className="text-emerald-400" />
+                              <div className="flex items-center gap-1.5 text-xs text-success pt-1">
+                                <ScalePodsCheckDraw size={14} withRing className="text-success" />
                                 <span>{msg.execution_summary}</span>
                               </div>
                             )}
@@ -1640,9 +1640,9 @@ export function ScalePodsAiDrawer({
                                 activeSourcesTriggerRef.current = e.currentTarget;
                                 setSourcesModalList(sources);
                               }}
-                              className="px-2.5 py-1 rounded-full bg-[#16161A] border border-white/[0.08] hover:border-zinc-500 text-[11px] text-zinc-200 inline-flex items-center gap-1.5"
+                              className="px-2.5 py-1 rounded-full bg-surface-2 border border-tint/[0.08] hover:border-tint/[0.16] text-[11px] text-fg inline-flex items-center gap-1.5"
                             >
-                              <BookOpen className="w-3 h-3 text-blue-400" />
+                              <BookOpen className="w-3 h-3 text-brand" />
                               <span className="tabular-nums">
                                 Sources{sources.length > 0 ? ` (${sources.length})` : ''}
                               </span>
@@ -1655,12 +1655,12 @@ export function ScalePodsAiDrawer({
                                 setCopiedId(msg.id);
                                 setTimeout(() => setCopiedId(null), 1500);
                               }}
-                              className="p-1.5 rounded text-zinc-500 hover:text-zinc-200"
+                              className="p-1.5 rounded text-fg-3 hover:text-fg"
                               aria-label="Copy reply"
                               title="Copy reply"
                             >
                               {copiedId === msg.id ? (
-                                <ScalePodsCheckDraw size={14} className="text-emerald-400" />
+                                <ScalePodsCheckDraw size={14} className="text-success" />
                               ) : (
                                 <Copy className="w-3.5 h-3.5" />
                               )}
@@ -1672,7 +1672,7 @@ export function ScalePodsAiDrawer({
                               aria-label="Mark reply helpful"
                               aria-pressed={msg.feedback === 'up'}
                               className={`p-1.5 rounded ${
-                                msg.feedback === 'up' ? 'text-emerald-400' : 'text-zinc-500 hover:text-zinc-200'
+                                msg.feedback === 'up' ? 'text-success' : 'text-fg-3 hover:text-fg'
                               }`}
                               title="Helpful"
                             >
@@ -1685,7 +1685,7 @@ export function ScalePodsAiDrawer({
                               aria-label="Mark reply needs improvement"
                               aria-pressed={msg.feedback === 'down'}
                               className={`p-1.5 rounded ${
-                                msg.feedback === 'down' ? 'text-rose-400' : 'text-zinc-500 hover:text-zinc-200'
+                                msg.feedback === 'down' ? 'text-danger' : 'text-fg-3 hover:text-fg'
                               }`}
                               title="Needs improvement"
                             >
@@ -1702,7 +1702,7 @@ export function ScalePodsAiDrawer({
                                   if (e.key === 'Escape') setOpenMenuId(null);
                                 }}
                                 aria-label="More message actions"
-                                className="p-1.5 rounded text-zinc-500 hover:text-zinc-200"
+                                className="p-1.5 rounded text-fg-3 hover:text-fg"
                               >
                                 <MoreHorizontal className="w-3.5 h-3.5" />
                               </button>
@@ -1727,7 +1727,7 @@ export function ScalePodsAiDrawer({
                                       items[nextIdx]?.focus();
                                     }
                                   }}
-                                  className="absolute left-0 bottom-8 w-56 rounded-lg border border-white/[0.08] bg-[#16161A] shadow-2xl py-1 z-30 text-xs"
+                                  className="absolute left-0 bottom-8 w-56 rounded-lg border border-tint/[0.08] bg-surface-2 shadow-2xl py-1 z-30 text-xs"
                                 >
                                   <button
                                     type="button"
@@ -1750,9 +1750,9 @@ export function ScalePodsAiDrawer({
                                       window.setTimeout(() => setCopiedLinkMsgId(null), 1500);
                                       setOpenMenuId(null);
                                     }}
-                                    className="w-full px-3 py-2 text-left text-zinc-200 hover:bg-white/[0.06] flex items-center gap-2 focus:outline-none focus:bg-white/[0.06]"
+                                    className="w-full px-3 py-2 text-left text-fg hover:bg-tint/[0.06] flex items-center gap-2 focus:outline-none focus:bg-tint/[0.06]"
                                   >
-                                    <Link2 className="w-3.5 h-3.5 text-blue-400" />
+                                    <Link2 className="w-3.5 h-3.5 text-brand" />
                                     <span>
                                       {copiedLinkMsgId === msg.id ? 'Copied message link!' : 'Copy message link'}
                                     </span>
@@ -1782,33 +1782,33 @@ export function ScalePodsAiDrawer({
                                       });
                                       setOpenMenuId(null);
                                     }}
-                                    className="w-full px-3 py-2 text-left text-zinc-200 hover:bg-white/[0.06] flex items-center gap-2 focus:outline-none focus:bg-white/[0.06]"
+                                    className="w-full px-3 py-2 text-left text-fg hover:bg-tint/[0.06] flex items-center gap-2 focus:outline-none focus:bg-tint/[0.06]"
                                   >
-                                    <LifeBuoy className="w-3.5 h-3.5 text-blue-400" />
+                                    <LifeBuoy className="w-3.5 h-3.5 text-brand" />
                                     <span>Send to support</span>
                                   </button>
 
-                                  <div className="my-1 border-t border-white/[0.06]" />
+                                  <div className="my-1 border-t border-tint/[0.06]" />
                                   <div className="px-3 py-1.5 space-y-0.5">
                                     <div className="flex items-center justify-between text-[11px]">
-                                      <span className="text-zinc-400">Credits used</span>
+                                      <span className="text-fg-3">Credits used</span>
                                       {runtimeMeta?.tier === 'free_chat' ||
                                       (runtimeMeta?.usage && runtimeMeta.usage.creditsCharged === 0) ? (
-                                        <span className="font-mono font-semibold text-emerald-400">
+                                        <span className="font-mono font-semibold text-success">
                                           Free (0 cr)
                                         </span>
                                       ) : runtimeMeta?.usage ? (
-                                        <span className="font-mono font-semibold text-amber-300 tabular-nums">
+                                        <span className="font-mono font-semibold text-warning tabular-nums">
                                           {runtimeMeta.usage.creditsCharged.toFixed(2)} credits
                                         </span>
                                       ) : (
-                                        <span className="font-mono text-zinc-400 tabular-nums">
+                                        <span className="font-mono text-fg-3 tabular-nums">
                                           {Number(msg.tokens_used?.total || 0)} tok
                                         </span>
                                       )}
                                     </div>
                                     {runtimeMeta?.usage && (
-                                      <div className="text-[10px] font-mono text-zinc-500 tabular-nums">
+                                      <div className="text-[10px] font-mono text-fg-3 tabular-nums">
                                         {runtimeMeta.usage.tokens.input + runtimeMeta.usage.tokens.output} tokens +{' '}
                                         {runtimeMeta.usage.toolSummary.reduce((a, b) => a + b.count, 0)} tools
                                       </div>
@@ -1824,10 +1824,10 @@ export function ScalePodsAiDrawer({
                               title={`Dynamic model routed for this response: ${msg.model_used}`}
                               className={`px-2 py-0.5 rounded-full border text-[10px] font-mono inline-flex items-center gap-1 ${
                                 String(msg.model_used).includes('claude')
-                                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                                  ? 'bg-emerald-500/10 border-emerald-500/30 text-success'
                                   : msg.model_used === 'gpt-4o' || msg.model_used === 'gpt-6-luna'
-                                  ? 'bg-blue-600/10 border-blue-500/30 text-blue-300'
-                                  : 'bg-[#18181B] border-[#27272A] text-zinc-400'
+                                  ? 'bg-blue-600/10 border-blue-500/30 text-brand'
+                                  : 'bg-surface-2 border-line text-fg-3'
                               }`}
                             >
                               <Cpu className="w-2.5 h-2.5" />
@@ -1845,7 +1845,7 @@ export function ScalePodsAiDrawer({
                               onChange={(e) => setFeedbackReasonText(e.target.value)}
                               placeholder="Optional: what missed the mark?"
                               maxLength={500}
-                              className="flex-1 px-2.5 py-1 rounded-lg bg-[#09090B] border border-white/[0.08] text-[11px] text-white placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
+                              className="flex-1 px-2.5 py-1 rounded-lg bg-canvas border border-tint/[0.08] text-[11px] text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500"
                             />
                             <button
                               type="button"
@@ -1859,7 +1859,7 @@ export function ScalePodsAiDrawer({
                             <button
                               type="button"
                               onClick={() => setFeedbackReasonForMsgId(null)}
-                              className="px-2 py-1 rounded-lg text-[11px] text-zinc-400 hover:text-white"
+                              className="px-2 py-1 rounded-lg text-[11px] text-fg-3 hover:text-fg"
                             >
                               Skip
                             </button>
@@ -1869,7 +1869,7 @@ export function ScalePodsAiDrawer({
                         {/* Suggested Next Steps Stack */}
                         {isLatestAssistant && followUps.length > 0 && (
                           <div className="space-y-1.5 pt-2">
-                            <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                            <div className="text-[11.5px] font-medium r text-fg-3">
                               Suggested next steps
                             </div>
                             {followUps.map((promptStr: string, fIdx: number) => (
@@ -1877,10 +1877,10 @@ export function ScalePodsAiDrawer({
                                 key={fIdx}
                                 type="button"
                                 onClick={() => handleSendPrompt(promptStr)}
-                                className="w-full text-left px-3 py-2 rounded-lg bg-[#101013] border border-white/[0.08] hover:border-blue-500/40 hover:bg-[#16161A] text-xs text-zinc-200 hover:text-white transition-colors flex items-center justify-between gap-2 group"
+                                className="w-full text-left px-3 py-2 rounded-lg bg-surface border border-tint/[0.08] hover:border-blue-500/40 hover:bg-surface-2 text-xs text-fg hover:text-fg transition-colors flex items-center justify-between gap-2 group"
                               >
                                 <span className="min-w-0 truncate">{promptStr}</span>
-                                <ArrowRight className="w-3.5 h-3.5 text-zinc-500 group-hover:text-blue-400 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                                <ArrowRight className="w-3.5 h-3.5 text-fg-3 group-hover:text-brand shrink-0 transition-transform group-hover:translate-x-0.5" />
                               </button>
                             ))}
                           </div>
@@ -1895,38 +1895,38 @@ export function ScalePodsAiDrawer({
             {isSending && (
               <div className="space-y-2.5">
                 {streamSteps.length > 0 && (
-                  <div className="rounded-lg border border-white/[0.08] bg-[#101013] px-3 py-2 text-xs">
+                  <div className="rounded-lg border border-tint/[0.08] bg-surface px-3 py-2 text-xs">
                     <button
                       type="button"
                       onClick={() => setIsStepsExpanded((prev) => !prev)}
-                      className="w-full flex items-center justify-between text-zinc-300 hover:text-white"
+                      className="w-full flex items-center justify-between text-fg-2 hover:text-fg"
                     >
                       <span className="inline-flex items-center gap-2 font-medium">
                         {streamSteps.some((s) => s.status === 'running') ? (
-                          <ScalePodsMicroLoader variant="pulse" size={16} className="text-blue-400" />
+                          <ScalePodsMicroLoader variant="pulse" size={16} className="text-brand" />
                         ) : (
-                          <ScalePodsCheckDraw size={14} withRing className="text-emerald-400" />
+                          <ScalePodsCheckDraw size={14} withRing className="text-success" />
                         )}
                         {streamSteps.some((s) => s.status === 'running')
                           ? 'Working...'
                           : `Finished ${streamSteps.length} ${streamSteps.length === 1 ? 'step' : 'steps'}`}
                       </span>
                       <ChevronDown
-                        className={`w-3.5 h-3.5 text-zinc-500 transition-transform duration-200 ${
+                        className={`w-3.5 h-3.5 text-fg-3 transition-transform duration-200 ${
                           isStepsExpanded ? 'rotate-180' : ''
                         }`}
                       />
                     </button>
                     {isStepsExpanded && (
-                      <div className="mt-2 pt-2 border-t border-white/[0.06] space-y-1">
+                      <div className="mt-2 pt-2 border-t border-tint/[0.06] space-y-1">
                         {streamSteps.map((s, idx) => (
-                          <div key={`live-step-${idx}`} className="flex items-center gap-2 text-[11px] text-zinc-300">
+                          <div key={`live-step-${idx}`} className="flex items-center gap-2 text-[11px] text-fg-2">
                             {s.status === 'running' ? (
-                              <ScalePodsMicroLoader variant="orbit" size={14} className="text-blue-400 shrink-0" />
+                              <ScalePodsMicroLoader variant="orbit" size={14} className="text-brand shrink-0" />
                             ) : s.status === 'blocked' ? (
-                              <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                              <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0" />
                             ) : (
-                              <ScalePodsCheckDraw size={12} className="text-emerald-400 shrink-0" />
+                              <ScalePodsCheckDraw size={12} className="text-success shrink-0" />
                             )}
                             <span>{s.label}</span>
                           </div>
@@ -1937,13 +1937,13 @@ export function ScalePodsAiDrawer({
                 )}
 
                 {streamingText ? (
-                  <div className="text-xs text-zinc-200 leading-relaxed">
+                  <div className="text-xs text-fg leading-relaxed">
                     <SafeAiMarkdown content={streamingText} onNavigateInternal={navigateInApp} />
                     <span className="inline-block w-1.5 h-3.5 align-middle ml-0.5 rounded-[1px] bg-blue-400 sp-caret-blink" />
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2.5 text-xs text-zinc-400">
-                    <ScalePodsNeuralPulse size={26} className="text-blue-400" />
+                  <div className="flex items-center gap-2.5 text-xs text-fg-3">
+                    <ScalePodsNeuralPulse size={26} className="text-brand" />
                     <span>Thinking...</span>
                   </div>
                 )}
@@ -1951,12 +1951,12 @@ export function ScalePodsAiDrawer({
             )}
 
             {supportNotice && (
-              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300 flex items-center justify-between gap-2">
+              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-success flex items-center justify-between gap-2">
                 <span>{supportNotice}</span>
                 <button
                   type="button"
                   onClick={() => setSupportNotice(null)}
-                  className="text-emerald-400 hover:text-white"
+                  className="text-success hover:text-fg"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1964,7 +1964,7 @@ export function ScalePodsAiDrawer({
             )}
 
             {errorMsg && (
-              <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-2">
+              <div className="p-3 rounded-lg bg-danger/10 border border-rose-500/30 text-xs text-danger flex items-center justify-between gap-2">
                 <span>{errorMsg}</span>
                 {retryPayload && (
                   <button
@@ -1976,7 +1976,7 @@ export function ScalePodsAiDrawer({
                         explicitAttachmentIds: retryPayload.attachmentIds,
                       })
                     }
-                    className="px-2.5 py-1 rounded bg-rose-600/25 border border-rose-500/40 hover:bg-rose-600/40 text-[11px] font-medium text-white shrink-0"
+                    className="px-2.5 py-1 rounded bg-rose-600/25 border border-rose-500/40 hover:bg-rose-600/40 text-[11px] font-medium text-fg shrink-0"
                   >
                     Retry
                   </button>
@@ -1998,7 +1998,7 @@ export function ScalePodsAiDrawer({
               const files = Array.from(e.dataTransfer.files || []);
               for (const f of files) await uploadSingleFile(f);
             }}
-            className="p-3.5 border-t border-[#27272A] bg-[#09090B] space-y-2 shrink-0"
+            className="p-3.5 border-t border-line bg-canvas space-y-2 shrink-0"
           >
             {/* Staged Attachment Preview Chips */}
             {(pendingAttachments.length > 0 || isUploading) && (
@@ -2006,28 +2006,28 @@ export function ScalePodsAiDrawer({
                 {pendingAttachments.map((att) => (
                   <div
                     key={att.id}
-                    className="flex items-center gap-2 px-2 py-1 rounded-lg bg-[#18181B] border border-[#27272A] text-[11px] text-zinc-200"
+                    className="flex items-center gap-2 px-2 py-1 rounded-lg bg-surface-2 border border-line text-[11px] text-fg"
                   >
                     {att.kind === 'image' && att.signed_url ? (
                       <img src={att.signed_url} alt={att.file_name} className="w-6 h-6 rounded object-cover" />
                     ) : att.kind === 'image' ? (
-                      <ImageIcon className="w-3.5 h-3.5 text-blue-400" />
+                      <ImageIcon className="w-3.5 h-3.5 text-brand" />
                     ) : (
-                      <FileText className="w-3.5 h-3.5 text-blue-400" />
+                      <FileText className="w-3.5 h-3.5 text-brand" />
                     )}
                     <span className="max-w-[140px] truncate font-mono">{att.file_name}</span>
                     <button
                       type="button"
                       onClick={() => setPendingAttachments((prev) => prev.filter((x) => x.id !== att.id))}
-                      className="text-zinc-500 hover:text-rose-400"
+                      className="text-fg-3 hover:text-danger"
                     >
                       <X className="w-3 h-3" />
                     </button>
                   </div>
                 ))}
                 {isUploading && (
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#18181B] border border-blue-500/30 text-[11px] text-blue-300 skeleton-shimmer">
-                    <ScalePodsMicroLoader variant="orbit" size={14} className="text-blue-400" />
+                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-2 border border-blue-500/30 text-[11px] text-brand skeleton-shimmer">
+                    <ScalePodsMicroLoader variant="orbit" size={14} className="text-brand" />
                     Uploading...
                   </div>
                 )}
@@ -2047,7 +2047,7 @@ export function ScalePodsAiDrawer({
                 }
               }}
               placeholder="Ask ScalePods AI, drop/paste screenshots, or paste a long campaign sequence..."
-              className="w-full min-h-[44px] max-h-[160px] px-3 py-2.5 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-blue-500 resize-none overflow-y-auto"
+              className="w-full min-h-[44px] max-h-[160px] px-3 py-2.5 rounded-lg bg-surface-2 border border-line text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500 resize-none overflow-y-auto"
             />
 
             <div className="flex items-center justify-between gap-2">
@@ -2063,7 +2063,7 @@ export function ScalePodsAiDrawer({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] hover:border-zinc-600 text-[11px] text-zinc-300 inline-flex items-center gap-1.5"
+                  className="px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-[11px] text-fg-2 inline-flex items-center gap-1.5"
                   title="Attach screenshot image (PNG/JPG/WEBP), brief (.txt/.md/.csv), or audio note"
                 >
                   <Paperclip className="w-3.5 h-3.5" />
@@ -2076,8 +2076,8 @@ export function ScalePodsAiDrawer({
                   onClick={handleToggleVoice}
                   className={`p-1.5 rounded-lg border transition-colors ${
                     isRecording
-                      ? 'bg-rose-600/20 border-rose-500 text-rose-300 animate-pulse'
-                      : 'bg-[#18181B] border-[#27272A] hover:border-zinc-600 text-zinc-300 hover:text-white'
+                      ? 'bg-rose-600/20 border-rose-500 text-danger animate-pulse'
+                      : 'bg-surface-2 border-line hover:border-tint/[0.16] text-fg-2 hover:text-fg'
                   }`}
                   title={
                     isTranscribing
@@ -2089,9 +2089,9 @@ export function ScalePodsAiDrawer({
                   aria-label="Voice input"
                 >
                   {isTranscribing ? (
-                    <ScalePodsMicroLoader variant="tick" size={14} className="text-blue-400" />
+                    <ScalePodsMicroLoader variant="tick" size={14} className="text-brand" />
                   ) : isRecording ? (
-                    <Square className="w-3.5 h-3.5 fill-rose-400" />
+                    <Square className="w-3.5 h-3.5 fill-danger" />
                   ) : (
                     <Mic className="w-3.5 h-3.5" />
                   )}
@@ -2103,10 +2103,10 @@ export function ScalePodsAiDrawer({
                   <button
                     type="button"
                     onClick={handleStopStream}
-                    className="px-3 py-1.5 rounded-lg bg-rose-600/15 border border-rose-500/40 hover:bg-rose-600/25 text-xs font-medium text-rose-300 inline-flex items-center gap-1.5"
+                    className="px-3 py-1.5 rounded-lg bg-rose-600/15 border border-rose-500/40 hover:bg-rose-600/25 text-xs font-medium text-danger inline-flex items-center gap-1.5"
                     title="Stop generating response"
                   >
-                    <Square className="w-3 h-3 fill-rose-400" />
+                    <Square className="w-3 h-3 fill-danger" />
                     Stop generating
                   </button>
                 )}

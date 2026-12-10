@@ -92,12 +92,12 @@ export function WorkspaceAuditLogsView() {
       {/* Top Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 min-w-0">
-          <h2 className="text-base font-semibold text-white tracking-tight">Audit Logs</h2>
+          <h2 className="text-base font-semibold text-fg tracking-tight">Audit Logs</h2>
           <select
             aria-label="Filter by activity type"
             value={activityType}
             onChange={(e) => setActivityType(e.target.value)}
-            className="rounded-lg bg-[#16161A] border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-200 truncate pr-8 focus:outline-none focus:border-blue-500/60"
+            className="rounded-lg bg-surface-2 border border-tint/[0.08] px-3 py-1.5 text-xs text-fg truncate pr-8 focus:outline-none focus:border-blue-500/60"
           >
             {ACTIVITY_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -107,13 +107,13 @@ export function WorkspaceAuditLogsView() {
           </select>
 
           <div className="relative min-w-[200px]">
-            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-fg-3 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search user, IP, ID..."
-              className="w-full rounded-lg bg-[#101013] border border-white/[0.08] pl-8 pr-3 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500/60"
+              className="w-full rounded-lg bg-surface border border-tint/[0.08] pl-8 pr-3 py-1.5 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500/60"
             />
           </div>
         </div>
@@ -123,7 +123,7 @@ export function WorkspaceAuditLogsView() {
             type="button"
             onClick={() => fetchLogs(null, false)}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] hover:border-white/20 px-3 py-1.5 text-xs text-zinc-200 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-tint/20 px-3 py-1.5 text-xs text-fg transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -140,26 +140,26 @@ export function WorkspaceAuditLogsView() {
       </div>
 
       {!tableReady && (
-        <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 px-3.5 py-2.5 text-xs text-amber-300">
+        <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 px-3.5 py-2.5 text-xs text-warning">
           Workspace audit log table (migration 045) is pending application; new events will appear once applied.
         </div>
       )}
 
       {error && (
-        <div className="rounded-lg bg-red-500/10 border border-red-500/20 px-3.5 py-2.5 text-xs text-red-300">
+        <div className="rounded-lg bg-red-500/10 border border-red-500/20 px-3.5 py-2.5 text-xs text-danger">
           {error}
         </div>
       )}
 
       {/* Audit Table */}
-      <div className="bg-[#101013] border border-white/[0.08] rounded-xl overflow-hidden min-w-0">
+      <div className="bg-surface border border-tint/[0.08] rounded-xl overflow-hidden min-w-0">
         {loading && logs.length === 0 ? (
-          <div className="p-8 text-center text-xs text-zinc-500">Loading workspace audit logs...</div>
+          <div className="p-8 text-center text-xs text-fg-3">Loading workspace audit logs...</div>
         ) : logs.length === 0 ? (
           <div className="p-10 text-center space-y-2">
-            <History className="w-7 h-7 text-zinc-600 mx-auto" />
-            <div className="text-xs font-medium text-zinc-300">No audit events found</div>
-            <div className="text-xs text-zinc-500">
+            <History className="w-7 h-7 text-fg-4 mx-auto" />
+            <div className="text-xs font-medium text-fg-2">No audit events found</div>
+            <div className="text-xs text-fg-3">
               Actions like Lead Discovery searches, campaign updates, and lead imports appear here.
             </div>
           </div>
@@ -167,7 +167,7 @@ export function WorkspaceAuditLogsView() {
           <div className="w-full max-w-full overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-[#16161A] border-b border-white/[0.08] text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11.5px] font-medium r text-fg-3">
                   <th className="py-2.5 px-3 whitespace-nowrap">TIMESTAMP</th>
                   <th className="py-2.5 px-3 whitespace-nowrap">ACTIVITY TYPE</th>
                   <th className="py-2.5 px-3 whitespace-nowrap">IP ADDRESS</th>
@@ -180,45 +180,45 @@ export function WorkspaceAuditLogsView() {
                   <th className="py-2.5 px-3 whitespace-nowrap text-right">AFFECTED COUNT</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.06]">
+              <tbody className="divide-y divide-tint/[0.06]">
                 {logs.map((row) => (
-                  <tr key={row.id} className="hover:bg-white/[0.02]">
-                    <td className="py-2.5 px-3 font-mono text-zinc-400 whitespace-nowrap tabular-nums">
+                  <tr key={row.id} className="hover:bg-tint/[0.02]">
+                    <td className="py-2.5 px-3 font-mono text-fg-3 whitespace-nowrap tabular-nums">
                       {formatTimestamp(row.created_at)}
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
-                      <span className="px-2 py-0.5 rounded bg-[#16161A] border border-white/[0.08] font-mono text-[11px] text-zinc-200">
+                      <span className="px-2 py-0.5 rounded bg-surface-2 border border-tint/[0.08] font-mono text-[11px] text-fg">
                         {row.activity_type}
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-zinc-400 whitespace-nowrap tabular-nums">
+                    <td className="py-2.5 px-3 font-mono text-fg-3 whitespace-nowrap tabular-nums">
                       {row.ip_address || '—'}
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-zinc-400 whitespace-nowrap max-w-[140px] truncate">
+                    <td className="py-2.5 px-3 font-mono text-fg-3 whitespace-nowrap max-w-[140px] truncate">
                       {row.campaign_id || '—'}
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-zinc-400 whitespace-nowrap max-w-[140px] truncate">
+                    <td className="py-2.5 px-3 font-mono text-fg-3 whitespace-nowrap max-w-[140px] truncate">
                       {row.list_id || '—'}
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-zinc-400 whitespace-nowrap max-w-[140px] truncate">
+                    <td className="py-2.5 px-3 font-mono text-fg-3 whitespace-nowrap max-w-[140px] truncate">
                       {row.webhook_id || '—'}
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-zinc-400 whitespace-nowrap max-w-[140px] truncate">
+                    <td className="py-2.5 px-3 font-mono text-fg-3 whitespace-nowrap max-w-[140px] truncate">
                       {row.api_key_id || '—'}
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => setSelectedRow(row)}
-                        className="text-[11px] font-mono text-blue-400 hover:underline"
+                        className="text-[11px] font-mono text-brand hover:underline"
                       >
                         Inspect JSON
                       </button>
                     </td>
-                    <td className="py-2.5 px-3 text-zinc-300 whitespace-nowrap max-w-[160px] truncate">
+                    <td className="py-2.5 px-3 text-fg-2 whitespace-nowrap max-w-[160px] truncate">
                       {row.user_name || '—'}
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-zinc-200 whitespace-nowrap text-right tabular-nums">
+                    <td className="py-2.5 px-3 font-mono text-fg whitespace-nowrap text-right tabular-nums">
                       {row.affected_count ?? '—'}
                     </td>
                   </tr>
@@ -235,7 +235,7 @@ export function WorkspaceAuditLogsView() {
             type="button"
             onClick={() => fetchLogs(nextCursor, true)}
             disabled={loadingMore}
-            className="rounded-lg bg-[#16161A] border border-white/[0.08] hover:border-white/20 px-4 py-2 text-xs text-zinc-200 transition-colors"
+            className="rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-tint/20 px-4 py-2 text-xs text-fg transition-colors"
           >
             {loadingMore ? 'Loading...' : 'Load more'}
           </button>
@@ -245,19 +245,19 @@ export function WorkspaceAuditLogsView() {
       {/* Details Drawer / Modal */}
       {selectedRow && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-xl bg-[#101013] border border-white/[0.08] p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2.5">
-              <div className="text-xs font-semibold text-white font-mono">{selectedRow.activity_type}</div>
+          <div className="w-full max-w-lg rounded-xl bg-surface border border-tint/[0.08] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2 border-b border-tint/[0.08] pb-2.5">
+              <div className="text-xs font-semibold text-fg font-mono">{selectedRow.activity_type}</div>
               <button
                 type="button"
                 onClick={() => setSelectedRow(null)}
-                className="text-zinc-400 hover:text-white p-1"
+                className="text-fg-3 hover:text-fg p-1"
                 aria-label="Close details"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <pre className="max-h-80 overflow-auto rounded-lg bg-[#09090B] border border-white/[0.08] p-3 text-[11px] font-mono text-zinc-300">
+            <pre className="max-h-80 overflow-auto rounded-lg bg-canvas border border-tint/[0.08] p-3 text-[11px] font-mono text-fg-2">
               {JSON.stringify(selectedRow.details || {}, null, 2)}
             </pre>
           </div>

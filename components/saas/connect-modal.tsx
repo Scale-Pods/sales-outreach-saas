@@ -90,7 +90,7 @@ export function ConnectModal({ integration, open, onClose, onConnected }: { inte
                 {existing && (
                     <div className="glass-inset flex items-center justify-between gap-3 rounded-xl px-3.5 py-3">
                         <div className="min-w-0">
-                            <p className="text-[12.5px] font-semibold text-white">{existing.account || "Connected"}</p>
+                            <p className="text-[12.5px] font-semibold text-fg">{existing.account || "Connected"}</p>
                             <p className="text-[11.5px]" style={{ color: "var(--text-3)" }}>Since {fmtDate(existing.connectedAt, true)}</p>
                         </div>
                         <Badge tone="green" dot>Connected</Badge>
@@ -107,7 +107,7 @@ export function ConnectModal({ integration, open, onClose, onConnected }: { inte
                             <ul className="space-y-1.5">
                                 {["Send messages on your behalf", "Read replies to detect intent", "Access basic profile"].map((p) => (
                                     <li key={p} className="flex items-center gap-2 text-[12.5px]" style={{ color: "var(--text-2)" }}>
-                                        <Check size={13} style={{ color: "#34D399" }} /> {p}
+                                        <Check size={13} style={{ color: "#10B981" }} /> {p}
                                     </li>
                                 ))}
                             </ul>
@@ -133,7 +133,7 @@ export function ConnectModal({ integration, open, onClose, onConnected }: { inte
                     <Lock size={12} /> Secrets are masked after saving and only used to call {I.name} on your behalf.
                 </div>
                 {I.docsUrl && (
-                    <a href={I.docsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[12px] font-semibold" style={{ color: "#A5B4FC" }}>
+                    <a href={I.docsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[12px] font-semibold" style={{ color: "rgb(var(--brand))" }}>
                         Where do I find these? <ArrowUpRight size={12} />
                     </a>
                 )}

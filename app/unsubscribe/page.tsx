@@ -32,22 +32,22 @@ export default async function UnsubscribePage({
   }
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-zinc-100 flex items-center justify-center p-4">
-      <main className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-[#101013] p-8 text-center space-y-4">
+    <div className="min-h-screen bg-canvas text-fg flex items-center justify-center p-4">
+      <main className="w-full max-w-md rounded-2xl border border-tint/[0.08] bg-surface p-8 text-center space-y-4">
         <div
           aria-hidden="true"
           className={`w-11 h-11 rounded-xl mx-auto flex items-center justify-center text-lg font-bold border ${
             isSuccess
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-              : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-success'
+              : 'bg-rose-500/10 border-rose-500/30 text-danger'
           }`}
         >
           {isSuccess ? '✓' : '!'}
         </div>
-        <h1 className="text-lg font-semibold text-white">
+        <h1 className="text-lg font-semibold text-fg">
           {isSuccess ? 'Unsubscribe Confirmed' : 'Unable to Unsubscribe'}
         </h1>
-        <p className="text-xs text-zinc-400 leading-relaxed">{message}</p>
+        <p className="text-xs text-fg-3 leading-relaxed">{message}</p>
       </main>
     </div>
   );

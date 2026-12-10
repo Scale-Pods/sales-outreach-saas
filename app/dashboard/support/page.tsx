@@ -56,7 +56,7 @@ const HELP_CARDS: HelpCard[] = [
         description: "Plans, invoices, usage limits and everything about your subscription.",
         href: "/pricing",
         icon: CreditCard,
-        color: "#A78BFA",
+        color: "#8B5CF6",
         tag: "ACCOUNT",
         keywords: "billing invoice payment plan pricing growth upgrade seats renewal card refund",
     },
@@ -65,16 +65,16 @@ const HELP_CARDS: HelpCard[] = [
         description: "Check your Vapi and Twilio connection, phone numbers and agents.",
         href: "/dashboard/voice/setup#setup",
         icon: Wrench,
-        color: "#38BDF8",
+        color: "#0EA5E9",
         tag: "STATUS",
         keywords: "troubleshooting status outage down error delayed delivery bounces latency broken",
     },
 ];
 
 const cardSurface: CSSProperties = {
-    background: "#101319",
-    border: "1px solid rgba(255,255,255,0.08)",
-    boxShadow: "inset 0 1px 0 rgba(255,255,255,0.03)",
+    background: "rgb(var(--surface))",
+    border: "1px solid rgb(var(--tint) / 0.08)",
+    boxShadow: "",
 };
 
 export default function SupportPage() {
@@ -92,9 +92,9 @@ export default function SupportPage() {
             <section className="relative mx-auto w-full max-w-6xl pb-10 pt-2">
                 <div className="mx-auto max-w-2xl text-center">
                     <div
-                        className="inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em]"
+                        className="inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-medium "
                         style={{
-                            color: "#8FC5FF",
+                            color: "rgb(var(--brand))",
                             background: "rgba(0,102,255,0.10)",
                             border: "1px solid rgba(0,102,255,0.22)",
                         }}
@@ -105,7 +105,7 @@ export default function SupportPage() {
                     <h1 className="mt-5 text-[34px] font-semibold leading-[1.1] tracking-[-0.04em] sm:text-[48px]">
                         How can we help?
                     </h1>
-                    <p className="mx-auto mt-3 max-w-xl text-[13px] leading-relaxed sm:text-[14px]" style={{ color: "rgba(235,238,245,0.50)" }}>
+                    <p className="mx-auto mt-3 max-w-xl text-[13px] leading-relaxed sm:text-[14px]" style={{ color: "rgb(var(--fg-3))" }}>
                         Find an answer in our guides, check system status, or open a ticket and talk to a real person.
                     </p>
 
@@ -113,7 +113,7 @@ export default function SupportPage() {
                         <Search
                             size={17}
                             className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2"
-                            style={{ color: "rgba(235,238,245,0.38)" }}
+                            style={{ color: "rgb(var(--fg-3))" }}
                         />
                         <input
                             type="search"
@@ -121,21 +121,21 @@ export default function SupportPage() {
                             onChange={(event) => setQuery(event.target.value)}
                             placeholder="Search billing, integrations, troubleshooting…"
                             aria-label="Search help topics"
-                            className="h-12 w-full rounded-xl border border-white/[0.10] bg-[#101319] pl-11 pr-11 text-[13px] text-white outline-none transition-colors placeholder:text-white/25 focus:border-[#0066FF]"
+                            className="h-12 w-full rounded-xl border border-tint/[0.10] bg-surface pl-11 pr-11 text-[13px] text-fg outline-none transition-colors placeholder:text-fg-4 focus:border-[#0066FF]"
                         />
                         {query && (
                             <button
                                 type="button"
                                 onClick={() => setQuery("")}
                                 aria-label="Clear search"
-                                className="absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.08]"
-                                style={{ color: "rgba(235,238,245,0.45)" }}
+                                className="absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg transition-colors hover:bg-tint/[0.08]"
+                                style={{ color: "rgb(var(--fg-3))" }}
                             >
                                 <X size={14} />
                             </button>
                         )}
                     </div>
-                    <p className="mt-3 text-[11px]" style={{ color: "rgba(235,238,245,0.28)" }}>
+                    <p className="mt-3 text-[11px]" style={{ color: "rgb(var(--fg-4))" }}>
                         Popular: billing, WhatsApp, invoices, API, status
                     </p>
                 </div>
@@ -158,15 +158,15 @@ export default function SupportPage() {
                                     >
                                         <Icon size={19} />
                                     </span>
-                                    <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.12em", color: "rgba(235,238,245,0.28)" }}>
+                                    <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.12em", color: "rgb(var(--fg-4))" }}>
                                         {card.tag}
                                     </span>
                                 </div>
-                                <h2 className="mt-4 text-[14px] font-semibold text-white">{card.title}</h2>
-                                <p className="mt-1.5 flex-1 text-[12px] leading-relaxed" style={{ color: "rgba(235,238,245,0.44)" }}>
+                                <h2 className="mt-4 text-[14px] font-semibold text-fg">{card.title}</h2>
+                                <p className="mt-1.5 flex-1 text-[12px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>
                                     {card.description}
                                 </p>
-                                <span className="mt-4 inline-flex items-center gap-1.5 text-[11px] font-semibold transition-colors group-hover:text-white" style={{ color: card.color }}>
+                                <span className="mt-4 inline-flex items-center gap-1.5 text-[11px] font-semibold transition-colors group-hover:text-fg" style={{ color: card.color }}>
                                     Explore <ArrowUpRight size={13} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                                 </span>
                             </Link>
@@ -176,9 +176,9 @@ export default function SupportPage() {
 
                 {visibleCards.length === 0 && (
                     <div className="mt-6 rounded-2xl px-5 py-8 text-center" style={cardSurface}>
-                        <BookOpen size={20} className="mx-auto" style={{ color: "rgba(235,238,245,0.35)" }} />
-                        <p className="mt-2 text-[13px] text-white">No guide matched “{query.trim()}”</p>
-                        <p className="mt-1 text-[11px]" style={{ color: "rgba(235,238,245,0.38)" }}>
+                        <BookOpen size={20} className="mx-auto" style={{ color: "rgb(var(--fg-3))" }} />
+                        <p className="mt-2 text-[13px] text-fg">No guide matched “{query.trim()}”</p>
+                        <p className="mt-1 text-[11px]" style={{ color: "rgb(var(--fg-3))" }}>
                             Try a different term, or open a ticket below and we&apos;ll point you in the right direction.
                         </p>
                     </div>
@@ -190,12 +190,12 @@ export default function SupportPage() {
                     style={{ background: "rgba(0,102,255,0.06)", border: "1px solid rgba(0,102,255,0.18)" }}
                 >
                     <div className="flex items-center gap-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" style={{ background: "rgba(0,102,255,0.14)", color: "#8FC5FF" }}>
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" style={{ background: "rgba(0,102,255,0.14)", color: "rgb(var(--brand))" }}>
                             <FaEnvelope size={16} />
                         </span>
                         <div>
-                            <p className="text-[13px] font-semibold text-white">Prefer email?</p>
-                            <a href="mailto:support@scalepods.co" className="text-[12px] transition-colors hover:text-white" style={{ color: "#8FC5FF" }}>
+                            <p className="text-[13px] font-semibold text-fg">Prefer email?</p>
+                            <a href="mailto:support@scalepods.co" className="text-[12px] transition-colors hover:text-fg" style={{ color: "rgb(var(--brand))" }}>
                                 support@scalepods.co
                             </a>
                         </div>
@@ -203,7 +203,7 @@ export default function SupportPage() {
                     <Link
                         href="#new-ticket"
                         className="inline-flex w-fit items-center gap-1.5 rounded-lg px-3.5 py-2 text-[12px] font-semibold text-white transition-opacity hover:opacity-90"
-                        style={{ background: BLUE, boxShadow: "0 4px 16px rgba(0,102,255,0.28)" }}
+                        style={{ background: BLUE }}
                     >
                         Open a ticket <ArrowRight size={13} />
                     </Link>
@@ -214,14 +214,14 @@ export default function SupportPage() {
             <section id="new-ticket" className="relative mx-auto max-w-7xl scroll-mt-20 px-4 pb-20 sm:px-6">
                 <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
                     <div>
-                        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: GREEN }}>
+                        <div className="flex items-center gap-2 text-[11px] font-medium " style={{ color: GREEN }}>
                             <LifeBuoy size={13} /> We&apos;re here to help
                         </div>
-                        <p className="mt-1.5 text-[12px]" style={{ color: "rgba(235,238,245,0.42)" }}>
+                        <p className="mt-1.5 text-[12px]" style={{ color: "rgb(var(--fg-3))" }}>
                             Tickets are saved to your workspace and e-mailed to our developer team.
                         </p>
                     </div>
-                    <Link href="/docs" className="inline-flex w-fit items-center gap-1.5 text-[12px] font-medium transition-colors hover:text-white" style={{ color: "rgba(235,238,245,0.52)" }}>
+                    <Link href="/docs" className="inline-flex w-fit items-center gap-1.5 text-[12px] font-medium transition-colors hover:text-fg" style={{ color: "rgb(var(--fg-3))" }}>
                         Browse all documentation <ArrowUpRight size={13} />
                     </Link>
                 </div>

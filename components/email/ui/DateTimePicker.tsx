@@ -316,21 +316,21 @@ export function DateTimePicker({
             aria-expanded={open}
             aria-label={placeholder}
             data-testid="exact-datetime-trigger"
-            className={`w-full sm:w-80 flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-lg text-xs tabular-nums bg-[#16161A] border transition-colors ${
+            className={`w-full sm:w-80 flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-lg text-xs tabular-nums bg-surface-2 border transition-colors ${
               open
-                ? 'border-blue-500 text-white'
-                : 'border-white/[0.08] hover:border-white/[0.16] text-zinc-100'
+                ? 'border-blue-500 text-fg'
+                : 'border-tint/[0.08] hover:border-tint/[0.16] text-fg'
             }`}
           >
             <span className="flex items-center gap-2 truncate">
-              <CalendarClock className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-              <span className={value ? 'text-white' : 'text-zinc-500'}>
+              <CalendarClock className="w-3.5 h-3.5 text-brand shrink-0" />
+              <span className={value ? 'text-fg' : 'text-fg-3'}>
                 {formatTriggerLabel(value, placeholder, tz)}
               </span>
             </span>
             <ChevronDown
-              className={`w-3.5 h-3.5 text-zinc-500 transition-transform duration-150 shrink-0 ${
-                open ? 'rotate-180 text-zinc-300' : ''
+              className={`w-3.5 h-3.5 text-fg-3 transition-transform duration-150 shrink-0 ${
+                open ? 'rotate-180 text-fg-2' : ''
               }`}
             />
           </button>
@@ -339,8 +339,8 @@ export function DateTimePicker({
         <PopoverContent align="start" className="w-[520px] max-w-[calc(100vw-2rem)] overflow-visible p-0">
           <div className="flex flex-col sm:flex-row">
             {/* Left Presets Rail */}
-            <div className="sm:w-40 border-b sm:border-b-0 sm:border-r border-white/[0.08] bg-[#09090B]/60 p-2 flex sm:flex-col gap-1 overflow-x-auto">
-              <div className="hidden sm:block px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+            <div className="sm:w-40 border-b sm:border-b-0 sm:border-r border-tint/[0.08] bg-canvas/60 p-2 flex sm:flex-col gap-1 overflow-x-auto">
+              <div className="hidden sm:block px-2 py-1 text-[11.5px] font-medium r text-fg-3">
                 Quick Schedule
               </div>
               {presets.map((preset) => (
@@ -348,7 +348,7 @@ export function DateTimePicker({
                   key={preset.label}
                   type="button"
                   onClick={() => applyPreset(preset.build())}
-                  className="px-2.5 py-1.5 rounded-lg text-left text-xs text-zinc-300 hover:text-white hover:bg-[#16161A] transition-colors whitespace-nowrap shrink-0"
+                  className="px-2.5 py-1.5 rounded-lg text-left text-xs text-fg-2 hover:text-fg hover:bg-surface-2 transition-colors whitespace-nowrap shrink-0"
                 >
                   {preset.label}
                 </button>
@@ -363,18 +363,18 @@ export function DateTimePicker({
                   type="button"
                   onClick={prevMonth}
                   disabled={prevMonthDisabled}
-                  className="p-1 rounded-lg bg-[#16161A] border border-white/[0.08] text-zinc-400 hover:text-white transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
+                  className="p-1 rounded-lg bg-surface-2 border border-tint/[0.08] text-fg-3 hover:text-fg transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
                   aria-label="Previous month"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
-                <span className="text-xs font-semibold text-white tracking-wide">
+                <span className="text-xs font-semibold text-fg tracking-wide">
                   {MONTH_NAMES[viewMonth - 1]} {viewYear}
                 </span>
                 <button
                   type="button"
                   onClick={nextMonth}
-                  className="p-1 rounded-lg bg-[#16161A] border border-white/[0.08] text-zinc-400 hover:text-white transition-colors"
+                  className="p-1 rounded-lg bg-surface-2 border border-tint/[0.08] text-fg-3 hover:text-fg transition-colors"
                   aria-label="Next month"
                 >
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -386,7 +386,7 @@ export function DateTimePicker({
                 {WEEKDAYS.map((wd) => (
                   <div
                     key={wd}
-                    className="text-[10px] font-medium text-zinc-500 uppercase py-0.5"
+                    className="text-[11.5px] font-medium text-fg-3 py-0.5"
                   >
                     {wd}
                   </div>
@@ -407,14 +407,14 @@ export function DateTimePicker({
                       onClick={() => handleSelectDay(cell.wall)}
                       className={`h-7 rounded-md text-xs tabular-nums transition-colors ${
                         isPastDay
-                          ? 'text-zinc-700 opacity-35 cursor-not-allowed'
+                          ? 'text-fg-4 opacity-35 cursor-not-allowed'
                           : isSelected
                           ? 'bg-blue-600 text-white font-semibold'
                           : isToday
-                          ? 'bg-[#16161A] border border-blue-500/60 text-blue-300 font-medium'
+                          ? 'bg-surface-2 border border-blue-500/60 text-brand font-medium'
                           : cell.inMonth
-                          ? 'text-zinc-200 hover:bg-[#16161A]'
-                          : 'text-zinc-600 hover:bg-[#16161A]/60'
+                          ? 'text-fg hover:bg-surface-2'
+                          : 'text-fg-4 hover:bg-surface-2/60'
                       }`}
                     >
                       {cell.wall.day}
@@ -424,9 +424,9 @@ export function DateTimePicker({
               </div>
 
               {/* Time Selector Strip */}
-              <div className="pt-2 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
-                  <Clock className="w-3.5 h-3.5 text-zinc-500" />
+              <div className="pt-2 border-t border-tint/[0.08] flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-[11px] font-medium text-fg-3">
+                  <Clock className="w-3.5 h-3.5 text-fg-3" />
                   <span>Send Time ({tz.split('/').pop()?.replace('_', ' ')})</span>
                 </span>
 
@@ -437,7 +437,7 @@ export function DateTimePicker({
                       updateDraftTime(parseInt(v, 10), draftMinute, draftPeriod)
                     }
                     className="w-16"
-                    triggerClassName="w-full flex items-center justify-between gap-1 px-2 py-1 rounded-md bg-[#16161A] border border-white/[0.08] text-xs tabular-nums text-white"
+                    triggerClassName="w-full flex items-center justify-between gap-1 px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] text-xs tabular-nums text-fg"
                     options={[12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((h) => ({
                       value: String(h),
                       label: isHour12PastOnSelectedDay(h, draftPeriod)
@@ -446,14 +446,14 @@ export function DateTimePicker({
                       disabled: isHour12PastOnSelectedDay(h, draftPeriod),
                     }))}
                   />
-                  <span className="text-zinc-500 tabular-nums text-xs">:</span>
+                  <span className="text-fg-3 tabular-nums text-xs">:</span>
                   <Select
                     value={String(draftMinute - (draftMinute % 5))}
                     onValueChange={(v) =>
                       updateDraftTime(draftHour12, parseInt(v, 10), draftPeriod)
                     }
                     className="w-16"
-                    triggerClassName="w-full flex items-center justify-between gap-1 px-2 py-1 rounded-md bg-[#16161A] border border-white/[0.08] text-xs tabular-nums text-white"
+                    triggerClassName="w-full flex items-center justify-between gap-1 px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] text-xs tabular-nums text-fg"
                     options={[0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55].map((m) => ({
                       value: String(m),
                       label: String(m).padStart(2, '0'),
@@ -461,7 +461,7 @@ export function DateTimePicker({
                     }))}
                   />
 
-                  <div className="inline-flex rounded-md bg-[#09090B] border border-white/[0.08] p-0.5 ml-1">
+                  <div className="inline-flex rounded-md bg-canvas border border-tint/[0.08] p-0.5 ml-1">
                     {(['AM', 'PM'] as const).map((p) => {
                       const periodDisabled = p === 'AM' && amDisabledToday;
                       return (
@@ -472,10 +472,10 @@ export function DateTimePicker({
                           onClick={() => updateDraftTime(draftHour12, draftMinute, p)}
                           className={`px-2 py-0.5 rounded text-[11px] tabular-nums font-semibold transition-colors ${
                             periodDisabled
-                              ? 'text-zinc-700 opacity-40 cursor-not-allowed'
+                              ? 'text-fg-4 opacity-40 cursor-not-allowed'
                               : draftPeriod === p
                               ? 'bg-blue-600 text-white'
-                              : 'text-zinc-400 hover:text-white'
+                              : 'text-fg-3 hover:text-fg'
                           }`}
                         >
                           {p}
@@ -487,8 +487,8 @@ export function DateTimePicker({
               </div>
 
               {isDraftPast && (
-                <div className="flex items-center gap-1.5 text-[11px] text-amber-300 bg-amber-950/30 border border-amber-500/30 rounded-md px-2.5 py-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <div className="flex items-center gap-1.5 text-[11px] text-warning bg-warning/10 border border-amber-500/30 rounded-md px-2.5 py-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0" />
                   <span>Choose a time at least 2 minutes ahead in {tz}.</span>
                 </div>
               )}
@@ -496,14 +496,14 @@ export function DateTimePicker({
           </div>
 
           {/* Footer Action Strip */}
-          <div className="px-3.5 py-2.5 border-t border-white/[0.08] bg-[#09090B]/50 flex items-center justify-between gap-2">
+          <div className="px-3.5 py-2.5 border-t border-tint/[0.08] bg-canvas/50 flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => {
                 onValueChange(null);
                 setOpen(false);
               }}
-              className="text-xs font-medium text-rose-400 hover:text-rose-300 transition-colors"
+              className="text-xs font-medium text-danger hover:text-danger transition-colors"
             >
               Clear
             </button>
@@ -512,7 +512,7 @@ export function DateTimePicker({
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white bg-[#16161A] border border-white/[0.08] transition-colors"
+                className="px-3 py-1.5 rounded-lg text-xs font-medium text-fg-3 hover:text-fg bg-surface-2 border border-tint/[0.08] transition-colors"
               >
                 Cancel
               </button>

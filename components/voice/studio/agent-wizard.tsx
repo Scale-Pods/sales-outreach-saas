@@ -23,7 +23,7 @@ import { useSetupFlags } from "@/lib/voice/setup/guide-bus";
 /** Tells the setup guide the user finished the agent (it moves on by itself). */
 const announceFinished = () => window.dispatchEvent(new Event("sp:agent-finished"));
 
-const ACCENT = "#A78BFA";
+const ACCENT = "#8B5CF6";
 export const WIZARD_STEPS = ["Basics", "Voice", "Prompt & knowledge", "Behaviour & tools", "Phone number", "Call analysis", "Deploy & test"];
 const ANALYSIS_STEP = 5;
 const USE_CASES = ["Sales", "Support", "Real estate", "Finance", "Customer success", "Recruiting", "Custom"];
@@ -155,7 +155,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                     <Button variant="secondary" icon={ArrowLeft} aria-label="Back to agents" onClick={async () => (await flush(), onChanged(), onClose())} />
                     <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                            <h1 className="truncate text-[20px] font-semibold tracking-[-0.025em] text-white">{row.name || "Untitled agent"}</h1>
+                            <h1 className="truncate text-[20px] font-semibold tracking-[-0.025em] text-fg">{row.name || "Untitled agent"}</h1>
                             {row.vapi_assistant_id ? <Badge tone="green" dot>Live in Vapi</Badge> : <Badge tone="slate" dot>Draft</Badge>}
                         </div>
                         <p className="text-[12.5px]" style={{ color: "var(--text-3)" }}>
@@ -164,7 +164,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                         </p>
                     </div>
                 </div>
-                <span className="inline-flex items-center gap-1.5 text-[12px]" style={{ color: saving === "error" ? "#FCA5A5" : "var(--text-3)" }}>
+                <span className="inline-flex items-center gap-1.5 text-[12px]" style={{ color: saving === "error" ? "rgb(var(--danger))" : "var(--text-3)" }}>
                     {saving === "saving" ? <Loader2 size={13} className="animate-spin" /> : saving === "error" ? <XCircle size={13} /> : <CloudUpload size={13} />}
                     {saving === "saving" ? "Saving…" : saving === "error" ? "Not saved" : "All changes saved to your workspace"}
                 </span>
@@ -225,8 +225,8 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                                     <VariableTextarea value={c.firstMessage} onChange={(v) => up({ firstMessage: v })} extra={row.variables} />
                                 </Field>
                                 <div className="md:col-span-2">
-                                    <p className="mb-1 text-[11.5px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>A lead will hear</p>
-                                    <p className="glass-inset rounded-xl px-3.5 py-3 text-[13.5px] text-white">“{hear(c.firstMessage)}”</p>
+                                    <p className="mb-1 text-[11.5px] font-medium " style={{ color: "var(--text-3)" }}>A lead will hear</p>
+                                    <p className="glass-inset rounded-xl px-3.5 py-3 text-[13.5px] text-fg">“{hear(c.firstMessage)}”</p>
                                 </div>
                             </>
                         )}
@@ -243,8 +243,8 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                                     </div>
                                 )}
                                 <div className="md:col-span-2">
-                                    <p className="mb-1 text-[11.5px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>A caller will hear</p>
-                                    <p className="glass-inset rounded-xl px-3.5 py-3 text-[13.5px] text-white">“{hear(c.inboundFirstMessage)}”</p>
+                                    <p className="mb-1 text-[11.5px] font-medium " style={{ color: "var(--text-3)" }}>A caller will hear</p>
+                                    <p className="glass-inset rounded-xl px-3.5 py-3 text-[13.5px] text-fg">“{hear(c.inboundFirstMessage)}”</p>
                                 </div>
                             </>
                         )}
@@ -347,11 +347,11 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                                 { k: "bookMeeting" as const, icon: CalendarCheck, t: "Offer a booking link", d: "The agent offers two slots and says it will send your booking link." },
                             ].map((tool) => (
                                 <div key={tool.k} className="glass-inset flex items-center gap-3 rounded-xl px-3.5 py-3">
-                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ background: "rgba(245,158,11,0.12)", color: "#FCD34D" }}>
+                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ background: "rgba(245,158,11,0.12)", color: "rgb(var(--warning))" }}>
                                         <tool.icon size={15} />
                                     </span>
                                     <div className="min-w-0 flex-1">
-                                        <p className="text-[13px] font-medium text-white">{tool.t}</p>
+                                        <p className="text-[13px] font-medium text-fg">{tool.t}</p>
                                         <p className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{tool.d}</p>
                                     </div>
                                     <Toggle size="sm" checked={tool.k === "knowledgeBase" ? true : !!c.tools[tool.k]} onChange={(v) => (tool.k === "knowledgeBase" ? toast("The knowledge base search is always on", { tone: "info" }) : upTools({ [tool.k]: v }))} label={tool.t} />
@@ -441,7 +441,7 @@ function NumberStep({ row, upRow, onOpenSetup }: { row: Row; upRow: (p: { phone_
             ) : numbers.length === 0 ? (
                 <Callout tone="amber" title="No phone number in your Vapi account yet">
                     Connect a number first in <b>Setup → step 4</b>: we import your Twilio number into Vapi for you (no SIP trunk needed). Then come back and press Refresh.{" "}
-                    <button type="button" className="font-semibold text-[#C4B5FD] hover:underline" onClick={onOpenSetup}>
+                    <button type="button" className="font-semibold text-violet2 hover:underline" onClick={onOpenSetup}>
                         Open Setup →
                     </button>
                 </Callout>
@@ -449,11 +449,11 @@ function NumberStep({ row, upRow, onOpenSetup }: { row: Row; upRow: (p: { phone_
                 <div className="grid gap-3 md:grid-cols-2">
                     {numbers.map((n) => (
                         <ChoiceCard key={n.id} accent={ACCENT} selected={row.phone_number_id === n.id} onClick={() => upRow({ phone_number_id: n.id })}>
-                            <p className="font-mono text-[15px] font-semibold text-white">{n.number}</p>
+                            <p className="font-mono text-[15px] font-semibold text-fg">{n.number}</p>
                             <p className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>
                                 {n.name ?? "Unnamed"} · {n.provider}
                             </p>
-                            {n.assistantId && n.assistantId !== row.vapi_assistant_id && <p className="mt-2 text-[11.5px]" style={{ color: "#FCD34D" }}>Attached to another agent — deploying moves it here.</p>}
+                            {n.assistantId && n.assistantId !== row.vapi_assistant_id && <p className="mt-2 text-[11.5px]" style={{ color: "rgb(var(--warning))" }}>Attached to another agent — deploying moves it here.</p>}
                         </ChoiceCard>
                     ))}
                 </div>
@@ -492,13 +492,13 @@ function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<A
                     {ANALYSIS_PRESETS.map((p) => (
                         <ChoiceCard key={p.id} accent={p.color} selected={a.preset_id === p.id} onClick={() => setDetails(p.id)}>
                             <div className="flex items-start justify-between gap-2">
-                                <p className="text-[13.5px] font-semibold text-white">{p.name}</p>
-                                {a.preset_id === p.id ? <Badge tone="green">In use</Badge> : <span className="text-[11px] font-semibold text-[#C4B5FD]">Details →</span>}
+                                <p className="text-[13.5px] font-semibold text-fg">{p.name}</p>
+                                {a.preset_id === p.id ? <Badge tone="green">In use</Badge> : <span className="text-[11px] font-semibold text-violet2">Details →</span>}
                             </div>
                             <p className="mt-1 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>{p.description}</p>
                             <div className="mt-2 flex flex-wrap gap-1">
                                 {p.analysis.lead_statuses.slice(0, 6).map((x) => (
-                                    <span key={x} className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10.5px]" style={{ color: "var(--text-2)" }}>{x}</span>
+                                    <span key={x} className="rounded-md bg-tint/[0.06] px-1.5 py-0.5 text-[10.5px]" style={{ color: "var(--text-2)" }}>{x}</span>
                                 ))}
                                 {p.analysis.lead_statuses.length > 6 && <span className="text-[10.5px]" style={{ color: "var(--text-3)" }}>+{p.analysis.lead_statuses.length - 6}</span>}
                             </div>
@@ -514,7 +514,7 @@ function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<A
                     ))}
                     <ChoiceCard accent="#F59E0B" selected={!a.preset_id} onClick={() => setCustomOpen(true)}>
                         <div className="flex items-start justify-between gap-2">
-                            <p className="text-[13.5px] font-semibold text-white">Build your own</p>
+                            <p className="text-[13.5px] font-semibold text-fg">Build your own</p>
                             {!a.preset_id && <Badge tone="amber">In use</Badge>}
                         </div>
                         <p className="mt-1 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>
@@ -539,7 +539,7 @@ function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<A
                     }}
                 />
                 <p className="mt-3 text-[12px]" style={{ color: "var(--text-3)" }}>
-                    {current ? <>Using <b className="text-white">{current.name}</b>.</> : <>Custom setup (edited by you). Click a preset to start over from it.</>}
+                    {current ? <>Using <b className="text-fg">{current.name}</b>.</> : <>Custom setup (edited by you). Click a preset to start over from it.</>}
                 </p>
             </Card>
 
@@ -550,7 +550,7 @@ function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<A
                 <Card title="3 · Alerts and integrations (optional)" description="Who hears about good calls, and where results are sent." icon={Sparkles} accent="#F59E0B">
                     <div className="space-y-4">
                         <div className="glass-inset space-y-3 rounded-xl p-3.5">
-                            <p className="text-[13px] font-semibold text-white">E-mail alerts</p>
+                            <p className="text-[13px] font-semibold text-fg">E-mail alerts</p>
                             <Field label="Send to" hint="Comma-separated. The person responsible gets an e-mail with the lead, the stage, the AI note and the next step right after the call is analysed.">
                                 <Input
                                     value={emails}
@@ -560,7 +560,7 @@ function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<A
                                 />
                             </Field>
                             <div>
-                                <p className="mb-1.5 text-[12px] font-medium text-white/70">E-mail me when the lead stage is</p>
+                                <p className="mb-1.5 text-[12px] font-medium text-fg-2">E-mail me when the lead stage is</p>
                                 <div className="flex flex-wrap gap-1.5">
                                     {(a.lead_statuses ?? []).map((st) => {
                                         const on = alertStatuses.includes(st);
@@ -570,7 +570,7 @@ function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<A
                                                 type="button"
                                                 onClick={() => upAnalysis({ alert_statuses: on ? alertStatuses.filter((x) => x !== st) : [...alertStatuses, st] })}
                                                 className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] font-medium transition-colors"
-                                                style={on ? { background: "rgba(52,211,153,0.16)", color: "#6EE7B7", border: "1px solid rgba(52,211,153,0.45)" } : { background: "rgba(255,255,255,0.04)", color: "var(--text-2)", border: "1px solid var(--line)" }}
+                                                style={on ? { background: "rgba(52,211,153,0.16)", color: "rgb(var(--success))", border: "1px solid rgba(52,211,153,0.45)" } : { background: "rgb(var(--tint) / 0.04)", color: "var(--text-2)", border: "1px solid var(--line)" }}
                                             >
                                                 {on && <Check size={12} />}
                                                 {st}
@@ -606,7 +606,7 @@ function NotPickedSection({ a, upAnalysis }: { a: AgentAnalysis; upAnalysis: (p:
     const picked = a.not_picked_labels ?? DEFAULT_NOT_PICKED;
     return (
         <div className="glass-inset rounded-xl p-3.5">
-            <p className="text-[13px] font-semibold text-white">Calls that don&apos;t count as picked up</p>
+            <p className="text-[13px] font-semibold text-fg">Calls that don&apos;t count as picked up</p>
             <p className="mt-0.5 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>
                 When the AI finds one of these answered the call, it is not counted as connected, the lead is not marked as contacted, and the lead stays in the queue for its next call.
             </p>
@@ -622,7 +622,7 @@ function NotPickedSection({ a, upAnalysis }: { a: AgentAnalysis; upAnalysis: (p:
                 ))}
             </div>
             {picked.length < 3 && (
-                <p className="mt-2.5 text-[11.5px]" style={{ color: "#FCD34D" }}>
+                <p className="mt-2.5 text-[11.5px]" style={{ color: "rgb(var(--warning))" }}>
                     Unticked types count as a real conversation when they last longer than your set time, and that lead is not called again.
                 </p>
             )}
@@ -718,7 +718,7 @@ function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row;
                 <div className="space-y-2">
                     {checks.map((x) => (
                         <div key={x.t} className="flex items-center gap-2.5 text-[13px]">
-                            {x.ok ? <CheckCircle2 size={16} color="#34D399" /> : x.optional ? <Timer size={16} color="#FCD34D" /> : <XCircle size={16} color="#F87171" />}
+                            {x.ok ? <CheckCircle2 size={16} color="#10B981" /> : x.optional ? <Timer size={16} color="rgb(var(--warning))" /> : <XCircle size={16} color="#EF4444" />}
                             <span style={{ color: x.ok ? "var(--text-1)" : "var(--text-3)" }}>{x.t}</span>
                         </div>
                     ))}
@@ -748,7 +748,7 @@ function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row;
                     <div className="space-y-3">
                         {needed.length > 0 && (
                             <div className="space-y-2">
-                                <p className="text-[11.5px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-3)" }}>
+                                <p className="text-[11.5px] font-medium " style={{ color: "var(--text-3)" }}>
                                     Values for this test (from your prompt)
                                 </p>
                                 {needed.map((k) => (
@@ -766,12 +766,12 @@ function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row;
                         </Button>
                         {lastCall && (
                             <div className="space-y-3 rounded-xl p-4" style={{ background: "rgba(52,211,153,0.08)", border: "1px solid rgba(52,211,153,0.35)" }}>
-                                <p className="flex items-center gap-2 text-[13.5px] font-semibold text-[#6EE7B7]">
+                                <p className="flex items-center gap-2 text-[13.5px] font-semibold text-success">
                                     <CheckCircle2 size={16} /> Test call placed
                                 </p>
                                 <p className="text-[12.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
                                     After you hang up, the recording, sentiment and note appear in{" "}
-                                    <a className="font-semibold text-white underline" href="/dashboard/voice/logs?source=test">
+                                    <a className="font-semibold text-fg underline" href="/dashboard/voice/logs?source=test">
                                         Call logs
                                     </a>{" "}
                                     (about a minute). Happy with it?

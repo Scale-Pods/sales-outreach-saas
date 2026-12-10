@@ -95,11 +95,11 @@ export function DarkSelect({
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
         onKeyDown={handleKeyDown}
-        className="w-full min-w-0 flex items-center justify-between gap-2 rounded-lg bg-[#16161A] border border-white/[0.08] hover:border-white/[0.16] disabled:opacity-50 px-2.5 py-1.5 text-xs text-zinc-100 transition-colors focus:outline-none focus:border-blue-500/60"
+        className="w-full min-w-0 flex items-center justify-between gap-2 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-tint/[0.16] disabled:opacity-50 px-2.5 py-1.5 text-xs text-fg transition-colors focus:outline-none focus:border-blue-500/60"
       >
         <span className="truncate">{selected ? selected.label : placeholder}</span>
         <ChevronDown
-          className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform duration-150 ${
+          className={`w-3.5 h-3.5 text-fg-3 shrink-0 transition-transform duration-150 ${
             open ? 'rotate-180' : ''
           }`}
         />
@@ -108,7 +108,7 @@ export function DarkSelect({
       {open && (
         <div
           role="listbox"
-          className="absolute left-0 right-0 z-[90] mt-1 max-h-60 overflow-auto rounded-lg bg-[#16161A] border border-white/[0.12] p-1 shadow-2xl"
+          className="absolute left-0 right-0 z-[90] mt-1 max-h-60 overflow-auto rounded-lg bg-surface-2 border border-tint/[0.12] p-1 shadow-2xl"
         >
           {options.map((opt, idx) => {
             const isSelected = opt.value === value;
@@ -126,14 +126,14 @@ export function DarkSelect({
                 }}
                 className={`w-full flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
                   isSelected
-                    ? 'bg-[#2563EB]/20 text-blue-200'
+                    ? 'bg-[#2563EB]/20 text-white'
                     : isActive
-                    ? 'bg-white/[0.06] text-white'
-                    : 'text-zinc-300 hover:bg-white/[0.04]'
+                    ? 'bg-tint/[0.06] text-fg'
+                    : 'text-fg-2 hover:bg-tint/[0.04]'
                 }`}
               >
                 <span className="truncate">{opt.label}</span>
-                {isSelected && <Check className="w-3.5 h-3.5 text-blue-400 shrink-0" />}
+                {isSelected && <Check className="w-3.5 h-3.5 text-brand shrink-0" />}
               </button>
             );
           })}

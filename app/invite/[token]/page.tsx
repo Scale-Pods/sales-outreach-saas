@@ -77,31 +77,31 @@ export default function AcceptInvitePage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-zinc-100 flex items-center justify-center p-6">
-      <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-[#101013] p-6 space-y-5">
+    <div className="min-h-screen bg-canvas text-fg flex items-center justify-center p-6">
+      <div className="w-full max-w-md rounded-xl border border-line bg-surface p-6 space-y-5">
         <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-lg bg-[#18181B] border border-white/[0.1] flex items-center justify-center overflow-hidden shrink-0">
+          <div className="h-10 w-10 rounded-lg bg-surface-2 border border-tint/[0.1] flex items-center justify-center overflow-hidden shrink-0">
             <img src="/brand/scalepods-icon.png" alt="ScalePods" className="w-7 h-7 object-contain" />
           </div>
           <div>
-            <h1 className="text-base font-semibold text-zinc-100">Workspace Invitation</h1>
-            <p className="text-xs text-zinc-400">Join your team on ScalePods Sales Pod</p>
+            <h1 className="text-base font-semibold text-fg">Workspace Invitation</h1>
+            <p className="text-xs text-fg-3">Join your team on ScalePods Sales Pod</p>
           </div>
         </div>
 
         {loading && (
-          <div className="flex items-center gap-2 text-xs text-zinc-400 py-4">
-            <Loader2 className="h-4 w-4 animate-spin text-blue-400" />
+          <div className="flex items-center gap-2 text-xs text-fg-3 py-4">
+            <Loader2 className="h-4 w-4 animate-spin text-brand" />
             Verifying invitation...
           </div>
         )}
 
         {!loading && error && (
           <div className="rounded-lg border border-red-500/20 bg-red-500/10 p-3.5 flex items-start gap-2.5">
-            <AlertTriangle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
+            <AlertTriangle className="h-4 w-4 text-danger shrink-0 mt-0.5" />
             <div className="space-y-2">
-              <p className="text-xs text-red-200">{error}</p>
-              <Link href="/dashboard/email" className="inline-block text-xs text-zinc-300 underline hover:text-white">
+              <p className="text-xs text-danger">{error}</p>
+              <Link href="/dashboard/email" className="inline-block text-xs text-fg-2 underline hover:text-fg">
                 Return to ScalePods
               </Link>
             </div>
@@ -110,8 +110,8 @@ export default function AcceptInvitePage() {
 
         {!loading && accepted && (
           <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3.5 flex items-center gap-2.5">
-            <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
-            <p className="text-xs text-emerald-200">
+            <CheckCircle2 className="h-4 w-4 text-success shrink-0" />
+            <p className="text-xs text-success">
               Invite accepted! Redirecting to workspace...
             </p>
           </div>
@@ -119,18 +119,18 @@ export default function AcceptInvitePage() {
 
         {!loading && invite && !accepted && (
           <div className="space-y-4">
-            <div className="rounded-lg border border-zinc-800 bg-[#16161A] p-4 space-y-2 text-xs">
+            <div className="rounded-lg border border-line bg-surface-2 p-4 space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-zinc-400">Workspace</span>
-                <span className="font-medium text-zinc-100">{invite.workspace_name}</span>
+                <span className="text-fg-3">Workspace</span>
+                <span className="font-medium text-fg">{invite.workspace_name}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-zinc-400">Invited Email</span>
-                <span className="font-mono text-zinc-200">{invite.email}</span>
+                <span className="text-fg-3">Invited Email</span>
+                <span className="font-mono text-fg">{invite.email}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-zinc-400">Assigned Role</span>
-                <span className="uppercase tracking-wider font-medium text-blue-400">{invite.role}</span>
+                <span className="text-fg-3">Assigned Role</span>
+                <span className="r font-medium text-brand">{invite.role}</span>
               </div>
             </div>
 

@@ -32,11 +32,11 @@ export default function UsersPage() {
                     <Row
                         key={u.id}
                         cells={[
-                            <span key="e"><span className="font-medium text-white">{u.email}</span>{u.name ? <span className="block text-[11.5px]">{u.name}</span> : null}<Mono v={u.id} /></span>,
+                            <span key="e"><span className="font-medium text-fg">{u.email}</span>{u.name ? <span className="block text-[11.5px]">{u.name}</span> : null}<Mono v={u.id} /></span>,
                             u.workspaces.length ? (
                                 <span key="w">
                                     {u.workspaces.map((w) => (
-                                        <Link key={w.workspace_id} href={`/admin/workspaces/${w.workspace_id}`} className="mr-2 text-[12px] text-[#F9A8D4] hover:underline">
+                                        <Link key={w.workspace_id} href={`/admin/workspaces/${w.workspace_id}`} className="mr-2 text-[12px] text-brand hover:underline">
                                             {w.name} ({w.role})
                                         </Link>
                                     ))}

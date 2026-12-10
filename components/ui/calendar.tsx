@@ -37,7 +37,7 @@ function Calendar({
             "!h-[32px] !w-[32px] !p-0 !min-w-0 font-normal rounded-[8px] text-[12px] text-[var(--label-primary)] hover:bg-[var(--fill-tertiary)] hover:text-[var(--label-primary)] aria-selected:opacity-100",
         ),
         day_today: "bg-[var(--fill-secondary)] text-[var(--blue)] font-bold",
-        day_selected: "bg-[var(--blue)] text-white font-semibold hover:bg-[var(--blue)] hover:text-white",
+        day_selected: "bg-[var(--blue)] text-fg font-semibold hover:bg-[var(--blue)] hover:text-fg",
         day_range_start: "rounded-e-none",
         day_range_end: "rounded-s-none",
         day_range_middle: "rounded-none bg-[var(--blue)]/15 text-[var(--label-primary)]",

@@ -49,7 +49,7 @@ export function ScalePodsTooltip({
           side={side}
           align={align}
           sideOffset={sideOffset}
-          className={`z-[90] max-w-[260px] rounded-md border border-white/10 bg-[#16161A] px-2.5 py-1.5 text-[11px] leading-relaxed text-zinc-200 shadow-xl animate-popover-enter select-none ${className}`}
+          className={`z-[90] max-w-[260px] rounded-md border border-tint/10 bg-surface-2 px-2.5 py-1.5 text-[11px] leading-relaxed text-fg shadow-xl animate-popover-enter select-none ${className}`}
         >
           {content}
           <TooltipPrimitive.Arrow className="fill-[#16161A]" width={10} height={5} />
@@ -77,7 +77,7 @@ export function InfoTooltip({
           e.preventDefault();
           e.stopPropagation();
         }}
-        className="inline-flex items-center justify-center w-4 h-4 rounded-full text-zinc-500 hover:text-zinc-200 focus-visible:text-white transition-colors shrink-0"
+        className="inline-flex items-center justify-center w-4 h-4 rounded-full text-fg-3 hover:text-fg focus-visible:text-fg transition-colors shrink-0"
       >
         <Info className="w-3.5 h-3.5" />
       </button>

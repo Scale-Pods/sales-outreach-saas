@@ -84,7 +84,7 @@ export default function LeadsPage() {
         <Page width="max-w-7xl">
             <PageHeader
                 icon={Users}
-                accent="#60A5FA"
+                accent="#3B82F6"
                 eyebrow="Leads"
                 title="Leads"
                 description="Everyone you've uploaded to a voice campaign and what happened on their calls. New leads are added from a campaign's “Upload leads”."
@@ -106,9 +106,9 @@ export default function LeadsPage() {
                         .sort((a, b) => b[1] - a[1])
                         .slice(0, 8)
                         .map(([k, n]) => (
-                            <button key={k} type="button" onClick={() => { setStatus(status === k ? "" : k); setPage(0); }} className="glass-inset rounded-xl px-3 py-2 text-left transition-colors hover:bg-white/[0.05]" style={status === k ? { boxShadow: "inset 0 0 0 1px rgba(96,165,250,0.6)" } : undefined}>
-                                <p className="text-[18px] font-semibold tabular-nums text-white">{n}</p>
-                                <p className="text-[11.5px] text-white/50">{k === "__none" ? "Not called yet" : k}</p>
+                            <button key={k} type="button" onClick={() => { setStatus(status === k ? "" : k); setPage(0); }} className="glass-inset rounded-xl px-3 py-2 text-left transition-colors hover:bg-tint/[0.05]" style={status === k ? { boxShadow: "inset 0 0 0 1px rgba(96,165,250,0.6)" } : undefined}>
+                                <p className="text-[18px] font-semibold tabular-nums text-fg">{n}</p>
+                                <p className="text-[11.5px] text-fg-3">{k === "__none" ? "Not called yet" : k}</p>
                             </button>
                         ))}
                 </div>
@@ -116,7 +116,7 @@ export default function LeadsPage() {
 
             <div className="flex flex-col gap-2 sm:flex-row">
                 <div className="relative flex-1">
-                    <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/35" />
+                    <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-fg-3" />
                     <Input className="w-full pl-9" placeholder="Search name, phone, company or email" value={q} onChange={(e) => setQ(e.target.value)} />
                 </div>
                 <Select className="sm:w-[220px]" value={campaign} onChange={(e) => { setCampaign(e.target.value); setPage(0); }} options={[{ value: "", label: "All campaigns" }, ...(data?.campaigns ?? []).map((c) => ({ value: c.id, label: c.name }))]} />
@@ -136,7 +136,7 @@ export default function LeadsPage() {
                 <div className="glass overflow-x-auto rounded-2xl">
                     <table className="w-full min-w-[900px] text-left text-[12.5px]">
                         <thead>
-                            <tr className="border-b text-[11px] uppercase tracking-wide text-white/40" style={{ borderColor: "var(--line)" }}>
+                            <tr className="border-b text-[11px] text-fg-3" style={{ borderColor: "var(--line)" }}>
                                 {["Lead", "Phone", "Campaign", "Lead status", "Calls", "Last call", "Next call"].map((h) => (
                                     <th key={h} className="px-4 py-3 font-semibold">{h}</th>
                                 ))}
@@ -144,23 +144,23 @@ export default function LeadsPage() {
                         </thead>
                         <tbody>
                             {(data?.leads ?? []).map((l) => (
-                                <tr key={l.campaign_lead_id} className="border-b last:border-0 hover:bg-white/[0.02]" style={{ borderColor: "var(--line)" }}>
+                                <tr key={l.campaign_lead_id} className="border-b last:border-0 hover:bg-tint/[0.02]" style={{ borderColor: "var(--line)" }}>
                                     <td className="px-4 py-3">
-                                        <p className="font-semibold text-white">{[l.first_name, l.last_name].filter(Boolean).join(" ") || "—"}</p>
-                                        <p className="text-[11.5px] text-white/45">{[l.company, l.email].filter(Boolean).join(" · ")}</p>
+                                        <p className="font-semibold text-fg">{[l.first_name, l.last_name].filter(Boolean).join(" ") || "—"}</p>
+                                        <p className="text-[11.5px] text-fg-3">{[l.company, l.email].filter(Boolean).join(" · ")}</p>
                                     </td>
-                                    <td className="px-4 py-3 font-mono text-white/80">{l.phone ?? "—"}</td>
-                                    <td className="px-4 py-3 text-white/70">{l.campaign_name ?? "—"}</td>
+                                    <td className="px-4 py-3 font-mono text-fg">{l.phone ?? "—"}</td>
+                                    <td className="px-4 py-3 text-fg-2">{l.campaign_name ?? "—"}</td>
                                     <td className="px-4 py-3">
-                                        {l.voice_lead_status ? <Badge tone={toneFor(l.voice_lead_status)}>{l.voice_lead_status}</Badge> : <span className="text-white/35">Not called yet</span>}
-                                        {l.voice_stopped_at && <p className="mt-1 text-[11px] text-white/40">Stopped: {l.voice_stop_reason ?? "done"}</p>}
+                                        {l.voice_lead_status ? <Badge tone={toneFor(l.voice_lead_status)}>{l.voice_lead_status}</Badge> : <span className="text-fg-3">Not called yet</span>}
+                                        {l.voice_stopped_at && <p className="mt-1 text-[11px] text-fg-3">Stopped: {l.voice_stop_reason ?? "done"}</p>}
                                     </td>
-                                    <td className="px-4 py-3 tabular-nums text-white/70">
+                                    <td className="px-4 py-3 tabular-nums text-fg-2">
                                         {l.total_calls ?? 0}
-                                        <span className="text-white/35"> · {l.connected_calls ?? 0} connected</span>
+                                        <span className="text-fg-3"> · {l.connected_calls ?? 0} connected</span>
                                     </td>
-                                    <td className="px-4 py-3 text-white/60">{l.last_call_at ? fmtDate(l.last_call_at, true) : "—"}</td>
-                                    <td className="px-4 py-3 text-white/60">{l.next_call_at && !l.voice_stopped_at ? fmtDate(l.next_call_at, true) : "—"}</td>
+                                    <td className="px-4 py-3 text-fg-2">{l.last_call_at ? fmtDate(l.last_call_at, true) : "—"}</td>
+                                    <td className="px-4 py-3 text-fg-2">{l.next_call_at && !l.voice_stopped_at ? fmtDate(l.next_call_at, true) : "—"}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -170,7 +170,7 @@ export default function LeadsPage() {
                             <Button size="sm" variant="ghost" icon={ChevronLeft} disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
                                 Previous
                             </Button>
-                            <span className="text-[12px] text-white/45">Page {page + 1}</span>
+                            <span className="text-[12px] text-fg-3">Page {page + 1}</span>
                             <Button size="sm" variant="ghost" iconRight={ChevronRight} disabled={!data?.hasMore} onClick={() => setPage((p) => p + 1)}>
                                 Next
                             </Button>

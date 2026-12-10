@@ -6,7 +6,7 @@ export function SkeletonBlock({ className = '' }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={`rounded-lg skeleton-shimmer border border-white/[0.04] ${className}`}
+      className={`rounded-lg skeleton-shimmer border border-tint/[0.04] ${className}`}
     />
   );
 }
@@ -17,7 +17,7 @@ export function KpiRowSkeleton({ count = 4 }: { count?: number }) {
       {Array.from({ length: count }).map((_, i) => (
         <div
           key={i}
-          className="p-5 rounded-xl bg-[#101013] border border-white/[0.08] space-y-3"
+          className="p-5 rounded-xl bg-surface border border-tint/[0.08] space-y-3"
         >
           <SkeletonBlock className="h-3 w-24" />
           <SkeletonBlock className="h-7 w-20" />
@@ -30,13 +30,13 @@ export function KpiRowSkeleton({ count = 4 }: { count?: number }) {
 
 export function TableSkeleton({ rows = 6, cols = 5 }: { rows?: number; cols?: number }) {
   return (
-    <div className="rounded-xl bg-[#101013] border border-white/[0.08] overflow-hidden">
-      <div className="px-4 py-3 border-b border-white/[0.08] flex items-center gap-4">
+    <div className="rounded-xl bg-surface border border-tint/[0.08] overflow-hidden">
+      <div className="px-4 py-3 border-b border-tint/[0.08] flex items-center gap-4">
         {Array.from({ length: cols }).map((_, idx) => (
           <SkeletonBlock key={idx} className="h-3 flex-1 max-w-[140px]" />
         ))}
       </div>
-      <div className="divide-y divide-white/[0.06]">
+      <div className="divide-y divide-tint/[0.06]">
         {Array.from({ length: rows }).map((_, rIdx) => (
           <div key={rIdx} className="px-4 py-3.5 flex items-center gap-4">
             {Array.from({ length: cols }).map((__, cIdx) => (
@@ -58,14 +58,14 @@ export function CardGridSkeleton({ cards = 4 }: { cards?: number }) {
       {Array.from({ length: cards }).map((_, idx) => (
         <div
           key={idx}
-          className="p-5 rounded-xl bg-[#101013] border border-white/[0.08] space-y-4"
+          className="p-5 rounded-xl bg-surface border border-tint/[0.08] space-y-4"
         >
           <div className="flex items-center justify-between">
             <SkeletonBlock className="h-5 w-20" />
             <SkeletonBlock className="h-4 w-14" />
           </div>
           <SkeletonBlock className="h-8 w-24" />
-          <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+          <div className="space-y-2 pt-2 border-t border-tint/[0.06]">
             <SkeletonBlock className="h-3 w-full" />
             <SkeletonBlock className="h-3 w-5/6" />
             <SkeletonBlock className="h-3 w-4/5" />
@@ -80,10 +80,10 @@ export function CardGridSkeleton({ cards = 4 }: { cards?: number }) {
 export function SplitPaneSkeleton() {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[540px]">
-      <div className="lg:col-span-4 rounded-xl bg-[#101013] border border-white/[0.08] p-3 space-y-2.5">
+      <div className="lg:col-span-4 rounded-xl bg-surface border border-tint/[0.08] p-3 space-y-2.5">
         <SkeletonBlock className="h-9 w-full" />
         {Array.from({ length: 7 }).map((_, i) => (
-          <div key={i} className="p-3 rounded-lg bg-[#16161A]/60 border border-white/[0.05] space-y-2">
+          <div key={i} className="p-3 rounded-lg bg-surface-2/60 border border-tint/[0.05] space-y-2">
             <div className="flex items-center justify-between">
               <SkeletonBlock className="h-3.5 w-32" />
               <SkeletonBlock className="h-3 w-12" />
@@ -92,8 +92,8 @@ export function SplitPaneSkeleton() {
           </div>
         ))}
       </div>
-      <div className="lg:col-span-8 rounded-xl bg-[#101013] border border-white/[0.08] p-5 space-y-4">
-        <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
+      <div className="lg:col-span-8 rounded-xl bg-surface border border-tint/[0.08] p-5 space-y-4">
+        <div className="flex items-center justify-between border-b border-tint/[0.08] pb-4">
           <div className="space-y-2">
             <SkeletonBlock className="h-4 w-56" />
             <SkeletonBlock className="h-3 w-36" />

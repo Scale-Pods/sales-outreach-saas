@@ -650,51 +650,51 @@ export function SupabaseEmailAccountsView({
   const formatProvider = (p: SupabaseEmailProvider) => {
     switch (p) {
       case 'google_oauth':
-        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-blue-500/10 text-blue-400 border border-blue-500/20">Google OAuth</span>;
+        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-blue-500/10 text-brand border border-blue-500/20">Google OAuth</span>;
       case 'google_app_password':
-        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">App Password</span>;
+        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-amber-500/10 text-warning border border-amber-500/20">App Password</span>;
       case 'custom_imap_smtp':
-        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">Custom IMAP/SMTP</span>;
+        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-500/10 text-success border border-emerald-500/20">Custom IMAP/SMTP</span>;
       default:
-        return <span className="text-xs text-gray-400">{p}</span>;
+        return <span className="text-xs text-fg-3">{p}</span>;
     }
   };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto min-w-0 w-full">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-[#1e222b]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-line">
         <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-white tracking-tight flex items-center gap-2">
+          <h2 className="text-lg font-semibold text-fg tracking-tight flex items-center gap-2">
             <Mail className="w-4 h-4 text-blue-500 shrink-0" />
             <span>Email Accounts</span>
           </h2>
-          <p className="text-xs text-[#9ca3af] mt-0.5">
+          <p className="text-xs text-fg-3 mt-0.5">
             Manage sending inboxes, daily dispatch caps, and verified SMTP/IMAP connections stored with AES-256-GCM encryption.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           {!canDeleteAccount && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#111318] border border-[#1e222b] text-[11px] text-zinc-400">
-              Role: <strong className="text-white capitalize">{workspaceRole}</strong>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-line text-[11px] text-fg-3">
+              Role: <strong className="text-fg capitalize">{workspaceRole}</strong>
               <InfoTooltip content="Disconnecting mailboxes requires Workspace Admin or Owner permission" />
             </span>
           )}
           <button
             onClick={() => fetchAccounts()}
             disabled={isLoading}
-            className="p-2 rounded-lg bg-[#111318] hover:bg-[#16191f] border border-[#1e222b] text-[#9ca3af] hover:text-white transition-colors"
+            className="p-2 rounded-lg bg-surface hover:bg-surface-2 border border-line text-fg-3 hover:text-fg transition-colors"
             title="Refresh Inboxes"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
           </button>
           <button
             onClick={() => setIsGoogleAdminModalOpen(true)}
-            className="px-3 py-2 rounded-lg bg-[#111318] hover:bg-[#16191f] border border-[#1e222b] text-gray-200 hover:text-white font-medium text-xs flex items-center gap-1.5 transition-colors shadow-sm"
+            className="px-3 py-2 rounded-lg bg-surface hover:bg-surface-2 border border-line text-fg hover:text-fg font-medium text-xs flex items-center gap-1.5 transition-colors shadow-sm"
             title="Google Workspace Admin Console Whitelist Instructions"
           >
-            <ShieldCheck className="w-3.5 h-3.5 text-blue-400" />
+            <ShieldCheck className="w-3.5 h-3.5 text-brand" />
             <span>Google Admin Setup</span>
           </button>
           <button
@@ -712,24 +712,24 @@ export function SupabaseEmailAccountsView({
 
       {/* Notifications */}
       {errorMsg && (
-        <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between">
+        <div className="p-3 rounded-lg bg-danger/10 border border-rose-500/30 text-danger text-xs flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+            <AlertCircle className="w-4 h-4 shrink-0 text-danger" />
             <span>{errorMsg}</span>
           </div>
-          <button onClick={() => setErrorMsg(null)} className="text-gray-400 hover:text-white">
+          <button onClick={() => setErrorMsg(null)} className="text-fg-3 hover:text-fg">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
       {successMsg && (
-        <div className="p-3 rounded-lg bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between">
+        <div className="p-3 rounded-lg bg-success/10 border border-emerald-500/30 text-success text-xs flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-success" />
             <span>{successMsg}</span>
           </div>
-          <button onClick={() => setSuccessMsg(null)} className="text-gray-400 hover:text-white">
+          <button onClick={() => setSuccessMsg(null)} className="text-fg-3 hover:text-fg">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -737,9 +737,9 @@ export function SupabaseEmailAccountsView({
 
       {/* Over-Limit Plan Inbox Warning */}
       {overLimitInboxes?.is_over_limit && (
-        <div className="p-3.5 rounded-xl bg-amber-950/35 border border-amber-500/35 text-amber-200 text-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="p-3.5 rounded-xl bg-warning/10 border border-amber-500/35 text-warning text-xs flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-start gap-2.5">
-            <AlertCircle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+            <AlertCircle className="w-4 h-4 shrink-0 text-warning mt-0.5" />
             <div>
               <strong>
                 Plan Inbox Cap Enforced ({overLimitInboxes.active_count} / {overLimitInboxes.allowed_count}{' '}
@@ -761,26 +761,26 @@ export function SupabaseEmailAccountsView({
       {/* Workspace Plan Quotas & System Workers Status Card */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         {/* Connected Inboxes Quota */}
-        <div className="bg-[#111318] border border-[#1e222b] rounded-xl p-4 shadow-sm flex flex-col justify-between">
+        <div className="bg-surface border border-line rounded-xl p-4 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[#9ca3af] flex items-center gap-1.5">
-              <Mail className="w-3.5 h-3.5 text-blue-400" />
+            <span className="text-xs font-medium text-fg-3 flex items-center gap-1.5">
+              <Mail className="w-3.5 h-3.5 text-brand" />
               Connected Inboxes
             </span>
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-blue-500/10 text-blue-400 border border-blue-500/20 font-semibold">
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-blue-500/10 text-brand border border-blue-500/20 font-semibold">
               {usage?.plan_tier || 'FREE'}
             </span>
           </div>
           <div className="mt-3">
             <div className="flex items-baseline justify-between text-xs tabular-nums">
-              <span className="text-xl font-bold text-white font-mono">
+              <span className="text-xl font-bold text-fg font-mono">
                 {usage?.inboxes.used ?? accounts.length}
               </span>
-              <span className="text-[#9ca3af] font-mono">/ {formatQuotaLimit(usage?.inboxes.max ?? 5, 'inboxes')}</span>
+              <span className="text-fg-3 font-mono">/ {formatQuotaLimit(usage?.inboxes.max ?? 5, 'inboxes')}</span>
             </div>
-            <div className="w-full bg-[#1e222b] h-1.5 rounded-full mt-2 overflow-hidden">
+            <div className="w-full bg-surface-3 h-1.5 rounded-full mt-2 overflow-hidden">
               <div
-                className={`${isUnlimitedQuota(usage?.inboxes.max ?? 5) ? 'bg-zinc-600/60' : 'bg-blue-500'} h-full rounded-full transition-all duration-300`}
+                className={`${isUnlimitedQuota(usage?.inboxes.max ?? 5) ? 'bg-tint/10' : 'bg-blue-500'} h-full rounded-full transition-all duration-300`}
                 style={{
                   width: isUnlimitedQuota(usage?.inboxes.max ?? 5)
                     ? '12%'
@@ -792,25 +792,25 @@ export function SupabaseEmailAccountsView({
         </div>
 
         {/* Active Leads Quota */}
-        <div className="bg-[#111113] border border-[#27272A] rounded-xl p-4 flex flex-col justify-between">
+        <div className="bg-surface border border-line rounded-xl p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[#9ca3af] flex items-center gap-1.5 whitespace-nowrap">
-              <HardDrive className="w-3.5 h-3.5 text-indigo-400" />
+            <span className="text-xs font-medium text-fg-3 flex items-center gap-1.5 whitespace-nowrap">
+              <HardDrive className="w-3.5 h-3.5 text-brand" />
               Active Leads
             </span>
           </div>
           <div className="mt-3">
             <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
-              <span className="text-xl font-bold text-white font-mono whitespace-nowrap">
+              <span className="text-xl font-bold text-fg font-mono whitespace-nowrap">
                 {(usage?.leads.used ?? 0).toLocaleString()}
               </span>
-              <span className="text-[#9ca3af] font-mono whitespace-nowrap">
+              <span className="text-fg-3 font-mono whitespace-nowrap">
                 / {formatQuotaLimit(usage?.leads.max ?? 1000, 'leads')}
               </span>
             </div>
-            <div className="w-full bg-[#18181B] h-1.5 rounded-full mt-2 overflow-hidden border border-[#27272A]">
+            <div className="w-full bg-surface-2 h-1.5 rounded-full mt-2 overflow-hidden border border-line">
               <div
-                className={`${isUnlimitedQuota(usage?.leads.max ?? 1000) ? 'bg-zinc-600/60' : 'bg-indigo-500'} h-full rounded-full transition-all duration-300`}
+                className={`${isUnlimitedQuota(usage?.leads.max ?? 1000) ? 'bg-tint/10' : 'bg-indigo-500'} h-full rounded-full transition-all duration-300`}
                 style={{
                   width: isUnlimitedQuota(usage?.leads.max ?? 1000)
                     ? '12%'
@@ -822,32 +822,32 @@ export function SupabaseEmailAccountsView({
         </div>
 
         {/* Monthly Sends Quota */}
-        <div className="bg-[#111113] border border-[#27272A] rounded-xl p-4 flex flex-col justify-between">
+        <div className="bg-surface border border-line rounded-xl p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[#9ca3af] flex items-center gap-1.5 whitespace-nowrap">
-              <Send className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="text-xs font-medium text-fg-3 flex items-center gap-1.5 whitespace-nowrap">
+              <Send className="w-3.5 h-3.5 text-success" />
               Monthly Sends
             </span>
             {usage?.cycle_resets_at && (
-              <span className="text-[10px] text-[#9ca3af] whitespace-nowrap">
+              <span className="text-[10px] text-fg-3 whitespace-nowrap">
                 Resets {new Date(usage.cycle_resets_at).toLocaleDateString()}
               </span>
             )}
           </div>
           <div className="mt-3">
             <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
-              <span className="text-xl font-bold text-white font-mono whitespace-nowrap">
+              <span className="text-xl font-bold text-fg font-mono whitespace-nowrap">
                 {(usage?.monthly_sends.used ?? 0).toLocaleString()}
               </span>
-              <span className="text-[#9ca3af] font-mono whitespace-nowrap">
+              <span className="text-fg-3 font-mono whitespace-nowrap">
                 / {formatQuotaLimit(usage?.monthly_sends.max ?? 5000, 'sends')}
               </span>
             </div>
-            <div className="w-full bg-[#18181B] h-1.5 rounded-full mt-2 overflow-hidden border border-[#27272A]">
+            <div className="w-full bg-surface-2 h-1.5 rounded-full mt-2 overflow-hidden border border-line">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
                   isUnlimitedQuota(usage?.monthly_sends.max ?? 5000)
-                    ? 'bg-zinc-600/60'
+                    ? 'bg-tint/10'
                     : (usage?.monthly_sends.used ?? 0) >= (usage?.monthly_sends.max ?? 5000)
                     ? 'bg-rose-500'
                     : 'bg-emerald-500'
@@ -863,16 +863,16 @@ export function SupabaseEmailAccountsView({
         </div>
 
         {/* System Workers Status */}
-        <div className="bg-[#111318] border border-[#1e222b] rounded-xl p-4 shadow-sm flex flex-col justify-between">
+        <div className="bg-surface border border-line rounded-xl p-4 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[#9ca3af] flex items-center gap-1.5">
-              <Activity className="w-3.5 h-3.5 text-amber-400" />
+            <span className="text-xs font-medium text-fg-3 flex items-center gap-1.5">
+              <Activity className="w-3.5 h-3.5 text-warning" />
               System Workers
             </span>
             <button
               onClick={() => fetchUsageAndWorkers()}
               disabled={isLoadingUsage}
-              className="text-[#9ca3af] hover:text-white transition-colors"
+              className="text-fg-3 hover:text-fg transition-colors"
               title="Refresh Worker Status"
             >
               <RefreshCw className={`w-3 h-3 ${isLoadingUsage ? 'animate-spin' : ''}`} />
@@ -889,12 +889,12 @@ export function SupabaseEmailAccountsView({
                   <div className="flex items-center gap-2">
                     <span
                       className={`w-2 h-2 rounded-full ${
-                        isOk ? (isRunning ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400') : 'bg-zinc-600'
+                        isOk ? (isRunning ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400') : 'bg-fg-4'
                       }`}
                     />
-                    <span className="text-white font-medium">Dispatch Worker</span>
+                    <span className="text-fg font-medium">Dispatch Worker</span>
                   </div>
-                  <span className="text-[10px] text-[#9ca3af] font-mono">
+                  <span className="text-[10px] text-fg-3 font-mono">
                     {dWorker?.last_finished_at
                       ? new Date(dWorker.last_finished_at).toLocaleTimeString([], {
                           hour: '2-digit',
@@ -916,12 +916,12 @@ export function SupabaseEmailAccountsView({
                   <div className="flex items-center gap-2">
                     <span
                       className={`w-2 h-2 rounded-full ${
-                        isOk ? (isRunning ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400') : 'bg-zinc-600'
+                        isOk ? (isRunning ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400') : 'bg-fg-4'
                       }`}
                     />
-                    <span className="text-white font-medium">Reply Sync</span>
+                    <span className="text-fg font-medium">Reply Sync</span>
                   </div>
-                  <span className="text-[10px] text-[#9ca3af] font-mono">
+                  <span className="text-[10px] text-fg-3 font-mono">
                     {sWorker?.last_finished_at
                       ? new Date(sWorker.last_finished_at).toLocaleTimeString([], {
                           hour: '2-digit',
@@ -937,11 +937,11 @@ export function SupabaseEmailAccountsView({
       </div>
 
       {/* Main Table */}
-      <div className="bg-[#111113] border border-[#27272A] rounded-xl overflow-hidden">
+      <div className="bg-surface border border-line rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-[#27272A] text-[10px] font-semibold text-zinc-400 bg-[#09090B]/60 uppercase tracking-wider whitespace-nowrap">
+              <tr className="border-b border-line text-[11.5px] font-medium text-fg-3 bg-canvas/60 r whitespace-nowrap">
                 <th className="py-3 pl-3 pr-2 whitespace-nowrap">Email</th>
                 <th className="py-3 px-2 whitespace-nowrap">Provider</th>
                 <th className="py-3 px-2 whitespace-nowrap">ESP</th>
@@ -954,7 +954,7 @@ export function SupabaseEmailAccountsView({
                 <th className="py-3 pl-2 pr-3 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#27272A]/70">
+            <tbody className="divide-y divide-line/70">
               {isLoading && accounts.length === 0 ? (
                 Array.from({ length: 4 }).map((_, idx) => (
                   <tr key={idx}>
@@ -971,7 +971,7 @@ export function SupabaseEmailAccountsView({
                 ))
               ) : accounts.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-xs text-[#9ca3af]">
+                  <td colSpan={10} className="py-12 text-center text-xs text-fg-3">
                     No email accounts connected in this workspace yet.
                     <div className="mt-3">
                       <button
@@ -989,25 +989,25 @@ export function SupabaseEmailAccountsView({
                 </tr>
               ) : (
                 accounts.map((acc) => (
-                  <tr key={acc.id} className="hover:bg-[#16191f] transition-colors">
+                  <tr key={acc.id} className="hover:bg-surface-2 transition-colors">
                     {/* Email & Name (click to open Account Details Drawer) */}
                     <td
                       className="py-3 pl-3 pr-2 cursor-pointer group"
                       onClick={() => setDrawerAccount(acc)}
                     >
                       <div className="flex flex-col max-w-[165px]">
-                        <span className="font-semibold text-white group-hover:text-blue-400 transition-colors truncate" title={acc.email}>
+                        <span className="font-semibold text-fg group-hover:text-brand transition-colors truncate" title={acc.email}>
                           {acc.email}
                         </span>
                         {acc.display_name && acc.display_name !== acc.email && (
-                          <span className="text-[11px] text-zinc-400 truncate">{acc.display_name}</span>
+                          <span className="text-[11px] text-fg-3 truncate">{acc.display_name}</span>
                         )}
                         {Array.isArray(acc.tags) && acc.tags.length > 0 && (
                           <div className="flex flex-wrap gap-1 mt-1">
                             {acc.tags.slice(0, 2).map((t) => (
                               <span
                                 key={t}
-                                className="px-1.5 py-0.2 rounded bg-[#18181B] border border-[#27272A] text-[10px] text-zinc-400"
+                                className="px-1.5 py-0.2 rounded bg-surface-2 border border-line text-[10px] text-fg-3"
                               >
                                 {t}
                               </span>
@@ -1023,15 +1023,15 @@ export function SupabaseEmailAccountsView({
                     {/* ESP */}
                     <td className="py-3 px-2 whitespace-nowrap">
                       {acc.esp_type === 'google' ? (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-blue-500/10 text-brand border border-blue-500/20">
                           Google
                         </span>
                       ) : acc.esp_type === 'microsoft' ? (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-cyan-500/10 text-brand border border-cyan-500/20">
                           Microsoft
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">
+                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-surface-3 text-fg-3 border border-tint/[0.16]">
                           Other
                         </span>
                       )}
@@ -1043,10 +1043,10 @@ export function SupabaseEmailAccountsView({
                         <span
                           className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
                             acc.dns_health?.spf
-                              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                              ? 'bg-emerald-500/10 text-success border-emerald-500/30'
                               : acc.dns_health?.spf === false
-                              ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'
-                              : 'bg-zinc-800 text-zinc-500 border-zinc-700'
+                              ? 'bg-rose-500/10 text-danger border-rose-500/30'
+                              : 'bg-surface-3 text-fg-3 border-tint/[0.16]'
                           }`}
                           title={acc.dns_health?.spf ? 'SPF record valid' : 'SPF record missing or invalid'}
                         >
@@ -1055,10 +1055,10 @@ export function SupabaseEmailAccountsView({
                         <span
                           className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
                             acc.dns_health?.dkim
-                              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                              ? 'bg-emerald-500/10 text-success border-emerald-500/30'
                               : acc.dns_health?.dkim === false
-                              ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'
-                              : 'bg-zinc-800 text-zinc-500 border-zinc-700'
+                              ? 'bg-rose-500/10 text-danger border-rose-500/30'
+                              : 'bg-surface-3 text-fg-3 border-tint/[0.16]'
                           }`}
                           title={acc.dns_health?.dkim ? 'DKIM selector valid' : 'DKIM record missing or invalid'}
                         >
@@ -1067,10 +1067,10 @@ export function SupabaseEmailAccountsView({
                         <span
                           className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
                             acc.dns_health?.dmarc
-                              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                              ? 'bg-emerald-500/10 text-success border-emerald-500/30'
                               : acc.dns_health?.dmarc === false
-                              ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'
-                              : 'bg-zinc-800 text-zinc-500 border-zinc-700'
+                              ? 'bg-rose-500/10 text-danger border-rose-500/30'
+                              : 'bg-surface-3 text-fg-3 border-tint/[0.16]'
                           }`}
                           title={acc.dns_health?.dmarc ? 'DMARC record valid' : 'DMARC record missing or invalid'}
                         >
@@ -1079,12 +1079,12 @@ export function SupabaseEmailAccountsView({
                         <button
                           onClick={() => handleCheckDns(acc.id)}
                           disabled={checkingDnsId === acc.id}
-                          className="p-1 rounded hover:bg-[#1e222b] text-[#9ca3af] hover:text-white transition-colors ml-1"
+                          className="p-1 rounded hover:bg-surface-3 text-fg-3 hover:text-fg transition-colors ml-1"
                           title="Check DNS health now (SPF, DKIM, DMARC)"
                         >
                           <RefreshCw
                             className={`w-3 h-3 ${
-                              checkingDnsId === acc.id ? 'animate-spin text-blue-400' : ''
+                              checkingDnsId === acc.id ? 'animate-spin text-brand' : ''
                             }`}
                           />
                         </button>
@@ -1100,7 +1100,7 @@ export function SupabaseEmailAccountsView({
                             placeholder="selector1"
                             value={editingDkimVal}
                             onChange={(e) => setEditingDkimVal(e.target.value)}
-                            className="w-20 px-1.5 py-0.5 rounded bg-[#18181B] border border-blue-600 text-white text-xs font-mono focus:outline-none"
+                            className="w-20 px-1.5 py-0.5 rounded bg-surface-2 border border-blue-600 text-fg text-xs font-mono focus:outline-none"
                           />
                           <button
                             onClick={() => handleSaveDkim(acc.id)}
@@ -1111,7 +1111,7 @@ export function SupabaseEmailAccountsView({
                           </button>
                           <button
                             onClick={() => setEditingDkimId(null)}
-                            className="p-1 rounded bg-[#18181B] hover:bg-zinc-700 text-gray-300 border border-[#27272A]"
+                            className="p-1 rounded bg-surface-2 hover:bg-fg-4 text-fg-2 border border-line"
                             title="Cancel"
                           >
                             <X className="w-3 h-3" />
@@ -1123,13 +1123,13 @@ export function SupabaseEmailAccountsView({
                             setEditingDkimId(acc.id);
                             setEditingDkimVal(acc.dkim_selector || '');
                           }}
-                          className="group inline-flex items-center gap-1 text-gray-300 hover:text-white max-w-[92px]"
+                          className="group inline-flex items-center gap-1 text-fg-2 hover:text-fg max-w-[92px]"
                           title="Click to set custom DKIM selector"
                         >
-                          <span className={`truncate ${acc.dkim_selector ? 'text-blue-400' : 'text-zinc-400'}`}>
+                          <span className={`truncate ${acc.dkim_selector ? 'text-brand' : 'text-fg-3'}`}>
                             {acc.dkim_selector || '(auto)'}
                           </span>
-                          <Edit2 className="w-3 h-3 text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                          <Edit2 className="w-3 h-3 text-fg-3 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                         </button>
                       )}
                     </td>
@@ -1140,7 +1140,7 @@ export function SupabaseEmailAccountsView({
                         value={acc.custom_tracking_domain_id || ''}
                         onValueChange={(val) => handleBindTrackingDomain(acc.id, val || null)}
                         className="min-w-[156px] max-w-[200px]"
-                        triggerClassName="w-full min-w-[156px] max-w-[200px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] hover:border-white/[0.16] text-xs text-zinc-100 whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                        triggerClassName="w-full min-w-[156px] max-w-[200px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-tint/[0.16] text-xs text-fg whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                         options={[
                           { value: '', label: 'Default (App URL)' },
                           ...trackingDomains.map((d) => ({
@@ -1162,7 +1162,7 @@ export function SupabaseEmailAccountsView({
                             max={2000}
                             value={editingLimitVal}
                             onChange={(e) => setEditingLimitVal(parseInt(e.target.value, 10) || 1)}
-                            className="w-16 px-1.5 py-0.5 rounded bg-[#18181B] border border-blue-600 text-white text-xs text-center focus:outline-none"
+                            className="w-16 px-1.5 py-0.5 rounded bg-surface-2 border border-blue-600 text-fg text-xs text-center focus:outline-none"
                           />
                           <button
                             onClick={() => handleSaveLimit(acc.id)}
@@ -1173,7 +1173,7 @@ export function SupabaseEmailAccountsView({
                           </button>
                           <button
                             onClick={() => setEditingLimitId(null)}
-                            className="p-1 rounded bg-[#18181B] hover:bg-zinc-700 text-gray-300 border border-[#27272A]"
+                            className="p-1 rounded bg-surface-2 hover:bg-fg-4 text-fg-2 border border-line"
                             title="Cancel"
                           >
                             <X className="w-3 h-3" />
@@ -1185,17 +1185,17 @@ export function SupabaseEmailAccountsView({
                             setEditingLimitId(acc.id);
                             setEditingLimitVal(acc.daily_send_limit || 30);
                           }}
-                          className="group inline-flex items-center gap-1 text-gray-200 hover:text-white whitespace-nowrap"
+                          className="group inline-flex items-center gap-1 text-fg hover:text-fg whitespace-nowrap"
                           title="Click to edit daily limit"
                         >
                           <span>{(acc.daily_send_limit || 30).toLocaleString()} / day</span>
-                          <Edit2 className="w-3 h-3 text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                          <Edit2 className="w-3 h-3 text-fg-3 opacity-0 group-hover:opacity-100 transition-opacity" />
                         </button>
                       )}
                     </td>
 
                     {/* Sent Today */}
-                    <td className="py-3 px-2 font-mono text-gray-300 whitespace-nowrap">
+                    <td className="py-3 px-2 font-mono text-fg-2 whitespace-nowrap">
                       {(acc.emails_sent_today || 0).toLocaleString()}
                     </td>
 
@@ -1228,24 +1228,24 @@ export function SupabaseEmailAccountsView({
                                 'OAuth or SMTP authorization expired or revoked. Click Reconnect to re-authorize.'
                               }
                             >
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/30 cursor-help">
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-warning border border-amber-500/30 cursor-help">
                                 Needs Reconnect
                               </span>
                             </ScalePodsTooltip>
                           ) : !acc.is_active && acc.pause_reason ? (
                             <ScalePodsTooltip content={acc.pause_reason}>
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-500/10 text-rose-300 border border-rose-500/30 cursor-help">
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-500/10 text-danger border border-rose-500/30 cursor-help">
                                 Auto-Paused
                               </span>
                             </ScalePodsTooltip>
                           ) : (
-                            <span className="text-[11px] font-medium text-gray-300 capitalize">
+                            <span className="text-[11px] font-medium text-fg-2 capitalize">
                               {!acc.is_active ? 'Paused' : acc.status}
                             </span>
                           )}
                         </div>
                         {acc.imap_enabled === false && (
-                          <span className="text-[10px] text-[#9ca3af] font-mono">
+                          <span className="text-[10px] text-fg-3 font-mono">
                             SMTP-only
                           </span>
                         )}
@@ -1258,7 +1258,7 @@ export function SupabaseEmailAccountsView({
                         {acc.connection_status === 'needs_reconnect' || acc.status === 'needs_reconnect' ? (
                           <button
                             onClick={() => handleReconnectAccount(acc)}
-                            className="px-2 py-1 rounded text-[11px] font-semibold bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 transition-colors"
+                            className="px-2 py-1 rounded text-[11px] font-semibold bg-amber-500/15 border border-amber-500/40 text-warning hover:bg-amber-500/25 transition-colors"
                           >
                             Reconnect
                           </button>
@@ -1267,8 +1267,8 @@ export function SupabaseEmailAccountsView({
                             onClick={() => handleToggleActive(acc.id, acc.is_active)}
                             className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
                               acc.is_active
-                                ? 'bg-[#18181B] border-[#27272A] text-zinc-300 hover:text-white hover:border-zinc-600'
-                                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20'
+                                ? 'bg-surface-2 border-line text-fg-2 hover:text-fg hover:border-tint/[0.16]'
+                                : 'bg-emerald-500/10 border-emerald-500/30 text-success hover:bg-emerald-500/20'
                             }`}
                           >
                             {acc.is_active ? 'Pause' : 'Activate'}
@@ -1277,7 +1277,7 @@ export function SupabaseEmailAccountsView({
 
                         <button
                           onClick={() => setDrawerAccount(acc)}
-                          className="p-1.5 rounded bg-[#18181B] border border-[#27272A] text-zinc-400 hover:text-blue-400 hover:border-blue-500/30 transition-colors"
+                          className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-brand hover:border-blue-500/30 transition-colors"
                           title="Account Details & Signature"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
@@ -1286,13 +1286,13 @@ export function SupabaseEmailAccountsView({
                         {canDeleteAccount ? (
                           <button
                             onClick={() => handleDeleteAccount(acc.id, acc.email)}
-                            className="p-1.5 rounded bg-[#18181B] border border-[#27272A] text-zinc-400 hover:text-rose-400 hover:border-rose-500/30 transition-colors"
+                            className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-danger hover:border-rose-500/30 transition-colors"
                             title="Disconnect Account"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         ) : (
-                          <span className="inline-flex items-center p-1.5 rounded bg-[#18181B] border border-[#27272A] text-zinc-500 cursor-not-allowed">
+                          <span className="inline-flex items-center p-1.5 rounded bg-surface-2 border border-line text-fg-3 cursor-not-allowed">
                             <InfoTooltip content="Requires Workspace Admin or Owner permission" />
                           </span>
                         )}
@@ -1309,10 +1309,10 @@ export function SupabaseEmailAccountsView({
       {/* ======================================================== */}
       {/* CUSTOM TRACKING DOMAINS (CNAME SETUP) SECTION           */}
       {/* ======================================================== */}
-      <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-5 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/[0.08]">
+      <div className="bg-surface border border-tint/[0.08] rounded-xl p-5 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-tint/[0.08]">
           <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+            <h3 className="text-sm font-semibold text-fg flex items-center gap-2">
               <Globe className="w-4 h-4 text-blue-500 shrink-0" />
               <span>Custom Tracking Domains (CNAME)</span>
               <InfoHoverCard
@@ -1325,13 +1325,13 @@ export function SupabaseEmailAccountsView({
                 ]}
               />
             </h3>
-            <p className="text-xs text-zinc-400 mt-0.5 truncate">
+            <p className="text-xs text-fg-3 mt-0.5 truncate">
               Route opens and clicks through a branded CNAME subdomain.
             </p>
           </div>
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] font-mono text-xs min-w-0 shrink-0">
-            <span className="text-zinc-400">CNAME →</span>
-            <span className="text-emerald-400 truncate max-w-[190px]">{DEFAULT_CNAME_TARGET}</span>
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] font-mono text-xs min-w-0 shrink-0">
+            <span className="text-fg-3">CNAME →</span>
+            <span className="text-success truncate max-w-[190px]">{DEFAULT_CNAME_TARGET}</span>
             <button
               type="button"
               onClick={() => {
@@ -1339,9 +1339,9 @@ export function SupabaseEmailAccountsView({
                 setCopiedCname(true);
                 setTimeout(() => setCopiedCname(false), 2000);
               }}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 text-[10px] transition-colors shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-tint/[0.06] hover:bg-tint/[0.12] text-fg text-[10px] transition-colors shrink-0"
             >
-              {copiedCname ? <ScalePodsCheckDraw size={12} className="text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              {copiedCname ? <ScalePodsCheckDraw size={12} className="text-success" /> : <Copy className="w-3 h-3" />}
               <span>{copiedCname ? 'Copied' : 'Copy'}</span>
             </button>
           </div>
@@ -1354,7 +1354,7 @@ export function SupabaseEmailAccountsView({
             placeholder="e.g. track.outreachdomain.com"
             value={newDomainInput}
             onChange={(e) => setNewDomainInput(e.target.value)}
-            className="flex-1 min-w-0 w-full sm:w-auto max-w-md px-3 py-2 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-white text-xs font-mono focus:outline-none focus:border-blue-600"
+            className="flex-1 min-w-0 w-full sm:w-auto max-w-md px-3 py-2 rounded-lg bg-canvas border border-line text-fg text-xs font-mono focus:outline-none focus:border-blue-600"
           />
           <button
             type="submit"
@@ -1367,11 +1367,11 @@ export function SupabaseEmailAccountsView({
         </form>
 
         {/* Domains List Table */}
-        <div className="border border-[#1e222b] rounded-lg overflow-hidden">
+        <div className="border border-line rounded-lg overflow-hidden">
           <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-[#1e222b] text-[11px] font-medium text-[#9ca3af] bg-[#0a0b0d]/50 uppercase tracking-wider">
+              <tr className="border-b border-line text-[11px] font-medium text-fg-3 bg-canvas/50 r">
                 <th className="py-2.5 px-3">Domain</th>
                 <th className="py-2.5 px-3">CNAME Target</th>
                 <th className="py-2.5 px-3">Status</th>
@@ -1379,44 +1379,44 @@ export function SupabaseEmailAccountsView({
                 <th className="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#1e222b]">
+            <tbody className="divide-y divide-line">
               {isLoadingDomains && trackingDomains.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-xs text-[#9ca3af]">
+                  <td colSpan={5} className="py-6 text-center text-xs text-fg-3">
                     <Loader2 className="w-3.5 h-3.5 animate-spin mx-auto mb-1 text-blue-500" />
                     Loading custom tracking domains...
                   </td>
                 </tr>
               ) : trackingDomains.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-xs text-[#9ca3af]">
+                  <td colSpan={5} className="py-6 text-center text-xs text-fg-3">
                     No custom tracking domains registered. Add one above to start tracking with your own domain.
                   </td>
                 </tr>
               ) : (
                 trackingDomains.map((dom) => (
-                  <tr key={dom.id} className="hover:bg-[#16191f] transition-colors">
-                    <td className="py-2.5 px-3 font-mono font-medium text-white">{dom.domain}</td>
-                    <td className="py-2.5 px-3 font-mono text-[#9ca3af]">{dom.cname_target}</td>
+                  <tr key={dom.id} className="hover:bg-surface-2 transition-colors">
+                    <td className="py-2.5 px-3 font-mono font-medium text-fg">{dom.domain}</td>
+                    <td className="py-2.5 px-3 font-mono text-fg-3">{dom.cname_target}</td>
                     <td className="py-2.5 px-3">
                       {dom.status === 'verified' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-success border border-emerald-500/20">
                           <CheckCircle2 className="w-3 h-3" />
                           Verified
                         </span>
                       ) : dom.status === 'failed' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-500/10 text-danger border border-rose-500/20">
                           <AlertCircle className="w-3 h-3" />
                           Failed
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-warning border border-amber-500/20">
                           <AlertCircle className="w-3 h-3" />
                           Pending DNS
                         </span>
                       )}
                     </td>
-                    <td className="py-2.5 px-3 text-[11px] text-[#9ca3af]">
+                    <td className="py-2.5 px-3 text-[11px] text-fg-3">
                       {dom.last_checked_at
                         ? new Date(dom.last_checked_at).toLocaleString()
                         : 'Never'}
@@ -1426,19 +1426,19 @@ export function SupabaseEmailAccountsView({
                         <button
                           onClick={() => handleVerifyTrackingDomain(dom.id)}
                           disabled={verifyingDomainId === dom.id}
-                          className="px-2 py-1 rounded bg-[#0a0b0d] hover:bg-[#1e222b] border border-[#1e222b] text-gray-300 hover:text-white text-[11px] font-medium inline-flex items-center gap-1 transition-colors"
+                          className="px-2 py-1 rounded bg-canvas hover:bg-surface-3 border border-line text-fg-2 hover:text-fg text-[11px] font-medium inline-flex items-center gap-1 transition-colors"
                           title="Verify DNS CNAME now"
                         >
                           <RefreshCw
                             className={`w-3 h-3 ${
-                              verifyingDomainId === dom.id ? 'animate-spin text-blue-400' : ''
+                              verifyingDomainId === dom.id ? 'animate-spin text-brand' : ''
                             }`}
                           />
                           <span>Verify</span>
                         </button>
                         <button
                           onClick={() => handleDeleteTrackingDomain(dom.id, dom.domain)}
-                          className="p-1 rounded text-[#9ca3af] hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                          className="p-1 rounded text-fg-3 hover:text-danger hover:bg-rose-500/10 transition-colors"
                           title="Delete domain"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1459,23 +1459,23 @@ export function SupabaseEmailAccountsView({
       {/* ======================================================== */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="w-full max-w-xl bg-[#111318] border border-[#1e222b] rounded-xl shadow-2xl overflow-hidden">
+          <div className="w-full max-w-xl bg-surface border border-line rounded-xl shadow-2xl overflow-hidden">
             {/* Modal Header */}
-            <div className="p-4 border-b border-[#1e222b] flex items-center justify-between">
+            <div className="p-4 border-b border-line flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-semibold text-white">Connect Email Account</h3>
-                <p className="text-xs text-[#9ca3af]">Select an authentication method to add an inbox to your sending pool.</p>
+                <h3 className="text-sm font-semibold text-fg">Connect Email Account</h3>
+                <p className="text-xs text-fg-3">Select an authentication method to add an inbox to your sending pool.</p>
               </div>
               <button
                 onClick={() => setIsModalOpen(false)}
-                className="p-1 rounded text-[#9ca3af] hover:text-white"
+                className="p-1 rounded text-fg-3 hover:text-fg"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Provider Picker Tabs */}
-            <div className="grid grid-cols-3 p-3 gap-2 border-b border-[#1e222b] bg-[#0a0b0d]/50">
+            <div className="grid grid-cols-3 p-3 gap-2 border-b border-line bg-canvas/50">
               <button
                 type="button"
                 onClick={() => {
@@ -1484,8 +1484,8 @@ export function SupabaseEmailAccountsView({
                 }}
                 className={`py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border ${
                   selectedProvider === 'google_oauth'
-                    ? 'bg-blue-600/15 border-blue-600 text-blue-400 font-semibold'
-                    : 'bg-[#111318] border-[#1e222b] text-[#9ca3af] hover:text-white'
+                    ? 'bg-blue-600/15 border-blue-600 text-brand font-semibold'
+                    : 'bg-surface border-line text-fg-3 hover:text-fg'
                 }`}
               >
                 <Shield className="w-3.5 h-3.5" />
@@ -1500,8 +1500,8 @@ export function SupabaseEmailAccountsView({
                 }}
                 className={`py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border ${
                   selectedProvider === 'google_app_password'
-                    ? 'bg-blue-600/15 border-blue-600 text-blue-400 font-semibold'
-                    : 'bg-[#111318] border-[#1e222b] text-[#9ca3af] hover:text-white'
+                    ? 'bg-blue-600/15 border-blue-600 text-brand font-semibold'
+                    : 'bg-surface border-line text-fg-3 hover:text-fg'
                 }`}
               >
                 <KeyRound className="w-3.5 h-3.5" />
@@ -1516,8 +1516,8 @@ export function SupabaseEmailAccountsView({
                 }}
                 className={`py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border ${
                   selectedProvider === 'custom_imap_smtp'
-                    ? 'bg-blue-600/15 border-blue-600 text-blue-400 font-semibold'
-                    : 'bg-[#111318] border-[#1e222b] text-[#9ca3af] hover:text-white'
+                    ? 'bg-blue-600/15 border-blue-600 text-brand font-semibold'
+                    : 'bg-surface border-line text-fg-3 hover:text-fg'
                 }`}
               >
                 <Server className="w-3.5 h-3.5" />
@@ -1528,23 +1528,23 @@ export function SupabaseEmailAccountsView({
             {/* Modal Body */}
             <form onSubmit={handleConnectSubmit} className="p-4 space-y-4 text-xs">
               {modalError && (
-                <div className="p-2.5 rounded-lg bg-rose-950/40 border border-rose-500/30 text-rose-300 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+                <div className="p-2.5 rounded-lg bg-danger/10 border border-rose-500/30 text-danger flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-danger mt-0.5" />
                   <span>{modalError}</span>
                 </div>
               )}
 
               {selectedProvider === 'google_oauth' && (
                 <div className="space-y-4 py-2">
-                  <p className="text-gray-300 leading-relaxed text-xs">
+                  <p className="text-fg-2 leading-relaxed text-xs">
                     Connect any Google Workspace or personal Gmail inbox with OAuth 2.0 offline refresh tokens.
                   </p>
 
                   {/* GCP OAuth Client ID Box */}
-                  <div className="p-3.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] space-y-2">
+                  <div className="p-3.5 rounded-lg bg-canvas border border-line space-y-2">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-white flex items-center gap-1.5">
-                        <KeyRound className="w-3.5 h-3.5 text-blue-400" />
+                      <span className="font-semibold text-fg flex items-center gap-1.5">
+                        <KeyRound className="w-3.5 h-3.5 text-brand" />
                         ScalePods GCP OAuth Client ID
                       </span>
                       <button
@@ -1556,12 +1556,12 @@ export function SupabaseEmailAccountsView({
                           setCopiedGcpClientId(true);
                           setTimeout(() => setCopiedGcpClientId(false), 2000);
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#1e222b] hover:bg-gray-700 text-gray-200 text-[11px] font-medium transition-colors"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface-3 hover:bg-fg-4 text-fg text-[11px] font-medium transition-colors"
                       >
                         {copiedGcpClientId ? (
                           <>
-                            <Check className="w-3 h-3 text-emerald-400" />
-                            <span className="text-emerald-400">Copied</span>
+                            <Check className="w-3 h-3 text-success" />
+                            <span className="text-success">Copied</span>
                           </>
                         ) : (
                           <>
@@ -1572,19 +1572,19 @@ export function SupabaseEmailAccountsView({
                       </button>
                     </div>
 
-                    <div className="p-2 rounded bg-[#111318] border border-[#1e222b] font-mono text-[11px] text-blue-400 select-all break-all leading-relaxed">
+                    <div className="p-2 rounded bg-surface border border-line font-mono text-[11px] text-brand select-all break-all leading-relaxed">
                       {gcpClientId || '443866872189-8jmv738kkjirlkt4ba4j0e326jh4u4as.apps.googleusercontent.com'}
                     </div>
-                    <p className="text-[10px] text-[#9ca3af]">
+                    <p className="text-[10px] text-fg-3">
                       Search and whitelist this Client ID in your Google Workspace Admin Console to permit unrestricted sending & reply sync.
                     </p>
                   </div>
 
                   {/* Security & Privacy Note */}
-                  <div className="p-3 rounded-lg bg-emerald-950/20 border border-emerald-500/25 text-[11px] text-[#9ca3af] flex items-start gap-2.5">
-                    <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <div className="p-3 rounded-lg bg-success/10 border border-emerald-500/25 text-[11px] text-fg-3 flex items-start gap-2.5">
+                    <ShieldCheck className="w-4 h-4 text-success shrink-0 mt-0.5" />
                     <div className="space-y-0.5 leading-relaxed">
-                      <span className="text-emerald-300 font-semibold block">Security &amp; Privacy Note</span>
+                      <span className="text-success font-semibold block">Security &amp; Privacy Note</span>
                       <span>
                         Trusting our Client ID in Google Admin Console only whitelists the app—no mailbox is accessible until each individual user explicitly grants OAuth consent, and all tokens are AES-256-GCM encrypted at rest.
                       </span>
@@ -1592,16 +1592,16 @@ export function SupabaseEmailAccountsView({
                   </div>
 
                   {/* Step-by-Step Google Admin Console Setup Guide */}
-                  <div className="p-3.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] space-y-3">
+                  <div className="p-3.5 rounded-lg bg-canvas border border-line space-y-3">
                     <div
                       className="flex items-center justify-between cursor-pointer select-none"
                       onClick={() => setShowAdminGuideInConnectModal(!showAdminGuideInConnectModal)}
                     >
-                      <span className="text-xs font-semibold text-white flex items-center gap-1.5">
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="text-xs font-semibold text-fg flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5 text-success" />
                         Google Workspace Admin Whitelist Guide (admin.google.com)
                       </span>
-                      <button type="button" className="text-[#9ca3af] hover:text-white">
+                      <button type="button" className="text-fg-3 hover:text-fg">
                         {showAdminGuideInConnectModal ? (
                           <ChevronUp className="w-4 h-4" />
                         ) : (
@@ -1611,31 +1611,31 @@ export function SupabaseEmailAccountsView({
                     </div>
 
                     {showAdminGuideInConnectModal && (
-                      <div className="space-y-2.5 text-[11px] text-[#9ca3af] border-t border-[#1e222b] pt-2.5">
-                        <p className="text-gray-300">
-                          Follow these 6 steps to whitelist ScalePods and prevent <code className="text-rose-400 font-mono">admin_policy_enforced</code> or <code className="text-rose-400 font-mono">Access blocked</code> errors:
+                      <div className="space-y-2.5 text-[11px] text-fg-3 border-t border-line pt-2.5">
+                        <p className="text-fg-2">
+                          Follow these 6 steps to whitelist ScalePods and prevent <code className="text-danger font-mono">admin_policy_enforced</code> or <code className="text-danger font-mono">Access blocked</code> errors:
                         </p>
-                        <ol className="space-y-2 list-decimal list-inside pl-1 text-gray-300 leading-relaxed">
+                        <ol className="space-y-2 list-decimal list-inside pl-1 text-fg-2 leading-relaxed">
                           <li>
-                            Open <a href="https://admin.google.com/ac/owl/list?tab=apps" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline font-mono inline-flex items-center gap-0.5">admin.google.com <ExternalLink className="w-2.5 h-2.5" /></a> and sign in with a Super Admin account.
+                            Open <a href="https://admin.google.com/ac/owl/list?tab=apps" target="_blank" rel="noopener noreferrer" className="text-brand hover:underline font-mono inline-flex items-center gap-0.5">admin.google.com <ExternalLink className="w-2.5 h-2.5" /></a> and sign in with a Super Admin account.
                           </li>
                           <li>
-                            Navigate to <span className="text-white font-medium">Security</span> &rarr; <span className="text-white font-medium">Access and data control</span> &rarr; <span className="text-white font-medium">API controls</span>.
+                            Navigate to <span className="text-fg font-medium">Security</span> &rarr; <span className="text-fg font-medium">Access and data control</span> &rarr; <span className="text-fg font-medium">API controls</span>.
                           </li>
                           <li>
-                            Under <span className="text-white font-medium">App access control</span>, click <span className="text-white font-medium">MANAGE THIRD-PARTY APP ACCESS</span>.
+                            Under <span className="text-fg font-medium">App access control</span>, click <span className="text-fg font-medium">MANAGE THIRD-PARTY APP ACCESS</span>.
                           </li>
                           <li>
-                            Click <span className="text-white font-medium">Configure new app</span> &rarr; select <span className="text-white font-medium">OAuth App Name Or Client ID</span>.
+                            Click <span className="text-fg font-medium">Configure new app</span> &rarr; select <span className="text-fg font-medium">OAuth App Name Or Client ID</span>.
                           </li>
                           <li>
-                            Paste the <span className="text-blue-400 font-mono">Client ID</span> above into the search field, search, and click <span className="text-white font-medium">Select</span> on ScalePods.
+                            Paste the <span className="text-brand font-mono">Client ID</span> above into the search field, search, and click <span className="text-fg font-medium">Select</span> on ScalePods.
                           </li>
                           <li>
-                            Choose <span className="text-white font-medium">All users</span> (or your organizational unit) &rarr; set access to <span className="text-emerald-400 font-semibold">Trusted</span> (bypasses restricted Gmail API scope blocks).
+                            Choose <span className="text-fg font-medium">All users</span> (or your organizational unit) &rarr; set access to <span className="text-success font-semibold">Trusted</span> (bypasses restricted Gmail API scope blocks).
                           </li>
                           <li>
-                            Click <span className="text-white font-medium">Configure</span> / <span className="text-white font-medium">Save</span>. Changes take 1–2 minutes to propagate.
+                            Click <span className="text-fg font-medium">Configure</span> / <span className="text-fg font-medium">Save</span>. Changes take 1–2 minutes to propagate.
                           </li>
                         </ol>
                       </div>
@@ -1646,59 +1646,59 @@ export function SupabaseEmailAccountsView({
 
               {selectedProvider === 'google_app_password' && (
                 <div className="space-y-3">
-                  <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-[11px] text-[#9ca3af] flex items-center justify-between">
+                  <div className="p-2.5 rounded-lg bg-canvas border border-line text-[11px] text-fg-3 flex items-center justify-between">
                     <span>Auto-configured SSL endpoints:</span>
-                    <span className="font-mono text-gray-200">smtp.gmail.com:465 &middot; imap.gmail.com:993</span>
+                    <span className="font-mono text-fg">smtp.gmail.com:465 &middot; imap.gmail.com:993</span>
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[#9ca3af] font-medium">Display Name *</label>
+                    <label className="block text-fg-3 font-medium">Display Name *</label>
                     <input
                       type="text"
                       required
                       placeholder="Naveen R"
                       value={formName}
                       onChange={(e) => setFormName(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                      className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-blue-600"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[#9ca3af] font-medium">Email Address *</label>
+                    <label className="block text-fg-3 font-medium">Email Address *</label>
                     <input
                       type="email"
                       required
                       placeholder="user@gmail.com or user@company.com"
                       value={formEmail}
                       onChange={(e) => setFormEmail(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                      className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-blue-600"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[#9ca3af] font-medium">16-Character App Password *</label>
+                    <label className="block text-fg-3 font-medium">16-Character App Password *</label>
                     <input
                       type="password"
                       required
                       placeholder="xxxx xxxx xxxx xxxx"
                       value={formAppPassword}
                       onChange={(e) => setFormAppPassword(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-white font-mono focus:outline-none focus:border-blue-600"
+                      className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg font-mono focus:outline-none focus:border-blue-600"
                     />
-                    <span className="text-[10px] text-gray-500 block">
+                    <span className="text-[10px] text-fg-3 block">
                       Generated at myaccount.google.com/apppasswords with 2-Step Verification enabled. Both SMTP &amp; IMAP handshakes are verified automatically.
                     </span>
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[#9ca3af] font-medium">Daily Send Limit</label>
+                    <label className="block text-fg-3 font-medium">Daily Send Limit</label>
                     <input
                       type="number"
                       min={1}
                       max={2000}
                       value={formDailyLimit}
                       onChange={(e) => setFormDailyLimit(parseInt(e.target.value, 10) || 30)}
-                      className="w-24 px-3 py-1.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                      className="w-24 px-3 py-1.5 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-blue-600"
                     />
                   </div>
                 </div>
@@ -1708,83 +1708,83 @@ export function SupabaseEmailAccountsView({
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <label className="block text-[#9ca3af] font-medium">Account Email *</label>
+                      <label className="block text-fg-3 font-medium">Account Email *</label>
                       <input
                         type="email"
                         required
                         placeholder="rep@scalepods.co"
                         value={formEmail}
                         onChange={(e) => setFormEmail(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                        className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-blue-600"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="block text-[#9ca3af] font-medium">Sender Display Name</label>
+                      <label className="block text-fg-3 font-medium">Sender Display Name</label>
                       <input
                         type="text"
                         placeholder="Naveen R"
                         value={formName}
                         onChange={(e) => setFormName(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                        className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-blue-600"
                       />
                     </div>
                   </div>
 
                   {/* SMTP Config (Required for Sending) */}
-                  <div className="p-3 rounded-lg bg-[#0a0b0d] border border-[#1e222b] space-y-2">
+                  <div className="p-3 rounded-lg bg-canvas border border-line space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-white">SMTP (Required for Sending)</span>
-                      <span className="text-[10px] text-[#9ca3af] font-mono">SSL 465 / STARTTLS 587</span>
+                      <span className="text-[11px] font-semibold text-fg">SMTP (Required for Sending)</span>
+                      <span className="text-[10px] text-fg-3 font-mono">SSL 465 / STARTTLS 587</span>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
                       <div className="col-span-2 space-y-1">
-                        <label className="text-[10px] text-[#9ca3af]">SMTP Host *</label>
+                        <label className="text-[10px] text-fg-3">SMTP Host *</label>
                         <input
                           type="text"
                           required
                           placeholder="smtp.yourprovider.com"
                           value={formSmtpHost}
                           onChange={(e) => setFormSmtpHost(e.target.value)}
-                          className="w-full px-2 py-1.5 rounded bg-[#111318] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                          className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="text-[10px] text-[#9ca3af]">Port *</label>
+                        <label className="text-[10px] text-fg-3">Port *</label>
                         <input
                           type="number"
                           required
                           value={formSmtpPort}
                           onChange={(e) => setFormSmtpPort(parseInt(e.target.value, 10) || 465)}
-                          className="w-full px-2 py-1.5 rounded bg-[#111318] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                          className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
                         />
                       </div>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div className="space-y-1">
-                        <label className="text-[10px] text-[#9ca3af]">SMTP Username</label>
+                        <label className="text-[10px] text-fg-3">SMTP Username</label>
                         <input
                           type="text"
                           placeholder={formEmail || 'username'}
                           value={formSmtpUser}
                           onChange={(e) => setFormSmtpUser(e.target.value)}
-                          className="w-full px-2 py-1.5 rounded bg-[#111318] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                          className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="text-[10px] text-[#9ca3af]">SMTP Password *</label>
+                        <label className="text-[10px] text-fg-3">SMTP Password *</label>
                         <input
                           type="password"
                           required
                           value={formSmtpPass}
                           onChange={(e) => setFormSmtpPass(e.target.value)}
-                          className="w-full px-2 py-1.5 rounded bg-[#111318] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                          className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
                         />
                       </div>
                     </div>
                   </div>
 
                   {/* IMAP Config (Toggleable — Enabled by Default) */}
-                  <div className="p-3 rounded-lg bg-[#0a0b0d] border border-[#1e222b] space-y-2.5">
+                  <div className="p-3 rounded-lg bg-canvas border border-line space-y-2.5">
                     <div className="flex items-center justify-between">
                       <div
                         onClick={() => setFormImapEnabled(!formImapEnabled)}
@@ -1795,13 +1795,13 @@ export function SupabaseEmailAccountsView({
                           onCheckedChange={(val) => setFormImapEnabled(val)}
                           ariaLabel="Enable IMAP"
                         />
-                        <span className="text-[11px] font-semibold text-white">IMAP (Incoming Reply Sync)</span>
+                        <span className="text-[11px] font-semibold text-fg">IMAP (Incoming Reply Sync)</span>
                       </div>
 
                       {formImapEnabled && (
                         <div
                           onClick={() => setFormSameAsSmtp(!formSameAsSmtp)}
-                          className="inline-flex items-center gap-1.5 cursor-pointer select-none text-[11px] text-[#9ca3af] hover:text-white"
+                          className="inline-flex items-center gap-1.5 cursor-pointer select-none text-[11px] text-fg-3 hover:text-fg"
                         >
                           <Checkbox
                             checked={formSameAsSmtp}
@@ -1817,24 +1817,24 @@ export function SupabaseEmailAccountsView({
                       <>
                         <div className="grid grid-cols-3 gap-2">
                           <div className="col-span-2 space-y-1">
-                            <label className="text-[10px] text-[#9ca3af]">IMAP Host *</label>
+                            <label className="text-[10px] text-fg-3">IMAP Host *</label>
                             <input
                               type="text"
                               required={formImapEnabled}
                               placeholder="imap.yourprovider.com"
                               value={formImapHost}
                               onChange={(e) => setFormImapHost(e.target.value)}
-                              className="w-full px-2 py-1.5 rounded bg-[#111318] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                              className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
                             />
                           </div>
                           <div className="space-y-1">
-                            <label className="text-[10px] text-[#9ca3af]">Port *</label>
+                            <label className="text-[10px] text-fg-3">Port *</label>
                             <input
                               type="number"
                               required={formImapEnabled}
                               value={formImapPort}
                               onChange={(e) => setFormImapPort(parseInt(e.target.value, 10) || 993)}
-                              className="w-full px-2 py-1.5 rounded bg-[#111318] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                              className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
                             />
                           </div>
                         </div>
@@ -1842,56 +1842,56 @@ export function SupabaseEmailAccountsView({
                         {!formSameAsSmtp && (
                           <div className="grid grid-cols-2 gap-2">
                             <div className="space-y-1">
-                              <label className="text-[10px] text-[#9ca3af]">IMAP Username</label>
+                              <label className="text-[10px] text-fg-3">IMAP Username</label>
                               <input
                                 type="text"
                                 placeholder={formEmail || 'username'}
                                 value={formImapUser}
                                 onChange={(e) => setFormImapUser(e.target.value)}
-                                className="w-full px-2 py-1.5 rounded bg-[#111318] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                                className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
                               />
                             </div>
                             <div className="space-y-1">
-                              <label className="text-[10px] text-[#9ca3af]">IMAP Password *</label>
+                              <label className="text-[10px] text-fg-3">IMAP Password *</label>
                               <input
                                 type="password"
                                 required={formImapEnabled && !formSameAsSmtp}
                                 value={formImapPass}
                                 onChange={(e) => setFormImapPass(e.target.value)}
-                                className="w-full px-2 py-1.5 rounded bg-[#111318] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                                className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
                               />
                             </div>
                           </div>
                         )}
                       </>
                     ) : (
-                      <div className="p-2 rounded bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300 flex items-center gap-2">
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+                      <div className="p-2 rounded bg-amber-500/10 border border-amber-500/20 text-[11px] text-warning flex items-center gap-2">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 text-warning" />
                         <span>SMTP-only mode: Unibox &amp; auto-stop-on-reply require IMAP.</span>
                       </div>
                     )}
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[#9ca3af] font-medium">Daily Send Limit</label>
+                    <label className="block text-fg-3 font-medium">Daily Send Limit</label>
                     <input
                       type="number"
                       min={1}
                       max={2000}
                       value={formDailyLimit}
                       onChange={(e) => setFormDailyLimit(parseInt(e.target.value, 10) || 30)}
-                      className="w-24 px-3 py-1.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-white focus:outline-none focus:border-blue-600"
+                      className="w-24 px-3 py-1.5 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-blue-600"
                     />
                   </div>
                 </div>
               )}
 
               {/* Modal Actions */}
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-[#1e222b]">
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-line">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-3.5 py-2 rounded-lg bg-[#0a0b0d] hover:bg-[#16191f] border border-[#1e222b] text-white font-medium"
+                  className="px-3.5 py-2 rounded-lg bg-canvas hover:bg-surface-2 border border-line text-fg font-medium"
                 >
                   Cancel
                 </button>
@@ -1920,19 +1920,19 @@ export function SupabaseEmailAccountsView({
       {/* ======================================================== */}
       {isGoogleAdminModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="w-full max-w-xl bg-[#111318] border border-[#1e222b] rounded-xl shadow-2xl overflow-hidden">
+          <div className="w-full max-w-xl bg-surface border border-line rounded-xl shadow-2xl overflow-hidden">
             {/* Modal Header */}
-            <div className="p-4 border-b border-[#1e222b] flex items-center justify-between">
+            <div className="p-4 border-b border-line flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-blue-400" />
+                <ShieldCheck className="w-5 h-5 text-brand" />
                 <div>
-                  <h3 className="text-sm font-semibold text-white">Google Workspace Admin Console Whitelist Guide</h3>
-                  <p className="text-xs text-[#9ca3af]">Grant ScalePods trusted OAuth API access in admin.google.com</p>
+                  <h3 className="text-sm font-semibold text-fg">Google Workspace Admin Console Whitelist Guide</h3>
+                  <p className="text-xs text-fg-3">Grant ScalePods trusted OAuth API access in admin.google.com</p>
                 </div>
               </div>
               <button
                 onClick={() => setIsGoogleAdminModalOpen(false)}
-                className="p-1 rounded text-[#9ca3af] hover:text-white"
+                className="p-1 rounded text-fg-3 hover:text-fg"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1940,15 +1940,15 @@ export function SupabaseEmailAccountsView({
 
             {/* Modal Body */}
             <div className="p-5 space-y-4 text-xs">
-              <p className="text-gray-300 leading-relaxed">
-                Google Workspace requires domain administrators to authorize third-party OAuth apps requesting sensitive Gmail scopes (<code className="text-blue-400">gmail.send</code>, <code className="text-blue-400">gmail.modify</code>). Follow this 2-minute setup to prevent <span className="text-rose-400 font-mono">admin_policy_enforced</span> or <span className="text-rose-400 font-mono">Access blocked</span> errors.
+              <p className="text-fg-2 leading-relaxed">
+                Google Workspace requires domain administrators to authorize third-party OAuth apps requesting sensitive Gmail scopes (<code className="text-brand">gmail.send</code>, <code className="text-brand">gmail.modify</code>). Follow this 2-minute setup to prevent <span className="text-danger font-mono">admin_policy_enforced</span> or <span className="text-danger font-mono">Access blocked</span> errors.
               </p>
 
               {/* Client ID Copy Box */}
-              <div className="p-3.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] space-y-2">
+              <div className="p-3.5 rounded-lg bg-canvas border border-line space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-white text-xs flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5 text-blue-400" />
+                  <span className="font-semibold text-fg text-xs flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-brand" />
                     ScalePods GCP OAuth Client ID
                   </span>
                   <button
@@ -1960,12 +1960,12 @@ export function SupabaseEmailAccountsView({
                       setCopiedGcpClientId(true);
                       setTimeout(() => setCopiedGcpClientId(false), 2000);
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#1e222b] hover:bg-gray-700 text-gray-200 text-[11px] font-medium transition-colors"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface-3 hover:bg-fg-4 text-fg text-[11px] font-medium transition-colors"
                   >
                     {copiedGcpClientId ? (
                       <>
-                        <Check className="w-3 h-3 text-emerald-400" />
-                        <span className="text-emerald-400">Copied</span>
+                        <Check className="w-3 h-3 text-success" />
+                        <span className="text-success">Copied</span>
                       </>
                     ) : (
                       <>
@@ -1976,70 +1976,70 @@ export function SupabaseEmailAccountsView({
                   </button>
                 </div>
 
-                <div className="p-2.5 rounded bg-[#111318] border border-[#1e222b] font-mono text-[11px] text-blue-400 select-all break-all leading-relaxed">
+                <div className="p-2.5 rounded bg-surface border border-line font-mono text-[11px] text-brand select-all break-all leading-relaxed">
                   {gcpClientId || '443866872189-8jmv738kkjirlkt4ba4j0e326jh4u4as.apps.googleusercontent.com'}
                 </div>
               </div>
 
               {/* Step by Step Cards */}
               <div className="space-y-2">
-                <span className="font-semibold text-white text-xs block">
+                <span className="font-semibold text-fg text-xs block">
                   Configuration Steps in Google Workspace Admin Console:
                 </span>
-                <div className="space-y-2 text-[#9ca3af] text-[11px]">
-                  <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold text-[10px]">1</span>
+                <div className="space-y-2 text-fg-3 text-[11px]">
+                  <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
+                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-brand border border-blue-500/20 font-mono font-bold text-[10px]">1</span>
                     <div>
-                      <span className="text-white font-medium">Open Google Admin: </span>
-                      Log into <a href="https://admin.google.com/ac/owl/list?tab=apps" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline inline-flex items-center gap-0.5">admin.google.com <ExternalLink className="w-2.5 h-2.5" /></a> using a Super Admin account.
+                      <span className="text-fg font-medium">Open Google Admin: </span>
+                      Log into <a href="https://admin.google.com/ac/owl/list?tab=apps" target="_blank" rel="noopener noreferrer" className="text-brand hover:underline inline-flex items-center gap-0.5">admin.google.com <ExternalLink className="w-2.5 h-2.5" /></a> using a Super Admin account.
                     </div>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold text-[10px]">2</span>
+                  <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
+                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-brand border border-blue-500/20 font-mono font-bold text-[10px]">2</span>
                     <div>
-                      <span className="text-white font-medium">Navigate to API Controls: </span>
-                      In the left sidebar, click <span className="text-white">Security</span> &rarr; <span className="text-white">Access and data control</span> &rarr; <span className="text-white">API controls</span>.
+                      <span className="text-fg font-medium">Navigate to API Controls: </span>
+                      In the left sidebar, click <span className="text-fg">Security</span> &rarr; <span className="text-fg">Access and data control</span> &rarr; <span className="text-fg">API controls</span>.
                     </div>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold text-[10px]">3</span>
+                  <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
+                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-brand border border-blue-500/20 font-mono font-bold text-[10px]">3</span>
                     <div>
-                      <span className="text-white font-medium">Manage Third-Party App Access: </span>
-                      Under the <span className="text-white">App access control</span> card, click <span className="text-white">MANAGE THIRD-PARTY APP ACCESS</span>.
+                      <span className="text-fg font-medium">Manage Third-Party App Access: </span>
+                      Under the <span className="text-fg">App access control</span> card, click <span className="text-fg">MANAGE THIRD-PARTY APP ACCESS</span>.
                     </div>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold text-[10px]">4</span>
+                  <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
+                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-brand border border-blue-500/20 font-mono font-bold text-[10px]">4</span>
                     <div>
-                      <span className="text-white font-medium">Add App by Client ID: </span>
-                      Click <span className="text-white">Configure new app</span> dropdown &rarr; select <span className="text-white">OAuth App Name Or Client ID</span>.
+                      <span className="text-fg font-medium">Add App by Client ID: </span>
+                      Click <span className="text-fg">Configure new app</span> dropdown &rarr; select <span className="text-fg">OAuth App Name Or Client ID</span>.
                     </div>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold text-[10px]">5</span>
+                  <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
+                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-brand border border-blue-500/20 font-mono font-bold text-[10px]">5</span>
                     <div>
-                      <span className="text-white font-medium">Search & Select: </span>
-                      Paste the Client ID copied above into the search field, click <span className="text-white">Search</span>, and click <span className="text-white">Select</span> on ScalePods.
+                      <span className="text-fg font-medium">Search & Select: </span>
+                      Paste the Client ID copied above into the search field, click <span className="text-fg">Search</span>, and click <span className="text-fg">Select</span> on ScalePods.
                     </div>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold text-[10px]">6</span>
+                  <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
+                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-brand border border-blue-500/20 font-mono font-bold text-[10px]">6</span>
                     <div>
-                      <span className="text-white font-medium">Set to Trusted: </span>
-                      Choose <span className="text-white">All users</span>, then under Access to Google data, select <span className="text-emerald-400 font-semibold">Trusted</span> (bypasses restricted scope blocks).
+                      <span className="text-fg font-medium">Set to Trusted: </span>
+                      Choose <span className="text-fg">All users</span>, then under Access to Google data, select <span className="text-success font-semibold">Trusted</span> (bypasses restricted scope blocks).
                     </div>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold text-[10px]">7</span>
+                  <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
+                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-brand border border-blue-500/20 font-mono font-bold text-[10px]">7</span>
                     <div>
-                      <span className="text-white font-medium">Save & Propagate: </span>
-                      Click <span className="text-white">Configure</span> / <span className="text-white">Save</span>. Your inboxes can now be connected with 1-click Google OAuth!
+                      <span className="text-fg font-medium">Save & Propagate: </span>
+                      Click <span className="text-fg">Configure</span> / <span className="text-fg">Save</span>. Your inboxes can now be connected with 1-click Google OAuth!
                     </div>
                   </div>
                 </div>
@@ -2047,12 +2047,12 @@ export function SupabaseEmailAccountsView({
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 border-t border-[#1e222b] bg-[#0a0b0d]/50 flex items-center justify-between">
+            <div className="p-4 border-t border-line bg-canvas/50 flex items-center justify-between">
               <a
                 href="https://admin.google.com/ac/owl/list?tab=apps"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-3.5 py-2 rounded-lg bg-[#1e222b] hover:bg-gray-700 text-gray-200 hover:text-white font-medium text-xs inline-flex items-center gap-1.5 transition-colors"
+                className="px-3.5 py-2 rounded-lg bg-surface-3 hover:bg-fg-4 text-fg hover:text-fg font-medium text-xs inline-flex items-center gap-1.5 transition-colors"
               >
                 <span>Open Google Admin Console</span>
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -2075,16 +2075,16 @@ export function SupabaseEmailAccountsView({
       {/* ======================================================== */}
       {signatureAccount && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-lg rounded-xl border border-[#27272A] bg-[#111113] shadow-2xl animate-modal-enter">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-[#27272A]">
+          <div className="w-full max-w-lg rounded-xl border border-line bg-surface shadow-2xl animate-modal-enter">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-line">
               <div>
-                <h3 className="text-sm font-semibold text-white">Edit Inbox Signature & Identity</h3>
-                <p className="text-[11px] text-zinc-400 font-mono">{signatureAccount.email}</p>
+                <h3 className="text-sm font-semibold text-fg">Edit Inbox Signature & Identity</h3>
+                <p className="text-[11px] text-fg-3 font-mono">{signatureAccount.email}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setSignatureAccount(null)}
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-[#18181B]"
+                className="p-1.5 rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2093,52 +2093,52 @@ export function SupabaseEmailAccountsView({
             <form onSubmit={handleSaveSignature} className="p-5 space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="block text-[11px] font-medium text-zinc-400">
-                    Sender First Name (<code className="text-zinc-300">{`{{sender_first_name}}`}</code>)
+                  <label className="block text-[11px] font-medium text-fg-3">
+                    Sender First Name (<code className="text-fg-2">{`{{sender_first_name}}`}</code>)
                   </label>
                   <input
                     type="text"
                     value={senderFirstNameInput}
                     onChange={(e) => setSenderFirstNameInput(e.target.value)}
                     placeholder="Naveen"
-                    className="w-full px-3 py-2 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-[11px] font-medium text-zinc-400">
-                    Sender Last Name (<code className="text-zinc-300">{`{{sender_name}}`}</code>)
+                  <label className="block text-[11px] font-medium text-fg-3">
+                    Sender Last Name (<code className="text-fg-2">{`{{sender_name}}`}</code>)
                   </label>
                   <input
                     type="text"
                     value={senderLastNameInput}
                     onChange={(e) => setSenderLastNameInput(e.target.value)}
                     placeholder="R"
-                    className="w-full px-3 py-2 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
                   />
                 </div>
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[11px] font-medium text-zinc-400">
-                  Signature HTML / Text (<code className="text-zinc-300">{`{{signature}}`}</code>)
+                <label className="block text-[11px] font-medium text-fg-3">
+                  Signature HTML / Text (<code className="text-fg-2">{`{{signature}}`}</code>)
                 </label>
                 <textarea
                   rows={5}
                   value={signatureHtmlInput}
                   onChange={(e) => setSignatureHtmlInput(e.target.value)}
                   placeholder={'Best,<br/>Naveen R<br/>Founder, ScalePods'}
-                  className="w-full px-3 py-2 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white font-mono focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono focus:outline-none focus:border-blue-500"
                 />
-                <p className="text-[11px] text-zinc-500">
-                  Automatically substituted whenever <code className="text-zinc-300">{`{{signature}}`}</code> is used in campaign steps during multi-inbox rotation.
+                <p className="text-[11px] text-fg-3">
+                  Automatically substituted whenever <code className="text-fg-2">{`{{signature}}`}</code> is used in campaign steps during multi-inbox rotation.
                 </p>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#27272A]">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-line">
                 <button
                   type="button"
                   onClick={() => setSignatureAccount(null)}
-                  className="px-3 py-1.5 rounded-lg border border-[#27272A] text-xs text-zinc-300 hover:text-white"
+                  className="px-3 py-1.5 rounded-lg border border-line text-xs text-fg-2 hover:text-fg"
                 >
                   Cancel
                 </button>

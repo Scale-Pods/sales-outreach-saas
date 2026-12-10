@@ -26,7 +26,7 @@ export default function NotFound() {
             title="This page isn't in your workspace"
             message={
                 <>
-                    <code className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[12.5px] text-white/80">{path}</code> doesn't exist, or it moved. Pick a place below, or go back to where you were.
+                    <code className="rounded bg-tint/[0.06] px-1.5 py-0.5 font-mono text-[12.5px] text-fg">{path}</code> doesn't exist, or it moved. Pick a place below, or go back to where you were.
                 </>
             }
             actions={[{ label: "Open dashboard", href: "/dashboard", primary: true, icon: LayoutDashboard }, back]}

@@ -11,7 +11,7 @@ import type { AgentTemplate, AnalysisPreset } from "@/lib/voice/agents/analysis-
 function withVars(text: string): ReactNode[] {
     return text.split(/(\{\{\s*[\w.]+\s*\}\})/g).map((part, i) =>
         /^\{\{/.test(part) ? (
-            <span key={i} className="mx-0.5 rounded-md px-1.5 py-0.5 font-mono text-[11.5px]" style={{ background: "rgba(167,139,250,0.16)", color: "#DDD6FE" }}>
+            <span key={i} className="mx-0.5 rounded-md px-1.5 py-0.5 font-mono text-[11.5px]" style={{ background: "rgba(167,139,250,0.16)", color: "rgb(var(--violet))" }}>
                 {part.replace(/\s/g, "")}
             </span>
         ) : (
@@ -30,7 +30,7 @@ export function ScriptView({ text }: { text: string }) {
         const L = list;
         out.push(
             L.ordered ? (
-                <ol key={out.length} className="my-2 list-decimal space-y-1.5 pl-5 marker:text-white/40">
+                <ol key={out.length} className="my-2 list-decimal space-y-1.5 pl-5 marker:text-fg-3">
                     {L.items.map((t, i) => <li key={i}>{withVars(t)}</li>)}
                 </ol>
             ) : (
@@ -49,7 +49,7 @@ export function ScriptView({ text }: { text: string }) {
         if (h) {
             flush();
             out.push(
-                <h4 key={out.length} className="mb-1 mt-5 flex items-center gap-2 text-[13px] font-bold uppercase tracking-[0.06em] text-[#C4B5FD] first:mt-0">
+                <h4 key={out.length} className="mb-1 mt-5 flex items-center gap-2 text-[13px] font-medium text-violet2 first:mt-0">
                     <span className="h-3.5 w-1 rounded-full bg-[#8B5CF6]" />
                     {h[1]}
                 </h4>,
@@ -69,7 +69,7 @@ export function ScriptView({ text }: { text: string }) {
         }
     }
     flush();
-    return <div className="text-[13px] leading-relaxed text-white/80">{out}</div>;
+    return <div className="text-[13px] leading-relaxed text-fg">{out}</div>;
 }
 
 /** Full preview of an agent template: script, messages, voice and the call analysis it comes with. */
@@ -111,10 +111,10 @@ export function TemplatePreviewModal({ template, open, onClose, onUse, busy }: {
                     const Icon = I as typeof Mic;
                     return (
                         <div key={k as string} className="glass-inset rounded-xl px-3 py-2.5">
-                            <p className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-white/40">
+                            <p className="flex items-center gap-1.5 text-[11.5px] font-medium text-fg-3">
                                 <Icon size={11} /> {k as string}
                             </p>
-                            <p className="mt-0.5 truncate text-[12.5px] capitalize text-white">{v as string}</p>
+                            <p className="mt-0.5 truncate text-[12.5px] capitalize text-fg">{v as string}</p>
                         </div>
                     );
                 })}
@@ -133,18 +133,18 @@ export function TemplatePreviewModal({ template, open, onClose, onUse, busy }: {
                 {tab === "messages" && (
                     <div className="space-y-4">
                         <div>
-                            <p className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-white/60">
+                            <p className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-fg-2">
                                 <MessageSquare size={13} /> First thing the agent says
                             </p>
-                            <p className="rounded-xl rounded-tl-sm px-4 py-3 text-[13.5px] leading-relaxed text-white" style={{ background: "rgba(139,92,246,0.12)", border: "1px solid rgba(139,92,246,0.25)" }}>
+                            <p className="rounded-xl rounded-tl-sm px-4 py-3 text-[13.5px] leading-relaxed text-fg" style={{ background: "rgba(139,92,246,0.12)", border: "1px solid rgba(139,92,246,0.25)" }}>
                                 “{withVars(fill(t.config.firstMessage ?? ""))}”
                             </p>
                         </div>
                         <div>
-                            <p className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-white/60">
+                            <p className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-fg-2">
                                 <Voicemail size={13} /> Voicemail message
                             </p>
-                            <p className="rounded-xl px-4 py-3 text-[13px] leading-relaxed text-white/85" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid var(--line)" }}>
+                            <p className="rounded-xl px-4 py-3 text-[13px] leading-relaxed text-fg" style={{ background: "rgb(var(--tint) / 0.04)", border: "1px solid var(--line)" }}>
                                 {t.config.voicemailMessage ? withVars(fill(t.config.voicemailMessage)) : "Hangs up on voicemail (no message)."}
                             </p>
                         </div>
@@ -164,7 +164,7 @@ function PresetBody({ preset, compact }: { preset: AnalysisPreset; compact?: boo
     return (
         <div className="space-y-5">
             <div>
-                <p className="mb-2 text-[12.5px] font-semibold text-white">Lead stages the AI can set after each call</p>
+                <p className="mb-2 text-[12.5px] font-semibold text-fg">Lead stages the AI can set after each call</p>
                 <div className="flex flex-wrap gap-1.5">
                     {a.lead_statuses.map((s) => {
                         const nc = noContact.includes(s);
@@ -173,37 +173,37 @@ function PresetBody({ preset, compact }: { preset: AnalysisPreset; compact?: boo
                             <span
                                 key={s}
                                 className="rounded-lg px-2.5 py-1 text-[12px] font-medium"
-                                style={pos ? { background: "rgba(52,211,153,0.14)", color: "#6EE7B7", border: "1px solid rgba(52,211,153,0.35)" } : nc ? { background: "rgba(255,255,255,0.04)", color: "var(--text-3)", border: "1px solid var(--line)" } : { background: "rgba(96,165,250,0.12)", color: "#BFDBFE", border: "1px solid rgba(96,165,250,0.3)" }}
+                                style={pos ? { background: "rgba(52,211,153,0.14)", color: "rgb(var(--success))", border: "1px solid rgba(52,211,153,0.35)" } : nc ? { background: "rgb(var(--tint) / 0.04)", color: "var(--text-3)", border: "1px solid var(--line)" } : { background: "rgba(96,165,250,0.12)", color: "#BFDBFE", border: "1px solid rgba(96,165,250,0.3)" }}
                             >
                                 {s}
                             </span>
                         );
                     })}
                 </div>
-                <p className="mt-2 text-[11.5px] text-white/40">Green = best outcomes · blue = your sales stages · grey = no-contact stages (handled automatically)</p>
+                <p className="mt-2 text-[11.5px] text-fg-3">Green = best outcomes · blue = your sales stages · grey = no-contact stages (handled automatically)</p>
             </div>
             <div>
-                <p className="mb-2 text-[12.5px] font-semibold text-white">Sentiment the AI gives each call</p>
+                <p className="mb-2 text-[12.5px] font-semibold text-fg">Sentiment the AI gives each call</p>
                 <div className="flex flex-wrap gap-1.5">
                     {a.sentiment_labels.map((s) => (
-                        <span key={s} className="flex items-center gap-1 rounded-lg px-2 py-1 font-mono text-[11.5px]" style={{ background: a.positive_labels.includes(s) ? "rgba(52,211,153,0.14)" : "rgba(255,255,255,0.05)", color: a.positive_labels.includes(s) ? "#6EE7B7" : "var(--text-2)" }}>
+                        <span key={s} className="flex items-center gap-1 rounded-lg px-2 py-1 font-mono text-[11.5px]" style={{ background: a.positive_labels.includes(s) ? "rgba(52,211,153,0.14)" : "rgb(var(--tint) / 0.05)", color: a.positive_labels.includes(s) ? "rgb(var(--success))" : "var(--text-2)" }}>
                             {a.positive_labels.includes(s) && <Check size={11} />}
                             {s}
                         </span>
                     ))}
                 </div>
-                <p className="mt-2 text-[11.5px] text-white/40">✓ = counts as a positive call (alerts, stop further calls, positive count on the dashboard).</p>
+                <p className="mt-2 text-[11.5px] text-fg-3">✓ = counts as a positive call (alerts, stop further calls, positive count on the dashboard).</p>
             </div>
             {!compact && (
                 <div>
-                    <p className="mb-2 text-[12.5px] font-semibold text-white">Handled the same way in every preset</p>
+                    <p className="mb-2 text-[12.5px] font-semibold text-fg">Handled the same way in every preset</p>
                     <div className="grid gap-2 sm:grid-cols-2">
                         {ALWAYS_HANDLED.map((x) => (
                             <div key={x.label} className="glass-inset flex gap-2.5 rounded-xl px-3 py-2.5">
-                                <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-[#34D399]" />
+                                <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-success" />
                                 <div>
-                                    <p className="text-[12.5px] font-semibold text-white">{x.label}</p>
-                                    <p className="text-[11.5px] leading-relaxed text-white/50">{x.text}</p>
+                                    <p className="text-[12.5px] font-semibold text-fg">{x.label}</p>
+                                    <p className="text-[11.5px] leading-relaxed text-fg-3">{x.text}</p>
                                 </div>
                             </div>
                         ))}
@@ -211,7 +211,7 @@ function PresetBody({ preset, compact }: { preset: AnalysisPreset; compact?: boo
                 </div>
             )}
             <div>
-                <button type="button" onClick={() => setShowPrompt((v) => !v)} className="text-[12.5px] font-semibold text-[#C4B5FD] hover:underline">
+                <button type="button" onClick={() => setShowPrompt((v) => !v)} className="text-[12.5px] font-semibold text-violet2 hover:underline">
                     {showPrompt ? "Hide" : "Show"} the full AI instructions
                 </button>
                 {showPrompt && (
@@ -289,9 +289,9 @@ export function CustomPresetModal({ open, onClose, onCreate, initialStatuses = [
                 <Field label="Your lead stages" hint="What the AI may set on the lead after a real conversation. Voicemail / No Answer / Gatekeeper / Wrong Number / DND are added for you.">
                     <div className="flex flex-wrap gap-1.5">
                         {statuses.map((s) => (
-                            <span key={s} className="flex items-center gap-1 rounded-lg py-1 pl-2.5 pr-1 text-[12px] text-white" style={{ background: "rgba(96,165,250,0.12)", border: "1px solid rgba(96,165,250,0.3)" }}>
+                            <span key={s} className="flex items-center gap-1 rounded-lg py-1 pl-2.5 pr-1 text-[12px] text-fg" style={{ background: "rgba(96,165,250,0.12)", border: "1px solid rgba(96,165,250,0.3)" }}>
                                 {s}
-                                <button type="button" aria-label={`Remove ${s}`} onClick={() => (setStatuses(statuses.filter((x) => x !== s)), setPositive(positive.filter((x) => x !== s)))} className="rounded p-0.5 text-white/50 hover:bg-white/10 hover:text-white">
+                                <button type="button" aria-label={`Remove ${s}`} onClick={() => (setStatuses(statuses.filter((x) => x !== s)), setPositive(positive.filter((x) => x !== s)))} className="rounded p-0.5 text-fg-3 hover:bg-tint/10 hover:text-fg">
                                     <X size={12} />
                                 </button>
                             </span>
@@ -309,7 +309,7 @@ export function CustomPresetModal({ open, onClose, onCreate, initialStatuses = [
                         {statuses.map((s) => {
                             const on = positive.includes(s);
                             return (
-                                <button key={s} type="button" onClick={() => setPositive(on ? positive.filter((x) => x !== s) : [...positive, s])} className={cx("flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] font-medium transition-colors")} style={on ? { background: "rgba(52,211,153,0.16)", color: "#6EE7B7", border: "1px solid rgba(52,211,153,0.45)" } : { background: "rgba(255,255,255,0.04)", color: "var(--text-2)", border: "1px solid var(--line)" }}>
+                                <button key={s} type="button" onClick={() => setPositive(on ? positive.filter((x) => x !== s) : [...positive, s])} className={cx("flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] font-medium transition-colors")} style={on ? { background: "rgba(52,211,153,0.16)", color: "rgb(var(--success))", border: "1px solid rgba(52,211,153,0.45)" } : { background: "rgb(var(--tint) / 0.04)", color: "var(--text-2)", border: "1px solid var(--line)" }}>
                                     {on && <Check size={12} />}
                                     {s}
                                 </button>

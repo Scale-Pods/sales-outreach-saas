@@ -10,10 +10,31 @@ const config: Config = {
     theme: {
         extend: {
             fontFamily: {
-                sans: ['"Plus Jakarta Sans"', '-apple-system', 'BlinkMacSystemFont', 'system-ui', 'sans-serif'],
+                sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'system-ui', 'sans-serif'],
                 mono: ['ui-monospace', '"SF Mono"', '"Cascadia Code"', '"JetBrains Mono"', 'monospace'],
             },
             colors: {
+                /* ── Theme tokens (see app/globals.css) ── */
+                canvas: 'rgb(var(--canvas) / <alpha-value>)',
+                surface: {
+                    DEFAULT: 'rgb(var(--surface) / <alpha-value>)',
+                    2: 'rgb(var(--surface-2) / <alpha-value>)',
+                    3: 'rgb(var(--surface-3) / <alpha-value>)',
+                },
+                line: 'rgb(var(--line-solid) / <alpha-value>)',
+                tint: 'rgb(var(--tint) / <alpha-value>)',
+                fg: {
+                    DEFAULT: 'rgb(var(--fg) / <alpha-value>)',
+                    2: 'rgb(var(--fg-2) / <alpha-value>)',
+                    3: 'rgb(var(--fg-3) / <alpha-value>)',
+                    4: 'rgb(var(--fg-4) / <alpha-value>)',
+                },
+                brand: 'rgb(var(--brand) / <alpha-value>)',
+                success: 'rgb(var(--success) / <alpha-value>)',
+                warning: 'rgb(var(--warning) / <alpha-value>)',
+                danger: 'rgb(var(--danger) / <alpha-value>)',
+                violet2: 'rgb(var(--violet) / <alpha-value>)',
+                rose2: 'rgb(var(--pink-c) / <alpha-value>)',
                 /* ── Label hierarchy ── */
                 label: {
                     DEFAULT:    'var(--label-primary)',

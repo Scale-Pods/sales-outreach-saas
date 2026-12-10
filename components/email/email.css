@@ -2,10 +2,10 @@
    Keyframes and sp-/animate- helper classes are prefixed and safe globally. */
 
 .email-app {
-  --background: #09090B;
-  --surface: #101013;
-  --elevated: #16161A;
-  --border-hairline: rgba(255, 255, 255, 0.08);
+  --background: rgb(var(--canvas));
+  --surface: rgb(var(--surface));
+  --elevated: rgb(var(--surface-2));
+  --border-hairline: rgb(var(--tint) / 0.08);
   --foreground: #f4f4f5;
 }
 
@@ -348,9 +348,12 @@
 }
 
 .skeleton-shimmer {
-  background: linear-gradient(90deg, #111113 25%, #1c1c21 50%, #111113 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.4s infinite linear;
+  background: rgb(var(--surface-3));
+  animation: skeletonPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes skeletonPulse {
+  50% { opacity: 0.55; }
 }
 
 .email-app button:focus-visible,
@@ -401,10 +404,10 @@
   height: 6px;
 }
 .email-app ::-webkit-scrollbar-track {
-  background: #09090B;
+  background: rgb(var(--canvas));
 }
 .email-app ::-webkit-scrollbar-thumb {
-  background: #27272A;
+  background: rgb(var(--surface-3));
   border-radius: 3px;
 }
 .email-app ::-webkit-scrollbar-thumb:hover {
