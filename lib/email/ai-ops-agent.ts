@@ -227,9 +227,21 @@ export interface ActiveCampaignSummary {
   stop_company_on_reply?: boolean;
 }
 
+export type ActiveCopilotDomain =
+  | 'overview'
+  | 'email'
+  | 'leads'
+  | 'lead_discovery'
+  | 'voice'
+  | 'credentials'
+  | 'billing'
+  | 'settings';
+
 export interface PageContext {
-  channel?: 'email' | 'leads' | 'billing' | 'dashboard';
+  channel?: 'email' | 'leads' | 'billing' | 'dashboard' | 'voice' | 'credentials' | 'settings';
   pathname?: string;
+  currentPath?: string;
+  activeDomain?: ActiveCopilotDomain;
   currentView?: string;
   activeCampaignId?: string | null;
   activeCampaignName?: string | null;

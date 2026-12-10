@@ -2052,7 +2052,11 @@ export function SupabaseUniboxView({
                   />
                 </div>
 
-                <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div
+                  className={`flex items-center justify-between gap-2 flex-wrap ${
+                    aiPanelOpen ? 'pb-20 xl:pb-0' : 'pb-20'
+                  }`}
+                >
                   <div className="flex items-center gap-2 flex-wrap">
                     {/* AI Quick Draft Selector */}
                     <div className="relative shrink-0">
@@ -2500,8 +2504,8 @@ export function SupabaseUniboxView({
               )}
             </div>
 
-            {/* Bottom Prompt Input: Ask AI Copilot... */}
-            <div className="p-3 border-t border-[#1e222b] bg-[#111318]">
+            {/* Bottom Prompt Input: Ask AI Copilot... (with bottom clearance for floating Help/AI launcher) */}
+            <div className="p-3 pb-20 border-t border-[#1e222b] bg-[#111318]">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
