@@ -307,6 +307,17 @@ export function ScalePodsAiDrawer({
     };
   }, [isResizing, drawerWidth]);
 
+  useEffect(() => {
+    const handlePrefill = (e: Event) => {
+      const prompt = (e as CustomEvent<{ prompt?: string }>).detail?.prompt;
+      if (typeof prompt === 'string' && prompt.trim()) {
+        setInput(prompt);
+      }
+    };
+    window.addEventListener('scalepods:ai-prefill', handlePrefill);
+    return () => window.removeEventListener('scalepods:ai-prefill', handlePrefill);
+  }, []);
+
   const loadSession = useCallback(async (sessionId?: string | null) => {
     try {
       const qs = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';

@@ -462,12 +462,35 @@ export function autoMapImportHeaders(headers: string[]): Record<string, ImportTa
 
 /**
  * Validates and builds Google Sheets CSV export URL from a user-supplied Google Sheets URL.
+ */
+export function isAllowedGoogleSheetHost(hostname: string): boolean {
+  const host = (hostname || '').trim().toLowerCase();
+  return (
+    host === 'docs.google.com' ||
+    host === 'drive.google.com' ||
+    host.endsWith('.googleusercontent.com')
+  );
+}
+
+export function isGoogleHtmlSignInResponse(text: string): boolean {
+  const sample = (text || '').trim().slice(0, 2000).toLowerCase();
+  if (!sample) return true;
+  if (sample.startsWith('<!doctype') || sample.startsWith('<html')) return true;
+  if (sample.includes('accounts.google.com/servicelogin') || sample.includes('<title>google sheets')) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Safely parses a Google Sheets URL into its CSV export URL.
  * Blocks all non-Google / SSRF hostnames.
  */
 export function parseGoogleSheetsExportUrl(rawUrl: string): {
   valid: boolean;
   exportUrl?: string;
   sheetId?: string;
+  gid?: string;
   error?: string;
 } {
   try {
@@ -475,7 +498,7 @@ export function parseGoogleSheetsExportUrl(rawUrl: string): {
     if (parsed.protocol !== 'https:') {
       return { valid: false, error: 'Only HTTPS Google Sheets URLs are supported.' };
     }
-    if (parsed.hostname !== 'docs.google.com') {
+    if (parsed.hostname.toLowerCase() !== 'docs.google.com') {
       return { valid: false, error: 'URL must be a valid docs.google.com/spreadsheets link.' };
     }
     const match = parsed.pathname.match(/^\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
@@ -488,10 +511,13 @@ export function parseGoogleSheetsExportUrl(rawUrl: string): {
       const hashMatch = parsed.hash.match(/gid=(\d+)/);
       if (hashMatch) gid = hashMatch[1];
     }
-    const exportUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv${
-      gid ? `&gid=${encodeURIComponent(gid)}` : ''
-    }`;
-    return { valid: true, exportUrl, sheetId };
+    if (!gid) {
+      gid = '0';
+    }
+    const exportUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${encodeURIComponent(
+      gid
+    )}`;
+    return { valid: true, exportUrl, sheetId, gid };
   } catch {
     return { valid: false, error: 'Invalid URL format.' };
   }

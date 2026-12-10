@@ -609,7 +609,17 @@ export function LeadImportModal({
               setCreditBalance(verData.balanceAfter);
             }
             window.dispatchEvent(new CustomEvent('scalepods:data-mutated'));
-            notify('success', `Started Reoon verification for ${allLeadIds.length} lead(s)...`);
+            notify(
+              'success',
+              verData.alreadyVerified
+                ? 'Imported leads were already verified in the last 30 days (0 cr).'
+                : `Started Reoon verification (${verData.summary?.creditsCharged ?? 0} cr)...`
+            );
+          } else if (verRes.status === 402 || verData.code === 'INSUFFICIENT_CREDITS') {
+            notify(
+              'error',
+              `Insufficient workspace credits (${verData.requiredCredits ?? 0} cr required, ${verData.availableCredits ?? 0} cr available). Visit Billing to top up.`
+            );
           }
         } catch {
           // non-fatal
@@ -660,7 +670,10 @@ export function LeadImportModal({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setTab('csv')}
+              onClick={() => {
+                setTab('csv');
+                setParseError(null);
+              }}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                 tab === 'csv'
                   ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
@@ -671,7 +684,10 @@ export function LeadImportModal({
             </button>
             <button
               type="button"
-              onClick={() => setTab('sheets')}
+              onClick={() => {
+                setTab('sheets');
+                setParseError(null);
+              }}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                 tab === 'sheets'
                   ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
@@ -682,7 +698,10 @@ export function LeadImportModal({
             </button>
             <button
               type="button"
-              onClick={() => setTab('manual')}
+              onClick={() => {
+                setTab('manual');
+                setParseError(null);
+              }}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                 tab === 'manual'
                   ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
@@ -805,13 +824,16 @@ export function LeadImportModal({
             <div className="space-y-3">
               <div className="p-4 rounded-xl bg-[#16161A] border border-white/[0.08] space-y-2.5">
                 <label className="block text-xs font-medium text-white">
-                  Google Sheets Share Link (set to &ldquo;Anyone with the link can view&rdquo;)
+                  Google Sheets Share Link
                 </label>
                 <div className="flex items-center gap-2">
                   <input
                     type="url"
                     value={sheetUrl}
-                    onChange={(e) => setSheetUrl(e.target.value)}
+                    onChange={(e) => {
+                      setSheetUrl(e.target.value);
+                      if (parseError) setParseError(null);
+                    }}
                     placeholder="https://docs.google.com/spreadsheets/d/..."
                     className="flex-1 bg-[#09090B] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
                   />
@@ -829,6 +851,22 @@ export function LeadImportModal({
                     Load Sheet
                   </button>
                 </div>
+                <p className="text-[11px] text-zinc-400">
+                  In Google Sheets: Share &rarr; General access &rarr; Anyone with the link (Viewer)
+                </p>
+
+                {parseError && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-start gap-2"
+                  >
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="font-semibold text-rose-300">Could not load Google Sheet</div>
+                      <div className="leading-relaxed">{parseError}</div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

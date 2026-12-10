@@ -1,15 +1,27 @@
+import crypto from 'node:crypto';
 import { createAdminClient } from './supabase/admin';
 import {
-  deductWorkspaceCredits,
-  refundWorkspaceCredits,
-  InsufficientCreditsError,
-} from './credits';
+  getWorkspaceCreditBalance,
+  releaseTurnCredits,
+  reserveTurnCredits,
+  settleTurnCredits,
+} from '@/lib/ai/core/credits';
+import {
+  calculateReoonVerificationCredits,
+  UNIFIED_CREDIT_RATES,
+} from '@/lib/credits/pricing';
+import {
+  partitionLeadsByVerificationCache,
+  UnifiedInsufficientCreditsError,
+} from './reoon-metering';
 import {
   verifySingleEmailWithReoon,
   createReoonBulkTask,
   getReoonBulkTaskResult,
   ReoonSingleResult,
 } from './reoon';
+
+export { UnifiedInsufficientCreditsError as InsufficientCreditsError };
 
 export interface VerificationSummaryCounts {
   safe: number;
@@ -51,7 +63,7 @@ export async function startVerificationJob(params: {
 
   const { data: leadRows, error: lErr } = await admin
     .from('leads')
-    .select('id, email, verification_status')
+    .select('id, email, verification_status, verified_at')
     .eq('workspace_id', params.workspaceId)
     .in('id', uniqueIds);
 
@@ -59,45 +71,68 @@ export async function startVerificationJob(params: {
     throw new Error(`Failed loading leads: ${lErr.message}`);
   }
 
-  const unverifiedLeads = (leadRows || []).filter((l: any) =>
-    ['unverified', 'unknown', 'pending'].includes(String(l.verification_status || 'unverified'))
+  const { cached, uncached, uniqueUncachedEmails } = partitionLeadsByVerificationCache(
+    (leadRows || []) as Array<{
+      id: string;
+      email: string;
+      verification_status?: string | null;
+      verified_at?: string | null;
+    }>
   );
 
-  // Deduplicate by lowercase email for credit calculation
-  const emailToLeadIds = new Map<string, string[]>();
-  for (const l of unverifiedLeads) {
-    const clean = String(l.email || '').toLowerCase().trim();
-    if (!clean) continue;
-    const arr = emailToLeadIds.get(clean) || [];
-    arr.push(l.id);
-    emailToLeadIds.set(clean, arr);
-  }
-
-  const uniqueEmailCount = emailToLeadIds.size;
+  const uniqueEmailCount = uniqueUncachedEmails.length;
   if (uniqueEmailCount === 0) {
+    const balance = await getWorkspaceCreditBalance(params.workspaceId);
     return {
       job: null,
       alreadyVerified: true,
-      message: 'All selected leads are already verified.',
+      message: 'All selected leads were already verified within the last 30 days (0 credits).',
+      results: cached.map((l) => ({
+        email: String(l.email).toLowerCase().trim(),
+        status: String(l.verification_status || 'safe').toLowerCase(),
+        cached: true,
+        creditsCharged: 0,
+      })),
+      summary: {
+        total: (leadRows || []).length,
+        cachedCount: cached.length,
+        verifiedCount: 0,
+        unknownRefundedCount: 0,
+        creditsCharged: 0,
+        remainingCredits: balance.available,
+      },
     };
   }
 
-  const targetLeadIds = unverifiedLeads.map((l: any) => l.id);
+  const targetLeadIds = uncached.map((l) => l.id);
+  const { creditsRequired } = calculateReoonVerificationCredits(uniqueEmailCount);
 
-  // Create job row first only after pre-checking credit balance, or deduct atomically
-  // Deduct atomically first so insufficient credits throws 402 before creating job or mutating leads
-  const { balanceAfter } = await deductWorkspaceCredits(
-    params.workspaceId,
-    params.userId,
-    uniqueEmailCount,
-    'reoon_bulk_verification',
-    null,
-    { campaign_id: params.campaignId || null, email_count: uniqueEmailCount }
-  );
+  // Pre-flight balance check BEFORE creating job or calling Reoon
+  const balanceBefore = await getWorkspaceCreditBalance(params.workspaceId);
+  if (balanceBefore.available < creditsRequired) {
+    throw new UnifiedInsufficientCreditsError(balanceBefore.available, creditsRequired);
+  }
 
-  const { data: job, error: jErr } = await admin
+  const jobId = crypto.randomUUID();
+  const idempotencyKey = `reoon_verify:${jobId}`;
+
+  // Atomic reserve via Postgres RPC (FOR UPDATE row lock)
+  const reserveRes = await reserveTurnCredits({
+    workspaceId: params.workspaceId,
+    userId: params.userId || params.workspaceId,
+    idempotencyKey,
+    estimatedMax: creditsRequired,
+    model: 'reoon-power',
+  });
+
+  if (!reserveRes.ok) {
+    throw new UnifiedInsufficientCreditsError(reserveRes.available, creditsRequired);
+  }
+
+  let { data: job, error: jErr } = await admin
     .from('verification_jobs')
     .insert({
+      id: jobId,
       workspace_id: params.workspaceId,
       campaign_id: params.campaignId || null,
       created_by: params.userId || null,
@@ -105,7 +140,7 @@ export async function startVerificationJob(params: {
       status: 'queued',
       total_emails: uniqueEmailCount,
       processed_emails: 0,
-      credits_deducted: uniqueEmailCount,
+      credits_deducted: creditsRequired,
       credits_refunded: 0,
       summary_counts: emptyCounts(),
       lead_ids: targetLeadIds,
@@ -113,14 +148,35 @@ export async function startVerificationJob(params: {
     .select('*')
     .single();
 
+  // Graceful fallback if Migration 047 (numeric credits_deducted) has not been applied yet
+  if (jErr && /invalid input syntax for type integer/i.test(jErr.message || '')) {
+    const retry = await admin
+      .from('verification_jobs')
+      .insert({
+        id: jobId,
+        workspace_id: params.workspaceId,
+        campaign_id: params.campaignId || null,
+        created_by: params.userId || null,
+        provider: 'reoon',
+        status: 'queued',
+        total_emails: uniqueEmailCount,
+        processed_emails: 0,
+        credits_deducted: Math.ceil(creditsRequired),
+        credits_refunded: 0,
+        summary_counts: emptyCounts(),
+        lead_ids: targetLeadIds,
+      })
+      .select('*')
+      .single();
+    job = retry.data;
+    jErr = retry.error;
+  }
+
   if (jErr || !job) {
-    // Refund if job creation failed
-    await refundWorkspaceCredits(
-      params.workspaceId,
-      uniqueEmailCount,
-      'reoon_job_init_failed_refund',
-      null
-    ).catch(() => {});
+    await releaseTurnCredits({
+      workspaceId: params.workspaceId,
+      idempotencyKey,
+    }).catch(() => {});
     throw new Error(`Failed creating verification job: ${jErr?.message}`);
   }
 
@@ -139,7 +195,15 @@ export async function startVerificationJob(params: {
   return {
     job,
     alreadyVerified: false,
-    balanceAfter,
+    balanceAfter: reserveRes.available,
+    summary: {
+      total: (leadRows || []).length,
+      cachedCount: cached.length,
+      verifiedCount: uniqueEmailCount,
+      unknownRefundedCount: 0,
+      creditsCharged: creditsRequired,
+      remainingCredits: reserveRes.available,
+    },
   };
 }
 
@@ -183,17 +247,26 @@ async function finalizeJobWithResults(
       .eq('workspace_id', job.workspace_id);
   }
 
-  let refunded = 0;
-  if (unknownEmailCount > 0) {
-    await refundWorkspaceCredits(
-      job.workspace_id,
-      unknownEmailCount,
-      'reoon_unknown_refund',
-      job.id,
-      { unknown_count: unknownEmailCount }
-    );
-    refunded = unknownEmailCount;
-  }
+  const conclusiveCount = Math.max(0, seenEmails.size - unknownEmailCount);
+  const { creditsRequired: actualCredits, estimatedProviderCostUsd } =
+    calculateReoonVerificationCredits(conclusiveCount);
+  const refunded = calculateReoonVerificationCredits(unknownEmailCount).creditsRequired;
+
+  await settleTurnCredits({
+    workspaceId: job.workspace_id,
+    idempotencyKey: `reoon_verify:${job.id}`,
+    actualCredits,
+    providerCostUsd: estimatedProviderCostUsd,
+    inputTokens: 0,
+    outputTokens: 0,
+    toolSummary: [
+      {
+        name: 'reoon_verify',
+        count: conclusiveCount,
+        weight: UNIFIED_CREDIT_RATES.reoon_verify,
+      },
+    ],
+  }).catch(() => {});
 
   const { data: updatedJob } = await admin
     .from('verification_jobs')
@@ -235,12 +308,10 @@ export async function processVerificationJob(jobId: string) {
         return await finalizeJobWithResults(job, map);
       }
       if (bulkRes.status === 'error') {
-        await refundWorkspaceCredits(
-          job.workspace_id,
-          job.credits_deducted || 0,
-          'reoon_task_error_refund',
-          job.id
-        );
+        await releaseTurnCredits({
+          workspaceId: job.workspace_id,
+          idempotencyKey: `reoon_verify:${job.id}`,
+        }).catch(() => {});
         const { data: failedJob } = await admin
           .from('verification_jobs')
           .update({
@@ -322,12 +393,10 @@ export async function processVerificationJob(jobId: string) {
       .single();
     return updatedBulk;
   } catch (err: any) {
-    await refundWorkspaceCredits(
-      job.workspace_id,
-      job.credits_deducted || 0,
-      'reoon_error_refund',
-      job.id
-    ).catch(() => {});
+    await releaseTurnCredits({
+      workspaceId: job.workspace_id,
+      idempotencyKey: `reoon_verify:${job.id}`,
+    }).catch(() => {});
 
     await admin
       .from('leads')
@@ -368,5 +437,3 @@ export async function pollPendingVerificationJobs(workspaceId?: string) {
   }
   return (pendingJobs || []).length;
 }
-
-export { InsufficientCreditsError };

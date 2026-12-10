@@ -1844,6 +1844,7 @@ export function SupabaseCampaignsView({
 
           <div className="flex items-center gap-2.5">
             <button
+              data-guide="email-launch-campaign"
               onClick={(e) => handleToggleStatus(currentCampaign, e)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 transition-colors ${
                 currentCampaign.status === 'active'
@@ -5593,6 +5594,7 @@ export function SupabaseCampaignsView({
           </button>
 
           <button
+            data-guide="email-create-campaign"
             onClick={() => setIsCreateModalOpen(true)}
             className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1.5 shadow-sm transition-colors"
           >

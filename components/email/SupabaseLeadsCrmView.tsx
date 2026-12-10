@@ -1,10 +1,17 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import Link from 'next/link';
+import {
+  calculateReoonVerificationCredits,
+  REOON_CACHE_WINDOW_DAYS,
+  REOON_CONCLUSIVE_STATUSES,
+} from '@/lib/credits/pricing';
 import { Checkbox, Select, Popover, PopoverTrigger, PopoverContent, SkeletonBlock } from '@/components/email/ui';
 import { ContactDrawer } from '@/components/email/ContactDrawer';
 import { ScalePodsOrbitalLoader, ScalePodsEmptyEmblem } from '@/components/email/ui/animations';
 import { LeadImportModal } from './LeadImportModal';
+import { emitEmailSetupRefresh } from '@/lib/email/guide/guide-bus';
 import { formatQuotaLimit } from '@/lib/email/billing/format';
 import { ScalePodsTooltip } from '@/components/email/ui/Tooltip';
 import { ScalePodsMicroLoader } from '@/components/email/ui/animations';
@@ -93,6 +100,20 @@ export function SupabaseLeadsCrmView() {
   const [isScoringLeads, setIsScoringLeads] = useState(false);
   const [isAddLeadsModalOpen, setIsAddLeadsModalOpen] = useState(false);
   const [quota, setQuota] = useState<{ current_leads: number; max_leads: number; remaining_leads: number } | null>(null);
+  const [creditBalance, setCreditBalance] = useState<number | null>(null);
+  const [creditShortfall, setCreditShortfall] = useState<{ required: number; available: number } | null>(null);
+
+  const fetchCreditsBalance = useCallback(async () => {
+    try {
+      const res = await fetch('/api/ai/credits', { cache: 'no-store' });
+      const data = await res.json();
+      if (res.ok && data?.success && typeof data?.balance?.available === 'number') {
+        setCreditBalance(data.balance.available);
+      }
+    } catch {
+      // non-fatal
+    }
+  }, []);
 
   const fetchAll = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -135,6 +156,7 @@ export function SupabaseLeadsCrmView() {
       }
       if (listsJson.success) setLists(listsJson.lists || []);
       if (campJson.success) setCampaigns(campJson.campaigns || []);
+      void fetchCreditsBalance();
     } catch (err: any) {
       if (err?.name !== 'AbortError') {
         console.error('Failed loading Master Leads CRM:', err);
@@ -173,6 +195,38 @@ export function SupabaseLeadsCrmView() {
     setToast(msg);
     setTimeout(() => setToast(null), 3500);
   };
+
+  const selectedVerificationPreview = useMemo(() => {
+    if (selectedIds.length === 0) {
+      return { uncachedCount: 0, cachedCount: 0, creditsRequired: 0 };
+    }
+    const nowMs = Date.now();
+    const maxAgeMs = REOON_CACHE_WINDOW_DAYS * 86_400_000;
+    const selectedSet = new Set(selectedIds);
+    let cachedCount = 0;
+    let uncachedCount = 0;
+
+    for (const lead of leads) {
+      if (!selectedSet.has(lead.id)) continue;
+      const status = String(lead.verification_status || '').toLowerCase().trim();
+      const verifiedMs = lead.verified_at ? Date.parse(lead.verified_at) : NaN;
+      const isRecentConclusive =
+        REOON_CONCLUSIVE_STATUSES.has(status) &&
+        !Number.isNaN(verifiedMs) &&
+        nowMs - verifiedMs <= maxAgeMs;
+      if (isRecentConclusive) {
+        cachedCount += 1;
+      } else {
+        uncachedCount += 1;
+      }
+    }
+
+    return {
+      uncachedCount,
+      cachedCount,
+      creditsRequired: calculateReoonVerificationCredits(uncachedCount).creditsRequired,
+    };
+  }, [leads, selectedIds]);
 
   const handleScoreLeads = async () => {
     setIsScoringLeads(true);
@@ -800,12 +854,26 @@ export function SupabaseLeadsCrmView() {
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  data-guide="email-add-leads"
                   onClick={() => setIsAddLeadsModalOpen(true)}
                   className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors shadow-sm"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Add Leads</span>
                 </button>
+
+                <span
+                  className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#141821] border border-white/[0.08] text-[11px] text-zinc-300 tabular-nums"
+                  title="Unified Workspace Credits: 0.5 cr per new email check; 30-day cached leads are free"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>0.5 cr / new email · cached free</span>
+                  {creditBalance !== null && (
+                    <span className="font-mono font-semibold text-white">
+                      · {creditBalance.toFixed(2)} cr
+                    </span>
+                  )}
+                </span>
 
                 <button
                   type="button"
@@ -891,29 +959,47 @@ export function SupabaseLeadsCrmView() {
               <button
                 type="button"
                 onClick={async () => {
+                  setCreditShortfall(null);
                   const res = await fetch('/api/email/verification/jobs', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ leadIds: selectedIds }),
                   });
                   const data = await res.json();
+                  if (res.status === 402 || data.code === 'INSUFFICIENT_CREDITS') {
+                    setCreditShortfall({
+                      required: Number(data.requiredCredits ?? data.required ?? selectedVerificationPreview.creditsRequired),
+                      available: Number(data.availableCredits ?? data.available ?? creditBalance ?? 0),
+                    });
+                    return;
+                  }
                   if (!res.ok || !data.success) {
                     showNotice(data.error || 'Failed starting verification');
                     return;
                   }
+                  if (typeof data.balanceAfter === 'number') {
+                    setCreditBalance(data.balanceAfter);
+                  }
                   showNotice(
                     data.alreadyVerified
-                      ? 'Selected leads are already verified'
-                      : `Started verification for ${data.job?.total_emails || selectedIds.length} lead(s)`
+                      ? 'Selected leads were already verified in the last 30 days (0 cr).'
+                      : `Verified/queued ${data.summary?.verifiedCount ?? data.job?.total_emails ?? selectedVerificationPreview.uncachedCount} new (${data.summary?.creditsCharged ?? selectedVerificationPreview.creditsRequired} cr) · ${data.summary?.cachedCount ?? selectedVerificationPreview.cachedCount} cached (0 cr)`
                   );
                   window.dispatchEvent(new CustomEvent('scalepods:data-mutated'));
                   setSelectedIds([]);
                   fetchAll();
                 }}
-                className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 text-xs text-emerald-300 inline-flex items-center gap-1"
+                className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 text-xs text-emerald-300 inline-flex items-center gap-1 tabular-nums"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
-                Verify Selected
+                <span>
+                  Verify Selected ({selectedVerificationPreview.uncachedCount} new ·{' '}
+                  {selectedVerificationPreview.creditsRequired.toFixed(1)} cr
+                  {selectedVerificationPreview.cachedCount > 0
+                    ? ` · ${selectedVerificationPreview.cachedCount} cached 0 cr`
+                    : ''}
+                  )
+                </span>
               </button>
 
               <button
@@ -923,6 +1009,34 @@ export function SupabaseLeadsCrmView() {
               >
                 <Ban className="w-3.5 h-3.5" />
                 Blocklist
+              </button>
+            </div>
+          </div>
+        )}
+
+        {creditShortfall && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-2.5 text-xs text-rose-200 tabular-nums"
+          >
+            <span>
+              Insufficient workspace credits: <strong>{creditShortfall.required.toFixed(2)} cr</strong>{' '}
+              required, <strong>{creditShortfall.available.toFixed(2)} cr</strong> available.
+            </span>
+            <div className="flex items-center gap-2">
+              <Link
+                href="/dashboard/billing"
+                className="px-3 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-semibold transition-colors"
+              >
+                Upgrade / Top up
+              </Link>
+              <button
+                type="button"
+                onClick={() => setCreditShortfall(null)}
+                className="text-rose-300 hover:text-white px-1.5 py-1"
+                aria-label="Dismiss credit warning"
+              >
+                Dismiss
               </button>
             </div>
           </div>
@@ -1111,6 +1225,7 @@ export function SupabaseLeadsCrmView() {
         onToast={(_type, msg) => showNotice(msg)}
         onImported={async () => {
           await fetchAll();
+          emitEmailSetupRefresh();
           window.dispatchEvent(
             new CustomEvent('scalepods:data-mutated', {
               detail: { scope: 'leads', source: 'leads_crm_local' },

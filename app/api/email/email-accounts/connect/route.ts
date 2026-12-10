@@ -84,7 +84,6 @@ export async function POST(request: NextRequest) {
         port: config.imapPort,
         user: config.imapUser,
         pass: config.imapPass,
-        secure: config.imapPort === 993,
       });
 
       if (!imapCheck.valid) {
