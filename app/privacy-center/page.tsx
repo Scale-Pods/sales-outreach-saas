@@ -89,9 +89,10 @@ export default function PrivacyCenterPage() {
               Submit a Privacy, Opt-Out, or Data Deletion Request
             </h1>
             <p className="text-xs text-fg-3 leading-relaxed">
-              Use this form to exercise your rights under GDPR, UK GDPR, and CCPA/CPRA. Opt-out and deletion
-              requests immediately suppress your email address across active outreach sequences without disclosing
-              workspace membership.
+              Use this form to exercise your rights under GDPR, UK GDPR, CCPA/CPRA and India&apos;s DPDP Act. Opt-out and
+              deletion requests stop email outreach to your address straight away. We verify deletion and access
+              requests and complete them within 30 days. See{' '}
+              <Link href="/legal/data-deletion" className="underline">Data Deletion</Link>.
             </p>
           </div>
 

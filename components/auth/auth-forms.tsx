@@ -1,9 +1,29 @@
 'use client';
 
-import { useState, useActionState, useEffect } from 'react';
+import { useState, useActionState, useEffect, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Mail, Lock, ArrowRight, Loader2, CheckCircle2, Eye, EyeOff, User, Building2 } from 'lucide-react';
-import { login, forgotPassword, signup } from '@/app/actions/auth';
+import { login, forgotPassword, signup, googleSignIn, googleSignInAvailable } from '@/app/actions/auth';
+import { validateWorkEmail } from '@/lib/platform/domain-restrictions';
+import Link from 'next/link';
+import { Checkbox } from '@/components/ui/checkbox';
+
+const nextPath = () => {
+    const q = new URLSearchParams(window.location.search);
+    const raw = q.get('next') || q.get('returnTo') || '';
+    return raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/\\') ? raw : '/dashboard';
+};
+
+function GoogleMark() {
+    return (
+        <svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true">
+            <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.7 17.7 9.5 24 9.5z" />
+            <path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.1 5.3-4.6 6.9l7.4 5.7c4.4-4 6.9-10 6.9-17.1z" />
+            <path fill="#FBBC05" d="M10.5 28.7c-.5-1.5-.8-3-.8-4.7s.3-3.2.8-4.7l-7.9-6.1C.9 16.5 0 20.1 0 24s.9 7.5 2.6 10.8l7.9-6.1z" />
+            <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.9 2.3-8.5 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.5 42.6 14.6 48 24 48z" />
+        </svg>
+    );
+}
 
 type AuthMode = 'login' | 'forgot' | 'signup';
 
@@ -87,32 +107,54 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
     const [loginState, loginAction, isLoginPending] = useActionState(login, null as any);
     const [forgotState, forgotAction, isForgotPending] = useActionState(forgotPassword, null as any);
     const [signupState, signupAction, isSignupPending] = useActionState(signup, null as any);
-
+    const [, startTransition] = useTransition();
+    const [blocked, setBlocked] = useState<string | null>(null);
+    const [checking, setChecking] = useState(false);
+    const [google, setGoogle] = useState(false);
     useEffect(() => {
-        if (signupState?.success) {
-            onSuccess?.();
-            // full load: fresh per-workspace state, and new users land on the dashboard where onboarding starts
-            window.location.href = '/dashboard';
+        googleSignInAvailable().then(setGoogle).catch(() => setGoogle(false));
+    }, []);
+
+    const continueWithGoogle = async () => {
+        setBlocked(null);
+        setChecking(true);
+        const r = await googleSignIn(nextPath()).catch(() => ({ url: undefined, error: 'Could not start Google sign-in.' }));
+        if (r.url) window.location.href = r.url;
+        else {
+            setChecking(false);
+            setBlocked(r.error ?? 'Could not start Google sign-in.');
         }
-    }, [signupState, router, onSuccess]);
+    };
+
+    // submitted by hand so a refused attempt keeps what was typed
+    const submit = async (e: React.FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        setBlocked(null);
+        const data = new FormData(e.currentTarget);
+        if (mode === 'signup') {
+            if (data.get('accept') !== 'on') return setBlocked('Please accept the Terms and Privacy Policy to continue.');
+            const email = String(data.get('email') || '').trim();
+            const local = validateWorkEmail(email);
+            if (!local.allowed) return setBlocked(local.reason ?? 'Use your work email.');
+            setChecking(true);
+            const r = await fetch('/api/auth/check-domain', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) })
+                .then((x) => x.json())
+                .catch(() => null);
+            setChecking(false);
+            if (r && r.allowed === false) return setBlocked(r.reason ?? 'This email cannot create an account.');
+        }
+        startTransition(() => (mode === 'login' ? loginAction : mode === 'signup' ? signupAction : forgotAction)(data));
+    };
 
     useEffect(() => {
         if (loginState?.success) {
             onSuccess?.();
-            let target = '/dashboard';
-            if (typeof window !== 'undefined') {
-                const params = new URLSearchParams(window.location.search);
-                const rawNext = params.get('next') || params.get('returnTo') || '';
-                if (rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/\\')) {
-                    target = rawNext;
-                }
-            }
-            window.location.href = target;
+            window.location.href = nextPath();
         }
     }, [loginState, router, onSuccess]);
 
-    const error = mode === 'signup' ? signupState?.error : mode === 'login' ? loginState?.error : forgotState?.error;
-    const isPending = isLoginPending || isForgotPending || isSignupPending;
+    const error = blocked ?? (mode === 'signup' ? signupState?.error : mode === 'login' ? loginState?.error : forgotState?.error);
+    const isPending = isLoginPending || isForgotPending || isSignupPending || checking;
 
     const labelStyle: React.CSSProperties = {
         fontSize: 11,
@@ -123,6 +165,19 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
         display: 'block',
         marginBottom: 6,
     };
+
+    if (mode === 'signup' && signupState?.verify) {
+        return (
+            <div style={{ textAlign: 'center', padding: '8px 0 16px' }}>
+                <CheckCircle2 size={40} color="#30D158" style={{ margin: '0 auto 16px' }} />
+                <h2 style={{ fontSize: 22, fontWeight: 600, color: 'rgb(var(--tint) / 0.92)', marginBottom: 8 }}>Confirm your email</h2>
+                <p style={{ fontSize: 14, color: 'rgb(var(--fg-3))', lineHeight: 1.6 }}>
+                    We sent a link to <strong style={{ overflowWrap: 'anywhere' }}>{signupState.verify}</strong>. Open it to finish, then sign in. Check spam if it isn&apos;t there in a few minutes.
+                </p>
+                <a href="/auth" style={{ display: 'inline-block', marginTop: 18, fontSize: 13, fontWeight: 600, color: '#0A84FF' }}>Go to sign in</a>
+            </div>
+        );
+    }
 
     if (mode === 'forgot' && forgotState?.success) {
         return (
@@ -141,18 +196,6 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
                 <p style={{ fontSize: 14, color: 'rgb(var(--fg-3))', lineHeight: 1.6, marginBottom: 16 }}>
                     If an account exists for that address, you&apos;ll receive a password reset link shortly.
                 </p>
-                {forgotState?.demoResetUrl && (
-                    <a
-                        href={forgotState.demoResetUrl}
-                        style={{
-                            display: 'block', fontSize: 12, color: '#0A84FF', wordBreak: 'break-all',
-                            padding: '10px 12px', marginBottom: 20, borderRadius: 10,
-                            background: 'rgba(10,132,255,0.08)', border: '1px solid rgba(10,132,255,0.18)',
-                        }}
-                    >
-                        Demo mode: open your reset link
-                    </a>
-                )}
                 <button
                     onClick={() => setMode('login')}
                     style={{ fontSize: 13, fontWeight: 600, color: '#0A84FF', background: 'none', border: 'none', cursor: 'pointer' }}
@@ -206,7 +249,21 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
                 </div>
             )}
 
-            <form key={mode} action={mode === 'login' ? loginAction : mode === 'signup' ? signupAction : forgotAction} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {google && mode !== 'forgot' && (
+                <>
+                    <button type="button" onClick={continueWithGoogle} disabled={isPending} className="sp-btn w-full justify-center gap-2 border border-line bg-surface text-fg" style={{ height: 44 }}>
+                        <GoogleMark /> {mode === 'login' ? 'Sign in with Google' : 'Sign up with Google'}
+                    </button>
+                    <p className="mt-2 text-center text-[11.5px] leading-relaxed text-fg-3">
+                        By continuing with Google you accept the <Link href="/terms" target="_blank" className="underline">Terms</Link> and <Link href="/privacy" target="_blank" className="underline">Privacy Policy</Link>.
+                    </p>
+                    <div className="my-4 flex items-center gap-3 text-[11.5px] text-fg-3">
+                        <span className="h-px flex-1 bg-line" /> or with email <span className="h-px flex-1 bg-line" />
+                    </div>
+                </>
+            )}
+
+            <form key={mode} onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 {mode === 'signup' && (
                     <>
                         <div>
@@ -219,12 +276,9 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
                         </div>
                     </>
                 )}
-                {mode === 'forgot' && (
-                    <input type="hidden" name="origin" value={typeof window !== 'undefined' ? window.location.origin : ''} />
-                )}
                 <div>
-                    <label htmlFor="email" style={labelStyle}>Email Address</label>
-                    <StyledInput id="email" name="email" type="email" placeholder="name@example.com" required />
+                    <label htmlFor="email" style={labelStyle}>{mode === 'signup' ? 'Work email' : 'Email address'}</label>
+                    <StyledInput id="email" name="email" type="email" placeholder="name@yourcompany.com" required />
                 </div>
 
                 {mode === 'signup' && (
@@ -240,7 +294,7 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
                             <label htmlFor="password" style={{ ...labelStyle, marginBottom: 0 }}>Password</label>
                             <button
                                 type="button"
-                                onClick={() => setMode('forgot')}
+                                onClick={() => (setBlocked(null), setMode('forgot'))}
                                 style={{
                                     fontSize: 11, fontWeight: 600, color: 'rgb(var(--fg-2))',
                                     background: 'none', border: 'none', cursor: 'pointer',
@@ -254,6 +308,23 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
                             </button>
                         </div>
                         <StyledInput id="password" name="password" type="password" placeholder="••••••••" required />
+                    </div>
+                )}
+
+                {mode === 'signup' && (
+                    <div className="space-y-2.5 text-[12.5px] leading-relaxed text-fg-2">
+                        <div className="flex items-start gap-2.5">
+                            <Checkbox id="accept" name="accept" className="mt-0.5 !rounded-[4px] border-tint/30 data-[state=checked]:text-white" />
+                            <label htmlFor="accept">
+                                I agree to the <Link href="/terms" target="_blank" className="text-brand underline">Terms &amp; Conditions</Link> and <Link href="/privacy" target="_blank" className="text-brand underline">Privacy Policy</Link>.
+                            </label>
+                        </div>
+                        <div className="flex items-start gap-2.5">
+                            <Checkbox id="marketing" name="marketing" className="mt-0.5 !rounded-[4px] border-tint/30 data-[state=checked]:text-white" />
+                            <label htmlFor="marketing">
+                                Send me product news and offers (optional). <Link href="/legal/marketing-consent" target="_blank" className="underline">Details</Link>
+                            </label>
+                        </div>
                     </div>
                 )}
 
@@ -300,7 +371,7 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
                     {mode === 'login' ? 'New to ScalePods? ' : 'Already have an account? '}
                     <button
                         type="button"
-                        onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}
+                        onClick={() => (setBlocked(null), setMode(mode === 'login' ? 'signup' : 'login'))}
                         style={{ fontSize: 13, fontWeight: 600, color: '#0A84FF', background: 'none', border: 'none', cursor: 'pointer' }}
                     >
                         {mode === 'login' ? 'Create an account' : 'Sign in'}

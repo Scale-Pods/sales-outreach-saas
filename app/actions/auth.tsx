@@ -1,47 +1,57 @@
 'use server';
 
-import { cookies } from 'next/headers';
-import { SignJWT } from 'jose';
-import { comparePassword, hashPassword } from '@/lib/auth-utils';
-import {
-    authSecret,
-    createResetToken,
-    getDemoUser,
-    updateDemoPassword,
-    verifyResetToken,
-} from '@/lib/demo-auth';
+import crypto from 'crypto';
+import { cookies, headers } from 'next/headers';
+import { comparePassword } from '@/lib/auth-utils';
+import { getDemoUser } from '@/lib/demo-auth';
 import { SupabaseError, auth, ensureWorkspace, supabaseConfigured } from '@/lib/supabase/admin';
-import { endSupabaseSession, startSupabaseSession } from '@/lib/platform/supabase-session';
+import { emailSignInConfigured, endSupabaseSession, serverClient, startSupabaseSession } from '@/lib/platform/supabase-session';
+import { appSessionCookie } from '@/lib/platform/app-session';
+import { canDeliverLinks, readLink, sendLink, signLink } from '@/lib/platform/auth-mail';
+import { checkAdmission } from '@/lib/platform/domain-admission';
+import { acceptedTerms, saveConsents } from '@/lib/platform/consent';
+import { checkRateLimit } from '@/lib/email/rate-limit';
+import { getAppOrigin } from '@/lib/email/app-url';
+import { sanitizeLocalRedirectPath } from '@/lib/email/url-safety';
 
-function resolveAppUrl(originFromClient?: string | null): string {
-    const clean = (u: string) => u.replace(/\/$/, '');
-    if (originFromClient && /^https?:\/\//.test(originFromClient)) return clean(originFromClient);
-    if (process.env.NEXT_PUBLIC_APP_URL) return clean(process.env.NEXT_PUBLIC_APP_URL);
-    return 'http://localhost:3000';
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const TOO_MANY = 'Too many attempts. Please wait a few minutes and try again.';
+
+/** Slows down password guessing and mail bombing: per visitor and per address. */
+async function allowed(namespace: string, limit: number, minutes: number, email = '') {
+    const h = await headers();
+    const ip = (h.get('x-forwarded-for') || '').split(',')[0].trim() || h.get('x-real-ip') || 'local';
+    return [`ip:${ip}`, email && `to:${email}`]
+        .filter(Boolean)
+        .every((who) => checkRateLimit({ namespace: `auth-${namespace}`, limit, windowMs: minutes * 60_000, userId: String(who) }).allowed);
 }
 
-/** Session cookie. workspaceId is the Supabase workspaces.id the voice scheduler uses. */
 async function startSession(p: { userId: string; email: string; name: string; workspaceId?: string }) {
-    const token = await new SignJWT({ userId: p.userId, email: p.email, name: p.name, ...(p.workspaceId ? { workspaceId: p.workspaceId } : {}) })
-        .setProtectedHeader({ alg: 'HS256' })
-        .setIssuedAt()
-        .setExpirationTime('8h')
-        .sign(authSecret);
-    (await cookies()).set('auth_token', token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 8 * 60 * 60,
-        path: '/',
-    });
+    const c = await appSessionCookie(p);
+    (await cookies()).set(c.name, c.value, c.options);
 }
 
 const isDuplicate = (e: unknown) => e instanceof SupabaseError && (e.status === 422 || /already|registered|exists/i.test(e.message));
+
+// emailed links use the configured address in production (a forged Host header can't redirect them);
+// locally they follow the dev server you are on
+async function linkOrigin() {
+    const h = await headers();
+    const host = h.get('host');
+    return process.env.NODE_ENV !== 'production' && host ? `http://${host}` : getAppOrigin({ headers: h });
+}
+
+async function sendVerification(userId: string, email: string) {
+    const token = await signLink('verify-email', { sub: userId, email }, '24h');
+    const url = `${await linkOrigin()}/auth/verify?token=${encodeURIComponent(token)}`;
+    return sendLink(email, 'Confirm your ScalePods email', 'Confirm your email address to finish creating your ScalePods account.', 'Confirm my email', url, 'The link works for 24 hours. If you did not sign up, ignore this email.');
+}
 
 export async function login(prevState: any, formData: FormData) {
     const email = String(formData.get('email') || '').trim().toLowerCase();
     const password = String(formData.get('password') || '');
     if (!email || !password) return { error: 'Email and password are required' };
+    if (!(await allowed('login', 10, 5, email))) return { error: TOO_MANY };
 
     try {
         const demo = getDemoUser(email);
@@ -55,6 +65,11 @@ export async function login(prevState: any, formData: FormData) {
             } catch (e) {
                 if (!demoOk) {
                     if (e instanceof SupabaseError && e.status >= 500) return { error: 'Sign-in service unavailable, try again.' };
+                    if (e instanceof SupabaseError && (e.code === 'email_not_confirmed' || /not confirmed/i.test(e.message))) {
+                        const u = await auth.findUserByEmail(email);
+                        if (u && (await sendVerification(u.id, email))) return { error: 'Confirm your email first. We just sent you a new link.' };
+                        return { error: 'Confirm your email first, using the link we sent you.' };
+                    }
                     return { error: 'Invalid email or password' };
                 }
             }
@@ -71,6 +86,8 @@ export async function login(prevState: any, formData: FormData) {
                 }
             }
             if (!user) return { error: 'Invalid email or password' };
+            const access = await checkAdmission(user.email, user.id);
+            if (!access.allowed) return { error: access.reason || 'This account cannot sign in.' };
             const workspaceId = await ensureWorkspace(user.id, `${user.name}'s workspace`);
             await startSession({ userId: user.id, email: user.email, name: user.name, workspaceId });
             await startSupabaseSession(email, password, workspaceId); // email channel (Supabase Auth)
@@ -86,34 +103,96 @@ export async function login(prevState: any, formData: FormData) {
     }
 }
 
+/** Creates the account unconfirmed; it can sign in only after the emailed link is used. */
 export async function signup(prevState: any, formData: FormData) {
-    const name = String(formData.get('name') || '').trim();
-    const company = String(formData.get('company') || '').trim();
+    const name = String(formData.get('name') || '').trim().slice(0, 80);
+    const company = String(formData.get('company') || '').trim().slice(0, 80);
     const email = String(formData.get('email') || '').trim().toLowerCase();
     const password = String(formData.get('password') || '');
 
     if (!name || !email || !password) return { error: 'Name, email and password are required' };
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'Enter a valid email address' };
+    if (!EMAIL.test(email)) return { error: 'Enter a valid email address' };
     if (password.length < 8) return { error: 'Password must be at least 8 characters' };
+    if (formData.get('accept') !== 'on') return { error: 'Please accept the Terms and Privacy Policy to continue.' };
     if (!supabaseConfigured()) return { error: 'Sign-up needs the database: add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to the server environment.' };
+    if (!(await allowed('signup', 5, 10, email))) return { error: TOO_MANY };
+    if (!canDeliverLinks()) return { error: 'Sign-up is unavailable right now: confirmation emails are not set up.' };
 
     try {
+        const access = await checkAdmission(email);
+        if (!access.allowed) return { error: access.reason || 'This email cannot create an account.' };
+
         let userId: string;
         try {
-            userId = (await auth.createUser(email, password, name)).id;
+            userId = (await auth.createUser(email, password, name, { confirmed: false, company })).id;
         } catch (e) {
-            if (isDuplicate(e)) return { error: 'An account with this email already exists — sign in instead.' };
-            if (e instanceof SupabaseError && e.status < 500) return { error: e.message };
-            throw e;
+            if (!isDuplicate(e)) {
+                if (e instanceof SupabaseError && e.status < 500) return { error: e.message };
+                throw e;
+            }
+            const existing = await auth.findUserByEmail(email);
+            const full = existing && (await auth.getUser(existing.id));
+            if (!full || full.email_confirmed_at) return { error: 'An account with this email already exists — sign in instead.' };
+            // signed up before but never confirmed: take the new details and send a fresh link
+            userId = full.id;
+            await auth.updateUser(userId, { password, user_metadata: { ...full.user_metadata, name, company } });
         }
-        const workspaceId = await ensureWorkspace(userId, company || `${name}'s workspace`);
-        await startSession({ userId, email, name, workspaceId });
-        await startSupabaseSession(email, password, workspaceId); // email channel (Supabase Auth)
-        return { success: true };
+        await saveConsents(userId, { ...acceptedTerms('signup-form'), marketing: formData.get('marketing') === 'on' });
+        await ensureWorkspace(userId, company || `${name}'s workspace`);
+        if (!(await sendVerification(userId, email))) return { error: 'We could not send the confirmation email. Please try again in a few minutes.' };
+        return { success: true, verify: email };
     } catch (err) {
         console.error('Signup error:', err);
         return { error: 'Could not create the account. Please try again.' };
     }
+}
+
+/** Runs from a button on /auth/verify, so mail scanners that only open links confirm nothing. */
+export async function confirmEmail(prevState: any, formData: FormData) {
+    const link = await readLink('verify-email', String(formData.get('token') || ''));
+    if (!link) return { error: 'This link is invalid or has expired. Sign up again to get a new one.' };
+    try {
+        const user = await auth.getUser(link.sub);
+        if (user.email.toLowerCase() !== link.email) return { error: 'This link is no longer valid.' };
+        if (!user.email_confirmed_at) {
+            const access = await checkAdmission(user.email, user.id);
+            if (!access.allowed) return { error: access.reason || 'This account cannot be activated.' };
+            await auth.updateUser(user.id, { email_confirm: true });
+        }
+        return { success: true };
+    } catch (err) {
+        console.error('Confirm email error:', err);
+        return { error: 'Could not confirm the email. Please try again.' };
+    }
+}
+
+export async function googleSignInAvailable(): Promise<boolean> {
+    const url = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
+    const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
+    if (!url || !key || !emailSignInConfigured()) return false;
+    try {
+        const r = await fetch(`${url}/auth/v1/settings`, { headers: { apikey: key }, next: { revalidate: 60 } });
+        return !!(await r.json())?.external?.google;
+    } catch {
+        return false;
+    }
+}
+
+/** Returns Google's sign-in address; Google sends the user back to /auth/callback. */
+export async function googleSignIn(next: string): Promise<{ url?: string; error?: string }> {
+    if (!(await allowed('google', 20, 5))) return { error: TOO_MANY };
+    const sb = await serverClient();
+    if (!sb) return { error: 'Google sign-in is not set up.' };
+    const h = await headers();
+    // must be the host the visitor is on, or the browser won't send the sign-in cookie back (Supabase allow-lists it)
+    const host = h.get('x-forwarded-host')?.split(',')[0].trim() || h.get('host') || '';
+    const proto = h.get('x-forwarded-proto')?.split(',')[0].trim() || (/^(localhost|127\.)/.test(host) ? 'http' : 'https');
+    const returnTo = sanitizeLocalRedirectPath(next, '/dashboard');
+    const { data, error } = await sb.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: `${proto}://${host}/auth/callback?returnTo=${encodeURIComponent(returnTo)}`, skipBrowserRedirect: true, queryParams: { prompt: 'select_account' } },
+    });
+    return error || !data.url ? { error: 'Could not start Google sign-in.' } : { url: data.url };
 }
 
 export async function logout() {
@@ -122,22 +201,22 @@ export async function logout() {
     return { success: true };
 }
 
+/** Emails a one-time reset link. The answer is the same whether or not the account exists. */
 export async function forgotPassword(prevState: any, formData: FormData) {
     const email = String(formData.get('email') || '').toLowerCase().trim();
-    const origin = formData.get('origin') as string | null;
-
-    if (!email) return { error: 'Email is required' };
+    if (!EMAIL.test(email)) return { error: 'Enter a valid email address' };
+    if (!(await allowed('forgot', 4, 15, email))) return { error: TOO_MANY };
+    if (!supabaseConfigured() || !canDeliverLinks()) return { error: 'Password reset is unavailable right now. Contact support.' };
 
     try {
-        // No mail provider is wired yet: return the reset link on screen when the account exists.
-        const exists = !!getDemoUser(email) || (supabaseConfigured() && !!(await auth.findUserByEmail(email).catch(() => null)));
-        if (exists) {
-            const token = await createResetToken(email);
-            const demoResetUrl = `${resolveAppUrl(origin)}/reset-password?token=${encodeURIComponent(token)}`;
-            console.info('[ScalePods Sales OS] Password reset link:', demoResetUrl);
-            return { success: true, demoResetUrl };
+        const found = getDemoUser(email) ? null : await auth.findUserByEmail(email);
+        if (found) {
+            const nonce = crypto.randomUUID();
+            await auth.patchMetadata(found.id, { pw_reset: nonce });
+            const token = await signLink('password-reset', { sub: found.id, email, nonce }, '30m');
+            const url = `${await linkOrigin()}/reset-password?token=${encodeURIComponent(token)}`;
+            await sendLink(email, 'Reset your ScalePods password', 'Someone asked to reset the password for this ScalePods account.', 'Choose a new password', url, 'The link works once, for 30 minutes. If it was not you, ignore this email.');
         }
-
         return { success: true };
     } catch (err) {
         console.error('Forgot password error:', err);
@@ -150,33 +229,20 @@ export async function resetPassword(prevState: any, formData: FormData) {
     const password = String(formData.get('password') || '');
     const confirmPassword = String(formData.get('confirmPassword') || '');
 
-    if (!token || !password || !confirmPassword) {
-        return { error: 'All fields are required' };
-    }
-    if (password !== confirmPassword) {
-        return { error: 'Passwords do not match' };
-    }
-    if (password.length < 8) {
-        return { error: 'Password must be at least 8 characters' };
-    }
+    if (!token || !password || !confirmPassword) return { error: 'All fields are required' };
+    if (password !== confirmPassword) return { error: 'Passwords do not match' };
+    if (password.length < 8) return { error: 'Password must be at least 8 characters' };
 
-    const email = await verifyResetToken(token);
-    if (!email) return { error: 'Invalid or expired reset link. Please request a new one.' };
+    const invalid = { error: 'Invalid or expired reset link. Please request a new one.' };
+    const link = await readLink('password-reset', token);
+    if (!link) return invalid;
 
     try {
-        let updated = false;
-        if (supabaseConfigured()) {
-            const u = await auth.findUserByEmail(email).catch(() => null);
-            if (u) {
-                await auth.updatePassword(u.id, password);
-                updated = true;
-            }
-        }
-        if (getDemoUser(email)) {
-            updateDemoPassword(email, await hashPassword(password));
-            updated = true;
-        }
-        if (!updated) return { error: 'Invalid or expired reset link. Please request a new one.' };
+        const user = await auth.getUser(link.sub);
+        if (user.email.toLowerCase() !== link.email || user.user_metadata?.pw_reset !== link.nonce) return invalid;
+        // using the link also proves the address, so an unconfirmed account becomes confirmed if the rules allow it
+        const confirm = !user.email_confirmed_at && (await checkAdmission(user.email, user.id)).allowed;
+        await auth.updateUser(user.id, { password, user_metadata: { ...user.user_metadata, pw_reset: null }, ...(confirm ? { email_confirm: true } : {}) });
         return { success: true, message: 'Password updated successfully. Redirecting to login…' };
     } catch (err) {
         console.error('Reset password error:', err);

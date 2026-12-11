@@ -8,6 +8,7 @@ import {
 import { useDraft, usePersistentState, uid } from "@/lib/saas/store";
 import { CHANNEL_META } from "@/lib/saas/channels";
 import { forgotPassword } from "@/app/actions/auth";
+import { getMarketingConsent, setMarketingConsent } from "@/app/actions/consent";
 
 type TabKey = "general" | "profile" | "team" | "notifications" | "api" | "danger";
 
@@ -111,6 +112,19 @@ function ProfileTab() {
             .then((d) => setEmail(d.email ?? ""))
             .catch(() => {});
     }, []);
+    const [marketing, setMarketing] = useState<boolean | null>(null);
+    useEffect(() => {
+        getMarketingConsent().then(setMarketing).catch(() => {});
+    }, []);
+    const changeMarketing = async (v: boolean) => {
+        setMarketing(v);
+        const r = await setMarketingConsent(v).catch(() => ({ success: false }));
+        if (r.success) toast(v ? "Marketing emails on" : "Marketing emails off");
+        else {
+            setMarketing(!v);
+            toast("Could not save your choice", { tone: "error" });
+        }
+    };
     const { draft, set, save, reset, dirty } = useDraft("workspace.profile", { fullName: "", title: "", phone: "" });
     return (
         <div className="space-y-5">
@@ -151,10 +165,8 @@ function ProfileTab() {
                         onClick={async () => {
                             const fd = new FormData();
                             fd.set("email", email);
-                            fd.set("origin", window.location.origin);
-                            const res: { success?: boolean; error?: string; demoResetUrl?: string } = await forgotPassword(null, fd);
-                            if (res.demoResetUrl) window.location.href = res.demoResetUrl;
-                            else if (res.success) toast("Reset link sent", { description: email });
+                            const res: { success?: boolean; error?: string } = await forgotPassword(null, fd);
+                            if (res.success) toast("Reset link sent", { description: email });
                             else toast(res.error ?? "Could not start reset", { tone: "error" });
                         }}
                     >
@@ -164,6 +176,16 @@ function ProfileTab() {
             >
                 <p className="text-[12.5px]" style={{ color: "var(--text-3)" }}>We&apos;ll email you a secure link to set a new password.</p>
             </Card>
+            {marketing !== null && (
+                <Card title="Privacy and consent" icon={Mail} accent="#3B82F6">
+                    <div className="-my-3">
+                        <ToggleRow title="Product news and offers" description="Optional. Security, billing and account emails are sent either way." checked={marketing} onChange={changeMarketing} />
+                    </div>
+                    <p className="mt-4 text-[12.5px]" style={{ color: "var(--text-3)" }}>
+                        <a href="/legal" className="underline">Policies</a> · <a href="/privacy-center" className="underline">Request your data or its deletion</a>
+                    </p>
+                </Card>
+            )}
             <SaveBar onSave={() => (save(), toast("Profile saved"))} onReset={dirty ? reset : undefined} note={dirty ? "You have unsaved changes." : undefined} />
         </div>
     );

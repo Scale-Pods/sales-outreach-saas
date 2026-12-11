@@ -104,6 +104,9 @@ export function LegalPageShell({
             <Link href="/security" className="hover:text-fg transition-colors">
               Security
             </Link>
+            <Link href="/legal" className="hover:text-fg transition-colors">
+              All policies
+            </Link>
             <Link href="/privacy-center" className="hover:text-fg transition-colors">
               Privacy Center
             </Link>

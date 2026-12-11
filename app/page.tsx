@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { FaEnvelope, FaPhoneAlt, FaRobot, FaWhatsapp } from "react-icons/fa";
 import { HowItWorks, ProductTour } from "@/components/landing/product-tour";
+import { FooterLegal } from "@/components/legal/footer-legal";
 import { AuthForms } from "@/components/auth/auth-forms";
 import { ThemeToggle } from "@/components/platform/theme";
 
@@ -323,11 +324,7 @@ export default function LandingPage() {
                     ]} />
                     <FooterLinks title="Resources" links={[
                         { label: "Help center", href: "/help" },
-                        { label: "Security", href: "/security" },
-                        { label: "Privacy", href: "/privacy" },
-                        { label: "Privacy center", href: "/privacy-center" },
-                        { label: "Terms", href: "/terms" },
-                        { label: "Refund policy", href: "/refund-policy" },
+                        { label: "Legal and privacy", href: "/legal" },
                         { label: "Contact", href: "/contact" },
                     ]} />
                     <div>
@@ -340,6 +337,7 @@ export default function LandingPage() {
                         </div>
                     </div>
                 </div>
+                <FooterLegal />
                 <div className="mx-auto mt-10 max-w-[1720px] border-t pt-6 text-center text-[11px]" style={{ borderColor: "rgb(var(--tint) / 0.06)", color: "rgb(var(--fg-3))" }}>
                     © 2026 ScalePods. Sales outreach, simplified.
                 </div>
