@@ -813,7 +813,9 @@ export function LeadImportModal({
                   rows={6}
                   value={manualText}
                   onChange={(e) => setManualText(e.target.value)}
-                  placeholder="alex@acmeglobal.com, Alex, Rider, Acme Global&#10;sara@northstar.io, Sara, Connor, NorthStar"
+                  placeholder={
+                    'alex.rivera@acme.io, Alex, Rivera, Acme Corp\npriya.nair@northstar.in, Priya, Nair, Northstar Labs\nhttps://linkedin.com/in/dev-patel, Dev, Patel, CloudScale'
+                  }
                   className="w-full bg-surface-2 border border-tint/[0.08] rounded-lg p-3 text-xs text-fg focus:outline-none focus:border-blue-500 leading-relaxed"
                 />
               </div>

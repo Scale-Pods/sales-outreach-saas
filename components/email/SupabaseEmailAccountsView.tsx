@@ -1517,10 +1517,13 @@ export function SupabaseEmailAccountsView({
       {/* ADD NEW INBOX MODAL                                      */}
       {/* ======================================================== */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="w-full max-w-xl bg-surface border border-line rounded-xl shadow-2xl overflow-hidden">
+        <div
+          data-email-modal="true"
+          className="fixed inset-0 z-50 overflow-y-auto p-4 sm:p-6 flex items-start sm:items-center justify-center bg-black/75 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-2xl my-auto max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col overflow-hidden rounded-xl border border-line bg-surface text-fg shadow-2xl">
             {/* Modal Header */}
-            <div className="p-4 border-b border-line flex items-center justify-between">
+            <div className="p-4 border-b border-line flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-sm font-semibold text-fg">Connect Email Account</h3>
                 <p className="text-xs text-fg-3">Select an authentication method to add an inbox to your sending pool.</p>
@@ -1536,7 +1539,7 @@ export function SupabaseEmailAccountsView({
             </div>
 
             {/* Provider Picker Tabs */}
-            <div className="grid grid-cols-3 p-3 gap-2 border-b border-line bg-canvas/50">
+            <div className="grid grid-cols-3 p-3 gap-2 border-b border-line bg-canvas/50 shrink-0">
               <button
                 type="button"
                 onClick={() => handleProviderTabChange('google_oauth')}
@@ -1578,7 +1581,8 @@ export function SupabaseEmailAccountsView({
             </div>
 
             {/* Modal Body */}
-            <form onSubmit={handleConnectSubmit} className="p-4 space-y-4 text-xs">
+            <form onSubmit={handleConnectSubmit} className="flex flex-col flex-1 min-h-0 text-xs">
+              <div className="flex-1 overflow-y-auto min-h-0 p-4 space-y-4">
               {modalError && (
                 <div className="p-2.5 rounded-lg bg-danger/10 border border-rose-500/30 text-danger flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 text-danger mt-0.5" />
@@ -2061,8 +2065,10 @@ export function SupabaseEmailAccountsView({
                 </div>
               )}
 
+              </div>
+
               {/* Modal Actions */}
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-line">
+              <div className="shrink-0 px-4 py-3 flex items-center justify-end gap-2 border-t border-line bg-surface">
                 <button
                   type="button"
                   onClick={closeConnectModal}

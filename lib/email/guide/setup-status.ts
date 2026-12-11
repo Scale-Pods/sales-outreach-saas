@@ -74,7 +74,7 @@ async function computeEmailSetupStatus(workspaceId: string): Promise<EmailSetupS
       .eq('workspace_id', workspaceId),
     admin
       .from('campaign_leads')
-      .select('id', { count: 'exact', head: true })
+      .select('campaign_id')
       .eq('workspace_id', workspaceId),
     admin
       .from('campaigns')
@@ -123,6 +123,34 @@ async function computeEmailSetupStatus(workspaceId: string): Promise<EmailSetupS
   const campaignIdsWithSteps = new Set(steps.map((s) => s.campaign_id).filter(Boolean));
   const emailCampaigns = campaigns.filter((c) => campaignIdsWithSteps.has(c.id));
 
+  const campaignLeadsRows = Array.isArray(campaignLeadsRes.data) ? campaignLeadsRes.data : [];
+  const campaignIdsWithLeads = new Set(
+    campaignLeadsRows.map((row) => row.campaign_id).filter(Boolean)
+  );
+
+  const activeInboxIds = new Set(activeInboxes.map((i) => i.id));
+  const campaignIds = emailCampaigns.map((c) => c.id);
+  let campaignIdsWithActiveInboxes = new Set<string>();
+
+  if (campaignIds.length > 0 && activeInboxIds.size > 0) {
+    const { data: campAccounts } = await admin
+      .from('campaign_accounts')
+      .select('campaign_id, email_account_id')
+      .in('campaign_id', campaignIds);
+    campaignIdsWithActiveInboxes = new Set(
+      (campAccounts || [])
+        .filter((row) => row.campaign_id && activeInboxIds.has(row.email_account_id))
+        .map((row) => row.campaign_id)
+    );
+  }
+
+  const withInboxesCount = emailCampaigns.filter((c) =>
+    campaignIdsWithActiveInboxes.has(c.id)
+  ).length;
+  const readyToLaunchCount = emailCampaigns.filter(
+    (c) => campaignIdsWithActiveInboxes.has(c.id) && campaignIdsWithLeads.has(c.id)
+  ).length;
+
   return {
     inboxes: {
       total: inboxes.length,
@@ -136,11 +164,13 @@ async function computeEmailSetupStatus(workspaceId: string): Promise<EmailSetupS
     },
     leads: {
       total: leadsRes.count ?? 0,
-      inCampaigns: campaignLeadsRes.count ?? 0,
+      inCampaigns: campaignLeadsRows.length,
     },
     campaigns: {
       total: emailCampaigns.length || campaigns.length,
       withSteps: emailCampaigns.length,
+      withInboxes: withInboxesCount,
+      readyToLaunch: readyToLaunchCount,
       active: emailCampaigns.filter((c) => c.status === 'active').length,
     },
     messaging: {

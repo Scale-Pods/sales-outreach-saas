@@ -13,6 +13,7 @@ import { Logo, LogoMark } from "@/components/brand/logo";
 import { Toaster, cx, toast } from "@/components/saas/ui";
 import { NetworkGuard } from "@/components/platform/network-guard";
 import { VoiceGuideProvider, useVoiceGuide } from "@/components/voice/guide/voice-guide";
+import { resolveEmailTabKey, resolveEmailTabLabel } from "@/lib/email/tab-labels";
 import { HelpCenter } from "@/components/help/help-center";
 import { useWorkspacePlan } from "@/lib/platform/use-workspace-plan";
 import { usePersistentState } from "@/lib/saas/store";
@@ -55,6 +56,9 @@ const GROUPS: NavGroup[] = [
             { title: "Email accounts", href: "/dashboard/email", icon: Mail },
             { title: "Campaigns", href: "/dashboard/email?tab=campaigns", icon: Send },
             { title: "Leads", href: "/dashboard/email?tab=leads", icon: Users },
+            ...(process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === "true"
+                ? [{ title: "Lead Discovery", href: "/dashboard/leads/discover", icon: Search }]
+                : []),
             { title: "Unibox", href: "/dashboard/email?tab=unibox", icon: Inbox },
             { title: "Sales CRM", href: "/dashboard/email?tab=crm", icon: Briefcase },
             { title: "Reports", href: "/dashboard/email?tab=reports", icon: BarChart2 },
@@ -96,18 +100,44 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     );
 }
 
-/** Exact page match; links with ?tab= (email sections) also compare the tab. */
+/** Exact page match; links with ?tab= (email sections) compare canonical Email tab keys. */
 function isActive(pathname: string, href: string, tab: string | null) {
-    const [path, query] = href.split("?");
+    const [path] = href.split("?");
     if (pathname !== path) return false;
-    const want = new URLSearchParams(query ?? "").get("tab");
-    if (path === "/dashboard/email") return want ? tab === want : !tab || tab === "fleet";
+    if (path === "/dashboard/email") {
+        const want = new URL(href, "http://localhost").searchParams.get("tab") || "fleet";
+        return want === resolveEmailTabKey(tab);
+    }
     return true;
 }
 
 function Shell({ children }: { children: ReactNode }) {
     const pathname = usePathname();
-    const tab = useSearchParams().get("tab");
+    const searchParams = useSearchParams();
+    const searchTab = searchParams.get("tab");
+    const searchCampaignId = searchParams.get("campaignId");
+    const [emailQuery, setEmailQuery] = useState<{ tab: string | null; campaignId: string | null }>({
+        tab: searchTab,
+        campaignId: searchCampaignId,
+    });
+    useEffect(() => {
+        setEmailQuery({ tab: searchTab, campaignId: searchCampaignId });
+    }, [searchTab, searchCampaignId]);
+    useEffect(() => {
+        if (pathname !== "/dashboard/email") return;
+        const syncFromLocation = () => {
+            const p = new URLSearchParams(window.location.search);
+            setEmailQuery({ tab: p.get("tab"), campaignId: p.get("campaignId") });
+        };
+        window.addEventListener("sp:email-tab-change", syncFromLocation);
+        window.addEventListener("popstate", syncFromLocation);
+        return () => {
+            window.removeEventListener("sp:email-tab-change", syncFromLocation);
+            window.removeEventListener("popstate", syncFromLocation);
+        };
+    }, [pathname]);
+    const tab = pathname === "/dashboard/email" ? emailQuery.tab : searchTab;
+    const campaignId = pathname === "/dashboard/email" ? emailQuery.campaignId : searchCampaignId;
     const [mobileOpen, setMobileOpen] = useState(false);
     const [ui, patchUi] = usePersistentState<{ sidebarCollapsed: boolean }>("ui.layout", { sidebarCollapsed: false });
     const collapsed = ui.sidebarCollapsed;
@@ -155,6 +185,13 @@ function Shell({ children }: { children: ReactNode }) {
     const narrow = collapsed && !mobileOpen;
 
     const crumbs = useMemo(() => {
+        if (pathname === "/dashboard/email") {
+            const label = resolveEmailTabLabel(tab);
+            if (tab === "campaigns" && campaignId) {
+                return ["Email", "Campaigns", "Campaign Editor"];
+            }
+            return ["Email", label];
+        }
         for (const g of GROUPS) {
             const item = g.items.find((i) => isActive(pathname, i.href, tab));
             if (item) return [g.label, item.title === "Overview" ? "Overview" : item.title];
@@ -163,7 +200,7 @@ function Shell({ children }: { children: ReactNode }) {
         const all = [...OVERVIEW, ...WORKSPACE];
         const hit = all.find((i) => i.href === pathname);
         return ["Workspace", hit?.title ?? "Dashboard"];
-    }, [pathname, tab]);
+    }, [pathname, tab, campaignId]);
 
     const toggleCollapsed = () => patchUi((p) => ({ sidebarCollapsed: !p.sidebarCollapsed }));
 
@@ -383,7 +420,20 @@ function Shell({ children }: { children: ReactNode }) {
                     <div className="flex min-w-0 items-center gap-2 text-[13px]">
                         <span className="text-fg-3">{crumbs[0]}</span>
                         <ChevronRight size={13} className="text-fg-4" />
-                        <span className="truncate font-semibold text-fg">{crumbs[1]}</span>
+                        {crumbs.length === 3 ? (
+                            <>
+                                <Link
+                                    href="/dashboard/email?tab=campaigns"
+                                    className="text-fg-3 hover:text-fg transition-colors"
+                                >
+                                    {crumbs[1]}
+                                </Link>
+                                <ChevronRight size={13} className="text-fg-4" />
+                                <span className="truncate font-semibold text-fg">{crumbs[2]}</span>
+                            </>
+                        ) : (
+                            <span className="truncate font-semibold text-fg">{crumbs[1]}</span>
+                        )}
                     </div>
                     <div className="flex items-center gap-2">
                         <ThemeToggle />

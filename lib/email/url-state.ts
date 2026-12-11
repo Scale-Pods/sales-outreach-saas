@@ -41,6 +41,14 @@ export function setUrlParams(
       } else {
         window.history.replaceState(window.history.state, '', nextUrl);
       }
+      window.dispatchEvent(
+        new CustomEvent('sp:email-tab-change', {
+          detail: {
+            tab: params.get('tab'),
+            campaignId: params.get('campaignId'),
+          },
+        })
+      );
     }
   } catch {
     // Ignore history API errors in restricted environments

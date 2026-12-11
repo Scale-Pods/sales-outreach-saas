@@ -22,6 +22,14 @@ export function emitEmailSetupRefresh() {
   }
 }
 
+export function emitCampaignSubTab(subTab: string) {
+  if (typeof window !== 'undefined' && subTab) {
+    window.dispatchEvent(
+      new CustomEvent('scalepods:campaign-subtab', { detail: { subTab } })
+    );
+  }
+}
+
 export function useEmailGuideActiveStep(): EmailGuideStepId | null {
   const [stepId, setStepId] = useState<EmailGuideStepId | null>(activeStepId);
 

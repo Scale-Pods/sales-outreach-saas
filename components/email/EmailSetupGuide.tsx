@@ -23,9 +23,13 @@ import {
   Compass,
   ExternalLink,
   Loader2,
+  Maximize2,
   Minus,
+  PanelLeft,
+  PanelRight,
   RefreshCw,
   RotateCcw,
+  Scan,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -51,6 +55,7 @@ import { useAiCopilot } from '@/components/email/AiCopilotContext';
 import { SafeAiMarkdown } from '@/components/email/SafeAiMarkdown';
 import { BUNDLED_HELP_ARTICLES } from '@/lib/ai/kb/articles';
 import {
+  emitCampaignSubTab,
   emitEmailGuideStep,
   highlightEmailGuideTarget,
   subscribeEmailSetupRefresh,
@@ -59,6 +64,7 @@ import {
   EMAIL_GUIDE_STEPS,
   countCompletedEmailSteps,
   getEmailGuideStep,
+  linkifyInternalDashboardRoutes,
   type EmailAppTab,
 } from '@/lib/email/guide/steps';
 import {
@@ -461,15 +467,26 @@ export function EmailSetupGuide() {
     navigateToStepTarget,
   } = useEmailGuide();
 
-  const { openCopilot, navigateInApp } = useAiCopilot();
+  const { openCopilot, navigateInApp, isOpen: isAiOpen } = useAiCopilot();
   const [expandedKb, setExpandedKb] = useState(false);
+  const [activeSubStepIndex, setActiveSubStepIndex] = useState(0);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const [dockSide, setDockSide] = useState<'right' | 'left'>('right');
+  const [hasOpenModal, setHasOpenModal] = useState(false);
+  const [spotlightEnabled, setSpotlightEnabled] = useState(true);
+  const [spotRect, setSpotRect] = useState<{ x: number; y: number; w: number; h: number } | null>(
+    null
+  );
   const panelRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ dx: number; dy: number } | null>(null);
+  const prevAiOpenRef = useRef(isAiOpen);
 
   const currentStepId = guideState?.stepId ?? 'connect-inbox';
   const currentStep = useMemo(() => getEmailGuideStep(currentStepId), [currentStepId]);
   const currentIndex = EMAIL_GUIDE_STEPS.findIndex((s) => s.id === currentStep.id);
+  const subSteps = currentStep.subSteps ?? [];
+  const activeSubStep = subSteps[activeSubStepIndex] ?? null;
+  const effectiveGuideAttr = activeSubStep?.targetGuideAttr ?? currentStep.targetGuideAttr;
 
   const isCurrentComplete = useMemo(
     () => (setupStatus ? currentStep.isComplete(setupStatus) : false),
@@ -494,9 +511,10 @@ export function EmailSetupGuide() {
     prevCompleteRef.current = isCurrentComplete;
   }, [currentStep.order, currentStep.title, isCoachOpen, isCurrentComplete, setupStatus]);
 
-  // Reset expanded KB drawer when changing steps
+  // Reset expanded KB drawer & sub-step index when changing steps
   useEffect(() => {
     setExpandedKb(false);
+    setActiveSubStepIndex(0);
   }, [currentStep.id]);
 
   // Close/minimize on Escape while Coach is open
@@ -510,6 +528,58 @@ export function EmailSetupGuide() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isCoachOpen, minimizeCoach]);
+
+  // Auto-minimize when ScalePods AI Drawer opens
+  useEffect(() => {
+    if (!prevAiOpenRef.current && isAiOpen && isCoachOpen) {
+      minimizeCoach();
+    }
+    prevAiOpenRef.current = isAiOpen;
+  }, [isAiOpen, isCoachOpen, minimizeCoach]);
+
+  // Observe open modals ([role="dialog"][data-state="open"] or [data-email-modal="true"]) so coach auto-yields
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const checkModals = () => {
+      if (isWelcomeOpen) {
+        setHasOpenModal(false);
+        return;
+      }
+      const openDialog = document.querySelector(
+        '[role="dialog"][data-state="open"]:not([data-email-guide-welcome="true"]), [data-email-modal="true"]'
+      );
+      setHasOpenModal(Boolean(openDialog));
+    };
+    checkModals();
+    const observer = new MutationObserver(checkModals);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-state', 'data-email-modal'],
+    });
+    return () => observer.disconnect();
+  }, [isWelcomeOpen]);
+
+  // Auto-shift dockSide away from [data-guide] target bounding boxes when not manually dragged
+  useEffect(() => {
+    if (!isCoachOpen || hasOpenModal || pos !== null || typeof window === 'undefined') return;
+    const timer = window.setTimeout(() => {
+      const targetEl = document.querySelector<HTMLElement>(
+        `[data-guide~="${effectiveGuideAttr}"]`
+      );
+      if (!targetEl) return;
+      const rect = targetEl.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return;
+      const centerX = rect.left + rect.width / 2;
+      if (centerX > window.innerWidth * 0.55) {
+        setDockSide('left');
+      } else if (centerX < window.innerWidth * 0.45) {
+        setDockSide('right');
+      }
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [effectiveGuideAttr, isCoachOpen, hasOpenModal, pos]);
 
   const linkedArticles = useMemo(
     () =>
@@ -547,6 +617,7 @@ export function EmailSetupGuide() {
   };
 
   const handleAskAi = () => {
+    minimizeCoach();
     openCopilot();
     window.setTimeout(() => {
       window.dispatchEvent(
@@ -557,13 +628,81 @@ export function EmailSetupGuide() {
     }, 80);
   };
 
+  const toggleDockSide = () => {
+    setPos(null);
+    setDockSide((prev) => (prev === 'right' ? 'left' : 'right'));
+  };
+
   const allDone = completedCount >= totalSteps;
+  const showExpandedCoach = isCoachOpen && !hasOpenModal;
+  const showSpotlight = showExpandedCoach && spotlightEnabled && !isAiOpen;
+  const showMinimizedDock =
+    (guideState?.status === 'minimized' || (isCoachOpen && hasOpenModal)) && !isWelcomeOpen;
+
+  // Measure [data-guide="<activeTargetAttr>"] bounding box dynamically for non-blocking SVG spotlight
+  useEffect(() => {
+    if (!showSpotlight || typeof document === 'undefined') {
+      setSpotRect(null);
+      return;
+    }
+
+    let rafId = 0;
+    let lastKey = '';
+
+    const measure = () => {
+      const targetEl = document.querySelector<HTMLElement>(
+        `[data-guide~="${effectiveGuideAttr}"]`
+      );
+      if (!targetEl) {
+        if (lastKey !== 'none') {
+          lastKey = 'none';
+          setSpotRect(null);
+        }
+      } else {
+        const r = targetEl.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) {
+          if (lastKey !== 'none') {
+            lastKey = 'none';
+            setSpotRect(null);
+          }
+        } else {
+          const pad = 6;
+          const next = {
+            x: Math.round(r.left - pad),
+            y: Math.round(r.top - pad),
+            w: Math.round(r.width + pad * 2),
+            h: Math.round(r.height + pad * 2),
+          };
+          const key = `${next.x},${next.y},${next.w},${next.h}`;
+          if (key !== lastKey) {
+            lastKey = key;
+            setSpotRect(next);
+          }
+        }
+      }
+      rafId = window.requestAnimationFrame(measure);
+    };
+
+    measure();
+    const onViewportChange = () => measure();
+    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('scroll', onViewportChange, true);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', onViewportChange);
+      window.removeEventListener('scroll', onViewportChange, true);
+    };
+  }, [effectiveGuideAttr, showSpotlight]);
 
   return (
     <>
       {/* Brand-New User Welcome Dialog */}
       <Dialog open={isWelcomeOpen} onOpenChange={(open) => !open && dismissWelcome()}>
-        <DialogContent className="bg-[#141821] text-slate-100 border border-white/[0.08] shadow-2xl z-[120] max-w-lg p-6">
+        <DialogContent
+          data-email-guide-welcome="true"
+          className="bg-[#141821] text-slate-100 border border-white/[0.08] shadow-2xl z-[120] max-w-lg p-6"
+        >
           <DialogHeader>
             <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600/20 border border-blue-500/30 text-blue-300">
               <Sparkles className="w-5 h-5" />
@@ -607,18 +746,66 @@ export function EmailSetupGuide() {
             </button>
             <button
               type="button"
-              onClick={startGuidedSetup}
+              onClick={() => {
+                setSpotlightEnabled(true);
+                startGuidedSetup();
+              }}
               className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#0A84FF] hover:bg-blue-500 text-xs font-semibold text-white transition-colors"
             >
-              Start Guided Setup
+              Start Guided Setup with Spotlight
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
+      {/* Non-Blocking Cinematic Spotlight Dim Layer (100% pass-through clicks, z-[25] < z-50 modals) */}
+      {showSpotlight && (
+        <svg
+          className="pointer-events-none fixed inset-0 z-[25] h-full w-full transition-opacity duration-300"
+          aria-hidden="true"
+        >
+          <defs>
+            <mask id="email-guide-spotlight-mask">
+              <rect width="100%" height="100%" fill="white" />
+              {spotRect && (
+                <rect
+                  x={spotRect.x}
+                  y={spotRect.y}
+                  width={spotRect.w}
+                  height={spotRect.h}
+                  rx={12}
+                  fill="black"
+                  className="transition-all duration-300"
+                />
+              )}
+            </mask>
+          </defs>
+          <rect
+            width="100%"
+            height="100%"
+            fill="rgba(3, 5, 10, 0.56)"
+            mask="url(#email-guide-spotlight-mask)"
+          />
+          {spotRect && (
+            <rect
+              x={spotRect.x}
+              y={spotRect.y}
+              width={spotRect.w}
+              height={spotRect.h}
+              rx={12}
+              fill="none"
+              stroke={isCurrentComplete ? '#34D399' : '#6366F1'}
+              strokeWidth={2}
+              strokeOpacity={0.9}
+              className="transition-all duration-300"
+            />
+          )}
+        </svg>
+      )}
+
       {/* Non-Blocking Floating Interactive Coach Card */}
-      {isCoachOpen && (
+      {showExpandedCoach && (
         <aside
           ref={panelRef}
           aria-label="Email Setup Guide"
@@ -627,7 +814,11 @@ export function EmailSetupGuide() {
               ? { left: pos.x, top: pos.y, right: 'auto', bottom: 'auto' }
               : undefined
           }
-          className="fixed bottom-4 left-3 right-3 md:bottom-auto md:left-auto md:top-[76px] md:right-6 md:w-[392px] z-[60] max-h-[calc(100vh-160px)] flex flex-col rounded-2xl bg-[#141821] text-slate-100 border border-white/[0.08] shadow-2xl overflow-hidden"
+          className={`fixed bottom-4 left-3 right-3 md:bottom-auto md:top-[124px] md:w-[360px] z-[35] max-h-[calc(100vh-220px)] flex flex-col rounded-2xl bg-[#141821] text-slate-100 border border-white/[0.08] shadow-2xl overflow-hidden ${
+            dockSide === 'left'
+              ? 'md:left-[272px] md:right-auto'
+              : 'md:left-auto md:right-6'
+          }`}
         >
           {/* Sticky Draggable Header */}
           <div
@@ -659,6 +850,33 @@ export function EmailSetupGuide() {
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSpotlightEnabled((prev) => !prev)}
+                aria-pressed={spotlightEnabled}
+                aria-label={spotlightEnabled ? 'Disable Spotlight focus' : 'Enable Spotlight focus'}
+                title={spotlightEnabled ? 'Spotlight focus: ON' : 'Spotlight focus: OFF'}
+                className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+                  spotlightEnabled
+                    ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
+                    : 'text-zinc-400 hover:bg-white/[0.06] hover:text-white'
+                }`}
+              >
+                <Scan className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={toggleDockSide}
+                aria-label={dockSide === 'right' ? 'Dock guide left' : 'Dock guide right'}
+                title={dockSide === 'right' ? 'Dock left' : 'Dock right'}
+                className="hidden md:inline-flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 hover:bg-white/[0.06] hover:text-white transition-colors"
+              >
+                {dockSide === 'right' ? (
+                  <PanelLeft className="w-3.5 h-3.5" />
+                ) : (
+                  <PanelRight className="w-3.5 h-3.5" />
+                )}
+              </button>
               <button
                 type="button"
                 onClick={() => void refreshStatus(true)}
@@ -760,7 +978,7 @@ export function EmailSetupGuide() {
                       variant="outline"
                       className="shrink-0 bg-rose-500/15 text-rose-300 border-rose-500/30 text-[10px]"
                     >
-                      Needs Reconnect
+                      {currentStep.id === 'connect-inbox' ? 'Needs Reconnect' : 'Needs Inbox'}
                     </Badge>
                   ) : isCurrentComplete ? (
                     <Badge
@@ -783,7 +1001,69 @@ export function EmailSetupGuide() {
 
                 {attentionWarning && (
                   <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-200">
-                    {attentionWarning} — open Email Accounts to re-authorize.
+                    {attentionWarning}
+                    {currentStep.id === 'connect-inbox' ? ' — open Email Accounts to re-authorize.' : ''}
+                  </div>
+                )}
+
+                {/* Interactive Sub-Step Navigator */}
+                {subSteps.length > 0 && activeSubStep && (
+                  <div className="rounded-xl bg-[#0E1117] border border-white/[0.08] p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Sub-Steps
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-400 tabular-nums">
+                        {activeSubStepIndex + 1}/{subSteps.length}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {subSteps.map((sub, idx) => {
+                        const isSubActive = idx === activeSubStepIndex;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveSubStepIndex(idx);
+                              if (sub.targetSubTab) {
+                                emitCampaignSubTab(sub.targetSubTab);
+                              }
+                            }}
+                            className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors ${
+                              isSubActive
+                                ? 'bg-blue-600/20 border-blue-500/50 text-blue-200'
+                                : 'bg-white/[0.03] border-white/[0.08] text-zinc-400 hover:text-white hover:bg-white/[0.06]'
+                            }`}
+                          >
+                            {sub.title}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="rounded-lg bg-[#141821] border border-white/[0.08] p-2.5 space-y-2">
+                      <p className="text-xs font-medium text-white">{activeSubStep.title}</p>
+                      <p className="text-[11px] text-zinc-300 leading-relaxed">
+                        {activeSubStep.detail}
+                      </p>
+                      {activeSubStepIndex < subSteps.length - 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextIdx = activeSubStepIndex + 1;
+                            const nextSub = subSteps[nextIdx];
+                            setActiveSubStepIndex(nextIdx);
+                            if (nextSub?.targetSubTab) {
+                              emitCampaignSubTab(nextSub.targetSubTab);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-300 hover:text-blue-200 transition-colors"
+                        >
+                          Next Sub-Step
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -806,36 +1086,60 @@ export function EmailSetupGuide() {
                 </div>
 
                 {/* Hybrid Manual Confirmation Checkbox (Steps 2 & 6) */}
-                {currentStep.manualConfirm && setupStatus && (
-                  <label className="flex items-center gap-2.5 rounded-xl bg-[#0E1117] border border-white/[0.08] px-3 py-2.5 cursor-pointer hover:border-white/15 transition-colors">
-                    <Checkbox
-                      checked={setupStatus.manualFlags[currentStep.manualConfirm.flag]}
-                      onCheckedChange={(checked) =>
-                        void toggleManualFlag(
-                          currentStep.manualConfirm!.flag,
-                          checked === true
-                        )
-                      }
-                    />
-                    <span className="text-xs text-zinc-200">
-                      {currentStep.manualConfirm.label}
-                    </span>
-                  </label>
-                )}
+                {currentStep.manualConfirm && setupStatus && (() => {
+                  const isUniboxLocked =
+                    currentStep.id === 'unibox-ai' &&
+                    setupStatus.campaigns.active === 0 &&
+                    setupStatus.messaging.outboundSent === 0;
+                  return (
+                    <div className="space-y-1.5">
+                      <label
+                        className={`flex items-center gap-2.5 rounded-xl bg-[#0E1117] border border-white/[0.08] px-3 py-2.5 transition-colors ${
+                          isUniboxLocked
+                            ? 'opacity-50 cursor-not-allowed'
+                            : 'cursor-pointer hover:border-white/15'
+                        }`}
+                      >
+                        <Checkbox
+                          disabled={isUniboxLocked}
+                          checked={setupStatus.manualFlags[currentStep.manualConfirm.flag]}
+                          onCheckedChange={(checked) => {
+                            if (isUniboxLocked) return;
+                            void toggleManualFlag(
+                              currentStep.manualConfirm!.flag,
+                              checked === true
+                            );
+                          }}
+                        />
+                        <span className="text-xs text-zinc-200">
+                          {currentStep.manualConfirm.label}
+                        </span>
+                      </label>
+                      {isUniboxLocked && (
+                        <p className="text-[11px] text-amber-300/90 px-1">
+                          Launch your first campaign in Step 5 to unlock final Unibox sign-off.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Primary Jump + Highlight Action */}
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      if (activeSubStep?.targetSubTab) {
+                        emitCampaignSubTab(activeSubStep.targetSubTab);
+                      }
                       navigateToStepTarget(
                         currentStep.targetTab,
-                        currentStep.targetGuideAttr
-                      )
-                    }
+                        effectiveGuideAttr
+                      );
+                    }}
                     className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[#0A84FF] hover:bg-blue-500 text-xs font-semibold text-white transition-colors"
                   >
-                    {currentStep.actionLabel}
+                    {activeSubStep?.actionLabel || currentStep.actionLabel}
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
 
@@ -849,6 +1153,36 @@ export function EmailSetupGuide() {
                     </Link>
                   )}
                 </div>
+
+                {/* Resource Quick Links (In-App Tabs & External Consoles) */}
+                {currentStep.resourceLinks && currentStep.resourceLinks.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {currentStep.resourceLinks.map((resLink) =>
+                      resLink.external ? (
+                        <a
+                          key={resLink.href}
+                          href={resLink.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-medium text-zinc-200 transition-colors"
+                        >
+                          <span>{resLink.label}</span>
+                          <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" />
+                        </a>
+                      ) : (
+                        <button
+                          key={`${resLink.label}-${resLink.href}`}
+                          type="button"
+                          onClick={() => navigateInApp(resLink.href)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/25 text-[11px] font-medium text-blue-200 transition-colors"
+                        >
+                          <span>{resLink.label}</span>
+                          <ArrowRight className="w-3 h-3 shrink-0" />
+                        </button>
+                      )
+                    )}
+                  </div>
+                )}
 
                 {/* Secondary Helpers: Read Full Guide + Ask ScalePods AI */}
                 <div className="flex items-center gap-2">
@@ -885,7 +1219,7 @@ export function EmailSetupGuide() {
                         <p className="text-xs font-semibold text-white">{article.title}</p>
                         <div className="text-xs text-zinc-300 leading-relaxed">
                           <SafeAiMarkdown
-                            content={article.content_md}
+                            content={linkifyInternalDashboardRoutes(article.content_md)}
                             onNavigateInternal={(route: string) => navigateInApp(route)}
                           />
                         </div>
@@ -960,6 +1294,25 @@ export function EmailSetupGuide() {
             )}
           </div>
         </aside>
+      )}
+
+      {/* Compact Minimized Dock Chip */}
+      {showMinimizedDock && (
+        <div className="fixed bottom-20 left-4 md:bottom-5 md:left-[272px] z-30 flex items-center gap-2 rounded-full bg-[#141821] text-slate-100 border border-white/[0.08] px-3 py-1.5 shadow-xl">
+          <Compass className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+          <span className="text-xs font-medium text-white truncate max-w-[200px] tabular-nums">
+            Step {currentStep.order}/{totalSteps}: {currentStep.title}
+          </span>
+          <button
+            type="button"
+            onClick={() => selectStep(currentStep.id)}
+            aria-label="Expand setup guide"
+            className="inline-flex items-center gap-1 rounded-full bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 px-2 py-0.5 text-[11px] font-medium text-blue-200 transition-colors"
+          >
+            <Maximize2 className="w-3 h-3" />
+            Expand
+          </button>
+        </div>
       )}
     </>
   );

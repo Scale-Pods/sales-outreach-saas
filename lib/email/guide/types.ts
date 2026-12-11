@@ -26,6 +26,21 @@ export interface EmailGuideState {
   updatedAt: string;
 }
 
+export interface EmailGuideSubStep {
+  id: string;
+  title: string;
+  detail: string;
+  targetGuideAttr?: string;
+  targetSubTab?: string;
+  actionLabel?: string;
+}
+
+export interface EmailGuideResourceLink {
+  label: string;
+  href: string;
+  external?: boolean;
+}
+
 export interface EmailSetupManualFlags {
   dnsVerified: boolean;
   uniboxReviewed: boolean;
@@ -49,6 +64,8 @@ export interface EmailSetupStatus {
   campaigns: {
     total: number;
     withSteps: number;
+    withInboxes: number;
+    readyToLaunch: number;
     active: number;
   };
   messaging: {

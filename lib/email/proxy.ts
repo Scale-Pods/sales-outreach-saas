@@ -76,8 +76,9 @@ export function applySecurityHeaders(res: NextResponse, pathname: string): NextR
   );
   const isApiRoute = pathname.startsWith('/api/');
   const isHtmlInvoiceEndpoint = /^\/api\/email\/razorpay\/invoices\/[^/]+\/download$/.test(pathname);
+  const isHtmlUnsubscribeEndpoint = pathname === '/api/email/unsubscribe';
   const isMediaStreamEndpoint = pathname.startsWith('/api/voice/recordings/');
-  if (isApiRoute && !isHtmlInvoiceEndpoint && !isMediaStreamEndpoint) {
+  if (isApiRoute && !isHtmlInvoiceEndpoint && !isHtmlUnsubscribeEndpoint && !isMediaStreamEndpoint) {
     res.headers.set('Content-Security-Policy', STRICT_API_CSP);
   } else {
     res.headers.set('Content-Security-Policy', BROWSER_CSP);

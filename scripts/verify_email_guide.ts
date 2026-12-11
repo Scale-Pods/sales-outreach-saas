@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { BUNDLED_HELP_ARTICLES } from '../lib/ai/kb/articles';
-import { EMAIL_GUIDE_STEPS, countCompletedEmailSteps } from '../lib/email/guide/steps';
+import {
+  EMAIL_GUIDE_STEPS,
+  countCompletedEmailSteps,
+  linkifyInternalDashboardRoutes,
+} from '../lib/email/guide/steps';
 import {
   clearEmailSetupStatusCache,
   getEmailSetupStatus,
@@ -22,7 +26,7 @@ function makeEmptyStatus(): EmailSetupStatus {
     inboxes: { total: 0, active: 0, needsAttention: 0, dnsHealthyCount: 0 },
     trackingDomains: { total: 0, verified: 0 },
     leads: { total: 0, inCampaigns: 0 },
-    campaigns: { total: 0, withSteps: 0, active: 0 },
+    campaigns: { total: 0, withSteps: 0, withInboxes: 0, readyToLaunch: 0, active: 0 },
     messaging: { outboundSent: 0, inboundReplies: 0 },
     aiAgents: { configured: 0 },
     manualFlags: { dnsVerified: false, uniboxReviewed: false },
@@ -44,8 +48,45 @@ async function run() {
     for (const slug of step.kbArticleSlugs) {
       assert.ok(kbSlugs.has(slug), `Step ${step.id} references unknown KB slug: ${slug}`);
     }
+    if (step.subSteps) {
+      const subIds = new Set<string>();
+      for (const sub of step.subSteps) {
+        assert.ok(sub.id && !subIds.has(sub.id), `Duplicate or empty subStep id: ${sub.id}`);
+        subIds.add(sub.id);
+      }
+    }
+    if (step.resourceLinks) {
+      for (const link of step.resourceLinks) {
+        if (link.href.startsWith('https://')) {
+          assert.equal(
+            link.external,
+            true,
+            `External resourceLink "${link.label}" must set external: true`
+          );
+        } else {
+          assert.ok(
+            link.href.startsWith('/dashboard/'),
+            `Internal resourceLink "${link.label}" must start with /dashboard/`
+          );
+        }
+      }
+    }
   }
-  console.log('✓ Test 1 passed: All 6 steps have valid EmailApp tabs and verified KB slugs.');
+  const linkified = linkifyInternalDashboardRoutes(
+    'Open **Email Accounts** (`/dashboard/email?tab=fleet`) or `/dashboard/email?tab=campaigns`.'
+  );
+  assert.ok(
+    !linkified.includes('(`/dashboard/email?tab=fleet`)') &&
+      linkified.includes('[Open Email Accounts](/dashboard/email?tab=fleet)') &&
+      linkified.includes('[Open Campaigns](/dashboard/email?tab=campaigns)'),
+    `Expected linkified markdown links, got: ${linkified}`
+  );
+  const campaignStep = EMAIL_GUIDE_STEPS.find((s) => s.id === 'create-campaign');
+  assert.ok(
+    campaignStep?.subSteps && campaignStep.subSteps.length >= 4,
+    'Step 4 (create-campaign) must include >= 4 guided subSteps'
+  );
+  console.log('✓ Test 1 passed: All 6 steps have valid EmailApp tabs, verified KB slugs, and unique subSteps.');
 
   // 2. Step completion logic across empty, partial, manual flags, and full workspace
   const empty = makeEmptyStatus();
@@ -63,28 +104,53 @@ async function run() {
     'Partial workspace (inbox + dnsVerified + leads) should have 3/6'
   );
 
-  const manualUnibox: EmailSetupStatus = {
+  // Campaign draft with steps but 0 inboxes must NOT complete Step 4
+  const draftNoInbox: EmailSetupStatus = {
     ...partial,
+    campaigns: { total: 1, withSteps: 1, withInboxes: 0, readyToLaunch: 0, active: 0 },
+  };
+  assert.equal(
+    countCompletedEmailSteps(draftNoInbox),
+    3,
+    'Campaign with 0 inboxes must NOT complete Step 4'
+  );
+
+  // Default AI agent config or uniboxReviewed before launch must NOT complete Step 6
+  const unlaunchedWithAgent: EmailSetupStatus = {
+    ...partial,
+    campaigns: { total: 1, withSteps: 1, withInboxes: 1, readyToLaunch: 1, active: 0 },
+    aiAgents: { configured: 1 },
     manualFlags: { dnsVerified: true, uniboxReviewed: true },
   };
   assert.equal(
-    countCompletedEmailSteps(manualUnibox),
+    countCompletedEmailSteps(unlaunchedWithAgent),
     4,
-    'Manual uniboxReviewed flag should complete step 6 (4/6)'
+    'Step 6 must stay incomplete until a campaign is active or outbound email sent'
+  );
+
+  // Once campaign is launched + reviewed, Step 6 completes (Step 4 + Step 5 + Step 6 = 6/6)
+  const launchedAndReviewed: EmailSetupStatus = {
+    ...unlaunchedWithAgent,
+    campaigns: { total: 1, withSteps: 1, withInboxes: 1, readyToLaunch: 1, active: 1 },
+  };
+  assert.equal(
+    countCompletedEmailSteps(launchedAndReviewed),
+    6,
+    'Step 6 should complete once launched and reviewed'
   );
 
   const full: EmailSetupStatus = {
     inboxes: { total: 2, active: 2, needsAttention: 0, dnsHealthyCount: 1 },
     trackingDomains: { total: 1, verified: 1 },
     leads: { total: 50, inCampaigns: 20 },
-    campaigns: { total: 1, withSteps: 1, active: 1 },
+    campaigns: { total: 1, withSteps: 1, withInboxes: 1, readyToLaunch: 1, active: 1 },
     messaging: { outboundSent: 15, inboundReplies: 2 },
     aiAgents: { configured: 1 },
     manualFlags: { dnsVerified: false, uniboxReviewed: false },
     checkedAt: new Date().toISOString(),
   };
   assert.equal(countCompletedEmailSteps(full), 6, 'Live workspace should have 6/6');
-  console.log('✓ Test 2 passed: Completion logic verified (0/6, partial, manual flags, 6/6).');
+  console.log('✓ Test 2 passed: Completion logic verified (0/6, no-inbox block, pre-launch Step 6 block, 6/6).');
 
   // 3. Guide state PATCH validation (reopen/replay allowed, invalid rejected)
   const completedState: EmailGuideState = {
