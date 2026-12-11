@@ -3,7 +3,7 @@
 import { Pager, usePaged } from "@/components/ui/pager";
 
 import { confirmDialog } from "@/components/platform/dialogs";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Bot, Copy, ExternalLink, LayoutTemplate, ListChecks, Phone, PhoneCall, Plus, Rocket, Sparkles, Trash2, Waves, Wand2 } from "lucide-react";
 import { Badge, Button, ChoiceCard, Page, PageHeader, ProviderTile, StatCard, Tabs, toast } from "@/components/saas/ui";
 import { AgentWizard } from "@/components/voice/studio/agent-wizard";
@@ -225,8 +225,15 @@ function TemplatesGallery({ busy, onUse }: { busy: string | null; onUse: (id: st
     const [cat, setCat] = useState("All");
     const [open, setOpen] = useState<string | null>(null);
     const list = TEMPLATES.filter((t) => cat === "All" || t.category === cat);
+    // two rows of three at a time; picking another category starts again at page 1
+    const { rows, pager } = usePaged(list, 6, cat);
+    const top = useRef<HTMLDivElement>(null);
+    const toPage = (n: number) => {
+        pager.onPage(n);
+        top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
     return (
-        <div className="space-y-4" data-guide="template">
+        <div ref={top} className="scroll-mt-4 space-y-4" data-guide="template">
             <p className="text-[13px]" style={{ color: "var(--text-2)" }}>
                 Click <b className="text-fg">Use template</b> and you get a complete agent: call script, first message, voicemail message, voice, tools and the matching call-analysis preset. Your company name is filled in from your workspace, and everything stays editable.
             </p>
@@ -244,7 +251,7 @@ function TemplatesGallery({ busy, onUse }: { busy: string | null; onUse: (id: st
                 ))}
             </div>
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {list.map((t) => {
+                {rows.map((t) => {
                     const vars = extractVariables({ firstMessage: t.config.firstMessage ?? "", systemPrompt: t.config.systemPrompt ?? "", voicemailMessage: t.config.voicemailMessage ?? "" }).filter((v) => !["agent_name", "business_name"].includes(v));
                     const preset = presetById(t.analysisPreset);
                     return (
@@ -277,6 +284,7 @@ function TemplatesGallery({ busy, onUse }: { busy: string | null; onUse: (id: st
                     );
                 })}
             </div>
+            <Pager {...pager} onPage={toPage} className="!pt-0" />
             <TemplatePreviewModal template={TEMPLATES.find((t) => t.id === open) ?? null} open={!!open} onClose={() => setOpen(null)} busy={!!open && busy === open} onUse={(id) => (onUse(id), setOpen(null))} />
         </div>
     );
