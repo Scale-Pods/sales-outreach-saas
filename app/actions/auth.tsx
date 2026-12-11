@@ -44,7 +44,13 @@ async function linkOrigin() {
 async function sendVerification(userId: string, email: string) {
     const token = await signLink('verify-email', { sub: userId, email }, '24h');
     const url = `${await linkOrigin()}/auth/verify?token=${encodeURIComponent(token)}`;
-    return sendLink(email, 'Confirm your ScalePods email', 'Confirm your email address to finish creating your ScalePods account.', 'Confirm my email', url, 'The link works for 24 hours. If you did not sign up, ignore this email.');
+    return sendLink(email, 'Confirm your ScalePods email', {
+        heading: 'Confirm your email address',
+        intro: 'Thanks for signing up. Confirm that this address is yours to finish creating your ScalePods account.',
+        button: 'Confirm my email',
+        url,
+        note: 'This link works for 24 hours. If you did not sign up, you can safely ignore this email.',
+    });
 }
 
 export async function login(prevState: any, formData: FormData) {
@@ -215,7 +221,13 @@ export async function forgotPassword(prevState: any, formData: FormData) {
             await auth.patchMetadata(found.id, { pw_reset: nonce });
             const token = await signLink('password-reset', { sub: found.id, email, nonce }, '30m');
             const url = `${await linkOrigin()}/reset-password?token=${encodeURIComponent(token)}`;
-            await sendLink(email, 'Reset your ScalePods password', 'Someone asked to reset the password for this ScalePods account.', 'Choose a new password', url, 'The link works once, for 30 minutes. If it was not you, ignore this email.');
+            await sendLink(email, 'Reset your ScalePods password', {
+                heading: 'Reset your password',
+                intro: 'We received a request to reset the password for your ScalePods account. Use the button below to choose a new one.',
+                button: 'Choose a new password',
+                url,
+                note: 'This link works once, for 30 minutes. If you did not ask for it, ignore this email and your password stays the same.',
+            });
         }
         return { success: true };
     } catch (err) {

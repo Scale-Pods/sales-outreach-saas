@@ -1,5 +1,6 @@
 import { SignJWT, jwtVerify } from "jose";
 import { authSecret } from "@/lib/demo-auth";
+import { renderActionEmail, type ActionEmail } from "./email-template";
 import { mailConfigured, sendMail } from "./mailer";
 
 /** Links that prove someone owns an email address (confirm a new account, reset a password). */
@@ -21,21 +22,13 @@ export async function readLink(purpose: Purpose, token: string): Promise<Record<
 /** Without a mail provider, links are only ever printed to the local server log, never sent to the browser. */
 export const canDeliverLinks = () => mailConfigured() || process.env.NODE_ENV !== "production";
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-
-export async function sendLink(to: string, subject: string, intro: string, button: string, url: string, note: string): Promise<boolean> {
+export async function sendLink(to: string, subject: string, email: ActionEmail): Promise<boolean> {
     if (!mailConfigured()) {
         if (process.env.NODE_ENV === "production") return false;
-        console.info(`[auth] ${subject} (no mail provider, link shown here only): ${url}`);
+        console.info(`[auth] ${subject} (no mail provider, link shown here only): ${email.url}`);
         return true;
     }
-    return sendMail({
-        to,
-        subject,
-        html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#111">
-<p>${esc(intro)}</p>
-<p><a href="${esc(url)}" style="display:inline-block;background:#1D5BD6;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">${esc(button)}</a></p>
-<p style="color:#666">${esc(note)}</p>
-<p style="color:#666;word-break:break-all">${esc(url)}</p></div>`,
-    });
+    // Images must come from a public address, which a link to localhost is not.
+    const siteUrl = process.env.NEXT_PUBLIC_APP_URL || new URL(email.url).origin;
+    return sendMail({ to, subject, html: renderActionEmail({ ...email, to, siteUrl }) });
 }
