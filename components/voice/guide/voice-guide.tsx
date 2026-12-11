@@ -20,7 +20,7 @@
  *    "Next" unlocks once the step is actually done.
  *  - Pages not reached yet stay locked in the sidebar until the tour ends or is skipped.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { LifeBuoy, ArrowLeft, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronUp, Circle, ExternalLink, Loader2, PartyPopper, Sparkles, X } from "lucide-react";
@@ -495,6 +495,11 @@ function useLive(enabled: boolean) {
     return { live, checking, ready };
 }
 
+const onHelpToggle = (changed: () => void) => {
+    window.addEventListener("scalepods:help-toggle", changed);
+    return () => window.removeEventListener("scalepods:help-toggle", changed);
+};
+
 function Coach({
     state,
     setState,
@@ -518,26 +523,14 @@ function Coach({
     const [spot, setSpot] = useState<Rect[]>([]);
     const panel = useMovablePanel(spot, step.id);
     const [askSkip, setAskSkip] = useState(false);
+    // ScalePods AI or a support ticket is open: the guide steps aside until it closes
+    const helpOpen = useSyncExternalStore(onHelpToggle, () => document.body.hasAttribute("data-help-open"), () => false);
 
     const results = (step.checks ?? []).map((c) => c.ok(live));
     const done = step.check ? step.check(live) : step.checks ? results.every((r) => r === true) : false;
-    const canNext = !isTask || done || confirmed;
-
-    // a step made only of several confirmations moves on once they are all ticked (here or on the page)
-    const wasConfirmed = useRef(confirmed);
-    useEffect(() => {
-        if (step.confirms && confirmed && !wasConfirmed.current) {
-            wasConfirmed.current = true;
-            const t = setTimeout(() => go(idx + 1), 1400);
-            return () => clearTimeout(t);
-        }
-        wasConfirmed.current = confirmed;
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [confirmed, step.id]);
-    useEffect(() => {
-        wasConfirmed.current = confirmed;
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [step.id]);
+    // a step the user has already been past: they may walk back and forth freely
+    const revisiting = idx < state.maxStep;
+    const canNext = !isTask || done || confirmed || revisiting;
 
     // tell the page which step the guide is on (Agent studio opens the matching card)
     useEffect(() => {
@@ -560,21 +553,19 @@ function Coach({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [step.id, done, idx]);
 
-    // steps the app can detect move on by themselves, so there is never a second "Next" to hunt for
-    const wasDone = useRef(done);
+    // Move on by itself only when the step gets completed while the user is on it. Arriving on a step
+    // that is already done (Back, or Next into finished work) must leave them there.
+    const complete = (!!(step.check || step.checks) && !step.manualNext && done) || (!!step.confirms && confirmed);
+    const seen = useRef({ id: "", complete: false });
     useEffect(() => {
-        if ((step.check || step.checks) && !step.manualNext && done && !wasDone.current) {
-            const t = setTimeout(() => go(idx + 1), 1400);
-            wasDone.current = done;
-            return () => clearTimeout(t);
-        }
-        wasDone.current = done;
+        if (isTask && !ready) return; // real progress not read yet
+        const before = seen.current;
+        seen.current = { id: step.id, complete };
+        if (before.id !== step.id || before.complete || !complete || revisiting) return;
+        const t = setTimeout(() => go(idx + 1), 1400);
+        return () => clearTimeout(t);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [done, step.id]);
-    useEffect(() => {
-        wasDone.current = step.check || step.checks ? done : false;
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [step.id]);
+    }, [step.id, complete, ready]);
 
     // keep the user on the page the current step is about
     const target = step.href + (step.hash ? `#${step.hash}` : "");
@@ -677,10 +668,10 @@ function Coach({
 
     return (
         <>
-        {!minimised && !askSkip ? <Spotlight id={step.id} tour={step.phase === "Tour"} nav={step.nav} onRects={setSpot} /> : <SpotReset onReset={() => setSpot([])} />}
+        {!minimised && !askSkip && !helpOpen ? <Spotlight id={step.id} tour={step.phase === "Tour"} nav={step.nav} onRects={setSpot} /> : <SpotReset onReset={() => setSpot([])} />}
         <div
             ref={panel.ref}
-            className="fixed bottom-4 left-4 right-4 z-[300] sm:bottom-auto sm:left-auto sm:right-6 sm:top-[76px] sm:w-[380px]"
+            className={`fixed bottom-4 left-4 right-4 z-[300] sm:bottom-auto sm:left-auto sm:right-6 sm:top-[76px] sm:w-[380px] ${helpOpen ? "!hidden" : ""}`}
             role="dialog"
             aria-label="Voice guide"
             style={{ filter: "drop-shadow(0 24px 50px rgba(0,0,0,0.55))", ...panel.style }}
@@ -1008,22 +999,24 @@ function Spotlight({ id, tour, nav, onRects }: { id: string; tour?: boolean; nav
         let last = "";
         let lastToast = 0;
         // bring the highlighted part into view once; on small screens it is often below the fold
-        let revealAt = tour ? 0 : performance.now() + 1500; // after pages have loaded and settled
+        // twice: right away, and again once late content (numbers, countries) has pushed things around
+        const reveals = tour ? [] : [performance.now() + 450, performance.now() + 1700];
         const tick = () => {
             const mainEl = document.querySelector("main");
             const main = mainEl?.getBoundingClientRect();
             const found = Array.from(document.querySelectorAll<HTMLElement>(sel))
                 .map((e) => ({ e, r: e.getBoundingClientRect() }))
                 .filter(({ r }) => r.width > 0 && r.height > 0);
-            if (revealAt && found.length && performance.now() > revealAt) {
-                revealAt = 0;
+            if (reveals.length && found.length && performance.now() > reveals[0]) {
+                reveals.shift();
                 const { e, r } = found[0];
                 e.style.scrollMarginTop = "76px"; // clear of the sticky header
                 const phone = window.innerWidth < 640;
-                const limit = window.innerHeight * (phone ? 0.4 : 0.85);
                 // short laptop screens: lift a low target to the top so the guide can sit underneath it
                 const short = !phone && window.innerHeight < 760 && r.bottom > window.innerHeight * 0.5;
-                if (mainEl?.contains(e) && (short || r.top < (main?.top ?? 0) || r.top > limit)) {
+                const top = main?.top ?? 0;
+                const cutOff = r.bottom > window.innerHeight * (phone ? 0.5 : 1) && r.top > top + 40;
+                if (mainEl?.contains(e) && (short || r.top < top || cutOff)) {
                     e.scrollIntoView({ behavior: "smooth", block: phone || short || r.height > window.innerHeight * 0.6 ? "start" : "center" });
                 }
             }

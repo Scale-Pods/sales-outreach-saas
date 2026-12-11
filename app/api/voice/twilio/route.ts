@@ -1,6 +1,7 @@
 import { HttpError, handle, requireSession, requireWorkspace } from "@/lib/platform/api";
 import { storedCredential, twilio } from "@/lib/voice/vapi/server";
 import { listVoiceNumbers, saveNumber } from "@/lib/voice/twilio/records";
+import { numberUsage, releaseNumber } from "@/lib/voice/twilio/release";
 
 /**
  * Twilio helper for the voice setup flow. Credentials travel in the request body and are
@@ -9,6 +10,8 @@ import { listVoiceNumbers, saveNumber } from "@/lib/voice/twilio/records";
  *  - countries : countries + number types this account can buy
  *  - search    : available voice numbers for a country / type (Local, Mobile, TollFree)
  *  - buy       : purchase one number (charges the tenant's Twilio balance); AddressSid / BundleSid for regulated countries
+ *  - usage     : where one owned number is in use (live campaigns, agents, Vapi)
+ *  - release   : give a number back to Twilio; needs its last 4 digits, refused while a live campaign uses it
  *  - geo       : which countries this account may call (Twilio Voice Geo Permissions), for the given ISO codes
  *  - geo-set   : turn calling to one country on / off (regular numbers only; premium and toll-fraud ranges stay off),
  *                so users don't have to open Twilio Console → Voice → Geo permissions
@@ -65,6 +68,13 @@ export const POST = handle(async (req) => {
             numbers,
         };
     }
+
+    if (action === "usage") {
+        const { number, inVapi, activeCampaigns, agents } = await numberUsage(workspaceId, sid, token, String(extra.numberSid || ""));
+        return { number, inVapi, activeCampaigns, agents };
+    }
+
+    if (action === "release") return releaseNumber(workspaceId, sid, token, String(extra.numberSid || ""), String(extra.confirm || ""));
 
     if (action === "geo") {
         const codes = String(extra.countries || "IN,US,GB,AE,CA,AU")

@@ -10,6 +10,7 @@ import type { VapiNumber } from "@/lib/voice/vapi/client";
 import type { VoiceAgent } from "@/lib/voice/agents/templates";
 import { ComplianceBundles, ComplianceWizard, bundleStatus } from "./compliance-wizard";
 import type { Bundle, TwAddress } from "./compliance-wizard";
+import { TwilioOwnedNumbers, numbersChanged, useNumbersChanged } from "./twilio-numbers";
 
 const ACCENT = "#8B5CF6";
 
@@ -44,6 +45,9 @@ export function TwilioConnect({ onVerified }: { onVerified?: (s: TwilioStatus) =
         if (api.twilioConnected && !status) verify();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [api.twilioConnected]);
+    useNumbersChanged(() => {
+        if (api.twilioConnected) verify();
+    });
 
     return (
         <div className="space-y-4">
@@ -148,6 +152,7 @@ export function TwilioBuy({ onBought }: { onBought: (number: string) => void }) 
             setConfirm(null);
             setResults(null);
             onBought(r.number);
+            numbersChanged();
         } catch (e) {
             toast("Purchase failed", { description: (e as Error).message, tone: "error" });
         } finally {
@@ -262,9 +267,10 @@ export function TwilioBuy({ onBought }: { onBought: (number: string) => void }) 
                             </Button>
                         </>
                     )}
-                    <Callout tone="slate">Purchases can&apos;t be undone from ScalePods. To stop paying, release the number in the Twilio Console → Phone Numbers → Active numbers.</Callout>
+                    <Callout tone="slate">Purchases aren&apos;t refunded. To stop paying later, press <b>Release</b> next to the number under <b>Your Twilio numbers</b>.</Callout>
                 </div>
             </Modal>
+            <TwilioOwnedNumbers />
             <ComplianceWizard open={wizard} onClose={() => (setWizard(false), setBundleRefresh((n) => n + 1))} country={country} type={type} countryName={countryName} onSubmitted={() => setBundleRefresh((n) => n + 1)} />
         </div>
     );
@@ -423,6 +429,7 @@ export function VapiNumbersPanel({ agents }: { agents: VoiceAgent[] }) {
         load();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [api.vapiConnected]);
+    useNumbersChanged(load);
 
     if (!api.vapiConnected) {
         return <EmptyState icon={PhoneCall} title="Connect Vapi first" description="Phone numbers live in your Vapi account. Finish step 2 of Vapi setup, then come back here." />;
@@ -495,7 +502,7 @@ export function VapiNumbersPanel({ agents }: { agents: VoiceAgent[] }) {
                                                 icon={Trash2}
                                                 aria-label="Remove from Vapi"
                                                 onClick={async () => {
-                                                    if (!(await confirmDialog({ title: `Remove ${n.number} from Vapi?`, description: "It stays in your Twilio account.", confirmLabel: "Remove", danger: true }))) return;
+                                                    if (!(await confirmDialog({ title: `Remove ${n.number} from Vapi?`, description: "It stays in your Twilio account and keeps billing there. To stop paying, use Release under Your Twilio numbers below.", confirmLabel: "Remove", danger: true }))) return;
                                                     try {
                                                         await api.removeNumber(n.id);
                                                         load();

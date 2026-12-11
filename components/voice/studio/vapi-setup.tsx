@@ -10,6 +10,7 @@ import type { VapiNumber } from "@/lib/voice/vapi/client";
 import { usePersistentState } from "@/lib/saas/store";
 import type { VoiceAgent } from "@/lib/voice/agents/templates";
 import { TwilioBuy, TwilioConnect, TwilioImport } from "./twilio-flow";
+import { useNumbersChanged } from "./twilio-numbers";
 import { useGuideStep, useSetupFlags } from "@/lib/voice/setup/guide-bus";
 import { useCredentials } from "@/lib/saas/integrations";
 import { AiKeyCard } from "./ai-key-card";
@@ -27,7 +28,9 @@ const GUIDE_CARD: Record<string, number[]> = {
     template: [6],
     deploy: [6],
 };
-const guideIds = (n: number) => Object.keys(GUIDE_CARD).filter((k) => GUIDE_CARD[k].includes(n)).join(" ");
+// these steps point at one part of card 3 rather than the whole card, so the page moves with each of them
+const OWN_TARGET = ["twilio-key", "twilio-billing", "number"];
+const guideIds = (n: number) => Object.keys(GUIDE_CARD).filter((k) => GUIDE_CARD[k].includes(n) && !(n === 3 && OWN_TARGET.includes(k))).join(" ");
 
 const ACCENT = "#8B5CF6";
 
@@ -115,6 +118,9 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
         refreshNumbers();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [api.vapiConnected]);
+    useNumbersChanged(() => {
+        if (api.vapiConnected) refreshNumbers();
+    });
 
     // card + auto-recharge can't be read from Vapi (its billing API needs a dashboard login), so step 1 is the user's confirmation
     const s1 = (progress.accountCreated || api.vapiConnected) && progress.billingConfirmed;
@@ -244,7 +250,7 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
             <Step n={3} title="Connect Twilio and get a phone number" done={s3} active={isActive(3)} icon={TbBrandTwilio}>
                 <div className="space-y-5">
                     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                        <div>
+                        <div data-guide="twilio-billing">
                             <p className="sp-eyebrow mb-2">Create & upgrade your Twilio account</p>
                             <Steps
                                 items={[
@@ -265,12 +271,14 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
                             />
                         </div>
                     </div>
-                    <TwilioConnect onVerified={(s) => setTwilioNums(s.numbers.map((n) => n.number))} />
+                    <div data-guide={s3 ? "twilio-key twilio-billing" : "twilio-key twilio-billing number"}>
+                        <TwilioConnect onVerified={(s) => setTwilioNums(s.numbers.map((n) => n.number))} />
+                    </div>
                     <div className="max-w-xl">
                         <CostEstimate stage="twilio" />
                     </div>
                     {s3 && (
-                        <div>
+                        <div data-guide="number">
                             <p className="sp-eyebrow mb-2">Need a number? Buy one in any country from here</p>
                             <TwilioBuy onBought={(n) => setTwilioNums((p) => [n, ...p])} />
                         </div>

@@ -998,15 +998,17 @@ export function ScalePodsAiDrawer({
                 title="Open Support / Raise Ticket"
               >
                 <LifeBuoy className="w-3.5 h-3.5 text-brand" />
-                <span className="hidden sm:inline">Support</span>
+                {drawerWidth >= 600 && <span className="hidden sm:inline">Support</span>}
               </button>
               <Link
                 href="/help"
                 target="_blank"
+                title="Help center"
+                aria-label="Help center"
                 className="px-2 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-[11px] text-fg-2 inline-flex items-center gap-1"
               >
                 <BookOpen className="w-3.5 h-3.5 text-brand" />
-                <span className="hidden sm:inline">Help</span>
+                {drawerWidth >= 600 && <span className="hidden sm:inline">Help</span>}
               </Link>
               <button
                 type="button"

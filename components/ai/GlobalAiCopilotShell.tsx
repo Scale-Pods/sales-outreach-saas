@@ -1,6 +1,7 @@
 'use client';
 
-import React, { Suspense } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
 import {
@@ -34,6 +35,21 @@ function GlobalCopilotOverlays() {
     deepLinkMessageId,
   } = useAiCopilot();
 
+  // The panels render on <body>: inside the app shell the setup guide's overlay would paint over them.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
+  // lets the setup guide step aside while a help panel is open
+  const helpOpen = isOpen || isSupportOpen;
+  useEffect(() => {
+    document.body.toggleAttribute('data-help-open', helpOpen);
+    window.dispatchEvent(new Event('scalepods:help-toggle'));
+    return () => {
+      document.body.removeAttribute('data-help-open');
+      window.dispatchEvent(new Event('scalepods:help-toggle'));
+    };
+  }, [helpOpen]);
+
   // Strictly isolate Platform Admin routes from SaaS Copilot overlays
   if (
     pathname === '/dashboard/admin' ||
@@ -52,6 +68,8 @@ function GlobalCopilotOverlays() {
         isStreaming={isStreaming}
         onToggle={() => setIsOpen((prev) => !prev)}
       />
+      {mounted && createPortal(
+      <div data-guide-allow className="contents">
       <ScalePodsAiDrawer
         isOpen={isOpen}
         onClose={() => setIsOpen(false)}
@@ -75,6 +93,9 @@ function GlobalCopilotOverlays() {
         }}
         prefill={supportPrefill}
       />
+      </div>,
+      document.body
+      )}
     </div>
   );
 }
