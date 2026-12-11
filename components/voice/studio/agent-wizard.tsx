@@ -9,7 +9,7 @@ import { Badge, Button, Callout, Card, ChoiceCard, Field, Input, Select, Slider,
 import { VAPI_BACKGROUND, VAPI_LANGUAGES, VAPI_MODELS } from "@/lib/voice/vapi/catalog";
 import { useVoiceApi } from "@/lib/voice/vapi/client";
 import type { VapiNumber } from "@/lib/voice/vapi/client";
-import { inboundPromptOf, LEAD_VARIABLES, extractVariables, fillAgentVariables, leadVariables, DEFAULT_NOT_PICKED, NOT_PICKED_OPTIONS, danglingVariables, variablesMissingFromPrompt, variablesSignature } from "@/lib/voice/agents/agent";
+import { TEMPLATES, inboundPromptOf, LEAD_VARIABLES, extractVariables, fillAgentVariables, leadVariables, DEFAULT_NOT_PICKED, NOT_PICKED_OPTIONS, danglingVariables, variablesMissingFromPrompt, variablesSignature } from "@/lib/voice/agents/agent";
 import { inboundGreetingFor, inboundScriptFor } from "@/lib/voice/agents/inbound-scripts";
 import type { AgentAnalysis, AgentConfig, AgentRow } from "@/lib/voice/agents/agent";
 import { agentApi } from "@/lib/voice/agents/client";
@@ -27,7 +27,8 @@ const announceFinished = () => window.dispatchEvent(new Event("sp:agent-finished
 const ACCENT = "#8B5CF6";
 export const WIZARD_STEPS = ["Basics", "Voice", "Prompt & knowledge", "Behaviour & tools", "Phone number", "Call analysis", "Deploy & test"];
 const ANALYSIS_STEP = 5;
-const USE_CASES = ["Sales", "Support", "Real estate", "Finance", "Customer success", "Recruiting", "Custom"];
+// the same categories the template gallery uses, so an agent shows the one it was made from
+const USE_CASES = [...new Set(TEMPLATES.map((t) => t.category)), "Custom"];
 
 type Row = AgentRow;
 
@@ -183,22 +184,21 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                         </Field>
                         <Field label="Use case">
                             <Select
-                                value={USE_CASES.includes(c.useCase) ? c.useCase : "Custom"}
+                                value={c.useCase}
                                 onChange={(e) => up({ useCase: e.target.value })}
-                                options={USE_CASES}
+                                // agents imported or made earlier can carry a name that is not in the list
+                                options={USE_CASES.includes(c.useCase) ? USE_CASES : [c.useCase, ...USE_CASES]}
                             />
                         </Field>
-                        {(c.useCase === "Custom" || !USE_CASES.includes(c.useCase)) && (
-                            <Field label="What does this agent do?" required className="md:col-span-2" hint="In your own words: who it calls or answers, why, and what a good call ends with. Ask AI uses this to write the prompt.">
-                                <Textarea
-                                    rows={3}
-                                    maxLength={1000}
-                                    value={c.customUseCase}
-                                    placeholder="e.g. Calls people who filled our home-loan form, checks their income and city, and books a call with a loan officer."
-                                    onChange={(e) => up({ customUseCase: e.target.value })}
-                                />
-                            </Field>
-                        )}
+                        <Field label="What does this agent do?" required={c.useCase === "Custom"} className="md:col-span-2" hint="In your own words: who it calls or answers, why, and what a good call ends with. Ask AI uses this to write the prompt.">
+                            <Textarea
+                                rows={3}
+                                maxLength={1000}
+                                value={c.customUseCase}
+                                placeholder={TEMPLATES.find((t) => t.id === c.templateId)?.description ?? "e.g. Calls people who filled our home-loan form, checks their income and city, and books a call with a loan officer."}
+                                onChange={(e) => up({ customUseCase: e.target.value })}
+                            />
+                        </Field>
                         <Field label="Agent's name on the call" required hint="Fills {{agent_name}} — e.g. Sarah.">
                             <Input maxLength={40} value={c.personaName} onChange={(e) => up({ personaName: e.target.value })} />
                         </Field>

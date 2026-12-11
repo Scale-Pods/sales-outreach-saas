@@ -350,7 +350,7 @@ export const TEMPLATES: AgentTemplate[] = AGENT_TEMPLATES;
 /** A ready-made template → a full agent config (+ its matching analysis preset). */
 export function configFromAgentTemplate(t: AgentTemplate, businessName = ""): { name: string; config: AgentConfig; analysis: AgentAnalysis } {
     const d = defaultConfig();
-    const config = normaliseConfig({ ...d, ...t.config, businessName, tools: { ...d.tools, ...(t.config.tools ?? {}) } });
+    const config = normaliseConfig({ ...d, ...t.config, customUseCase: t.description, businessName, tools: { ...d.tools, ...(t.config.tools ?? {}) } });
     return { name: t.name.slice(0, 40), config, analysis: presetAnalysis(t.analysisPreset) };
 }
 
