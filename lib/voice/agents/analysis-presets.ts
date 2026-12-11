@@ -8,6 +8,7 @@
  *  - AGENT_TEMPLATES: full agent configs (voice, first message, call script, voicemail,
  *    tools, behaviour) per industry, each linked to its matching analysis preset.
  */
+import { leadDetailsSection } from "./lead-columns";
 import type { AgentAnalysis, AgentConfig, AgentVoice } from "./agent";
 import { inboundGreetingFor, inboundScriptFor } from "./inbound-scripts";
 
@@ -597,7 +598,7 @@ const T = (
         useCase: category,
         direction: "outbound",
         firstMessage,
-        systemPrompt: script(s),
+        systemPrompt: script(s) + leadDetailsSection(id),
         templateId: id,
         inboundSystemPrompt: inboundScriptFor(id),
         inboundFirstMessage: inboundGreetingFor(id),
