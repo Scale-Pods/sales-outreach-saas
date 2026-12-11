@@ -635,6 +635,7 @@ export function SupabaseLeadsCrmView() {
                             { value: 'out_of_office', label: 'Out of Office', icon: Plane, color: 'text-brand' },
                             { value: 'wrong_person', label: 'Wrong Person', icon: UserX, color: 'text-warning' },
                             { value: 'not_interested', label: 'Not Interested', icon: ThumbsDown, color: 'text-danger' },
+                            { value: 'unsubscribe', label: 'Unsubscribed', icon: Ban, color: 'text-warning' },
                             { value: 'lost', label: 'Lost', icon: XCircle, color: 'text-fg-3' },
                           ].map((opt) => {
                             const Icon = opt.icon;
@@ -968,6 +969,7 @@ export function SupabaseLeadsCrmView() {
 
               <button
                 type="button"
+                data-guide="email-verify-leads"
                 onClick={async () => {
                   setCreditShortfall(null);
                   const res = await fetch('/api/email/verification/jobs', {
@@ -1163,9 +1165,24 @@ export function SupabaseLeadsCrmView() {
                         )}
                       </td>
                       <td className="px-2.5 py-2.5 whitespace-nowrap">
-                        <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-line text-[10px] text-fg-2 capitalize">
-                          {(lead.crm_status || 'lead').replace('_', ' ')}
-                        </span>
+                        {lead.is_unsubscribed || lead.crm_status === 'unsubscribe' ? (
+                          <ScalePodsTooltip
+                            content={`Source: ${(lead.suppression_source || 'manual').replace(/_/g, ' ')}${
+                              lead.unsubscribed_at
+                                ? ` · ${new Date(lead.unsubscribed_at).toLocaleString()}`
+                                : ''
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-warning/10 border border-amber-500/30 text-[10px] font-medium text-warning cursor-help">
+                              <Ban className="w-2.5 h-2.5" />
+                              Unsubscribed
+                            </span>
+                          </ScalePodsTooltip>
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-line text-[10px] text-fg-2 capitalize">
+                            {(lead.crm_status || 'lead').replace('_', ' ')}
+                          </span>
+                        )}
                       </td>
                       <td className="px-2.5 py-2.5 text-fg-3 capitalize whitespace-nowrap">{lead.esp_type}</td>
                       <td className="px-2.5 py-2.5 text-fg-2 capitalize whitespace-nowrap">{lead.verification_status}</td>

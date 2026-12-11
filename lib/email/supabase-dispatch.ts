@@ -21,7 +21,14 @@ import {
   StepScheduleConfig,
 } from './schedule-engine';
 import { renderEmailTemplate } from './spintax';
-import { generateUnsubscribeToken } from './unsubscribe';
+import {
+  applyUnsubscribeBodyAndFooter,
+  buildUnsubscribeUrl,
+  flattenHtmlAnchorsToPlainText,
+  formatListUnsubscribeHeader,
+  resolveUnsubscribePlaceholders,
+} from './unsubscribe';
+import { isEmailSuppressed } from './suppression';
 import { getAppUrl } from './config';
 import { sendEmailViaGmail } from './google';
 import {
@@ -125,7 +132,7 @@ export function buildInternalAccountRecord(account: any): InternalAccountRecord 
 /**
  * Rewrites HTML <a> tags with click-tracking links for non-exempt URLs.
  */
-async function rewriteHtmlLinksForTracking(
+export async function rewriteHtmlLinksForTracking(
   html: string,
   opts: {
     baseUrl: string;
@@ -159,6 +166,8 @@ async function rewriteHtmlLinksForTracking(
       rawUrl.startsWith('tel:') ||
       rawUrl.startsWith('#') ||
       rawUrl.includes('/api/email/unsubscribe') ||
+      rawUrl.includes('/unsubscribe?token=') ||
+      /\{\{\s*(?:unsubscribe_url|unsubscribe_link|unsubscribe)\s*\}\}/i.test(rawUrl) ||
       (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://'))
     ) {
       continue;
@@ -663,20 +672,19 @@ export async function runDispatchPass(
         const leadEmail = leadData.email.toLowerCase().trim();
         const leadDomain = leadEmail.split('@')[1] || '';
 
-        // DNC Scrubbing: Check global_blocklist
-        const { data: blocklistHits } = await admin
-          .from('global_blocklist')
-          .select('value, type')
-          .eq('workspace_id', campaign.workspace_id)
-          .in('value', [leadEmail, leadDomain]);
+        // DNC Scrubbing: Check active workspace suppression (respecting resubscribed_at)
+        const blocklistHit = await isEmailSuppressed(admin, campaign.workspace_id, leadEmail);
 
-        if (blocklistHits && blocklistHits.length > 0) {
+        if (blocklistHit) {
           await admin
             .from('campaign_leads')
             .update({
               status: 'unsubscribed',
+              crm_status: 'unsubscribe',
+              unsubscribed_at: blocklistHit.unsubscribed_at || nowIso,
+              next_send_at: null,
               dispatch_lock_until: null,
-              last_error: `Blocked by Global DNC (${blocklistHits[0].value})`,
+              last_error: 'suppressed: unsubscribed',
               updated_at: nowIso,
             })
             .eq('id', claimedLead.id);
@@ -687,7 +695,7 @@ export async function runDispatchPass(
             campaignName: campaign.name,
             leadEmail,
             action: 'skipped_blocklist',
-            reason: `Blocked by Global DNC (${blocklistHits[0].value})`,
+            reason: 'suppressed: unsubscribed',
           });
           continue;
         }
@@ -957,6 +965,17 @@ export async function runDispatchPass(
         let subject = renderTemplate(variant.subject, leadData, senderWithAddress);
         let body = renderTemplate(variant.body, leadData, senderWithAddress);
 
+        // Compute per-recipient signed unsubscribe URL & resolve {{unsubscribe_url}} BEFORE click-tracking
+        const baseUrl = getAppUrl();
+        const unsubUrl = buildUnsubscribeUrl(baseUrl, {
+          workspaceId: campaign.workspace_id,
+          email: leadEmail,
+          campaignId: campaign.id,
+          leadId: claimedLead.lead_id || claimedLead.id,
+        });
+        subject = resolveUnsubscribePlaceholders(subject, '');
+        body = resolveUnsubscribePlaceholders(body, unsubUrl);
+
         // Check workspace monthly send quota
         const sendQuota = await checkCanSendEmails(campaign.workspace_id, 1);
         if (!sendQuota.allowed) {
@@ -1009,7 +1028,10 @@ export async function runDispatchPass(
             );
           }
         } else {
-          body = body.replace(/<br\s*\/?>/gi, '\n').replace(/<\/?(p|div)[^>]*>/gi, '\n');
+          body = flattenHtmlAnchorsToPlainText(body)
+            .replace(/<br\s*\/?>/gi, '\n')
+            .replace(/<\/?(p|div)[^>]*>/gi, '\n')
+            .replace(/<[^>]+>/g, '');
         }
 
         // Open tracking pixel injection (only for HTML emails when track_opens is true)
@@ -1071,27 +1093,61 @@ export async function runDispatchPass(
           }
         }
 
-        // RFC 8058 One-Click Unsubscribe Header
+        // RFC 8058 One-Click Unsubscribe Headers + Missing-Body-Link Fallback Footer
         let listUnsubscribe: string | null = null;
         let listUnsubscribePost: string | null = null;
-        let unsubUrl = '';
 
-        if (campaign.insert_unsubscribe_header !== false || campaign.include_physical_address) {
-          const token = generateUnsubscribeToken(campaign.id, claimedLead.id);
-          const baseUrl = getAppUrl();
-          unsubUrl = `${baseUrl}/api/email/unsubscribe?token=${token}`;
+        if (campaign.insert_unsubscribe_header !== false) {
+          const monitoredReply = selectedAccount.reply_to_email || selectedAccount.email;
+          const hdrs = formatListUnsubscribeHeader(unsubUrl, monitoredReply);
+          listUnsubscribe = hdrs.listUnsubscribe;
+          listUnsubscribePost = hdrs.listUnsubscribePost;
         }
-        if (campaign.insert_unsubscribe_header !== false && unsubUrl) {
-          listUnsubscribe = `<${unsubUrl}>`;
-          listUnsubscribePost = 'List-Unsubscribe=One-Click';
-        }
-        if (campaign.include_physical_address) {
-          body = appendComplianceFooter({
-            body,
-            isHtml: !trackingFlags.isPlaintext,
-            physicalAddress: workspacePhysicalAddress,
-            unsubscribeUrl: unsubUrl,
+
+        body = applyUnsubscribeBodyAndFooter({
+          body,
+          isHtml: !trackingFlags.isPlaintext,
+          unsubscribeUrl: unsubUrl,
+          shouldAppendFallbackFooter:
+            campaign.insert_unsubscribe_header !== false &&
+            campaign.append_unsubscribe_footer !== false,
+          physicalAddress: workspacePhysicalAddress,
+          includePhysicalAddress: Boolean(campaign.include_physical_address),
+        });
+
+        // FINAL PRE-SEND SUPPRESSION GATE (right before SMTP / Gmail transport)
+        const [finalSuppression, freshLeadRow] = await Promise.all([
+          isEmailSuppressed(admin, campaign.workspace_id, leadEmail),
+          admin
+            .from('campaign_leads')
+            .select('status')
+            .eq('id', claimedLead.id)
+            .maybeSingle(),
+        ]);
+
+        if (finalSuppression || freshLeadRow?.data?.status === 'unsubscribed') {
+          await admin
+            .from('campaign_leads')
+            .update({
+              status: 'unsubscribed',
+              crm_status: 'unsubscribe',
+              unsubscribed_at: finalSuppression?.unsubscribed_at || nowIso,
+              next_send_at: null,
+              dispatch_lock_until: null,
+              last_error: 'suppressed: unsubscribed',
+              updated_at: nowIso,
+            })
+            .eq('id', claimedLead.id);
+
+          result.skipped++;
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            leadEmail,
+            action: 'skipped_suppressed',
+            reason: 'suppressed: unsubscribed',
           });
+          continue;
         }
 
         // Build account adapter and dispatch email

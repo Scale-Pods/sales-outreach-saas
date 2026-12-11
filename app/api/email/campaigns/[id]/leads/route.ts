@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { enforceLeadQuotaBeforeInsert, getWorkspaceLeadQuotaStatus } from '@/lib/email/quotas';
+import { findActiveSuppressions } from '@/lib/email/suppression';
 import { computeStepOneInitialNextSendAt } from '@/lib/email/scheduling';
 import {
   autoMapImportHeaders,
@@ -222,38 +223,63 @@ export async function GET(
               reached_out: reachedCountRes.count ?? 0,
             };
 
-            const formatted = (rows || []).map((r: any) => ({
-              id: r.id,
-              campaign_id: r.campaign_id,
-              lead_id: r.lead_id,
-              status: r.status,
-              crm_status: r.crm_status || 'lead',
-              crm_notes: r.crm_notes || '',
-              current_step_order: r.current_step_order,
-              next_send_at: r.next_send_at,
-              assigned_account_id: r.assigned_account_id,
-              assigned_account_email: r.email_accounts?.email || null,
-              assigned_account_name: r.email_accounts?.display_name || null,
-              last_error: r.last_error,
-              sent_at: r.sent_at,
-              replied_at: r.replied_at || null,
-              opened: openedLeadIds.has(r.id),
-              clicked: clickedLeadIds.has(r.id),
-              replied: r.status === 'replied' || Boolean(r.replied_at),
-              created_at: r.created_at,
-              email: r.leads?.email,
-              first_name: r.leads?.first_name || '',
-              last_name: r.leads?.last_name || '',
-              company: r.leads?.company || '',
-              phone: r.leads?.phone || '',
-              job_title: r.leads?.job_title || '',
-              website: r.leads?.website || '',
-              custom_fields: r.leads?.custom_fields || {},
-              custom_variables: r.leads?.custom_variables || {},
-              verification_status: r.leads?.verification_status || 'unverified',
-              esp_type: r.leads?.esp_type || 'other',
-              verified_at: r.leads?.verified_at || null,
-            }));
+            const pageLookupKeys = Array.from(
+              new Set(
+                (rows || []).flatMap((r: any) => {
+                  const em = String(r.leads?.email || '').toLowerCase().trim();
+                  const dom = em.split('@')[1] || '';
+                  return dom ? [em, dom] : em ? [em] : [];
+                })
+              )
+            );
+            const activeSuppRows =
+              pageLookupKeys.length > 0
+                ? await findActiveSuppressions(supabase, workspace.id, pageLookupKeys)
+                : [];
+            const activeSuppMap = new Map(
+              activeSuppRows.map((s) => [String(s.value || '').toLowerCase().trim(), s])
+            );
+
+            const formatted = (rows || []).map((r: any) => {
+              const emailLower = String(r.leads?.email || '').toLowerCase().trim();
+              const domLower = emailLower.split('@')[1] || '';
+              const suppRow = activeSuppMap.get(emailLower) || activeSuppMap.get(domLower) || null;
+              return {
+                id: r.id,
+                campaign_id: r.campaign_id,
+                lead_id: r.lead_id,
+                status: r.status,
+                crm_status: r.crm_status || 'lead',
+                crm_notes: r.crm_notes || '',
+                current_step_order: r.current_step_order,
+                next_send_at: r.next_send_at,
+                assigned_account_id: r.assigned_account_id,
+                assigned_account_email: r.email_accounts?.email || null,
+                assigned_account_name: r.email_accounts?.display_name || null,
+                last_error: r.last_error,
+                sent_at: r.sent_at,
+                replied_at: r.replied_at || null,
+                unsubscribed_at: r.unsubscribed_at || suppRow?.unsubscribed_at || null,
+                suppression_source:
+                  suppRow?.source || (r.status === 'unsubscribed' ? 'manual' : null),
+                opened: openedLeadIds.has(r.id),
+                clicked: clickedLeadIds.has(r.id),
+                replied: r.status === 'replied' || Boolean(r.replied_at),
+                created_at: r.created_at,
+                email: r.leads?.email,
+                first_name: r.leads?.first_name || '',
+                last_name: r.leads?.last_name || '',
+                company: r.leads?.company || '',
+                phone: r.leads?.phone || '',
+                job_title: r.leads?.job_title || '',
+                website: r.leads?.website || '',
+                custom_fields: r.leads?.custom_fields || {},
+                custom_variables: r.leads?.custom_variables || {},
+                verification_status: r.leads?.verification_status || 'unverified',
+                esp_type: r.leads?.esp_type || 'other',
+                verified_at: r.leads?.verified_at || null,
+              };
+            });
 
             const customVarKeySet = new Set<string>();
             for (const item of formatted) {
@@ -428,14 +454,7 @@ export async function POST(
           );
           const blocklistRows = await queryInChunks(
             lookupKeys,
-            async (chunk) => {
-              const { data } = await supabase
-                .from('global_blocklist')
-                .select('value')
-                .eq('workspace_id', workspace.id)
-                .in('value', chunk);
-              return (data || []) as Array<{ value: string }>;
-            },
+            async (chunk) => findActiveSuppressions(supabase, workspace.id, chunk),
             { chunkSize: 200, concurrency: 4 }
           );
           const blockedValues = new Set(
@@ -647,6 +666,7 @@ export async function POST(
               duplicates,
               skipped_other_campaign: skippedOtherCampaign,
               blocked_dnc: blockedCount,
+              suppressed_skipped: blockedCount,
               invalid: invalidCount,
               total_submitted: leadsToInsert.length,
               leadIds: enrollments.map((e: any) => e.lead_id),
@@ -660,6 +680,7 @@ export async function POST(
             duplicates: 0,
             skipped_other_campaign: 0,
             blocked_dnc: blockedCount,
+            suppressed_skipped: blockedCount,
             invalid: invalidCount,
             total_submitted: leadsToInsert.length,
             quota: await getWorkspaceLeadQuotaStatus(workspace.id),
