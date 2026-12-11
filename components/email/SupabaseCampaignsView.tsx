@@ -4,6 +4,16 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { setUrlParams } from '@/lib/email/url-state';
 import { useDebouncedValue } from '@/lib/email/hooks';
+import {
+  editableTextToHtml,
+  FALLBACK_UNSUBSCRIBE_FOOTER_LINK_TEXT,
+  FALLBACK_UNSUBSCRIBE_FOOTER_PREFIX,
+  hasUnsubscribeLink,
+  htmlToEditableText,
+  renderPreviewLines,
+} from '@/lib/email/body-composer';
+import { Switch } from '@/components/ui/switch';
+import { UnsubscribeLinkPopover } from '@/components/email/UnsubscribeLinkPopover';
 import { ConfirmDialog } from '@/components/email/ui';
 import {
   Send,
@@ -219,6 +229,7 @@ export interface SupabaseCampaign {
   max_delay_jitter_seconds?: number;
   stop_on_reply: boolean;
   insert_unsubscribe_header: boolean;
+  append_unsubscribe_footer?: boolean;
   include_physical_address?: boolean;
   auto_pause_bounce_rate: number;
   auto_pause_on_high_bounce?: boolean;
@@ -285,6 +296,8 @@ export interface SupabaseCampaignLeadItem {
   last_error: string | null;
   sent_at: string | null;
   replied_at?: string | null;
+  unsubscribed_at?: string | null;
+  suppression_source?: string | null;
   opened?: boolean;
   clicked?: boolean;
   replied?: boolean;
@@ -339,13 +352,21 @@ interface SupabaseCampaignsViewProps {
   onRefreshStats?: () => void;
   onActiveCampaignChange?: (campaignId: string | null) => void;
   onActiveCampaignContextChange?: (ctx: ActiveCampaignContextPayload) => void;
+  workspaceRole?: string;
+  canEditCampaign?: boolean;
 }
 
 export function SupabaseCampaignsView({
   onRefreshStats,
   onActiveCampaignChange,
   onActiveCampaignContextChange,
+  workspaceRole,
+  canEditCampaign,
 }: SupabaseCampaignsViewProps) {
+  const normalizedWorkspaceRole = (workspaceRole || 'owner').toLowerCase();
+  const canEditUnsubscribeSettings =
+    canEditCampaign ??
+    (normalizedWorkspaceRole !== 'viewer' && normalizedWorkspaceRole !== 'readonly');
   // Campaign list state
   const [campaigns, setCampaigns] = useState<SupabaseCampaign[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -395,6 +416,11 @@ export function SupabaseCampaignsView({
   // Step editor & subsequence state
   const [selectedStepIndex, setSelectedStepIndex] = useState<number>(0);
   const [subsequences, setSubsequences] = useState<any[]>([]);
+  const [bodyEditorMode, setBodyEditorMode] = useState<'visual' | 'html'>('visual');
+  const [showBodyPreview, setShowBodyPreview] = useState<boolean>(false);
+  const [visualBodyDraft, setVisualBodyDraft] = useState<string>('');
+  const subjectInputRef = useRef<HTMLInputElement | null>(null);
+  const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     onActiveCampaignContextChange?.({
@@ -431,6 +457,23 @@ export function SupabaseCampaignsView({
     selectedStepIndex,
     onActiveCampaignContextChange,
   ]);
+
+  useEffect(() => {
+    const onSubTab = (e: Event) => {
+      const nextSubTab = (e as CustomEvent<{ subTab?: string }>).detail?.subTab;
+      if (
+        nextSubTab === 'editor' ||
+        nextSubTab === 'leads' ||
+        nextSubTab === 'subsequences' ||
+        nextSubTab === 'settings' ||
+        nextSubTab === 'analytics'
+      ) {
+        setActiveTab(nextSubTab);
+      }
+    };
+    window.addEventListener('scalepods:campaign-subtab', onSubTab);
+    return () => window.removeEventListener('scalepods:campaign-subtab', onSubTab);
+  }, []);
   const [ignitingCampaignId, setIgnitingCampaignId] = useState<string | null>(null);
   const [activeVariantIndex, setActiveVariantIndex] = useState<number>(0);
   const [isSavingStep, setIsSavingStep] = useState(false);
@@ -446,6 +489,15 @@ export function SupabaseCampaignsView({
   const [availableAccounts, setAvailableAccounts] = useState<SupabaseEmailAccount[]>([]);
   const [isLoadingAccounts, setIsLoadingAccounts] = useState(false);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
+  const [savingUnsubKey, setSavingUnsubKey] = useState<
+    'insert_unsubscribe_header' | 'append_unsubscribe_footer' | null
+  >(null);
+  const [testSendEmail, setTestSendEmail] = useState('');
+  const [isSendingTest, setIsSendingTest] = useState(false);
+  const [testSendFeedback, setTestSendFeedback] = useState<{
+    kind: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   // Bounce & Deliverability Breakdown UI state
   const [bouncePanelOpen, setBouncePanelOpen] = useState(true);
@@ -1129,6 +1181,7 @@ export function SupabaseCampaignsView({
           max_delay_jitter_seconds: currentCampaign.max_delay_jitter_seconds ?? 180,
           stop_on_reply: currentCampaign.stop_on_reply,
           insert_unsubscribe_header: currentCampaign.insert_unsubscribe_header,
+          append_unsubscribe_footer: currentCampaign.append_unsubscribe_footer !== false,
           include_physical_address: !!currentCampaign.include_physical_address,
           auto_pause_bounce_rate: currentCampaign.auto_pause_bounce_rate,
           auto_pause_on_high_bounce: currentCampaign.auto_pause_on_high_bounce !== false,
@@ -1231,18 +1284,221 @@ export function SupabaseCampaignsView({
     setActiveVariantIndex(Math.max(0, index - 1));
   };
 
-  // Insert template tag into focused input
+  // Insert template tag at cursor position into focused input
   const insertToken = (token: string, targetField: 'subject' | 'body') => {
     if (!currentCampaign || !currentCampaign.steps) return;
     const currentStep = currentCampaign.steps[selectedStepIndex];
     const currentVariant = currentStep?.variants?.[activeVariantIndex];
     if (!currentVariant) return;
 
+    const insertAtSelection = (
+      currentValue: string,
+      el: HTMLInputElement | HTMLTextAreaElement | null
+    ): { nextValue: string; nextCaret: number } => {
+      if (el && typeof el.selectionStart === 'number' && typeof el.selectionEnd === 'number') {
+        const start = el.selectionStart;
+        const end = el.selectionEnd;
+        const nextValue = `${currentValue.slice(0, start)}${token}${currentValue.slice(end)}`;
+        return { nextValue, nextCaret: start + token.length };
+      }
+      const sep = currentValue && !currentValue.endsWith(' ') && !currentValue.endsWith('\n') ? ' ' : '';
+      const nextValue = `${currentValue}${sep}${token}`;
+      return { nextValue, nextCaret: nextValue.length };
+    };
+
     if (targetField === 'subject') {
-      updateCurrentVariant({ subject: `${currentVariant.subject} ${token}` });
+      const { nextValue, nextCaret } = insertAtSelection(
+        currentVariant.subject || '',
+        subjectInputRef.current
+      );
+      updateCurrentVariant({ subject: nextValue });
+      requestAnimationFrame(() => {
+        const el = subjectInputRef.current;
+        if (el) {
+          el.focus();
+          el.setSelectionRange(nextCaret, nextCaret);
+        }
+      });
+    } else if (bodyEditorMode === 'visual') {
+      const { nextValue, nextCaret } = insertAtSelection(visualBodyDraft, bodyTextareaRef.current);
+      setVisualBodyDraft(nextValue);
+      updateCurrentVariant({ body: editableTextToHtml(nextValue) });
+      requestAnimationFrame(() => {
+        const el = bodyTextareaRef.current;
+        if (el) {
+          el.focus();
+          el.setSelectionRange(nextCaret, nextCaret);
+        }
+      });
     } else {
-      updateCurrentVariant({ body: `${currentVariant.body} ${token}` });
+      const { nextValue, nextCaret } = insertAtSelection(
+        currentVariant.body || '',
+        bodyTextareaRef.current
+      );
+      updateCurrentVariant({ body: nextValue });
+      requestAnimationFrame(() => {
+        const el = bodyTextareaRef.current;
+        if (el) {
+          el.focus();
+          el.setSelectionRange(nextCaret, nextCaret);
+        }
+      });
     }
+  };
+
+  // Optimistic toggle for Unsubscribe & Compliance switches
+  const handleToggleUnsubscribeSetting = async (
+    field: 'insert_unsubscribe_header' | 'append_unsubscribe_footer',
+    nextValue: boolean
+  ) => {
+    if (!currentCampaign || !canEditUnsubscribeSettings) return;
+    const prevValue =
+      field === 'insert_unsubscribe_header'
+        ? currentCampaign.insert_unsubscribe_header !== false
+        : currentCampaign.append_unsubscribe_footer !== false;
+
+    setCurrentCampaign((prev) => (prev ? { ...prev, [field]: nextValue } : prev));
+    setSavingUnsubKey(field);
+
+    try {
+      const res = await fetch(`/api/email/campaigns/${currentCampaign.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [field]: nextValue }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        setCurrentCampaign((prev) => (prev ? { ...prev, [field]: prevValue } : prev));
+        showToast('error', data?.error || 'Could not save unsubscribe setting');
+        return;
+      }
+
+      if (data.campaign) {
+        setCurrentCampaign((prev) => (prev ? { ...prev, ...data.campaign } : prev));
+        setCampaigns((prev) =>
+          prev.map((c) => (c.id === currentCampaign.id ? { ...c, ...data.campaign } : c))
+        );
+      }
+      showToast('success', 'Unsubscribe compliance setting saved');
+    } catch (err: unknown) {
+      setCurrentCampaign((prev) => (prev ? { ...prev, [field]: prevValue } : prev));
+      const msg = err instanceof Error ? err.message : 'Network error updating setting';
+      showToast('error', msg);
+    } finally {
+      setSavingUnsubKey(null);
+    }
+  };
+
+  // Insert formatted unsubscribe link at current body selection (active variant only)
+  const handleInsertUnsubscribeSnippet = (
+    snippet: string,
+    selectionRange: { start: number; end: number } | null
+  ) => {
+    if (!currentCampaign || !currentCampaign.steps) return;
+    const currentStep = currentCampaign.steps[selectedStepIndex];
+    const currentVariant = currentStep?.variants?.[activeVariantIndex];
+    if (!currentVariant) return;
+
+    const currentBody =
+      bodyEditorMode === 'visual' ? visualBodyDraft : currentVariant.body || '';
+    let nextValue: string;
+    let nextCaret: number;
+
+    if (selectionRange) {
+      const start = Math.max(0, Math.min(selectionRange.start, currentBody.length));
+      const end = Math.max(start, Math.min(selectionRange.end, currentBody.length));
+      nextValue = `${currentBody.slice(0, start)}${snippet}${currentBody.slice(end)}`;
+      nextCaret = start + snippet.length;
+    } else {
+      const sep =
+        currentBody && !currentBody.endsWith(' ') && !currentBody.endsWith('\n') ? '\n\n' : '';
+      nextValue = `${currentBody}${sep}${snippet}`;
+      nextCaret = nextValue.length;
+    }
+
+    if (bodyEditorMode === 'visual') {
+      setVisualBodyDraft(nextValue);
+      updateCurrentVariant({ body: editableTextToHtml(nextValue) });
+    } else {
+      updateCurrentVariant({ body: nextValue });
+    }
+
+    requestAnimationFrame(() => {
+      const el = bodyTextareaRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
+  };
+
+  const handleSendTestEmail = async (senderId?: string) => {
+    if (!currentCampaign || !currentVariant || !testSendEmail.trim()) return;
+    setIsSendingTest(true);
+    setTestSendFeedback(null);
+    try {
+      const res = await fetch(`/api/email/campaigns/${currentCampaign.id}/test-send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          toEmail: testSendEmail.trim(),
+          accountId: senderId || undefined,
+          stepOrder: currentStep?.step_order,
+          subject: currentVariant.subject,
+          body: currentVariant.body,
+          textOnly: false,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        const errMsg = data?.error || 'Failed to send test email';
+        setTestSendFeedback({ kind: 'error', text: errMsg });
+        showToast('error', errMsg);
+        return;
+      }
+      const okMsg = `Test sent to ${data.to} via ${data.from}${
+        data.listUnsubscribeAttached ? ' (List-Unsubscribe attached)' : ''
+      }`;
+      setTestSendFeedback({ kind: 'success', text: okMsg });
+      showToast('success', 'Test email sent');
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : 'Network error sending test email';
+      setTestSendFeedback({ kind: 'error', text: errMsg });
+      showToast('error', errMsg);
+    } finally {
+      setIsSendingTest(false);
+    }
+  };
+
+  const renderNonClickablePreviewSegments = (
+    rawBody: string,
+    overrides?: Record<string, string>
+  ) => {
+    const paragraphs = renderPreviewLines(rawBody, overrides);
+    if (paragraphs.length === 0) {
+      return (
+        <p className="text-xs text-fg-3 italic">
+          Start typing above to preview your rendered email.
+        </p>
+      );
+    }
+    return paragraphs.map((segments, pIdx) => (
+      <p key={pIdx} className="whitespace-pre-line break-words">
+        {segments.map((seg, sIdx) =>
+          seg.kind === 'unsub_link' || seg.kind === 'link' ? (
+            <span
+              key={sIdx}
+              className="underline decoration-brand/70 underline-offset-2 text-brand cursor-default"
+              title="Preview link (non-clickable)"
+            >
+              {seg.text}
+            </span>
+          ) : (
+            <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
+          )
+        )}
+      </p>
+    ));
   };
 
   // Remove lead from campaign
@@ -1737,6 +1993,14 @@ export function SupabaseCampaignsView({
   const currentStep = currentCampaign?.steps?.[selectedStepIndex];
   const currentVariant = currentStep?.variants?.[activeVariantIndex];
 
+  useEffect(() => {
+    if (bodyEditorMode === 'visual') {
+      setVisualBodyDraft(htmlToEditableText(currentVariant?.body || ''));
+    }
+    // Sync visual draft when switching campaigns, steps, variants, or editor mode.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCampaignId, selectedStepIndex, activeVariantIndex, currentVariant?.id, bodyEditorMode]);
+
   // =========================================================================
   // RENDER: CAMPAIGN DETAIL VIEW (Editor, Settings, Leads, Analytics Tabs)
   // =========================================================================
@@ -1962,7 +2226,10 @@ export function SupabaseCampaignsView({
         {/* TAB 1: SEQUENCE EDITOR (Master-Detail 2 Columns)                     */}
         {/* =================================================================== */}
         {activeTab === 'editor' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-tab-enter">
+          <div
+            data-guide="email-campaign-sequence"
+            className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-tab-enter"
+          >
             {/* Left Column: Steps Sequence Timeline */}
             <div className="lg:col-span-4 space-y-3">
               <div className="flex items-center justify-between pb-2 border-b border-line">
@@ -2538,6 +2805,7 @@ export function SupabaseCampaignsView({
                           </div>
                         </div>
                         <input
+                          ref={subjectInputRef}
                           type="text"
                           value={currentVariant.subject}
                           onChange={(e) => updateCurrentVariant({ subject: e.target.value })}
@@ -2548,10 +2816,66 @@ export function SupabaseCampaignsView({
 
                       {/* Body Content */}
                       <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="text-xs font-medium text-fg-3">
-                            Email Body Content
-                          </label>
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                          <div className="flex items-center gap-2">
+                            <label className="text-xs font-medium text-fg-3">
+                              Email Body Content
+                            </label>
+                            <div
+                              role="tablist"
+                              aria-label="Body editor mode"
+                              className="inline-flex items-center rounded-md bg-canvas border border-line p-0.5"
+                            >
+                              <button
+                                type="button"
+                                role="tab"
+                                aria-selected={bodyEditorMode === 'visual'}
+                                onClick={() => {
+                                  if (bodyEditorMode !== 'visual') {
+                                    setVisualBodyDraft(htmlToEditableText(currentVariant.body));
+                                    setBodyEditorMode('visual');
+                                  }
+                                }}
+                                className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
+                                  bodyEditorMode === 'visual'
+                                    ? 'bg-brand text-white'
+                                    : 'text-fg-3 hover:text-fg'
+                                }`}
+                              >
+                                Visual
+                              </button>
+                              <button
+                                type="button"
+                                role="tab"
+                                aria-selected={bodyEditorMode === 'html'}
+                                onClick={() => setBodyEditorMode('html')}
+                                className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
+                                  bodyEditorMode === 'html'
+                                    ? 'bg-brand text-white'
+                                    : 'text-fg-3 hover:text-fg'
+                                }`}
+                              >
+                                HTML
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setShowBodyPreview((prev) => !prev)}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors ${
+                                showBodyPreview
+                                  ? 'bg-brand/15 border-brand/40 text-brand'
+                                  : 'bg-canvas border-line text-fg-3 hover:text-fg'
+                              }`}
+                            >
+                              <Eye className="w-3 h-3" />
+                              {showBodyPreview ? 'Hide Preview' : 'Preview'}
+                            </button>
+                            <UnsubscribeLinkPopover
+                              editorMode={bodyEditorMode}
+                              editorRef={bodyTextareaRef}
+                              onInsert={handleInsertUnsubscribeSnippet}
+                            />
+                          </div>
                           <div className="flex items-center gap-1.5 flex-wrap justify-end">
                             <span className="text-[10px] text-fg-3 mr-1">Insert Token:</span>
                             <button
@@ -2617,6 +2941,13 @@ export function SupabaseCampaignsView({
                             >
                               signature
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => insertToken('{{unsubscribe_url}}', 'body')}
+                              className="px-1.5 py-0.5 rounded bg-canvas border border-line text-[10px] text-fg-3 hover:text-fg hover:border-line"
+                            >
+                              unsubscribe_url
+                            </button>
                             {customVariableKeys.map((cv) => (
                               <button
                                 key={cv}
@@ -2637,13 +2968,66 @@ export function SupabaseCampaignsView({
                           </div>
                         </div>
 
-                        <textarea
-                          rows={8}
-                          value={currentVariant.body}
-                          onChange={(e) => updateCurrentVariant({ body: e.target.value })}
-                          className="w-full bg-canvas border border-line rounded-lg p-3 text-xs text-fg focus:outline-none focus:border-blue-500 font-mono leading-relaxed"
-                          placeholder="Write your email copy here. Use {{first_name}}, {{company}}, and {option1|option2|option3} for variations..."
-                        />
+                        {bodyEditorMode === 'visual' ? (
+                          <textarea
+                            ref={bodyTextareaRef}
+                            rows={9}
+                            value={visualBodyDraft}
+                            onChange={(e) => {
+                              const next = e.target.value;
+                              setVisualBodyDraft(next);
+                              updateCurrentVariant({ body: editableTextToHtml(next) });
+                            }}
+                            className="w-full bg-canvas border border-line rounded-lg p-3.5 text-sm text-fg focus:outline-none focus:border-blue-500 leading-relaxed"
+                            placeholder="Write your email in plain paragraphs. Blank lines create paragraphs; use {{first_name}}, {{company}}, and {Hi|Hello|Hey} for personalization."
+                          />
+                        ) : (
+                          <textarea
+                            ref={bodyTextareaRef}
+                            rows={9}
+                            value={currentVariant.body}
+                            onChange={(e) => updateCurrentVariant({ body: e.target.value })}
+                            className="w-full bg-canvas border border-line rounded-lg p-3 text-xs text-fg focus:outline-none focus:border-blue-500 font-mono leading-relaxed"
+                            placeholder="<p>Hi {{first_name}},</p>"
+                          />
+                        )}
+
+                        {showBodyPreview && (
+                          <div className="mt-2.5 rounded-lg border border-line bg-canvas p-3.5 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-3">
+                              <span className="font-medium text-fg-2">
+                                Rendered Preview (sample lead: Alex Rivera, Acme Corp)
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-medium border tabular-nums ${
+                                    currentCampaign.insert_unsubscribe_header !== false
+                                      ? 'bg-success/10 border-success/25 text-success'
+                                      : 'bg-tint/[0.04] border-line text-fg-3'
+                                  }`}
+                                >
+                                  One-click header:{' '}
+                                  {currentCampaign.insert_unsubscribe_header !== false ? 'On' : 'Off'}
+                                </span>
+                                <span>Spintax &amp; tags resolved</span>
+                              </div>
+                            </div>
+                            <div className="space-y-2.5 text-sm text-fg leading-relaxed border-t border-line pt-2.5">
+                              {renderNonClickablePreviewSegments(currentVariant.body)}
+                              {currentCampaign.insert_unsubscribe_header !== false &&
+                                currentCampaign.append_unsubscribe_footer !== false &&
+                                !hasUnsubscribeLink(currentVariant.body) && (
+                                  <div className="mt-3 pt-2.5 border-t border-line text-[11px] text-fg-3">
+                                    {FALLBACK_UNSUBSCRIBE_FOOTER_PREFIX}
+                                    <span className="underline underline-offset-2 text-fg-2 cursor-default">
+                                      {FALLBACK_UNSUBSCRIBE_FOOTER_LINK_TEXT}
+                                    </span>
+                                    .
+                                  </div>
+                                )}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
@@ -3248,25 +3632,37 @@ export function SupabaseCampaignsView({
                             </td>
 
                             <td className="py-3 px-4">
-                              <span
-                                className={`px-2 py-0.5 rounded text-[11px] font-medium r border ${
-                                  lead.status === 'sent'
-                                    ? 'bg-success/10 border-emerald-500/30 text-success'
-                                    : lead.status === 'queued'
-                                    ? 'bg-warning/10 border-amber-500/30 text-warning'
-                                    : lead.status === 'replied'
-                                    ? 'bg-brand/10 border-blue-500/30 text-brand'
-                                    : lead.status === 'bounced'
-                                    ? 'bg-danger/10 border-rose-500/30 text-danger'
-                                    : lead.status === 'unsubscribed'
-                                    ? 'bg-violet2/10 border-purple-500/30 text-violet2'
-                                    : lead.status === 'failed'
-                                    ? 'bg-danger/10 border-red-500/30 text-danger'
-                                    : 'bg-surface border-tint/[0.16] text-fg-3'
-                                }`}
-                              >
-                                {lead.status}
-                              </span>
+                              {lead.status === 'unsubscribed' ? (
+                                <ScalePodsTooltip
+                                  content={`Source: ${(lead.suppression_source || 'manual').replace(/_/g, ' ')}${
+                                    lead.unsubscribed_at
+                                      ? ` · ${new Date(lead.unsubscribed_at).toLocaleString()}`
+                                      : ''
+                                  }`}
+                                >
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border bg-warning/10 border-amber-500/30 text-warning cursor-help">
+                                    Unsubscribed
+                                  </span>
+                                </ScalePodsTooltip>
+                              ) : (
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[11px] font-medium r border ${
+                                    lead.status === 'sent'
+                                      ? 'bg-success/10 border-emerald-500/30 text-success'
+                                      : lead.status === 'queued'
+                                      ? 'bg-warning/10 border-amber-500/30 text-warning'
+                                      : lead.status === 'replied'
+                                      ? 'bg-brand/10 border-blue-500/30 text-brand'
+                                      : lead.status === 'bounced'
+                                      ? 'bg-danger/10 border-rose-500/30 text-danger'
+                                      : lead.status === 'failed'
+                                      ? 'bg-danger/10 border-red-500/30 text-danger'
+                                      : 'bg-surface border-tint/[0.16] text-fg-3'
+                                  }`}
+                                >
+                                  {lead.status}
+                                </span>
+                              )}
                             </td>
 
                             {/* ESP */}
@@ -3687,6 +4083,7 @@ export function SupabaseCampaignsView({
               {/* 1. Accounts To Use (Default Open) */}
               <details
                 open
+                data-guide="email-campaign-inboxes"
                 className="sp-accordion rounded-xl border border-tint/[0.08] bg-surface overflow-hidden"
               >
                 <summary className="px-4 sm:px-5 py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
@@ -3821,6 +4218,7 @@ export function SupabaseCampaignsView({
               {/* 2. Schedule & Limits (Default Open) */}
               <details
                 open
+                data-guide="email-campaign-schedule"
                 className="sp-accordion rounded-xl border border-tint/[0.08] bg-surface overflow-hidden"
               >
                 <summary className="px-4 sm:px-5 py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
@@ -4282,6 +4680,119 @@ export function SupabaseCampaignsView({
                 </div>
               </details>
 
+              {/* 3.5 Unsubscribe & Compliance */}
+              <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 sm:p-5 space-y-3.5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <ShieldCheck className="w-4 h-4 text-brand shrink-0" />
+                    <div className="min-w-0">
+                      <h3 className="text-xs font-semibold text-fg">
+                        Unsubscribe &amp; Compliance
+                      </h3>
+                      <p className="text-[11px] text-fg-3 mt-0.5">
+                        Changes to running campaigns apply to future sends only.
+                      </p>
+                    </div>
+                  </div>
+                  {!canEditUnsubscribeSettings && (
+                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-surface-2 border border-line text-fg-3 shrink-0">
+                      Read-only
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-4 p-3 rounded-lg bg-canvas border border-line">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <label
+                          htmlFor="campaign-unsub-header-switch"
+                          className="text-xs font-medium text-fg cursor-pointer"
+                        >
+                          Include RFC 8058 one-click unsubscribe header
+                        </label>
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-brand/15 text-brand border border-brand/25">
+                          Recommended
+                        </span>
+                      </div>
+                      <p
+                        id="campaign-unsub-header-desc"
+                        className="text-[11px] text-fg-3 leading-relaxed"
+                      >
+                        Adds List-Unsubscribe and List-Unsubscribe-Post headers expected by Gmail and Yahoo.
+                      </p>
+                    </div>
+                    <Switch
+                      id="campaign-unsub-header-switch"
+                      checked={currentCampaign.insert_unsubscribe_header !== false}
+                      onCheckedChange={(checked) =>
+                        handleToggleUnsubscribeSetting('insert_unsubscribe_header', checked)
+                      }
+                      disabled={
+                        !canEditUnsubscribeSettings ||
+                        savingUnsubKey === 'insert_unsubscribe_header'
+                      }
+                      aria-checked={currentCampaign.insert_unsubscribe_header !== false}
+                      aria-describedby="campaign-unsub-header-desc"
+                      className="shrink-0 mt-0.5"
+                    />
+                  </div>
+
+                  <div className="flex items-start justify-between gap-4 p-3 rounded-lg bg-canvas border border-line">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <label
+                          htmlFor="campaign-unsub-footer-switch"
+                          className="text-xs font-medium text-fg cursor-pointer"
+                        >
+                          Append fallback unsubscribe link when body has none
+                        </label>
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-brand/15 text-brand border border-brand/25">
+                          Recommended
+                        </span>
+                      </div>
+                      <p
+                        id="campaign-unsub-footer-desc"
+                        className="text-[11px] text-fg-3 leading-relaxed"
+                      >
+                        Automatically adds a subtle footer link only if your step copy does not already link {'{{unsubscribe_url}}'}.
+                      </p>
+                    </div>
+                    <Switch
+                      id="campaign-unsub-footer-switch"
+                      checked={currentCampaign.append_unsubscribe_footer !== false}
+                      onCheckedChange={(checked) =>
+                        handleToggleUnsubscribeSetting('append_unsubscribe_footer', checked)
+                      }
+                      disabled={
+                        !canEditUnsubscribeSettings ||
+                        savingUnsubKey === 'append_unsubscribe_footer'
+                      }
+                      aria-checked={currentCampaign.append_unsubscribe_footer !== false}
+                      aria-describedby="campaign-unsub-footer-desc"
+                      className="shrink-0 mt-0.5"
+                    />
+                  </div>
+                </div>
+
+                {currentCampaign.insert_unsubscribe_header === false &&
+                currentCampaign.append_unsubscribe_footer === false ? (
+                  <div className="flex items-start gap-2.5 p-3 rounded-lg border border-warning/35 bg-warning/10 text-[11px] text-warning leading-relaxed">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      Both one-click header and fallback footer are OFF. Make sure every sequence step includes an inline {'{{unsubscribe_url}}'} link, or bulk sends risk spam complaints and provider blocks.
+                    </span>
+                  </div>
+                ) : currentCampaign.insert_unsubscribe_header === false ? (
+                  <div className="flex items-start gap-2.5 p-3 rounded-lg border border-warning/30 bg-warning/10 text-[11px] text-warning leading-relaxed">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      RFC 8058 one-click unsubscribe header is OFF. Major inbox providers require this header for bulk outreach; disabling it may reduce deliverability.
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+
               {/* 4. Basic Deliverability (Collapsed) */}
               <details className="sp-accordion rounded-xl border border-tint/[0.08] bg-surface overflow-hidden">
                 <summary className="px-4 sm:px-5 py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
@@ -4325,34 +4836,6 @@ export function SupabaseCampaignsView({
                     <InfoTooltip
                       label="Stop on reply"
                       content="Immediately removes a lead from further scheduled follow-ups the moment their reply is detected."
-                    />
-                  </div>
-
-                  <div
-                    onClick={() =>
-                      setCurrentCampaign({
-                        ...currentCampaign,
-                        insert_unsubscribe_header: !currentCampaign.insert_unsubscribe_header,
-                      })
-                    }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
-                  >
-                    <Checkbox
-                      checked={!!currentCampaign.insert_unsubscribe_header}
-                      onCheckedChange={(checked) =>
-                        setCurrentCampaign({
-                          ...currentCampaign,
-                          insert_unsubscribe_header: checked,
-                        })
-                      }
-                      ariaLabel="Include RFC 8058 One-Click List-Unsubscribe Header"
-                    />
-                    <span className="text-xs font-medium text-fg">
-                      Include RFC 8058 One-Click List-Unsubscribe Header
-                    </span>
-                    <InfoTooltip
-                      label="List-Unsubscribe header"
-                      content="Injects standard one-click headers recommended by Google & Yahoo bulk sender guidelines."
                     />
                   </div>
 
@@ -5180,9 +5663,29 @@ export function SupabaseCampaignsView({
           const selectedPreviewSender =
             availableAccounts.find((a) => a.id === previewSenderId) || availableAccounts[0];
 
+          const previewLeadForRender = {
+            ...selectedPreviewLead,
+            custom_variables: {
+              ...('custom_variables' in selectedPreviewLead && selectedPreviewLead.custom_variables
+                ? selectedPreviewLead.custom_variables
+                : {}),
+              unsubscribe_url: '__SP_UNSUB_VAR__',
+            },
+          };
+          const renderedSubject = renderTemplatePreview(
+            currentVariant.subject,
+            previewLeadForRender,
+            selectedPreviewSender
+          );
+          const renderedBodyWithToken = renderTemplatePreview(
+            currentVariant.body,
+            previewLeadForRender,
+            selectedPreviewSender
+          ).replace(/__SP_UNSUB_VAR__/g, '{{unsubscribe_url}}');
+
           return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-            <div className="bg-surface border border-tint/[0.12] rounded-2xl w-full max-w-2xl p-5 shadow-2xl space-y-4 animate-modal-enter min-w-0">
+          <div className="fixed inset-0 z-50 overflow-y-auto flex items-start sm:items-center justify-center p-4 sm:p-6 bg-black/75 backdrop-blur-sm">
+            <div className="bg-surface border border-tint/[0.12] rounded-2xl w-full max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 shadow-2xl space-y-4 animate-modal-enter min-w-0">
               <div className="flex items-center justify-between gap-3 pb-3 border-b border-tint/[0.08]">
                 <div className="flex items-center gap-2 min-w-0">
                   <Eye className="w-4 h-4 text-brand shrink-0" />
@@ -5268,21 +5771,98 @@ export function SupabaseCampaignsView({
                   <div className="flex items-center gap-2 min-w-0 pt-1 border-t border-tint/[0.06]">
                     <span className="text-fg-3 w-14 shrink-0">Subject</span>
                     <span className="text-fg font-semibold truncate">
-                      {renderTemplatePreview(currentVariant.subject, selectedPreviewLead, selectedPreviewSender) || '(No subject)'}
+                      {renderedSubject || '(No subject)'}
+                    </span>
+                    <span
+                      className={`ml-auto px-2 py-0.5 rounded-full text-[10px] font-medium border shrink-0 tabular-nums ${
+                        currentCampaign.insert_unsubscribe_header !== false
+                          ? 'bg-success/10 border-success/25 text-success'
+                          : 'bg-tint/[0.04] border-line text-fg-3'
+                      }`}
+                    >
+                      One-click header:{' '}
+                      {currentCampaign.insert_unsubscribe_header !== false ? 'On' : 'Off'}
                     </span>
                   </div>
                 </div>
 
                 {/* Proportional Message Body */}
-                <div className="p-5 bg-surface text-[13px] text-fg font-sans whitespace-pre-wrap leading-relaxed min-h-[160px] max-h-[340px] overflow-y-auto">
-                  {renderTemplatePreview(currentVariant.body, selectedPreviewLead, selectedPreviewSender)}
+                <div className="p-5 bg-surface text-[13px] text-fg font-sans leading-relaxed min-h-[160px] max-h-[300px] overflow-y-auto space-y-2.5">
+                  {renderNonClickablePreviewSegments(renderedBodyWithToken, {
+                    first_name: selectedPreviewLead.first_name || 'Alex',
+                    last_name: selectedPreviewLead.last_name || 'Rider',
+                    company: selectedPreviewLead.company || 'Acme Global',
+                    email: selectedPreviewLead.email || 'alex@acmeglobal.com',
+                    sender_first_name:
+                      selectedPreviewSender?.sender_first_name ||
+                      selectedPreviewSender?.display_name ||
+                      'Sam',
+                    sender_name: selectedPreviewSender?.display_name || 'Sam Taylor',
+                  })}
+                  {currentCampaign.insert_unsubscribe_header !== false &&
+                    currentCampaign.append_unsubscribe_footer !== false &&
+                    !hasUnsubscribeLink(currentVariant.body) && (
+                      <div className="mt-3 pt-2.5 border-t border-line text-[11px] text-fg-3">
+                        {FALLBACK_UNSUBSCRIBE_FOOTER_PREFIX}
+                        <span className="underline underline-offset-2 text-fg-2 cursor-default">
+                          {FALLBACK_UNSUBSCRIBE_FOOTER_LINK_TEXT}
+                        </span>
+                        .
+                      </div>
+                    )}
                 </div>
+              </div>
+
+              {/* Send Test Email Bar */}
+              <div className="rounded-xl border border-line bg-canvas p-3 space-y-2">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <input
+                    type="email"
+                    value={testSendEmail}
+                    disabled={!canEditUnsubscribeSettings}
+                    onChange={(e) => {
+                      setTestSendEmail(e.target.value);
+                      if (testSendFeedback) setTestSendFeedback(null);
+                    }}
+                    placeholder="you@yourdomain.com"
+                    aria-label="Test email recipient address"
+                    className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-surface border border-line text-xs text-fg placeholder:text-fg-4 focus:outline-none focus:border-brand disabled:opacity-50"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleSendTestEmail(selectedPreviewSender?.id)}
+                    disabled={!canEditUnsubscribeSettings || isSendingTest || !testSendEmail.trim()}
+                    className="h-8 px-3 rounded-lg bg-brand hover:bg-brand-hover disabled:opacity-50 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
+                  >
+                    {isSendingTest ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isSendingTest ? 'Sending...' : 'Send Test Email'}</span>
+                  </button>
+                </div>
+                <p className="text-[11px] text-fg-3">
+                  Note: Test emails can only be sent to your account email or verified workspace members (max 15/min, 50/day), and won&apos;t trigger real lead suppression.
+                </p>
+                {testSendFeedback && (
+                  <p
+                    className={`text-[11px] ${
+                      testSendFeedback.kind === 'success' ? 'text-success' : 'text-danger'
+                    }`}
+                  >
+                    {testSendFeedback.text}
+                  </p>
+                )}
               </div>
 
               <div className="flex justify-end pt-1">
                 <button
                   type="button"
-                  onClick={() => setPreviewModalOpen(false)}
+                  onClick={() => {
+                    setPreviewModalOpen(false);
+                    setTestSendFeedback(null);
+                  }}
                   className="px-4 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-fg text-xs font-medium hover:bg-tint/[0.06] transition-colors"
                 >
                   Close Preview

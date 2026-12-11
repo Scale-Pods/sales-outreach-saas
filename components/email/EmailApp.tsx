@@ -863,6 +863,7 @@ function DashboardContent() {
                   onRefreshStats={fetchAccounts}
                   onActiveCampaignChange={setActiveCampaignId}
                   onActiveCampaignContextChange={setActiveCampaignContext}
+                  workspaceRole={workspaceRole || 'owner'}
                 />
               )}
 
