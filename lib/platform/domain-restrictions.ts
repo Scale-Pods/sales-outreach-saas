@@ -3,7 +3,9 @@
  * The database enforces the same rules (supabase/migrations/shared/20261210_company_domain_restrictions.sql):
  * keep the two lists identical.
  */
-export type DomainTier = "free" | "basic" | "growth" | "enterprise";
+import { PLAN_LIMITS, type Tier } from "./plan-limits";
+
+export type DomainTier = Tier;
 
 /** Our own domain and its subdomains: no webmail block, no account cap, no free-tier lock. */
 export const EXEMPT_DOMAINS = new Set(["scalepods.co"]);
@@ -24,7 +26,13 @@ export const BLOCKED_CONSUMER_DOMAINS = new Set([
     "maildrop.cc", "dispostable.com", "fakeinbox.com", "mohmal.com", "emailondeck.com",
 ]);
 
-export const DOMAIN_TIER_ACCOUNT_LIMITS: Record<DomainTier, number> = { free: 3, basic: 3, growth: 5, enterprise: 10 };
+/** Accounts per company domain = the plan's users (lib/platform/plan-limits.ts). Keep get_domain_max_accounts() in SQL identical. */
+export const DOMAIN_TIER_ACCOUNT_LIMITS: Record<DomainTier, number> = {
+    free: PLAN_LIMITS.free.users,
+    basic: PLAN_LIMITS.basic.users,
+    growth: PLAN_LIMITS.growth.users,
+    enterprise: PLAN_LIMITS.enterprise.users,
+};
 
 export function extractDomain(emailOrDomain: string): string {
     const v = String(emailOrDomain || "").trim().toLowerCase();

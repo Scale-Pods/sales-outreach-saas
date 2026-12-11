@@ -2,6 +2,7 @@ import { HttpError, handle, requireRealWorkspace, requireSession } from "@/lib/p
 import { db, eq } from "@/lib/supabase/admin";
 import { bucketUrlOnly } from "@/lib/voice/engine/config";
 import { vapi, resolveVapiKey } from "@/lib/voice/vapi/server";
+import { assertCanTestCall } from "@/lib/platform/plan";
 
 /** Recent calls from the tenant's Vapi account (transcript, recording, cost, ended reason). */
 export const GET = handle(async (req) => {
@@ -43,7 +44,7 @@ export const GET = handle(async (req) => {
 
 /** Places an outbound call: assistant + Vapi phone number → customer. */
 export const POST = handle(async (req) => {
-    await requireSession();
+    const s = await requireRealWorkspace();
     const { assistantId, phoneNumberId, customerNumber, customerName, variables } = await req.json().catch(() => ({}));
     const to = String(customerNumber || "").replace(/[^\d+]/g, "");
     if (!assistantId) throw new HttpError(400, "Choose an agent");
@@ -52,6 +53,7 @@ export const POST = handle(async (req) => {
     const vars: Record<string, string> = {};
     for (const [k, v] of Object.entries(variables && typeof variables === "object" ? variables : {})) if (typeof v === "string" && /^[a-zA-Z_]\w{0,40}$/.test(k)) vars[k] = v.slice(0, 500);
     if (customerName) vars.first_name ??= String(customerName).split(" ")[0];
+    await assertCanTestCall(s.workspaceId);
     const call = await vapi<any>((await resolveVapiKey(req)), "/call", {
         method: "POST",
         body: {
@@ -61,5 +63,7 @@ export const POST = handle(async (req) => {
             ...(Object.keys(vars).length ? { assistantOverrides: { variableValues: vars } } : {}),
         },
     });
+    // logged so it counts against the plan's test calls
+    await db.insert("voice_calls", { call_id: call.id, workspace_id: s.workspaceId, source: "test", assistant_id: assistantId, phone_number_id: phoneNumberId, customer_phone: to, status: call.status ?? "queued" }, { upsert: "call_id", ignoreDuplicates: true }).catch(() => undefined);
     return { id: call.id, status: call.status ?? "queued" };
 });

@@ -1,6 +1,8 @@
 import { handle } from "@/lib/platform/api";
 import { auth, db } from "@/lib/supabase/admin";
-import { requirePlatformAdmin } from "@/lib/admin/server";
+import { isPlatformAdmin, requirePlatformAdmin } from "@/lib/admin/server";
+import { createAdminClient } from "@/lib/email/supabase/admin";
+import { PLAN_LIMITS, TIER_OF_SLUG } from "@/lib/platform/plan-limits";
 
 const count = (v: unknown) => (Array.isArray(v) && v[0] && typeof (v[0] as any).count === "number" ? (v[0] as any).count : 0);
 const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
@@ -25,6 +27,18 @@ export const GET = handle(async () => {
         safe(db.count(`messages?direction=eq.outbound&created_at=gte.${day}`), 0),
         safe(db.get<any[]>("email_accounts?or=(status.eq.error,connection_status.eq.needs_reconnect)&select=id,workspace_id,email,status,connection_status,last_error,updated_at&order=updated_at.desc&limit=30"), []),
     ]);
+    const [subs, overrides] = await Promise.all([
+        safe(db.get<{ workspace_id: string; plan_slug: string; subscription_status: string }[]>("workspace_subscriptions?select=workspace_id,plan_slug,subscription_status&limit=5000"), []),
+        safe(
+            Promise.resolve(createAdminClient().schema("ops").from("admin_entitlement_overrides").select("workspace_id, plan_tier").gt("expires_at", new Date().toISOString())).then((r) => (r.data ?? []) as { workspace_id: string; plan_tier: string }[]),
+            [],
+        ),
+    ]);
+    const paid = new Map(subs.filter((x) => ["active", "authenticated", "pending"].includes(x.subscription_status)).map((x) => [x.workspace_id, x.plan_slug]));
+    const granted = new Map(overrides.map((x) => [x.workspace_id, x.plan_tier]));
+    /** same order as lib/platform/plan.ts: developer setting, developer account, subscription, Free */
+    const planName = (id: string, owner: string | null) =>
+        PLAN_LIMITS[TIER_OF_SLUG[granted.get(id) ?? ""] ?? (isPlatformAdmin(owner) ? "enterprise" : (TIER_OF_SLUG[paid.get(id) ?? ""] ?? "free"))].name;
     const ticketsBy = new Map<string, number>();
     for (const t of tickets) ticketsBy.set(t.workspace_id, (ticketsBy.get(t.workspace_id) ?? 0) + 1);
 
@@ -39,7 +53,7 @@ export const GET = handle(async () => {
         return {
             id: w.id,
             name: w.name,
-            plan: w.plan_id,
+            plan: planName(w.id, email.get(w.owner_id) ?? null),
             created_at: w.created_at,
             owner_email: email.get(w.owner_id) ?? null,
             members: count(w.workspace_members),

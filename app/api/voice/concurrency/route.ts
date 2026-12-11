@@ -1,6 +1,7 @@
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { logRun } from "@/lib/voice/engine/shared";
+import { planFor } from "@/lib/platform/plan";
 
 /** Most lines the app will run for one workspace (the database allows 100). */
 const MAX_LINES = 50;
@@ -12,7 +13,8 @@ export const GET = handle(async () => {
         db.get<{ max_concurrent: number }[]>(`workspace_voice_settings?workspace_id=${eq(s.workspaceId)}&select=max_concurrent`),
         db.get<{ public_meta: Record<string, any> | null }[]>(`workspace_credentials?workspace_id=${eq(s.workspaceId)}&provider=eq.vapi&select=public_meta`),
     ]);
-    return { lines: settings[0]?.max_concurrent ?? 4, vapi: creds[0]?.public_meta?.lines ?? null, max: MAX_LINES };
+    const max = Math.min(MAX_LINES, (await planFor(s.workspaceId)).limits.linesAtOnce);
+    return { lines: Math.min(settings[0]?.max_concurrent ?? 4, max), vapi: creds[0]?.public_meta?.lines ?? null, max };
 });
 
 /**
@@ -25,6 +27,8 @@ export const PUT = handle(async (req) => {
     const lines = Math.round(Number(b.lines));
     if (!Number.isFinite(lines) || lines < 1 || lines > MAX_LINES) throw new HttpError(400, `Choose between 1 and ${MAX_LINES} lines.`);
     if (b.confirmed !== true) throw new HttpError(400, "Confirm that your Vapi account has these lines.");
+    const { limits } = await planFor(s.workspaceId);
+    if (lines > limits.linesAtOnce) throw new HttpError(402, `The ${limits.name} plan runs ${limits.linesAtOnce} call(s) at the same time. Upgrade your plan in Billing to get more.`);
     await db.insert("workspace_voice_settings", { workspace_id: s.workspaceId }, { upsert: "workspace_id", ignoreDuplicates: true });
     await db.update(`workspace_voice_settings?workspace_id=${eq(s.workspaceId)}`, { max_concurrent: lines });
     await logRun({

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/saas/ui";
 import { cn } from "@/lib/utils";
@@ -38,4 +39,27 @@ export function usePaged<T>(items: T[], pageSize: number, resetKey: unknown = ""
     // a shrinking list must never leave the user on an empty page
     const safe = Math.min(page, Math.max(0, Math.ceil(items.length / pageSize) - 1));
     return { rows: items.slice(safe * pageSize, (safe + 1) * pageSize), pager: { page: safe, pageSize, total: items.length, onPage: setPage } };
+}
+
+/**
+ * Pages already-rendered rows or cards: wrap the `.map(...)` in it. Give `cols` when the rows are
+ * table rows, so the page buttons get a row of their own.
+ */
+export function PagedItems({ children, size = 15, cols, resetKey }: { children: ReactNode[]; size?: number; cols?: number; resetKey?: unknown }) {
+    const { rows, pager } = usePaged(children, size, resetKey);
+    if (children.length <= size) return <>{children}</>;
+    return (
+        <>
+            {rows}
+            {cols ? (
+                <tr>
+                    <td colSpan={cols} className="px-4 pb-3">
+                        <Pager {...pager} />
+                    </td>
+                </tr>
+            ) : (
+                <Pager {...pager} className="col-span-full" />
+            )}
+        </>
+    );
 }

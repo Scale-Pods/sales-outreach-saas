@@ -3,6 +3,7 @@ import { db, eq } from "@/lib/supabase/admin";
 import { LEAD_VARIABLES, inboundPromptOf } from "@/lib/voice/agents/agent";
 import { loadKnowledge } from "@/lib/voice/agents/knowledge";
 import { getAgent } from "@/lib/voice/agents/server";
+import { assertAiRewrite, recordUsage } from "@/lib/platform/plan";
 
 /**
  * "Ask AI" in the agent builder: rewrites the agent's system prompt from the user's instruction,
@@ -56,6 +57,7 @@ Reply with JSON only: {"systemPrompt": "<the full new system prompt>", "summary"
 export const POST = handle(async (req, ctx: { params: Promise<{ id: string }> }) => {
     const s = await requireRealWorkspace();
     const agent = await getAgent(s.workspaceId, (await ctx.params).id);
+    await assertAiRewrite(s.workspaceId);
     const key = process.env.IMPROVE_VOICE_AGENT_PROMPT_API_KEY || process.env.OPENAI_API_KEY;
     if (!key) throw new HttpError(503, "AI prompt writing is not configured on the server (IMPROVE_VOICE_AGENT_PROMPT_API_KEY missing).");
 
@@ -144,6 +146,7 @@ export const POST = handle(async (req, ctx: { params: Promise<{ id: string }> })
         }
         const prompt = String(out.systemPrompt ?? "").trim();
         if (prompt.length < 40) throw new HttpError(502, "The AI returned an empty prompt. Try again with a clearer request.");
+        await recordUsage(s.workspaceId, "voice.ai_rewrite", s, { agent_id: agent.id });
         return {
             systemPrompt: prompt.slice(0, 30_000),
             summary: String(out.summary ?? "").trim().slice(0, 1200),

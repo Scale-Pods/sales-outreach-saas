@@ -1,5 +1,6 @@
 import { BLOCKED_REASON, isBlockedConsumerDomain, isDomainExempt, extractDomain } from "./domain-restrictions";
 import { SupabaseError, db, supabaseConfigured } from "@/lib/supabase/admin";
+import { syncCompanyTier } from "./domain-tier";
 
 /** Server-side answer to "may this email sign up / sign in?", decided by the database. */
 export type Admission = {
@@ -25,6 +26,8 @@ export async function checkAdmission(email: string, accountId?: string): Promise
         ? { ...base, allowed: false, tier: "free", code: "BLOCKED_CONSUMER", reason: BLOCKED_REASON }
         : { ...base, allowed: true, tier: "free", code: "OK" };
     if (!supabaseConfigured()) return local;
+    // the limit follows the company's current plan; if this fails the stored tier still applies
+    await syncCompanyTier(domain).catch((e) => console.error("[domain-tier]", (e as Error).message));
     try {
         const r = await db.rpc<Row>("check_domain_admissibility", { p_email: email, p_account_id: accountId ?? null });
         return {

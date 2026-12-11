@@ -1,5 +1,7 @@
 import { HttpError, handle, requireRealWorkspace, requireWorkspace } from "@/lib/platform/api";
 import { db, eq, supabaseConfigured } from "@/lib/supabase/admin";
+import { planLimits } from "@/lib/voice/campaigns/campaigns";
+import { assertFeature } from "@/lib/platform/plan";
 
 /**
  * Workspace voice settings (workspace_voice_settings) + plan limits + connection status
@@ -12,14 +14,13 @@ export const GET = handle(async () => {
     }
     const ws = session.workspaceId;
     const [wsRow, settings, creds, counters, campaigns] = await Promise.all([
-        db.get<any[]>(`workspaces?id=${eq(ws)}&select=id,name,plan_id`),
+        db.get<any[]>(`workspaces?id=${eq(ws)}&select=id,name`),
         db.get<any[]>(`workspace_voice_settings?workspace_id=${eq(ws)}&select=*`),
         db.get<any[]>(`workspace_credentials?workspace_id=${eq(ws)}&select=provider,status,public_meta,verified_at`),
         db.get<any[]>(`voice_live_counters?workspace_id=${eq(ws)}&select=active_calls,dialed_today,due_now`),
         db.get<any[]>(`campaigns?workspace_id=${eq(ws)}&voice_enabled=is.true&select=id,status`),
     ]);
-    const plan = wsRow[0]?.plan_id ?? "basic";
-    const limits = (await db.get<any[]>(`plan_limits?plan_id=${eq(plan)}&select=*`))[0] ?? null;
+    const { plan, limits } = await planLimits(ws);
     const s = settings[0] ?? null;
     if (s) delete s.webhook_token;
     const calls = await db.get<any[]>(`voice_calls?workspace_id=${eq(ws)}&select=call_id&limit=1`);
@@ -44,8 +45,7 @@ const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 export const PUT = handle(async (req) => {
     const s = await requireRealWorkspace();
     const b = (await req.json().catch(() => ({}))) as Record<string, any>;
-    const plan = (await db.get<any[]>(`workspaces?id=${eq(s.workspaceId)}&select=plan_id`))[0]?.plan_id ?? "basic";
-    const limits = (await db.get<any[]>(`plan_limits?plan_id=${eq(plan)}&select=*`))[0];
+    const { limits } = await planLimits(s.workspaceId);
 
     const p: Record<string, unknown> = {};
     const int = (k: string, min: number, max: number) => {
@@ -77,8 +77,8 @@ export const PUT = handle(async (req) => {
         if (Number(b.max_concurrent) === Number(cur?.max_concurrent ?? 4)) delete b.max_concurrent;
         else if (!cur?.concurrency_unlocked) throw new HttpError(403, "Use “Get more call lines” to change how many calls run at the same time.");
     }
-    int("max_concurrent", 1, limits?.max_concurrent_calls ?? 4);
-    int("daily_cap", 0, limits?.max_daily_calls ?? 100);
+    int("max_concurrent", 1, limits.max_concurrent_calls);
+    int("daily_cap", 0, limits.max_daily_calls);
     int("ring_timeout_seconds", 10, 60);
     int("max_call_seconds", 30, 3600);
     int("reply_track_seconds", 5, 600);
@@ -93,6 +93,7 @@ export const PUT = handle(async (req) => {
         if (!Array.isArray(b[k]) || !b[k].length) throw new HttpError(400, `${k} must be a non-empty list`);
         p[k] = b[k].map((x: unknown) => String(x).trim().slice(0, 60)).filter(Boolean).slice(0, 20);
     }
+    if (b.alert_webhook_url || b.crm_webhook_url) await assertFeature(s.workspaceId, "integrations", "Sending results to a webhook");
     for (const k of ["alert_webhook_url", "crm_webhook_url"]) {
         if (b[k] && !/^https:\/\//.test(String(b[k]))) throw new HttpError(400, `${k} must start with https://`);
         str(k, 500);

@@ -3,6 +3,7 @@ import { db, eq } from "@/lib/supabase/admin";
 import { TEMPLATES, configFromAgentTemplate, configFromLegacy, defaultAnalysis, defaultConfig, normaliseConfig } from "@/lib/voice/agents/agent";
 import type { AgentRow } from "@/lib/voice/agents/agent";
 import { cleanConfig, missingTable, variablesOf } from "@/lib/voice/agents/server";
+import { agentCount, assertCanAddAgent, planFor } from "@/lib/platform/plan";
 
 /** Agents of the signed-in user's workspace (+ knowledge-base counts). */
 export const GET = handle(async () => {
@@ -58,10 +59,13 @@ export const POST = handle(async (req) => {
                 return [];
             }
         });
-        if (rows.length) await db.insert("voice_agents", rows);
-        return { imported: rows.length };
+        const { limits } = await planFor(s.workspaceId);
+        const fits = limits.agents < 0 ? rows : rows.slice(0, Math.max(0, limits.agents - (await agentCount(s.workspaceId))));
+        if (fits.length) await db.insert("voice_agents", fits);
+        return { imported: fits.length };
     }
 
+    await assertCanAddAgent(s.workspaceId);
     let name = String(b.name || "Untitled agent").slice(0, 40);
     let config = defaultConfig({ businessName: business });
     let analysis = defaultAnalysis();

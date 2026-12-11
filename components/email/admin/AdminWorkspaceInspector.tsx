@@ -1,5 +1,7 @@
 'use client';
 
+import { PagedItems } from '@/components/ui/pager';
+
 import React, { useCallback, useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -567,7 +569,7 @@ export function AdminWorkspaceInspector({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-tint/[0.06]">
-                  {errorEvents.map((ev) => (
+                  {<PagedItems size={15} cols={6}>{errorEvents.map((ev) => (
                     <tr key={ev.id}>
                       <td className="py-2 px-3 tabular-nums whitespace-nowrap text-fg-3">
                         {formatTs(ev.created_at)}
@@ -598,7 +600,7 @@ export function AdminWorkspaceInspector({
                         {ev.correlation_id || '—'}
                       </td>
                     </tr>
-                  ))}
+                  ))}</PagedItems>}
                 </tbody>
               </table>
             </div>
@@ -647,7 +649,7 @@ export function AdminWorkspaceInspector({
                       </td>
                     </tr>
                   ) : (
-                    data.dispatch.campaigns.map((c) => (
+                    <PagedItems size={15} cols={5}>{data.dispatch.campaigns.map((c) => (
                       <tr key={c.id}>
                         <td className="py-2 px-3 max-w-[200px]">
                           <div className="text-fg font-medium truncate">{c.name}</div>
@@ -671,7 +673,7 @@ export function AdminWorkspaceInspector({
                           </button>
                         </td>
                       </tr>
-                    ))
+                    ))}</PagedItems>
                   )}
                 </tbody>
               </table>
@@ -701,7 +703,7 @@ export function AdminWorkspaceInspector({
                       </td>
                     </tr>
                   ) : (
-                    data.dispatch.send_attempts.map((a) => (
+                    <PagedItems size={15} cols={5}>{data.dispatch.send_attempts.map((a) => (
                       <tr key={a.id}>
                         <td className="py-2 px-3 tabular-nums whitespace-nowrap text-fg-3">
                           {formatTs(a.created_at)}
@@ -717,7 +719,7 @@ export function AdminWorkspaceInspector({
                           {a.error_message || '—'}
                         </td>
                       </tr>
-                    ))
+                    ))}</PagedItems>
                   )}
                 </tbody>
               </table>
@@ -747,7 +749,7 @@ export function AdminWorkspaceInspector({
                       </td>
                     </tr>
                   ) : (
-                    data.dispatch.job_events.map((j) => (
+                    <PagedItems size={15} cols={5}>{data.dispatch.job_events.map((j) => (
                       <tr key={j.id}>
                         <td className="py-2 px-3 tabular-nums whitespace-nowrap text-fg-3">
                           {formatTs(j.created_at)}
@@ -759,7 +761,7 @@ export function AdminWorkspaceInspector({
                           {j.error_message || '—'}
                         </td>
                       </tr>
-                    ))
+                    ))}</PagedItems>
                   )}
                 </tbody>
               </table>
@@ -794,7 +796,7 @@ export function AdminWorkspaceInspector({
                   No email accounts connected.
                 </div>
               ) : (
-                data.channels.email.accounts.map((acc) => {
+                <PagedItems size={15}>{data.channels.email.accounts.map((acc) => {
                   const diag = inboxDiagMap[acc.id];
                   return (
                     <div
@@ -877,7 +879,7 @@ export function AdminWorkspaceInspector({
                       )}
                     </div>
                   );
-                })
+                })}</PagedItems>
               )}
             </div>
           </div>
@@ -904,7 +906,7 @@ export function AdminWorkspaceInspector({
                       </td>
                     </tr>
                   ) : (
-                    data.channels.email.recent_errors.map((ev) => (
+                    <PagedItems size={15} cols={4}>{data.channels.email.recent_errors.map((ev) => (
                       <tr key={ev.id}>
                         <td className="py-2 px-3 tabular-nums whitespace-nowrap text-fg-3">
                           {formatTs(ev.createdAt)}
@@ -915,7 +917,7 @@ export function AdminWorkspaceInspector({
                           {ev.errorMessage || '—'}
                         </td>
                       </tr>
-                    ))
+                    ))}</PagedItems>
                   )}
                 </tbody>
               </table>
@@ -1011,7 +1013,7 @@ export function AdminWorkspaceInspector({
                 Active & Historical Overrides ({overrides.length})
               </h2>
               <div className="space-y-1.5">
-                {overrides.map((ov) => (
+                {<PagedItems size={15}>{overrides.map((ov) => (
                   <div
                     key={ov.id}
                     className="flex items-center justify-between gap-3 bg-surface-2 border border-tint/[0.06] rounded px-3 py-2 text-xs"
@@ -1024,7 +1026,7 @@ export function AdminWorkspaceInspector({
                       Expires {formatTs(ov.expires_at)}
                     </span>
                   </div>
-                ))}
+                ))}</PagedItems>}
               </div>
             </div>
           )}
@@ -1039,7 +1041,7 @@ export function AdminWorkspaceInspector({
                   No billing webhook events logged for this workspace.
                 </div>
               ) : (
-                data.billing.webhook_events.map((ev) => {
+                <PagedItems size={15}>{data.billing.webhook_events.map((ev) => {
                   const key = `wh_${ev.id}`;
                   const open = expandedJsonIds.has(key);
                   return (
@@ -1071,7 +1073,7 @@ export function AdminWorkspaceInspector({
                       )}
                     </div>
                   );
-                })
+                })}</PagedItems>
               )}
             </div>
           </div>
@@ -1090,7 +1092,7 @@ export function AdminWorkspaceInspector({
             </div>
           ) : (
             <div className="space-y-2">
-              {data.config_history.map((ch) => {
+              {<PagedItems size={15}>{data.config_history.map((ch) => {
                 const key = `ch_${ch.id}`;
                 const open = expandedJsonIds.has(key);
                 return (
@@ -1130,7 +1132,7 @@ export function AdminWorkspaceInspector({
                     )}
                   </div>
                 );
-              })}
+              })}</PagedItems>}
             </div>
           )}
         </div>
@@ -1191,7 +1193,7 @@ export function AdminWorkspaceInspector({
                     </td>
                   </tr>
                 ) : (
-                  data.leads.map((lead) => (
+                  <PagedItems size={15} cols={5}>{data.leads.map((lead) => (
                     <tr key={lead.id}>
                       <td className="py-2 px-3 font-mono text-fg">{lead.email}</td>
                       <td className="py-2 px-3 text-fg-2">
@@ -1210,7 +1212,7 @@ export function AdminWorkspaceInspector({
                         )}
                       </td>
                     </tr>
-                  ))
+                  ))}</PagedItems>
                 )}
               </tbody>
             </table>

@@ -20,7 +20,7 @@ export default function AuditPage() {
             {!data ? (
                 <Loading />
             ) : (
-                <Table head={["When", "Who", "Action", "Workspace", "Resource"]} empty="Nothing logged in this period.">
+                <Table head={["When", "Who", "Action", "Workspace", "Resource"]} empty="Nothing logged in this period." pageSize={25} resetKey={`${query}|${onlyAdmin}`}>
                     {data.rows.map((a) => (
                         <Row
                             key={a.id}

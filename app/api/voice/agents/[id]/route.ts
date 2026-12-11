@@ -2,6 +2,8 @@ import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { resolveVapiKey, vapi } from "@/lib/voice/vapi/server";
 import { db, eq } from "@/lib/supabase/admin";
 import { cleanAnalysis, cleanConfig, getAgent, variablesOf } from "@/lib/voice/agents/server";
+import { planFor } from "@/lib/platform/plan";
+import { keepWithinPlan } from "@/lib/voice/agents/plan-rules";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -39,6 +41,7 @@ export const PUT = handle(async (req, ctx: Ctx) => {
     }
     if (b.status !== undefined && ["draft", "live", "paused"].includes(b.status)) p.status = b.status;
     if (!Object.keys(p).length) return { agent };
+    if (p.config || p.analysis) keepWithinPlan((await planFor(s.workspaceId)).limits, agent, p);
     const [row] = await db.update<any[]>(`voice_agents?id=${eq(agent.id)}&workspace_id=${eq(s.workspaceId)}`, p);
     return { agent: row };
 });

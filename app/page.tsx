@@ -13,6 +13,7 @@ import {
 import { FaEnvelope, FaPhoneAlt, FaRobot, FaWhatsapp } from "react-icons/fa";
 import { HowItWorks, ProductTour } from "@/components/landing/product-tour";
 import { FooterLegal } from "@/components/legal/footer-legal";
+import { LandingPricing } from "@/components/marketing/landing-pricing";
 import { AuthForms } from "@/components/auth/auth-forms";
 import { ThemeToggle } from "@/components/platform/theme";
 
@@ -307,6 +308,8 @@ export default function LandingPage() {
             </section>
 
             <HowItWorks />
+
+            <LandingPricing />
 
             {/* Footer */}
             <footer className="border-t px-4 py-12 sm:px-8 lg:px-12" style={{ borderColor: "rgb(var(--tint) / 0.06)", background: "rgb(var(--canvas))" }}>

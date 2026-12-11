@@ -1,4 +1,5 @@
 import { sendMail } from "@/lib/platform/mailer";
+import { planFor } from "@/lib/platform/plan";
 import type { AnalysisRequest, AnalysisResult } from "./call-analysis";
 import type { Runtime } from "./call-events";
 import { esc, httpJson } from "./shared";
@@ -11,7 +12,9 @@ import { esc, httpJson } from "./shared";
  *                                          stages (or, if none are chosen, when the call is positive)
  */
 export async function sendCallAlerts(req: AnalysisRequest, r: AnalysisResult, rt: Runtime) {
-    const cfg = req.config;
+    // webhooks and e-mail alerts are plan features; if the plan can't be read, send rather than lose a hot lead
+    const limits = (await planFor(req.workspace_id).catch(() => null))?.limits;
+    const cfg = limits && !limits.integrations ? { ...req.config, alert_webhook_url: null, crm_webhook_url: null } : req.config;
     const s = rt.settings || {};
     const jobs: Promise<unknown>[] = [];
 
@@ -45,7 +48,7 @@ export async function sendCallAlerts(req: AnalysisRequest, r: AnalysisResult, rt
             }),
         );
     }
-    const emails: string[] = Array.isArray(s.alert_emails) ? s.alert_emails : [];
+    const emails: string[] = (!limits || limits.customAnalysis) && Array.isArray(s.alert_emails) ? s.alert_emails : [];
     const stages: string[] = Array.isArray(s.alert_statuses) ? s.alert_statuses : [];
     if (emails.length && (stages.length ? stages.includes(r.lead_status) : r.is_positive === true)) {
         jobs.push(

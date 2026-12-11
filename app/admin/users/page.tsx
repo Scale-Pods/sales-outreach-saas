@@ -28,7 +28,7 @@ export default function UsersPage() {
                 <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-3)" }} />
                 <Input className="!pl-8" value={q} placeholder="Search e-mail, name, workspace or id…" onChange={(e) => setQ(e.target.value)} />
             </div>
-            <Table head={["Login", "Workspaces", "Created", "Last sign-in", ""]} empty="No login matches.">
+            <Table head={["Login", "Workspaces", "Created", "Last sign-in", ""]} empty="No login matches." resetKey={needle}>
                 {list.map((u) => (
                     <Row
                         key={u.id}

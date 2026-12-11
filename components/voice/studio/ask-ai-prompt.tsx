@@ -4,6 +4,8 @@ import { useState } from "react";
 import { AlertTriangle, Check, Loader2, Sparkles, Undo2, Wand2 } from "lucide-react";
 import { Button, Textarea, toast } from "@/components/saas/ui";
 import { api } from "@/lib/voice/agents/client";
+import { useVoicePlan } from "@/lib/platform/use-voice-plan";
+import { PlanLock } from "./plan-lock";
 
 const IDEAS = [
     "Write a complete prompt from my knowledge base",
@@ -38,6 +40,7 @@ export function AskAiPrompt({
     stale?: string[];
     onDismissStale?: () => void;
 }) {
+    const plan = useVoicePlan();
     const [instruction, setInstruction] = useState("");
     const [busy, setBusy] = useState(false);
     const [last, setLast] = useState<{ previous: string; summary: string; truncated: boolean } | null>(null);
@@ -67,6 +70,8 @@ export function AskAiPrompt({
         "(for example in the opening and a short 'What you know about this lead' section), remove any variables that were just pasted at the end, " +
         "and use the knowledge base for what we sell, who it is for and real objections. Keep everything else that still fits." +
         (stale.length ? `\nWhat changed:\n- ${stale.join("\n- ")}` : "");
+
+    if (plan && plan.limits.aiRewrites === 0) return <PlanLock><b className="text-fg">Ask AI</b> writes and updates this prompt for you. It is on paid plans.</PlanLock>;
 
     return (
         <div className="space-y-3">

@@ -4,6 +4,7 @@ import { db, eq } from "@/lib/supabase/admin";
 import { getAgent, missingTable } from "@/lib/voice/agents/server";
 import { chunkText, htmlToText } from "@/lib/voice/knowledge/text";
 import { crawlKnowledgeSource } from "@/lib/voice/engine/knowledge-crawler";
+import { assertCanAddKnowledge } from "@/lib/platform/plan";
 import type { Chunk } from "@/lib/voice/knowledge/text";
 
 /**
@@ -56,6 +57,7 @@ export const POST = handle(async (req) => {
     const base = { workspace_id: s.workspaceId, agent_id: agent?.id ?? null };
     const count = await db.get<any[]>(`voice_kb_sources?workspace_id=${eq(s.workspaceId)}&select=id&limit=201`).catch(missingTable);
     if (count.length >= 200) throw new HttpError(400, "Knowledge base limit reached (200 sources). Delete some first.");
+    await assertCanAddKnowledge(s.workspaceId);
 
     if (b.kind === "website") {
         let url: URL;

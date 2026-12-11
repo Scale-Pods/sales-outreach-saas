@@ -1,5 +1,6 @@
 import { HttpError, handle, requireSession, requireWorkspace } from "@/lib/platform/api";
-import { storedCredential, twilio } from "@/lib/voice/vapi/server";
+import { storedCredential, twilio, vapi } from "@/lib/voice/vapi/server";
+import { assertCanAddNumber } from "@/lib/platform/plan";
 import { listVoiceNumbers, saveNumber } from "@/lib/voice/twilio/records";
 import { numberUsage, releaseNumber } from "@/lib/voice/twilio/release";
 
@@ -149,6 +150,10 @@ export const POST = handle(async (req) => {
         const bundleSid = String(extra.bundleSid || "").trim();
         if (addressSid) form.AddressSid = addressSid;
         if (bundleSid) form.BundleSid = bundleSid;
+        // checked before Twilio charges for a number the plan could not use
+        const vapiKey = (await storedCredential(workspaceId, "vapi"))?.apiKey;
+        const connected = vapiKey ? (await vapi<any[]>(vapiKey, "/phone-number", { query: { limit: 100 } })).length : 0;
+        await assertCanAddNumber(workspaceId, connected);
         try {
             const bought = await twilio<any>(sid, token, "/IncomingPhoneNumbers.json", { method: "POST", form });
             await saveNumber(workspaceId, {

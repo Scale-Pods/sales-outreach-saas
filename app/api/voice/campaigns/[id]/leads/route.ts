@@ -1,6 +1,7 @@
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { getCampaign } from "@/lib/voice/campaigns/campaigns";
+import { assertLeadRoom, recordUsage } from "@/lib/platform/plan";
 
 type Ctx = { params: Promise<{ id: string }> };
 type InLead = Record<string, unknown>;
@@ -80,6 +81,7 @@ export const POST = handle(async (req, ctx: Ctx) => {
         });
     });
     const leads = [...byEmail.values()];
+    if (leads.length) await assertLeadRoom(s.workspaceId, leads.length);
 
     let added = 0;
     let alreadyInCampaign = 0;
@@ -114,6 +116,7 @@ export const POST = handle(async (req, ctx: Ctx) => {
         added += inserted.length;
         alreadyInCampaign += saved.length - inserted.length;
     }
+    if (added) await recordUsage(s.workspaceId, "voice.leads_added", s, { count: added, campaign_id: c.id });
     const scheduled = await db.get<any[]>(`voice_call_attempts?campaign_id=${eq(c.id)}&status=eq.scheduled&select=id`);
 
     // Variables the campaign's agent uses that some uploaded leads have no value for.

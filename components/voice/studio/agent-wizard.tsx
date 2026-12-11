@@ -19,6 +19,8 @@ import { VoiceLibrary } from "./voice-library";
 import { KnowledgePanel } from "./knowledge-panel";
 import { AskAiPrompt } from "./ask-ai-prompt";
 import { CustomPresetModal, PresetDetailsModal } from "./preset-details";
+import { PlanLock } from "./plan-lock";
+import { useVoicePlan } from "@/lib/platform/use-voice-plan";
 import { useSetupFlags } from "@/lib/voice/setup/guide-bus";
 
 /** Tells the setup guide the user finished the agent (it moves on by itself). */
@@ -39,6 +41,7 @@ type Row = AgentRow;
  */
 export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { initial: Row; onClose: () => void; onOpenSetup: () => void; onChanged: () => void }) {
     const [row, setRow] = useState<Row>(initial);
+    const locked = useVoicePlan()?.limits.advancedSettings === false;
     const [step, setStep] = useState(Math.min(initial.step ?? 0, WIZARD_STEPS.length - 1));
     const [saving, setSaving] = useState<"idle" | "saving" | "saved" | "error">("idle");
     // ready knowledge sources (null until the panel has loaded); the step needs at least one
@@ -259,6 +262,8 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                 <div className="space-y-5">
                     <Card title="Prompt" description="How the agent thinks and talks. Identity (name + company) and tool rules are added automatically." icon={Brain} accent={ACCENT}>
                         <div className="grid gap-4 md:grid-cols-3">
+                            {locked && <div className="md:col-span-3"><PlanLock>Model and temperature settings are on paid plans. Your agent uses the recommended ones.</PlanLock></div>}
+                            <fieldset disabled={locked} className="contents">
                             <Field label="LLM provider">
                                 <Select
                                     value={c.llmProvider}
@@ -275,6 +280,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                             <Field label="Temperature">
                                 <Slider value={c.temperature} min={0} max={1} step={0.1} onChange={(v) => up({ temperature: v })} format={(v) => v.toFixed(1)} />
                             </Field>
+                            </fieldset>
                             {c.direction !== "inbound" && (
                                 <>
                             <div className="md:col-span-3">
@@ -346,12 +352,15 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                             <Field label="Hang up after silence" hint="Ends the call when nobody speaks for this long.">
                                 <Slider value={c.silenceTimeoutSeconds} min={10} max={60} onChange={(v) => up({ silenceTimeoutSeconds: v })} format={(v) => `${v}s`} />
                             </Field>
+                            {locked && <PlanLock>Interruption, background sound and call transfer are on paid plans.</PlanLock>}
+                            <fieldset disabled={locked} className="space-y-5 disabled:opacity-60">
                             <Field label="Interruption sensitivity" hint="Higher = the agent stops talking sooner when the lead speaks.">
                                 <Slider value={c.interruption} min={0} max={1} step={0.1} onChange={(v) => up({ interruption: v })} format={(v) => v.toFixed(1)} />
                             </Field>
                             <Field label="Background sound">
                                 <Select value={c.backgroundSound} onChange={(e) => up({ backgroundSound: e.target.value })} options={VAPI_BACKGROUND} />
                             </Field>
+                            </fieldset>
                             <Field label="End-call phrases" hint="Comma-separated. The call ends when the agent says one of these.">
                                 <Input value={c.endCallPhrases} onChange={(e) => up({ endCallPhrases: e.target.value })} />
                             </Field>
@@ -382,7 +391,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                                         <p className="text-[13px] font-medium text-fg">{tool.t}</p>
                                         <p className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{tool.d}</p>
                                     </div>
-                                    <Toggle size="sm" checked={tool.k === "knowledgeBase" ? true : !!c.tools[tool.k]} onChange={(v) => (tool.k === "knowledgeBase" ? toast("The knowledge base search is always on", { tone: "info" }) : upTools({ [tool.k]: v }))} label={tool.t} />
+                                    <Toggle size="sm" checked={tool.k === "knowledgeBase" ? true : !!c.tools[tool.k]} onChange={(v) => (tool.k === "knowledgeBase" ? toast("The knowledge base search is always on", { tone: "info" }) : tool.k === "transfer" && locked ? toast("Call transfer is on paid plans", { tone: "info" }) : upTools({ [tool.k]: v }))} label={tool.t} />
                                 </div>
                             ))}
                             {c.tools.transfer && (
@@ -497,6 +506,10 @@ function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<A
     const a = row.analysis;
     const [rev, setRev] = useState(0); // remounts the editors after a preset is applied
     const [advanced, setAdvanced] = useState(false);
+    const plan = useVoicePlan();
+    const ownStages = plan?.limits.customAnalysis ?? true;
+    const webhooks = plan?.limits.integrations ?? true;
+    const openCustom = () => (ownStages ? setCustomOpen(true) : toast("Your own stages are on the Growth plan", { description: "Pick one of the ready-made presets, or upgrade in Billing.", tone: "info" }));
     const current = presetById(a.preset_id);
     const [details, setDetails] = useState<string | null>(null);
     const [customOpen, setCustomOpen] = useState(false);
@@ -540,7 +553,7 @@ function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<A
                             </div>
                         </ChoiceCard>
                     ))}
-                    <ChoiceCard accent="#F59E0B" selected={!a.preset_id} onClick={() => setCustomOpen(true)}>
+                    <ChoiceCard accent="#F59E0B" selected={!a.preset_id} onClick={openCustom}>
                         <div className="flex items-start justify-between gap-2">
                             <p className="text-[13.5px] font-semibold text-fg">Build your own</p>
                             {!a.preset_id && <Badge tone="amber">In use</Badge>}
@@ -549,7 +562,7 @@ function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<A
                             Your business doesn&apos;t fit a preset? Describe your calls and type your own lead stages. We write the AI instructions for you.
                         </p>
                         <div className="mt-3">
-                            <Button size="sm" variant="secondary" className="w-full" icon={Plus} onClick={(e) => (e.stopPropagation(), setCustomOpen(true))}>
+                            <Button size="sm" variant="secondary" className="w-full" icon={Plus} onClick={(e) => (e.stopPropagation(), openCustom())}>
                                 Customise
                             </Button>
                         </div>
@@ -573,11 +586,15 @@ function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<A
 
             <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" key={rev}>
                 <Card title="2 · Review (optional)" description="Saved on this agent; the call analysis uses exactly these values for every call this agent makes." icon={Settings2} accent={ACCENT}>
-                    <AnalysisEditor a={a} edit={edit} advanced={advanced} setAdvanced={setAdvanced} />
+                    {!ownStages && <div className="mb-3"><PlanLock>Editing the stages and instructions is on the Growth plan.</PlanLock></div>}
+                    <fieldset disabled={!ownStages} className="min-w-0 disabled:opacity-60">
+                        <AnalysisEditor a={a} edit={edit} advanced={advanced} setAdvanced={setAdvanced} />
+                    </fieldset>
                 </Card>
                 <Card title="3 · Alerts and integrations (optional)" description="Who hears about good calls, and where results are sent." icon={Sparkles} accent="#F59E0B">
                     <div className="space-y-4">
-                        <div className="glass-inset space-y-3 rounded-xl p-3.5">
+                        {!ownStages && <PlanLock>Hot-lead e-mail alerts and webhooks are on the Growth plan.</PlanLock>}
+                        <fieldset disabled={!ownStages} className="glass-inset space-y-3 rounded-xl p-3.5 disabled:opacity-60">
                             <p className="text-[13px] font-semibold text-fg">E-mail alerts</p>
                             <Field label="Send to" hint="Comma-separated. The person responsible gets an e-mail with the lead, the stage, the AI note and the next step right after the call is analysed.">
                                 <Input
@@ -611,13 +628,15 @@ function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<A
                                     {!(a.alert_emails ?? []).length && " Add at least one address above to turn alerts on."}
                                 </p>
                             </div>
-                        </div>
+                        </fieldset>
+                        <fieldset disabled={!webhooks} className="space-y-4 disabled:opacity-60">
                         <Field label="Positive-call alert webhook" hint="Fires right after a positive call.">
                             <Input defaultValue={a.alert_webhook_url ?? ""} placeholder="https://hooks.zapier.com/…" onBlur={(e) => upAnalysis({ alert_webhook_url: e.target.value || null })} />
                         </Field>
                         <Field label="CRM webhook (every analysed call)">
                             <Input defaultValue={a.crm_webhook_url ?? ""} placeholder="https://…" onBlur={(e) => upAnalysis({ crm_webhook_url: e.target.value || null })} />
                         </Field>
+                        </fieldset>
                         <NotPickedSection a={a} upAnalysis={upAnalysis} />
                         <Callout tone="slate">
                             Each analysed call gets: <b>sentiment</b>, <b>lead status</b>, a <b>5–6 line note</b>, next action, interest score, voicemail / AI-screener / gatekeeper flags. A real conversation (picked up by the lead and longer than your set time) marks the lead as <b>contacted</b>, so it is never called again.

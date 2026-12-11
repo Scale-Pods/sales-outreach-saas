@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { Badge, Button, Callout, Card, Checkbox, CopyField, EmptyState, Input, Modal, PageHeader, StatCard, Tabs, fmtDate, toast } from "@/components/saas/ui";
 import { SupportAdmin } from "@/components/admin/support-admin";
+import { PlanCard } from "./plan-card";
 import { ACCENT, Err, LinkBtn, Loading, Mono, Row, STATUS_TONE, Section, Table, api, enterWorkspace, runAction, useAdminData } from "./kit";
 
 type Tab = "overview" | "voice" | "email" | "support" | "members" | "activity" | "danger";
@@ -96,7 +97,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                 accent={ACCENT}
                 eyebrow="Workspace"
                 title={w.name}
-                description={`Owner ${w.owner_email ?? "—"} · plan ${w.plan_id ?? "—"} · created ${fmtDate(w.created_at, true)}`}
+                description={`Owner ${w.owner_email ?? "—"} · created ${fmtDate(w.created_at, true)}`}
             />
             <Tabs
                 value={tab}
@@ -131,8 +132,9 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                         </div>
                         <p className="mt-3 text-[11.5px]" style={{ color: "var(--text-3)" }}>Email pages use the client's own login, so for e-mail use the Email tab here (inboxes, queue, campaigns, billing).</p>
                     </Card>
+                    <PlanCard workspaceId={w.id} onChanged={reload} />
                     <div className="grid gap-5 lg:grid-cols-2">
-                        <Card title="Calling" description="Pause stops new calls at once; live calls finish. Concurrency stays a database-only change." icon={Phone} accent="#8B5CF6">
+                        <Card title="Calling" description="Pause stops new calls at once; live calls finish." icon={Phone} accent="#8B5CF6">
                             {!s ? (
                                 <p className="text-[13px]" style={{ color: "var(--text-3)" }}>Voice is not set up for this workspace yet.</p>
                             ) : (
@@ -167,7 +169,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                                 <CopyField label="Workspace id" value={w.id} />
                                 <CopyField label="Owner user id" value={w.owner_id ?? ""} />
                                 <Link href={`/admin/email/workspaces/${w.id}`} className="inline-flex items-center gap-1 text-[12px] font-semibold text-success hover:underline">
-                                    Billing, plan override and the full e-mail inspector <ExternalLink size={11} />
+                                    Payments and the full e-mail inspector <ExternalLink size={11} />
                                 </Link>
                             </div>
                         </Card>

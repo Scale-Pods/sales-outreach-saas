@@ -1,6 +1,7 @@
 import { db } from "@/lib/supabase/admin";
 import { isConcurrencyBlock, recordVapiLines } from "./concurrency";
 import { ENGINE_TIMING } from "./config";
+import { applyPlanLimits } from "./plan-gate";
 import { httpJson, logRun, mapLimit, reportEngineError } from "./shared";
 
 /**
@@ -38,14 +39,15 @@ type DueCall = {
 export async function runCallScheduler(): Promise<{ claimed: number; placed: number; failed: number }> {
     const due = await db.rpc<DueCall[]>("voice_claim_due_calls", { p_limit: ENGINE_TIMING.claimBatch });
     if (!Array.isArray(due) || !due.length) return { claimed: 0, placed: 0, failed: 0 };
-    const results = await mapLimit(due, ENGINE_TIMING.dialConcurrency, (d) =>
+    const allowed = await applyPlanLimits(due);
+    const results = await mapLimit(allowed, ENGINE_TIMING.dialConcurrency, (d) =>
         placeCall(d).catch(async (e) => {
             await reportEngineError("scheduler: place call", e);
             return false;
         }),
     );
     const placed = results.filter(Boolean).length;
-    return { claimed: due.length, placed, failed: due.length - placed };
+    return { claimed: due.length, placed, failed: allowed.length - placed };
 }
 
 /** The exact Vapi request the n8n "Place Vapi Call" node sent. */

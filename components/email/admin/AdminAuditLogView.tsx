@@ -1,5 +1,7 @@
 'use client';
 
+import { PagedItems } from '@/components/ui/pager';
+
 import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -182,7 +184,7 @@ export function AdminAuditLogView() {
                   </td>
                 </tr>
               ) : (
-                logs.map((row) => {
+                <PagedItems size={15} cols={6}>{logs.map((row) => {
                   const hasDiff = Boolean(row.before_state || row.after_state);
                   const open = expandedIds.has(row.id);
                   return (
@@ -257,7 +259,7 @@ export function AdminAuditLogView() {
                       )}
                     </React.Fragment>
                   );
-                })
+                })}</PagedItems>
               )}
             </tbody>
           </table>

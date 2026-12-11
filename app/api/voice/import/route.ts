@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { jwtVerify } from "jose";
+import { HttpError, requireRealWorkspace } from "@/lib/platform/api";
+import { assertFeature } from "@/lib/platform/plan";
 
 const secret = new TextEncoder().encode(process.env.JWT_SECRET || "your-fallback-secret-change-this");
 
@@ -18,6 +20,13 @@ export async function POST(req: Request) {
         await jwtVerify(token, secret);
     } catch {
         return NextResponse.json({ error: "Session expired" }, { status: 401 });
+    }
+
+    try {
+        await assertFeature((await requireRealWorkspace()).workspaceId, "integrations", "Importing agents");
+    } catch (e) {
+        if (e instanceof HttpError) return NextResponse.json({ error: e.message }, { status: e.status });
+        throw e;
     }
 
     const { provider, apiKey } = await req.json().catch(() => ({}));

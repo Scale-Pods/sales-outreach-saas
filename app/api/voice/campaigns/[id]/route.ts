@@ -2,6 +2,7 @@ import { readRange } from "@/lib/date-range";
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { storedCredential } from "@/lib/voice/vapi/server";
 import { db, eq } from "@/lib/supabase/admin";
+import { assertCanLaunch } from "@/lib/platform/plan";
 import { getCampaign, parseSchedule, planLimits, toScheduleView, writeSteps } from "@/lib/voice/campaigns/campaigns";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -92,6 +93,8 @@ export const PATCH = handle(async (req, ctx: Ctx) => {
         if (!aiKeys.length) throw new HttpError(400, "Connect your Anthropic or OpenAI key first (Agent studio → Setup → “Connect your AI key for call analysis”). Every call is analysed with it.");
         const leads = await db.get<any[]>(`campaign_leads?campaign_id=${eq(id)}&select=id&limit=1`);
         if (!leads.length) throw new HttpError(400, "Upload leads before launching.");
+        const steps = await db.get<any[]>(`campaign_call_steps?campaign_id=${eq(id)}&select=call_no`);
+        await assertCanLaunch(s.workspaceId, id, steps.length);
         await db.update(`campaigns?id=${eq(id)}`, { status: "active" });
         // upsert: a workspace without a settings row would otherwise never be dialled
         await db.insert("workspace_voice_settings", { workspace_id: s.workspaceId, enabled: true, paused: false }, { upsert: "workspace_id" });
