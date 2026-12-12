@@ -26,6 +26,7 @@ import {
   routeCopilotIntent,
 } from './decision-engine';
 import { CampaignPatchSchema } from './campaign-schemas';
+import { hasUnsubscribeLink } from './unsubscribe';
 import {
   CROSS_CHANNEL_TOOLS,
   CROSS_CHANNEL_TOOL_LABELS,
@@ -155,10 +156,71 @@ export function detectUnresolvedPlaceholder(text: string): string | null {
 
 export function detectOptOutStepCopy(text: string): string | null {
   if (!text) return null;
-  const match = text.match(
+  const raw = String(text);
+
+  // 1. Always block fake reply-based opt-out instructions or "we removed/unsubscribed you" claims
+  const hardReplyOptOutMatch = raw.match(
+    /\b(unsubscribed|wrong\s+person|stop(ped)?\s+(all\s+)?(further\s+)?outreach|removed?\s+(you|your\s+email)\s+from\s+(our\s+)?list|do\s+not\s+contact|won't\s+email\s+you\s+again|not\s+the\s+right\s+person|reply\s+(with\s+)?["']?(stop|unsubscribe|opt[- ]?out)["']?)\b/i
+  );
+  if (hardReplyOptOutMatch) {
+    return hardReplyOptOutMatch[0];
+  }
+
+  // 2. Catch fake HTML anchors / Markdown links claiming to unsubscribe without a real unsubscribe target
+  const fakeAnchorRegex = /<a\b[^>]*href=(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi;
+  let anchorMatch: RegExpExecArray | null;
+  while ((anchorMatch = fakeAnchorRegex.exec(raw)) !== null) {
+    const href = anchorMatch[2] || '';
+    const inner = anchorMatch[3].replace(/<[^>]+>/g, '');
+    if (
+      /\b(unsubscribe|opt[- ]?out)\b/i.test(inner) &&
+      !/\{\{\s*(?:unsubscribe_url|unsubscribe_link|unsubscribe)\s*\}\}|\/api\/email\/unsubscribe/i.test(
+        href
+      )
+    ) {
+      return inner.trim() || 'fake_unsubscribe_link';
+    }
+  }
+
+  const fakeMdRegex = /\[([^\]]+)\]\(([^)\s]+)\)/gi;
+  let mdMatch: RegExpExecArray | null;
+  while ((mdMatch = fakeMdRegex.exec(raw)) !== null) {
+    const label = mdMatch[1] || '';
+    const href = mdMatch[2] || '';
+    if (
+      /\b(unsubscribe|opt[- ]?out)\b/i.test(label) &&
+      !/\{\{\s*(?:unsubscribe_url|unsubscribe_link|unsubscribe)\s*\}\}|\/api\/email\/unsubscribe/i.test(
+        href
+      )
+    ) {
+      return label.trim() || 'fake_unsubscribe_link';
+    }
+  }
+
+  // 3. Strip ONLY verified functional unsubscribe anchors/links/variables
+  let sanitized = raw
+    .replace(
+      /<a\b[^>]*href=(["'])[^"']*(?:\{\{\s*(?:unsubscribe_url|unsubscribe_link|unsubscribe)\s*\}\}|\/api\/email\/unsubscribe)[^"']*\1[^>]*>[\s\S]*?<\/a>/gi,
+      ' '
+    )
+    .replace(
+      /\[[^\]]*\]\(\s*(?:\{\{\s*(?:unsubscribe_url|unsubscribe_link|unsubscribe)\s*\}\}|[^)\s]*\/api\/email\/unsubscribe[^)\s]*)\s*\)/gi,
+      ' '
+    )
+    .replace(/\{\{\s*(?:unsubscribe_url|unsubscribe_link|unsubscribe)\s*\}\}/gi, ' ');
+
+  // 4. Only allow benign link-introducer phrases when a functional unsubscribe target actually exists
+  if (hasUnsubscribeLink(raw)) {
+    sanitized = sanitized.replace(
+      /\b(?:click\s+here\s+to\s+unsubscribe|to\s+unsubscribe|unsubscribe\s+(?:here|anytime|from\s+(?:these|future)\s+emails?)|opt[- ]?out\s+(?:here|anytime|link)?|unsubscribe)\b/gi,
+      ' '
+    );
+  }
+
+  const remainingMatch = sanitized.match(
     /\b(unsubscribed?|opt[- ]?out|wrong\s+person|stop(ped)?\s+(all\s+)?(further\s+)?outreach|removed?\s+(you|your\s+email)\s+from\s+(our\s+)?list|do\s+not\s+contact|won't\s+email\s+you\s+again|not\s+the\s+right\s+person)\b/i
   );
-  return match ? match[0] : null;
+  return remainingMatch ? remainingMatch[0] : null;
 }
 
 export interface AiTokenUsage {
@@ -2147,7 +2209,7 @@ CRITICAL RULES:
    - If the user asks to handle reply categories OR is inside \`activeCampaignSubTab === 'subsequences'\`, NEVER fall back to adding Step 4/5/6 in \`propose_update_campaign_steps\`!
 3. CLARIFICATION-FIRST GUARDRAILS (ASK BEFORE STAGING):
    - **Missing Booking / Calendar URLs:** NEVER invent placeholder URLs or bracket tokens like \`[INSERT BOOKING LINK]\`, \`[CALENDAR LINK]\`, \`[YOUR LINK]\`, or \`https://cal.com/example\`. ONLY hold back staging when a user asks to include a booking/calendar link or external asset URL that is absent. By contrast, general copywriting requests (e.g., "share starter tier details", "check back in", "write follow-up copy") do NOT need extra product specs — write concise, realistic SaaS copy directly! When asked to "Create N subsequences", stage ALL N requested \`create\` operations together in ONE \`propose_manage_subsequences\` Approval Card without dropping or substituting existing ones.
-   - **Opt-Out / Uninterested / Wrong Person Compliance & Future Auto-Suppression Rules:** NEVER put opt-out/unsubscribe/wrong-person acknowledgments into main sequence steps. When the user wants an automatic rule for FUTURE incoming replies (e.g., "whenever future replies are marked Wrong Person or Unsubscribe, stop outreach and add them to the blocklist"), stage \`propose_update_campaign_settings\` with \`settings.auto_suppress_crm_statuses\` (e.g., \`['wrong_person', 'unsubscribe']\`) and \`settings.auto_blocklist_on_suppress: true\` (plus \`stop_on_auto_reply\` / \`stop_company_on_reply\` if requested) — enforced automatically at sync/triage time by \`gemini-decision-1\`. NEVER call \`propose_lead_crm_action\` (\`add_to_blocklist\`) with empty \`blocklist_entries\` or empty \`lead_emails\`! Only call \`propose_lead_crm_action\` when updating/blocklisting explicit existing email addresses or domains.
+   - **Opt-Out / Uninterested / Wrong Person Compliance & Future Auto-Suppression Rules:** Functional inline unsubscribe links in main sequence steps ARE allowed using \`{{unsubscribe_url}}\` (e.g., \`[Click here to unsubscribe]({{unsubscribe_url}})\` or \`<a href="{{unsubscribe_url}}">Unsubscribe</a>\`) — never tell users that legitimate unsubscribe links are blocked. However, NEVER put fake unlinked unsubscribe text (without \`{{unsubscribe_url}}\`), "reply STOP to unsubscribe" instructions, or wrong-person/uninterested acknowledgments into main sequence steps. When the user wants an automatic rule for FUTURE incoming replies (e.g., "whenever future replies are marked Wrong Person or Unsubscribe, stop outreach and add them to the blocklist"), stage \`propose_update_campaign_settings\` with \`settings.auto_suppress_crm_statuses\` (e.g., \`['wrong_person', 'unsubscribe']\`) and \`settings.auto_blocklist_on_suppress: true\` (plus \`stop_on_auto_reply\` / \`stop_company_on_reply\` if requested) — enforced automatically at sync/triage time by \`gemini-decision-1\`. NEVER call \`propose_lead_crm_action\` (\`add_to_blocklist\`) with empty \`blocklist_entries\` or empty \`lead_emails\`! Only call \`propose_lead_crm_action\` when updating/blocklisting explicit existing email addresses or domains.
    - **Multi-Action Staging:** If the user asks for multiple distinct actions in one message (for example, creating a subsequence AND updating future-reply auto-suppression rules in Campaign Settings), call BOTH \`propose_manage_subsequences\` AND \`propose_update_campaign_settings\` in the same turn. All staged Approval Cards are preserved side-by-side so the user can approve individually or all at once.
    - **Completed Campaigns:** If target campaign status is \`completed\`, ask whether to clone/create a new campaign or reactivate first.
    - **Past Exact Dates & Invalid Windows:** Compare any user-requested date against \`Current Server UTC Timestamp\`. If an exact date/time is in the past, immediately reject it and ask for a future date/time in the campaign timezone WITHOUT calling read tools in a loop. If \`propose_update_campaign_settings\` or \`propose_update_campaign_steps\` returns an invalid window/past-date/conflict error, report the exact validation error clearly and ask how to adjust.
@@ -2606,7 +2668,7 @@ async function executeEmailToolBody(input: {
               const combined = `${v.subject || ''}\n${v.body || ''}`;
               const optMatch = detectOptOutStepCopy(combined);
               if (optMatch) {
-                blockedError = `REFUSED_OPTOUT_SUBSTITUTION: Detected opt-out/unsubscribe wording ("${optMatch}") inside cold sequence Step ${st.step_order}. Main sequence steps must never contain opt-out or wrong-person responses.`;
+                blockedError = `REFUSED_OPTOUT_SUBSTITUTION: Step ${st.step_order} contains non-functional unsubscribe text or reply/opt-out acknowledgment wording ("${optMatch}"). Use a real {{unsubscribe_url}} link (e.g. [Click here to unsubscribe]({{unsubscribe_url}})) instead of plain/fake unsubscribe wording or reply opt-out scripts.`;
                 break;
               }
               const ph = detectUnresolvedPlaceholder(combined);
@@ -2707,7 +2769,7 @@ async function executeEmailToolBody(input: {
                 const combined = `${v.subject || ''}\n${v.body || ''}`;
                 const optMatch = detectOptOutStepCopy(combined);
                 if (optMatch) {
-                  stepGuardErr = `REFUSED_OPTOUT_SUBSTITUTION: Main sequence Step ${s.step_order} contains opt-out/unsubscribe/wrong-person wording ("${optMatch}"). Cold sequence steps must NEVER be used as opt-out or reply-triggered branches. Use propose_manage_subsequences or propose_lead_crm_action (after confirming CAN-SPAM compliance) instead.`;
+                  stepGuardErr = `REFUSED_OPTOUT_SUBSTITUTION: Step ${s.step_order} contains non-functional unsubscribe text or reply/opt-out acknowledgment wording ("${optMatch}"). Cold sequence steps may include a real {{unsubscribe_url}} link, but never fake/unlinked unsubscribe wording or reply opt-out branches (use propose_manage_subsequences or propose_lead_crm_action instead).`;
                   break;
                 }
                 const ph = detectUnresolvedPlaceholder(combined);

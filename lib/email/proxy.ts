@@ -20,9 +20,17 @@ function getAllowedRequestOrigins(request: NextRequest): Set<string> {
       origins.add(new URL(`${proto}://${host}`).origin);
     } catch {}
   }
-  const envAppUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (envAppUrl) {
-    const withProto = /^https?:\/\//i.test(envAppUrl) ? envAppUrl : `https://${envAppUrl}`;
+  const envCandidates = [
+    process.env.NEXT_PUBLIC_APP_URL,
+    process.env.APP_PUBLIC_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_URL,
+    'https://sales.scalepods.tech',
+  ];
+  for (const raw of envCandidates) {
+    const trimmed = raw?.trim();
+    if (!trimmed) continue;
+    const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
     try {
       origins.add(new URL(withProto).origin);
     } catch {}
@@ -76,8 +84,9 @@ export function applySecurityHeaders(res: NextResponse, pathname: string): NextR
   );
   const isApiRoute = pathname.startsWith('/api/');
   const isHtmlInvoiceEndpoint = /^\/api\/email\/razorpay\/invoices\/[^/]+\/download$/.test(pathname);
+  const isHtmlUnsubscribeEndpoint = pathname === '/api/email/unsubscribe';
   const isMediaStreamEndpoint = pathname.startsWith('/api/voice/recordings/');
-  if (isApiRoute && !isHtmlInvoiceEndpoint && !isMediaStreamEndpoint) {
+  if (isApiRoute && !isHtmlInvoiceEndpoint && !isHtmlUnsubscribeEndpoint && !isMediaStreamEndpoint) {
     res.headers.set('Content-Security-Policy', STRICT_API_CSP);
   } else {
     res.headers.set('Content-Security-Policy', BROWSER_CSP);

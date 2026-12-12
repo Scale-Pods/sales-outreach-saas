@@ -258,7 +258,7 @@ export async function evaluateAndNotifyInboundReply(params: {
     all: { label: 'New Reply Alert', color: '#2563eb' },
   };
   const badge = categoryLabels[category] || categoryLabels.all;
-  const uniboxUrl = `${getAppUrl()}/?tab=unibox&thread=${encodeURIComponent(params.threadKey)}`;
+  const uniboxUrl = `${getAppUrl()}/dashboard/email?tab=unibox&thread=${encodeURIComponent(params.threadKey)}`;
   const subject = `[ScalePods] ${badge.label}: ${params.prospectName || params.prospectEmail}`;
   const htmlBody = buildNotificationHtml({
     categoryLabel: badge.label,
@@ -325,7 +325,7 @@ export async function sendTestReplyNotification(params: {
   workspaceId: string;
   notifyEmail: string;
 }): Promise<{ delivered: boolean; fromEmail?: string; error?: string }> {
-  const uniboxUrl = `${getAppUrl()}/?tab=unibox`;
+  const uniboxUrl = `${getAppUrl()}/dashboard/email?tab=unibox`;
   const htmlBody = buildNotificationHtml({
     categoryLabel: 'Test Reply Alert',
     badgeColor: '#2563eb',

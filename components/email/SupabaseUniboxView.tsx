@@ -1071,7 +1071,10 @@ export function SupabaseUniboxView({
         {/* ========================================================= */}
         <aside className="hidden lg:flex w-[196px] xl:w-[204px] bg-surface border-r border-line flex-col shrink-0">
           {/* Top Bar: Title + Sync Action */}
-          <div className="p-3 border-b border-line flex items-center justify-between">
+          <div
+            data-guide="email-unibox-ai"
+            className="p-3 border-b border-line flex items-center justify-between"
+          >
             <div className="flex items-center gap-2">
               <Inbox className="w-4 h-4 text-brand" />
               <h2 className="text-xs font-medium r text-fg">Unibox</h2>

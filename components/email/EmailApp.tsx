@@ -8,6 +8,11 @@ import { useSearchParams } from 'next/navigation';
 import { SecurityAuditLog } from '@/components/email/ActivityLog';
 import type { VerificationJobRecord } from '@/components/email/VerificationResultsModal';
 import { useAiCopilot } from '@/components/email/AiCopilotContext';
+import {
+  EmailGuideProvider,
+  EmailSetupGuide,
+  EmailSetupGuideHeaderPill,
+} from '@/components/email/EmailSetupGuide';
 import type { ActiveCampaignSummary } from '@/lib/email/ai-ops-agent';
 import type { SettingsSection } from '@/components/email/SupabaseSettingsHub';
 import {
@@ -683,7 +688,8 @@ function DashboardContent() {
   };
 
   return (
-    <div className={`email-app ${inter.variable} ${jetbrainsMono.variable} bg-canvas text-fg flex rounded-2xl border border-tint/[0.06] overflow-hidden`}>
+    <EmailGuideProvider onNavigateTab={navigateToTab}>
+      <div className={`email-app ${inter.variable} ${jetbrainsMono.variable} bg-canvas text-fg flex rounded-2xl border border-tint/[0.06] overflow-hidden`}>
       {/* Navigation lives in the dashboard sidebar (Email group); see app/dashboard/layout.tsx */}
       {/* ======================================================== */}
       {/* 2. MAIN APP CONTENT CONTAINER                            */}
@@ -736,6 +742,7 @@ function DashboardContent() {
 
           {/* Right Header Quick Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <EmailSetupGuideHeaderPill />
             {process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === 'true' && (
               <Link
                 href="/dashboard/leads/discover"
@@ -858,6 +865,7 @@ function DashboardContent() {
                   onRefreshStats={fetchAccounts}
                   onActiveCampaignChange={setActiveCampaignId}
                   onActiveCampaignContextChange={setActiveCampaignContext}
+                  workspaceRole={workspaceRole || 'owner'}
                 />
               )}
 
@@ -986,7 +994,9 @@ function DashboardContent() {
           fetchCreditsAndJobs();
         }}
       />
-    </div>
+      </div>
+      <EmailSetupGuide />
+    </EmailGuideProvider>
   );
 }
 

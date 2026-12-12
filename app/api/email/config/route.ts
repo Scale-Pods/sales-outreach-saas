@@ -1,15 +1,12 @@
-import { NextResponse } from 'next/server';
-import { getGoogleRedirectUri } from '@/lib/email/config';
+import { NextRequest, NextResponse } from 'next/server';
+import { resolveGoogleRedirectUri } from '@/lib/email/config';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const clientId = process.env.GCP_CLIENT_ID || '';
   const projectId = process.env.GCP_PROJECT || '';
-  const redirectUri =
-    process.env.GCP_redirect_uris ||
-    process.env.GCP_REDIRECT_URIS ||
-    getGoogleRedirectUri();
+  const redirectUri = resolveGoogleRedirectUri(request);
 
   return NextResponse.json({
     clientId,

@@ -10,6 +10,7 @@ import {
 } from '@/lib/email/schedule-engine';
 import { recordAuditLog } from '@/lib/email/audit-log';
 import { auditCampaignStepCopy } from '@/lib/email/decision-engine';
+import { findActiveSuppressions } from '@/lib/email/suppression';
 
 export const dynamic = 'force-dynamic';
 
@@ -109,6 +110,58 @@ export async function POST(
       );
     }
 
+    // Scrub any actively suppressed pending/queued leads right at campaign launch
+    let suppressedSkipped = 0;
+    const { data: pendingEnrollments } = await supabase
+      .from('campaign_leads')
+      .select('id, leads!inner(email)')
+      .eq('campaign_id', params.id)
+      .eq('workspace_id', workspace.id)
+      .in('status', ['pending', 'queued']);
+
+    if (pendingEnrollments && pendingEnrollments.length > 0) {
+      const lookupKeys = Array.from(
+        new Set(
+          pendingEnrollments.flatMap((row: any) => {
+            const em = String(row.leads?.email || '').toLowerCase().trim();
+            const dom = em.split('@')[1] || '';
+            return dom ? [em, dom] : em ? [em] : [];
+          })
+        )
+      );
+      const activeSuppressions = await findActiveSuppressions(supabase, workspace.id, lookupKeys);
+      if (activeSuppressions.length > 0) {
+        const suppressedSet = new Set(
+          activeSuppressions.map((s) => String(s.value || '').toLowerCase().trim())
+        );
+        const idsToSuppress = pendingEnrollments
+          .filter((row: any) => {
+            const em = String(row.leads?.email || '').toLowerCase().trim();
+            const dom = em.split('@')[1] || '';
+            return suppressedSet.has(em) || (Boolean(dom) && suppressedSet.has(dom));
+          })
+          .map((row: any) => row.id);
+
+        if (idsToSuppress.length > 0) {
+          suppressedSkipped = idsToSuppress.length;
+          const nowIso = new Date().toISOString();
+          await supabase
+            .from('campaign_leads')
+            .update({
+              status: 'unsubscribed',
+              crm_status: 'unsubscribe',
+              unsubscribed_at: nowIso,
+              next_send_at: null,
+              dispatch_lock_until: null,
+              last_error: 'suppressed: unsubscribed',
+              updated_at: nowIso,
+            })
+            .in('id', idsToSuppress)
+            .eq('workspace_id', workspace.id);
+        }
+      }
+    }
+
     // Sync initial next_send_at for pending Step 1 leads if Step 1 has exact/window/delay scheduling
     const { data: step1 } = await supabase
       .from('campaign_steps')
@@ -184,7 +237,11 @@ export async function POST(
           }
         : updated,
       copy_check: copyAudit,
-      message: 'Campaign started successfully',
+      suppressed_skipped: suppressedSkipped,
+      message:
+        suppressedSkipped > 0
+          ? `Campaign started (${suppressedSkipped} suppressed lead${suppressedSkipped === 1 ? '' : 's'} skipped)`
+          : 'Campaign started successfully',
     });
   } catch (err: any) {
     return safeApiError(err, { service: 'campaigns:[id]:start', action: 'handler_error', fallbackMessage: 'Failed to start campaign', request });

@@ -128,6 +128,7 @@ export async function PATCH(
       'max_delay_jitter_seconds',
       'stop_on_reply',
       'insert_unsubscribe_header',
+      'append_unsubscribe_footer',
       'include_physical_address',
       'auto_pause_bounce_rate',
       'auto_pause_on_high_bounce',

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { enforceLeadQuotaBeforeInsert, getWorkspaceLeadQuotaStatus } from '@/lib/email/quotas';
+import { findActiveSuppressions } from '@/lib/email/suppression';
 import { MAX_CUSTOM_VARIABLES } from '@/lib/email/lead-importer';
 import { queryInChunks, writeInChunks } from '@/lib/email/chunked-supabase';
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
@@ -73,6 +74,14 @@ export async function GET(request: NextRequest) {
         .eq('workspace_id', workspace.id)
         .eq('crm_status', crmStatus);
       const crmIds = new Set((clRows || []).map((r: any) => r.lead_id).filter(Boolean));
+      if (crmStatus === 'unsubscribe') {
+        const { data: unsubLeads } = await supabase
+          .from('campaign_leads')
+          .select('lead_id')
+          .eq('workspace_id', workspace.id)
+          .eq('status', 'unsubscribed');
+        (unsubLeads || []).forEach((r: any) => r.lead_id && crmIds.add(r.lead_id));
+      }
       filterLeadIds =
         filterLeadIds !== null
           ? filterLeadIds.filter((id) => crmIds.has(id))
@@ -113,6 +122,7 @@ export async function GET(request: NextRequest) {
           sent_at,
           replied_at,
           bounced_at,
+          unsubscribed_at,
           email_tracking_events (
             event_type,
             is_bot
@@ -223,6 +233,23 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const pageLookupKeys = Array.from(
+      new Set(
+        (rows || []).flatMap((l: any) => {
+          const em = String(l.email || '').toLowerCase().trim();
+          const dom = em.split('@')[1] || '';
+          return dom ? [em, dom] : em ? [em] : [];
+        })
+      )
+    );
+    const activeSuppRows =
+      pageLookupKeys.length > 0
+        ? await findActiveSuppressions(supabase, workspace.id, pageLookupKeys)
+        : [];
+    const activeSuppMap = new Map(
+      activeSuppRows.map((s) => [String(s.value || '').toLowerCase().trim(), s])
+    );
+
     const formatted = (rows || []).map((l: any) => {
       const clList = Array.isArray(l.campaign_leads) ? l.campaign_leads : [];
       const primaryCl = clList[0];
@@ -231,6 +258,13 @@ export async function GET(request: NextRequest) {
       const replied = clList.some((cl: any) => cl.status === 'replied' || Boolean(cl.replied_at));
       const bounced = clList.some((cl: any) => cl.status === 'bounced' || Boolean(cl.bounced_at));
       const completed = clList.some((cl: any) => cl.status === 'completed');
+      const emailLower = String(l.email || '').toLowerCase().trim();
+      const domainLower = emailLower.split('@')[1] || '';
+      const suppRow = activeSuppMap.get(emailLower) || activeSuppMap.get(domainLower) || null;
+      const unsubscribedCl = clList.find(
+        (cl: any) => cl.status === 'unsubscribed' || cl.crm_status === 'unsubscribe' || Boolean(cl.unsubscribed_at)
+      );
+      const isUnsubscribed = Boolean(suppRow || unsubscribedCl);
       const reachedOut = clList.some(
         (cl: any) =>
           Boolean(cl.sent_at) ||
@@ -253,8 +287,12 @@ export async function GET(request: NextRequest) {
             ? Number(l.icp_fit_score)
             : null,
         scored_at: l.scored_at || null,
-        crm_status: primaryCl?.crm_status || 'lead',
+        crm_status: isUnsubscribed ? 'unsubscribe' : primaryCl?.crm_status || 'lead',
         campaign_status: primaryCl?.status || 'none',
+        is_unsubscribed: isUnsubscribed,
+        unsubscribed_at:
+          suppRow?.unsubscribed_at || unsubscribedCl?.unsubscribed_at || null,
+        suppression_source: suppRow?.source || (isUnsubscribed ? 'manual' : null),
         campaigns_count: clList.length,
         opened,
         clicked,
@@ -411,14 +449,7 @@ export async function POST(request: NextRequest) {
     );
     const blocklistRows = await queryInChunks(
       lookupKeys,
-      async (chunk) => {
-        const { data } = await supabase
-          .from('global_blocklist')
-          .select('value')
-          .eq('workspace_id', workspace.id)
-          .in('value', chunk);
-        return (data || []) as Array<{ value: string }>;
-      },
+      async (chunk) => findActiveSuppressions(supabase, workspace.id, chunk),
       { chunkSize: 200, concurrency: 4 }
     );
     const blockedValues = new Set(
@@ -487,6 +518,7 @@ export async function POST(request: NextRequest) {
       imported: quotaCheck.attempted_new_leads,
       duplicates: quotaCheck.existing_leads,
       blocked_dnc: blockedCount,
+      suppressed_skipped: blockedCount,
       invalid: invalidCount,
       total_submitted: rawLeads.length,
       leadIds,
