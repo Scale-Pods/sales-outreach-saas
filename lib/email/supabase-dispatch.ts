@@ -24,10 +24,10 @@ import { renderEmailTemplate } from './spintax';
 import {
   applyUnsubscribeBodyAndFooter,
   buildUnsubscribeUrl,
-  flattenHtmlAnchorsToPlainText,
+  flattenHtmlForPlainText,
   formatListUnsubscribeHeader,
-  resolveUnsubscribePlaceholders,
 } from './unsubscribe';
+import { renderSafeEmailTemplate } from './body-composer';
 import { isEmailSuppressed } from './suppression';
 import { getAppUrl } from './config';
 import { sendEmailViaGmail } from './google';
@@ -960,12 +960,7 @@ export async function runDispatchPass(
         const workspacePhysicalAddress = String(wsRow?.physical_address || '').trim();
         const senderWithAddress = { ...selectedAccount, physical_address: workspacePhysicalAddress };
 
-        // Render template variant
-        const variant = pickVariant(currentStep.variants);
-        let subject = renderTemplate(variant.subject, leadData, senderWithAddress);
-        let body = renderTemplate(variant.body, leadData, senderWithAddress);
-
-        // Compute per-recipient signed unsubscribe URL & resolve {{unsubscribe_url}} BEFORE click-tracking
+        // Compute per-recipient signed unsubscribe URL BEFORE rendering template safely
         const baseUrl = getAppUrl();
         const unsubUrl = buildUnsubscribeUrl(baseUrl, {
           workspaceId: campaign.workspace_id,
@@ -973,8 +968,16 @@ export async function runDispatchPass(
           campaignId: campaign.id,
           leadId: claimedLead.lead_id || claimedLead.id,
         });
-        subject = resolveUnsubscribePlaceholders(subject, '');
-        body = resolveUnsubscribePlaceholders(body, unsubUrl);
+
+        // Render template variant safely (preserves author {{unsubscribe_url}}, normalizes bare-domain var URLs, neutralizes untrusted hrefs)
+        const variant = pickVariant(currentStep.variants);
+        let { subject, body } = renderSafeEmailTemplate({
+          subjectTemplate: variant.subject,
+          bodyTemplate: variant.body,
+          lead: leadData,
+          sender: senderWithAddress,
+          unsubscribeUrl: unsubUrl,
+        });
 
         // Check workspace monthly send quota
         const sendQuota = await checkCanSendEmails(campaign.workspace_id, 1);
@@ -1028,7 +1031,7 @@ export async function runDispatchPass(
             );
           }
         } else {
-          body = flattenHtmlAnchorsToPlainText(body)
+          body = flattenHtmlForPlainText(body)
             .replace(/<br\s*\/?>/gi, '\n')
             .replace(/<\/?(p|div)[^>]*>/gi, '\n')
             .replace(/<[^>]+>/g, '');

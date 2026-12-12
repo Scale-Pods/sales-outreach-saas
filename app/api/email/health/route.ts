@@ -24,6 +24,14 @@ export async function GET(request: NextRequest) {
       (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim()
     ),
     encryption_key: Boolean((process.env.ENCRYPTION_KEY || '').trim()),
+    unsubscribe_secret: Boolean(
+      (
+        process.env.UNSUBSCRIBE_TOKEN_SECRET ||
+        process.env.UNSUBSCRIBE_SECRET ||
+        process.env.NEXTAUTH_SECRET ||
+        ''
+      ).trim()
+    ),
     cron_secret: Boolean((process.env.CRON_SECRET || '').trim()),
     razorpay_configured: Boolean(
       (process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '').trim() &&

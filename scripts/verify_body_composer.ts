@@ -1,19 +1,29 @@
 import assert from 'node:assert/strict';
 import {
   editableTextToHtml,
+  formatImageSnippet,
+  formatLinkSnippet,
   formatUnsubscribeLinkSnippet,
   hasUnsubscribeLink,
   htmlToEditableText,
+  normalizeVariableResolvedUrl,
   renderPlainTextEmailPreview,
   renderPreviewLines,
   renderPreviewParagraphs,
+  renderSafeEmailTemplate,
+  sanitizeRenderedHtmlUrls,
+  sanitizeUrl,
+  tokenizeMarkdownLinksAndImages,
 } from '../lib/email/body-composer';
+import { LEGACY_BODY_FIXTURES } from './fixtures/legacy_bodies/fixtures';
 import {
   FALLBACK_UNSUBSCRIBE_FOOTER_LINK_TEXT,
   FALLBACK_UNSUBSCRIBE_FOOTER_PREFIX,
   applyUnsubscribeBodyAndFooter,
   flattenHtmlAnchorsToPlainText,
+  flattenHtmlForPlainText,
 } from '../lib/email/unsubscribe';
+import { renderEmailTemplate } from '../lib/email/spintax';
 import { rewriteHtmlLinksForTracking } from '../lib/email/supabase-dispatch';
 import { hasCampaignEditRole, isAllowedTestSendRecipient } from '../lib/email/test-send-policy';
 import { detectOptOutStepCopy } from '../lib/email/ai-ops-agent';
@@ -92,7 +102,7 @@ async function main() {
   const previewLines = renderPreviewLines(combinedHtml);
   assert.deepEqual(previewLines[1], [
     { kind: 'text', text: 'See pricing at ' },
-    { kind: 'link', text: 'Pricing' },
+    { kind: 'link', text: 'Pricing', url: 'https://example.com/pricing' },
     { kind: 'text', text: '.' },
   ]);
   assert.deepEqual(previewLines[2], [{ kind: 'unsub_link', text: 'Opt out anytime' }]);
@@ -210,7 +220,209 @@ async function main() {
     'Reply/opt-out acknowledgement copy must still be blocked'
   );
 
-  console.log('verify_body_composer: ALL 15 ASSERTIONS PASSED');
+  // 16. Link & image round-trip, parentheses in URL, brackets in label, adjacent links, ordering
+  const complexVisual =
+    '![Hero [v2]](https://cdn.example.com/a_(1).png) See [Docs [API]](https://en.wikipedia.org/wiki/Scale_(tool))[Pricing](https://acme.io/pricing?x=1&y=2)';
+  const parsedTokens = tokenizeMarkdownLinksAndImages(complexVisual);
+  assert.equal(parsedTokens[0]?.kind, 'image');
+  assert.equal((parsedTokens[0] as any)?.alt, 'Hero [v2]');
+  assert.equal((parsedTokens[0] as any)?.url, 'https://cdn.example.com/a_(1).png');
+  assert.equal(parsedTokens[2]?.kind, 'link');
+  assert.equal((parsedTokens[2] as any)?.label, 'Docs [API]');
+  assert.equal((parsedTokens[2] as any)?.url, 'https://en.wikipedia.org/wiki/Scale_(tool)');
+  assert.equal(parsedTokens[3]?.kind, 'link');
+  assert.equal((parsedTokens[3] as any)?.label, 'Pricing');
+
+  const formattedImgVisual = formatImageSnippet('Team "Logo" <1>', 'https://cdn.acme.io/logo.png', 'visual');
+  assert.ok(formattedImgVisual?.includes('![Team "Logo" <1>]'));
+  const formattedImgWidth = formatImageSnippet('Banner', 'https://cdn.acme.io/b.png', 'visual', 480);
+  assert.equal(formattedImgWidth, '<img src="https://cdn.acme.io/b.png" alt="Banner" width="480" />');
+  const formattedLinkHtml = formatLinkSnippet('Book <Now> & Save', 'https://acme.io/call', 'html');
+  assert.equal(formattedLinkHtml, '<a href="https://acme.io/call">Book &lt;Now&gt; &amp; Save</a>');
+
+  // 17. Security-critical URL sanitizer blocks hostile/obfuscated schemes & allows http(s)
+  for (const badUrl of [
+    'javascript:alert(1)',
+    'JaVaScRiPt:alert(1)',
+    'java\tscript:alert(1)',
+    'java\nscript:alert(1)',
+    'java%09script:alert(1)',
+    'javascript%3aalert(1)',
+    'vbscript:msgbox(1)',
+    'data:text/html,<script>alert(1)</script>',
+    '//evil.com/phish',
+    'mailto:user@example.com',
+    'tel:+15551234',
+    'ftp://files.example.com/a',
+    'not-a-url',
+  ]) {
+    assert.equal(sanitizeUrl(badUrl, { allowTemplateVars: true }), null, `Must reject unsafe URL: ${badUrl}`);
+  }
+  assert.equal(sanitizeUrl('https://acme.io/path_(1)?a=1', { allowTemplateVars: false }), 'https://acme.io/path_(1)?a=1');
+  assert.equal(sanitizeUrl('{{website}}', { allowTemplateVars: true }), '{{website}}');
+  assert.equal(sanitizeUrl('{{website}}', { allowTemplateVars: false }), null);
+
+  // 18. Render-time resolved-variable re-validation (lead CSV website = javascript:alert(1))
+  const templateWithWebsite = '<p>Check <a href="{{website}}">your site</a> or <a href="https://scalepods.io">ours</a>.</p>';
+  const resolvedMalicious = renderEmailTemplate(templateWithWebsite, {
+    first_name: 'Bad',
+    website: 'javascript:alert(1)',
+    email: 'bad@evil.com',
+  });
+  const sanitizedResolved = sanitizeRenderedHtmlUrls(resolvedMalicious);
+  assert.ok(!sanitizedResolved.includes('javascript:'), 'Malicious resolved href must be stripped');
+  assert.ok(sanitizedResolved.includes('Check your site or <a href="https://scalepods.io">ours</a>.'));
+
+  const previewMalicious = renderPreviewLines(templateWithWebsite, { website: 'javascript:alert(1)' });
+  assert.deepEqual(previewMalicious[0], [
+    { kind: 'text', text: 'Check ' },
+    { kind: 'text', text: 'your site' },
+    { kind: 'text', text: ' or ' },
+    { kind: 'link', text: 'ours', url: 'https://scalepods.io' },
+    { kind: 'text', text: '.' },
+  ]);
+
+  // 19. Legacy HTML fixtures preserved verbatim without corruption across Visual <-> HTML
+  const legacyHtml =
+    '<p style="color:#333">Hi {{first_name}},</p>\n<table width="100%"><tr><td><a href="https://acme.io" style="font-weight:bold" target="_blank">CTA</a><img src="https://acme.io/pic.png" alt="Hero" width="240" style="border-radius:6px" /></td></tr></table>';
+  const legacyEditable = htmlToEditableText(legacyHtml);
+  assert.ok(legacyEditable.includes('<table width="100%">'), 'Legacy <table> must not be stripped');
+  assert.ok(legacyEditable.includes('style="font-weight:bold"'), 'Legacy styled <a> must stay intact');
+  assert.ok(legacyEditable.includes('width="240"'), 'Legacy <img> width/style must stay intact');
+  assert.equal(editableTextToHtml(legacyEditable), legacyHtml, 'Legacy fixture must round-trip cleanly');
+
+  // 20. Nested spintax + variable adjacency + image plain-text flattening + preview image badge
+  const spintaxAdj = '<p>{Hey|{Hello|Hi}} {{first_name}},</p><p><img src="https://cdn.acme.io/pic.png" alt="Revenue Chart" /></p>';
+  const adjPreview = renderPreviewLines(spintaxAdj);
+  assert.equal(adjPreview[0]?.map((s) => s.text).join(''), 'Hey Alex,');
+  assert.deepEqual(adjPreview[1], [{ kind: 'image', text: 'Revenue Chart', url: 'https://cdn.acme.io/pic.png' }]);
+
+  const plainWithImgAndLink = flattenHtmlForPlainText(
+    '<p>See <a href="https://acme.io">Acme</a> and <img src="https://acme.io/x.png" alt="Chart preview" /></p>'
+  );
+  assert.ok(plainWithImgAndLink.includes('Acme (https://acme.io)'));
+  assert.ok(plainWithImgAndLink.includes('Chart preview'));
+  assert.ok(!plainWithImgAndLink.includes('https://acme.io/x.png'));
+
+  // 21. Ordinary tracking link rewrite works while unsubscribe stays untouched
+  const insertedUrls: string[] = [];
+  const mockAdminTrack = {
+    from() {
+      return {
+        async insert(row: any) {
+          insertedUrls.push(row.destination_url);
+          return { error: null };
+        },
+      };
+    },
+  };
+  const mixedLinksHtml = '<p><a href="https://acme.io/demo">Demo</a> <a href="{{unsubscribe_url}}">Unsub</a></p>';
+  const rewrittenMixed = await rewriteHtmlLinksForTracking(mixedLinksHtml, {
+    baseUrl: 'https://app.scalepods.example',
+    workspaceId: 'ws-1',
+    campaignId: 'camp-1',
+    campaignLeadId: 'cl-1',
+    admin: mockAdminTrack,
+  });
+  assert.deepEqual(insertedUrls, ['https://acme.io/demo']);
+  assert.ok(rewrittenMixed.includes('/api/email/t/c/'));
+  assert.ok(rewrittenMixed.includes('href="{{unsubscribe_url}}"'));
+
+  // 22. Item A: Bare-domain & whitespace/uppercase URLs from variable resolution ONLY
+  assert.equal(sanitizeUrl('example.com'), null, 'Author-typed scheme-less URL must still be rejected');
+  assert.equal(normalizeVariableResolvedUrl('example.com'), 'https://example.com');
+  assert.equal(normalizeVariableResolvedUrl('www.example.com/pricing?x=1'), 'https://www.example.com/pricing?x=1');
+  assert.equal(normalizeVariableResolvedUrl(' https://example.com '), 'https://example.com');
+  assert.equal(normalizeVariableResolvedUrl('HTTPS://EXAMPLE.COM'), 'HTTPS://EXAMPLE.COM');
+  assert.equal(normalizeVariableResolvedUrl('javascript:alert(1)'), 'javascript:alert(1)');
+
+  const varUrlCases: Array<[string, string]> = [
+    ['example.com', '<a href="https://example.com">Visit</a>'],
+    ['www.example.com', '<a href="https://www.example.com">Visit</a>'],
+    [' https://example.com ', '<a href="https://example.com">Visit</a>'],
+    ['HTTPS://EXAMPLE.COM', '<a href="HTTPS://EXAMPLE.COM">Visit</a>'],
+    ['javascript:alert(1)', 'Visit'],
+    ['ftp://files.acme.io', 'Visit'],
+    ['not a host', 'Visit'],
+  ];
+  for (const [websiteVal, expectedOut] of varUrlCases) {
+    const out = renderSafeEmailTemplate({
+      subjectTemplate: 'Hello',
+      bodyTemplate: '<a href="{{website}}">Visit</a>',
+      lead: { email: 'a@b.com', website: websiteVal },
+      unsubscribeUrl: unsubUrl,
+    });
+    assert.equal(out.body, expectedOut, `Variable resolution mismatch for website=${websiteVal}`);
+  }
+  const previewBare = renderPreviewLines('<p>[Visit]({{website}})</p>', { website: 'example.com' });
+  assert.deepEqual(previewBare[0], [{ kind: 'link', text: 'Visit', url: 'https://example.com' }]);
+
+  // 23. Item B: Legacy mailto: and tel: allowed in render/send sanitizer, blocked when malformed/hostile
+  assert.equal(
+    sanitizeUrl('mailto:sales@acme.io', { allowMailtoTel: false }),
+    null,
+    'Editor link/image mode stays strict http(s) only'
+  );
+  assert.equal(
+    sanitizeRenderedHtmlUrls('<a href="mailto:sales@acme.io?subject=Hi">Email</a>'),
+    '<a href="mailto:sales@acme.io?subject=Hi">Email</a>'
+  );
+  assert.equal(
+    sanitizeRenderedHtmlUrls('<a href="tel:+1 (555) 123-4567">Call</a>'),
+    '<a href="tel:+1 (555) 123-4567">Call</a>'
+  );
+  for (const badLegacy of [
+    '<a href="mailto:not-an-email">Bad Mail</a>',
+    '<a href="mailto:javascript:alert(1)">Obfuscated Mail</a>',
+    '<a href="tel:javascript:alert(1)">Bad Tel</a>',
+    '<a href="tel:12">Short Tel</a>',
+    '<a href="ftp://example.com/a">FTP</a>',
+  ]) {
+    const stripped = sanitizeRenderedHtmlUrls(badLegacy);
+    assert.ok(!stripped.includes('<a '), `Must strip unsafe legacy link: ${badLegacy}`);
+  }
+
+  // 24. Item D: All 17 legacy HTML & redacted DB body fixtures round-trip & stay idempotent
+  for (const fx of LEGACY_BODY_FIXTURES) {
+    const vis1 = htmlToEditableText(fx.html);
+    const html1 = editableTextToHtml(vis1);
+    const vis2 = htmlToEditableText(html1);
+    const html2 = editableTextToHtml(vis2);
+    if (fx.expectByteIdentical) {
+      assert.equal(html1, fx.html, `Fixture ${fx.name} must be byte-identical after HTML->Visual->HTML`);
+    }
+    assert.equal(vis2, vis1, `Fixture ${fx.name} Visual->HTML->Visual must be idempotent`);
+    assert.equal(html2, html1, `Fixture ${fx.name} second HTML pass must be idempotent`);
+  }
+
+  // 25. Item E: Scheme-only percent-decoding checks (zero false positives on query/fragment payloads)
+  for (const allowedSafeUrl of [
+    'https://site.com/?redirect=javascript%3Aalert(1)',
+    'https://site.com/a?next=data:text/html',
+    'https://site.com/#javascript:',
+  ]) {
+    assert.equal(sanitizeUrl(allowedSafeUrl), allowedSafeUrl, `Must allow safe URL with query/fragment payload: ${allowedSafeUrl}`);
+  }
+  for (const blockedUrl of [
+    'javascript:alert(1)',
+    'JaVaScRiPt:alert(1)',
+    'java\tscript:alert(1)',
+    'java%09script:alert(1)',
+    'javascript%3Aalert(1)',
+    '&#106;avascript:alert(1)',
+    '&#x6a;avascript:alert(1)',
+    '  \u0007javascript:alert(1)',
+    '//evil.com',
+    'data:text/html;base64,PHNjcmlwdD4=',
+  ]) {
+    assert.equal(sanitizeUrl(blockedUrl), null, `Must block unsafe scheme/entity URL: ${blockedUrl}`);
+  }
+  assert.equal(
+    sanitizeRenderedHtmlUrls('<a href="&#106;avascript:alert(1)">EntityXSS</a>'),
+    'EntityXSS'
+  );
+
+  console.log('verify_body_composer: ALL 25 ASSERTIONS PASSED');
 }
 
 main().catch((err) => {

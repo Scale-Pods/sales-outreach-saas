@@ -12,9 +12,53 @@ export function getAppUrl(req?: OriginRequestLike): string {
 
 export function getGoogleRedirectUri(req?: OriginRequestLike): string {
   if (process.env.GOOGLE_REDIRECT_URI) {
-    return process.env.GOOGLE_REDIRECT_URI;
+    return process.env.GOOGLE_REDIRECT_URI.trim();
   }
   return `${getAppOrigin(req)}/api/email/auth/callback/google`;
+}
+
+/**
+ * Resolves the Google OAuth callback URI for Email inbox connection.
+ * Guards against legacy `GCP_redirect_uris` values pointing at `/api/auth/callback/google`
+ * or `localhost` in production deployments.
+ */
+export function resolveGoogleRedirectUri(req?: OriginRequestLike): string {
+  if (process.env.GOOGLE_REDIRECT_URI?.trim()) {
+    return process.env.GOOGLE_REDIRECT_URI.trim();
+  }
+
+  const dynamicUri = getGoogleRedirectUri(req);
+  const legacyRaw = (
+    process.env.GCP_redirect_uris ||
+    process.env.GCP_REDIRECT_URIS ||
+    ''
+  ).trim();
+
+  if (!legacyRaw) {
+    return dynamicUri;
+  }
+
+  try {
+    const parsed = new URL(legacyRaw);
+    const matchesEmailCallbackPath = parsed.pathname.replace(/\/+$/, '') === '/api/email/auth/callback/google';
+    if (!matchesEmailCallbackPath) {
+      return dynamicUri;
+    }
+
+    const dynamicOrigin = new URL(dynamicUri).origin;
+    if (req) {
+      return parsed.origin === dynamicOrigin ? parsed.toString() : dynamicUri;
+    }
+
+    const isLocalHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+    if (process.env.NODE_ENV === 'production' && isLocalHost) {
+      return dynamicUri;
+    }
+
+    return parsed.toString();
+  } catch {
+    return dynamicUri;
+  }
 }
 
 export function getUnsubscribeSecret(): string {

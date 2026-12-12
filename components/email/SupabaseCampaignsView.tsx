@@ -13,7 +13,13 @@ import {
   renderPreviewLines,
 } from '@/lib/email/body-composer';
 import { Switch } from '@/components/ui/switch';
-import { UnsubscribeLinkPopover } from '@/components/email/UnsubscribeLinkPopover';
+import { StepEditorToolbar, BodyPopoverKind } from '@/components/email/editor/StepEditorToolbar';
+import { SubjectToolbar, SubjectPopoverKind } from '@/components/email/editor/SubjectToolbar';
+import {
+  captureElementSelection,
+  insertTextWithUndoFallback,
+  TextSelectionRange,
+} from '@/components/email/editor/editor-utils';
 import { ConfirmDialog } from '@/components/email/ui';
 import {
   Send,
@@ -72,6 +78,7 @@ import {
   Plane,
   XCircle,
   Ban,
+  Image as ImageIcon,
 } from 'lucide-react';
 import {
   DEFAULT_BUSINESS_DAYS,
@@ -419,6 +426,15 @@ export function SupabaseCampaignsView({
   const [bodyEditorMode, setBodyEditorMode] = useState<'visual' | 'html'>('visual');
   const [showBodyPreview, setShowBodyPreview] = useState<boolean>(false);
   const [visualBodyDraft, setVisualBodyDraft] = useState<string>('');
+  const [activeEditorPopover, setActiveEditorPopover] = useState<
+    | { target: 'subject'; kind: Exclude<SubjectPopoverKind, null> }
+    | { target: 'body'; kind: Exclude<BodyPopoverKind, null> }
+    | null
+  >(null);
+  const [capturedSelection, setCapturedSelection] = useState<{
+    range: TextSelectionRange | null;
+    text: string;
+  }>({ range: null, text: '' });
   const subjectInputRef = useRef<HTMLInputElement | null>(null);
   const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -1284,68 +1300,6 @@ export function SupabaseCampaignsView({
     setActiveVariantIndex(Math.max(0, index - 1));
   };
 
-  // Insert template tag at cursor position into focused input
-  const insertToken = (token: string, targetField: 'subject' | 'body') => {
-    if (!currentCampaign || !currentCampaign.steps) return;
-    const currentStep = currentCampaign.steps[selectedStepIndex];
-    const currentVariant = currentStep?.variants?.[activeVariantIndex];
-    if (!currentVariant) return;
-
-    const insertAtSelection = (
-      currentValue: string,
-      el: HTMLInputElement | HTMLTextAreaElement | null
-    ): { nextValue: string; nextCaret: number } => {
-      if (el && typeof el.selectionStart === 'number' && typeof el.selectionEnd === 'number') {
-        const start = el.selectionStart;
-        const end = el.selectionEnd;
-        const nextValue = `${currentValue.slice(0, start)}${token}${currentValue.slice(end)}`;
-        return { nextValue, nextCaret: start + token.length };
-      }
-      const sep = currentValue && !currentValue.endsWith(' ') && !currentValue.endsWith('\n') ? ' ' : '';
-      const nextValue = `${currentValue}${sep}${token}`;
-      return { nextValue, nextCaret: nextValue.length };
-    };
-
-    if (targetField === 'subject') {
-      const { nextValue, nextCaret } = insertAtSelection(
-        currentVariant.subject || '',
-        subjectInputRef.current
-      );
-      updateCurrentVariant({ subject: nextValue });
-      requestAnimationFrame(() => {
-        const el = subjectInputRef.current;
-        if (el) {
-          el.focus();
-          el.setSelectionRange(nextCaret, nextCaret);
-        }
-      });
-    } else if (bodyEditorMode === 'visual') {
-      const { nextValue, nextCaret } = insertAtSelection(visualBodyDraft, bodyTextareaRef.current);
-      setVisualBodyDraft(nextValue);
-      updateCurrentVariant({ body: editableTextToHtml(nextValue) });
-      requestAnimationFrame(() => {
-        const el = bodyTextareaRef.current;
-        if (el) {
-          el.focus();
-          el.setSelectionRange(nextCaret, nextCaret);
-        }
-      });
-    } else {
-      const { nextValue, nextCaret } = insertAtSelection(
-        currentVariant.body || '',
-        bodyTextareaRef.current
-      );
-      updateCurrentVariant({ body: nextValue });
-      requestAnimationFrame(() => {
-        const el = bodyTextareaRef.current;
-        if (el) {
-          el.focus();
-          el.setSelectionRange(nextCaret, nextCaret);
-        }
-      });
-    }
-  };
-
   // Optimistic toggle for Unsubscribe & Compliance switches
   const handleToggleUnsubscribeSetting = async (
     field: 'insert_unsubscribe_header' | 'append_unsubscribe_footer',
@@ -1389,47 +1343,81 @@ export function SupabaseCampaignsView({
     }
   };
 
-  // Insert formatted unsubscribe link at current body selection (active variant only)
-  const handleInsertUnsubscribeSnippet = (
+  // Reset open editor popover when switching campaign, step, or A/B variant
+  useEffect(() => {
+    setActiveEditorPopover(null);
+  }, [selectedCampaignId, selectedStepIndex, activeVariantIndex]);
+
+  const handleSubjectPopoverChange = (kind: SubjectPopoverKind) => {
+    if (!kind) {
+      setActiveEditorPopover(null);
+      return;
+    }
+    if (!activeEditorPopover || activeEditorPopover.target !== 'subject') {
+      const cap = captureElementSelection(subjectInputRef.current);
+      setCapturedSelection({ range: cap.range, text: cap.selectedText });
+    }
+    setActiveEditorPopover({ target: 'subject', kind });
+  };
+
+  const handleBodyPopoverChange = (kind: BodyPopoverKind) => {
+    if (!kind) {
+      setActiveEditorPopover(null);
+      return;
+    }
+    if (!activeEditorPopover || activeEditorPopover.target !== 'body') {
+      const cap = captureElementSelection(bodyTextareaRef.current);
+      setCapturedSelection({ range: cap.range, text: cap.selectedText });
+    }
+    setActiveEditorPopover({ target: 'body', kind });
+  };
+
+  const handleInsertIntoSubject = (snippet: string) => {
+    if (!currentCampaign || !currentCampaign.steps) return;
+    const step = currentCampaign.steps[selectedStepIndex];
+    const variant = step?.variants?.[activeVariantIndex];
+    if (!variant) return;
+
+    insertTextWithUndoFallback(
+      subjectInputRef.current,
+      variant.subject || '',
+      snippet,
+      capturedSelection.range,
+      (nextVal) => updateCurrentVariant({ subject: nextVal })
+    );
+  };
+
+  // Insert formatted link/image/variable/unsubscribe snippet into active variant body with undo support
+  const handleInsertIntoBody = (
     snippet: string,
-    selectionRange: { start: number; end: number } | null
+    explicitRange?: { start: number; end: number } | null
   ) => {
     if (!currentCampaign || !currentCampaign.steps) return;
-    const currentStep = currentCampaign.steps[selectedStepIndex];
-    const currentVariant = currentStep?.variants?.[activeVariantIndex];
-    if (!currentVariant) return;
+    const step = currentCampaign.steps[selectedStepIndex];
+    const variant = step?.variants?.[activeVariantIndex];
+    if (!variant) return;
 
-    const currentBody =
-      bodyEditorMode === 'visual' ? visualBodyDraft : currentVariant.body || '';
-    let nextValue: string;
-    let nextCaret: number;
-
-    if (selectionRange) {
-      const start = Math.max(0, Math.min(selectionRange.start, currentBody.length));
-      const end = Math.max(start, Math.min(selectionRange.end, currentBody.length));
-      nextValue = `${currentBody.slice(0, start)}${snippet}${currentBody.slice(end)}`;
-      nextCaret = start + snippet.length;
-    } else {
-      const sep =
-        currentBody && !currentBody.endsWith(' ') && !currentBody.endsWith('\n') ? '\n\n' : '';
-      nextValue = `${currentBody}${sep}${snippet}`;
-      nextCaret = nextValue.length;
-    }
-
+    const targetRange = explicitRange ?? capturedSelection.range;
     if (bodyEditorMode === 'visual') {
-      setVisualBodyDraft(nextValue);
-      updateCurrentVariant({ body: editableTextToHtml(nextValue) });
+      insertTextWithUndoFallback(
+        bodyTextareaRef.current,
+        visualBodyDraft,
+        snippet,
+        targetRange,
+        (nextVal) => {
+          setVisualBodyDraft(nextVal);
+          updateCurrentVariant({ body: editableTextToHtml(nextVal) });
+        }
+      );
     } else {
-      updateCurrentVariant({ body: nextValue });
+      insertTextWithUndoFallback(
+        bodyTextareaRef.current,
+        variant.body || '',
+        snippet,
+        targetRange,
+        (nextVal) => updateCurrentVariant({ body: nextVal })
+      );
     }
-
-    requestAnimationFrame(() => {
-      const el = bodyTextareaRef.current;
-      if (el) {
-        el.focus();
-        el.setSelectionRange(nextCaret, nextCaret);
-      }
-    });
   };
 
   const handleSendTestEmail = async (senderId?: string) => {
@@ -1492,6 +1480,15 @@ export function SupabaseCampaignsView({
               title="Preview link (non-clickable)"
             >
               {seg.text}
+            </span>
+          ) : seg.kind === 'image' ? (
+            <span
+              key={sIdx}
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 mx-0.5 rounded-md bg-surface-2 border border-line text-xs text-fg-2 align-middle"
+              title={seg.url ? `Hosted image: ${seg.url}` : 'Image placeholder'}
+            >
+              <ImageIcon className="w-3.5 h-3.5 text-brand shrink-0" />
+              <span>Image: {seg.text || 'Embedded image'}</span>
             </span>
           ) : (
             <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
@@ -2775,36 +2772,27 @@ export function SupabaseCampaignsView({
 
                       {/* Subject Line */}
                       <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="text-xs font-medium text-fg-3">
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <label htmlFor="campaign-subject-input" className="text-xs font-medium text-fg-3">
                             Subject Line
                           </label>
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-fg-3 mr-1">Insert:</span>
-                            <button
-                              type="button"
-                              onClick={() => insertToken('{{first_name}}', 'subject')}
-                              className="px-1.5 py-0.5 rounded bg-canvas border border-line text-[10px] text-brand hover:border-blue-500"
-                            >
-                              first_name
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => insertToken('{{company}}', 'subject')}
-                              className="px-1.5 py-0.5 rounded bg-canvas border border-line text-[10px] text-brand hover:border-blue-500"
-                            >
-                              company
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => insertToken('{Hi|Hello|Hey}', 'subject')}
-                              className="px-1.5 py-0.5 rounded bg-canvas border border-line text-[10px] text-warning hover:border-amber-500"
-                            >
-                              Spintax
-                            </button>
-                          </div>
+                          <SubjectToolbar
+                            activePopover={
+                              activeEditorPopover?.target === 'subject'
+                                ? activeEditorPopover.kind
+                                : null
+                            }
+                            onPopoverChange={handleSubjectPopoverChange}
+                            customVariableKeys={customVariableKeys}
+                            capturedSelectionText={capturedSelection.text}
+                            onInsertToken={(snippet) => handleInsertIntoSubject(snippet)}
+                            onRestoreFocus={() => {
+                              subjectInputRef.current?.focus();
+                            }}
+                          />
                         </div>
                         <input
+                          id="campaign-subject-input"
                           ref={subjectInputRef}
                           type="text"
                           value={currentVariant.subject}
@@ -2816,181 +2804,76 @@ export function SupabaseCampaignsView({
 
                       {/* Body Content */}
                       <div>
-                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                          <div className="flex items-center gap-2">
-                            <label className="text-xs font-medium text-fg-3">
-                              Email Body Content
-                            </label>
-                            <div
-                              role="tablist"
-                              aria-label="Body editor mode"
-                              className="inline-flex items-center rounded-md bg-canvas border border-line p-0.5"
-                            >
-                              <button
-                                type="button"
-                                role="tab"
-                                aria-selected={bodyEditorMode === 'visual'}
-                                onClick={() => {
-                                  if (bodyEditorMode !== 'visual') {
-                                    setVisualBodyDraft(htmlToEditableText(currentVariant.body));
-                                    setBodyEditorMode('visual');
-                                  }
-                                }}
-                                className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
-                                  bodyEditorMode === 'visual'
-                                    ? 'bg-brand text-white'
-                                    : 'text-fg-3 hover:text-fg'
-                                }`}
-                              >
-                                Visual
-                              </button>
-                              <button
-                                type="button"
-                                role="tab"
-                                aria-selected={bodyEditorMode === 'html'}
-                                onClick={() => setBodyEditorMode('html')}
-                                className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
-                                  bodyEditorMode === 'html'
-                                    ? 'bg-brand text-white'
-                                    : 'text-fg-3 hover:text-fg'
-                                }`}
-                              >
-                                HTML
-                              </button>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setShowBodyPreview((prev) => !prev)}
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors ${
-                                showBodyPreview
-                                  ? 'bg-brand/15 border-brand/40 text-brand'
-                                  : 'bg-canvas border-line text-fg-3 hover:text-fg'
-                              }`}
-                            >
-                              <Eye className="w-3 h-3" />
-                              {showBodyPreview ? 'Hide Preview' : 'Preview'}
-                            </button>
-                            <UnsubscribeLinkPopover
-                              editorMode={bodyEditorMode}
-                              editorRef={bodyTextareaRef}
-                              onInsert={handleInsertUnsubscribeSnippet}
-                            />
-                          </div>
-                          <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                            <span className="text-[10px] text-fg-3 mr-1">Insert Token:</span>
-                            <button
-                              type="button"
-                              onClick={() => insertToken('{{first_name}}', 'body')}
-                              className="px-1.5 py-0.5 rounded bg-canvas border border-line text-[10px] text-brand hover:border-blue-500"
-                            >
-                              first_name
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => insertToken('{{last_name}}', 'body')}
-                              className="px-1.5 py-0.5 rounded bg-canvas border border-line text-[10px] text-brand hover:border-blue-500"
-                            >
-                              last_name
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => insertToken('{{company}}', 'body')}
-                              className="px-1.5 py-0.5 rounded bg-canvas border border-line text-[10px] text-brand hover:border-blue-500"
-                            >
-                              company
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => insertToken('{{job_title}}', 'body')}
-                              className="px-1.5 py-0.5 rounded bg-canvas border border-line text-[10px] text-brand hover:border-blue-500"
-                            >
-                              job_title
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => insertToken('{{phone}}', 'body')}
-                              className="px-1.5 py-0.5 rounded bg-canvas border border-line text-[10px] text-brand hover:border-blue-500"
-                            >
-                              phone
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => insertToken('{{website}}', 'body')}
-                              className="px-1.5 py-0.5 rounded bg-canvas border border-line text-[10px] text-brand hover:border-blue-500"
-                            >
-                              website
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => insertToken('{{sender_first_name}}', 'body')}
-                              className="px-1.5 py-0.5 rounded bg-canvas border border-line text-[10px] text-success hover:border-emerald-500"
-                            >
-                              sender_first_name
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => insertToken('{{sender_name}}', 'body')}
-                              className="px-1.5 py-0.5 rounded bg-canvas border border-line text-[10px] text-success hover:border-emerald-500"
-                            >
-                              sender_name
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => insertToken('{{signature}}', 'body')}
-                              className="px-1.5 py-0.5 rounded bg-canvas border border-line text-[10px] text-success hover:border-emerald-500"
-                            >
-                              signature
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => insertToken('{{unsubscribe_url}}', 'body')}
-                              className="px-1.5 py-0.5 rounded bg-canvas border border-line text-[10px] text-fg-3 hover:text-fg hover:border-line"
-                            >
-                              unsubscribe_url
-                            </button>
-                            {customVariableKeys.map((cv) => (
-                              <button
-                                key={cv}
-                                type="button"
-                                onClick={() => insertToken(`{{${cv}}}`, 'body')}
-                                className="px-1.5 py-0.5 rounded bg-canvas border border-line text-[10px] text-violet2 hover:border-purple-500"
-                              >
-                                {cv}
-                              </button>
-                            ))}
-                            <button
-                              type="button"
-                              onClick={() => insertToken('{Hi|Hello|Hey}', 'body')}
-                              className="px-1.5 py-0.5 rounded bg-canvas border border-line text-[10px] text-warning hover:border-amber-500"
-                            >
-                              Spintax
-                            </button>
-                          </div>
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <label htmlFor="campaign-body-textarea" className="text-xs font-medium text-fg-3">
+                            Email Body Content
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setShowBodyPreview((prev) => !prev)}
+                            className="inline-flex items-center gap-1 text-[11px] text-fg-3 hover:text-fg transition-colors"
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>{showBodyPreview ? 'Hide inline preview' : 'Show inline preview'}</span>
+                          </button>
                         </div>
 
-                        {bodyEditorMode === 'visual' ? (
-                          <textarea
-                            ref={bodyTextareaRef}
-                            rows={9}
-                            value={visualBodyDraft}
-                            onChange={(e) => {
-                              const next = e.target.value;
-                              setVisualBodyDraft(next);
-                              updateCurrentVariant({ body: editableTextToHtml(next) });
+                        <div className="rounded-lg">
+                          <StepEditorToolbar
+                            editorMode={bodyEditorMode}
+                            onModeChange={(nextMode) => {
+                              if (nextMode === 'visual' && bodyEditorMode !== 'visual') {
+                                setVisualBodyDraft(htmlToEditableText(currentVariant.body));
+                              }
+                              setBodyEditorMode(nextMode);
                             }}
-                            className="w-full bg-canvas border border-line rounded-lg p-3.5 text-sm text-fg focus:outline-none focus:border-blue-500 leading-relaxed"
-                            placeholder="Write your email in plain paragraphs. Blank lines create paragraphs; use {{first_name}}, {{company}}, and {Hi|Hello|Hey} for personalization."
+                            editorRef={bodyTextareaRef}
+                            activePopover={
+                              activeEditorPopover?.target === 'body'
+                                ? activeEditorPopover.kind
+                                : null
+                            }
+                            onPopoverChange={handleBodyPopoverChange}
+                            capturedSelectionRange={capturedSelection.range}
+                            capturedSelectionText={capturedSelection.text}
+                            customVariableKeys={customVariableKeys}
+                            onInsertSnippet={handleInsertIntoBody}
+                            onOpenPreviewModal={() => {
+                              setActiveEditorPopover(null);
+                              setPreviewRollCounter((c) => c + 1);
+                              setPreviewModalOpen(true);
+                            }}
+                            onRestoreFocus={() => {
+                              bodyTextareaRef.current?.focus();
+                            }}
                           />
-                        ) : (
-                          <textarea
-                            ref={bodyTextareaRef}
-                            rows={9}
-                            value={currentVariant.body}
-                            onChange={(e) => updateCurrentVariant({ body: e.target.value })}
-                            className="w-full bg-canvas border border-line rounded-lg p-3 text-xs text-fg focus:outline-none focus:border-blue-500 font-mono leading-relaxed"
-                            placeholder="<p>Hi {{first_name}},</p>"
-                          />
-                        )}
+
+                          {bodyEditorMode === 'visual' ? (
+                            <textarea
+                              id="campaign-body-textarea"
+                              ref={bodyTextareaRef}
+                              rows={9}
+                              value={visualBodyDraft}
+                              onChange={(e) => {
+                                const next = e.target.value;
+                                setVisualBodyDraft(next);
+                                updateCurrentVariant({ body: editableTextToHtml(next) });
+                              }}
+                              className="w-full bg-canvas border border-line rounded-b-lg rounded-t-none p-3.5 text-sm text-fg focus:outline-none focus:border-blue-500 leading-relaxed"
+                              placeholder="Write your email in plain paragraphs. Blank lines create paragraphs; use {{first_name}}, {{company}}, and {Hi|Hello|Hey} for personalization."
+                            />
+                          ) : (
+                            <textarea
+                              id="campaign-body-textarea"
+                              ref={bodyTextareaRef}
+                              rows={9}
+                              value={currentVariant.body}
+                              onChange={(e) => updateCurrentVariant({ body: e.target.value })}
+                              className="w-full bg-canvas border border-line rounded-b-lg rounded-t-none p-3 text-xs text-fg focus:outline-none focus:border-blue-500 font-mono leading-relaxed"
+                              placeholder="<p>Hi {{first_name}},</p>"
+                            />
+                          )}
+                        </div>
 
                         {showBodyPreview && (
                           <div className="mt-2.5 rounded-lg border border-line bg-canvas p-3.5 space-y-2">

@@ -20,9 +20,17 @@ function getAllowedRequestOrigins(request: NextRequest): Set<string> {
       origins.add(new URL(`${proto}://${host}`).origin);
     } catch {}
   }
-  const envAppUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (envAppUrl) {
-    const withProto = /^https?:\/\//i.test(envAppUrl) ? envAppUrl : `https://${envAppUrl}`;
+  const envCandidates = [
+    process.env.NEXT_PUBLIC_APP_URL,
+    process.env.APP_PUBLIC_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_URL,
+    'https://sales.scalepods.tech',
+  ];
+  for (const raw of envCandidates) {
+    const trimmed = raw?.trim();
+    if (!trimmed) continue;
+    const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
     try {
       origins.add(new URL(withProto).origin);
     } catch {}

@@ -250,6 +250,20 @@ export function flattenHtmlAnchorsToPlainText(html: string): string {
   );
 }
 
+/**
+ * Converts HTML emails to plain text:
+ * - <a href="URL">Label</a> -> "Label (URL)"
+ * - <img ... alt="Alt" /> -> "Alt" (or empty if decorative alt="")
+ */
+export function flattenHtmlForPlainText(html: string): string {
+  if (!html) return '';
+  const withImages = String(html).replace(/<img\b([^>]*)>/gi, (_full, attrs: string) => {
+    const altMatch = attrs.match(/\balt=(["'])(.*?)\1/i);
+    return altMatch && altMatch[2] ? altMatch[2].trim() : '';
+  });
+  return flattenHtmlAnchorsToPlainText(withImages);
+}
+
 function escapeHtmlBasic(str: string): string {
   return String(str || '')
     .replace(/&/g, '&amp;')

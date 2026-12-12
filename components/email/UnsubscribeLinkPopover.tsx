@@ -2,9 +2,10 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Unlink } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/email/ui/Popover';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/email/ui/Popover';
 import { ScalePodsTooltip } from '@/components/email/ui/Tooltip';
 import { formatUnsubscribeLinkSnippet } from '@/lib/email/body-composer';
+import { usePopoverFocusRestore } from '@/components/email/editor/editor-utils';
 
 const DEFAULT_LINK_TEXT = 'Click here to unsubscribe';
 
@@ -12,6 +13,14 @@ export interface UnsubscribeLinkPopoverProps {
   editorMode: 'visual' | 'html';
   editorRef?: React.RefObject<HTMLTextAreaElement | null>;
   disabled?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  externalSelectionRange?: { start: number; end: number } | null;
+  triggerTabIndex?: number;
+  onTriggerKeyDown?: React.KeyboardEventHandler<HTMLButtonElement>;
+  triggerRef?: React.Ref<HTMLButtonElement>;
+  compact?: boolean;
+  anchorOnly?: boolean;
   onInsert: (
     snippet: string,
     selectionRange: { start: number; end: number } | null
@@ -22,74 +31,125 @@ export function UnsubscribeLinkPopover({
   editorMode,
   editorRef,
   disabled = false,
+  open: controlledOpen,
+  onOpenChange,
+  externalSelectionRange,
+  triggerTabIndex,
+  onTriggerKeyDown,
+  triggerRef,
+  compact = false,
+  anchorOnly = false,
   onInsert,
 }: UnsubscribeLinkPopoverProps) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : internalOpen;
   const [linkText, setLinkText] = useState(DEFAULT_LINK_TEXT);
   const [capturedRange, setCapturedRange] = useState<{ start: number; end: number } | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
+  const captureCurrentSelection = () => {
+    const ta = editorRef?.current;
+    if (externalSelectionRange) {
+      setCapturedRange(externalSelectionRange);
+      const selected =
+        ta?.value
+          ?.slice(externalSelectionRange.start, externalSelectionRange.end)
+          .replace(/[\r\n]+/g, ' ')
+          .trim()
+          .slice(0, 80) || '';
+      setLinkText(selected || DEFAULT_LINK_TEXT);
+      return;
+    }
+    if (ta && typeof ta.selectionStart === 'number' && typeof ta.selectionEnd === 'number') {
+      const start = ta.selectionStart;
+      const end = ta.selectionEnd;
+      setCapturedRange({ start, end });
+      const selected = ta.value.slice(start, end).replace(/[\r\n]+/g, ' ').trim().slice(0, 80);
+      setLinkText(selected || DEFAULT_LINK_TEXT);
+    } else {
+      setCapturedRange(null);
+      setLinkText(DEFAULT_LINK_TEXT);
+    }
+  };
+
+  const setPopoverOpen = (nextOpen: boolean) => {
+    if (!isControlled) {
+      setInternalOpen(nextOpen);
+    }
+    onOpenChange?.(nextOpen);
+  };
+
+  const { closeAndRestoreField, markActionInsert, popoverFocusProps } = usePopoverFocusRestore(
+    open,
+    setPopoverOpen,
+    () => requestAnimationFrame(() => editorRef?.current?.focus())
+  );
+
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
-      const ta = editorRef?.current;
-      if (ta && typeof ta.selectionStart === 'number' && typeof ta.selectionEnd === 'number') {
-        const start = ta.selectionStart;
-        const end = ta.selectionEnd;
-        setCapturedRange({ start, end });
-        const selected = ta.value.slice(start, end).replace(/[\r\n]+/g, ' ').trim().slice(0, 80);
-        setLinkText(selected || DEFAULT_LINK_TEXT);
-      } else {
-        setCapturedRange(null);
-        setLinkText(DEFAULT_LINK_TEXT);
-      }
+      captureCurrentSelection();
     }
-    setOpen(nextOpen);
+    setPopoverOpen(nextOpen);
   };
 
   useEffect(() => {
     if (!open) return;
+    if (isControlled) {
+      captureCurrentSelection();
+    }
     const raf = requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.select();
     });
     return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const handleCloseAndRestoreFocus = () => {
-    setOpen(false);
-    requestAnimationFrame(() => {
-      editorRef?.current?.focus();
-    });
+    closeAndRestoreField();
   };
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     const cleanText = linkText.trim().slice(0, 80) || DEFAULT_LINK_TEXT;
     const snippet = formatUnsubscribeLinkSnippet(cleanText, editorMode, DEFAULT_LINK_TEXT);
-    setOpen(false);
+    markActionInsert();
+    setPopoverOpen(false);
     onInsert(snippet, capturedRange);
   };
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
-      <ScalePodsTooltip content="Insert unsubscribe link">
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            disabled={disabled}
-            aria-label="Insert unsubscribe link"
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-canvas border border-line hover:border-blue-500 text-[10px] text-fg-2 hover:text-fg transition-colors disabled:opacity-50"
-          >
-            <Unlink className="w-3 h-3 text-warning shrink-0" />
-            <span>Unsubscribe link</span>
-          </button>
-        </PopoverTrigger>
-      </ScalePodsTooltip>
+      {anchorOnly ? (
+        <PopoverAnchor asChild>
+          <span className="inline-block w-0 h-6 pointer-events-none" aria-hidden="true" />
+        </PopoverAnchor>
+      ) : (
+        <ScalePodsTooltip content="Insert unsubscribe link">
+          <PopoverTrigger asChild>
+            <button
+              ref={triggerRef}
+              type="button"
+              data-toolbar-item="true"
+              tabIndex={triggerTabIndex}
+              onKeyDown={onTriggerKeyDown}
+              disabled={disabled}
+              aria-label="Insert unsubscribe link"
+              className="inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded-md bg-transparent hover:bg-tint/[0.06] text-xs font-medium text-fg-2 hover:text-fg transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
+            >
+              <Unlink className="w-3.5 h-3.5 text-warning shrink-0" />
+              {!compact && <span className="hidden xl:inline">Unsubscribe</span>}
+            </button>
+          </PopoverTrigger>
+        </ScalePodsTooltip>
+      )}
 
       <PopoverContent
         align="end"
         sideOffset={6}
-        className="w-80 p-3.5 bg-[#141821] text-slate-100 border border-white/[0.08] shadow-2xl"
+        {...popoverFocusProps}
+        className="w-80 p-3.5 bg-surface text-fg border border-line shadow-2xl"
       >
         <form
           onSubmit={handleSubmit}
@@ -104,7 +164,7 @@ export function UnsubscribeLinkPopover({
           <div className="space-y-1">
             <label
               htmlFor="unsub-link-text-input"
-              className="block text-xs font-medium text-slate-200"
+              className="block text-xs font-medium text-fg"
             >
               Link text
             </label>
@@ -116,9 +176,9 @@ export function UnsubscribeLinkPopover({
               value={linkText}
               onChange={(e) => setLinkText(e.target.value)}
               placeholder={DEFAULT_LINK_TEXT}
-              className="w-full h-9 px-2.5 rounded-lg bg-[#06070B] border border-white/[0.1] text-xs text-slate-100 placeholder-zinc-500 focus:outline-none focus:border-blue-500"
+              className="w-full h-9 px-2.5 rounded-lg bg-canvas border border-line text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
             />
-            <p className="text-[11px] text-zinc-400">
+            <p className="text-[11px] text-fg-3">
               Resolves to a unique per-recipient opt-out URL at send time.
             </p>
           </div>
@@ -127,13 +187,13 @@ export function UnsubscribeLinkPopover({
             <button
               type="button"
               onClick={handleCloseAndRestoreFocus}
-              className="h-8 px-3 rounded-lg bg-[#1C212C] hover:bg-white/[0.08] border border-white/[0.08] text-xs text-zinc-300 transition-colors"
+              className="h-8 px-3 rounded-lg bg-surface-2 hover:bg-tint/[0.08] border border-line text-xs text-fg-2 transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="h-8 px-3 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-semibold text-white transition-colors"
+              className="h-8 px-3 rounded-lg bg-brand hover:bg-brand-hover text-xs font-semibold text-white transition-colors"
             >
               Insert
             </button>

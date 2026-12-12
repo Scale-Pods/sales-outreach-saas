@@ -8,14 +8,13 @@ import {
 } from '@/lib/email/workspace';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
-import { renderEmailTemplate } from '@/lib/email/spintax';
 import {
   applyUnsubscribeBodyAndFooter,
   buildUnsubscribeUrl,
-  flattenHtmlAnchorsToPlainText,
+  flattenHtmlForPlainText,
   formatListUnsubscribeHeader,
-  resolveUnsubscribePlaceholders,
 } from '@/lib/email/unsubscribe';
+import { renderSafeEmailTemplate } from '@/lib/email/body-composer';
 import { getAppUrl } from '@/lib/email/config';
 import { buildInternalAccountRecord } from '@/lib/email/supabase-dispatch';
 import { sendEmailViaGmail } from '@/lib/email/google';
@@ -123,7 +122,7 @@ export async function POST(
       namespace: 'campaign_test_send_daily',
       limit: TEST_SEND_DAILY_LIMIT,
       windowMs: 86_400_000,
-      userId: workspace.id,
+      userId: `${workspace.id}:${user.id}`,
       request,
     });
     if (dailyLimited) {
@@ -193,11 +192,6 @@ export async function POST(
       job_title: 'Founder',
     };
 
-    const rawSubject = parsedBody.data.subject || `[Test] ${campaign.name}`;
-    const rawBody = parsedBody.data.body || '<p>Test email body.</p>';
-    let subject = renderEmailTemplate(rawSubject, sampleLead, senderWithAddress);
-    let body = renderEmailTemplate(rawBody, sampleLead, senderWithAddress);
-
     const baseUrl = getAppUrl(request);
     const unsubUrl = buildUnsubscribeUrl(baseUrl, {
       workspaceId: workspace.id,
@@ -206,8 +200,15 @@ export async function POST(
       isTest: true,
     });
 
-    subject = resolveUnsubscribePlaceholders(subject, '');
-    body = resolveUnsubscribePlaceholders(body, unsubUrl);
+    const rawSubject = parsedBody.data.subject || `[Test] ${campaign.name}`;
+    const rawBody = parsedBody.data.body || '<p>Test email body.</p>';
+    let { subject, body } = renderSafeEmailTemplate({
+      subjectTemplate: rawSubject,
+      bodyTemplate: rawBody,
+      lead: sampleLead,
+      sender: senderWithAddress,
+      unsubscribeUrl: unsubUrl,
+    });
 
     const stepOrder = Number(parsedBody.data.stepOrder || 1);
     const trackingFlags = resolveTouchTrackingFlags({
@@ -225,7 +226,7 @@ export async function POST(
         );
       }
     } else {
-      body = flattenHtmlAnchorsToPlainText(body)
+      body = flattenHtmlForPlainText(body)
         .replace(/<br\s*\/?>/gi, '\n')
         .replace(/<\/?(p|div)[^>]*>/gi, '\n')
         .replace(/<[^>]+>/g, '');
