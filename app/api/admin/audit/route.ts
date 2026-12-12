@@ -1,3 +1,4 @@
+import { rangeFilter, readRange } from "@/lib/date-range";
 import { handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requirePlatformAdmin } from "@/lib/admin/server";
@@ -9,7 +10,7 @@ export const GET = handle(async (req) => {
     const ws = u.searchParams.get("workspace");
     const filters = [ws ? `workspace_id=${eq(ws)}` : "", u.searchParams.get("admin") === "1" ? "action=like.admin.*" : ""].filter(Boolean).join("&");
     const [rows, workspaces] = await Promise.all([
-        db.get<any[]>(`audit_logs?${filters ? filters + "&" : ""}select=id,workspace_id,actor_email,action,resource_type,resource_id,metadata,created_at&order=created_at.desc&limit=300`).catch(() => []),
+        db.get<any[]>(`audit_logs?${filters ? filters + "&" : ""}select=id,workspace_id,actor_email,action,resource_type,resource_id,metadata,created_at&order=created_at.desc&limit=300${rangeFilter("created_at", readRange(u.searchParams))}`).catch(() => []),
         db.get<{ id: string; name: string }[]>("workspaces?select=id,name&limit=2000").catch(() => []),
     ]);
     const name = new Map(workspaces.map((w) => [w.id, w.name]));

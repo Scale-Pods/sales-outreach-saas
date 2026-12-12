@@ -108,13 +108,15 @@ export const storage = {
 
 /** Supabase Auth */
 export const auth = {
-    /** Creates a confirmed user (no email verification step). */
-    createUser: (email: string, password: string, name: string) =>
+    /** Creates a user. Pass confirmed:false when the address still has to be proven by email. */
+    createUser: (email: string, password: string, name: string, opts: { confirmed?: boolean; company?: string } = {}) =>
         call<{ id: string; email: string }>("/auth/v1/admin/users", {
             method: "POST",
             // every account created here is new, so it starts the voice guide once
-            body: { email, password, email_confirm: true, user_metadata: { name, voice_guide: { status: "active", stepId: "welcome" } } },
+            body: { email, password, email_confirm: opts.confirmed ?? true, user_metadata: { name, ...(opts.company ? { company: opts.company } : {}), voice_guide: { status: "active", stepId: "welcome" } } },
         }),
+    /** Admin update of one user (password, email_confirm, user_metadata). */
+    updateUser: (userId: string, body: Record<string, unknown>) => call(`/auth/v1/admin/users/${userId}`, { method: "PUT", body }),
     /** Password sign-in; returns the user on success. */
     signIn: async (email: string, password: string) => {
         const r = await call<{ user: { id: string; email: string; user_metadata?: { name?: string } } }>("/auth/v1/token?grant_type=password", {
@@ -134,7 +136,7 @@ export const auth = {
     },
     deleteUser: (userId: string) => call(`/auth/v1/admin/users/${userId}`, { method: "DELETE" }),
     getUser: (userId: string) =>
-        call<{ id: string; email: string; created_at: string; user_metadata?: Record<string, unknown> }>(`/auth/v1/admin/users/${userId}`),
+        call<{ id: string; email: string; created_at: string; email_confirmed_at?: string | null; user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> }>(`/auth/v1/admin/users/${userId}`),
     /** Merges keys into user_metadata (reads first so other keys such as `name` are kept). */
     patchMetadata: async (userId: string, patch: Record<string, unknown>) => {
         const u = await call<{ user_metadata?: Record<string, unknown> }>(`/auth/v1/admin/users/${userId}`);

@@ -1,3 +1,4 @@
+import { bucketUrlOnly } from "./config";
 import { db, eq } from "@/lib/supabase/admin";
 import type { NormalizedCall, Runtime } from "./call-events";
 import { sendCallAlerts } from "./call-alerts";
@@ -6,7 +7,7 @@ import { logRun } from "./shared";
 /**
  * AI call analysis (was the second half of the n8n "Voice Call Sentiment" workflow).
  * Workspace settings (prompt, labels, alerts) come from Supabase; the workspace's own AI key
- * (Anthropic or OpenAI) is used when saved, otherwise ScalePods' Claude (ANTHROPIC_API_KEY).
+ * (Anthropic or OpenAI) is the only key ever used; without one the call is marked failed and re-analysed when a key is saved.
  * Calls already analysed are skipped, so the webhook and the monitor can both fire safely.
  */
 
@@ -135,7 +136,7 @@ Respond with ONLY one raw JSON object - no markdown, no code fences, no text bef
         duration_seconds: duration,
         customer_name: src.customer_name || row.customer_name || null,
         customer_phone: src.customer_phone || row.customer_phone || null,
-        recording_url: row.recording_url || src.store?.recording_url || null,
+        recording_url: bucketUrlOnly(row.recording_url),
         has_transcript: transcript.length > 20,
         config: cfg,
         system_prompt: fill(s.analysis_prompt || DEFAULT_PROMPT) + contract,
@@ -143,7 +144,9 @@ Respond with ONLY one raw JSON object - no markdown, no code fences, no text bef
     };
 }
 
-/** Classify with the workspace's own key (Anthropic or OpenAI) or ScalePods' Claude. Never throws. */
+export const NO_AI_KEY = "No AI key: add your Anthropic or OpenAI key in the voice setup to analyse calls.";
+
+/** Classify with the workspace's own key (Anthropic or OpenAI). Never throws. */
 export async function classifyCall(req: AnalysisRequest, llm: Runtime["llm"]): Promise<{ output: string; error: string | null; ai: AiInfo }> {
     if (llm?.apiKey) {
         const provider = llm.provider === "openai" ? "openai" : "anthropic";
@@ -178,30 +181,8 @@ export async function classifyCall(req: AnalysisRequest, llm: Runtime["llm"]): P
         }
     }
 
-    // ScalePods' Claude (the n8n "Claude (ScalePods)" model node: Sonnet 5.5, 1200 tokens, temperature 0.1)
-    const ai: AiInfo = { provider: "scalepods", model: "Claude (ScalePods)" };
-    const key = process.env.ANTHROPIC_API_KEY;
-    if (!key) return { output: "", error: "No AI key: the workspace has none saved and ANTHROPIC_API_KEY is not set on the server.", ai };
-    const send = (withTemperature: boolean) =>
-        fetch("https://api.anthropic.com/v1/messages", {
-            method: "POST",
-            headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-            body: JSON.stringify({ model: process.env.VOICE_ANALYSIS_MODEL || "claude-sonnet-5-5", max_tokens: 1200, ...(withTemperature ? { temperature: 0.1 } : {}), system: req.system_prompt, messages: [{ role: "user", content: req.user_message }] }),
-            signal: AbortSignal.timeout(90_000),
-        });
-    try {
-        let r = await send(true);
-        let res = (await r.json().catch(() => ({}))) as any;
-        if (r.status === 400 && /temperature/i.test(res?.error?.message || "")) {
-            r = await send(false);
-            res = await r.json().catch(() => ({}));
-        }
-        if (!r.ok) throw new Error(res?.error?.message || `HTTP ${r.status}`);
-        if (res.stop_reason === "refusal") return { output: "", error: "The AI declined to analyse this call", ai };
-        return { output: (res.content || []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n"), error: null, ai: { ...ai, input_tokens: res.usage?.input_tokens, output_tokens: res.usage?.output_tokens } };
-    } catch (e) {
-        return { output: "", error: `ScalePods AI failed: ${String((e as Error).message).slice(0, 300)}`, ai };
-    }
+    // Never fall back to a platform key: a workspace's calls are only ever analysed with its own key.
+    return { output: "", error: NO_AI_KEY, ai: { provider: "none", model: "no key saved" } };
 }
 
 /** Models often put real line breaks inside the multi-line "note" string: escape them before parsing. */

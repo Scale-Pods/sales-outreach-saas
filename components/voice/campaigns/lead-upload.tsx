@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowRight, Download, FileSpreadsheet, Upload } from "lu
 import { Badge, Button, Callout, Checkbox, Field, Input, Select, Textarea, toast } from "@/components/saas/ui";
 import { ALIASES, normKey, parseCsv } from "@/lib/voice/campaigns/csv";
 import { LEAD_VARIABLES, isStandardLeadVar, leadVariables } from "@/lib/voice/agents/agent";
+import { SAMPLE_VALUES } from "@/lib/voice/agents/lead-columns";
 import { useSetupFlags } from "@/lib/voice/setup/guide-bus";
 
 type Result = { added: number; alreadyInCampaign: number; replyTracked: number; invalid: { row: number; reason: string }[]; scheduledCalls: number; missingVariables?: Record<string, number> };
@@ -160,13 +161,15 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
     const [, patchFlags] = useSetupFlags();
     const [downloading, setDownloading] = useState(false);
     const downloadTemplate = async () => {
-        const cols = ["phone", "first_name", "last_name", "email", "company", "job_title", ...customVars];
+        // only what this agent actually uses; without a known agent, the general lead fields
+        const wanted = agent ? agentVars.filter((v) => !["phone", "name", "first_name", "last_name"].includes(v)) : ["email", "company", "job_title"];
+        const cols = ["phone", "first_name", "last_name", ...wanted];
         setDownloading(true);
         try {
             const r = await fetch("/api/voice/leads/template", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ columns: cols, sample: cols.map((c) => SAMPLE[c] ?? `your ${c.replace(/_/g, " ")}`), name: agent?.name ?? "" }),
+                body: JSON.stringify({ columns: cols, sample: cols.map((c) => SAMPLE[c] ?? SAMPLE_VALUES[c] ?? `your ${c.replace(/_/g, " ")}`), name: agent?.name ?? "" }),
             });
             if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || `Download failed (${r.status})`);
             const url = URL.createObjectURL(await r.blob());
@@ -214,7 +217,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
 
     return (
         <div className="space-y-4">
-            <div data-guide="leads-template leads-fill" className="glass-inset flex flex-col gap-3 rounded-xl p-4 md:flex-row md:items-center md:justify-between">
+            <div data-guide="leads-template leads-fill leads-upload" className="glass-inset flex flex-col gap-3 rounded-xl p-4 md:flex-row md:items-center md:justify-between">
                 <div>
                     <p className="text-[13px] font-semibold text-fg">1 · Download the template for {agent ? `“${agent.name}”` : "this campaign"}</p>
                     <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-3)" }}>

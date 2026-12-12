@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog } from "@/components/platform/dialogs";
 import { useState } from "react";
 import Link from "next/link";
 import { RefreshCw, Search, Users } from "lucide-react";
@@ -16,7 +17,7 @@ export default function UsersPage() {
     const needle = q.trim().toLowerCase();
     const list = data.users.filter((u) => !needle || [u.email, u.id, u.name ?? "", ...u.workspaces.map((w) => w.name)].some((x) => x.toLowerCase().includes(needle)));
     const remove = async (u: Overview["users"][number]) => {
-        if (!window.confirm(`Delete the login ${u.email}? Their workspace stays (delete it from the workspace page if needed).`)) return;
+        if (!(await confirmDialog({ title: `Delete the login ${u.email}?`, description: "Their workspace stays (delete it from the workspace page if needed).", confirmLabel: "Delete login", danger: true }))) return;
         if (await runAction(`/api/admin/users/${u.id}`, {}, "Login deleted", "DELETE")) reload();
     };
 
@@ -27,7 +28,7 @@ export default function UsersPage() {
                 <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-3)" }} />
                 <Input className="!pl-8" value={q} placeholder="Search e-mail, name, workspace or id…" onChange={(e) => setQ(e.target.value)} />
             </div>
-            <Table head={["Login", "Workspaces", "Created", "Last sign-in", ""]} empty="No login matches.">
+            <Table head={["Login", "Workspaces", "Created", "Last sign-in", ""]} empty="No login matches." resetKey={needle}>
                 {list.map((u) => (
                     <Row
                         key={u.id}

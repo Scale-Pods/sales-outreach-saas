@@ -76,14 +76,13 @@ export const GET = handle(async (_req, ctx: Ctx) => {
     };
 });
 
-/** { name?, plan_id?, voice: { enabled?, paused? } } — concurrency stays a database-only change. */
+/** { name?, voice: { enabled?, paused? } } — the plan is changed at ./plan. */
 export const PATCH = handle(async (req, ctx: Ctx) => {
     await requirePlatformAdmin();
     const w = await workspace(ctx);
-    const b = (await req.json().catch(() => ({}))) as { name?: string; plan_id?: string; voice?: { enabled?: boolean; paused?: boolean } };
+    const b = (await req.json().catch(() => ({}))) as { name?: string; voice?: { enabled?: boolean; paused?: boolean } };
     const patch: Record<string, unknown> = {};
     if (typeof b.name === "string" && b.name.trim()) patch.name = b.name.trim().slice(0, 80);
-    if (typeof b.plan_id === "string" && b.plan_id.trim()) patch.plan_id = b.plan_id.trim();
     if (Object.keys(patch).length) await db.update(`workspaces?id=${eq(w.id)}`, patch);
     const v: Record<string, unknown> = {};
     if (typeof b.voice?.enabled === "boolean") v.enabled = b.voice.enabled;

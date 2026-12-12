@@ -1,0 +1,143 @@
+/**
+ * The workspace's plan and what is left of it (server only).
+ *
+ * Which plan applies, first match wins:
+ *  1. a plan set by a developer (ops.admin_entitlement_overrides, until it expires)
+ *  2. the workspace of a developer account: Enterprise
+ *  3. an active Razorpay subscription (workspace_subscriptions)
+ *  4. Free
+ * A database error throws instead of falling back to Free, so a hiccup never blocks a paying customer.
+ */
+import { HttpError } from "@/lib/platform/api";
+import { auth, db, eq } from "@/lib/supabase/admin";
+import { createAdminClient } from "@/lib/email/supabase/admin";
+import { isPlatformAdmin } from "@/lib/admin/server";
+import { PLAN_LIMITS, TIER_OF_SLUG, type Tier, type TierLimits } from "./plan-limits";
+
+/** Usage before plan limits started does not count against anyone. */
+export const PLAN_LIMITS_FROM = "2026-12-11T00:00:00.000Z";
+/** Subscription states that keep paid access (same list as the billing engine). */
+const PAID = new Set(["active", "authenticated", "pending"]);
+
+export type PlanSource = "developer" | "developer-account" | "subscription" | "free";
+export type WorkspacePlan = { tier: Tier; limits: TierLimits; source: PlanSource; until: string | null; note: string | null };
+
+const plan = (tier: Tier, source: PlanSource, until: string | null = null, note: string | null = null): WorkspacePlan => ({ tier, limits: PLAN_LIMITS[tier], source, until, note });
+
+export async function planFor(workspaceId: string): Promise<WorkspacePlan> {
+    const [override, subs, workspaces] = await Promise.all([
+        createAdminClient()
+            .schema("ops")
+            .from("admin_entitlement_overrides")
+            .select("plan_tier, expires_at, reason")
+            .eq("workspace_id", workspaceId)
+            .gt("expires_at", new Date().toISOString())
+            .order("expires_at", { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+        db.get<{ plan_slug: string; subscription_status: string }[]>(`workspace_subscriptions?workspace_id=${eq(workspaceId)}&select=plan_slug,subscription_status`),
+        db.get<{ owner_id: string | null }[]>(`workspaces?id=${eq(workspaceId)}&select=owner_id`),
+    ]);
+    if (override.error) throw new HttpError(502, "Could not read the workspace plan. Try again in a moment.");
+    const o = override.data as { plan_tier: string; expires_at: string; reason: string } | null;
+    if (o && TIER_OF_SLUG[o.plan_tier]) return plan(TIER_OF_SLUG[o.plan_tier], "developer", o.expires_at, o.reason);
+
+    const owner = workspaces[0]?.owner_id;
+    if (owner) {
+        const user = await auth.getUser(owner).catch(() => null);
+        if (isPlatformAdmin(user?.email)) return plan("enterprise", "developer-account");
+    }
+    const sub = subs[0];
+    const tier = sub && PAID.has(sub.subscription_status) ? TIER_OF_SLUG[sub.plan_slug] : undefined;
+    return tier && tier !== "free" ? plan(tier, "subscription") : plan("free", "free");
+}
+
+/* ───────── usage ───────── */
+
+const monthStart = () => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString();
+const since = (iso: string) => encodeURIComponent(iso > PLAN_LIMITS_FROM ? iso : PLAN_LIMITS_FROM);
+/** Start of the period the plan's allowance is counted over. */
+const periodStart = (l: TierLimits) => since(l.period === "total" ? PLAN_LIMITS_FROM : monthStart());
+const ws = (id: string) => `workspace_id=${eq(id)}`;
+
+export const callsUsed = (id: string, l: TierLimits) => db.count(`voice_calls?${ws(id)}&source=in.(scheduler,manual)&created_at=gte.${periodStart(l)}&select=call_id`);
+export const testCallsUsed = (id: string, l: TierLimits) => db.count(`voice_calls?${ws(id)}&source=eq.test&created_at=gte.${periodStart(l)}&select=call_id`);
+export const aiRewritesUsed = (id: string) => db.count(`audit_logs?${ws(id)}&action=eq.voice.ai_rewrite&created_at=gte.${since(monthStart())}`);
+export const campaignCount = (id: string, activeOnly: boolean, exceptId?: string) =>
+    db.count(`campaigns?${ws(id)}&voice_enabled=is.true${activeOnly ? "&status=eq.active" : ""}${exceptId ? `&id=neq.${exceptId}` : ""}`);
+export const agentCount = (id: string) => db.count(`voice_agents?${ws(id)}`);
+export const knowledgeCount = (id: string) => db.count(`voice_kb_sources?${ws(id)}`);
+/** Leads added to voice campaigns. Kept in the audit log so deleting a campaign does not give the allowance back. */
+export async function leadsUsed(id: string, l: TierLimits) {
+    const rows = await db.get<{ metadata: { count?: number } | null }[]>(`audit_logs?${ws(id)}&action=eq.voice.leads_added&created_at=gte.${periodStart(l)}&select=metadata&limit=10000`);
+    return rows.reduce((n, r) => n + (Number(r.metadata?.count) || 0), 0);
+}
+
+export async function recordUsage(workspaceId: string, action: "voice.leads_added" | "voice.ai_rewrite", who: { userId?: string | null; email?: string }, metadata: Record<string, unknown> = {}) {
+    await db
+        .insert("audit_logs", { workspace_id: workspaceId, actor_user_id: who.userId || null, actor_email: who.email || null, action, resource_type: "plan_usage", resource_id: null, metadata })
+        .catch((e) => console.error("[plan] could not record usage", action, (e as Error).message));
+}
+
+/* ───────── checks (each throws 402 with what to do) ───────── */
+
+const upgrade = (p: WorkspacePlan, what: string) => new HttpError(402, `${what} ${p.tier === "enterprise" ? "Contact us to raise this limit." : "Upgrade your plan in Billing to get more."}`);
+const full = (used: number, max: number) => max >= 0 && used >= max;
+const many = (n: number, word: string) => `${n.toLocaleString("en-IN")} ${word}${n === 1 ? "" : "s"}`;
+
+export async function assertCanAddAgent(id: string) {
+    const p = await planFor(id);
+    if (full(await agentCount(id), p.limits.agents)) throw upgrade(p, `The ${p.limits.name} plan includes ${many(p.limits.agents, "voice agent")}.`);
+}
+
+/** `connected` = numbers already in the workspace's Vapi account. */
+export async function assertCanAddNumber(id: string, connected: number) {
+    const p = await planFor(id);
+    if (full(connected, p.limits.numbers)) throw upgrade(p, `The ${p.limits.name} plan includes ${many(p.limits.numbers, "phone number")}.`);
+}
+
+export async function assertCanAddKnowledge(id: string) {
+    const p = await planFor(id);
+    if (full(await knowledgeCount(id), p.limits.knowledgeSources)) throw upgrade(p, `The ${p.limits.name} plan includes ${many(p.limits.knowledgeSources, "knowledge source")}.`);
+}
+
+export async function assertCanCreateCampaign(id: string) {
+    const p = await planFor(id);
+    // paid plans limit how many run at once, checked at launch
+    if (p.limits.period === "total" && full(await campaignCount(id, false), p.limits.campaigns)) throw upgrade(p, `The ${p.limits.name} plan includes ${many(p.limits.campaigns, "campaign")}.`);
+}
+
+export async function assertCanLaunch(id: string, campaignId: string, callsPerLeadInCampaign: number) {
+    const p = await planFor(id);
+    const l = p.limits;
+    if (full(await campaignCount(id, true, campaignId), l.campaigns)) throw upgrade(p, `The ${l.name} plan runs ${many(l.campaigns, "campaign")} at a time. Pause one first.`);
+    if (callsPerLeadInCampaign > l.callsPerLead) throw upgrade(p, `The ${l.name} plan allows ${many(l.callsPerLead, "call")} per lead. Edit this campaign's schedule.`);
+    if (full(await callsUsed(id, l), l.calls)) throw upgrade(p, `You have used all ${many(l.calls, "call")} ${l.period === "month" ? "for this month" : "in the Free plan"}.`);
+}
+
+export async function assertLeadRoom(id: string, adding: number) {
+    const p = await planFor(id);
+    const l = p.limits;
+    if (l.leads < 0) return;
+    const left = Math.max(0, l.leads - (await leadsUsed(id, l)));
+    if (adding > left) {
+        const allowance = `${many(l.leads, "lead")}${l.period === "month" ? " a month" : " in total"}`;
+        throw upgrade(p, left ? `The ${l.name} plan includes ${allowance} and you have room for ${left} more. This file has ${adding}.` : `You have used all ${allowance} on the ${l.name} plan.`);
+    }
+}
+
+export async function assertCanTestCall(id: string) {
+    const p = await planFor(id);
+    if (p.limits.testCalls >= 0 && full(await testCallsUsed(id, p.limits), p.limits.testCalls)) throw upgrade(p, `You have used all ${p.limits.testCalls} test calls in the ${p.limits.name} plan.`);
+}
+
+export async function assertAiRewrite(id: string) {
+    const p = await planFor(id);
+    if (p.limits.aiRewrites === 0) throw upgrade(p, `Ask AI is not part of the ${p.limits.name} plan.`);
+    if (full(await aiRewritesUsed(id), p.limits.aiRewrites)) throw upgrade(p, `You have used all ${p.limits.aiRewrites} Ask AI rewrites for this month.`);
+}
+
+export async function assertFeature(id: string, feature: "advancedSettings" | "customAnalysis" | "integrations", label: string) {
+    const p = await planFor(id);
+    if (!p.limits[feature]) throw upgrade(p, `${label} is not part of the ${p.limits.name} plan.`);
+}

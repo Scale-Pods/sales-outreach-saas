@@ -1,3 +1,4 @@
+import { planFor } from '@/lib/platform/plan';
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import crypto from 'crypto';
@@ -129,6 +130,21 @@ export async function POST(request: NextRequest) {
           { status: 409 }
         );
       }
+    }
+
+    const { limits } = await planFor(workspace.id);
+    const { count: pending } = await admin
+      .from('workspace_invites')
+      .select('id', { count: 'exact', head: true })
+      .eq('workspace_id', workspace.id)
+      .is('accepted_at', null)
+      .neq('email', email)
+      .gt('expires_at', new Date().toISOString());
+    if ((existingMembers?.length || 0) + (pending || 0) >= limits.users) {
+      return NextResponse.json(
+        { success: false, code: 'PLAN_LIMIT_EXCEEDED', error: `The ${limits.name} plan includes ${limits.users} user${limits.users === 1 ? '' : 's'}. Upgrade your plan in Billing to invite more.` },
+        { status: 402 }
+      );
     }
 
     const token = crypto.randomBytes(24).toString('base64url');

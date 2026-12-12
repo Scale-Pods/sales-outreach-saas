@@ -40,7 +40,7 @@ export default function WorkspacesPage() {
                 <Select className="w-[220px]" value={filter} onChange={(e) => setFilter(e.target.value)} options={FILTERS.map((f) => ({ value: f.value, label: f.label }))} />
                 <span className="text-[12px]" style={{ color: "var(--text-3)" }}>{list.length} of {data.workspaces.length}</span>
             </div>
-            <Table head={["Workspace", "Owner", "Voice", "Calls", "Email", "Support", "Keys", ""]} min={980} empty="No workspace matches.">
+            <Table head={["Workspace", "Owner", "Voice", "Calls", "Email", "Support", "Keys", ""]} min={980} empty="No workspace matches." resetKey={`${needle}|${filter}`}>
                 {list.map((w) => (
                     <Row
                         key={w.id}

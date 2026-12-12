@@ -1,12 +1,16 @@
 "use client";
 
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Activity, AlertTriangle, Phone, PhoneCall, RefreshCw, Timer, Zap } from "lucide-react";
 import { Badge, Button, EmptyState, PageHeader, StatCard, Tabs, fmtDate } from "@/components/saas/ui";
+import { SchedulerHealth } from "@/components/admin/portal/scheduler-health";
+import type { VoiceHealth } from "@/lib/voice/engine/health";
 import { Err, LinkBtn, Loading, Mono, Row, STATUS_TONE, Table, runAction, useAdminData } from "@/components/admin/portal/kit";
 
 type VoiceOps = {
+    health: VoiceHealth;
     queue: { scheduled: number; due: number; live: number };
     lastActivity: string | null;
     calls: any[];
@@ -17,8 +21,9 @@ type VoiceOps = {
 /** Voice across every workspace: the call queue, recent calls, failures and the engine. */
 export default function VoiceOpsPage() {
     const router = useRouter();
-    const { data, error, loading, reload } = useAdminData<VoiceOps>("/api/admin/voice");
-    const [tab, setTab] = useState<"calls" | "failed" | "errors">("calls");
+    const { query } = useDateRange();
+    const { data, error, loading, reload } = useAdminData<VoiceOps>(`/api/admin/voice?${query}`);
+    const [tab, setTab] = useState<"health" | "calls" | "failed" | "errors">("health");
     const [ticking, setTicking] = useState(false);
     if (error) return <EmptyState icon={Phone} title="Could not load voice operations" description={error} />;
     if (!data) return <Loading />;
@@ -42,7 +47,8 @@ export default function VoiceOpsPage() {
                 title="Voice operations"
                 description="The live call queue, every recent call and every failure across all workspaces. Click a row to open its workspace."
                 actions={
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
+                        <DateRangePicker />
                         <Button variant="secondary" icon={Zap} loading={ticking} onClick={tick}>Run engine now</Button>
                         <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={reload}>Refresh</Button>
                     </div>
@@ -51,18 +57,20 @@ export default function VoiceOpsPage() {
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard label="Live calls" value={data.queue.live} icon={PhoneCall} accent="#8B5CF6" hint="Dialling, ringing or talking" />
                 <StatCard label="Due now" value={data.queue.due} icon={Timer} accent="#F59E0B" hint={`${data.queue.scheduled} scheduled in total`} />
-                <StatCard label="Failed calls" value={data.failed.length} icon={AlertTriangle} accent="#EF4444" hint="Latest 100" />
+                <StatCard label="Failed calls" value={data.failed.length} icon={AlertTriangle} accent="#EF4444" hint="In the selected period (max 100)" />
                 <StatCard label="Engine activity" value={data.lastActivity ? fmtDate(data.lastActivity, true) : "—"} icon={Activity} accent={stale ? "#EF4444" : "#10B981"} hint={stale ? "Nothing logged for 6h+: check the worker / cron" : "Last automation run logged"} />
             </div>
             <Tabs
                 value={tab}
                 onChange={setTab}
                 tabs={[
+                    { value: "health", label: "Scheduler health", icon: Zap, badge: data.health.workspaces.filter((w) => w.issues.length).length || undefined },
                     { value: "calls", label: "Recent calls", icon: Phone, badge: data.calls.length },
                     { value: "failed", label: "Failed calls", icon: AlertTriangle, badge: data.failed.length || undefined },
                     { value: "errors", label: "Engine errors", icon: Activity, badge: data.runErrors.length || undefined },
                 ]}
             />
+            {tab === "health" && <SchedulerHealth health={data.health} onOpen={open} />}
             {tab === "calls" && (
                 <Table head={["When", "Workspace", "Lead", "Agent / campaign", "Outcome", "Sentiment", "Analysis", "Length"]} min={1000} empty="No calls yet.">
                     {data.calls.map((c) => (

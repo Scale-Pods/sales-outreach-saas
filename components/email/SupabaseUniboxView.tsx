@@ -1,5 +1,6 @@
 'use client';
 
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import DOMPurify from 'isomorphic-dompurify';
@@ -362,6 +363,7 @@ export function SupabaseUniboxView({
   const [isToneMenuOpen, setIsToneMenuOpen] = useState(false);
   const [copilotHistory, setCopilotHistory] = useState<Array<{ role: 'user' | 'assistant'; text: string; time: string }>>([]);
 
+  const { query: dateQuery } = useDateRange();
   const buildThreadParams = useCallback(
     (cursorVal?: string | null) => {
       const params = new URLSearchParams();
@@ -382,9 +384,10 @@ export function SupabaseUniboxView({
       if (hasAiDraftOnly) params.set('has_ai_draft', 'true');
       if (sortBy !== 'newest') params.set('sort', sortBy);
       if (searchQuery.trim()) params.set('search', searchQuery.trim());
+      new URLSearchParams(dateQuery).forEach((v, k) => params.set(k, v));
       return params;
     },
-    [selectedFolder, scopeFilter, selectedCampaignId, selectedAccountId, espFilter, unreadOnlyToggle, hasAiDraftOnly, sortBy, searchQuery]
+    [selectedFolder, scopeFilter, selectedCampaignId, selectedAccountId, espFilter, unreadOnlyToggle, hasAiDraftOnly, sortBy, searchQuery, dateQuery]
   );
 
   // 1. Fetch thread summaries (paginated 50/page with server counts & AbortController cleanup)
@@ -1176,6 +1179,9 @@ export function SupabaseUniboxView({
         {/* PANE 2: MIDDLE THREAD LIST (330px on lg, full on mobile)  */}
         {/* ========================================================= */}
         <section className={`${selectedThreadKey ? 'hidden lg:flex' : 'flex'} w-full lg:w-[285px] xl:w-[295px] min-w-0 bg-surface border-r border-line flex-col shrink-0`}>
+          <div className="border-b border-line px-3 py-2">
+            <DateRangePicker align="start" className="w-full justify-center" />
+          </div>
           {/* Channel Tab + Quick Filter/Sort Controls */}
           <div className="flex items-center justify-between border-b border-line bg-surface px-3 pt-2 pb-1.5 gap-2">
             <button className="flex items-center gap-1.5 pb-1 text-xs font-semibold text-fg border-b-2 border-blue-500">

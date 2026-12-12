@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, ChevronUp, ListChecks, RefreshCw, Search } from "lucide-react";
 import { Badge, Button, EmptyState, Input, Page, PageHeader, Select, fmtDate } from "@/components/saas/ui";
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import { AutomationRuns } from "@/components/voice/campaigns/automation-runs";
 
 const ACCENT = "#8B5CF6";
@@ -45,16 +46,10 @@ const SENT_TONE: Record<string, "green" | "amber" | "red" | "slate" | "violet" |
 const label = (s: string | null) => (s ? s.replace(/_/g, " ") : "—");
 const outcome = (c: Call) => c.attempt_outcome || c.outcome_status || (c.status && c.status !== "ended" ? c.status : null);
 
-const RANGES = [
-    { value: "", label: "All time" },
-    { value: "1", label: "Today" },
-    { value: "7", label: "Last 7 days" },
-    { value: "30", label: "Last 30 days" },
-];
-
 /** Every call placed by campaigns (and test calls) in this workspace, from Supabase. */
 export default function VoiceCallLogsPage() {
-    const [f, setF] = useState({ campaign: "", agent: "", sentiment: "", outcome: "", source: "", replyTrack: "", range: "", q: "" });
+    const { query } = useDateRange();
+    const [f, setF] = useState({ campaign: "", agent: "", sentiment: "", outcome: "", source: "", replyTrack: "", q: "" });
     const [data, setData] = useState<Resp | null>(null);
     const [offset, setOffset] = useState(0);
     const [error, setError] = useState<string | null>(null);
@@ -71,14 +66,8 @@ export default function VoiceCallLogsPage() {
         try {
             const qs = new URLSearchParams();
             for (const k of ["campaign", "agent", "sentiment", "outcome", "source", "replyTrack", "q"] as const) if (f[k]) qs.set(k, f[k]);
-            if (f.range) {
-                const d = new Date();
-                d.setHours(0, 0, 0, 0);
-                d.setDate(d.getDate() - (Number(f.range) - 1));
-                qs.set("from", d.toISOString());
-            }
             qs.set("offset", String(offset));
-            const res = await fetch(`/api/voice/calls?${qs}`, { cache: "no-store" });
+            const res = await fetch(`/api/voice/calls?${qs}&${query}`, { cache: "no-store" });
             const d = await res.json();
             if (!res.ok) throw new Error(d.error || "Could not load calls");
             setData(d);
@@ -88,7 +77,8 @@ export default function VoiceCallLogsPage() {
         } finally {
             setLoading(false);
         }
-    }, [f, offset]);
+    }, [f, offset, query]);
+    useEffect(() => setOffset(0), [query]);
     useEffect(() => {
         const t = setTimeout(load, 250);
         return () => clearTimeout(t);
@@ -107,13 +97,16 @@ export default function VoiceCallLogsPage() {
                 title="Call logs"
                 description="Every call your agents made — campaign calls and test calls — with outcome, AI sentiment, the call note and the recording."
                 actions={
-                    <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={load}>
-                        Refresh
-                    </Button>
+                    <>
+                        <DateRangePicker />
+                        <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={load}>
+                            Refresh
+                        </Button>
+                    </>
                 }
             />
 
-            <div className="glass grid gap-2 rounded-2xl p-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
+            <div className="glass grid gap-2 rounded-2xl p-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="relative sm:col-span-2">
                     <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-3)" }} />
                     <Input className="!pl-8" value={f.q} placeholder="Name, phone, company, note…" onChange={(e) => set({ q: e.target.value })} />
@@ -126,16 +119,16 @@ export default function VoiceCallLogsPage() {
                     options={[{ value: "", label: "Any outcome" }, { value: "connected", label: "Connected (real conversation)" }, { value: "no_answer", label: "No answer" }, { value: "voicemail", label: "Voicemail" }, { value: "busy", label: "Busy" }, { value: "failed", label: "Failed" }]}
                 />
                 <Select value={f.sentiment} onChange={(e) => set({ sentiment: e.target.value })} options={[{ value: "", label: "Any sentiment" }, ...Object.keys(SENT_TONE).map((s) => ({ value: s, label: label(s) }))]} />
-                <Select value={f.range} onChange={(e) => set({ range: e.target.value })} options={RANGES} />
                 <Select value={f.replyTrack} onChange={(e) => set({ replyTrack: e.target.value })} options={[{ value: "", label: "All calls" }, { value: "1", label: "Real conversations only" }]} />
             </div>
 
             {error ? (
                 <EmptyState icon={ListChecks} title="Could not load call logs" description={error} />
             ) : data && data.calls.length === 0 ? (
-                <EmptyState icon={ListChecks} title="No calls yet" description="Calls appear here as soon as a campaign or a test call places them." />
+                <EmptyState icon={ListChecks} title="No calls in this period" description="Pick a longer date range above. New calls appear here as soon as a campaign or a test call places them." />
             ) : (
-                <div className="glass overflow-x-auto rounded-2xl" data-guide="results">
+                <div className="glass overflow-hidden rounded-2xl" data-guide="results">
+                    <div className="hidden overflow-x-auto xl:block">
                     <table className="w-full min-w-[900px] text-left text-[12.5px]">
                         <thead>
                             <tr className="text-[11px] " style={{ color: "var(--text-3)" }}>
@@ -174,7 +167,68 @@ export default function VoiceCallLogsPage() {
                                     isOpen && (
                                         <tr key={`${c.call_id}-d`} className="border-t" style={{ borderColor: "var(--line)" }}>
                                             <td colSpan={8} className="px-4 pb-4 pt-2">
-                                                <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                                                <CallDetail c={c} />
+                                            </td>
+                                        </tr>
+                                    ),
+                                ];
+                            })}
+                        </tbody>
+                    </table>
+                    </div>
+                    <ul className="divide-y divide-line xl:hidden">
+                        {(data?.calls ?? []).map((c) => {
+                            const isOpen = open === c.call_id;
+                            return (
+                                <li key={c.call_id}>
+                                    <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : c.call_id)} className="block w-full space-y-2 px-4 py-3 text-left">
+                                        <span className="flex items-start justify-between gap-2">
+                                            <span className="min-w-0">
+                                                <span className="block truncate text-[13px] font-semibold text-fg">{c.lead_name || "—"}</span>
+                                                <span className="block truncate text-[11.5px] text-fg-3">{[c.phone, c.lead_company].filter(Boolean).join(" · ")}</span>
+                                            </span>
+                                            {isOpen ? <ChevronUp size={15} className="shrink-0 text-fg-3" /> : <ChevronDown size={15} className="shrink-0 text-fg-3" />}
+                                        </span>
+                                        <span className="flex flex-wrap items-center gap-1.5">
+                                            <Badge tone={outcome(c) === "completed" ? "green" : outcome(c) === "failed" ? "red" : "slate"}>{label(outcome(c))}</Badge>
+                                            {c.sentiment && <Badge tone={SENT_TONE[c.sentiment] ?? "violet"}>{label(c.sentiment)}</Badge>}
+                                            {c.call_reply_track && <Badge tone="amber">contacted</Badge>}
+                                        </span>
+                                        <span className="block text-[11.5px] text-fg-3">
+                                            {c.started_at ? fmtDate(c.started_at, true) : "—"}
+                                            {c.duration_seconds != null ? ` · ${Math.round(Number(c.duration_seconds))}s` : ""}
+                                            {c.campaign_name ? ` · ${c.campaign_name}` : ""}
+                                        </span>
+                                    </button>
+                                    {isOpen && (
+                                        <div className="px-4 pb-4">
+                                            <CallDetail c={c} />
+                                        </div>
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                    {data && (offset > 0 || data.hasMore) && (
+                        <div className="flex justify-end gap-2 border-t px-4 py-3" style={{ borderColor: "var(--line)" }}>
+                            <Button size="sm" variant="ghost" disabled={offset === 0} onClick={() => setOffset((o) => Math.max(0, o - 50))}>
+                                Newer
+                            </Button>
+                            <Button size="sm" variant="ghost" disabled={!data.hasMore} onClick={() => setOffset((o) => o + 50)}>
+                                Older
+                            </Button>
+                        </div>
+                    )}
+                </div>
+            )}
+            <AutomationRuns />
+        </Page>
+    );
+}
+
+function CallDetail({ c }: { c: Call }) {
+    return (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                                                     <div className="space-y-2">
                                                         <div className="flex flex-wrap gap-x-5 gap-y-1 text-[12px]" style={{ color: "var(--text-2)" }}>
                                                             <span>Lead status: {c.lead_status || "—"}</span>
@@ -191,26 +245,5 @@ export default function VoiceCallLogsPage() {
                                                         {c.transcript || c.summary || "No transcript."}
                                                     </pre>
                                                 </div>
-                                            </td>
-                                        </tr>
-                                    ),
-                                ];
-                            })}
-                        </tbody>
-                    </table>
-                    {data && (offset > 0 || data.hasMore) && (
-                        <div className="flex justify-end gap-2 border-t px-4 py-3" style={{ borderColor: "var(--line)" }}>
-                            <Button size="sm" variant="ghost" disabled={offset === 0} onClick={() => setOffset((o) => Math.max(0, o - 50))}>
-                                Newer
-                            </Button>
-                            <Button size="sm" variant="ghost" disabled={!data.hasMore} onClick={() => setOffset((o) => o + 50)}>
-                                Older
-                            </Button>
-                        </div>
-                    )}
-                </div>
-            )}
-            <AutomationRuns />
-        </Page>
     );
 }

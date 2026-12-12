@@ -1,5 +1,7 @@
 "use client";
 
+import { PagedItems } from "@/components/ui/pager";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Building2, LayoutDashboard, LifeBuoy, Mail, Phone, RefreshCw, ShieldCheck, Users } from "lucide-react";
@@ -14,7 +16,7 @@ export default function PortalOverview() {
     if (error) return <EmptyState icon={ShieldCheck} title="Could not load the portal" description={error} />;
     if (!data) return <Loading />;
     const t = data.totals;
-    const needTickets = data.workspaces.filter((w) => w.open_tickets > 0).sort((a, b) => b.open_tickets - a.open_tickets).slice(0, 8);
+    const needTickets = data.workspaces.filter((w) => w.open_tickets > 0).sort((a, b) => b.open_tickets - a.open_tickets);
 
     return (
         <div className="space-y-6">
@@ -41,7 +43,7 @@ export default function PortalOverview() {
                         <p className="text-[13px]" style={{ color: "var(--text-3)" }}>Nothing failing right now.</p>
                     ) : (
                         <div className="divide-y" style={{ borderColor: "var(--line)" }}>
-                            {data.problems.slice(0, 12).map((p) => (
+                            <PagedItems size={8}>{data.problems.map((p) => (
                                 <button key={p.kind + p.ref} type="button" onClick={() => router.push(`/admin/workspaces/${p.workspace_id}`)} className="flex w-full items-start gap-3 py-2.5 text-left hover:bg-tint/[0.02]">
                                     <Badge tone="red">{p.kind}</Badge>
                                     <span className="min-w-0 flex-1">
@@ -50,10 +52,9 @@ export default function PortalOverview() {
                                     </span>
                                     <span className="shrink-0 text-[11px]" style={{ color: "var(--text-3)" }}>{p.at ? fmtDate(p.at, true) : ""}</span>
                                 </button>
-                            ))}
+                            ))}</PagedItems>
                         </div>
                     )}
-                    {data.problems.length > 12 && <Link href="/admin/voice" className="mt-2 inline-block text-[12px] font-semibold text-brand hover:underline">See all in Voice operations →</Link>}
                 </Card>
 
                 <div className="space-y-5">
@@ -62,12 +63,12 @@ export default function PortalOverview() {
                             <p className="text-[13px]" style={{ color: "var(--text-3)" }}>No open tickets.</p>
                         ) : (
                             <div className="space-y-1.5">
-                                {needTickets.map((w) => (
+                                <PagedItems size={6}>{needTickets.map((w) => (
                                     <Link key={w.id} href={`/admin/workspaces/${w.id}?tab=support`} className="flex items-center justify-between rounded-lg px-2 py-1.5 text-[12.5px] hover:bg-tint/[0.04]">
                                         <span className="truncate text-fg">{w.name}</span>
                                         <Badge tone="amber">{w.open_tickets} open</Badge>
                                     </Link>
-                                ))}
+                                ))}</PagedItems>
                             </div>
                         )}
                         <Link href="/admin/support" className="mt-3 inline-block text-[12px] font-semibold text-brand hover:underline">All tickets →</Link>

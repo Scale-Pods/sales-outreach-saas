@@ -1,5 +1,8 @@
 'use client';
 
+import { PagedItems } from '@/components/ui/pager';
+
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronDown, ChevronRight, ClipboardList, Loader2, Search } from 'lucide-react';
@@ -38,6 +41,7 @@ export function AdminAuditLogView() {
   const [adminEmailFilter, setAdminEmailFilter] = useState('');
   const [workspaceFilter, setWorkspaceFilter] = useState('');
   const [ticketFilter, setTicketFilter] = useState('');
+  const { query: dateQuery } = useDateRange();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [logs, setLogs] = useState<AuditLogRow[]>([]);
@@ -47,7 +51,7 @@ export function AdminAuditLogView() {
     try {
       setLoading(true);
       setError(null);
-      const params = new URLSearchParams();
+      const params = new URLSearchParams(dateQuery);
       if (actionFilter.trim()) params.set('action', actionFilter.trim());
       if (adminEmailFilter.trim()) params.set('adminEmail', adminEmailFilter.trim());
       if (workspaceFilter.trim()) params.set('workspaceId', workspaceFilter.trim());
@@ -64,11 +68,12 @@ export function AdminAuditLogView() {
     } finally {
       setLoading(false);
     }
-  }, [actionFilter, adminEmailFilter, workspaceFilter, ticketFilter]);
+  }, [actionFilter, adminEmailFilter, workspaceFilter, ticketFilter, dateQuery]);
 
+  // the text filters apply on submit; a new date range applies at once
   useEffect(() => {
     loadLogs();
-  }, []);
+  }, [dateQuery]);
 
   const toggleRow = (id: string) => {
     setExpandedIds((prev) => {
@@ -99,6 +104,8 @@ export function AdminAuditLogView() {
           Every /api/admin call records actor identity, target workspace, ticket, IP, and state diffs.
         </p>
       </div>
+
+      <DateRangePicker align="start" />
 
       {error && (
         <div className="bg-red-500/10 border border-red-500/20 text-danger text-xs rounded-lg px-4 py-3">
@@ -177,7 +184,7 @@ export function AdminAuditLogView() {
                   </td>
                 </tr>
               ) : (
-                logs.map((row) => {
+                <PagedItems size={15} cols={6}>{logs.map((row) => {
                   const hasDiff = Boolean(row.before_state || row.after_state);
                   const open = expandedIds.has(row.id);
                   return (
@@ -252,7 +259,7 @@ export function AdminAuditLogView() {
                       )}
                     </React.Fragment>
                   );
-                })
+                })}</PagedItems>
               )}
             </tbody>
           </table>

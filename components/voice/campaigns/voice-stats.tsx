@@ -1,8 +1,10 @@
 "use client";
 
+import { Pager, usePaged } from "@/components/ui/pager";
 import { useEffect, useState } from "react";
 import { BarChart3, Bot, CheckCircle2, Clock, DollarSign, Phone, PhoneMissed, Rocket, Sparkles, Voicemail } from "lucide-react";
-import { Button, Card, EmptyState, Select, StatCard } from "@/components/saas/ui";
+import { Button, Card, EmptyState, StatCard } from "@/components/saas/ui";
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 
 type Group = { name: string; calls: number; connected: number; positive: number; replyTracked: number };
 type Stats = {
@@ -38,13 +40,13 @@ function Bars({ items }: { items: { name: string; value: number }[] }) {
 
 /** Real numbers from Supabase (voice_call_log) for Voice → Overview and Voice → Analytics. */
 export function VoiceStats({ detailed = false }: { detailed?: boolean }) {
-    const [days, setDays] = useState("30");
+    const { query } = useDateRange();
     const [s, setS] = useState<Stats | null>(null);
     const [error, setError] = useState<string | null>(null);
     useEffect(() => {
         let live = true;
         const load = () =>
-            fetch(`/api/voice/stats?days=${days}`, { cache: "no-store" })
+            fetch(`/api/voice/stats?${query}`, { cache: "no-store" })
                 .then(async (r) => {
                     const d = await r.json();
                     if (!r.ok) throw new Error(d.error || "Could not load stats");
@@ -57,7 +59,7 @@ export function VoiceStats({ detailed = false }: { detailed?: boolean }) {
             live = false;
             clearInterval(t);
         };
-    }, [days]);
+    }, [query]);
 
     if (error) return <EmptyState icon={BarChart3} title="Could not load voice stats" description={error} />;
     if (!s) return <p className="py-10 text-center text-[13px]" style={{ color: "var(--text-3)" }}>Loading…</p>;
@@ -70,7 +72,7 @@ export function VoiceStats({ detailed = false }: { detailed?: boolean }) {
                 <p className="text-[12.5px]" style={{ color: "var(--text-3)" }}>
                     Live now: <b className="text-fg">{s.live?.active_calls ?? 0}/{s.live?.max_concurrent ?? 4}</b> lines · {s.live?.due_now ?? 0} due · {s.campaigns.active} active campaign{s.campaigns.active === 1 ? "" : "s"} · {s.agents.live} live agent{s.agents.live === 1 ? "" : "s"}
                 </p>
-                <Select className="w-[160px]" value={days} onChange={(e) => setDays(e.target.value)} options={[{ value: "1", label: "Today" }, { value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }, { value: "90", label: "Last 90 days" }, { value: "0", label: "All time" }]} />
+                <DateRangePicker />
             </div>
 
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -120,9 +122,11 @@ export function VoiceStats({ detailed = false }: { detailed?: boolean }) {
 }
 
 function GroupTable({ title, icon, rows }: { title: string; icon: typeof Rocket; rows: Group[] }) {
+    const { rows: shown, pager } = usePaged(rows, 8);
     return (
         <Card title={title} icon={icon} accent={ACCENT} bodyClassName="!px-0">
-            <table className="w-full text-left text-[12.5px]">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[460px] text-left text-[12.5px]">
                 <thead>
                     <tr className="text-[11px] " style={{ color: "var(--text-3)" }}>
                         <th className="px-5 py-2 font-semibold">Name</th>
@@ -133,7 +137,7 @@ function GroupTable({ title, icon, rows }: { title: string; icon: typeof Rocket;
                     </tr>
                 </thead>
                 <tbody>
-                    {rows.map((r) => (
+                    {shown.map((r) => (
                         <tr key={r.name} className="border-t" style={{ borderColor: "var(--line)" }}>
                             <td className="truncate px-5 py-2 text-fg">{r.name}</td>
                             <td className="px-3 py-2 text-right tabular-nums">{r.calls}</td>
@@ -144,6 +148,8 @@ function GroupTable({ title, icon, rows }: { title: string; icon: typeof Rocket;
                     ))}
                 </tbody>
             </table>
+            </div>
+            <Pager {...pager} className="px-5" />
         </Card>
     );
 }

@@ -1,5 +1,7 @@
 import { db } from "@/lib/supabase/admin";
+import { isConcurrencyBlock, recordVapiLines } from "./concurrency";
 import { ENGINE_TIMING } from "./config";
+import { applyPlanLimits } from "./plan-gate";
 import { httpJson, logRun, mapLimit, reportEngineError } from "./shared";
 
 /**
@@ -37,14 +39,15 @@ type DueCall = {
 export async function runCallScheduler(): Promise<{ claimed: number; placed: number; failed: number }> {
     const due = await db.rpc<DueCall[]>("voice_claim_due_calls", { p_limit: ENGINE_TIMING.claimBatch });
     if (!Array.isArray(due) || !due.length) return { claimed: 0, placed: 0, failed: 0 };
-    const results = await mapLimit(due, ENGINE_TIMING.dialConcurrency, (d) =>
+    const allowed = await applyPlanLimits(due);
+    const results = await mapLimit(allowed, ENGINE_TIMING.dialConcurrency, (d) =>
         placeCall(d).catch(async (e) => {
             await reportEngineError("scheduler: place call", e);
             return false;
         }),
     );
     const placed = results.filter(Boolean).length;
-    return { claimed: due.length, placed, failed: due.length - placed };
+    return { claimed: due.length, placed, failed: allowed.length - placed };
 }
 
 /** The exact Vapi request the n8n "Place Vapi Call" node sent. */
@@ -86,6 +89,7 @@ async function placeCall(d: DueCall): Promise<boolean> {
         timeoutMs: 20_000,
     });
     const body = r.body && typeof r.body === "object" ? r.body : null;
+    await recordVapiLines(d.workspace_id, body);
 
     if (r.status >= 200 && r.status < 300 && body?.id) {
         await db.rpc("voice_mark_call_started", { p_attempt_id: d.attempt_id, p_call_id: body.id, p_vapi_status: body.status || "queued" });
@@ -107,8 +111,8 @@ async function placeCall(d: DueCall): Promise<boolean> {
     await db.rpc("voice_fail_dial", {
         p_attempt_id: d.attempt_id,
         p_error: `Vapi ${r.status || "network"}: ${String(JSON.stringify(reason)).slice(0, 900)}`,
-        // network errors, rate limits and Vapi outages are retried; other errors fail the attempt
-        p_requeue: !r.status || r.status === 429 || r.status >= 500,
+        // network errors, rate limits, a full set of lines and Vapi outages are retried; other errors fail the attempt
+        p_requeue: !r.status || r.status === 429 || r.status >= 500 || isConcurrencyBlock(body, reason),
     });
     await logRun({
         workspace_id: d.workspace_id,

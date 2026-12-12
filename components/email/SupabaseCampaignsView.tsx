@@ -6374,7 +6374,7 @@ export function SupabaseCampaignsView({
                       <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
                         <button
                           onClick={(e) => handleToggleStatus(camp, e)}
-                          className="p-1.5 rounded-lg bg-canvas border border-line text-fg-3 hover:text-fg transition-colors"
+                          className="shrink-0 p-1.5 rounded-lg bg-canvas border border-line text-fg-3 hover:text-fg transition-colors"
                           title={camp.status === 'active' ? 'Pause' : 'Start'}
                         >
                           {camp.status === 'active' ? (
@@ -6393,7 +6393,7 @@ export function SupabaseCampaignsView({
 
                         <button
                           onClick={(e) => handleDeleteCampaign(camp.id, camp.name, e)}
-                          className="p-1.5 rounded-lg bg-canvas border border-line text-fg-3 hover:text-danger transition-colors"
+                          className="shrink-0 p-1.5 rounded-lg bg-canvas border border-line text-fg-3 hover:text-danger transition-colors"
                           title="Delete campaign"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

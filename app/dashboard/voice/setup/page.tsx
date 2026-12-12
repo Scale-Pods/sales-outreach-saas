@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Pager, usePaged } from "@/components/ui/pager";
+
+import { confirmDialog } from "@/components/platform/dialogs";
+import { useEffect, useState, useRef } from "react";
 import { Bot, Copy, ExternalLink, LayoutTemplate, ListChecks, Phone, PhoneCall, Plus, Rocket, Sparkles, Trash2, Waves, Wand2 } from "lucide-react";
 import { Badge, Button, ChoiceCard, Page, PageHeader, ProviderTile, StatCard, Tabs, toast } from "@/components/saas/ui";
 import { AgentWizard } from "@/components/voice/studio/agent-wizard";
@@ -28,6 +31,7 @@ export default function VoiceStudioPage() {
     const [tab, setTab] = useState<TabKey>("agents");
     const [editing, setEditing] = useState<AgentRow | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
+    const { rows: shownAgents, pager: agentPager } = usePaged(agents ?? [], 9);
 
     // pick the tab once the workspace's saved keys are known (not before — that would always say "not connected")
     useEffect(() => {
@@ -74,8 +78,8 @@ export default function VoiceStudioPage() {
         }
     };
     const remove = async (a: AgentRow) => {
-        if (!window.confirm(`Delete “${a.name}” and its knowledge base?`)) return;
-        const alsoVapi = !!a.vapi_assistant_id && window.confirm("Also delete this assistant from your Vapi account? (Cancel keeps it in Vapi.)");
+        if (!(await confirmDialog({ title: `Delete “${a.name}”?`, description: "The agent and its knowledge base are removed.", confirmLabel: "Delete agent", danger: true }))) return;
+        const alsoVapi = !!a.vapi_assistant_id && (await confirmDialog({ title: "Also delete it from Vapi?", description: "Removes the assistant from your Vapi account too.", confirmLabel: "Delete in Vapi", cancelLabel: "Keep in Vapi", danger: true }));
         try {
             await agentApi.remove(a.id, alsoVapi);
             reload();
@@ -88,7 +92,7 @@ export default function VoiceStudioPage() {
     if (editing) {
         return (
             <Page width="max-w-6xl">
-                <div data-guide="deploy test">
+                <div data-guide="deploy">
                 <AgentWizard
                     key={editing.id}
                     initial={editing}
@@ -146,7 +150,7 @@ export default function VoiceStudioPage() {
             {tab === "numbers" && <VapiNumbersPanel agents={asLegacy(list)} />}
 
             {tab === "agents" && (
-                <div data-guide="deploy test">
+                <div data-guide="deploy">
                 {agents === null ? (
                     <p className="py-10 text-center text-[13px]" style={{ color: "var(--text-3)" }}>Loading agents…</p>
                 ) : list.length === 0 ? (
@@ -164,7 +168,7 @@ export default function VoiceStudioPage() {
                     </div>
                 ) : (
                     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                        {list.map((a) => (
+                        {shownAgents.map((a) => (
                             <div key={a.id} className="glass glass-hover flex flex-col rounded-2xl p-4">
                                 <div className="flex items-start gap-3">
                                     <ProviderTile icon={Bot} color={ACCENT} />
@@ -206,6 +210,7 @@ export default function VoiceStudioPage() {
                         </button>
                     </div>
                 )}
+                <Pager {...agentPager} />
                 </div>
             )}
 
@@ -220,8 +225,15 @@ function TemplatesGallery({ busy, onUse }: { busy: string | null; onUse: (id: st
     const [cat, setCat] = useState("All");
     const [open, setOpen] = useState<string | null>(null);
     const list = TEMPLATES.filter((t) => cat === "All" || t.category === cat);
+    // two rows of three at a time; picking another category starts again at page 1
+    const { rows, pager } = usePaged(list, 6, cat);
+    const top = useRef<HTMLDivElement>(null);
+    const toPage = (n: number) => {
+        pager.onPage(n);
+        top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
     return (
-        <div className="space-y-4" data-guide="template">
+        <div ref={top} className="scroll-mt-4 space-y-4" data-guide="template">
             <p className="text-[13px]" style={{ color: "var(--text-2)" }}>
                 Click <b className="text-fg">Use template</b> and you get a complete agent: call script, first message, voicemail message, voice, tools and the matching call-analysis preset. Your company name is filled in from your workspace, and everything stays editable.
             </p>
@@ -239,7 +251,7 @@ function TemplatesGallery({ busy, onUse }: { busy: string | null; onUse: (id: st
                 ))}
             </div>
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {list.map((t) => {
+                {rows.map((t) => {
                     const vars = extractVariables({ firstMessage: t.config.firstMessage ?? "", systemPrompt: t.config.systemPrompt ?? "", voicemailMessage: t.config.voicemailMessage ?? "" }).filter((v) => !["agent_name", "business_name"].includes(v));
                     const preset = presetById(t.analysisPreset);
                     return (
@@ -272,6 +284,7 @@ function TemplatesGallery({ busy, onUse }: { busy: string | null; onUse: (id: st
                     );
                 })}
             </div>
+            <Pager {...pager} onPage={toPage} className="!pt-0" />
             <TemplatePreviewModal template={TEMPLATES.find((t) => t.id === open) ?? null} open={!!open} onClose={() => setOpen(null)} busy={!!open && busy === open} onUse={(id) => (onUse(id), setOpen(null))} />
         </div>
     );

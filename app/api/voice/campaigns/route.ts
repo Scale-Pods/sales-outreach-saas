@@ -1,5 +1,6 @@
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
+import { assertCanCreateCampaign } from "@/lib/platform/plan";
 import { parseSchedule, planLimits, toScheduleView } from "@/lib/voice/campaigns/campaigns";
 
 /** Voice campaigns of the workspace, with their schedule and live numbers. */
@@ -35,6 +36,7 @@ export const POST = handle(async (req) => {
     if (!assistantId) throw new HttpError(400, "Pick the voice agent that will make the calls");
     if (!phoneNumberId) throw new HttpError(400, "Pick the phone number to call from");
 
+    await assertCanCreateCampaign(s.workspaceId);
     const { limits } = await planLimits(s.workspaceId);
     const { campaign, steps } = parseSchedule(b.schedule, limits);
 

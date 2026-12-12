@@ -1081,7 +1081,7 @@ export function ScalePodsAiDrawer({
     <>
       <div
         aria-hidden={!isOpen}
-        className={`fixed inset-0 z-[260] flex justify-end transition-opacity duration-200 ease-out ${
+        className={`fixed inset-0 z-[320] flex justify-end transition-opacity duration-200 ease-out ${
           isOpen
             ? 'opacity-100 pointer-events-auto bg-black/40'
             : 'opacity-0 pointer-events-none bg-transparent'
@@ -1194,7 +1194,7 @@ export function ScalePodsAiDrawer({
                 >
                   <SelectValue placeholder="Auto" />
                 </SelectTrigger>
-                <SelectContent className="z-[280] bg-surface text-fg border border-line shadow-xl">
+                <SelectContent className="z-[340] bg-surface text-fg border border-line shadow-xl">
                   {MODEL_OPTIONS.map((m) => (
                     <SelectItem key={m.value} value={m.value} className="text-[11.5px] font-mono">
                       {m.label}
@@ -1202,7 +1202,6 @@ export function ScalePodsAiDrawer({
                   ))}
                 </SelectContent>
               </Select>
-
               <button
                 type="button"
                 onClick={handleNewChat}

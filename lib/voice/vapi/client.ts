@@ -149,7 +149,7 @@ export function useVoiceApi() {
     const listAnalyses = useCallback(() => request<{ configured: boolean; analyses: CallAnalysis[]; error?: string }>("/api/voice/analyses"), []);
 
     const twilioCall = useCallback(
-        <T,>(action: "verify" | "search" | "buy" | "countries" | "geo" | "geo-set", extra: Record<string, string> = {}, creds?: { accountSid: string; authToken: string }) =>
+        <T,>(action: "verify" | "search" | "buy" | "countries" | "geo" | "geo-set" | "usage" | "release", extra: Record<string, string> = {}, creds?: { accountSid: string; authToken: string }) =>
             request<T>("/api/voice/twilio", { method: "POST", body: JSON.stringify({ action, accountSid: creds?.accountSid ?? twilioSid, authToken: creds?.authToken ?? twilioToken, ...extra }) }),
         [twilioSid, twilioToken],
     );

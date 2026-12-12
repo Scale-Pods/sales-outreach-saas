@@ -67,19 +67,19 @@ export function Card({
     return (
         <section className={cx("glass flex min-w-0 flex-col rounded-2xl", className)}>
             {hasHeader && (
-                <header className="flex items-start justify-between gap-4 px-5 pb-4 pt-5">
-                    <div className="flex min-w-0 items-start gap-3">
+                <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-4 pb-4 pt-5 sm:px-5">
+                    <div className="flex min-w-0 flex-[1_1_220px] items-start gap-3">
                         {Icon && <Icon size={16} className="mt-0.5 shrink-0 text-fg-3" />}
                         <div className="min-w-0 pt-0.5">
                             {title && <h2 className="text-[14.5px] font-semibold tracking-[-0.015em] text-fg">{title}</h2>}
                             {description && <p className="mt-0.5 text-[12.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{description}</p>}
                         </div>
                     </div>
-                    {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+                    {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
                 </header>
             )}
             {children !== undefined && (
-                <div className={cx(hasHeader ? "px-5 pb-5" : "p-5", "min-w-0 flex-1", bodyClassName)}>{children}</div>
+                <div className={cx(hasHeader ? "px-4 pb-5 sm:px-5" : "p-4 sm:p-5", "min-w-0 flex-1", bodyClassName)}>{children}</div>
             )}
             {footer && (
                 <footer className="flex flex-wrap items-center justify-end gap-2 border-t px-5 py-3.5" style={{ borderColor: "var(--line)" }}>

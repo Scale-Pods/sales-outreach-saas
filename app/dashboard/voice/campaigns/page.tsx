@@ -1,5 +1,7 @@
 "use client";
 
+import { Pager, usePaged } from "@/components/ui/pager";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
     AlertTriangle, ArrowRight, Bot, CheckCircle2, Circle, Database, KeyRound, Lock, Phone, PhoneCall, Plus, Radio, Rocket, Settings2, Upload, Users,
@@ -7,6 +9,7 @@ import {
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, Page, PageHeader, Select, Stepper, ToggleRow, fmtDate, toast, NumberStepper } from "@/components/saas/ui";
 import { ScheduleEditor, defaultSchedule, scheduleSummary } from "@/components/voice/campaigns/schedule-editor";
 import type { CallSchedule } from "@/components/voice/campaigns/schedule-editor";
+import { CallLines } from "@/components/voice/campaigns/call-lines";
 import { CampaignDetail, STATUS_TONE } from "@/components/voice/campaigns/campaign-detail";
 import { useVoiceApi } from "@/lib/voice/vapi/client";
 import type { VapiNumber } from "@/lib/voice/vapi/client";
@@ -110,6 +113,11 @@ export default function VoiceCampaignsPage() {
         return () => clearInterval(t);
     }, [ready, anyActive, openId, loadLive, loadCampaigns]);
 
+    const [find, setFind] = useState("");
+    const [state, setStateFilter] = useState("");
+    const found = (campaigns ?? []).filter((c) => (!state || (state === "draft" ? c.status !== "active" && c.status !== "paused" : c.status === state)) && c.name.toLowerCase().includes(find.trim().toLowerCase()));
+    const { rows: shownCampaigns, pager } = usePaged(found, 8, `${find}|${state}`);
+
     const limits = ws?.limits ?? { max_calls_per_lead: 3, max_cadence_days: 30, max_concurrent_calls: 4, max_daily_calls: 100 };
     const assistantName = (id: string) => assistants?.find((a) => a.id === id)?.name ?? "Agent";
 
@@ -162,11 +170,17 @@ export default function VoiceCampaignsPage() {
                             action={<Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>New campaign</Button>}
                         />
                     ) : (
-                        <div className="grid gap-3 md:grid-cols-2">
-                            {campaigns.map((c) => {
+                        <>
+                        <div className="mb-3 grid gap-2 sm:grid-cols-[1fr_200px]">
+                            <Input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search campaigns" aria-label="Search campaigns" />
+                            <Select aria-label="Campaign status" value={state} onChange={(e) => setStateFilter(e.target.value)} options={[{ value: "", label: "All statuses" }, { value: "active", label: "Calling" }, { value: "paused", label: "Paused" }, { value: "draft", label: "Not launched" }]} />
+                        </div>
+                        {!found.length && <p className="py-4 text-center text-[13px] text-fg-3">No campaigns match.</p>}
+                        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                            {shownCampaigns.map((c) => {
                                 const s = c.stats ?? {};
                                 return (
-                                    <button key={c.id} type="button" onClick={() => openCampaign(c.id)} className="glass glass-hover rounded-2xl p-4 text-left">
+                                    <button key={c.id} type="button" onClick={() => openCampaign(c.id)} className="glass glass-hover min-w-0 rounded-2xl p-4 text-left">
                                         <div className="flex items-center justify-between gap-2">
                                             <p className="truncate text-[14px] font-semibold text-fg">{c.name}</p>
                                             <Badge tone={c.status === "active" ? "green" : c.status === "paused" ? "amber" : "slate"} dot>
@@ -176,7 +190,7 @@ export default function VoiceCampaignsPage() {
                                         <p className="mt-1 truncate text-[12px]" style={{ color: "var(--text-3)" }}>
                                             {assistantName(c.assistantId)} · {scheduleSummary(c.schedule)}
                                         </p>
-                                        <div className="mt-3 grid grid-cols-4 gap-2 text-center">
+                                        <div className="mt-3 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
                                             {[
                                                 ["Leads", s.leads ?? 0],
                                                 ["Live", s.live ?? 0],
@@ -193,6 +207,8 @@ export default function VoiceCampaignsPage() {
                                 );
                             })}
                         </div>
+                        <Pager {...pager} />
+                        </>
                     )}
                 </Card>
             )}
@@ -438,11 +454,12 @@ function SettingsCard({ settings, limits, onSaved }: { settings: Record<string, 
                     }
                     hint={
                         locked
-                            ? "Locked. To run more calls at once, upgrade your Vapi plan (more concurrent lines) and contact support to unlock."
+                            ? "The next call starts when one ends. To run more at once, get more call lines."
                             : `Up to ${limits.max_concurrent_calls} on your plan. The next call starts when one ends.`
                     }
                 >
-                    <NumberStepper min={1} max={limits.max_concurrent_calls} value={d.max_concurrent} onChange={(v) => setD({ ...d, max_concurrent: v })} disabled={locked} />
+                    <NumberStepper min={1} max={Math.max(limits.max_concurrent_calls, d.max_concurrent)} value={d.max_concurrent} onChange={(v) => setD({ ...d, max_concurrent: v })} disabled={locked} />
+                    <CallLines onChanged={onSaved} />
                 </Field>
                 <Field label="Ring timeout (s)" hint="Hang up if not answered.">
                     <NumberStepper min={10} max={60} suffix="s" value={d.ring_timeout_seconds} onChange={(v) => setD({ ...d, ring_timeout_seconds: v })} />

@@ -4,6 +4,8 @@ import crypto from 'crypto';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { extractRequestNetworkInfo } from '@/lib/email/audit-log';
 import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { sendMail } from '@/lib/platform/mailer';
+import { COMPANY } from '@/lib/legal/company';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,7 +54,7 @@ export async function POST(request: NextRequest) {
       id: requestId,
       email: rawEmail,
       request_type: requestType,
-      status: 'processed',
+      status: requestType === 'opt_out' ? 'processed' : 'pending',
       ip_hash: ipHash,
     });
 
@@ -98,14 +100,29 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // deletion and access need a person: verify the requester, then act within 30 days (/legal/data-deletion)
+    if (requestType !== 'opt_out') {
+      const safe = rawEmail.replace(/[&<>"']/g, (c: string) => `&#${c.charCodeAt(0)};`);
+      const sent = await sendMail({
+        to: process.env.SUPPORT_EMAIL || COMPANY.email,
+        subject: `Privacy request to action: ${requestType}`,
+        html: `<p>${requestType} request from <b>${safe}</b>.</p><p>Reference ${requestId}, received ${nowIso}. Verify the requester, then complete it within 30 days.</p>`,
+      });
+      if (!sent) console.error('[privacy/request] team not emailed, request is pending:', requestId);
+    }
+
     return NextResponse.json({
       success: true,
       requestId,
       requestType,
-      status: 'processed',
+      status: requestType === 'opt_out' ? 'processed' : 'received',
       timestamp: nowIso,
       message:
-        'If this email address appears in any ScalePods Outreach workspace, your privacy request has been applied immediately.',
+        requestType === 'opt_out'
+          ? 'If this address appears in any ScalePods workspace, email outreach to it has been stopped.'
+          : requestType === 'data_deletion'
+            ? 'Request received. Email outreach to this address is stopped now; we will verify it is you and complete the deletion within 30 days.'
+            : 'Request received. We will verify it is you and reply within 30 days.',
     });
   } catch (err: any) {
     console.error('[privacy/request] Error:', err);

@@ -1,5 +1,6 @@
 "use client";
 
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import { useState } from "react";
 import Link from "next/link";
 import { ClipboardList, RefreshCw } from "lucide-react";
@@ -9,16 +10,17 @@ import { ACCENT, Loading, Mono, Row, Table, useAdminData } from "@/components/ad
 /** audit_logs across the platform: what developers did inside client workspaces, and client security events. */
 export default function AuditPage() {
     const [onlyAdmin, setOnlyAdmin] = useState(true);
-    const { data, error, loading, reload } = useAdminData<{ rows: any[] }>(`/api/admin/audit${onlyAdmin ? "?admin=1" : ""}`);
+    const { query } = useDateRange();
+    const { data, error, loading, reload } = useAdminData<{ rows: any[] }>(`/api/admin/audit?${query}${onlyAdmin ? "&admin=1" : ""}`);
     if (error) return <EmptyState icon={ClipboardList} title="Could not load the audit log" description={error} />;
     return (
         <div className="space-y-5">
-            <PageHeader icon={ClipboardList} accent={ACCENT} eyebrow="Developer portal" title="Audit log" description="Every entry into a client workspace, revealed key and fix made from this portal is recorded here." actions={<Button variant="secondary" icon={RefreshCw} loading={loading} onClick={reload}>Refresh</Button>} />
+            <PageHeader icon={ClipboardList} accent={ACCENT} eyebrow="Developer portal" title="Audit log" description="Every entry into a client workspace, revealed key and fix made from this portal is recorded here." actions={<div className="flex flex-wrap gap-2"><DateRangePicker /><Button variant="secondary" icon={RefreshCw} loading={loading} onClick={reload}>Refresh</Button></div>} />
             <Checkbox checked={onlyAdmin} onChange={setOnlyAdmin} label="Only developer actions" />
             {!data ? (
                 <Loading />
             ) : (
-                <Table head={["When", "Who", "Action", "Workspace", "Resource"]} empty="Nothing logged yet.">
+                <Table head={["When", "Who", "Action", "Workspace", "Resource"]} empty="Nothing logged in this period." pageSize={25} resetKey={`${query}|${onlyAdmin}`}>
                     {data.rows.map((a) => (
                         <Row
                             key={a.id}

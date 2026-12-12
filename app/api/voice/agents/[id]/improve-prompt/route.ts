@@ -1,7 +1,9 @@
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
-import { LEAD_VARIABLES } from "@/lib/voice/agents/agent";
+import { LEAD_VARIABLES, inboundPromptOf } from "@/lib/voice/agents/agent";
+import { loadKnowledge } from "@/lib/voice/agents/knowledge";
 import { getAgent } from "@/lib/voice/agents/server";
+import { assertAiRewrite, recordUsage } from "@/lib/platform/plan";
 
 /**
  * "Ask AI" in the agent builder: rewrites the agent's system prompt from the user's instruction,
@@ -34,49 +36,6 @@ function take(ws: string) {
     return () => running.set(ws, Math.max(0, (running.get(ws) ?? 1) - 1));
 }
 
-type Src = { id: string; kind: string; title: string; url: string | null };
-type Chunk = { source_id: string; title: string | null; url: string | null; content: string };
-
-async function knowledge(ws: string, agentId: string) {
-    const sources = await db
-        .get<Src[]>(`voice_kb_sources?workspace_id=${eq(ws)}&status=eq.ready&or=(agent_id.eq.${agentId},agent_id.is.null)&select=id,kind,title,url&order=created_at.asc&limit=200`)
-        .catch(() => [] as Src[]);
-    if (!sources.length) return { sources, text: "", truncated: false };
-    const chunks: Chunk[] = [];
-    // page through so a big site never comes back as one huge response
-    for (let from = 0; from < 20_000; from += 1000) {
-        const page = await db
-            .get<Chunk[]>(`voice_kb_chunks?workspace_id=${eq(ws)}&source_id=in.(${sources.map((s) => s.id).join(",")})&select=source_id,title,url,content&order=id.asc&limit=1000&offset=${from}`)
-            .catch(() => [] as Chunk[]);
-        chunks.push(...page);
-        if (page.length < 1000 || chunks.reduce((n, c) => n + c.content.length, 0) > KB_CHAR_BUDGET) break;
-    }
-    // FAQs and pasted text first (most precise), then documents, then website pages
-    const rank: Record<string, number> = { faq: 0, text: 1, file: 2, website: 3 };
-    const ordered = [...sources].sort((a, b) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9));
-    let used = 0;
-    let truncated = false;
-    const parts: string[] = [];
-    for (const s of ordered) {
-        const own = chunks.filter((c) => c.source_id === s.id);
-        if (!own.length) continue;
-        const head = `## ${s.kind.toUpperCase()}: ${s.url || s.title}`;
-        const body: string[] = [];
-        for (const c of own) {
-            const piece = (c.title && c.title !== s.title ? `[${c.title}] ` : "") + c.content.trim();
-            if (used + piece.length > KB_CHAR_BUDGET) {
-                truncated = true;
-                break;
-            }
-            used += piece.length;
-            body.push(piece);
-        }
-        if (body.length) parts.push(`${head}\n${body.join("\n\n")}`);
-        if (truncated) break;
-    }
-    return { sources, text: parts.join("\n\n"), truncated };
-}
-
 const RULES = `You write system prompts for outbound and inbound AI phone agents (voice, not chat). You receive the agent's setup, its current prompt, the variables it may use, its tools and its knowledge base, plus the user's request. Return an improved system prompt that does what the user asks.
 
 Rules:
@@ -86,7 +45,8 @@ Rules:
 - Variables are written exactly as {{key}} with double curly braces. Use only the variables listed as available. Never invent new variables and never fill a variable with a made-up value. Keep variables the current prompt already uses unless the user asks to remove them.
 - Every variable listed under "Variables this agent uses" MUST appear in the new prompt, worked into a natural sentence where it belongs: lead details in a short "# What you know about this lead" section (e.g. "- City: {{city}}") and in the conversation flow where the agent would say or use them. A variable must never sit alone on a line or in a bare list at the end of the prompt; if the current prompt has variables just pasted at the end, move each one into the right place and delete the leftover.
 - If some lead details may be empty, tell the agent to skip them naturally rather than guess.
-- Match the call direction: outbound = the agent calls the lead and knows their details; inbound = people call in, the agent does not know who is calling and must ask their name and need; both = cover both cases briefly.
+- Match the call direction: outbound = the agent calls the lead and knows their details; inbound = people call in, the agent does not know who is calling and must ask their name and need; both = the agent has two separate scripts, so write only the one you are asked for (outbound unless the request says it is the INBOUND script).
+- Read every knowledge source, including every FAQ and pasted note: reflect their topics in the conversation flow, qualifying questions and objection handling. The full facts are also attached to the live prompt automatically.
 - Use the knowledge base to make the prompt specific: what the company sells, who it is for, the key value points, real objections and their real answers. Summarise; do not paste the knowledge base into the prompt. Detailed facts (prices, policies, locations, specs, long FAQ lists) stay in the knowledge base: tell the agent to look them up with its search_knowledge_base tool and never guess.
 - Never invent facts, prices, offers, guarantees or claims that are not in the knowledge base or the current prompt.
 - The agent's identity line ("You are {{agent_name}} from {{business_name}}") and the tool usage rules are added automatically when the agent is deployed; you do not need to repeat them, but you may refer to the tools.
@@ -97,18 +57,21 @@ Reply with JSON only: {"systemPrompt": "<the full new system prompt>", "summary"
 export const POST = handle(async (req, ctx: { params: Promise<{ id: string }> }) => {
     const s = await requireRealWorkspace();
     const agent = await getAgent(s.workspaceId, (await ctx.params).id);
+    await assertAiRewrite(s.workspaceId);
     const key = process.env.IMPROVE_VOICE_AGENT_PROMPT_API_KEY || process.env.OPENAI_API_KEY;
     if (!key) throw new HttpError(503, "AI prompt writing is not configured on the server (IMPROVE_VOICE_AGENT_PROMPT_API_KEY missing).");
 
-    const b = (await req.json().catch(() => ({}))) as { instruction?: string };
+    const b = (await req.json().catch(() => ({}))) as { instruction?: string; target?: string };
+    const inbound = b.target === "inbound";
     const instruction = String(b.instruction ?? "").trim().slice(0, 4000);
     if (instruction.length < 3) throw new HttpError(400, "Tell the AI what to change, e.g. “Make it shorter and handle the price objection”.");
 
-    const kb = await knowledge(s.workspaceId, agent.id);
+    const kb = await loadKnowledge(s.workspaceId, agent.id, KB_CHAR_BUDGET);
     if (!kb.sources.length) throw new HttpError(400, "Add at least one knowledge source first (website, FAQs, a document or pasted text), so the AI knows your business.");
 
     const c = agent.config;
-    const used: string[] = (agent.variables ?? []).filter((v: string) => v !== "agent_name" && v !== "business_name");
+    // incoming callers are unknown: no lead variables in the inbound script
+    const used: string[] = inbound ? [] : (agent.variables ?? []).filter((v: string) => v !== "agent_name" && v !== "business_name");
     const custom = used.filter((v) => !LEAD_VARIABLES.some((l) => l.key === v));
     const tools = [
         "search_knowledge_base (looks up facts in the knowledge base during the call)",
@@ -140,8 +103,11 @@ export const POST = handle(async (req, ctx: { params: Promise<{ id: string }> })
         `# Tools the agent has`,
         ...tools.map((t) => `- ${t}`),
         ``,
+        inbound
+            ? `# Which script to write\nThe INBOUND script (the person calls the agent). Do not use any lead variable: only {{agent_name}} and {{business_name}}. The agent must ask for the caller's name, callback number, e-mail and the details this business needs before helping.\n\n# The agent's outbound script (for the business context; do not copy its opening or its assumptions about the lead)\n${c.systemPrompt.trim() || "(none)"}`
+            : "",
         `# Current system prompt`,
-        c.systemPrompt.trim() || "(empty: write a complete one)",
+        (inbound ? inboundPromptOf(c) : c.systemPrompt.trim()) || "(empty: write a complete one)",
         ``,
         `# Knowledge base (${kb.sources.length} source${kb.sources.length === 1 ? "" : "s"}${kb.truncated ? ", shortened to fit" : ""})`,
         kb.text,
@@ -180,6 +146,7 @@ export const POST = handle(async (req, ctx: { params: Promise<{ id: string }> })
         }
         const prompt = String(out.systemPrompt ?? "").trim();
         if (prompt.length < 40) throw new HttpError(502, "The AI returned an empty prompt. Try again with a clearer request.");
+        await recordUsage(s.workspaceId, "voice.ai_rewrite", s, { agent_id: agent.id });
         return {
             systemPrompt: prompt.slice(0, 30_000),
             summary: String(out.summary ?? "").trim().slice(0, 1200),

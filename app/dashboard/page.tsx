@@ -1,5 +1,6 @@
 "use client";
 
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { FaPhoneAlt, FaWhatsapp } from "react-icons/fa";
@@ -7,7 +8,7 @@ import {
     ArrowRight, ArrowUpRight, Ban, CheckCircle2, Circle, Inbox, LayoutDashboard, Loader2, Mail, MailOpen, MessageSquareReply, MousePointerClick,
     PhoneCall, Rocket, Send, Sparkles, Target, TrendingUp, Users, Zap,
 } from "lucide-react";
-import { Button, Page, PageHeader, Select, StatCard, cx } from "@/components/saas/ui";
+import { Button, Page, PageHeader, StatCard, cx } from "@/components/saas/ui";
 import { VoiceStats } from "@/components/voice/campaigns/voice-stats";
 
 /**
@@ -56,16 +57,9 @@ const VOICE = "#8B5CF6";
 const EMAIL = "#3B82F6";
 const WA = "#25D366";
 const n = (v: number | undefined | null) => (v ?? 0).toLocaleString("en-IN");
-const RANGES = [
-    { value: "1", label: "Today" },
-    { value: "7", label: "Last 7 days" },
-    { value: "30", label: "Last 30 days" },
-    { value: "90", label: "Last 90 days" },
-    { value: "0", label: "All time" },
-];
 
 export default function DashboardPage() {
-    const [days, setDays] = useState("30");
+    const { query } = useDateRange();
     const [st, setSt] = useState<VoiceStatus | null>(null);
     const [voice, setVoice] = useState<VoiceTotals | null>(null);
     const [ov, setOv] = useState<Overview | null>(null);
@@ -90,7 +84,7 @@ export default function DashboardPage() {
         let alive = true;
         const j = (u: string) => fetch(u, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         const load = () =>
-            Promise.all([j(`/api/voice/stats?days=${days}`), j(`/api/dashboard/overview?days=${days}`)]).then(([v, o]) => {
+            Promise.all([j(`/api/voice/stats?${query}`), j(`/api/dashboard/overview?${query}`)]).then(([v, o]) => {
                 if (!alive) return;
                 setVoice(v?.totals ?? { calls: 0, connected: 0, positive: 0, replyTracked: 0, talkMinutes: 0, cost: 0, voicemail: 0, noAnswer: 0 });
                 if (o?.email) setOv(o);
@@ -101,7 +95,7 @@ export default function DashboardPage() {
             alive = false;
             clearInterval(t);
         };
-    }, [days]);
+    }, [query]);
 
     const e = ov?.email;
     const voiceSetup = st
@@ -181,7 +175,7 @@ export default function DashboardPage() {
             <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-fg">All channels</h2>
-                    <Select className="w-[160px]" value={days} onChange={(ev) => setDays(ev.target.value)} options={RANGES} />
+                    <DateRangePicker />
                 </div>
                 <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
                     <StatCard label="Leads reached" icon={Users} accent="#6366F1" value={loading ? "…" : n(reached)} hint={`${n(voice?.calls)} called · ${n(e?.contacted)} emailed`} />

@@ -9,6 +9,7 @@
  *   recording-archive.ts  copies recordings into the voice-recordings bucket
  *   knowledge-crawler.ts  crawls websites into the knowledge base
  *   knowledge-search.ts   answers the agent's search_knowledge_base tool
+ *   health.ts             stuck / rejected work, heartbeat, developer alert e-mails (every 60 s)
  *   recovery.ts           retries unfinished analysis / recording work      (every 60 s)
  *   assistant-links.ts    points live Vapi assistants at this app
  *   worker.ts             runs the loops inside the server process
@@ -19,6 +20,7 @@ import { runCallMonitor, fireAndForget } from "./call-monitor";
 import type { Defer } from "./call-monitor";
 import { runCallScheduler } from "./call-scheduler";
 import { ENGINE_TIMING } from "./config";
+import { runHealthWatch } from "./health";
 import { runRecovery } from "./recovery";
 import { reportEngineError } from "./shared";
 
@@ -47,9 +49,14 @@ export async function runVoiceEngineTick(o: { scheduler?: boolean; monitor?: boo
                 .then((r) => void (out.recovery = r))
                 .catch((e) => reportEngineError("recovery", e)),
         );
+        jobs.push(
+            runHealthWatch()
+                .then((r) => void (out.health = r))
+                .catch((e) => reportEngineError("health watch", e)),
+        );
     }
     await Promise.all(jobs);
     return out;
 }
 
-export { runCallScheduler, runCallMonitor, runRecovery };
+export { runCallScheduler, runCallMonitor, runRecovery, runHealthWatch };

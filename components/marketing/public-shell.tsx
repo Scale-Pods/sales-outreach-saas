@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Logo, LogoMark } from "@/components/brand/logo";
+import { FooterLegal } from "@/components/legal/footer-legal";
 import { ThemeToggle } from "@/components/platform/theme";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -26,9 +27,8 @@ const FOOTER_PRODUCT = [
 ];
 
 const FOOTER_RESOURCES = [
-    { label: "Privacy policy", href: "/privacy" },
-    { label: "Terms of service", href: "/terms" },
-    { label: "Refund policy", href: "/refund-policy" },
+    { label: "Help center", href: "/help" },
+    { label: "Legal and privacy", href: "/legal" },
     { label: "Contact us", href: "/contact" },
 ];
 
@@ -81,7 +81,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
                         </Link>
                         <Link
                             href="/#login-form"
-                            className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[13px] font-semibold text-white transition-all hover:opacity-90 active:scale-[0.98]"
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-[13px] font-semibold text-white max-[419px]:hidden transition-all hover:opacity-90 active:scale-[0.98]"
                             style={{ background: BLUE }}
                         >
                             Get started <ArrowRight size={14} />
@@ -115,6 +115,9 @@ export function PublicShell({ children }: { children: ReactNode }) {
                                     {item.label}
                                 </Link>
                             ))}
+                            <Link href="/#login-form" onClick={() => setMenuOpen(false)} className="rounded-lg px-3 py-2.5 text-[14px] font-medium text-brand sm:hidden">
+                                Sign in or get started
+                            </Link>
                         </div>
                     </nav>
                 )}
@@ -149,6 +152,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
                         </p>
                     </div>
                 </div>
+                <FooterLegal />
                 <div
                     className="mx-auto mt-10 flex max-w-[1720px] flex-col gap-2 border-t pt-6 text-[11px] sm:flex-row sm:items-center sm:justify-between"
                     style={{ borderColor: "rgb(var(--tint) / 0.06)", color: "rgb(var(--fg-3))" }}

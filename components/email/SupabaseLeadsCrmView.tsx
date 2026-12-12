@@ -1,5 +1,6 @@
 'use client';
 
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import {
@@ -59,6 +60,7 @@ export function SupabaseLeadsCrmView() {
   const [loading, setLoading] = useState(true);
   const [activeContactLeadId, setActiveContactLeadId] = useState<string | null>(null);
 
+  const { query: dateQuery } = useDateRange();
   const [search, setSearch] = useState('');
   const [espFilter, setEspFilter] = useState('all');
   const [verificationFilter, setVerificationFilter] = useState('all');
@@ -128,7 +130,7 @@ export function SupabaseLeadsCrmView() {
         limit: String(pageSize),
       });
       const [leadsRes, listsRes, campRes] = await Promise.all([
-        fetch(`/api/email/leads?${params.toString()}`, { signal }),
+        fetch(`/api/email/leads?${params.toString()}&${dateQuery}`, { signal }),
         fetch('/api/email/lead-lists', { signal }),
         fetch('/api/email/campaigns', { signal }),
       ]);
@@ -164,11 +166,11 @@ export function SupabaseLeadsCrmView() {
     } finally {
       setLoading(false);
     }
-  }, [search, espFilter, verificationFilter, crmFilter, listFilter, page, pageSize]);
+  }, [search, espFilter, verificationFilter, crmFilter, listFilter, page, pageSize, dateQuery]);
 
   useEffect(() => {
     setPage(1);
-  }, [search, espFilter, verificationFilter, crmFilter, listFilter, pageSize]);
+  }, [search, espFilter, verificationFilter, crmFilter, listFilter, pageSize, dateQuery]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -852,7 +854,8 @@ export function SupabaseLeadsCrmView() {
                 </Popover>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                <DateRangePicker />
                 <button
                   type="button"
                   data-guide="email-add-leads"

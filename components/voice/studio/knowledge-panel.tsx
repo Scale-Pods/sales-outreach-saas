@@ -1,5 +1,8 @@
 "use client";
 
+import { Pager, usePaged } from "@/components/ui/pager";
+
+import { confirmDialog } from "@/components/platform/dialogs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, ChevronDown, FileText, Globe, HelpCircle, Loader2, Plus, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
 import { Badge, Button, Callout, Card, Field, Input, NumberInput, Textarea, fmtDate, toast } from "@/components/saas/ui";
@@ -89,6 +92,7 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
     };
 
     const ready = (sources ?? []).filter((s) => s.status === "ready");
+    const { rows: shownSources, pager } = usePaged(sources ?? [], 8);
     useEffect(() => {
         if (!sources) return;
         const ready = sources.filter((s) => s.status === "ready");
@@ -218,7 +222,7 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
                 ) : sources.length === 0 ? (
                     <Callout tone="amber" title="Add at least one source to continue">Crawl your website, add FAQs, upload a document or paste text. The agent searches it during calls, and Ask AI uses it to write your prompt.</Callout>
                 ) : (
-                    sources.map((s) => {
+                    shownSources.map((s) => {
                         const Icon = ICON[s.kind];
                         return (
                             <div key={s.id} className="glass-inset flex items-center gap-3 rounded-xl px-3.5 py-2.5">
@@ -247,7 +251,7 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
                                     icon={Trash2}
                                     aria-label="Delete"
                                     onClick={async () => {
-                                        if (!window.confirm("Delete this source from the knowledge base?")) return;
+                                        if (!(await confirmDialog({ title: "Delete this source?", description: "It is removed from the knowledge base.", confirmLabel: "Delete source", danger: true }))) return;
                                         await api(`/api/voice/kb?id=${s.id}`, { method: "DELETE" }).catch((e) => toast("Delete failed", { description: e.message, tone: "error" }));
                                         load();
                                     }}
@@ -256,6 +260,7 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
                         );
                     })
                 )}
+                <Pager {...pager} />
             </div>
 
             {ready.length > 0 && (

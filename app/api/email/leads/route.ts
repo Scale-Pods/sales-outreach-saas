@@ -1,3 +1,4 @@
+import { readRange } from "@/lib/date-range";
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
@@ -26,6 +27,14 @@ export async function GET(request: NextRequest) {
     const verificationStatus = searchParams.get('verificationStatus') || 'all';
     const crmStatus = searchParams.get('crmStatus') || 'all';
     const listId = searchParams.get('listId') || 'all';
+    // leads added in the selected period (default last 7 days)
+    const range = readRange(searchParams);
+    const dated = Boolean(range.from || range.to);
+    const inRange = <Q extends { gte: (c: string, v: string) => Q; lte: (c: string, v: string) => Q }>(q: Q): Q => {
+      if (range.from) q = q.gte('created_at', range.from);
+      if (range.to) q = q.lte('created_at', range.to);
+      return q;
+    };
 
     const rawLimit = Number(searchParams.get('limit') || 50);
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(1, Math.floor(rawLimit)), 100) : 50;
@@ -151,8 +160,8 @@ export async function GET(request: NextRequest) {
                 `email.ilike.%${search}%,first_name.ilike.%${search}%,last_name.ilike.%${search}%,company.ilike.%${search}%`
               );
             }
-            const { data } = await q;
-            return (data || []) as any[];
+            const { data } = await inRange(q as any);
+            return ((data as any[]) || []) as any[];
           },
           { chunkSize: 200, concurrency: 4 }
         ),
@@ -169,6 +178,7 @@ export async function GET(request: NextRequest) {
       rows = allMatching.slice(offset, offset + limit);
     } else {
       const hasFilters =
+        dated ||
         Boolean(filterLeadIds) ||
         espType !== 'all' ||
         verificationStatus !== 'all' ||
@@ -196,6 +206,8 @@ export async function GET(request: NextRequest) {
           `email.ilike.%${search}%,first_name.ilike.%${search}%,last_name.ilike.%${search}%,company.ilike.%${search}%`
         );
       }
+
+      query = inRange(query as any);
 
       const [leadsRes, sRes, qRes] = await Promise.all([query, safeWsPromise, quotaPromise]);
       if (leadsRes.error) {
@@ -294,7 +306,7 @@ export async function GET(request: NextRequest) {
     });
 
     const summary = {
-      total: quota?.current_leads ?? totalCount,
+      total: dated ? totalCount : (quota?.current_leads ?? totalCount),
       verified_safe:
         safeWsRes.count ??
         formatted.filter((l) => l.verification_status === 'safe' || l.verification_status === 'valid').length,

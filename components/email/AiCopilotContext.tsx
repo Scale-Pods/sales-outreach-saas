@@ -12,6 +12,7 @@ import React, {
 } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { ActiveCopilotDomain, PageContext } from '@/lib/email/ai-ops-agent';
+import type { SupportPrefill } from '@/components/support/open-help';
 
 export type CopilotChannel =
   | 'email'
@@ -40,6 +41,7 @@ export interface AiCopilotContextValue {
   isStreaming: boolean;
   setIsStreaming: React.Dispatch<React.SetStateAction<boolean>>;
   isSupportOpen: boolean;
+  supportPrefill: (SupportPrefill & { at: number }) | null;
   setIsSupportOpen: React.Dispatch<React.SetStateAction<boolean>>;
   currentPath: string;
   activeDomain: ActiveCopilotDomain;
@@ -113,6 +115,7 @@ export function AiCopilotProvider({ children }: { children: React.ReactNode }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [isSupportOpen, setIsSupportOpen] = useState(false);
+  const [supportPrefill, setSupportPrefill] = useState<(SupportPrefill & { at: number }) | null>(null);
   const [overrideContext, setOverrideContext] = useState<Partial<PageContext>>({});
   const emailTabNavigatorRef = useRef<((tab: string) => void) | null>(null);
 
@@ -164,8 +167,11 @@ export function AiCopilotProvider({ children }: { children: React.ReactNode }) {
 
   // Global support ticket & copilot drawer triggers
   useEffect(() => {
-    const onOpenSupport = () => {
-      if (!adminHidden) setIsSupportOpen(true);
+    const onOpenSupport = (e: Event) => {
+      if (adminHidden) return;
+      const detail = (e as CustomEvent<SupportPrefill | undefined>).detail;
+      setSupportPrefill(detail && (detail.subject || detail.message) ? { ...detail, at: Date.now() } : null);
+      setIsSupportOpen(true);
     };
     const onOpenCopilot = () => {
       if (!adminHidden) setIsOpen(true);
@@ -252,6 +258,7 @@ export function AiCopilotProvider({ children }: { children: React.ReactNode }) {
       setIsStreaming,
       isSupportOpen,
       setIsSupportOpen,
+      supportPrefill,
       currentPath: pathname,
       activeDomain,
       deepLinkSessionId: aiSession,
@@ -266,6 +273,7 @@ export function AiCopilotProvider({ children }: { children: React.ReactNode }) {
       isOpen,
       isStreaming,
       isSupportOpen,
+      supportPrefill,
       pathname,
       activeDomain,
       aiSession,

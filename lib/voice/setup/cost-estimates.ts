@@ -6,14 +6,14 @@
  */
 
 /** USD per 1M tokens (input / output). */
-export const AI_MODEL_PRICES: Record<string, { in: number; out: number; label: string }> = {
-    "claude-opus-5-5": { in: 4, out: 20, label: "Claude Opus 5.5" },
-    "claude-sonnet-5-5": { in: 2, out: 10, label: "Claude Sonnet 5.5" },
-    "claude-haiku-5-5": { in: 0.1, out: 0.5, label: "Claude Haiku 5.5" },
-    "gpt-5": { in: 1.25, out: 10, label: "GPT-5" },
-    "gpt-5-mini": { in: 0.25, out: 2, label: "GPT-5 mini" },
-    "gpt-4.1-mini": { in: 0.4, out: 1.6, label: "GPT-4.1 mini" },
-    "gpt-4o-mini": { in: 0.15, out: 0.6, label: "GPT-4o mini" },
+export const AI_MODEL_PRICES: Record<string, { in: number; out: number; label: string; best: string }> = {
+    "claude-opus-5-5": { in: 4, out: 20, label: "Claude Opus 5.5", best: "Most accurate Claude: long or mixed-language calls" },
+    "claude-sonnet-5-5": { in: 2, out: 10, label: "Claude Sonnet 5.5", best: "Balanced: a good default for most teams" },
+    "claude-haiku-5-5": { in: 0.1, out: 0.5, label: "Claude Haiku 5.5", best: "Cheapest Claude: short, simple calls at high volume" },
+    "gpt-5": { in: 1.25, out: 10, label: "GPT-5", best: "Most accurate OpenAI model" },
+    "gpt-5-mini": { in: 0.25, out: 2, label: "GPT-5 mini", best: "Balanced OpenAI option" },
+    "gpt-4.1-mini": { in: 0.4, out: 1.6, label: "GPT-4.1 mini", best: "Low cost" },
+    "gpt-4o-mini": { in: 0.15, out: 0.6, label: "GPT-4o mini", best: "Cheapest OpenAI: simple outcomes only" },
 };
 
 /** One answered call's analysis: instructions + transcript in, verdict + note (+ some reasoning) out. */

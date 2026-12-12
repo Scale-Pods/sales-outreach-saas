@@ -86,7 +86,6 @@ function decideAction(a: InFlight, call: any): "ended" | "ring_timeout" | "live"
 /** The "Save Ended Call" payload (frees the slot right away; analysis follows). */
 function endedPayload(a: InFlight, call: any) {
     const art = call.artifact || {};
-    const rec = art.recording || {};
     const duration = call.startedAt && call.endedAt ? Math.max(0, Math.round((new Date(call.endedAt).getTime() - new Date(call.startedAt).getTime()) / 1000)) : null;
     return {
         call_id: call.id,
@@ -106,7 +105,5 @@ function endedPayload(a: InFlight, call: any) {
         transcript: art.transcript || call.transcript || null,
         messages: art.messages || null,
         summary: (call.analysis && call.analysis.summary) || call.summary || null,
-        recording_url: (rec.mono && rec.mono.combinedUrl) || art.recordingUrl || call.recordingUrl || null,
-        stereo_recording_url: rec.stereoUrl || art.stereoRecordingUrl || call.stereoRecordingUrl || null,
     };
 }

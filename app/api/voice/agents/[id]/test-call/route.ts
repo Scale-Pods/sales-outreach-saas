@@ -3,6 +3,7 @@ import { resolveVapiKey, vapi } from "@/lib/voice/vapi/server";
 import { db, eq } from "@/lib/supabase/admin";
 import { getAgent } from "@/lib/voice/agents/server";
 import { leadVariables } from "@/lib/voice/agents/agent";
+import { assertCanTestCall } from "@/lib/platform/plan";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -26,6 +27,7 @@ export const POST = handle(async (req, ctx: Ctx) => {
     if (empty.length) throw new HttpError(400, `Fill in a test value for: ${empty.map((k) => `{{${k}}}`).join(", ")}`);
     if (vars.first_name && !vars.name) vars.name = [vars.first_name, vars.last_name].filter(Boolean).join(" ");
 
+    await assertCanTestCall(s.workspaceId);
     const call = await vapi<any>(await resolveVapiKey(req, s), "/call", {
         method: "POST",
         body: {

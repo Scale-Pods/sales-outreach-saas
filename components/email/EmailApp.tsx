@@ -1,5 +1,6 @@
 'use client';
 
+import { useDateRange } from "@/components/ui/date-range-picker";
 import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -479,6 +480,7 @@ function DashboardContent() {
     }
   }, []);
 
+  const { query: dateQuery } = useDateRange();
   // Load logs only for Owner / Admin (prevents Member 403 noise on mount)
   const fetchLogs = useCallback(async () => {
     if (workspaceRole !== 'owner' && workspaceRole !== 'admin') {
@@ -488,7 +490,7 @@ function DashboardContent() {
     }
     try {
       setIsRefreshingLogs(true);
-      const res = await fetch('/api/email/logs');
+      const res = await fetch(`/api/email/logs?${dateQuery}`);
       const data = await res.json();
       if (data.success && Array.isArray(data.logs)) {
         setLogs(data.logs);
@@ -500,7 +502,7 @@ function DashboardContent() {
     } finally {
       setIsRefreshingLogs(false);
     }
-  }, [workspaceRole]);
+  }, [workspaceRole, dateQuery]);
 
   useEffect(() => {
     fetchAccounts();
@@ -706,7 +708,7 @@ function DashboardContent() {
             >
               <Menu className="w-4 h-4" />
             </button>
-            <h1 className="text-sm font-semibold text-fg tracking-tight truncate max-w-[140px] sm:max-w-none">
+            <h1 className="text-sm font-semibold text-fg tracking-tight truncate max-w-[220px] sm:max-w-none">
               {getSectionTitle()}
             </h1>
             <div className="hidden md:block h-4 w-px bg-surface-3" />

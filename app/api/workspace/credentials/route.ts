@@ -115,6 +115,13 @@ export const POST = handle(async (req) => {
         }
         throw e;
     }
+    // calls of the last 7 days that failed only because no key was saved are analysed now
+    if (provider === "anthropic" || provider === "openai") {
+        const since = new Date(Date.now() - 7 * 86400_000).toISOString();
+        await db
+            .update(`voice_calls?workspace_id=${eq(s.workspaceId)}&analysis_status=eq.failed&analysis_error=like.No%20AI%20key*&ended_at=gte.${since}`, { analysis_status: "pending", analysis_error: null })
+            .catch(() => undefined);
+    }
     return { ok: true };
 });
 

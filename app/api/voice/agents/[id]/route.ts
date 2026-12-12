@@ -2,6 +2,8 @@ import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { resolveVapiKey, vapi } from "@/lib/voice/vapi/server";
 import { db, eq } from "@/lib/supabase/admin";
 import { cleanAnalysis, cleanConfig, getAgent, variablesOf } from "@/lib/voice/agents/server";
+import { planFor } from "@/lib/platform/plan";
+import { keepWithinPlan } from "@/lib/voice/agents/plan-rules";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -26,6 +28,7 @@ export const PUT = handle(async (req, ctx: Ctx) => {
     if (b.step !== undefined) p.step = Math.max(0, Math.min(20, Math.round(Number(b.step) || 0)));
     if (b.config !== undefined) {
         const c = cleanConfig(b.config);
+        c.inboundAssistantId = agent.config.inboundAssistantId ?? null; // only deploy may set it
         p.config = c;
         p.variables = variablesOf(c);
     }
@@ -38,6 +41,7 @@ export const PUT = handle(async (req, ctx: Ctx) => {
     }
     if (b.status !== undefined && ["draft", "live", "paused"].includes(b.status)) p.status = b.status;
     if (!Object.keys(p).length) return { agent };
+    if (p.config || p.analysis) keepWithinPlan((await planFor(s.workspaceId)).limits, agent, p);
     const [row] = await db.update<any[]>(`voice_agents?id=${eq(agent.id)}&workspace_id=${eq(s.workspaceId)}`, p);
     return { agent: row };
 });
@@ -54,6 +58,9 @@ export const DELETE = handle(async (req, ctx: Ctx) => {
         await vapi(await resolveVapiKey(req, s), `/assistant/${agent.vapi_assistant_id}`, { method: "DELETE" }).catch((e) => {
             if (!/not found|404/i.test((e as Error).message)) throw e;
         });
+    }
+    if (agent.config.inboundAssistantId && new URL(req.url).searchParams.get("vapi") === "1") {
+        await vapi(await resolveVapiKey(req, s), `/assistant/${agent.config.inboundAssistantId}`, { method: "DELETE" }).catch(() => undefined);
     }
     await db.remove(`voice_agents?id=${eq(agent.id)}&workspace_id=${eq(s.workspaceId)}`);
     return { ok: true };

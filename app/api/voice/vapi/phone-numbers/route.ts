@@ -1,6 +1,7 @@
 import { HttpError, handle, requireSession, requireWorkspace } from "@/lib/platform/api";
 import { vapi, resolveVapiKey, storedCredential } from "@/lib/voice/vapi/server";
 import { db, eq } from "@/lib/supabase/admin";
+import { assertCanAddNumber } from "@/lib/platform/plan";
 
 /** Phone numbers registered in the tenant's Vapi account. */
 export const GET = handle(async (req) => {
@@ -35,6 +36,8 @@ export const POST = handle(async (req) => {
     if (!/^\+\d{8,15}$/.test(e164)) throw new HttpError(400, "Phone number must be in E.164 format, e.g. +14155550123");
     if (!/^AC[0-9a-f]{32}$/i.test(String(twilioAccountSid || ""))) throw new HttpError(400, "Invalid Twilio Account SID");
     if (!twilioAuthToken) throw new HttpError(400, "Missing Twilio Auth Token");
+    const connected = await vapi<any[]>(key, "/phone-number", { query: { limit: 100 } });
+    if (!connected.some((n) => n.number === e164)) await assertCanAddNumber((await requireWorkspace()).workspaceId, connected.length);
     const created = await vapi<any>(key, "/phone-number", {
         method: "POST",
         body: {

@@ -42,9 +42,14 @@ interface SupportTicketDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   autoContext: Record<string, unknown>;
+  prefill?: { subject?: string; message?: string; category?: string; priority?: string; at: number } | null;
 }
 
 const CATEGORIES = [
+  { value: 'setup', label: 'Voice setup' },
+  { value: 'calls', label: 'Calls & analysis' },
+  { value: 'campaign', label: 'Campaigns' },
+  { value: 'phone_numbers', label: 'Phone numbers' },
   { value: 'sending', label: 'Sending & Deliverability' },
   { value: 'oauth_inbox', label: 'OAuth / Inbox Connection' },
   { value: 'billing', label: 'Billing & Razorpay' },
@@ -68,6 +73,7 @@ export function SupportTicketDrawer({
   isOpen,
   onClose,
   autoContext,
+  prefill,
 }: SupportTicketDrawerProps) {
   const [view, setView] = useState<'list' | 'new' | 'thread'>('list');
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
@@ -129,6 +135,16 @@ export function SupportTicketDrawer({
       if (!silent) setLoading(false);
     }
   }, []);
+
+  // opened from a page (setup guide, phone numbers…): start a new ticket with its text filled in
+  useEffect(() => {
+    if (!prefill) return;
+    setView('new');
+    setSubject(prefill.subject || '');
+    setInitialMessage(prefill.message || '');
+    setCategory(prefill.category || 'setup');
+    if (prefill.priority) setPriority(prefill.priority as 'low' | 'normal' | 'high' | 'urgent');
+  }, [prefill]);
 
   useEffect(() => {
     if (isOpen) {
@@ -272,7 +288,7 @@ export function SupportTicketDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-[285] bg-black/65 backdrop-blur-xs flex justify-end">
+    <div className="fixed inset-0 z-[320] bg-black/65 backdrop-blur-xs flex justify-end">
       <div className="w-full max-w-lg bg-canvas border-l border-tint/[0.1] h-full flex flex-col">
         <header className="px-4 py-3.5 bg-surface border-b border-tint/[0.08] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -646,7 +662,7 @@ export function SupportTicketDrawer({
         {lightboxUrl && (
           <div
             onClick={() => setLightboxUrl(null)}
-            className="fixed inset-0 z-[300] bg-black/85 flex items-center justify-center p-6"
+            className="fixed inset-0 z-[330] bg-black/85 flex items-center justify-center p-6"
           >
             <img
               src={lightboxUrl}

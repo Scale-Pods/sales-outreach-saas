@@ -16,7 +16,7 @@ function supabaseKeys() {
     return url && key ? { url, key } : null;
 }
 
-async function serverClient() {
+export async function serverClient() {
     const keys = supabaseKeys();
     if (!keys) return null;
     const store = await cookies();

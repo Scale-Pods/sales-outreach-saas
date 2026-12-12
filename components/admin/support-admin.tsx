@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
+import { useCallback, useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronUp, LifeBuoy, RefreshCw, Send } from "lucide-react";
 import { Badge, Button, EmptyState, Select, Textarea, fmtDate, toast } from "@/components/saas/ui";
+import { Pager, usePaged } from "@/components/ui/pager";
 
 type Ticket = {
     id: string;
@@ -36,24 +38,28 @@ export function SupportAdmin({ workspaceId, query = "" }: { workspaceId?: string
     const [filter, setFilter] = useState("open_any");
     const [open, setOpen] = useState<string | null>(null);
     const [reply, setReply] = useState("");
+    const { query: dates } = useDateRange();
+    // a ticket opened from its e-mail must show however old it is
+    const [deepLink, setDeepLink] = useState(false);
+    const range = deepLink ? "range=all" : dates;
     const [busy, setBusy] = useState(false);
     const load = useCallback(
         () =>
-            fetch(`/api/admin/support${workspaceId ? `?workspace=${workspaceId}` : ""}`, { cache: "no-store" })
+            fetch(`/api/admin/support?${range}${workspaceId ? `&workspace=${workspaceId}` : ""}`, { cache: "no-store" })
                 .then((r) => r.json())
                 .then((d) => (setTickets(d.tickets ?? []), setConfigured(d.configured !== false)))
                 .catch(() => setTickets([])),
-        [workspaceId],
+        [workspaceId, range],
     );
     useEffect(() => {
         load();
         const sp = new URLSearchParams(window.location.search);
         const id = sp.get("ticket") || sp.get("support");
         if (id) {
+            setDeepLink(true);
             // opened from the ticket e-mail: show it whatever its status, and scroll to it
             setOpen(id);
             setFilter("all");
-            setTimeout(() => document.getElementById(`ticket-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 600);
         }
     }, [load]);
 
@@ -79,20 +85,35 @@ export function SupportAdmin({ workspaceId, query = "" }: { workspaceId?: string
             (!q || `${t.subject} ${t.user_email} ${t.workspaces?.name} ${t.ticket_number} sp-${t.global_number ?? ""}`.toLowerCase().includes(q)),
     );
 
+    const PAGE = 15;
+    const { rows: shown, pager } = usePaged(list, PAGE, `${filter}|${q}|${range}`);
+    // a ticket opened from its e-mail may be on a later page: go there once
+    const jumped = useRef(false);
+    useEffect(() => {
+        if (!deepLink || jumped.current || !open || filter !== "all") return;
+        const i = list.findIndex((t) => t.id === open);
+        if (i < 0) return;
+        jumped.current = true;
+        pager.onPage(Math.floor(i / PAGE));
+        setTimeout(() => document.getElementById(`ticket-${open}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 200);
+    });
+
     if (!configured) return <EmptyState icon={LifeBuoy} title="Support tickets not set up" description="Run supabase/migrations/shared/20261202_support_runs_ai_key.sql in Supabase." />;
     return (
         <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
                 <Select className="w-[220px]" value={filter} onChange={(e) => setFilter(e.target.value)} options={[{ value: "open_any", label: "Not resolved" }, { value: "open", label: "Open" }, { value: "in_progress", label: "In progress" }, { value: "waiting", label: "Waiting for customer" }, { value: "resolved", label: "Resolved" }, { value: "all", label: "All tickets" }]} />
+                <DateRangePicker className="ml-auto" align="end" />
                 <Button size="sm" variant="ghost" icon={RefreshCw} onClick={load}>
                     Refresh
                 </Button>
             </div>
+            {list.length > PAGE && <Pager {...pager} className="!pt-0" />}
             {list.length === 0 ? (
-                <EmptyState icon={LifeBuoy} title="No tickets here" description="New tickets from the setup guide, the help assistant and Help & support appear here and are e-mailed to the team." />
+                <EmptyState icon={LifeBuoy} title="No tickets in this period" description="New tickets from the setup guide, the help assistant and Help & support appear here and are e-mailed to the team." />
             ) : (
                 <div className="glass divide-y rounded-2xl" style={{ borderColor: "var(--line)" }}>
-                    {list.map((t) => (
+                    {shown.map((t) => (
                         <div key={t.id} id={`ticket-${t.id}`} className="px-4 py-3">
                             <button type="button" onClick={() => setOpen(open === t.id ? null : t.id)} className="flex w-full items-center gap-3 text-left">
                                 <span className="w-16 shrink-0 font-mono text-[12px] leading-tight text-fg-3" title="Ticket number within this workspace · platform reference">

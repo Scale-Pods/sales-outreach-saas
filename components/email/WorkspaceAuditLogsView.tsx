@@ -1,5 +1,6 @@
 'use client';
 
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import React, { useCallback, useEffect, useState } from 'react';
 import { Download, History, RefreshCw, Search, X } from 'lucide-react';
 import type { WorkspaceAuditLogRow } from '@/lib/email/workspace-audit';
@@ -34,6 +35,7 @@ function formatTimestamp(ts: string): string {
 export function WorkspaceAuditLogsView() {
   const [activityType, setActivityType] = useState('all');
   const [search, setSearch] = useState('');
+  const { query: dateQuery } = useDateRange();
   const [logs, setLogs] = useState<WorkspaceAuditLogRow[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [tableReady, setTableReady] = useState(true);
@@ -53,6 +55,7 @@ export function WorkspaceAuditLogsView() {
         if (activityType && activityType !== 'all') qs.set('activity_type', activityType);
         if (search.trim()) qs.set('search', search.trim());
         if (cursor) qs.set('cursor', cursor);
+        new URLSearchParams(dateQuery).forEach((v, k) => qs.set(k, v));
 
         const res = await fetch(`/api/email/audit-logs?${qs.toString()}`, { cache: 'no-store' });
         const json = await res.json().catch(() => ({}));
@@ -70,7 +73,7 @@ export function WorkspaceAuditLogsView() {
         setLoadingMore(false);
       }
     },
-    [activityType, search]
+    [activityType, search, dateQuery]
   );
 
   useEffect(() => {
@@ -81,7 +84,8 @@ export function WorkspaceAuditLogsView() {
   }, [fetchLogs]);
 
   const handleExportCsv = () => {
-    const qs = new URLSearchParams({ format: 'csv' });
+    const qs = new URLSearchParams(dateQuery);
+    qs.set('format', 'csv');
     if (activityType && activityType !== 'all') qs.set('activity_type', activityType);
     if (search.trim()) qs.set('search', search.trim());
     window.location.assign(`/api/email/audit-logs?${qs.toString()}`);
@@ -93,6 +97,7 @@ export function WorkspaceAuditLogsView() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 min-w-0">
           <h2 className="text-base font-semibold text-fg tracking-tight">Audit Logs</h2>
+          <DateRangePicker align="start" />
           <select
             aria-label="Filter by activity type"
             value={activityType}

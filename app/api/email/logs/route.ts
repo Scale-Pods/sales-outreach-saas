@@ -1,3 +1,4 @@
+import { readRange } from "@/lib/date-range";
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
@@ -51,6 +52,10 @@ export async function GET(request: NextRequest) {
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1);
 
+    const range = readRange(searchParams);
+    if (range.from) auditQuery = auditQuery.gte('created_at', range.from);
+    if (range.to) auditQuery = auditQuery.lte('created_at', range.to);
+
     if (actionFilter && actionFilter !== 'all') {
       auditQuery = auditQuery.eq('action', actionFilter);
     }
@@ -87,12 +92,15 @@ export async function GET(request: NextRequest) {
     // Run Security Audit Logs & Message Logs concurrently in a single DB round-trip batch
     const [auditRes, msgRes] = await Promise.all([
       auditQuery,
-      supabase
-        .from('messages')
-        .select('id, email_account_id, direction, from_email, to_email, subject, message_id, received_at')
-        .eq('workspace_id', workspace.id)
-        .order('received_at', { ascending: false })
-        .limit(Math.min(limit, 50)),
+      (() => {
+        let q = supabase
+          .from('messages')
+          .select('id, email_account_id, direction, from_email, to_email, subject, message_id, received_at')
+          .eq('workspace_id', workspace.id);
+        if (range.from) q = q.gte('received_at', range.from);
+        if (range.to) q = q.lte('received_at', range.to);
+        return q.order('received_at', { ascending: false }).limit(Math.min(limit, 50));
+      })(),
     ]);
 
     const auditErr = auditRes.error;

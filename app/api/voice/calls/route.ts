@@ -1,3 +1,4 @@
+import { rangeFilter, readRange } from "@/lib/date-range";
 import { handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 
@@ -22,8 +23,8 @@ export const GET = handle(async (req) => {
     }
     if (q.get("source")) f.push(`source=${eq(q.get("source")!)}`);
     if (q.get("replyTrack") === "1") f.push("call_reply_track=is.true");
-    if (q.get("from")) f.push(`started_at=gte.${enc(q.get("from")!)}`);
-    if (q.get("to")) f.push(`started_at=lte.${enc(q.get("to")!)}`);
+    const dates = rangeFilter("started_at", readRange(q)).slice(1);
+    if (dates) f.push(dates);
     const term = (q.get("q") || "").replace(/[(),*%]/g, " ").trim();
     if (term) ors.push(`or(lead_name.ilike.*${enc(term)}*,phone.ilike.*${enc(term)}*,lead_company.ilike.*${enc(term)}*,note.ilike.*${enc(term)}*)`);
     if (ors.length) f.push(`and=(${ors.join(",")})`);

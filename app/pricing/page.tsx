@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { PublicShell } from "@/components/marketing/public-shell";
 import { PLANS as SAAS_PLANS } from "@/lib/saas/plans";
+import { ChannelPlans } from "@/components/marketing/channel-plans";
 import {
     ArrowRight,
     Check,
@@ -36,7 +37,7 @@ const PLANS: Plan[] = SAAS_PLANS.map((p) => ({
     monthly: p.monthly,
     annual: p.yearlyMonthly,
     featured: p.featured,
-    cta: "Start 14-day free trial",
+    cta: "Get started",
     features: p.features,
 }));
 
@@ -48,13 +49,10 @@ const COMPARISON: { label: string; values: [string | boolean, string | boolean, 
     { label: "Sending mailboxes", values: [n(B.limits.mailboxes), n(G.limits.mailboxes), n(E.limits.mailboxes)] },
     { label: "Emails / month", values: [n(B.limits.emails), n(G.limits.emails), n(E.limits.emails)] },
     { label: "WhatsApp messages / month", values: [n(B.limits.whatsapp), n(G.limits.whatsapp), n(E.limits.whatsapp)] },
-    { label: "Voice minutes / month", values: [n(B.limits.voiceMinutes), n(G.limits.voiceMinutes), n(E.limits.voiceMinutes)] },
-    { label: "Voice agents & numbers", values: [String(B.limits.agents), String(G.limits.agents), String(E.limits.agents)] },
     { label: "AI replies / month", values: [n(B.limits.aiReplies), n(G.limits.aiReplies), n(E.limits.aiReplies)] },
     { label: "Knowledge base & reply triggers", values: [true, true, true] },
     { label: "Webhooks & API (n8n, Zapier)", values: [false, true, true] },
     { label: "Import Vapi / Sarvam / DialNexa agents", values: [false, true, true] },
-    { label: "Voice sentiment analysis", values: [false, true, true] },
     { label: "Built-in sales CRM & AI reply copilot", values: [false, true, true] },
     { label: "SSO, roles & audit logs", values: [false, false, true] },
     { label: "Team seats", values: [String(B.limits.seats), String(G.limits.seats), String(E.limits.seats)] },
@@ -64,7 +62,7 @@ const COMPARISON: { label: string; values: [string | boolean, string | boolean, 
 const FAQS = [
     {
         q: "Can I try ScalePods before paying?",
-        a: "Yes. Every paid plan starts with a 14-day free trial with full access to the plan's features. No credit card is required to begin, and you can cancel from your workspace settings at any time before the trial ends.",
+        a: "Yes. The Free plan lets you build a voice agent, upload 100 leads and make 100 calls, with no card needed. Upgrade whenever you need more.",
     },
     {
         q: "What happens when I switch from monthly to annual billing?",
@@ -75,8 +73,8 @@ const FAQS = [
         a: "One delivered email in a sequence counts as one send. Opens, replies and follow-up steps are included in the same allowance, and unused sends do not roll over to the following month.",
     },
     {
-        q: "Do WhatsApp and voice use the same allowance as email?",
-        a: "No. WhatsApp conversations and voice minutes are tracked separately so you can forecast costs clearly. Basic includes 100 voice minutes, Growth 1,000 and Enterprise 5,000 per month, with top-ups available.",
+        q: "Do I pay for call minutes?",
+        a: "Calls run on your own Vapi and Twilio accounts, so you pay them directly for minutes and phone numbers. Your ScalePods plan sets how many leads, calls, agents and campaigns you can run.",
     },
     {
         q: "Can I change plans or cancel later?",
@@ -268,7 +266,7 @@ export default function PricingPage() {
                     </div>
                     <ul className="flex flex-col gap-3">
                         {[
-                            "Custom seats, sends and voice minutes",
+                            "Custom seats, sends and call volumes",
                             "SSO / SAML and audit logging",
                             "Security review and DPA support",
                             "Dedicated onboarding and migration",
@@ -285,6 +283,12 @@ export default function PricingPage() {
                     </ul>
                 </div>
             </div>
+
+            <section className="mt-24">
+                <h2 className="text-[26px] font-semibold tracking-[-0.035em] sm:text-[32px]">What&apos;s in each plan</h2>
+                <p className="mb-6 mt-2 text-[13px] text-fg-3">Pick a channel to see what you get. Call minutes are billed by your own Vapi and Twilio accounts.</p>
+                <ChannelPlans />
+            </section>
 
             {/* Comparison table */}
             <section className="mt-24">

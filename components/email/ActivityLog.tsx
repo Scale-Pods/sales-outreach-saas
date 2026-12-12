@@ -1,5 +1,6 @@
 'use client';
 
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import React, { useState } from 'react';
 import { OutreachLog } from '@/lib/email/types';
 import { History, CheckCircle2, XCircle, RefreshCw, Mail, Shield, Download } from 'lucide-react';
@@ -46,6 +47,7 @@ export function ActivityLog({
 }: ActivityLogProps) {
   const [subTab, setSubTab] = useState<'security' | 'outbound'>('security');
   const [actionFilter, setActionFilter] = useState('all');
+  const { query: dateQuery } = useDateRange();
 
   const formatDate = (timestamp: number | string) => {
     return new Date(timestamp).toLocaleDateString('en-US', {
@@ -63,7 +65,8 @@ export function ActivityLog({
       : auditLogs.filter((entry) => entry.action === actionFilter);
 
   const handleExportCsv = () => {
-    const params = new URLSearchParams({ format: 'csv' });
+    const params = new URLSearchParams(dateQuery);
+    params.set('format', 'csv');
     if (actionFilter !== 'all') params.set('action', actionFilter);
     window.location.href = `/api/email/logs?${params.toString()}`;
   };
@@ -82,6 +85,7 @@ export function ActivityLog({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <DateRangePicker />
           <div className="inline-flex rounded-lg bg-surface-2 border border-line p-0.5 text-xs">
             <button
               onClick={() => setSubTab('security')}

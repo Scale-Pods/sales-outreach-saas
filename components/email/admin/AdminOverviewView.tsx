@@ -1,5 +1,7 @@
 'use client';
 
+import { PagedItems } from '@/components/ui/pager';
+
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -535,7 +537,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                   </td>
                 </tr>
               ) : (
-                filteredWorkspaces.map((ws) => (
+                <PagedItems size={15} cols={9}>{filteredWorkspaces.map((ws) => (
                   <tr key={ws.id} className="hover:bg-tint/[0.02] transition-colors">
                     <td className="py-2.5 px-3 max-w-[230px]">
                       <div className="font-medium text-fg truncate">{ws.name}</div>
@@ -616,7 +618,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                       </Link>
                     </td>
                   </tr>
-                ))
+                ))}</PagedItems>
               )}
             </tbody>
           </table>

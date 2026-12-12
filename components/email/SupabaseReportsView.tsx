@@ -1,5 +1,6 @@
 'use client';
 
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   ResponsiveContainer,
@@ -100,7 +101,7 @@ function MetricChartCard({
 
 export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps) {
   const [campaignId, setCampaignId] = useState('all');
-  const [days, setDays] = useState('30');
+  const { query } = useDateRange();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [breakdownTab, setBreakdownTab] = useState<'campaigns' | 'accounts'>('campaigns');
@@ -121,7 +122,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
   const fetchReports = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/email/reports/outreach?campaignId=${encodeURIComponent(campaignId)}&days=${days}`);
+      const res = await fetch(`/api/email/reports/outreach?campaignId=${encodeURIComponent(campaignId)}&${query}`);
       const json = await res.json();
       if (json.success) {
         setData(json);
@@ -131,7 +132,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
     } finally {
       setLoading(false);
     }
-  }, [campaignId, days]);
+  }, [campaignId, query]);
 
   useEffect(() => {
     fetchReports();
@@ -172,17 +173,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
               ]}
             />
           </div>
-          <div className="w-40">
-            <Select
-              value={days}
-              onValueChange={setDays}
-              options={[
-                { value: '7', label: 'Last 7 days' },
-                { value: '30', label: 'Last 30 days' },
-                { value: '90', label: 'Last 90 days' },
-              ]}
-            />
-          </div>
+          <DateRangePicker align="start" />
         </div>
         <button
           type="button"

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "@/components/saas/ui";
+import { Pager, usePaged } from "@/components/ui/pager";
 
 export const ACCENT = "rgb(var(--brand))";
 
@@ -60,8 +61,10 @@ export async function enterWorkspace(w: { id: string; name: string }, path = "/d
     }
 }
 
-export function Table({ head, children, min = 860, empty }: { head: string[]; children: ReactNode; min?: number; empty?: string }) {
-    const rows = Array.isArray(children) ? children.filter(Boolean).length : children ? 1 : 0;
+/** Portal table. Long lists are split into pages; `resetKey` (a search or filter) goes back to page 1. */
+export function Table({ head, children, min = 860, empty, pageSize = 15, resetKey }: { head: string[]; children: ReactNode; min?: number; empty?: string; pageSize?: number; resetKey?: unknown }) {
+    const all = (Array.isArray(children) ? children : [children]).filter(Boolean);
+    const { rows, pager } = usePaged(all, pageSize, resetKey);
     return (
         <div className="glass overflow-x-auto rounded-2xl">
             <table className="w-full text-left text-[12.5px]" style={{ minWidth: min }}>
@@ -75,8 +78,8 @@ export function Table({ head, children, min = 860, empty }: { head: string[]; ch
                     </tr>
                 </thead>
                 <tbody>
-                    {children}
-                    {rows === 0 && (
+                    {rows}
+                    {all.length === 0 && (
                         <tr>
                             <td colSpan={head.length} className="px-4 py-6 text-center text-[12.5px]" style={{ color: "var(--text-3)" }}>
                                 {empty ?? "Nothing here yet."}
@@ -85,6 +88,8 @@ export function Table({ head, children, min = 860, empty }: { head: string[]; ch
                     )}
                 </tbody>
             </table>
+            {/* stays in view when a wide table is scrolled sideways */}
+            {all.length > pageSize && <Pager {...pager} className="sticky left-0 border-t border-line px-4 pb-3" />}
         </div>
     );
 }

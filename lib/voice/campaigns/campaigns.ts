@@ -1,5 +1,6 @@
 import { HttpError } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
+import { planFor } from "@/lib/platform/plan";
 
 /** Shared by the campaign API routes: validates the call schedule the user picked. */
 
@@ -15,9 +16,8 @@ export type ScheduleInput = {
 };
 
 export async function planLimits(workspaceId: string) {
-    const plan = (await db.get<any[]>(`workspaces?id=${eq(workspaceId)}&select=plan_id`))[0]?.plan_id ?? "basic";
-    const limits = (await db.get<any[]>(`plan_limits?plan_id=${eq(plan)}&select=*`))[0];
-    return { plan, limits: limits ?? { max_calls_per_lead: 3, max_cadence_days: 30, max_concurrent_calls: 4, max_daily_calls: 100 } };
+    const { tier, limits: l } = await planFor(workspaceId);
+    return { plan: tier, limits: { max_calls_per_lead: l.callsPerLead, max_cadence_days: l.followUpDays, max_concurrent_calls: l.linesAtOnce, max_daily_calls: l.dailyCalls } };
 }
 
 export function validTimezone(tz: string) {
@@ -55,7 +55,8 @@ export function parseSchedule(s: Partial<ScheduleInput> | undefined, limits: { m
         // call_1 on day 0 with no fixed time = "Right away": due the moment the lead is added
         return { call_no: i + 1, day_offset: offset, send_time: time, enabled: true, immediate: i === 0 && offset === 0 && !time };
     });
-    if (offset >= limits.max_cadence_days) throw new HttpError(400, `The last call is on day ${offset}; your plan allows a ${limits.max_cadence_days}-day loop`);
+    if (offset >= limits.max_cadence_days)
+        throw new HttpError(400, limits.max_cadence_days <= 1 ? "Your plan calls on the same day only. Upgrade in Billing for follow-up calls on later days." : `The last call is on day ${offset}; your plan allows a ${limits.max_cadence_days}-day loop`);
 
     return {
         campaign: {
@@ -63,7 +64,7 @@ export function parseSchedule(s: Partial<ScheduleInput> | undefined, limits: { m
             voice_call_days: days,
             voice_window_start: s.windowStart,
             voice_window_end: s.windowEnd,
-            cadence_days: Math.min(limits.max_cadence_days, Math.max(30, offset + 1)),
+            cadence_days: Math.max(1, Math.min(limits.max_cadence_days, Math.max(30, offset + 1))),
         },
         steps,
     };

@@ -1,5 +1,8 @@
 'use client';
 
+import { PagedItems } from '@/components/ui/pager';
+
+import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, LifeBuoy, Loader2, Search } from 'lucide-react';
@@ -35,6 +38,7 @@ export function AdminTicketsView() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [queryInput, setQueryInput] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
+  const { query: dateQuery } = useDateRange();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tickets, setTickets] = useState<AdminTicketRow[]>([]);
@@ -44,7 +48,7 @@ export function AdminTicketsView() {
     try {
       setLoading(true);
       setError(null);
-      const params = new URLSearchParams();
+      const params = new URLSearchParams(dateQuery);
       if (statusFilter !== 'all') params.set('status', statusFilter);
       if (activeQuery) params.set('q', activeQuery);
       const res = await fetch(`/api/email/admin/tickets?${params.toString()}`, { cache: 'no-store' });
@@ -59,7 +63,7 @@ export function AdminTicketsView() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, activeQuery]);
+  }, [statusFilter, activeQuery, dateQuery]);
 
   useEffect(() => {
     loadTickets();
@@ -89,8 +93,9 @@ export function AdminTicketsView() {
             e.preventDefault();
             setActiveQuery(queryInput.trim());
           }}
-          className="flex items-center gap-2 min-w-0"
+          className="flex flex-wrap items-center gap-2 min-w-0"
         >
+          <DateRangePicker />
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
@@ -153,7 +158,7 @@ export function AdminTicketsView() {
                   </td>
                 </tr>
               ) : (
-                tickets.map((t) => (
+                <PagedItems size={15} cols={7}>{tickets.map((t) => (
                   <tr key={t.id} className="hover:bg-tint/[0.02]">
                     <td className="py-2.5 px-3 max-w-[260px]">
                       <div className="font-medium text-fg truncate">
@@ -195,7 +200,7 @@ export function AdminTicketsView() {
                       </Link>
                     </td>
                   </tr>
-                ))
+                ))}</PagedItems>
               )}
             </tbody>
           </table>

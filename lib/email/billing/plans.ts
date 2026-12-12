@@ -1,5 +1,6 @@
 import Razorpay from 'razorpay';
 import { getPlan as getSaasPlan, type Plan as SaasPlan } from '@/lib/saas/plans';
+import { EMAIL_PLAN_LIMITS } from '@/lib/platform/email-plan-limits';
 
 export type BillingPlanSlug =
   | 'free'
@@ -67,6 +68,16 @@ function paidTier(
   };
 }
 
+function emailFeatures(tier: keyof typeof EMAIL_PLAN_LIMITS): BillingPlanConfig['features'] {
+  const l = EMAIL_PLAN_LIMITS[tier];
+  return { aiUniboxTriage: true, aiReplyCopilot: l.replyCopilot, salesCrm: l.crm, webhooksApi: l.webhooks, prioritySupport: l.prioritySupport };
+}
+
+function emailExtras(tier: keyof typeof EMAIL_PLAN_LIMITS) {
+  const l = EMAIL_PLAN_LIMITS[tier];
+  return { maxActiveLeads: l.activeLeads, monthlyCredits: l.aiCredits, features: emailFeatures(tier) };
+}
+
 export const BILLING_PLANS: Record<BillingPlanSlug, BillingPlanConfig> = {
   free: {
     slug: 'free',
@@ -77,34 +88,16 @@ export const BILLING_PLANS: Record<BillingPlanSlug, BillingPlanConfig> = {
     priceLabel: '₹0/mo',
     annualPriceInr: 0,
     annualPriceLabel: '₹0/yr',
-    maxInboxes: 1,
-    maxActiveLeads: 500,
-    maxMonthlyEmails: 500,
-    monthlyCredits: 100,
-    features: {
-      aiUniboxTriage: true,
-      aiReplyCopilot: false,
-      salesCrm: false,
-      webhooksApi: false,
-      prioritySupport: false,
-    },
+    maxInboxes: EMAIL_PLAN_LIMITS.free.inboxes,
+    maxActiveLeads: EMAIL_PLAN_LIMITS.free.activeLeads,
+    maxMonthlyEmails: EMAIL_PLAN_LIMITS.free.monthlyEmails,
+    monthlyCredits: EMAIL_PLAN_LIMITS.free.aiCredits,
+    features: emailFeatures('free'),
     highlights: ['1 connected inbox', '500 active leads', '500 monthly emails', 'AI Unibox triage (basic)'],
   },
-  basic_monthly: paidTier('basic_monthly', getSaasPlan('basic'), 1, {
-    maxActiveLeads: 2500,
-    monthlyCredits: 500,
-    features: { aiUniboxTriage: true, aiReplyCopilot: false, salesCrm: false, webhooksApi: false, prioritySupport: false },
-  }),
-  pro_monthly: paidTier('pro_monthly', getSaasPlan('growth'), 2, {
-    maxActiveLeads: 15000,
-    monthlyCredits: 2500,
-    features: { aiUniboxTriage: true, aiReplyCopilot: true, salesCrm: true, webhooksApi: true, prioritySupport: true },
-  }),
-  enterprise_monthly: paidTier('enterprise_monthly', getSaasPlan('enterprise'), 3, {
-    maxActiveLeads: 100000,
-    monthlyCredits: 10000,
-    features: { aiUniboxTriage: true, aiReplyCopilot: true, salesCrm: true, webhooksApi: true, prioritySupport: true },
-  }),
+  basic_monthly: paidTier('basic_monthly', getSaasPlan('basic'), 1, emailExtras('basic')),
+  pro_monthly: paidTier('pro_monthly', getSaasPlan('growth'), 2, emailExtras('growth')),
+  enterprise_monthly: paidTier('enterprise_monthly', getSaasPlan('enterprise'), 3, emailExtras('enterprise')),
 };
 
 export const PAID_PLAN_SLUGS: PaidBillingPlanSlug[] = [
