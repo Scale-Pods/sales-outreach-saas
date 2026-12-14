@@ -300,6 +300,9 @@ export function SupabaseBillingView() {
         setEntitlements(entData.entitlements);
         setPlans(entData.plans || []);
         setIsOwner(Boolean(entData.is_owner));
+        if (force && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('scalepods:plan-updated'));
+        }
       }
       if (profData?.success) {
         if (profData.billing_profile) {
@@ -458,9 +461,16 @@ export function SupabaseBillingView() {
   const handlePlanAction = async (targetPlan: BillingPlan) => {
     if (!entitlements) return;
     const currentEffective = entitlements.effective_plan;
-    const hasActivePaid = ['active', 'authenticated', 'pending'].includes(
-      entitlements.subscription.subscription_status
-    );
+    const subStatusLocal = entitlements.subscription.subscription_status;
+    const hasUnexpiredCancelled =
+      entitlements.subscription.plan_slug !== 'free' &&
+      subStatusLocal === 'cancelled' &&
+      Boolean(
+        entitlements.subscription.current_period_end &&
+          new Date(entitlements.subscription.current_period_end).getTime() > Date.now()
+      );
+    const hasActivePaid =
+      ['active', 'authenticated', 'pending'].includes(subStatusLocal) || hasUnexpiredCancelled;
 
     if (targetPlan.slug === 'free' || (hasActivePaid && targetPlan.rank < currentEffective.rank)) {
       if (targetPlan.slug === 'free') {
@@ -618,8 +628,13 @@ export function SupabaseBillingView() {
   const currentEffectiveSlug = (entitlements?.effective_plan.slug || 'free') as PlanSlug;
   const activeVisual = PLAN_VISUALS[currentEffectiveSlug] || PLAN_VISUALS.free;
   const ActivePlanIcon = activeVisual.Icon;
+  const hasUnexpiredCancelled =
+    sub?.plan_slug !== 'free' &&
+    subStatus === 'cancelled' &&
+    Boolean(sub?.current_period_end && new Date(sub.current_period_end).getTime() > Date.now());
   const hasActivePaidSub =
-    sub?.plan_slug !== 'free' && ['active', 'authenticated', 'pending'].includes(subStatus);
+    (sub?.plan_slug !== 'free' && ['active', 'authenticated', 'pending'].includes(subStatus)) ||
+    hasUnexpiredCancelled;
 
   const statusPill = (() => {
     if (subStatus === 'halted') {
@@ -628,7 +643,7 @@ export function SupabaseBillingView() {
     if (subStatus === 'pending') {
       return { text: 'AUTOPAY RETRYING', cls: 'bg-warning/10 text-warning border-amber-500/40' };
     }
-    if (sub?.cancel_at_cycle_end && sub?.current_period_end) {
+    if ((sub?.cancel_at_cycle_end || subStatus === 'cancelled') && sub?.current_period_end) {
       return {
         text: `CANCELS ON ${new Date(sub.current_period_end).toLocaleDateString()}`,
         cls: 'bg-warning/10 text-warning border-amber-500/35',
@@ -1337,25 +1352,31 @@ export function SupabaseBillingView() {
             <div className="text-sm font-semibold text-fg flex items-center gap-2">
               <XCircle className="w-4 h-4 text-danger shrink-0" />
               <span>
-                {sub?.cancel_at_cycle_end ? 'Subscription Cancellation Scheduled' : 'Cancel Subscription'}
+                {subStatus === 'cancelled' || sub?.cancel_at_cycle_end
+                  ? 'Subscription Cancellation Scheduled'
+                  : 'Cancel Subscription'}
               </span>
               <InfoHoverCard
                 title="Cancellation Options"
-                description="Choose End of Cycle to retain paid limits until the current billing period expires, or Cancel Immediately to downgrade to Free right away."
+                description="Choose End of Cycle or Stop Autopay Now — either way, you retain full paid access until the end of the billing period you already paid for."
               />
             </div>
             <p className="text-xs text-fg-3 truncate tabular-nums">
-              {sub?.cancel_at_cycle_end
-                ? `Access remains active until ${
-                    sub.current_period_end
+              {subStatus === 'cancelled' || sub?.cancel_at_cycle_end
+                ? `Autopay stopped. Access remains active until ${
+                    sub?.current_period_end
                       ? new Date(sub.current_period_end).toLocaleDateString()
                       : 'cycle end'
                   }.`
-                : 'Choose end-of-cycle or immediate cancellation.'}
+                : 'Choose end-of-cycle or immediate autopay cancellation.'}
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {sub?.cancel_at_cycle_end ? (
+            {subStatus === 'cancelled' ? (
+              <span className="px-3 py-1.5 rounded-lg border border-amber-500/30 bg-warning/10 text-xs font-medium text-warning">
+                Autopay Cancelled
+              </span>
+            ) : sub?.cancel_at_cycle_end ? (
               <button
                 type="button"
                 onClick={() => handleCancelSubscription('immediate')}
@@ -1503,10 +1524,10 @@ export function SupabaseBillingView() {
                 className="w-full p-3 rounded-xl bg-danger/10 hover:bg-danger/10 border border-rose-500/30 text-left space-y-0.5 disabled:opacity-50"
               >
                 <div className="text-xs font-semibold text-danger">
-                  {cancellingMode === 'immediate' ? 'Terminating mandate...' : 'Cancel immediately'}
+                  {cancellingMode === 'immediate' ? 'Stopping autopay...' : 'Stop autopay immediately'}
                 </div>
                 <div className="text-[11px] text-danger/75">
-                  Immediately ends Razorpay mandate and reverts workspace quotas to Free (1 inbox, no CRM/Copilot).
+                  Stops the Razorpay mandate right away; your {entitlements?.plan.name} access remains active until period end.
                 </div>
               </button>
             </div>

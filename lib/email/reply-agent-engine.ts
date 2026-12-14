@@ -33,6 +33,7 @@ export interface ReplyAgentRecord {
   custom_constraints: string | null;
   escalation_email: string | null;
   escalation_triggers: string[];
+  max_reply_age_hours?: number | null;
 }
 
 export interface ReplyAgentInboundInput {
@@ -55,6 +56,7 @@ export interface ReplyAgentInboundInput {
   isUnsubscribeIntent?: boolean;
   triage?: InboundTriageResult;
   overrideAgent?: ReplyAgentRecord;
+  inboundReceivedAt?: string | null;
 }
 
 export interface ReplyAgentExecutionResult {
@@ -686,8 +688,16 @@ ${input.inboundBody}
   // 4. Review vs. Autopilot Execution (Calibrated Confidence Safety Gate >= 0.80)
   const combinedTokens = classifierTokens + totalTokens;
   const legacyIntent = mapTriageIntentToLegacyIntent(triage.crm_intent);
+  const agentMaxAgeHours = Math.max(
+    1,
+    Number(agent.max_reply_age_hours ?? process.env.REPLY_AUTOMATION_MAX_AGE_HOURS ?? 24) || 24
+  );
+  const inboundTs = input.inboundReceivedAt ? new Date(input.inboundReceivedAt).getTime() : NaN;
+  const exceededAgeGate =
+    Number.isFinite(inboundTs) && Date.now() - inboundTs > agentMaxAgeHours * 3_600_000;
   const lowConfidenceDowngrade = agent.mode === 'autopilot' && triage.confidence < 0.8;
-  const canAutoSend = agent.mode === 'autopilot' && triage.confidence >= 0.8;
+  const canAutoSend =
+    agent.mode === 'autopilot' && triage.confidence >= 0.8 && !exceededAgeGate;
   const delayMins = Math.max(0, Number(agent.reply_delay_minutes || 0));
   const shouldScheduleLater = canAutoSend && delayMins > 0;
   const scheduledSendAt = shouldScheduleLater
@@ -749,6 +759,8 @@ ${input.inboundBody}
         ? `Auto-replied (${triage.classifier_model} -> ${modelUsed}, conf=${triage.confidence.toFixed(2)})`
         : shouldScheduleLater
         ? `Scheduled autopilot reply in ${delayMins}m (${scheduledSendAt})`
+        : exceededAgeGate
+        ? `Downgraded autopilot -> review (exceeded_agent_max_reply_age:${agentMaxAgeHours}h) for ${input.prospectEmail}`
         : lowConfidenceDowngrade
         ? `Downgraded autopilot -> review (conf=${triage.confidence.toFixed(2)} < 0.80) for ${input.prospectEmail}`
         : `Drafted reply in Unibox (${triage.classifier_model} -> ${modelUsed}) for ${input.prospectEmail}`,
@@ -885,6 +897,47 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
 
     if (blocked) {
       await admin.from('ai_reply_drafts').update({ status: 'cancelled' }).eq('id', draft.id);
+      stats.cancelled++;
+      continue;
+    }
+
+    // Safety check 3: Inbound message age must not exceed agent's max_reply_age_hours
+    const [{ data: latestInbound }, { data: agentRow }] = await Promise.all([
+      admin
+        .from('messages')
+        .select('received_at')
+        .eq('workspace_id', draft.workspace_id)
+        .eq('thread_key', draft.thread_key)
+        .eq('direction', 'inbound')
+        .order('received_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      draft.agent_id
+        ? admin
+            .from('workspace_agents')
+            .select('max_reply_age_hours')
+            .eq('id', draft.agent_id)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+    const maxReplyAgeHours = Math.max(
+      1,
+      Number((agentRow as any)?.max_reply_age_hours ?? process.env.REPLY_AUTOMATION_MAX_AGE_HOURS ?? 24) || 24
+    );
+    const latestInboundMs = latestInbound?.received_at
+      ? new Date(latestInbound.received_at).getTime()
+      : NaN;
+    if (Number.isFinite(latestInboundMs) && Date.now() - latestInboundMs > maxReplyAgeHours * 3_600_000) {
+      await admin.from('ai_reply_drafts').update({ status: 'cancelled' }).eq('id', draft.id);
+      await logAgentRun({
+        workspaceId: draft.workspace_id,
+        agentId: draft.agent_id || 'scheduled',
+        campaignId: '',
+        leadId: draft.campaign_lead_id || '',
+        threadKey: draft.thread_key,
+        outcome: 'error',
+        summary: `Skipped scheduled autopilot send: exceeded_agent_max_reply_age (${maxReplyAgeHours}h)`,
+      });
       stats.cancelled++;
       continue;
     }

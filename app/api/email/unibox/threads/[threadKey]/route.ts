@@ -35,7 +35,12 @@ export async function GET(
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
-    const threadKey = decodeURIComponent(params.threadKey);
+    let threadKey = params.threadKey;
+    try {
+      threadKey = decodeURIComponent(params.threadKey);
+    } catch {
+      threadKey = params.threadKey;
+    }
 
     const { data: messages, error: msgErr } = await supabase
       .from('messages')
@@ -69,7 +74,9 @@ export async function GET(
           id,
           email,
           display_name,
-          provider
+          provider,
+          connection_status,
+          status
         ),
         leads (
           id,
@@ -156,6 +163,34 @@ export async function GET(
         }
       : null;
 
+    const leadEmail = String((lead as any)?.email || '').trim().toLowerCase();
+    const leadDomain = leadEmail.includes('@') ? leadEmail.split('@')[1] : '';
+    const [{ data: agentRunRow }, blocklistRes] = await Promise.all([
+      admin
+        .from('ai_agent_runs')
+        .select('id, outcome, summary, confidence, created_at')
+        .eq('workspace_id', workspace.id)
+        .eq('thread_key', threadKey)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      leadEmail
+        ? admin
+            .from('global_blocklist')
+            .select('id, reason, source')
+            .eq('workspace_id', workspace.id)
+            .in('value', leadDomain ? [leadEmail, leadDomain] : [leadEmail])
+            .is('resubscribed_at', null)
+            .limit(1)
+            .maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+
+    const isSuppressed =
+      (campaignLead as any)?.status === 'unsubscribed' ||
+      (campaignLead as any)?.crm_status === 'unsubscribe' ||
+      Boolean(blocklistRes?.data);
+
     return NextResponse.json({
       success: true,
       threadKey,
@@ -164,6 +199,13 @@ export async function GET(
       lead,
       campaign,
       account,
+      account_needs_reconnect: Boolean(
+        (account as any)?.connection_status === 'needs_reconnect' ||
+          (account as any)?.status === 'needs_reconnect'
+      ),
+      is_suppressed: isSuppressed,
+      suppression_reason: blocklistRes?.data?.reason || ((campaignLead as any)?.status === 'unsubscribed' ? 'unsubscribed' : null),
+      latest_agent_run: agentRunRow || null,
       campaign_lead: campaignLead,
       thread_state: threadState || null,
       crm_status: (campaignLead as any)?.crm_status || threadState?.crm_status || 'lead',
@@ -193,7 +235,12 @@ export async function PATCH(
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
-    const threadKey = decodeURIComponent(params.threadKey);
+    let threadKey = params.threadKey;
+    try {
+      threadKey = decodeURIComponent(params.threadKey);
+    } catch {
+      threadKey = params.threadKey;
+    }
     const body = await request.json().catch(() => ({}));
     const admin = createAdminClient();
 

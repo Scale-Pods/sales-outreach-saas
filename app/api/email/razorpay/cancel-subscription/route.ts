@@ -3,7 +3,7 @@ import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { BillingPlanSlug, getRazorpayClient } from '@/lib/email/billing/plans';
-import { syncWorkspaceQuotasRow } from '@/lib/email/billing/quotas';
+import { hasUnexpiredPaidPeriod, syncWorkspaceQuotasRow } from '@/lib/email/billing/quotas';
 import { enforceBillingRateLimit, isWorkspaceOwner } from '@/lib/email/billing/security';
 import { readBoundedJson } from '@/lib/email/security';
 import { recordAuditLog } from '@/lib/email/audit-log';
@@ -126,22 +126,31 @@ export async function POST(request: NextRequest) {
     const isImmediatelyCancelled = !cancelAtCycleEnd || fetched?.status === 'cancelled';
 
     if (isImmediatelyCancelled) {
+      const keepPaidThroughPeriod = hasUnexpiredPaidPeriod({
+        plan_slug: subRow.plan_slug,
+        subscription_status: 'cancelled',
+        current_period_end: periodEnd,
+      });
+      const nextPlanSlug: BillingPlanSlug = keepPaidThroughPeriod
+        ? ((subRow.plan_slug as BillingPlanSlug) || 'free')
+        : 'free';
+
       await admin
         .from('workspace_subscriptions')
         .update({
-          plan_slug: 'free',
+          plan_slug: nextPlanSlug,
           subscription_status: 'cancelled',
           current_period_start: periodStart,
           current_period_end: periodEnd,
-          cancel_at_cycle_end: false,
-          scheduled_plan_slug: null,
+          cancel_at_cycle_end: keepPaidThroughPeriod,
+          scheduled_plan_slug: keepPaidThroughPeriod ? 'free' : null,
           autopay_enabled: false,
           razorpay_short_url: fetched?.short_url || subRow.razorpay_short_url || null,
           updated_at: new Date().toISOString(),
         })
         .eq('workspace_id', workspace.id);
 
-      await syncWorkspaceQuotasRow(workspace.id, 'free');
+      await syncWorkspaceQuotasRow(workspace.id, nextPlanSlug);
 
       await recordAuditLog({
         workspaceId: workspace.id,
@@ -151,15 +160,20 @@ export async function POST(request: NextRequest) {
         resourceType: 'workspace_subscription',
         resourceId: subRow.razorpay_subscription_id,
         request,
-        metadata: { mode, rzp_status: fetched?.status || 'cancelled' },
+        metadata: {
+          mode,
+          rzp_status: fetched?.status || 'cancelled',
+          keep_paid_through_period: keepPaidThroughPeriod,
+          plan_slug: nextPlanSlug,
+        },
       });
 
       return NextResponse.json({
         success: true,
         mode: 'immediate',
         subscription_status: 'cancelled',
-        plan_slug: 'free',
-        cancel_at_cycle_end: false,
+        plan_slug: nextPlanSlug,
+        cancel_at_cycle_end: keepPaidThroughPeriod,
         current_period_end: periodEnd,
       });
     }
