@@ -109,10 +109,10 @@ function renderDomNode(node: ChildNode, key: string): React.ReactNode {
   if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
     return <div key={key} className="font-semibold text-fg my-1.5">{children}</div>;
   }
-  if (tag === 'table') return <table key={key} className="w-full max-w-full border-collapse my-2 text-xs">{children}</table>;
+  if (tag === 'table') return <table key={key} className="w-full max-w-full border-collapse my-1 text-xs">{children}</table>;
   if (tag === 'thead' || tag === 'tbody') return <React.Fragment key={key}>{children}</React.Fragment>;
-  if (tag === 'tr') return <tr key={key} className="border-b border-line/60">{children}</tr>;
-  if (tag === 'th' || tag === 'td') return <td key={key} className="py-1 px-1.5 align-top">{children}</td>;
+  if (tag === 'tr') return <tr key={key}>{children}</tr>;
+  if (tag === 'th' || tag === 'td') return <td key={key} className="py-0.5 px-1 align-top">{children}</td>;
 
   return <div key={key} className="leading-relaxed">{children}</div>;
 }
@@ -127,7 +127,12 @@ export function UniboxMessageBody({
   direction: 'inbound' | 'outbound' | string;
 }) {
   const [showQuoted, setShowQuoted] = useState(false);
-  const [viewOriginal, setViewOriginal] = useState(false);
+  const [renderMode, setRenderMode] = useState<'clean' | 'html' | 'original'>('clean');
+
+  const hasReadableText = useMemo(() => {
+    const t = (bodyText || '').trim();
+    return t.length > 0 && !/^<!doctype\s+html/i.test(t) && !/^<html[\s>]/i.test(t);
+  }, [bodyText]);
 
   const sanitizedHtml = useMemo(() => {
     if (!bodyHtml) return '';
@@ -155,35 +160,54 @@ export function UniboxMessageBody({
   }, [sanitizedHtml]);
 
   const textClass = direction === 'outbound' ? 'text-fg' : 'text-fg';
+  const effectiveMode =
+    renderMode === 'original' && sanitizedHtml
+      ? 'original'
+      : renderMode === 'html' && sanitizedHtml
+      ? 'html'
+      : hasReadableText
+      ? 'clean'
+      : sanitizedHtml
+      ? 'html'
+      : 'clean';
 
   return (
     <div className={`text-[13px] leading-relaxed break-words ${textClass}`}>
       {sanitizedHtml && (
-        <div className="flex justify-end mb-1.5">
+        <div className="flex items-center justify-end gap-2 mb-1.5">
+          {hasReadableText && (
+            <button
+              type="button"
+              onClick={() => setRenderMode((m) => (m === 'html' ? 'clean' : 'html'))}
+              className="text-[10.5px] font-medium text-fg-3 hover:text-fg underline underline-offset-2"
+            >
+              {effectiveMode === 'html' ? 'Clean text' : 'Formatted HTML'}
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => setViewOriginal((v) => !v)}
+            onClick={() => setRenderMode((m) => (m === 'original' ? 'clean' : 'original'))}
             className="text-[10.5px] font-medium text-fg-3 hover:text-fg underline underline-offset-2"
           >
-            {viewOriginal ? 'Dark adapted view' : 'View original'}
+            {effectiveMode === 'original' ? 'Back to dark view' : 'View original'}
           </button>
         </div>
       )}
 
-      {viewOriginal && sanitizedHtml ? (
+      {effectiveMode === 'original' && sanitizedHtml ? (
         <iframe
           title="Original email content"
           srcDoc={originalSrcDoc}
           sandbox=""
           className="w-full min-h-[220px] rounded-lg border border-line bg-white"
         />
-      ) : parsedNodes && parsedNodes.length > 0 ? (
+      ) : effectiveMode === 'html' && parsedNodes && parsedNodes.length > 0 ? (
         <div className="space-y-1">{parsedNodes}</div>
       ) : (
         <div className="whitespace-pre-wrap">{mainText || '(No text content)'}</div>
       )}
 
-      {quotedText && !viewOriginal && (
+      {quotedText && effectiveMode !== 'original' && (
         <div className="mt-2">
           <button
             type="button"

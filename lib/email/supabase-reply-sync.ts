@@ -1071,9 +1071,8 @@ export async function runSupabaseReplySync(options?: {
     let query = admin
       .from('email_accounts')
       .select('*')
-      .eq('is_active', true)
-      .in('status', ['connected', 'active'])
-      .neq('connection_status', 'needs_reconnect');
+      .neq('connection_status', 'needs_reconnect')
+      .neq('status', 'needs_reconnect');
 
     if (options?.workspaceId) {
       query = query.eq('workspace_id', options.workspaceId);
