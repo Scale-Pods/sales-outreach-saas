@@ -6,6 +6,11 @@ import { runSupabaseReplySync } from '@/lib/email/supabase-reply-sync';
 import { dispatchDueScheduledAutopilotReplies } from '@/lib/email/reply-agent-engine';
 import { retryDueNotificationDeliveries } from '@/lib/email/reply-notifications';
 import { runStoragePruning } from '@/lib/email/data-pruning';
+import {
+  computeTickBudgetMs,
+  deriveSchedulerCallerId,
+  getEmailEngineHealth,
+} from '@/lib/email/health';
 import { logger } from '@/lib/email/logger';
 import { recordJobEvent, recordOpsWorkerHeartbeat } from '@/lib/email/ops-telemetry';
 
@@ -15,8 +20,7 @@ export const maxDuration = 300;
 
 const GLOBAL_TICK_LOCK_KEY = 'scalepods_global_tick';
 const DAILY_PRUNE_LOCK_KEY = 'scalepods_daily_prune';
-const SOFT_BUDGET_MS = 45_000;
-const SYNC_SOFT_BUDGET_MS = 20_000;
+const MAX_ACCOUNTS_PER_TICK = 12;
 
 function verifyCronSecret(authHeader: string | null, expectedSecret: string): boolean {
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -55,8 +59,26 @@ async function handleCronTick(request: NextRequest) {
   }
 
   const startedAt = Date.now();
+  const softBudgetMs = computeTickBudgetMs(process.env.EMAIL_TICK_BUDGET_MS, maxDuration);
+  const syncSoftBudgetMs = Math.min(20_000, Math.floor(softBudgetMs * 0.5));
   const admin = createAdminClient();
   let lockAcquired = false;
+  let aborted = Boolean(request.signal?.aborted);
+  const onAbort = () => {
+    aborted = true;
+  };
+  request.signal?.addEventListener?.('abort', onAbort, { once: true });
+
+  const schedulerInstanceId = deriveSchedulerCallerId(request.headers);
+  let syncResult: any = null;
+  let dispatchResult: any = null;
+  let autopilotResult: any = null;
+  let notificationRetryResult: any = null;
+  let pruned: any = null;
+  let endHeartbeatWritten = false;
+
+  // Evaluate dead-man's switch before updating heartbeat (e.g., when daily Vercel cron runs after Cloudflare died)
+  await getEmailEngineHealth({ includeDetails: false, triggerDeadMansSwitch: true }).catch(() => {});
 
   try {
     const { data: acquired, error: lockErr } = await admin.rpc('try_acquire_worker_lock', {
@@ -89,9 +111,10 @@ async function handleCronTick(request: NextRequest) {
       return NextResponse.json(
         {
           ok: true,
+          status: 'already_running',
           correlation_id: correlationId,
           skipped: true,
-          reason: 'lock_held',
+          reason: 'already_running',
           duration_ms: Date.now() - startedAt,
         },
         { headers: { 'x-correlation-id': correlationId } }
@@ -102,11 +125,14 @@ async function handleCronTick(request: NextRequest) {
       service: 'cron_tick',
       action: 'tick_started',
       correlation_id: correlationId,
+      scheduler_id: schedulerInstanceId,
+      budget_ms: softBudgetMs,
     });
     await recordOpsWorkerHeartbeat({
       workerName: 'cron_tick',
       status: 'running',
-      metadata: { correlation_id: correlationId },
+      instanceId: schedulerInstanceId,
+      metadata: { correlation_id: correlationId, budget_ms: softBudgetMs },
     });
     await recordJobEvent({
       queue: 'cron_tick',
@@ -116,39 +142,42 @@ async function handleCronTick(request: NextRequest) {
       correlationId,
     });
 
-    let syncResult: any = null;
-    let dispatchResult: any = null;
-    let pruned: any = null;
-
-    // 1. Reply Sync first (bounded to 20s so dispatch ALWAYS retains >=25s inside the 45s budget)
-    try {
-      let syncTimer: ReturnType<typeof setTimeout> | undefined;
-      syncResult = await Promise.race([
-        runSupabaseReplySync({ perAccountTimeoutMs: 12_000, concurrency: 4 }),
-        new Promise((resolve) => {
-          syncTimer = setTimeout(
-            () => resolve({ partial: true, reason: 'sync_soft_budget_20s' }),
-            SYNC_SOFT_BUDGET_MS
-          );
-        }),
-      ]).finally(() => {
-        if (syncTimer) clearTimeout(syncTimer);
-      });
-    } catch (syncErr: any) {
-      logger.error({
-        service: 'cron_tick',
-        action: 'reply_sync_error',
-        correlation_id: correlationId,
-        message: syncErr?.message || 'reply_sync_error',
-      });
-      syncResult = { error: syncErr?.message || 'reply_sync_error' };
+    // 1. Reply Sync first (bounded so dispatch retains budget)
+    if (!aborted) {
+      try {
+        let syncTimer: ReturnType<typeof setTimeout> | undefined;
+        syncResult = await Promise.race([
+          runSupabaseReplySync({
+            perAccountTimeoutMs: 12_000,
+            concurrency: 4,
+            maxAccounts: MAX_ACCOUNTS_PER_TICK,
+            deadlineMs: startedAt + syncSoftBudgetMs,
+          }),
+          new Promise((resolve) => {
+            syncTimer = setTimeout(
+              () => resolve({ partial: true, timedOutBudget: true, reason: 'sync_soft_budget' }),
+              syncSoftBudgetMs
+            );
+          }),
+        ]).finally(() => {
+          if (syncTimer) clearTimeout(syncTimer);
+        });
+      } catch (syncErr: any) {
+        logger.error({
+          service: 'cron_tick',
+          action: 'reply_sync_error',
+          correlation_id: correlationId,
+          message: syncErr?.message || 'reply_sync_error',
+        });
+        syncResult = { error: syncErr?.message || 'reply_sync_error' };
+      }
     }
 
     // 2. Dispatch pass (respecting overall soft deadline with per-campaign isolation)
-    if (Date.now() - startedAt < SOFT_BUDGET_MS - 2_000) {
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 2_000) {
       try {
         dispatchResult = await runDispatchPass(undefined, {
-          deadlineMs: startedAt + SOFT_BUDGET_MS,
+          deadlineMs: startedAt + softBudgetMs,
           correlationId,
         });
       } catch (dispErr: any) {
@@ -161,12 +190,11 @@ async function handleCronTick(request: NextRequest) {
         dispatchResult = { error: dispErr?.message || 'dispatch_error' };
       }
     } else {
-      dispatchResult = { skipped: true, reason: 'soft_budget_exceeded' };
+      dispatchResult = { skipped: true, reason: aborted ? 'request_aborted' : 'soft_budget_exceeded' };
     }
 
     // 2b. Dispatch due scheduled AI Reply Agent autopilot drafts (reply_delay_minutes)
-    let autopilotResult: any = null;
-    if (Date.now() - startedAt < SOFT_BUDGET_MS - 3_000) {
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 3_000) {
       try {
         autopilotResult = await dispatchDueScheduledAutopilotReplies();
       } catch (apErr: any) {
@@ -175,8 +203,7 @@ async function handleCronTick(request: NextRequest) {
     }
 
     // 2c. Retry due customer notification outbox deliveries (bounded inside tick budget)
-    let notificationRetryResult: any = null;
-    if (Date.now() - startedAt < SOFT_BUDGET_MS - 3_000) {
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 3_000) {
       try {
         notificationRetryResult = await retryDueNotificationDeliveries();
       } catch (nrErr: any) {
@@ -185,7 +212,7 @@ async function handleCronTick(request: NextRequest) {
     }
 
     // 3. Storage pruning at most once per 24 hours (if time budget permits)
-    if (Date.now() - startedAt < SOFT_BUDGET_MS - 5_000) {
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 5_000) {
       try {
         const { data: shouldPrune } = await admin.rpc('try_acquire_worker_lock', {
           p_lock_key: DAILY_PRUNE_LOCK_KEY,
@@ -200,22 +227,44 @@ async function handleCronTick(request: NextRequest) {
     }
 
     const durationMs = Date.now() - startedAt;
+    const syncErrorsCount = Array.isArray(syncResult?.details)
+      ? syncResult.details.filter((d: any) => d?.type === 'error' || d?.type === 'timeout').length
+      : syncResult?.error
+      ? 1
+      : 0;
+    const isPartial = Boolean(
+      aborted ||
+        syncResult?.partial ||
+        syncResult?.timedOutBudget ||
+        dispatchResult?.reason === 'soft_budget_exceeded' ||
+        dispatchResult?.reason === 'request_aborted'
+    );
     const hasSubError = Boolean(syncResult?.error || dispatchResult?.error);
+    const endStatus = isPartial ? 'partial' : hasSubError ? 'error' : 'ok';
     await recordOpsWorkerHeartbeat({
       workerName: 'cron_tick',
-      status: hasSubError ? 'error' : 'ok',
+      status: endStatus,
+      instanceId: schedulerInstanceId,
       metadata: {
         correlation_id: correlationId,
         duration_ms: durationMs,
+        partial: isPartial,
+        aborted,
+        accounts_synced: syncResult?.syncedAccounts ?? 0,
+        new_messages: syncResult?.repliesFound ?? 0,
+        bounces_found: syncResult?.bouncesFound ?? 0,
+        backlog_skipped: syncResult?.backlogSkipped ?? 0,
+        errors: syncErrorsCount + (dispatchResult?.failed ?? 0),
         sent: dispatchResult?.sent ?? 0,
         skipped: dispatchResult?.skipped ?? 0,
         failed: dispatchResult?.failed ?? 0,
       },
     });
+    endHeartbeatWritten = true;
     await recordJobEvent({
       queue: 'cron_tick',
       jobId: correlationId,
-      state: hasSubError ? 'completed_with_errors' : 'completed',
+      state: isPartial ? 'partial' : hasSubError ? 'completed_with_errors' : 'completed',
       workerId: 'cron_tick',
       errorMessage: syncResult?.error || dispatchResult?.error || null,
       correlationId,
@@ -225,6 +274,7 @@ async function handleCronTick(request: NextRequest) {
       action: 'tick_completed',
       correlation_id: correlationId,
       duration_ms: durationMs,
+      status: endStatus,
       sent: dispatchResult?.sent ?? 0,
       skipped: dispatchResult?.skipped ?? 0,
       failed: dispatchResult?.failed ?? 0,
@@ -233,6 +283,7 @@ async function handleCronTick(request: NextRequest) {
     return NextResponse.json(
       {
         ok: true,
+        status: endStatus,
         correlation_id: correlationId,
         duration_ms: durationMs,
         dispatch: dispatchResult,
@@ -244,6 +295,20 @@ async function handleCronTick(request: NextRequest) {
       { headers: { 'x-correlation-id': correlationId } }
     );
   } finally {
+    request.signal?.removeEventListener?.('abort', onAbort);
+    if (lockAcquired && !endHeartbeatWritten) {
+      await recordOpsWorkerHeartbeat({
+        workerName: 'cron_tick',
+        status: aborted ? 'partial' : 'error',
+        instanceId: schedulerInstanceId,
+        metadata: {
+          correlation_id: correlationId,
+          duration_ms: Date.now() - startedAt,
+          aborted,
+          partial: aborted,
+        },
+      }).catch(() => {});
+    }
     if (lockAcquired) {
       try {
         await admin.rpc('release_worker_lock', { p_lock_key: GLOBAL_TICK_LOCK_KEY });

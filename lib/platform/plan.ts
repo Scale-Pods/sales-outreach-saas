@@ -35,7 +35,7 @@ export async function planFor(workspaceId: string): Promise<WorkspacePlan> {
             .order("expires_at", { ascending: false })
             .limit(1)
             .maybeSingle(),
-        db.get<{ plan_slug: string; subscription_status: string }[]>(`workspace_subscriptions?workspace_id=${eq(workspaceId)}&select=plan_slug,subscription_status`),
+        db.get<{ plan_slug: string; subscription_status: string; current_period_end?: string | null }[]>(`workspace_subscriptions?workspace_id=${eq(workspaceId)}&select=plan_slug,subscription_status,current_period_end`),
         db.get<{ owner_id: string | null }[]>(`workspaces?id=${eq(workspaceId)}&select=owner_id`),
     ]);
     if (override.error) throw new HttpError(502, "Could not read the workspace plan. Try again in a moment.");
@@ -48,7 +48,10 @@ export async function planFor(workspaceId: string): Promise<WorkspacePlan> {
         if (isPlatformAdmin(user?.email)) return plan("enterprise", "developer-account");
     }
     const sub = subs[0];
-    const tier = sub && PAID.has(sub.subscription_status) ? TIER_OF_SLUG[sub.plan_slug] : undefined;
+    const hasUnexpiredCancelled =
+        sub?.subscription_status === "cancelled" &&
+        Boolean(sub.current_period_end && new Date(sub.current_period_end).getTime() > Date.now());
+    const tier = sub && (PAID.has(sub.subscription_status) || hasUnexpiredCancelled) ? TIER_OF_SLUG[sub.plan_slug] : undefined;
     return tier && tier !== "free" ? plan(tier, "subscription") : plan("free", "free");
 }
 

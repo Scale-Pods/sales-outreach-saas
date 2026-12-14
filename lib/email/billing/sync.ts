@@ -1,7 +1,7 @@
 import { createAdminClient } from '@/lib/email/supabase/admin';
-import { getPlanSlugByRazorpayPlanId, getRazorpayClient } from './plans';
+import { BillingPlanSlug, getPlanSlugByRazorpayPlanId, getRazorpayClient } from './plans';
 import { extractSafePaymentMetadata, upsertWorkspaceInvoice } from './invoices';
-import { SubscriptionStatus, syncWorkspaceQuotasRow } from './quotas';
+import { SubscriptionStatus, hasUnexpiredPaidPeriod, syncWorkspaceQuotasRow } from './quotas';
 import { recordAuditLog } from '@/lib/email/audit-log';
 
 const VALID_RZP_STATUSES = new Set<string>([
@@ -67,7 +67,8 @@ export async function reconcileSubscription(
 
   const nextPlanId = fetched?.plan_id ? String(fetched.plan_id) : subRow.razorpay_plan_id;
   const rawPlanSlug = getPlanSlugByRazorpayPlanId(nextPlanId);
-  const nextPlanSlug = nextStatus === 'cancelled' ? 'free' : rawPlanSlug;
+  const resolvedPlanSlug: BillingPlanSlug =
+    rawPlanSlug !== 'free' ? rawPlanSlug : ((subRow.plan_slug as BillingPlanSlug) || 'free');
   const periodStart = fetched?.current_start
     ? new Date(Number(fetched.current_start) * 1000).toISOString()
     : subRow.current_period_start;
@@ -76,14 +77,21 @@ export async function reconcileSubscription(
     ? new Date(Number(endedOrEndTs) * 1000).toISOString()
     : subRow.current_period_end;
 
+  const hasPaidPeriod = hasUnexpiredPaidPeriod({
+    plan_slug: resolvedPlanSlug,
+    subscription_status: nextStatus,
+    current_period_end: periodEnd,
+  });
+  const nextPlanSlug: BillingPlanSlug =
+    nextStatus === 'cancelled' && !hasPaidPeriod ? 'free' : resolvedPlanSlug;
+
   const cancelAtCycleEnd =
-    nextStatus !== 'cancelled' && Boolean(fetched?.ended_at || subRow.cancel_at_cycle_end);
+    (nextStatus === 'cancelled' && hasPaidPeriod) ||
+    (nextStatus !== 'cancelled' && Boolean(fetched?.ended_at || subRow.cancel_at_cycle_end));
   const autopayEnabled =
     ['active', 'authenticated', 'pending'].includes(nextStatus) && !cancelAtCycleEnd;
 
-  const effectiveSlug = ['active', 'authenticated', 'pending'].includes(nextStatus)
-    ? nextPlanSlug
-    : 'free';
+  const effectiveSlug = hasPaidPeriod ? nextPlanSlug : 'free';
 
   let paymentMethodUpdates: Record<string, any> = {};
   let backfilledCount = 0;

@@ -28,6 +28,11 @@ export async function GET(request: NextRequest) {
     const rawScope = (searchParams.get('scope') || 'all').toLowerCase();
     const pScope =
       rawScope === 'campaign' || rawScope === 'organic' ? rawScope : 'all';
+    const rawView = (searchParams.get('view') || 'all').toLowerCase();
+    const pView = ['needs_attention', 'replies', 'all', 'sent_no_reply'].includes(rawView)
+      ? rawView
+      : 'all';
+    const rawRangeParam = (searchParams.get('range') || searchParams.get('dateRange') || '30d').toLowerCase();
     const rawEsp = (searchParams.get('esp_type') || '').toLowerCase();
     const pEspType = rawEsp && rawEsp !== 'all' ? rawEsp : null;
     const pHasAiDraft = searchParams.get('has_ai_draft') === 'true';
@@ -144,7 +149,7 @@ export async function GET(request: NextRequest) {
       )
     );
 
-    const [latestMsgsRes, aiDraftsRes] = await Promise.all([
+    const [latestMsgsRes, latestInboundRes, aiDraftsRes] = await Promise.all([
       latestMsgIds.length > 0
         ? admin
             .from('messages')
@@ -166,10 +171,19 @@ export async function GET(request: NextRequest) {
               triaged_at,
               leads ( id, email, first_name, last_name, company, esp_type ),
               campaigns ( id, name, status ),
-              email_accounts ( id, email, display_name, provider ),
+              email_accounts ( id, email, display_name, provider, connection_status, status ),
               campaign_leads ( id, crm_status, crm_notes, status, assigned_to_user_id )
             `)
             .in('id', latestMsgIds)
+        : Promise.resolve({ data: [] as any[] }),
+      threadKeys.length > 0
+        ? admin
+            .from('messages')
+            .select('id, thread_key, direction, from_email, to_email, subject, body_text, is_read, received_at')
+            .eq('workspace_id', workspace.id)
+            .eq('direction', 'inbound')
+            .in('thread_key', threadKeys)
+            .order('received_at', { ascending: false })
         : Promise.resolve({ data: [] as any[] }),
       admin
         .from('ai_reply_drafts')
@@ -180,6 +194,12 @@ export async function GET(request: NextRequest) {
     ]);
 
     const msgMap = new Map<string, any>((latestMsgsRes.data || []).map((m: any) => [m.id, m]));
+    const latestInboundMap = new Map<string, any>();
+    for (const im of latestInboundRes.data || []) {
+      if (!latestInboundMap.has(im.thread_key)) {
+        latestInboundMap.set(im.thread_key, im);
+      }
+    }
 
     const aiDraftMap = new Map<string, { has_ai_draft: boolean; ai_confidence: number | null }>();
     for (const d of aiDraftsRes.data || []) {
@@ -245,9 +265,24 @@ export async function GET(request: NextRequest) {
             ? Number(latestTriaged.ai_confidence)
             : null;
 
+        const latestInbound = latestInboundMap.get(row.thread_key) || null;
+        const crmStatusVal = clRaw?.crm_status || row.crm_status || 'lead';
+        const hasAiDraftVal = Boolean(draftMeta?.has_ai_draft);
+
         return {
           thread_key: row.thread_key,
           threadKey: row.thread_key,
+          has_inbound: Boolean(latestInbound),
+          last_inbound_message: latestInbound
+            ? {
+                id: latestInbound.id,
+                from_email: latestInbound.from_email,
+                subject: latestInbound.subject,
+                snippet: (latestInbound.body_text || '').substring(0, 180),
+                received_at: latestInbound.received_at,
+                is_read: latestInbound.is_read,
+              }
+            : null,
           latest_message: {
             id: msg.id,
             direction: msg.direction,
@@ -262,14 +297,19 @@ export async function GET(request: NextRequest) {
           unread_count: Number(row.unread_count || 0),
           total_messages: Number(row.total_messages || 1),
           lead: leadObj,
+          lead_status: clRaw?.status || null,
           campaign: campaignRaw || null,
           account: accountRaw || null,
-          crm_status: clRaw?.crm_status || row.crm_status || 'lead',
+          account_needs_reconnect: Boolean(
+            accountRaw?.connection_status === 'needs_reconnect' ||
+              accountRaw?.status === 'needs_reconnect'
+          ),
+          crm_status: crmStatusVal,
           crm_notes: clRaw?.crm_notes || null,
           assigned_to_user_id: assignedId,
           assigned_to_name: assigneeMeta?.name || null,
           assigned_to_email: assigneeMeta?.email || null,
-          has_ai_draft: Boolean(draftMeta?.has_ai_draft),
+          has_ai_draft: hasAiDraftVal,
           ai_confidence: draftMeta?.ai_confidence ?? latestTriageConfidence,
           detected_intent: latestTriaged?.detected_intent ?? null,
           urgency_score:
@@ -283,14 +323,61 @@ export async function GET(request: NextRequest) {
       })
       .filter(Boolean);
 
-    // keep conversations whose latest message is inside the selected period (default last 7 days)
-    const range = readRange(searchParams);
-    const visible = formatted.filter((t) => {
+    // Date range filtering: default 30d unless range=all or explicit from/to
+    const hasExplicitRange = searchParams.has('from') || searchParams.has('to') || searchParams.has('days');
+    const cutoffMs =
+      rawRangeParam === 'all'
+        ? null
+        : rawRangeParam === '7d'
+        ? Date.now() - 7 * 86_400_000
+        : !hasExplicitRange || rawRangeParam === '30d'
+        ? Date.now() - 30 * 86_400_000
+        : null;
+    const range = hasExplicitRange && rawRangeParam !== 'all' ? readRange(searchParams) : null;
+
+    const dateFiltered = formatted.filter((t) => {
       const at = Date.parse(t!.latest_message.received_at || '');
-      return !at || ((!range.from || at >= Date.parse(range.from)) && (!range.to || at <= Date.parse(range.to)));
+      if (!at) return true;
+      if (cutoffMs !== null) return at >= cutoffMs;
+      if (range) {
+        return (!range.from || at >= Date.parse(range.from)) && (!range.to || at <= Date.parse(range.to));
+      }
+      return true;
     });
-    // newest-first: once a conversation is older than the period, the pages after it are older still
-    const pastRange = pSort === 'newest' && Boolean(range.from) && visible.length < formatted.length;
+
+    const viewCounts = {
+      needs_attention: dateFiltered.filter(
+        (t) =>
+          t!.unread_count > 0 ||
+          t!.has_ai_draft ||
+          t!.crm_status === 'interested' ||
+          t!.crm_status === 'meeting_booked'
+      ).length,
+      replies: dateFiltered.filter((t) => t!.has_inbound).length,
+      all: dateFiltered.length,
+      sent_no_reply: dateFiltered.filter(
+        (t) => !t!.has_inbound && t!.latest_message.direction === 'outbound'
+      ).length,
+    };
+
+    const visible = dateFiltered.filter((t) => {
+      if (pView === 'needs_attention') {
+        return (
+          t!.unread_count > 0 ||
+          t!.has_ai_draft ||
+          t!.crm_status === 'interested' ||
+          t!.crm_status === 'meeting_booked'
+        );
+      }
+      if (pView === 'replies') return t!.has_inbound;
+      if (pView === 'sent_no_reply') {
+        return !t!.has_inbound && t!.latest_message.direction === 'outbound';
+      }
+      return true;
+    });
+
+    const pastRange =
+      pSort === 'newest' && (cutoffMs !== null || Boolean(range?.from)) && dateFiltered.length < formatted.length;
     const shownTotal = pastRange ? offset + visible.length : totalThreads;
     const hasMore = !pastRange && offset + formatted.length < totalThreads;
 
@@ -301,7 +388,7 @@ export async function GET(request: NextRequest) {
       total_threads: shownTotal,
       has_more: hasMore,
       next_cursor: hasMore ? String(offset + formatted.length) : null,
-      ...(offset === 0 ? { folder_counts: folderCounts } : {}),
+      ...(offset === 0 ? { folder_counts: folderCounts, view_counts: viewCounts } : { view_counts: viewCounts }),
       limit,
       offset,
     });

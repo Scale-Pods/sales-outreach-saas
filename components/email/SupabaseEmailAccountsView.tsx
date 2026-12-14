@@ -81,6 +81,7 @@ export function SupabaseEmailAccountsView({
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [syncingAccountId, setSyncingAccountId] = useState<string | null>(null);
 
   // Modal states
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -194,6 +195,33 @@ export function SupabaseEmailAccountsView({
       setErrorMsg(err?.message || 'Failed to save signature');
     } finally {
       setIsSavingSignature(false);
+    }
+  };
+
+  const handleSyncAccount = async (acc: SupabaseEmailAccount) => {
+    setSyncingAccountId(acc.id);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/email/sync/replies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountId: acc.id, force: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 429) {
+        setErrorMsg(data.error || 'Sync recently ran. Wait 20s and try again.');
+        return;
+      }
+      if (!res.ok || data.success === false) {
+        throw new Error(data.error || 'Sync failed');
+      }
+      const newCount = Number(data.newMessages ?? (Number(data.repliesFound || 0) + Number(data.bouncesFound || 0)));
+      setSuccessMsg(`Synced ${acc.email} (${newCount} new message${newCount === 1 ? '' : 's'})`);
+      await fetchAccounts();
+    } catch (err: any) {
+      setErrorMsg(err?.message || `Failed to sync ${acc.email}`);
+    } finally {
+      setSyncingAccountId(null);
     }
   };
 
@@ -1305,12 +1333,40 @@ export function SupabaseEmailAccountsView({
                             SMTP-only
                           </span>
                         )}
+                        <span className="text-[10px] text-fg-3 tabular-nums">
+                          {(acc as any).last_synced_at
+                            ? `Synced ${(() => {
+                                const mins = Math.floor((Date.now() - new Date((acc as any).last_synced_at).getTime()) / 60000);
+                                if (mins < 1) return 'just now';
+                                if (mins < 60) return `${mins}m ago`;
+                                const hrs = Math.floor(mins / 60);
+                                return hrs < 24 ? `${hrs}h ago` : `${Math.floor(hrs / 24)}d ago`;
+                              })()}`
+                            : 'Never synced'}
+                        </span>
+                        {((acc as any).last_sync_error || acc.last_error) && (
+                          <ScalePodsTooltip content={String((acc as any).last_sync_error || acc.last_error)}>
+                            <span className="text-[10px] text-danger truncate max-w-[140px] cursor-help">
+                              Sync err
+                            </span>
+                          </ScalePodsTooltip>
+                        )}
                       </div>
                     </td>
 
                     {/* Actions */}
                     <td className="py-3 pl-2 pr-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleSyncAccount(acc)}
+                          disabled={syncingAccountId === acc.id || !acc.is_active}
+                          title="Sync replies now"
+                          aria-label={`Sync ${acc.email} now`}
+                          className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-brand hover:border-blue-500/30 transition-colors disabled:opacity-50"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${syncingAccountId === acc.id ? 'animate-spin text-brand' : ''}`} />
+                        </button>
                         {acc.connection_status === 'needs_reconnect' || acc.status === 'needs_reconnect' ? (
                           <button
                             onClick={() => handleReconnectAccount(acc)}

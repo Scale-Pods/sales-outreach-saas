@@ -116,17 +116,53 @@ export async function recordOpsWorkerHeartbeat(input: {
   workerName: string;
   status: string;
   version?: string | null;
+  instanceId?: string | null;
   metadata?: Record<string, unknown> | null;
 }): Promise<void> {
   try {
     const opsDb = getOpsDb();
+    const nowIso = new Date().toISOString();
+    const cutoffMs = Date.now() - 2 * 60_000;
+    const currentInstanceId =
+      input.instanceId ||
+      (typeof input.metadata?.instance_id === 'string' ? input.metadata.instance_id : null) ||
+      process.env.VERCEL_DEPLOYMENT_ID ||
+      process.env.HOSTNAME ||
+      'local';
+
+    const { data: existing } = await opsDb
+      .from('worker_heartbeats')
+      .select('metadata')
+      .eq('worker_name', input.workerName)
+      .maybeSingle();
+
+    const prevRecent = Array.isArray((existing?.metadata as any)?.recent_instances)
+      ? ((existing?.metadata as any).recent_instances as Array<{ id: string; seen_at: string }>)
+      : [];
+
+    const mergedMap = new Map<string, string>();
+    for (const entry of prevRecent) {
+      if (entry?.id && entry?.seen_at) {
+        const ts = new Date(entry.seen_at).getTime();
+        if (Number.isFinite(ts) && ts >= cutoffMs) {
+          mergedMap.set(entry.id, entry.seen_at);
+        }
+      }
+    }
+    mergedMap.set(currentInstanceId, nowIso);
+    const recentInstances = Array.from(mergedMap.entries()).map(([id, seen_at]) => ({ id, seen_at }));
+
     await opsDb.from('worker_heartbeats').upsert(
       {
         worker_name: input.workerName,
-        last_seen_at: new Date().toISOString(),
+        last_seen_at: nowIso,
         status: input.status,
         version: input.version || process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) || 'local',
-        metadata: input.metadata || {},
+        metadata: {
+          ...(input.metadata || {}),
+          instance_id: currentInstanceId,
+          recent_instances: recentInstances,
+        },
       },
       { onConflict: 'worker_name' }
     );

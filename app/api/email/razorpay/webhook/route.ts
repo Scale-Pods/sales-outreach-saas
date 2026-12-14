@@ -6,7 +6,7 @@ import {
   getPlanSlugByRazorpayPlanId,
   isPaidPlanSlug,
 } from '@/lib/email/billing/plans';
-import { SubscriptionStatus, syncWorkspaceQuotasRow } from '@/lib/email/billing/quotas';
+import { SubscriptionStatus, hasUnexpiredPaidPeriod, syncWorkspaceQuotasRow } from '@/lib/email/billing/quotas';
 import { extractSafePaymentMetadata, upsertWorkspaceInvoice } from '@/lib/email/billing/invoices';
 import { finalizeReplacedSubscription } from '@/lib/email/billing/sync';
 import { recordAuditLog } from '@/lib/email/audit-log';
@@ -277,13 +277,20 @@ export async function POST(request: NextRequest) {
     nextStatus = eventType.split('.')[1] as SubscriptionStatus;
     nextAutopayEnabled = false;
     if (eventType === 'subscription.cancelled') {
-      nextCancelAtCycleEnd = false;
-      nextScheduledSlug = null;
+      const keepPaid = hasUnexpiredPaidPeriod({
+        plan_slug: nextPlanSlug,
+        subscription_status: 'cancelled',
+        current_period_end: periodEnd,
+      });
+      nextCancelAtCycleEnd = keepPaid;
+      nextScheduledSlug = keepPaid ? 'free' : null;
+      effectiveQuotaSlug = keepPaid ? nextPlanSlug : 'free';
+    } else {
+      if (eventType === 'subscription.halted') {
+        lastError = 'Subscription halted after payment retries failed.';
+      }
+      effectiveQuotaSlug = 'free';
     }
-    if (eventType === 'subscription.halted') {
-      lastError = 'Subscription halted after payment retries failed.';
-    }
-    effectiveQuotaSlug = 'free';
   } else if (eventType === 'subscription.updated') {
     if (subEntity?.plan_id) {
       nextPlanId = String(subEntity.plan_id);
