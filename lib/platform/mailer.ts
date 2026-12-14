@@ -6,26 +6,28 @@ import type { Transporter } from "nodemailer";
  * support tickets and engine error alerts.
  *
  * Two ways to send, first one configured wins:
- *  1. EMAIL_WEBHOOK_URL: the n8n "ScalePods SaaS — Send Email (app mailer)" workflow
- *     (glYuUfq8lFggqBWZ). It receives {to, subject, html, fromName?, replyTo?} with the
- *     x-scalepods-secret header (VOICE_WEBHOOK_SECRET) and sends through Gmail.
- *  2. SMTP: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM (optional).
+ *  1. Amazon SES over SMTP: SES_HOST_URL, SES_HOST_PORT, SMTP_USER_NAME, SMTP_PASSWORD and
+ *     SYSTEM_MAIL_FROM (the sender, verified in SES; e.g. automation@scalepods.co).
+ *  2. EMAIL_WEBHOOK_URL, only when SES is not set: the old n8n "ScalePods SaaS — Send Email (app mailer)"
+ *     workflow (glYuUfq8lFggqBWZ). It sends from whatever Gmail account n8n is connected to. It receives
+ *     {to, subject, html, fromName?, replyTo?} with the x-scalepods-secret header (VOICE_WEBHOOK_SECRET).
  * Nothing configured → sendMail returns false and nothing is sent.
  */
 let transporter: Transporter | null = null;
 
 const webhookUrl = () => (process.env.EMAIL_WEBHOOK_URL || "").trim();
-const smtpConfigured = () => !!(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+const smtpConfigured = () => !!(process.env.SES_HOST_URL && process.env.SMTP_USER_NAME && process.env.SMTP_PASSWORD && process.env.SYSTEM_MAIL_FROM);
 export const mailConfigured = () => !!webhookUrl() || smtpConfigured();
 
 function transport() {
     if (transporter) return transporter;
-    const port = Number(process.env.SMTP_PORT || 465);
+    const port = Number(process.env.SES_HOST_PORT || 587);
     transporter = nodemailer.createTransport({
-        host: process.env.SMTP_HOST,
+        host: process.env.SES_HOST_URL,
         port,
         secure: port === 465,
-        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+        requireTLS: port !== 465, // never send the password or a sign-in link unencrypted
+        auth: { user: process.env.SMTP_USER_NAME, pass: process.env.SMTP_PASSWORD },
         pool: true,
         maxConnections: 3,
     });
@@ -58,11 +60,10 @@ export async function sendMail(m: Mail): Promise<boolean> {
     if (!mailConfigured()) return false;
     const to = (Array.isArray(m.to) ? m.to : m.to.split(",")).map((x) => x.trim()).filter(Boolean);
     if (!to.length) return false;
-    const hook = webhookUrl();
-    if (hook) return viaWebhook(hook, to, m);
-    const from = process.env.MAIL_FROM || process.env.SMTP_USER!;
+    if (!smtpConfigured()) return viaWebhook(webhookUrl(), to, m);
+    const from = process.env.SYSTEM_MAIL_FROM!;
     try {
-        await transport().sendMail({ from: m.fromName ? `"${m.fromName.replace(/"/g, "")}" <${from}>` : from, to, subject: m.subject, html: m.html, replyTo: m.replyTo });
+        await transport().sendMail({ from: `"${(m.fromName || "ScalePods").replace(/"/g, "")}" <${from}>`, to, subject: m.subject, html: m.html, replyTo: m.replyTo });
         return true;
     } catch (e) {
         console.error("[mailer]", (e as Error).message);

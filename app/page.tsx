@@ -287,7 +287,7 @@ export default function LandingPage() {
                                 >
                                     <Icon size={19} />
                                 </div>
-                                <div className="mb-2 text-[10px] font-semibold tracking-[0.14em]" style={{ color }}>
+                                <div className="mb-2 text-[10px] font-semibold tracking-[0.14em]" style={{ color: `color-mix(in srgb, ${color} 65%, rgb(var(--fg)))` }}>
                                     {tag}
                                 </div>
                                 <h3 className="mb-2 text-[16px] font-semibold tracking-[-0.02em]">{title}</h3>

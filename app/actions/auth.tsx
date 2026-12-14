@@ -160,7 +160,7 @@ export async function googleSignInAvailable(): Promise<boolean> {
 }
 
 /** Returns Google's sign-in address; Google sends the user back to /auth/callback. */
-export async function googleSignIn(next: string): Promise<{ url?: string; error?: string }> {
+export async function googleSignIn(next: string, intent: 'login' | 'signup' = 'login'): Promise<{ url?: string; error?: string }> {
     if (!(await allowed('google', 20, 5))) return { error: TOO_MANY };
     const sb = await serverClient();
     if (!sb) return { error: 'Google sign-in is not set up.' };
@@ -171,7 +171,7 @@ export async function googleSignIn(next: string): Promise<{ url?: string; error?
     const returnTo = sanitizeLocalRedirectPath(next, '/dashboard');
     const { data, error } = await sb.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: `${proto}://${host}/auth/callback?returnTo=${encodeURIComponent(returnTo)}`, skipBrowserRedirect: true, queryParams: { prompt: 'select_account' } },
+        options: { redirectTo: `${proto}://${host}/auth/callback?returnTo=${encodeURIComponent(returnTo)}${intent === 'signup' ? '&intent=signup' : ''}`, skipBrowserRedirect: true, queryParams: { prompt: 'select_account' } },
     });
     return error || !data.url ? { error: 'Could not start Google sign-in.' } : { url: data.url };
 }

@@ -15,6 +15,7 @@ const DENIED: Record<string, string> = {
     domain_limit_reached: "Your company has used all the accounts its plan allows, or its free allowance has run out. Ask your admin to upgrade, or contact support.",
     signup_blocked: "That Google account can't sign up. Use your work email; if you did, your company has reached its account limit.",
     cancelled: "Google sign-in was cancelled.",
+    no_account: "There is no ScalePods account for that Google address yet. Use \"Sign up with Google\" below to create one.",
     signin_failed: "Sign-in could not be completed. Please try again.",
 };
 

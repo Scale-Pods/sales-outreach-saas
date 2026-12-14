@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Inter } from "next/font/google";
 import "./globals.css";
 import "./saas.css";
 import "@/components/email/email.css";
@@ -6,6 +7,8 @@ import { AppDialogs } from "@/components/platform/dialogs";
 import { CookieConsent } from "@/components/legal/cookie-consent";
 import { AppThemeProvider } from "@/components/platform/theme";
 import { ScalePodsTooltipProvider } from "@/components/email/ui/Tooltip";
+
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 
 export const metadata: Metadata = {
     title: "ScalePods Sales OS | AI Outreach for Email, WhatsApp & Voice",
@@ -18,7 +21,7 @@ export default function RootLayout({
     children: React.ReactNode;
 }>) {
     return (
-        <html lang="en" className="antialiased" suppressHydrationWarning>
+        <html lang="en" className={`${inter.variable} antialiased`} suppressHydrationWarning>
             <body>
                 {/* tooltips used across the email channel (was the email app root layout) */}
                 <AppThemeProvider>
