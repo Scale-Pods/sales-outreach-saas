@@ -69,6 +69,31 @@ export interface WorkspaceEntitlements {
 
 const ENTITLED_STATUSES = new Set<SubscriptionStatus>(['active', 'authenticated', 'pending']);
 
+/**
+ * Returns true when a workspace still has paid-period entitlement:
+ * either an active/authenticated/pending subscription, or a cancelled
+ * subscription whose already-paid billing cycle has not yet ended.
+ */
+export function hasUnexpiredPaidPeriod(
+  sub: {
+    plan_slug?: string | null;
+    subscription_status?: string | null;
+    current_period_end?: string | null;
+  } | null | undefined,
+  now: Date = new Date()
+): boolean {
+  if (!sub) return false;
+  const planSlug = sub.plan_slug || 'free';
+  if (planSlug === 'free') return false;
+  const status = (sub.subscription_status || 'free') as SubscriptionStatus;
+  if (ENTITLED_STATUSES.has(status)) return true;
+  if (status === 'cancelled' && sub.current_period_end) {
+    const endMs = new Date(sub.current_period_end).getTime();
+    return Number.isFinite(endMs) && endMs > now.getTime();
+  }
+  return false;
+}
+
 export async function syncWorkspaceQuotasRow(
   workspaceId: string,
   effectiveSlug: BillingPlanSlug
@@ -159,7 +184,7 @@ export async function getWorkspaceEntitlements(
   };
 
   const subscribedPlan = BILLING_PLANS[subscription.plan_slug] || BILLING_PLANS.free;
-  const hasPaidEntitlement = ENTITLED_STATUSES.has(subscription.subscription_status);
+  const hasPaidEntitlement = hasUnexpiredPaidPeriod(subscription, now);
   const baseEffectivePlan = hasPaidEntitlement ? subscribedPlan : BILLING_PLANS.free;
   const activeOverride = overrideRes?.data;
   const overridePlan =

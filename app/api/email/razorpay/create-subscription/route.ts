@@ -8,6 +8,7 @@ import {
   isPaidPlanSlug,
 } from '@/lib/email/billing/plans';
 import { calculatePlanChangePreview } from '@/lib/email/billing/proration';
+import { hasUnexpiredPaidPeriod } from '@/lib/email/billing/quotas';
 import { enforceBillingRateLimit, isWorkspaceOwner } from '@/lib/email/billing/security';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { recordAuditLog } from '@/lib/email/audit-log';
@@ -83,29 +84,34 @@ export async function POST(request: NextRequest) {
       .eq('workspace_id', workspace.id)
       .maybeSingle();
 
-    const isActivePaid = Boolean(
-      existingSub &&
-        ['active', 'authenticated', 'pending'].includes(existingSub.subscription_status)
-    );
+    const isActivePaid = hasUnexpiredPaidPeriod(existingSub);
 
     const preview = await calculatePlanChangePreview(workspace.id, planSlug);
 
     if (isActivePaid && preview.action !== 'upgrade') {
+      const periodEndMsg = existingSub?.current_period_end
+        ? ` until ${new Date(existingSub.current_period_end).toLocaleDateString()}`
+        : '';
       return NextResponse.json(
         {
           success: false,
           code: 'SUBSCRIPTION_ALREADY_ACTIVE',
           error:
             preview.action === 'downgrade'
-              ? 'Use Schedule Downgrade to move to a lower tier at the end of your current billing cycle.'
-              : 'Workspace already has an active subscription on this plan.',
+              ? existingSub?.subscription_status === 'cancelled'
+                ? `Your subscription is already cancelled and remains active${periodEndMsg}.`
+                : 'Use Schedule Downgrade to move to a lower tier at the end of your current billing cycle.'
+              : `Workspace already has an active ${preview.current_plan.name} plan${periodEndMsg}.`,
         },
         { status: 409 }
       );
     }
 
     const isUpgradeReplacement = Boolean(
-      isActivePaid && preview.action === 'upgrade' && existingSub?.razorpay_subscription_id
+      isActivePaid &&
+        preview.action === 'upgrade' &&
+        existingSub?.razorpay_subscription_id &&
+        existingSub.subscription_status !== 'cancelled'
     );
 
     // Reuse recent unpaid 'created' subscription for non-upgrade fresh signups

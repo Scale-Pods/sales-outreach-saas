@@ -1,0 +1,257 @@
+import { createAdminClient } from '@/lib/email/supabase/admin';
+import { sendMail } from '@/lib/platform/mailer';
+import { logger } from '@/lib/email/logger';
+
+export type EngineHealthStatus = 'ok' | 'degraded' | 'down';
+
+export const HEALTH_OK_MAX_AGE_SECONDS = 5 * 60;
+export const HEALTH_DEGRADED_MAX_AGE_SECONDS = 15 * 60;
+const DEAD_MANS_SWITCH_LOCK_KEY = 'scalepods_dead_mans_switch_alert';
+const DEAD_MANS_SWITCH_COOLDOWN_SEC = 3600;
+
+export function computeTickBudgetMs(
+  rawEnvBudget: string | undefined = process.env.EMAIL_TICK_BUDGET_MS,
+  maxDurationSec: number = 300
+): number {
+  const maxAllowed = Math.max(5_000, Math.floor(maxDurationSec * 1000 * 0.8));
+  const parsed = Number(rawEnvBudget || 45_000);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return Math.min(45_000, maxAllowed);
+  }
+  return Math.max(5_000, Math.min(Math.floor(parsed), maxAllowed));
+}
+
+export function deriveSchedulerCallerId(headers: Headers): string {
+  const ua = (headers.get('user-agent') || '').toLowerCase();
+  if (ua.includes('scalepods-cloudflare-email-scheduler')) {
+    return 'cloudflare-email-scheduler';
+  }
+  if (ua.includes('scalepods-cloudflare-cron')) {
+    return 'cloudflare-legacy-pinger';
+  }
+  if (ua.includes('vercel-cron') || headers.get('x-vercel-cron')) {
+    return 'vercel-cron';
+  }
+  const explicit = (headers.get('x-scheduler-id') || '').toLowerCase().trim();
+  if (explicit === 'email-worker-daemon') {
+    return 'email-worker-daemon';
+  }
+  return 'manual-sync';
+}
+
+export function getProductionEnvAudit(): {
+  missing_required: string[];
+  url_warnings: Array<{ name: string; issue: string }>;
+} {
+  const missing: string[] = [];
+  const hasAny = (...names: string[]) =>
+    names.some((n) => Boolean((process.env[n] || '').trim()));
+
+  if (!hasAny('SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL')) missing.push('SUPABASE_URL');
+  if (!hasAny('SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SECRET_KEY')) {
+    missing.push('SUPABASE_SERVICE_ROLE_KEY');
+  }
+  if (!hasAny('ENCRYPTION_KEY')) missing.push('ENCRYPTION_KEY');
+  if (!hasAny('CRON_SECRET')) missing.push('CRON_SECRET');
+  if (!hasAny('UNSUBSCRIBE_TOKEN_SECRET', 'UNSUBSCRIBE_SECRET', 'NEXTAUTH_SECRET')) {
+    missing.push('UNSUBSCRIBE_TOKEN_SECRET');
+  }
+  if (!hasAny('OPS_ALERT_EMAIL', 'ENGINE_ALERT_EMAIL')) missing.push('OPS_ALERT_EMAIL');
+
+  const urlVars = [
+    'APP_PUBLIC_URL',
+    'NEXT_PUBLIC_APP_URL',
+    'NEXTAUTH_URL',
+    'SUPABASE_URL',
+    'NEXT_PUBLIC_SUPABASE_URL',
+    'GOOGLE_REDIRECT_URI',
+  ];
+  const urlWarnings: Array<{ name: string; issue: string }> = [];
+  for (const name of urlVars) {
+    const val = (process.env[name] || '').trim().toLowerCase();
+    if (!val) continue;
+    if (val.includes('vercel.app')) urlWarnings.push({ name, issue: 'contains vercel.app' });
+    else if (val.includes('localhost') || val.includes('127.0.0.1')) {
+      urlWarnings.push({ name, issue: 'contains localhost' });
+    } else if (val.includes('trycloudflare.com')) {
+      urlWarnings.push({ name, issue: 'contains trycloudflare.com' });
+    }
+  }
+
+  return { missing_required: missing, url_warnings: urlWarnings };
+}
+
+export function computeHealthStatus(
+  lastSeenAtIso: string | null | undefined,
+  now: Date = new Date()
+): { status: EngineHealthStatus; heartbeatAgeSeconds: number | null } {
+  if (!lastSeenAtIso) {
+    return { status: 'down', heartbeatAgeSeconds: null };
+  }
+  const ms = new Date(lastSeenAtIso).getTime();
+  if (!Number.isFinite(ms)) {
+    return { status: 'down', heartbeatAgeSeconds: null };
+  }
+  const ageSeconds = Math.max(0, Math.floor((now.getTime() - ms) / 1000));
+  if (ageSeconds < HEALTH_OK_MAX_AGE_SECONDS) {
+    return { status: 'ok', heartbeatAgeSeconds: ageSeconds };
+  }
+  if (ageSeconds < HEALTH_DEGRADED_MAX_AGE_SECONDS) {
+    return { status: 'degraded', heartbeatAgeSeconds: ageSeconds };
+  }
+  return { status: 'down', heartbeatAgeSeconds: ageSeconds };
+}
+
+export function detectMultipleSchedulers(
+  recentInstances: Array<{ id: string; seen_at: string }> | null | undefined,
+  now: Date = new Date()
+): string[] {
+  if (!Array.isArray(recentInstances)) return [];
+  const cutoffMs = now.getTime() - 2 * 60_000;
+  const activeIds = new Set<string>();
+  for (const entry of recentInstances) {
+    if (!entry?.id || !entry?.seen_at) continue;
+    const ms = new Date(entry.seen_at).getTime();
+    if (Number.isFinite(ms) && ms >= cutoffMs) {
+      activeIds.add(entry.id);
+    }
+  }
+  return Array.from(activeIds);
+}
+
+export async function maybeSendDeadMansSwitchAlert(
+  params: {
+    status: EngineHealthStatus;
+    lastSeenAt: string | null;
+    heartbeatAgeSeconds: number | null;
+  },
+  deps?: {
+    acquireLock?: () => Promise<boolean>;
+    sendAlert?: (payload: { subject: string; text: string; html: string }) => Promise<boolean>;
+    alertTo?: string;
+  }
+): Promise<{ alerted: boolean; reason?: string }> {
+  if (params.status !== 'down') {
+    return { alerted: false, reason: 'not_down' };
+  }
+
+  const alertTo = (deps?.alertTo ?? process.env.OPS_ALERT_EMAIL ?? process.env.ENGINE_ALERT_EMAIL ?? '').trim();
+  if (!alertTo) {
+    return { alerted: false, reason: 'no_ops_alert_email' };
+  }
+
+  let lockAcquired = false;
+  if (deps?.acquireLock) {
+    lockAcquired = await deps.acquireLock();
+  } else {
+    const admin = createAdminClient();
+    const { data, error } = await admin.rpc('try_acquire_worker_lock', {
+      p_lock_key: DEAD_MANS_SWITCH_LOCK_KEY,
+      p_ttl_seconds: DEAD_MANS_SWITCH_COOLDOWN_SEC,
+    });
+    if (error) {
+      return { alerted: false, reason: 'lock_error' };
+    }
+    lockAcquired = Boolean(data);
+  }
+
+  if (!lockAcquired) {
+    return { alerted: false, reason: 'cooldown_active' };
+  }
+
+  const lastSeenText = params.lastSeenAt || 'never';
+  const ageMins =
+    params.heartbeatAgeSeconds !== null ? `${Math.round(params.heartbeatAgeSeconds / 60)}m` : 'unknown';
+
+  const subject = '[ScalePods Alert] Email cron heartbeat is DOWN';
+  const text = `Automatic email sync & dispatch heartbeat is stale (${ageMins} since last run; last_seen_at=${lastSeenText}). Check Cloudflare Worker scalepods-email-scheduler and /api/email/health.`;
+  const html = `<p><strong>ScalePods Email Engine Alert</strong></p><p>The automatic email sync &amp; dispatch heartbeat is <strong>DOWN</strong>.</p><ul><li>Last seen: <code>${lastSeenText}</code></li><li>Age: <code>${ageMins}</code></li></ul><p>Check Cloudflare Worker <code>scalepods-email-scheduler</code> (<code>wrangler tail</code>) and Vercel logs.</p>`;
+
+  const ok = deps?.sendAlert
+    ? await deps.sendAlert({ subject, text, html })
+    : await sendMail({ purpose: 'alert', to: alertTo, subject, text, html }).catch((err) => {
+        logger.error({
+          service: 'email_health',
+          action: 'dead_mans_switch_send_failed',
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return false;
+      });
+
+  return { alerted: ok, reason: ok ? 'sent' : 'send_failed' };
+}
+
+export async function getEmailEngineHealth(options: {
+  includeDetails?: boolean;
+  triggerDeadMansSwitch?: boolean;
+} = {}) {
+  const admin = createAdminClient();
+  const { data: rows } = await admin
+    .schema('ops')
+    .from('worker_heartbeats')
+    .select('worker_name, status, last_seen_at, metadata')
+    .in('worker_name', ['cron_tick', 'reply_sync']);
+
+  const cronRow = (rows || []).find((r: any) => r.worker_name === 'cron_tick');
+  const syncRow = (rows || []).find((r: any) => r.worker_name === 'reply_sync');
+  const primary = cronRow || syncRow || null;
+
+  const { status: baseStatus, heartbeatAgeSeconds } = computeHealthStatus(primary?.last_seen_at);
+  const activeSchedulers = detectMultipleSchedulers((primary?.metadata as any)?.recent_instances);
+  const hasMultipleSchedulers = activeSchedulers.length > 1;
+  if (hasMultipleSchedulers) {
+    logger.warn({
+      service: 'email_health',
+      action: 'multiple_schedulers',
+      scheduler_ids: activeSchedulers,
+    });
+  }
+  const status: EngineHealthStatus =
+    baseStatus === 'ok' && hasMultipleSchedulers ? 'degraded' : baseStatus;
+  const reason = hasMultipleSchedulers ? 'multiple_schedulers' : undefined;
+
+  if (options.triggerDeadMansSwitch) {
+    await maybeSendDeadMansSwitchAlert({
+      status,
+      lastSeenAt: primary?.last_seen_at || null,
+      heartbeatAgeSeconds,
+    }).catch(() => {});
+  }
+
+  if (!options.includeDetails) {
+    return {
+      ok: status === 'ok',
+      status,
+      ...(reason ? { reason } : {}),
+      heartbeat_age_seconds: heartbeatAgeSeconds,
+    };
+  }
+
+  const { data: accs } = await admin
+    .from('email_accounts')
+    .select('id, last_synced_at')
+    .eq('is_active', true);
+
+  const nowMs = Date.now();
+  const staleAccounts = (accs || []).filter((a: any) => {
+    if (!a.last_synced_at) return true;
+    return nowMs - new Date(a.last_synced_at).getTime() > 15 * 60_000;
+  }).length;
+
+  return {
+    ok: status === 'ok',
+    status,
+    ...(reason ? { reason } : {}),
+    heartbeat_age_seconds: heartbeatAgeSeconds,
+    details: {
+      worker_name: primary?.worker_name || 'cron_tick',
+      worker_status: primary?.status || 'unknown',
+      last_seen_at: primary?.last_seen_at || null,
+      metadata: primary?.metadata || null,
+      active_accounts: (accs || []).length,
+      stale_accounts: staleAccounts,
+      active_schedulers: activeSchedulers,
+      env_audit: getProductionEnvAudit(),
+    },
+  };
+}

@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { BILLING_PLANS, BillingPlanConfig, BillingPlanSlug } from './plans';
-import { SubscriptionStatus } from './quotas';
+import { SubscriptionStatus, hasUnexpiredPaidPeriod } from './quotas';
 
 export interface PlanChangePreview {
   action: 'upgrade' | 'downgrade' | 'same' | 'new';
@@ -51,7 +51,7 @@ export async function calculatePlanChangePreview(
     .maybeSingle();
 
   const subStatus: SubscriptionStatus = (subRow?.subscription_status || 'free') as SubscriptionStatus;
-  const hasActivePaidSub = ['active', 'authenticated', 'pending'].includes(subStatus);
+  const hasActivePaidSub = hasUnexpiredPaidPeriod(subRow, now);
   const currentPlanSlug: BillingPlanSlug = hasActivePaidSub
     ? ((subRow?.plan_slug as BillingPlanSlug) || 'free')
     : 'free';

@@ -1,0 +1,14 @@
+name = "scalepods-email-scheduler"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+keep_vars = true
+
+[triggers]
+crons = ["* * * * *"]
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+# Secrets (APP_BASE_URL, CRON_SECRET, ALLOWED_APP_HOSTS) are set with `wrangler secret put`.
+# Never add [vars] for APP_BASE_URL or CRON_SECRET here.

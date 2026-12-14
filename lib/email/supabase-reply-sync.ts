@@ -56,8 +56,132 @@ export interface SupabaseSyncResult {
   syncedAccounts: number;
   repliesFound: number;
   bouncesFound: number;
+  backlogSkipped?: number;
+  timedOutBudget?: boolean;
   autoPausedCampaigns: string[];
   details: any[];
+}
+
+export function getReplyAutomationMaxAgeHours(): number {
+  const raw = Number(process.env.REPLY_AUTOMATION_MAX_AGE_HOURS || 24);
+  if (!Number.isFinite(raw) || raw < 1) return 24;
+  return Math.floor(raw);
+}
+
+export function isInboundMessageBacklog(
+  receivedAtIso: string | Date | null | undefined,
+  maxAgeHours: number = getReplyAutomationMaxAgeHours(),
+  now: Date = new Date()
+): boolean {
+  if (!receivedAtIso) return false;
+  const ts = receivedAtIso instanceof Date ? receivedAtIso.getTime() : new Date(receivedAtIso).getTime();
+  if (!Number.isFinite(ts)) return false;
+  return now.getTime() - ts > Math.max(1, maxAgeHours) * 3_600_000;
+}
+
+export type BackfillCursor =
+  | { kind: 'gmail'; beforeEpochSec: number; afterEpochSec: number; targetHistoryId: string }
+  | { kind: 'imap'; nextEndSeq: number; minEpochSec: number };
+
+export function parseBackfillCursor(rawCursor: string | null | undefined): BackfillCursor | null {
+  if (!rawCursor || typeof rawCursor !== 'string') return null;
+  if (rawCursor.startsWith('backfill:')) {
+    const [, beforeStr, afterStr, targetHistoryId] = rawCursor.split(':');
+    const beforeEpochSec = Number(beforeStr);
+    const afterEpochSec = Number(afterStr);
+    if (Number.isFinite(beforeEpochSec) && Number.isFinite(afterEpochSec) && targetHistoryId) {
+      return { kind: 'gmail', beforeEpochSec, afterEpochSec, targetHistoryId };
+    }
+    return null;
+  }
+  if (rawCursor.startsWith('imap_backfill:')) {
+    const [, endSeqStr, minEpochStr] = rawCursor.split(':');
+    const nextEndSeq = Number(endSeqStr);
+    const minEpochSec = Number(minEpochStr);
+    if (Number.isFinite(nextEndSeq) && nextEndSeq >= 1 && Number.isFinite(minEpochSec)) {
+      return { kind: 'imap', nextEndSeq, minEpochSec };
+    }
+    return null;
+  }
+  return null;
+}
+
+export function prioritizeInitialBatch<T extends { threadId?: string | null }>(
+  items: T[],
+  sentThreadIds: Set<string>,
+  limit: number
+): { selected: T[]; hasMore: boolean } {
+  const matched: T[] = [];
+  const other: T[] = [];
+  for (const item of items) {
+    if (item.threadId && sentThreadIds.has(item.threadId)) {
+      matched.push(item);
+    } else {
+      other.push(item);
+    }
+  }
+  const combined = [...matched, ...other];
+  return {
+    selected: combined.slice(0, limit),
+    hasMore: combined.length > limit,
+  };
+}
+
+export function computeInitialSyncWindowStart(
+  lastSyncedAt: string | null | undefined,
+  initialDays: number = 7,
+  now: Date = new Date()
+): Date {
+  if (lastSyncedAt) {
+    const parsed = new Date(lastSyncedAt);
+    if (Number.isFinite(parsed.getTime())) {
+      return parsed;
+    }
+  }
+  return new Date(now.getTime() - Math.max(1, initialDays) * 24 * 3600 * 1000);
+}
+
+export function isQuietTestAccount(account: {
+  email?: string | null;
+  smtp_host?: string | null;
+  imap_host?: string | null;
+}): boolean {
+  const fields = [account.email, account.smtp_host, account.imap_host];
+  return fields.some((v) => typeof v === 'string' && v.toLowerCase().includes('ethereal.email'));
+}
+
+export function computeSyncBackoffUntil(failureCount: number, now: Date = new Date()): string {
+  const expMinutes = Math.min(60, Math.pow(2, Math.max(0, Math.min(failureCount - 1, 6))));
+  return new Date(now.getTime() + expMinutes * 60_000).toISOString();
+}
+
+export function selectFairAccountsForSync<
+  T extends { last_synced_at?: string | null; sync_backoff_until?: string | null }
+>(
+  accounts: T[],
+  options: { now?: Date; maxAccounts?: number; ignoreBackoff?: boolean } = {}
+): T[] {
+  const nowMs = (options.now || new Date()).getTime();
+  const eligible = options.ignoreBackoff
+    ? [...accounts]
+    : accounts.filter((acc) => {
+        if (!acc.sync_backoff_until) return true;
+        const untilMs = new Date(acc.sync_backoff_until).getTime();
+        return !Number.isFinite(untilMs) || untilMs <= nowMs;
+      });
+
+  eligible.sort((a, b) => {
+    const aMs = a.last_synced_at ? new Date(a.last_synced_at).getTime() : 0;
+    const bMs = b.last_synced_at ? new Date(b.last_synced_at).getTime() : 0;
+    const normA = Number.isFinite(aMs) ? aMs : 0;
+    const normB = Number.isFinite(bMs) ? bMs : 0;
+    return normA - normB;
+  });
+
+  if (options.maxAccounts && options.maxAccounts > 0) {
+    return eligible.slice(0, options.maxAccounts);
+  }
+  return eligible;
 }
 
 export function extractCleanEmail(raw: string | undefined | null): string {
@@ -584,6 +708,43 @@ export async function processIncomingSupabaseMessage(params: {
       timestamp: Date.now(),
     });
 
+    // 3b. Catch-up backlog guard: ingest into Unibox & stop_on_reply, but NEVER trigger AI/alerts for old backlog
+    const maxAgeHours = getReplyAutomationMaxAgeHours();
+    if (isInboundMessageBacklog(receivedAt, maxAgeHours)) {
+      if (insertedMsgId) {
+        const { error: markErr } = await admin
+          .from('messages')
+          .update({
+            ai_triage_status: 'backlog',
+            ai_triage_reason: `exceeded_max_age_hours:${maxAgeHours}`,
+          })
+          .eq('id', insertedMsgId);
+        if (markErr && markErr.code !== '42703') {
+          logger.warn({
+            service: 'reply_sync',
+            action: 'backlog_mark_error',
+            message_id: insertedMsgId,
+            error: markErr.message,
+          });
+        }
+      }
+      logger.info({
+        service: 'reply_sync',
+        action: 'backlog_guard_skipped',
+        workspace_id: account.workspace_id,
+        account_id: account.id,
+        message_id: insertedMsgId || messageId,
+        received_at: receivedAt,
+        max_age_hours: maxAgeHours,
+      });
+      return {
+        type: 'replied',
+        leadId: matchedLead.id,
+        campaignId: matchedLead.campaign_id,
+        reason: 'backlog_exceeded_max_age_hours',
+      };
+    }
+
     // 4. Stage 1 & Stage 2 Two-Stage Inbound Triage
     let detectedIntentForSubseq: string | null = null;
     let aiSummaryForNotif: string | null = null;
@@ -884,6 +1045,9 @@ export async function runSupabaseReplySync(options?: {
   limitPerAccount?: number;
   perAccountTimeoutMs?: number;
   concurrency?: number;
+  maxAccounts?: number;
+  deadlineMs?: number;
+  ignoreBackoff?: boolean;
 }): Promise<SupabaseSyncResult> {
   const globalObj = globalThis as any;
   if (globalObj[GLOBAL_SYNC_LOCK_KEY]) {
@@ -918,13 +1082,21 @@ export async function runSupabaseReplySync(options?: {
       query = query.eq('id', options.accountId);
     }
 
-    const { data: accounts, error: accErr } = await query;
-    if (accErr || !accounts || accounts.length === 0) {
+    const { data: rawAccounts, error: accErr } = await query.order('last_synced_at', {
+      ascending: true,
+      nullsFirst: true,
+    });
+    const accounts = selectFairAccountsForSync(rawAccounts || [], {
+      maxAccounts: options?.maxAccounts,
+      ignoreBackoff: options?.ignoreBackoff || Boolean(options?.accountId),
+    });
+    if (accErr || accounts.length === 0) {
       return {
         success: true,
         syncedAccounts: 0,
         repliesFound: 0,
         bouncesFound: 0,
+        backlogSkipped: 0,
         autoPausedCampaigns: [],
         details: [],
       };
@@ -932,6 +1104,9 @@ export async function runSupabaseReplySync(options?: {
 
     let repliesFound = 0;
     let bouncesFound = 0;
+    let backlogSkipped = 0;
+    let timedOutBudget = false;
+    let syncedAccountsCount = 0;
     const autoPausedCampaigns: string[] = [];
     const details: any[] = [];
     const limit = options?.limitPerAccount || 25;
@@ -942,11 +1117,20 @@ export async function runSupabaseReplySync(options?: {
       try {
         const internalAccount = buildInternalAccountRecord(account);
 
-        const lastSyncedTs = account.last_synced_at
-          ? new Date(account.last_synced_at)
-          : new Date(Date.now() - 24 * 3600 * 1000); // Default to last 24h
+        const lastSyncedTs = computeInitialSyncWindowStart(account.last_synced_at, 7);
 
-        let newHistoryId: string | undefined = undefined;
+        let newHistoryId: string | null | undefined = undefined;
+
+        const { data: sentThreadRows } = await admin
+          .from('messages')
+          .select('thread_key')
+          .eq('workspace_id', account.workspace_id)
+          .eq('direction', 'outbound')
+          .order('received_at', { ascending: false })
+          .limit(500);
+        const sentThreadIds = new Set<string>(
+          (sentThreadRows || []).map((r: any) => String(r.thread_key || '')).filter(Boolean)
+        );
 
         if (internalAccount.auth_type === 'oauth') {
           const syncGmailInbox = async (forceRefresh = false): Promise<void> => {
@@ -956,22 +1140,30 @@ export async function runSupabaseReplySync(options?: {
             const { gmail } = await getFreshGmailClientForAccount(account);
             const messageIdsSet = new Set<string>();
             let activeHistoryId = account.gmail_history_id as string | null;
+            const parsedBackfill = parseBackfillCursor(activeHistoryId);
+            const gmailBackfill = parsedBackfill?.kind === 'gmail' ? parsedBackfill : null;
+            const historyCursorToCheck = gmailBackfill
+              ? gmailBackfill.targetHistoryId
+              : parsedBackfill
+              ? null
+              : activeHistoryId;
 
-            // Prefer users.history.list using gmail_history_id incremental cursor with pagination
-            if (activeHistoryId) {
+            let latestHistoryIdFromHistory: string | undefined = undefined;
+            if (historyCursorToCheck) {
               try {
                 let pageToken: string | undefined = undefined;
                 let pagesFetched = 0;
                 do {
                   const histRes: any = await gmail.users.history.list({
                     userId: 'me',
-                    startHistoryId: activeHistoryId,
+                    startHistoryId: historyCursorToCheck,
                     historyTypes: ['messageAdded'],
                     maxResults: 100,
                     pageToken,
                   });
                   if (histRes.data.historyId) {
-                    newHistoryId = histRes.data.historyId;
+                    latestHistoryIdFromHistory = histRes.data.historyId;
+                    if (!gmailBackfill) newHistoryId = histRes.data.historyId;
                   }
                   if (histRes.data.history) {
                     for (const h of histRes.data.history) {
@@ -990,7 +1182,7 @@ export async function runSupabaseReplySync(options?: {
                   throw histErr;
                 }
                 console.warn(
-                  `Gmail historyId ${activeHistoryId} expired or invalid, falling back to timestamp sync:`,
+                  `Gmail historyId ${historyCursorToCheck} expired or invalid, falling back to timestamp sync:`,
                   histErr.message
                 );
                 activeHistoryId = null;
@@ -998,22 +1190,39 @@ export async function runSupabaseReplySync(options?: {
               }
             }
 
-            // Fallback if no history ID or expired historyId
-            if (!activeHistoryId) {
-              const afterSeconds = Math.floor(lastSyncedTs.getTime() / 1000);
+            let oldestFetchedEpochSec: number | null = null;
+            if (!activeHistoryId || gmailBackfill) {
+              const afterSeconds = gmailBackfill
+                ? gmailBackfill.afterEpochSec
+                : Math.floor(lastSyncedTs.getTime() / 1000);
+              const beforeClause = gmailBackfill ? ` before:${gmailBackfill.beforeEpochSec}` : '';
               const listRes = await gmail.users.messages.list({
                 userId: 'me',
-                q: `in:inbox after:${afterSeconds}`,
-                maxResults: limit,
+                q: `in:inbox after:${afterSeconds}${beforeClause}`,
+                maxResults: limit * 2,
               });
-              for (const m of listRes.data.messages || []) {
+              const rawMsgs = (listRes.data.messages || []).filter((m: any) => Boolean(m.id));
+              const { selected, hasMore } = prioritizeInitialBatch(rawMsgs, sentThreadIds, limit);
+              for (const m of selected) {
                 if (m.id) messageIdsSet.add(m.id);
               }
 
-              try {
-                const profile = await gmail.users.getProfile({ userId: 'me' });
-                newHistoryId = profile.data.historyId || undefined;
-              } catch (_) {}
+              let targetHistId = latestHistoryIdFromHistory || gmailBackfill?.targetHistoryId;
+              if (!targetHistId) {
+                try {
+                  const profile = await gmail.users.getProfile({ userId: 'me' });
+                  targetHistId = profile.data.historyId || undefined;
+                } catch (_) {}
+              }
+
+              if ((hasMore || Boolean(listRes.data.nextPageToken)) && targetHistId) {
+                const fallbackBefore = gmailBackfill
+                  ? Math.max(afterSeconds + 1, gmailBackfill.beforeEpochSec - 1)
+                  : Math.floor(Date.now() / 1000);
+                newHistoryId = `backfill:${fallbackBefore}:${afterSeconds}:${targetHistId}`;
+              } else if (targetHistId) {
+                newHistoryId = targetHistId;
+              }
             }
 
             const messageIds = Array.from(messageIdsSet);
@@ -1036,6 +1245,16 @@ export async function runSupabaseReplySync(options?: {
                 const inReplyTo = getHeader('in-reply-to') || null;
                 const references = getHeader('references') || null;
                 const { text, html } = extractGmailPayloadBodies(detail.data.payload);
+
+                if (detail.data.internalDate) {
+                  const msgEpochSec = Math.floor(parseInt(detail.data.internalDate, 10) / 1000);
+                  if (
+                    Number.isFinite(msgEpochSec) &&
+                    (oldestFetchedEpochSec === null || msgEpochSec < oldestFetchedEpochSec)
+                  ) {
+                    oldestFetchedEpochSec = msgEpochSec;
+                  }
+                }
 
                 const res = await processIncomingSupabaseMessage({
                   account,
@@ -1066,6 +1285,11 @@ export async function runSupabaseReplySync(options?: {
               } catch (msgErr) {
                 console.warn(`Error fetching Gmail message ${msgId}:`, msgErr);
               }
+            }
+
+            if (typeof newHistoryId === 'string' && newHistoryId.startsWith('backfill:') && oldestFetchedEpochSec !== null) {
+              const [, , afterStr, targetHist] = newHistoryId.split(':');
+              newHistoryId = `backfill:${oldestFetchedEpochSec}:${afterStr}:${targetHist}`;
             }
           };
 
@@ -1102,8 +1326,15 @@ export async function runSupabaseReplySync(options?: {
                 const mailbox = client.mailbox;
                 if (mailbox && mailbox.exists > 0) {
                   const total = mailbox.exists;
-                  const startSeq = Math.max(1, total - limit + 1);
-                  const range = `${startSeq}:${total}`;
+                  const parsedImapCursor = parseBackfillCursor(account.gmail_history_id);
+                  const imapBackfill = parsedImapCursor?.kind === 'imap' ? parsedImapCursor : null;
+                  const minEpochSec = imapBackfill
+                    ? imapBackfill.minEpochSec
+                    : Math.floor(lastSyncedTs.getTime() / 1000);
+                  const endSeq = imapBackfill ? Math.min(total, imapBackfill.nextEndSeq) : total;
+                  const startSeq = Math.max(1, endSeq - limit + 1);
+                  const range = `${startSeq}:${endSeq}`;
+                  let sawInWindowMessage = false;
 
                   for await (const msg of client.fetch(range, {
                     envelope: true,
@@ -1113,6 +1344,23 @@ export async function runSupabaseReplySync(options?: {
                   })) {
                     const envelope = msg.envelope;
                     if (!envelope) continue;
+
+                    const rawMsgDate =
+                      msg.internalDate instanceof Date
+                        ? msg.internalDate
+                        : typeof msg.internalDate === 'string'
+                        ? new Date(msg.internalDate)
+                        : envelope.date instanceof Date
+                        ? envelope.date
+                        : null;
+                    if (
+                      rawMsgDate &&
+                      Number.isFinite(rawMsgDate.getTime()) &&
+                      rawMsgDate.getTime() < minEpochSec * 1000
+                    ) {
+                      continue;
+                    }
+                    sawInWindowMessage = true;
 
                     let fromStr = envelope.from?.[0]
                       ? `${envelope.from[0].name || ''} <${envelope.from[0].address || ''}>`.trim()
@@ -1169,6 +1417,12 @@ export async function runSupabaseReplySync(options?: {
                       details.push({ accountEmail: account.email, ...res });
                     }
                   }
+
+                  if (startSeq > 1 && sawInWindowMessage) {
+                    newHistoryId = `imap_backfill:${startSeq - 1}:${minEpochSec}`;
+                  } else if (imapBackfill) {
+                    newHistoryId = null;
+                  }
                 }
               } finally {
                 lock.release();
@@ -1215,18 +1469,30 @@ export async function runSupabaseReplySync(options?: {
           }
         }
 
-        // Update last_synced_at and gmail_history_id cursor
-        const updateCursor: any = { last_synced_at: new Date().toISOString() };
-        if (newHistoryId) {
+        // Update last_synced_at, clear sync error/backoff, and persist gmail_history_id cursor
+        const updateCursor: any = {
+          last_synced_at: new Date().toISOString(),
+          last_sync_error: null,
+          sync_failure_count: 0,
+          sync_backoff_until: null,
+        };
+        if (newHistoryId !== undefined) {
           updateCursor.gmail_history_id = newHistoryId;
         }
-        await admin
+        const { error: curErr } = await admin
           .from('email_accounts')
           .update(updateCursor)
           .eq('id', account.id);
+        if (curErr && curErr.code === '42703') {
+          const fallbackCursor: any = { last_synced_at: updateCursor.last_synced_at };
+          if (newHistoryId) fallbackCursor.gmail_history_id = newHistoryId;
+          await admin.from('email_accounts').update(fallbackCursor).eq('id', account.id);
+        }
+        syncedAccountsCount++;
       } catch (accErr: any) {
         const cleanErr = sanitizeTransportError(accErr);
         const cat = classifyTransportError(accErr);
+        const nextFailureCount = Number(account.sync_failure_count || 0) + 1;
         if (
           accErr instanceof GoogleReconnectRequiredError ||
           isInvalidGrantError(accErr) ||
@@ -1238,19 +1504,45 @@ export async function runSupabaseReplySync(options?: {
             cleanErr || 'Google OAuth authorization expired or revoked (invalid_grant).',
             account.workspace_id
           );
+          await admin
+            .from('email_accounts')
+            .update({ last_sync_error: cleanErr || 'invalid_grant' })
+            .eq('id', account.id)
+            .then(() => {}, () => {});
           details.push({
             accountEmail: account.email,
             type: 'needs_reconnect',
             error: cleanErr || 'invalid_grant',
           });
         } else {
-          logger.error({
+          const backoffUntil = computeSyncBackoffUntil(nextFailureCount);
+          const { error: errUpd } = await admin
+            .from('email_accounts')
+            .update({
+              last_sync_error: cleanErr || accErr?.message || 'Account sync failed',
+              sync_failure_count: nextFailureCount,
+              sync_backoff_until: backoffUntil,
+            })
+            .eq('id', account.id);
+          if (errUpd && errUpd.code === '42703') {
+            await admin
+              .from('email_accounts')
+              .update({ last_error: cleanErr || accErr?.message || 'Account sync failed' })
+              .eq('id', account.id);
+          }
+          const logPayload = {
             service: 'reply_sync',
-            action: 'account_sync_error',
+            action: isQuietTestAccount(account) ? 'test_account_sync_backoff' : 'account_sync_error',
             workspace_id: account.workspace_id,
             account_id: account.id,
             error: accErr?.message || 'Account sync failed',
-          });
+            backoff_until: backoffUntil,
+          };
+          if (isQuietTestAccount(account)) {
+            logger.info(logPayload);
+          } else {
+            logger.error(logPayload);
+          }
           details.push({
             accountEmail: account.email,
             type: 'error',
@@ -1262,6 +1554,10 @@ export async function runSupabaseReplySync(options?: {
 
     let nextIdx = 0;
     const runAccountWithTimeout = async (account: any) => {
+      if (options?.deadlineMs && Date.now() >= options.deadlineMs) {
+        timedOutBudget = true;
+        return;
+      }
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         await Promise.race([
@@ -1274,6 +1570,17 @@ export async function runSupabaseReplySync(options?: {
           }),
         ]);
       } catch (timeoutErr: any) {
+        const nextFailureCount = Number(account.sync_failure_count || 0) + 1;
+        const backoffUntil = computeSyncBackoffUntil(nextFailureCount);
+        await admin
+          .from('email_accounts')
+          .update({
+            last_sync_error: timeoutErr?.message || 'Account sync timed out',
+            sync_failure_count: nextFailureCount,
+            sync_backoff_until: backoffUntil,
+          })
+          .eq('id', account.id)
+          .then(() => {}, () => {});
         details.push({
           accountEmail: account.email,
           type: 'timeout',
@@ -1287,6 +1594,10 @@ export async function runSupabaseReplySync(options?: {
     await Promise.all(
       Array.from({ length: workerCount }, async () => {
         while (nextIdx < accounts.length) {
+          if (options?.deadlineMs && Date.now() >= options.deadlineMs) {
+            timedOutBudget = true;
+            break;
+          }
           const current = accounts[nextIdx++];
           await runAccountWithTimeout(current);
         }
@@ -1302,15 +1613,19 @@ export async function runSupabaseReplySync(options?: {
     logger.info({
       service: 'reply_sync',
       action: 'sync_pass_complete',
-      synced_accounts: accounts.length,
+      synced_accounts: syncedAccountsCount,
       replies_found: repliesFound,
       bounces_found: bouncesFound,
+      backlog_skipped: backlogSkipped,
+      timed_out_budget: timedOutBudget,
     });
     return {
       success: true,
-      syncedAccounts: accounts.length,
+      syncedAccounts: syncedAccountsCount,
       repliesFound,
       bouncesFound,
+      backlogSkipped,
+      timedOutBudget,
       autoPausedCampaigns,
       details,
     };

@@ -1,4 +1,9 @@
 -- =====================================================================================
+-- NOTE (2026-12-14): SUPERSEDED — DO NOT APPLY IN PRODUCTION.
+-- This pg_cron/pg_net migration is NOT the production scheduler. Production scheduling
+-- uses our Cloudflare Workers cron (`cloudflare/email-scheduler/`) + daily Vercel
+-- safety-net cron (`vercel.json`) calling `POST /api/email/cron/tick`.
+-- =====================================================================================
 -- EMAIL 042 · Email engine timer (email channel merged into the app, 2026-12-07)
 --
 -- The email channel's background work (campaign sending, reply sync, deliverability agent,

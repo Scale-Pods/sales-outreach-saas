@@ -1,0 +1,204 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import DOMPurify from 'isomorphic-dompurify';
+
+const ALLOWED_TAGS = [
+  'p',
+  'br',
+  'b',
+  'strong',
+  'i',
+  'em',
+  'u',
+  'a',
+  'ul',
+  'ol',
+  'li',
+  'blockquote',
+  'div',
+  'span',
+  'pre',
+  'code',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'table',
+  'thead',
+  'tbody',
+  'tr',
+  'td',
+  'th',
+  'hr',
+];
+
+function splitQuotedPlainText(text: string): { main: string; quoted: string | null } {
+  if (!text) return { main: '', quoted: null };
+  const lines = text.split(/\r?\n/);
+  const quoteIdx = lines.findIndex((line, idx) => {
+    if (idx === 0) return false;
+    const trimmed = line.trim();
+    if (/^On .+ wrote:\s*$/i.test(trimmed)) return true;
+    if (/^-{2,}\s*Original Message\s*-{2,}$/i.test(trimmed)) return true;
+    if (trimmed.startsWith('>') && lines.slice(idx, idx + 2).every((l) => l.trim().startsWith('>'))) {
+      return true;
+    }
+    return false;
+  });
+  if (quoteIdx === -1) return { main: text, quoted: null };
+  const main = lines.slice(0, quoteIdx).join('\n').trimEnd();
+  const quoted = lines.slice(quoteIdx).join('\n').trim();
+  return { main: main || text, quoted: quoted || null };
+}
+
+function sanitizeEmailHtml(rawHtml: string): string {
+  return DOMPurify.sanitize(rawHtml, {
+    ALLOWED_TAGS,
+    ALLOWED_ATTR: ['href', 'target', 'rel', 'colspan', 'rowspan'],
+    FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form'],
+  });
+}
+
+function renderDomNode(node: ChildNode, key: string): React.ReactNode {
+  if (node.nodeType === 3) {
+    return node.textContent;
+  }
+  if (node.nodeType !== 1) return null;
+
+  const el = node as Element;
+  const tag = el.tagName.toLowerCase();
+  const children = Array.from(el.childNodes).map((c, idx) => renderDomNode(c, `${key}-${idx}`));
+
+  if (tag === 'br') return <br key={key} />;
+  if (tag === 'hr') return <hr key={key} className="my-2 border-line" />;
+
+  if (tag === 'a') {
+    const rawHref = el.getAttribute('href') || '';
+    const safeHref = /^https?:\/\/|^mailto:/i.test(rawHref.trim()) ? rawHref.trim() : '#';
+    return (
+      <a
+        key={key}
+        href={safeHref}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-brand underline underline-offset-2 break-all hover:opacity-85"
+      >
+        {children}
+      </a>
+    );
+  }
+
+  if (tag === 'blockquote') {
+    return (
+      <blockquote key={key} className="my-2 border-l-2 border-line pl-3 text-fg-3">
+        {children}
+      </blockquote>
+    );
+  }
+
+  if (tag === 'ul') return <ul key={key} className="list-disc pl-5 my-1.5 space-y-0.5">{children}</ul>;
+  if (tag === 'ol') return <ol key={key} className="list-decimal pl-5 my-1.5 space-y-0.5">{children}</ol>;
+  if (tag === 'li') return <li key={key}>{children}</li>;
+  if (tag === 'p') return <p key={key} className="my-1.5 leading-relaxed">{children}</p>;
+  if (tag === 'pre') return <pre key={key} className="my-2 p-2.5 rounded-lg bg-surface-2 overflow-x-auto text-[11px] font-mono">{children}</pre>;
+  if (tag === 'code') return <code key={key} className="px-1 py-0.5 rounded bg-surface-2 text-[11px] font-mono">{children}</code>;
+  if (tag === 'b' || tag === 'strong') return <strong key={key} className="font-semibold text-fg">{children}</strong>;
+  if (tag === 'i' || tag === 'em') return <em key={key}>{children}</em>;
+  if (tag === 'u') return <u key={key}>{children}</u>;
+  if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
+    return <div key={key} className="font-semibold text-fg my-1.5">{children}</div>;
+  }
+  if (tag === 'table') return <table key={key} className="w-full max-w-full border-collapse my-2 text-xs">{children}</table>;
+  if (tag === 'thead' || tag === 'tbody') return <React.Fragment key={key}>{children}</React.Fragment>;
+  if (tag === 'tr') return <tr key={key} className="border-b border-line/60">{children}</tr>;
+  if (tag === 'th' || tag === 'td') return <td key={key} className="py-1 px-1.5 align-top">{children}</td>;
+
+  return <div key={key} className="leading-relaxed">{children}</div>;
+}
+
+export function UniboxMessageBody({
+  bodyHtml,
+  bodyText,
+  direction,
+}: {
+  bodyHtml?: string | null;
+  bodyText?: string | null;
+  direction: 'inbound' | 'outbound' | string;
+}) {
+  const [showQuoted, setShowQuoted] = useState(false);
+  const [viewOriginal, setViewOriginal] = useState(false);
+
+  const sanitizedHtml = useMemo(() => {
+    if (!bodyHtml) return '';
+    return sanitizeEmailHtml(bodyHtml);
+  }, [bodyHtml]);
+
+  const { main: mainText, quoted: quotedText } = useMemo(
+    () => splitQuotedPlainText(bodyText || ''),
+    [bodyText]
+  );
+
+  const parsedNodes = useMemo(() => {
+    if (!sanitizedHtml || typeof DOMParser === 'undefined') return null;
+    try {
+      const doc = new DOMParser().parseFromString(sanitizedHtml, 'text/html');
+      return Array.from(doc.body.childNodes).map((n, idx) => renderDomNode(n, `n-${idx}`));
+    } catch {
+      return null;
+    }
+  }, [sanitizedHtml]);
+
+  const originalSrcDoc = useMemo(() => {
+    if (!sanitizedHtml) return '';
+    return `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:12px;font-family:system-ui,-apple-system,sans-serif;font-size:13px;line-height:1.5;background:#ffffff;color:#111827;}</style></head><body>${sanitizedHtml}</body></html>`;
+  }, [sanitizedHtml]);
+
+  const textClass = direction === 'outbound' ? 'text-fg' : 'text-fg';
+
+  return (
+    <div className={`text-[13px] leading-relaxed break-words ${textClass}`}>
+      {sanitizedHtml && (
+        <div className="flex justify-end mb-1.5">
+          <button
+            type="button"
+            onClick={() => setViewOriginal((v) => !v)}
+            className="text-[10.5px] font-medium text-fg-3 hover:text-fg underline underline-offset-2"
+          >
+            {viewOriginal ? 'Dark adapted view' : 'View original'}
+          </button>
+        </div>
+      )}
+
+      {viewOriginal && sanitizedHtml ? (
+        <iframe
+          title="Original email content"
+          srcDoc={originalSrcDoc}
+          sandbox=""
+          className="w-full min-h-[220px] rounded-lg border border-line bg-white"
+        />
+      ) : parsedNodes && parsedNodes.length > 0 ? (
+        <div className="space-y-1">{parsedNodes}</div>
+      ) : (
+        <div className="whitespace-pre-wrap">{mainText || '(No text content)'}</div>
+      )}
+
+      {quotedText && !viewOriginal && (
+        <div className="mt-2">
+          <button
+            type="button"
+            onClick={() => setShowQuoted((v) => !v)}
+            className="px-2 py-0.5 rounded bg-surface-2 border border-line text-[10.5px] font-medium text-fg-3 hover:text-fg transition-colors"
+          >
+            {showQuoted ? 'Hide quoted text' : 'Show quoted text'}
+          </button>
+          {showQuoted && (
+            <div className="mt-2 pl-3 border-l-2 border-line text-xs text-fg-3 whitespace-pre-wrap">
+              {quotedText}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
