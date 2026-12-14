@@ -2,8 +2,6 @@
 
 import crypto from 'crypto';
 import { cookies, headers } from 'next/headers';
-import { comparePassword } from '@/lib/auth-utils';
-import { getDemoUser } from '@/lib/demo-auth';
 import { SupabaseError, auth, ensureWorkspace, supabaseConfigured } from '@/lib/supabase/admin';
 import { emailSignInConfigured, endSupabaseSession, serverClient, startSupabaseSession } from '@/lib/platform/supabase-session';
 import { appSessionCookie } from '@/lib/platform/app-session';
@@ -60,48 +58,25 @@ export async function login(prevState: any, formData: FormData) {
     if (!(await allowed('login', 10, 5, email))) return { error: TOO_MANY };
 
     try {
-        const demo = getDemoUser(email);
-        const demoOk = demo ? await comparePassword(password, demo.password_hash) : false;
-
-        if (supabaseConfigured()) {
-            let user: { id: string; email: string; name: string } | null = null;
-            try {
-                const u = await auth.signIn(email, password);
-                user = { id: u.id, email: u.email, name: u.user_metadata?.name || email.split('@')[0] };
-            } catch (e) {
-                if (!demoOk) {
-                    if (e instanceof SupabaseError && e.status >= 500) return { error: 'Sign-in service unavailable, try again.' };
-                    if (e instanceof SupabaseError && (e.code === 'email_not_confirmed' || /not confirmed/i.test(e.message))) {
-                        const u = await auth.findUserByEmail(email);
-                        if (u && (await sendVerification(u.id, email))) return { error: 'Confirm your email first. We just sent you a new link.' };
-                        return { error: 'Confirm your email first, using the link we sent you.' };
-                    }
-                    return { error: 'Invalid email or password' };
-                }
+        if (!supabaseConfigured()) return { error: 'Sign-in is not set up.' };
+        let user: { id: string; email: string; name: string };
+        try {
+            const u = await auth.signIn(email, password);
+            user = { id: u.id, email: u.email, name: u.user_metadata?.name || email.split('@')[0] };
+        } catch (e) {
+            if (e instanceof SupabaseError && e.status >= 500) return { error: 'Sign-in service unavailable, try again.' };
+            if (e instanceof SupabaseError && (e.code === 'email_not_confirmed' || /not confirmed/i.test(e.message))) {
+                const u = await auth.findUserByEmail(email);
+                if (u && (await sendVerification(u.id, email))) return { error: 'Confirm your email first. We just sent you a new link.' };
+                return { error: 'Confirm your email first, using the link we sent you.' };
             }
-            // The built-in demo account gets a real Supabase user + workspace on first sign-in.
-            if (!user && demoOk && demo) {
-                try {
-                    const u = await auth.createUser(email, password, demo.name);
-                    user = { id: u.id, email, name: demo.name };
-                } catch (e) {
-                    if (!isDuplicate(e)) throw e;
-                    const u = await auth.findUserByEmail(email);
-                    if (!u) return { error: 'Invalid email or password' };
-                    user = { id: u.id, email, name: demo.name };
-                }
-            }
-            if (!user) return { error: 'Invalid email or password' };
-            const access = await checkAdmission(user.email, user.id);
-            if (!access.allowed) return { error: access.reason || 'This account cannot sign in.' };
-            const workspaceId = await ensureWorkspace(user.id, `${user.name}'s workspace`);
-            await startSession({ userId: user.id, email: user.email, name: user.name, workspaceId });
-            await startSupabaseSession(email, password, workspaceId); // email channel (Supabase Auth)
-            return { success: true };
+            return { error: 'Invalid email or password' };
         }
-
-        if (!demo || !demoOk) return { error: 'Invalid email or password' };
-        await startSession({ userId: demo.id, email: demo.email, name: demo.name });
+        const access = await checkAdmission(user.email, user.id);
+        if (!access.allowed) return { error: access.reason || 'This account cannot sign in.' };
+        const workspaceId = await ensureWorkspace(user.id, `${user.name}'s workspace`);
+        await startSession({ userId: user.id, email: user.email, name: user.name, workspaceId });
+        await startSupabaseSession(email, password, workspaceId); // email channel (Supabase Auth)
         return { success: true };
     } catch (err) {
         console.error('Login error:', err);
@@ -215,7 +190,7 @@ export async function forgotPassword(prevState: any, formData: FormData) {
     if (!supabaseConfigured() || !canDeliverLinks()) return { error: 'Password reset is unavailable right now. Contact support.' };
 
     try {
-        const found = getDemoUser(email) ? null : await auth.findUserByEmail(email);
+        const found = await auth.findUserByEmail(email);
         if (found) {
             const nonce = crypto.randomUUID();
             await auth.patchMetadata(found.id, { pw_reset: nonce });

@@ -246,13 +246,6 @@ export default function LandingPage() {
                                 <Logo size={44} />
                             </div>
                             <AuthForms defaultMode="login" />
-                            <div
-                                className="mt-7 flex items-center justify-center gap-2 border-t pt-5 text-[11px]"
-                                style={{ borderColor: "rgb(var(--tint) / 0.07)", color: "rgb(var(--fg-3))" }}
-                            >
-                                <span className="h-1.5 w-1.5 rounded-full" style={{ background: GREEN }} />
-                                Secure demo workspace · No setup required
-                            </div>
                         </div>
                     </div>
                 </div>

@@ -3,7 +3,7 @@
  * n8n workflows: call scheduler, live-call monitor, call analysis and knowledge base.
  *
  * Env:
- *   APP_PUBLIC_URL         public https address of this app, reachable by Vapi (e.g. https://app.scalepods.co)
+ *   APP_PUBLIC_URL         public https address of this app, reachable by Vapi (https://sales.scalepods.tech)
  *   VOICE_WEBHOOK_SECRET   shared secret Vapi sends in the x-scalepods-secret header (falls back to N8N_VOICE_WEBHOOK_SECRET)
  *   VOICE_ENGINE_SECRET    protects /api/voice/engine/tick (for an external cron such as Supabase pg_cron)
  *   VOICE_ENGINE_WORKER    "on" = run the scheduler + monitor loops inside this server process

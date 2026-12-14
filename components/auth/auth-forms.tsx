@@ -225,18 +225,6 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
                 </p>
             </div>
 
-            {mode === 'login' && (
-                <div style={{
-                    padding: '10px 12px', borderRadius: 10, marginBottom: 16,
-                    background: 'rgba(0,102,255,0.08)', border: '1px solid rgba(0,102,255,0.18)',
-                    fontSize: 12, lineHeight: 1.6, color: 'rgb(var(--fg-2))', textAlign: 'center',
-                }}>
-                    <strong style={{ color: 'rgb(var(--tint) / 0.86)' }}>Demo workspace</strong>
-                    <br />
-                    demo@scalepods.co · ScalePods2026!
-                </div>
-            )}
-
             {/* Error */}
             {error && (
                 <div style={{
