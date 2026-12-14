@@ -6,6 +6,8 @@
  * Every `app_route` is validated against `getDynamicNavAllowlist('owner')` in automated tests.
  */
 
+import { VOICE_HELP_ARTICLES } from '@/lib/ai/kb/voice-articles';
+
 export interface HelpKbArticle {
   slug: string;
   title: string;
@@ -352,37 +354,7 @@ Configure workspace AI Reply Agents under **AI Agents** (\`/dashboard/email?tab=
 
 When Lead Discovery Waterfall is enabled in your workspace (\`NEXT_PUBLIC_ENABLE_LEAD_WATERFALL=true\`), external provider reveals (Apollo, Hunter, People Data Labs) remain strictly separate from **ScalePods AI Credits**. The AI Copilot will never trigger paid external provider reveals automatically without your explicit confirmation.`,
   },
-  {
-    slug: 'voice-agents-vapi-setup-guide',
-    title: 'Setting Up Voice AI Agents (Vapi & Twilio Credentials Guide)',
-    category: 'voice_agents',
-    summary:
-      'Connect your workspace Vapi Voice AI key and Twilio Telephony credentials encrypted at rest so your team can run Voice AI campaigns and call logs.',
-    app_route: '/dashboard/credentials',
-    tags: [
-      'vapi',
-      'voice',
-      'voice agents',
-      'twilio',
-      'phone call',
-      'telephony',
-      'credentials',
-      'setup',
-      'api key',
-    ],
-    is_published: true,
-    content_md: `## Connecting Vapi & Twilio in Workspace Credentials
-
-To set up Voice AI calling in ScalePods:
-
-1. Open **Credentials** (\`/dashboard/credentials\`) from the left **Workspace** sidebar.
-2. Connect your **Vapi** (Voice AI) API key and **Twilio** (Telephony) credentials. Keys are stored encrypted per workspace and only masked summaries appear in the UI.
-3. Once connected, use the **Voice** section in the left sidebar (Agent Studio / Setup, Campaigns, Call Logs, and Analytics) to configure your voice assistant, attach phone numbers, and enroll leads.
-
-## Voice & Email Channel Separation
-
-Voice AI and Email Outreach share workspace billing, credentials, and leads while maintaining separate campaign engines and dispatch workers.`,
-  },
+  ...VOICE_HELP_ARTICLES,
   {
     slug: 'ai-credits-audit-logs-and-security',
     title: 'ScalePods AI Credits, Free Chat Tier, Billing & Security Audit Logs',

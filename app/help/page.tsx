@@ -2,8 +2,30 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { HELP_COLLECTIONS, HELP_ARTICLES } from '@/lib/email/help-center';
+import { HELP_COLLECTIONS as EMAIL_COLLECTIONS, HELP_ARTICLES as EMAIL_ARTICLES } from '@/lib/email/help-center';
+import { VOICE_HELP_ARTICLES } from '@/lib/ai/kb/voice-articles';
 import { Search, BookOpen, ChevronRight, ArrowLeft, Shield } from 'lucide-react';
+
+const HELP_COLLECTIONS = [
+  {
+    id: 'voice_agents',
+    title: 'Voice agents',
+    description: 'Setting up Vapi and Twilio, building agents, calling campaigns and fixing call problems.',
+  },
+  ...EMAIL_COLLECTIONS,
+];
+
+const HELP_ARTICLES = [
+  ...VOICE_HELP_ARTICLES.map((a) => ({
+    slug: a.slug,
+    title: a.title,
+    summary: a.summary,
+    keywords: a.tags,
+    collection: 'Voice agents',
+    collectionId: 'voice_agents',
+  })),
+  ...EMAIL_ARTICLES,
+];
 
 export default function HelpCenterPage() {
   const [query, setQuery] = useState('');
