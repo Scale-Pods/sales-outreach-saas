@@ -16,6 +16,7 @@ import { getOAuth2Client } from './google';
 import { recordAuditLog } from './audit-log';
 import { classifyTransportError, sanitizeTransportError } from './transport-resilience';
 import { recordConnectionEvent } from './ops-telemetry';
+import { evaluateAndNotifyAccountError } from './reply-notifications';
 
 export class GoogleReconnectRequiredError extends Error {
   public readonly accountId: string;
@@ -113,6 +114,12 @@ export async function markAccountNeedsReconnect(
   const cleanReason = sanitizeTransportError(reason);
   try {
     const admin = createAdminClient();
+    const { data: prior } = await admin
+      .from('email_accounts')
+      .select('connection_status, updated_at')
+      .eq('id', accountId)
+      .maybeSingle();
+
     const { data: updated } = await admin
       .from('email_accounts')
       .update({
@@ -147,6 +154,14 @@ export async function markAccountNeedsReconnect(
         eventType: 'needs_reconnect',
         errorCode: 'NEEDS_RECONNECT',
         errorMessage: cleanReason,
+      });
+      await evaluateAndNotifyAccountError({
+        workspaceId: wsId,
+        accountId,
+        accountEmail: updated?.email || null,
+        reason: cleanReason,
+        previousConnectionStatus: prior?.connection_status || null,
+        lastConnectedAt: prior?.connection_status === 'connected' ? prior?.updated_at || null : null,
       });
     }
   } catch (dbErr) {

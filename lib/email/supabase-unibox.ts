@@ -26,6 +26,13 @@ export interface ConflictLatestMessage {
   sent_by_name: string | null;
 }
 
+export class ThreadNotFoundError extends Error {
+  constructor(message = 'Thread not found') {
+    super(message);
+    this.name = 'ThreadNotFoundError';
+  }
+}
+
 export class ThreadConflictError extends Error {
   status = 409;
   code = 'THREAD_CONFLICT';
@@ -81,7 +88,7 @@ export async function sendUniboxReply(params: SendUniboxReplyParams) {
     .limit(10);
 
   if (threadErr || !threadMessages || threadMessages.length === 0) {
-    throw new Error('Thread not found');
+    throw new ThreadNotFoundError('Thread not found');
   }
 
   const latestMsg = threadMessages[0];

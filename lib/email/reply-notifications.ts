@@ -1,9 +1,25 @@
+import { after } from 'next/server';
 import { createAdminClient } from './supabase/admin';
-import { getAppUrl } from './config';
 import { buildInternalAccountRecord } from './supabase-dispatch';
 import { ensureFreshGoogleAccessToken } from './google-auth';
 import { sendEmailViaGmail } from './google';
 import { sendEmailViaSmtp } from './smtp-imap';
+import {
+  getSystemMailFrom,
+  mailConfigured,
+  sendMailDetailed,
+  type SendMailResult,
+} from '@/lib/platform/mailer';
+import {
+  ALERT_HOURLY_LIMIT_PER_RECIPIENT,
+  normalizeRecipientEmail,
+  recordRecipientDeliveryOutcome,
+  resolveRecipients,
+  type NotificationCategoryKey,
+  type NotificationRecipientRecord,
+} from './notification-recipients';
+import { createStopAlertsToken } from './notification-tokens';
+import { renderReplyAlertEmail, resolveAlertAppBaseUrl } from './notification-template';
 
 export interface WorkspaceNotificationSettings {
   workspace_id: string;
@@ -22,14 +38,7 @@ export const POSITIVE_INTENTS = new Set(['interested', 'meeting_booked', 'won'])
 export const NEGATIVE_INTENTS = new Set(['not_interested', 'wrong_person']);
 export const OOO_INTENTS = new Set(['out_of_office']);
 
-function escapeHtml(input: string): string {
-  return String(input || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+const MAX_DELIVERY_ATTEMPTS = 3;
 
 export function resolveNotificationCategory(
   settings: WorkspaceNotificationSettings,
@@ -49,6 +58,73 @@ export function resolveNotificationCategory(
     return 'all';
   }
   return null;
+}
+
+export function inferInboundNotificationCategory(
+  detectedIntent?: string | null
+): NotificationCategoryKey {
+  const intent = String(detectedIntent || '').toLowerCase().trim();
+  if (POSITIVE_INTENTS.has(intent)) return 'positive';
+  if (NEGATIVE_INTENTS.has(intent)) return 'negative';
+  if (OOO_INTENTS.has(intent)) return 'ooo';
+  return 'all';
+}
+
+/**
+ * Guards against triggering alerts for DSN bounces or auto-generated system mail
+ * (while still allowing human OOO replies when OOO alerts are enabled).
+ */
+export function isSystemOrBounceInbound(params: {
+  fromEmail?: string | null;
+  subject?: string | null;
+  headers?: Record<string, string | string[] | undefined> | null;
+}): boolean {
+  const from = String(params.fromEmail || '').toLowerCase().trim();
+  if (
+    /^(mailer-daemon|postmaster|mail-daemon|bounces?|return|noreply|no-reply|donotreply)@/i.test(
+      from
+    )
+  ) {
+    return true;
+  }
+
+  const subject = String(params.subject || '');
+  if (
+    /^(delivery status notification|undeliverable:|returned mail:|mail delivery failed|failure notice)/i.test(
+      subject.trim()
+    )
+  ) {
+    return true;
+  }
+
+  const headers = params.headers || {};
+  const getHeader = (name: string) => {
+    const entry = Object.entries(headers).find(([k]) => k.toLowerCase() === name.toLowerCase());
+    if (!entry) return '';
+    return Array.isArray(entry[1]) ? entry[1].join(' ') : String(entry[1] || '');
+  };
+
+  const autoSub = getHeader('auto-submitted').toLowerCase();
+  if (autoSub && autoSub !== 'no' && autoSub !== 'auto-replied') {
+    return true;
+  }
+  if (getHeader('x-failed-recipients')) {
+    return true;
+  }
+  const precedence = getHeader('precedence').toLowerCase();
+  if (/\b(bulk|junk|list)\b/.test(precedence)) {
+    return true;
+  }
+  const returnPath = getHeader('return-path').trim();
+  if (returnPath === '<>') {
+    return true;
+  }
+  const contentType = getHeader('content-type').toLowerCase();
+  if (contentType.includes('multipart/report') || contentType.includes('delivery-status')) {
+    return true;
+  }
+
+  return false;
 }
 
 export async function getWorkspaceNotificationSettings(
@@ -81,20 +157,56 @@ export async function getWorkspaceNotificationSettings(
     notify_on_negative: row?.notify_on_negative ?? false,
     notify_on_ooo: row?.notify_on_ooo ?? false,
     notify_on_all_replies: row?.notify_on_all_replies ?? false,
-    notify_on_disconnect: row?.notify_on_disconnect ?? false,
+    notify_on_disconnect: row?.notify_on_disconnect ?? true,
     updated_at: row?.updated_at,
   };
 }
 
+/**
+ * Sends a notification email through the platform mailer (`automation@scalepods.co`),
+ * falling back to an active workspace inbox ONLY when platform mail is not configured.
+ */
 export async function sendViaWorkspaceInbox(params: {
   workspaceId: string;
   preferredAccountId?: string | null;
   toEmail: string;
   subject: string;
   htmlBody: string;
-}): Promise<{ delivered: boolean; fromEmail?: string; error?: string }> {
-  const admin = createAdminClient();
+  textBody?: string;
+}): Promise<{ delivered: boolean; fromEmail?: string; error?: string; provider?: string }> {
+  if (params.toEmail.toLowerCase().endsWith('.internal')) {
+    return {
+      delivered: true,
+      fromEmail: getSystemMailFrom(),
+      error: 'Suppressed live SMTP/Gmail dispatch for .internal synthetic address.',
+      provider: 'suppressed_internal',
+    };
+  }
 
+  if (mailConfigured()) {
+    const res = await sendMailDetailed({
+      to: params.toEmail,
+      fromName: 'ScalePods',
+      subject: params.subject,
+      html: params.htmlBody,
+      text: params.textBody,
+      purpose: 'alert',
+    });
+    if (res.ok) {
+      return {
+        delivered: true,
+        fromEmail: getSystemMailFrom('alert'),
+        provider: res.provider,
+      };
+    }
+    return {
+      delivered: false,
+      error: res.error || 'Platform mailer delivery failed',
+      provider: res.provider,
+    };
+  }
+
+  const admin = createAdminClient();
   let senderAccount: any = null;
   if (params.preferredAccountId) {
     const { data: pref } = await admin
@@ -121,31 +233,19 @@ export async function sendViaWorkspaceInbox(params: {
       .limit(20);
 
     const list = candidates || [];
-    // Prioritize real non-sandbox inboxes (e.g. Google OAuth / production SMTP) over @ethereal.email
     senderAccount =
       list.find(
         (a: any) =>
           !String(a.email || '').toLowerCase().endsWith('@ethereal.email') &&
           a.provider === 'google_oauth'
       ) ||
-      list.find(
-        (a: any) => !String(a.email || '').toLowerCase().endsWith('@ethereal.email')
-      ) ||
+      list.find((a: any) => !String(a.email || '').toLowerCase().endsWith('@ethereal.email')) ||
       list[0] ||
       null;
   }
 
   if (!senderAccount) {
-    return { delivered: false, error: 'No active connected email account available in workspace.' };
-  }
-
-  // Prevent test runs against reserved .internal synthetic domains from sending external bounces
-  if (params.toEmail.toLowerCase().endsWith('.internal')) {
-    return {
-      delivered: true,
-      fromEmail: senderAccount.email,
-      error: 'Suppressed live SMTP/Gmail dispatch for .internal synthetic address.',
-    };
+    return { delivered: false, error: 'Platform mail not configured and no active workspace inbox available.' };
   }
 
   const internalAccount = buildInternalAccountRecord(senderAccount);
@@ -171,41 +271,665 @@ export async function sendViaWorkspaceInbox(params: {
     });
   }
 
-  return { delivered: true, fromEmail: senderAccount.email };
+  return { delivered: true, fromEmail: senderAccount.email, provider: 'workspace_inbox' };
 }
 
-function buildNotificationHtml(params: {
-  categoryLabel: string;
-  badgeColor: string;
-  prospectName: string;
-  prospectEmail: string;
-  campaignName: string;
-  detectedIntent: string;
-  snippet: string;
-  uniboxUrl: string;
-}): string {
-  return `
-<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#09090b; color:#f4f4f5; padding:24px; border-radius:12px; border:1px solid #27272a; max-width:600px;">
-  <div style="margin-bottom:16px;">
-    <span style="display:inline-block; padding:4px 10px; border-radius:999px; font-size:11px; font-weight:600; background:${params.badgeColor}; color:#fff;">
-      ${escapeHtml(params.categoryLabel)}
-    </span>
-  </div>
-  <h2 style="margin:0 0 8px 0; font-size:18px; color:#ffffff;">New Reply Alert in ScalePods</h2>
-  <p style="margin:0 0 16px 0; font-size:13px; color:#a1a1aa;">
-    Campaign: <strong style="color:#ffffff;">${escapeHtml(params.campaignName || 'Outreach Campaign')}</strong> &middot;
-    Intent: <strong style="color:#ffffff;">${escapeHtml(params.detectedIntent || 'unclassified')}</strong>
-  </p>
-  <div style="background:#111113; border:1px solid #27272a; border-radius:8px; padding:14px; margin-bottom:16px;">
-    <div style="font-size:12px; color:#a1a1aa; margin-bottom:6px;">
-      From: <strong style="color:#f4f4f5;">${escapeHtml(params.prospectName || params.prospectEmail)}</strong> (${escapeHtml(params.prospectEmail)})
-    </div>
-    <div style="font-size:13px; color:#e4e4e7; line-height:1.5; white-space:pre-wrap;">${escapeHtml(params.snippet)}</div>
-  </div>
-  <a href="${escapeHtml(params.uniboxUrl)}" style="display:inline-block; background:#2563eb; color:#ffffff; text-decoration:none; padding:10px 18px; border-radius:8px; font-size:13px; font-weight:600;">
-    Open Thread in Unibox &rarr;
-  </a>
-</div>`.trim();
+export interface OutboxDispatchPayload {
+  workspaceId: string;
+  campaignId: string | null;
+  threadId: string | null;
+  messageId: string;
+  recipientId: string | null;
+  recipientEmail: string;
+  category: NotificationCategoryKey;
+  purpose: 'alert';
+  subject: string;
+  html: string;
+  text: string;
+  leadEmail: string;
+  detectedIntent: string | null;
+  preferredAccountId?: string | null;
+  dedupeKey: string;
+}
+
+export interface DeliveryPipelineDeps {
+  reserveOutboxRow: (payload: OutboxDispatchPayload) => Promise<{ inserted: boolean; rowId: string }>;
+  countRecentSentForRecipient: (recipientEmail: string, sinceIso: string) => Promise<number>;
+  updateOutboxRow: (
+    rowId: string,
+    patch: {
+      status: 'queued' | 'sending' | 'sent' | 'failed' | 'throttled' | 'ambiguous' | 'skipped';
+      attempts: number;
+      provider?: string | null;
+      providerMessageId?: string | null;
+      lastError?: string | null;
+      nextAttemptAt?: string | null;
+      sentAt?: string | null;
+    }
+  ) => Promise<void>;
+  sendPlatformMail: (mail: {
+    to: string;
+    subject: string;
+    html: string;
+    text: string;
+    purpose: 'alert';
+  }) => Promise<SendMailResult>;
+  sendLegacyWorkspaceMail?: (payload: OutboxDispatchPayload) => Promise<{
+    delivered: boolean;
+    provider?: string;
+    error?: string;
+  }>;
+  recordRecipientOutcome?: (
+    recipientId: string | null,
+    outcome: { ok: boolean; hardFailure?: boolean; error?: string }
+  ) => Promise<void>;
+  maxInlineAttempts?: number;
+  retryDelayMs?: (attempt: number) => number;
+}
+
+function defaultSupabasePipelineDeps(admin: ReturnType<typeof createAdminClient>): DeliveryPipelineDeps {
+  return {
+    async reserveOutboxRow(payload) {
+      const { data: inserted, error } = await admin
+        .from('notification_deliveries')
+        .upsert(
+          {
+            workspace_id: payload.workspaceId,
+            campaign_id: payload.campaignId,
+            thread_id: payload.threadId,
+            message_id: payload.messageId,
+            recipient_id:
+              payload.recipientId && !payload.recipientId.startsWith('legacy_')
+                ? payload.recipientId
+                : null,
+            recipient_email: payload.recipientEmail,
+            category: payload.category,
+            purpose: payload.purpose,
+            status: 'queued',
+            attempts: 0,
+            payload_json: {
+              subject: payload.subject,
+              html: payload.html,
+              text: payload.text,
+              leadEmail: payload.leadEmail,
+              detectedIntent: payload.detectedIntent,
+              preferredAccountId: payload.preferredAccountId || null,
+            },
+            dedupe_key: payload.dedupeKey,
+          },
+          { onConflict: 'dedupe_key', ignoreDuplicates: true }
+        )
+        .select('id')
+        .maybeSingle();
+
+      if (error) {
+        // Fallback when migration 048 is not yet applied
+        return { inserted: true, rowId: `mem_${payload.dedupeKey}` };
+      }
+      if (!inserted?.id) {
+        return { inserted: false, rowId: '' };
+      }
+      return { inserted: true, rowId: inserted.id };
+    },
+    async countRecentSentForRecipient(recipientEmail, sinceIso) {
+      const { count, error } = await admin
+        .from('notification_deliveries')
+        .select('id', { count: 'exact', head: true })
+        .eq('recipient_email', normalizeRecipientEmail(recipientEmail))
+        .eq('status', 'sent')
+        .gte('created_at', sinceIso);
+      if (error) return 0;
+      return count ?? 0;
+    },
+    async updateOutboxRow(rowId, patch) {
+      if (!rowId || rowId.startsWith('mem_')) return;
+      const nowIso = new Date().toISOString();
+      const basePatch = {
+        attempts: patch.attempts,
+        ...(patch.provider !== undefined ? { provider: patch.provider } : {}),
+        ...(patch.providerMessageId !== undefined
+          ? { provider_message_id: patch.providerMessageId }
+          : {}),
+        ...(patch.lastError !== undefined ? { last_error: patch.lastError } : {}),
+        ...(patch.nextAttemptAt !== undefined ? { next_attempt_at: patch.nextAttemptAt } : {}),
+        ...(patch.sentAt !== undefined ? { sent_at: patch.sentAt } : {}),
+      };
+      const { error: updErr } = await admin
+        .from('notification_deliveries')
+        .update({
+          status: patch.status,
+          updated_at: nowIso,
+          ...basePatch,
+        })
+        .eq('id', rowId);
+
+      // Tolerate pre-hardened 048 schema (missing updated_at 42703 or old CHECK constraint 23514 for 'sending')
+      if (updErr && (updErr.code === '42703' || updErr.code === '23514')) {
+        await admin
+          .from('notification_deliveries')
+          .update({
+            status: patch.status === 'sending' ? 'queued' : patch.status,
+            ...basePatch,
+          })
+          .eq('id', rowId);
+      }
+    },
+    async sendPlatformMail(mail) {
+      return sendMailDetailed({
+        to: mail.to,
+        fromName: 'ScalePods',
+        subject: mail.subject,
+        html: mail.html,
+        text: mail.text,
+        purpose: mail.purpose,
+      });
+    },
+    async sendLegacyWorkspaceMail(payload) {
+      return sendViaWorkspaceInbox({
+        workspaceId: payload.workspaceId,
+        preferredAccountId: payload.preferredAccountId,
+        toEmail: payload.recipientEmail,
+        subject: payload.subject,
+        htmlBody: payload.html,
+        textBody: payload.text,
+      });
+    },
+    async recordRecipientOutcome(recipientId, outcome) {
+      await recordRecipientDeliveryOutcome(admin, recipientId, outcome);
+    },
+    maxInlineAttempts: MAX_DELIVERY_ATTEMPTS,
+    retryDelayMs: (attempt) => attempt * 400,
+  };
+}
+
+export async function runNotificationDeliveryPipeline(
+  payload: OutboxDispatchPayload,
+  deps: DeliveryPipelineDeps,
+  opts: { isPlatformMailConfigured?: boolean } = {}
+): Promise<{
+  status: 'duplicate' | 'sent' | 'throttled' | 'failed' | 'ambiguous' | 'skipped';
+  attempts: number;
+  provider?: string | null;
+  error?: string;
+}> {
+  const reservation = await deps.reserveOutboxRow(payload);
+  if (!reservation.inserted) {
+    return { status: 'duplicate', attempts: 0 };
+  }
+
+  if (payload.recipientEmail.toLowerCase().endsWith('.internal')) {
+    const skipReason = 'Suppressed synthetic .internal recipient';
+    await deps.updateOutboxRow(reservation.rowId, {
+      status: 'skipped',
+      attempts: 0,
+      lastError: skipReason,
+      nextAttemptAt: null,
+    });
+    return { status: 'skipped', attempts: 0, error: skipReason };
+  }
+
+  const sinceIso = new Date(Date.now() - 3_600_000).toISOString();
+  const recentCount = await deps.countRecentSentForRecipient(payload.recipientEmail, sinceIso);
+  if (recentCount >= ALERT_HOURLY_LIMIT_PER_RECIPIENT) {
+    await deps.updateOutboxRow(reservation.rowId, {
+      status: 'throttled',
+      attempts: 0,
+      lastError: `Exceeded ${ALERT_HOURLY_LIMIT_PER_RECIPIENT} alerts/hour limit`,
+      nextAttemptAt: null,
+    });
+    return { status: 'throttled', attempts: 0, error: `Exceeded ${ALERT_HOURLY_LIMIT_PER_RECIPIENT} alerts/hour limit` };
+  }
+
+  const platformConfigured = opts.isPlatformMailConfigured ?? mailConfigured();
+  if (!platformConfigured && deps.sendLegacyWorkspaceMail) {
+    await deps.updateOutboxRow(reservation.rowId, {
+      status: 'sending',
+      attempts: 1,
+    });
+    const legacy = await deps.sendLegacyWorkspaceMail(payload);
+    const status = legacy.delivered ? 'sent' : 'failed';
+    await deps.updateOutboxRow(reservation.rowId, {
+      status,
+      attempts: 1,
+      provider: legacy.provider || 'workspace_inbox',
+      lastError: legacy.error || null,
+      sentAt: legacy.delivered ? new Date().toISOString() : null,
+    });
+    return {
+      status,
+      attempts: 1,
+      provider: legacy.provider || 'workspace_inbox',
+      error: legacy.error,
+    };
+  }
+
+  const maxAttempts = deps.maxInlineAttempts ?? MAX_DELIVERY_ATTEMPTS;
+  let lastRes: SendMailResult | null = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    await deps.updateOutboxRow(reservation.rowId, {
+      status: 'sending',
+      attempts: attempt,
+    });
+    lastRes = await deps.sendPlatformMail({
+      to: payload.recipientEmail,
+      subject: payload.subject,
+      html: payload.html,
+      text: payload.text,
+      purpose: 'alert',
+    });
+
+    if (lastRes.ok) {
+      await deps.updateOutboxRow(reservation.rowId, {
+        status: 'sent',
+        attempts: attempt,
+        provider: lastRes.provider,
+        providerMessageId: lastRes.messageId,
+        lastError: null,
+        nextAttemptAt: null,
+        sentAt: new Date().toISOString(),
+      });
+      await deps.recordRecipientOutcome?.(payload.recipientId, { ok: true });
+      return { status: 'sent', attempts: attempt, provider: lastRes.provider };
+    }
+
+    if (lastRes.ambiguous) {
+      await deps.updateOutboxRow(reservation.rowId, {
+        status: 'ambiguous',
+        attempts: attempt,
+        provider: lastRes.provider,
+        providerMessageId: lastRes.messageId,
+        lastError: lastRes.error || 'Ambiguous post-DATA timeout',
+        nextAttemptAt: null,
+      });
+      return {
+        status: 'ambiguous',
+        attempts: attempt,
+        provider: lastRes.provider,
+        error: lastRes.error,
+      };
+    }
+
+    if (attempt < maxAttempts) {
+      const delay = deps.retryDelayMs ? deps.retryDelayMs(attempt) : attempt * 400;
+      if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+    }
+  }
+
+  const nextBackoffMs = 5 * 60_000;
+  await deps.updateOutboxRow(reservation.rowId, {
+    status: 'failed',
+    attempts: maxAttempts,
+    provider: lastRes?.provider || null,
+    providerMessageId: lastRes?.messageId || null,
+    lastError: lastRes?.error || 'Delivery failed after retries',
+    nextAttemptAt: new Date(Date.now() + nextBackoffMs).toISOString(),
+  });
+  await deps.recordRecipientOutcome?.(payload.recipientId, {
+    ok: false,
+    hardFailure: Boolean(lastRes?.hardFailure),
+    error: lastRes?.error,
+  });
+
+  return {
+    status: 'failed',
+    attempts: maxAttempts,
+    provider: lastRes?.provider || null,
+    error: lastRes?.error,
+  };
+}
+
+function scheduleBackgroundDelivery(task: () => Promise<void>) {
+  try {
+    after(task);
+  } catch {
+    // Outside Next.js request scope (e.g. unit test / standalone worker): detach cleanly without throwing
+    void task().catch((err) => {
+      console.warn('[reply-notifications] detached background alert error:', err?.message || err);
+    });
+  }
+}
+
+export const STALE_INFLIGHT_MS = 5 * 60_000;
+
+/**
+ * Pure recovery decision for rows stuck in 'queued' or 'sending' beyond timeout:
+ * - 'queued' with attempts < maxAttempts -> 'failed' due immediately so cron retries cleanly.
+ * - 'sending' that may already have submitted post-DATA -> 'ambiguous' (never auto-resend) when attempts > 0.
+ * - 'sending' with attempts === 0 (never started transport) -> 'failed' due immediately.
+ */
+export function classifyStaleDeliveryRecovery(row: {
+  status: string;
+  attempts: number;
+}): {
+  nextStatus: 'failed' | 'ambiguous';
+  nextAttemptAt: string | null;
+  lastError: string;
+} {
+  if (row.status === 'sending' && Number(row.attempts || 0) > 0) {
+    return {
+      nextStatus: 'ambiguous',
+      nextAttemptAt: null,
+      lastError: 'Recovered stale in-flight delivery after worker timeout; manual review required to avoid duplicate sends',
+    };
+  }
+  return {
+    nextStatus: 'failed',
+    nextAttemptAt: new Date().toISOString(),
+    lastError: 'Recovered stale queued delivery after worker timeout',
+  };
+}
+
+async function recoverStuckNotificationDeliveries(
+  admin: ReturnType<typeof createAdminClient>,
+  limit = 20
+): Promise<{ recoveredRetryable: number; recoveredAmbiguous: number }> {
+  const cutoffIso = new Date(Date.now() - STALE_INFLIGHT_MS).toISOString();
+  const { data: stuckRows, error } = await admin
+    .from('notification_deliveries')
+    .select('id, status, attempts')
+    .in('status', ['queued', 'sending'])
+    .lte('updated_at', cutoffIso)
+    .limit(limit);
+
+  if (error || !stuckRows || stuckRows.length === 0) {
+    return { recoveredRetryable: 0, recoveredAmbiguous: 0 };
+  }
+
+  let recoveredRetryable = 0;
+  let recoveredAmbiguous = 0;
+  const nowIso = new Date().toISOString();
+
+  for (const row of stuckRows as Array<{ id: string; status: string; attempts: number }>) {
+    const decision = classifyStaleDeliveryRecovery(row);
+    const { error: updErr } = await admin
+      .from('notification_deliveries')
+      .update({
+        status: decision.nextStatus,
+        next_attempt_at: decision.nextAttemptAt,
+        last_error: decision.lastError,
+        updated_at: nowIso,
+      })
+      .eq('id', row.id)
+      .in('status', ['queued', 'sending']);
+
+    if (!updErr) {
+      if (decision.nextStatus === 'ambiguous') recoveredAmbiguous += 1;
+      else recoveredRetryable += 1;
+    }
+  }
+
+  return { recoveredRetryable, recoveredAmbiguous };
+}
+
+export async function retryDueNotificationDeliveries(limit = 20): Promise<{
+  checked: number;
+  retried: number;
+  sent: number;
+  failed: number;
+  recoveredRetryable: number;
+  recoveredAmbiguous: number;
+}> {
+  const admin = createAdminClient();
+  const recovery = await recoverStuckNotificationDeliveries(admin, limit);
+  const nowIso = new Date().toISOString();
+  const { data: rows, error } = await admin
+    .from('notification_deliveries')
+    .select('id, recipient_id, recipient_email, attempts, payload_json')
+    .eq('status', 'failed')
+    .lt('attempts', MAX_DELIVERY_ATTEMPTS)
+    .not('next_attempt_at', 'is', null)
+    .lte('next_attempt_at', nowIso)
+    .order('next_attempt_at', { ascending: true })
+    .limit(limit);
+
+  if (error || !rows || rows.length === 0) {
+    return { checked: 0, retried: 0, sent: 0, failed: 0, ...recovery };
+  }
+
+  let sent = 0;
+  let failed = 0;
+
+  for (const row of rows as any[]) {
+    const p = row.payload_json || {};
+    if (!p.subject || !p.html) continue;
+
+    const currentAttempt = Number(row.attempts || 0);
+    const nextAttempt = currentAttempt + 1;
+    const claimIso = new Date().toISOString();
+
+    // Atomically transition to 'sending' and increment attempts BEFORE calling transport
+    let claimRes = await admin
+      .from('notification_deliveries')
+      .update({ status: 'sending', attempts: nextAttempt, updated_at: claimIso })
+      .eq('id', row.id)
+      .eq('status', 'failed')
+      .eq('attempts', currentAttempt)
+      .select('id')
+      .maybeSingle();
+
+    if (claimRes.error && (claimRes.error.code === '42703' || claimRes.error.code === '23514')) {
+      claimRes = await admin
+        .from('notification_deliveries')
+        .update({ attempts: nextAttempt })
+        .eq('id', row.id)
+        .eq('status', 'failed')
+        .eq('attempts', currentAttempt)
+        .select('id')
+        .maybeSingle();
+    }
+
+    if (!claimRes.data?.id) {
+      // Another worker already claimed this row
+      continue;
+    }
+
+    const res = await sendMailDetailed({
+      to: row.recipient_email,
+      fromName: 'ScalePods',
+      subject: p.subject,
+      html: p.html,
+      text: p.text,
+      purpose: 'alert',
+    });
+
+    const finishIso = new Date().toISOString();
+    const applyOutcomeUpdate = async (fields: Record<string, any>) => {
+      const { error: uErr } = await admin
+        .from('notification_deliveries')
+        .update({ ...fields, updated_at: finishIso })
+        .eq('id', row.id);
+      if (uErr && (uErr.code === '42703' || uErr.code === '23514')) {
+        await admin.from('notification_deliveries').update(fields).eq('id', row.id);
+      }
+    };
+
+    if (res.ok) {
+      sent++;
+      await applyOutcomeUpdate({
+        status: 'sent',
+        attempts: nextAttempt,
+        provider: res.provider,
+        provider_message_id: res.messageId,
+        last_error: null,
+        next_attempt_at: null,
+        sent_at: finishIso,
+      });
+      await recordRecipientDeliveryOutcome(admin, row.recipient_id, { ok: true });
+    } else if (res.ambiguous) {
+      await applyOutcomeUpdate({
+        status: 'ambiguous',
+        attempts: nextAttempt,
+        provider: res.provider,
+        provider_message_id: res.messageId,
+        last_error: res.error || 'Ambiguous post-DATA timeout',
+        next_attempt_at: null,
+      });
+    } else {
+      failed++;
+      const exhausted = nextAttempt >= MAX_DELIVERY_ATTEMPTS;
+      await applyOutcomeUpdate({
+        status: 'failed',
+        attempts: nextAttempt,
+        provider: res.provider,
+        provider_message_id: res.messageId,
+        last_error: res.error || 'Retry failed',
+        next_attempt_at: exhausted ? null : new Date(Date.now() + 10 * 60_000).toISOString(),
+      });
+      await recordRecipientDeliveryOutcome(admin, row.recipient_id, {
+        ok: false,
+        hardFailure: res.hardFailure,
+        error: res.error,
+      });
+    }
+  }
+
+  return { checked: rows.length, retried: rows.length, sent, failed, ...recovery };
+}
+
+const ACCOUNT_ERROR_COOLDOWN_MS = 24 * 3_600_000;
+
+/**
+ * Pure 24h rolling dedupe rule for disconnect alerts:
+ * Max 1 alert per account per 24h UNLESS the account reconnected after the previous alert.
+ */
+export function shouldSuppressAccountErrorAlert(opts: {
+  lastAlertSentAt: string | null;
+  lastConnectedAt: string | null;
+  nowMs?: number;
+}): boolean {
+  if (!opts.lastAlertSentAt) return false;
+  const alertMs = Date.parse(opts.lastAlertSentAt);
+  if (!Number.isFinite(alertMs)) return false;
+
+  const nowMs = opts.nowMs ?? Date.now();
+  if (nowMs - alertMs >= ACCOUNT_ERROR_COOLDOWN_MS) {
+    return false;
+  }
+
+  if (opts.lastConnectedAt) {
+    const connMs = Date.parse(opts.lastConnectedAt);
+    if (Number.isFinite(connMs) && connMs > alertMs) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+export async function evaluateAndNotifyAccountError(params: {
+  workspaceId: string;
+  accountId: string;
+  accountEmail?: string | null;
+  reason: string;
+  previousConnectionStatus?: string | null;
+  lastConnectedAt?: string | null;
+}): Promise<{ triggered: boolean; notifiedCount: number; suppressed?: boolean }> {
+  try {
+    const admin = createAdminClient();
+    const settings = await getWorkspaceNotificationSettings(params.workspaceId);
+    const { recipients } = await resolveRecipients(
+      params.workspaceId,
+      null,
+      'disconnect',
+      settings
+    );
+    if (recipients.length === 0) {
+      return { triggered: false, notifiedCount: 0 };
+    }
+
+    // Rolling 24h dedupe check unless account reconnected after last alert
+    const since24hIso = new Date(Date.now() - ACCOUNT_ERROR_COOLDOWN_MS).toISOString();
+    const { data: recentAlert } = await admin
+      .from('notification_deliveries')
+      .select('created_at')
+      .eq('workspace_id', params.workspaceId)
+      .eq('category', 'disconnect')
+      .ilike('dedupe_key', `acct_err:${params.accountId}:%`)
+      .neq('status', 'skipped')
+      .gte('created_at', since24hIso)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const lastAlertSentAt = recentAlert?.created_at || null;
+    const effectiveLastConnectedAt =
+      params.previousConnectionStatus === 'connected' ? params.lastConnectedAt || null : null;
+
+    if (
+      shouldSuppressAccountErrorAlert({
+        lastAlertSentAt,
+        lastConnectedAt: effectiveLastConnectedAt,
+      })
+    ) {
+      return { triggered: false, notifiedCount: 0, suppressed: true };
+    }
+
+    const { data: ws } = await admin
+      .from('workspaces')
+      .select('default_timezone, timezone')
+      .eq('id', params.workspaceId)
+      .maybeSingle();
+
+    const timezone = (ws as any)?.timezone || (ws as any)?.default_timezone || 'UTC';
+    const appBaseUrl = resolveAlertAppBaseUrl();
+    const pipelineDeps = defaultSupabasePipelineDeps(admin);
+    const cycleMarker = effectiveLastConnectedAt
+      ? `reconn_${Date.parse(effectiveLastConnectedAt)}`
+      : `day_${new Date().toISOString().slice(0, 10)}`;
+    const safeAcctEmail = params.accountEmail || params.accountId;
+
+    const payloads: OutboxDispatchPayload[] = recipients.map((rec) => {
+      const stopToken = createStopAlertsToken({
+        recipientId: rec.id,
+        workspaceId: params.workspaceId,
+        email: rec.email,
+      });
+      const stopAlertsUrl = `${appBaseUrl}/api/email/notifications/unsubscribe?token=${encodeURIComponent(stopToken)}`;
+      const rendered = renderReplyAlertEmail({
+        workspaceId: params.workspaceId,
+        category: 'disconnect',
+        leadName: safeAcctEmail,
+        leadEmail: safeAcctEmail,
+        campaignName: 'Sending Inbox Health Alert',
+        detectedIntent: 'needs_reconnect',
+        aiSummary: `Inbox ${safeAcctEmail} disconnected or encountered an authentication error and was paused.`,
+        receivedAt: new Date().toISOString(),
+        timezone,
+        replySubject: `Inbox error: ${safeAcctEmail} needs reconnect`,
+        replyBodyText: `Sending account ${safeAcctEmail} paused automatically due to error:\n\n${params.reason}\n\nOpen Email Accounts in ScalePods to reconnect it cleanly.`,
+        stopAlertsUrl,
+      });
+
+      return {
+        workspaceId: params.workspaceId,
+        campaignId: null,
+        threadId: null,
+        messageId: `acct_err_${params.accountId}_${cycleMarker}`,
+        recipientId: rec.id,
+        recipientEmail: rec.email,
+        category: 'disconnect',
+        purpose: 'alert',
+        subject: rendered.subject,
+        html: rendered.html,
+        text: rendered.text,
+        leadEmail: safeAcctEmail,
+        detectedIntent: 'needs_reconnect',
+        dedupeKey: `acct_err:${params.accountId}:${cycleMarker}:${rec.email}`,
+      };
+    });
+
+    scheduleBackgroundDelivery(async () => {
+      for (const payload of payloads) {
+        await runNotificationDeliveryPipeline(payload, pipelineDeps).catch(() => undefined);
+      }
+    });
+
+    return { triggered: true, notifiedCount: payloads.length };
+  } catch (err: any) {
+    console.warn('[reply-notifications] evaluateAndNotifyAccountError non-fatal:', err?.message);
+    return { triggered: false, notifiedCount: 0 };
+  }
 }
 
 export async function evaluateAndNotifyInboundReply(params: {
@@ -217,145 +941,271 @@ export async function evaluateAndNotifyInboundReply(params: {
   prospectName?: string | null;
   prospectEmail: string;
   detectedIntent?: string | null;
+  aiSummary?: string | null;
   snippet: string;
+  subject?: string | null;
+  headers?: Record<string, string | string[] | undefined> | null;
   threadKey: string;
 }): Promise<{
   triggered: boolean;
   category: string | null;
-  status: 'sent' | 'skipped_disabled' | 'skipped_no_email' | 'skipped_duplicate' | 'skipped_no_inbox' | 'failed';
+  status: string;
   notifyEmail?: string;
   logId?: string;
 }> {
-  const admin = createAdminClient();
-  const settings = await getWorkspaceNotificationSettings(params.workspaceId);
-
-  const notifyEmail = (settings.notify_email || '').trim();
-  if (!notifyEmail || !notifyEmail.includes('@')) {
-    return { triggered: false, category: null, status: 'skipped_no_email' };
-  }
-
-  const category = resolveNotificationCategory(settings, params.detectedIntent);
-  if (!category) {
-    return { triggered: false, category: null, status: 'skipped_disabled', notifyEmail };
-  }
-
-  // Deduplication check before sending
-  const { data: existingLog } = await admin
-    .from('reply_notification_logs')
-    .select('id')
-    .eq('workspace_id', params.workspaceId)
-    .eq('message_key', params.messageKey)
-    .maybeSingle();
-
-  if (existingLog) {
-    return { triggered: false, category, status: 'skipped_duplicate', notifyEmail, logId: existingLog.id };
-  }
-
-  const categoryLabels: Record<string, { label: string; color: string }> = {
-    positive: { label: 'Positive Reply Alert', color: '#059669' },
-    negative: { label: 'Negative Reply Alert', color: '#e11d48' },
-    ooo: { label: 'Out of Office Alert', color: '#d97706' },
-    all: { label: 'New Reply Alert', color: '#2563eb' },
-  };
-  const badge = categoryLabels[category] || categoryLabels.all;
-  const uniboxUrl = `${getAppUrl()}/dashboard/email?tab=unibox&thread=${encodeURIComponent(params.threadKey)}`;
-  const subject = `[ScalePods] ${badge.label}: ${params.prospectName || params.prospectEmail}`;
-  const htmlBody = buildNotificationHtml({
-    categoryLabel: badge.label,
-    badgeColor: badge.color,
-    prospectName: params.prospectName || '',
-    prospectEmail: params.prospectEmail,
-    campaignName: params.campaignName || 'Outreach Campaign',
-    detectedIntent: params.detectedIntent || category,
-    snippet: (params.snippet || '').slice(0, 600),
-    uniboxUrl,
-  });
-
-  let dispatchStatus: 'sent' | 'skipped_no_inbox' | 'failed' = 'sent';
-  let errorMsg: string | null = null;
-
   try {
-    const sendRes = await sendViaWorkspaceInbox({
-      workspaceId: params.workspaceId,
-      preferredAccountId: params.preferredAccountId,
-      toEmail: notifyEmail,
-      subject,
-      htmlBody,
-    });
-    if (!sendRes.delivered) {
-      dispatchStatus = 'skipped_no_inbox';
-      errorMsg = sendRes.error || 'No connected active inbox found.';
-    } else if (sendRes.error) {
-      errorMsg = sendRes.error;
+    if (
+      isSystemOrBounceInbound({
+        fromEmail: params.prospectEmail,
+        subject: params.subject,
+        headers: params.headers,
+      })
+    ) {
+      return { triggered: false, category: null, status: 'skipped_system_or_bounce' };
     }
-  } catch (err: any) {
-    dispatchStatus = 'failed';
-    errorMsg = err?.message || 'Notification delivery failed';
-  }
 
-  const { data: insertedLog } = await admin
-    .from('reply_notification_logs')
-    .upsert(
-      {
-        workspace_id: params.workspaceId,
-        message_key: params.messageKey,
-        campaign_id: params.campaignId || null,
-        lead_email: params.prospectEmail,
-        notify_email: notifyEmail,
+    const admin = createAdminClient();
+    const settings = await getWorkspaceNotificationSettings(params.workspaceId);
+    const category = inferInboundNotificationCategory(params.detectedIntent);
+
+    const { recipients } = await resolveRecipients(
+      params.workspaceId,
+      params.campaignId,
+      category,
+      settings
+    );
+
+    if (recipients.length === 0) {
+      return { triggered: false, category: null, status: 'skipped_disabled' };
+    }
+
+    // Enrich template context non-fatally
+    const [wsRes, campRes, msgRes, leadRes] = await Promise.all([
+      admin.from('workspaces').select('default_timezone, timezone').eq('id', params.workspaceId).maybeSingle(),
+      params.campaignId
+        ? admin.from('campaigns').select('name, timezone').eq('id', params.campaignId).maybeSingle()
+        : Promise.resolve({ data: null as any }),
+      admin
+        .from('messages')
+        .select('id, subject, body_text, received_at, step_order')
+        .eq('workspace_id', params.workspaceId)
+        .eq('thread_key', params.threadKey)
+        .eq('direction', 'inbound')
+        .order('received_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      admin
+        .from('leads')
+        .select('first_name, last_name, company, job_title')
+        .eq('workspace_id', params.workspaceId)
+        .ilike('email', params.prospectEmail.trim())
+        .limit(1)
+        .maybeSingle(),
+    ]);
+
+    const timezone =
+      (wsRes.data as any)?.timezone ||
+      (wsRes.data as any)?.default_timezone ||
+      (campRes.data as any)?.timezone ||
+      'UTC';
+
+    const campaignName = params.campaignName || (campRes.data as any)?.name || 'Outreach Campaign';
+    const leadName =
+      params.prospectName ||
+      [leadRes.data?.first_name, leadRes.data?.last_name].filter(Boolean).join(' ') ||
+      null;
+
+    const appBaseUrl = resolveAlertAppBaseUrl();
+    const pipelineDeps = defaultSupabasePipelineDeps(admin);
+
+    const payloads: OutboxDispatchPayload[] = recipients.map((rec: NotificationRecipientRecord) => {
+      const stopToken = createStopAlertsToken({
+        recipientId: rec.id,
+        workspaceId: params.workspaceId,
+        email: rec.email,
+      });
+      const stopAlertsUrl = `${appBaseUrl}/api/email/notifications/unsubscribe?token=${encodeURIComponent(stopToken)}`;
+
+      const rendered = renderReplyAlertEmail({
+        workspaceId: params.workspaceId,
         category,
-        detected_intent: params.detectedIntent || null,
-        status: dispatchStatus,
-        error_message: errorMsg,
-      },
-      { onConflict: 'workspace_id,message_key' }
-    )
-    .select('id')
-    .maybeSingle();
+        leadName,
+        leadEmail: params.prospectEmail,
+        company: leadRes.data?.company || null,
+        jobTitle: leadRes.data?.job_title || null,
+        campaignName,
+        stepOrder: (msgRes.data as any)?.step_order || null,
+        detectedIntent: params.detectedIntent || category,
+        aiSummary: params.aiSummary || null,
+        receivedAt: msgRes.data?.received_at || new Date().toISOString(),
+        timezone,
+        replySubject: params.subject || msgRes.data?.subject || null,
+        replyBodyText: msgRes.data?.body_text || params.snippet || '',
+        threadKey: params.threadKey,
+        messageId: msgRes.data?.id || params.messageKey,
+        stopAlertsUrl,
+      });
 
-  return {
-    triggered: dispatchStatus === 'sent' || dispatchStatus === 'skipped_no_inbox',
-    category,
-    status: dispatchStatus,
-    notifyEmail,
-    logId: insertedLog?.id,
-  };
+      return {
+        workspaceId: params.workspaceId,
+        campaignId: params.campaignId || null,
+        threadId: params.threadKey,
+        messageId: params.messageKey,
+        recipientId: rec.id,
+        recipientEmail: rec.email,
+        category,
+        purpose: 'alert',
+        subject: rendered.subject,
+        html: rendered.html,
+        text: rendered.text,
+        leadEmail: params.prospectEmail,
+        detectedIntent: params.detectedIntent || category,
+        preferredAccountId: params.preferredAccountId,
+        dedupeKey: `${params.messageKey}:${category}:${rec.email}`,
+      };
+    });
+
+    // Non-blocking enqueue + delivery execution isolated from IMAP sync latency
+    scheduleBackgroundDelivery(async () => {
+      for (const payload of payloads) {
+        try {
+          const outcome = await runNotificationDeliveryPipeline(payload, pipelineDeps);
+          if (outcome.status !== 'duplicate') {
+            await admin
+              .from('reply_notification_logs')
+              .upsert(
+                {
+                  workspace_id: payload.workspaceId,
+                  message_key: `${payload.messageId}:${payload.recipientEmail}`,
+                  campaign_id: payload.campaignId,
+                  lead_email: payload.leadEmail,
+                  notify_email: payload.recipientEmail,
+                  category: payload.category === 'disconnect' ? 'all' : payload.category,
+                  detected_intent: payload.detectedIntent,
+                  status:
+                    outcome.status === 'sent'
+                      ? 'sent'
+                      : outcome.status === 'throttled' || outcome.status === 'skipped'
+                      ? 'skipped_no_inbox'
+                      : 'failed',
+                  error_message: outcome.error || null,
+                },
+                { onConflict: 'workspace_id,message_key' }
+              )
+              .then(() => undefined, () => undefined);
+          }
+        } catch (err: any) {
+          console.warn('[reply-notifications] outbox item failed cleanly:', err?.message);
+        }
+      }
+    });
+
+    return {
+      triggered: true,
+      category,
+      status: 'queued',
+      notifyEmail: payloads.map((p) => p.recipientEmail).join(', '),
+    };
+  } catch (outerErr: any) {
+    console.warn('[reply-notifications] evaluateAndNotifyInboundReply non-fatal:', outerErr?.message);
+    return { triggered: false, category: null, status: 'failed' };
+  }
 }
 
 export async function sendTestReplyNotification(params: {
   workspaceId: string;
   notifyEmail: string;
-}): Promise<{ delivered: boolean; fromEmail?: string; error?: string }> {
-  const uniboxUrl = `${getAppUrl()}/dashboard/email?tab=unibox`;
-  const htmlBody = buildNotificationHtml({
-    categoryLabel: 'Test Reply Alert',
-    badgeColor: '#2563eb',
-    prospectName: 'Alex Rivera (Test Lead)',
-    prospectEmail: 'alex@acme-example.com',
+}): Promise<{ delivered: boolean; fromEmail?: string; error?: string; provider?: string }> {
+  const admin = createAdminClient();
+  const appBaseUrl = resolveAlertAppBaseUrl();
+  const cleanEmail = normalizeRecipientEmail(params.notifyEmail);
+
+  const { data: ws } = await admin
+    .from('workspaces')
+    .select('default_timezone, timezone')
+    .eq('id', params.workspaceId)
+    .maybeSingle();
+
+  const stopToken = createStopAlertsToken({
+    recipientId: `test_${params.workspaceId}`,
+    workspaceId: params.workspaceId,
+    email: cleanEmail,
+  });
+
+  const rendered = renderReplyAlertEmail({
+    workspaceId: params.workspaceId,
+    category: 'test',
+    isTest: true,
+    leadName: 'Alex Rivera',
+    leadEmail: 'alex@acme-example.com',
+    company: 'Acme Global',
+    jobTitle: 'VP of Revenue',
     campaignName: 'ScalePods Test Notification',
+    stepOrder: 2,
     detectedIntent: 'interested',
-    snippet:
-      'Hi! Thanks for reaching out — we are evaluating outbound automation right now and would love to book a quick 15-minute walkthrough this Thursday.',
-    uniboxUrl,
+    aiSummary: 'Interested in a 15-minute walkthrough this Thursday.',
+    receivedAt: new Date().toISOString(),
+    timezone: (ws as any)?.timezone || (ws as any)?.default_timezone || 'UTC',
+    replySubject: 'Re: Quick question about outbound automation',
+    replyBodyText:
+      'Hi Sam,\n\nThanks for reaching out — we are evaluating outbound automation right now and would love to book a quick 15-minute walkthrough this Thursday afternoon.\n\nBest,\nAlex',
+    threadKey: null,
+    messageId: null,
+    stopAlertsUrl: `${appBaseUrl}/api/email/notifications/unsubscribe?token=${encodeURIComponent(stopToken)}`,
   });
 
   const sendRes = await sendViaWorkspaceInbox({
     workspaceId: params.workspaceId,
-    toEmail: params.notifyEmail,
-    subject: '[ScalePods] Test Reply Notification Alert',
-    htmlBody,
+    toEmail: cleanEmail,
+    subject: rendered.subject,
+    htmlBody: rendered.html,
+    textBody: rendered.text,
   });
 
-  const admin = createAdminClient();
   await admin.from('reply_notification_logs').insert({
     workspace_id: params.workspaceId,
     message_key: `test_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     lead_email: 'alex@acme-example.com',
-    notify_email: params.notifyEmail,
+    notify_email: cleanEmail,
     category: 'test',
     detected_intent: 'interested',
     status: sendRes.delivered ? 'sent' : 'skipped_no_inbox',
     error_message: sendRes.error || null,
   });
+
+  // Also record in notification_deliveries outbox if migration 048 is present
+  const isSynthetic = cleanEmail.endsWith('.internal');
+  const testDeliveryRow = {
+    workspace_id: params.workspaceId,
+    recipient_email: cleanEmail,
+    category: 'test',
+    purpose: 'alert',
+    status: isSynthetic ? 'skipped' : sendRes.delivered ? 'sent' : 'failed',
+    provider: sendRes.provider || null,
+    attempts: isSynthetic ? 0 : 1,
+    last_error: isSynthetic
+      ? 'Suppressed synthetic .internal recipient'
+      : sendRes.delivered
+      ? null
+      : sendRes.error || 'Delivery failed',
+    payload_json: {
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+      leadEmail: 'alex@acme-example.com',
+    },
+    dedupe_key: `test:${params.workspaceId}:${cleanEmail}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
+    sent_at: !isSynthetic && sendRes.delivered ? new Date().toISOString() : null,
+  };
+  const { error: tdErr } = await admin
+    .from('notification_deliveries')
+    .insert({ ...testDeliveryRow, updated_at: new Date().toISOString() });
+  if (tdErr && tdErr.code === '42703') {
+    await admin
+      .from('notification_deliveries')
+      .insert(testDeliveryRow)
+      .then(() => {}, () => {});
+  }
 
   return sendRes;
 }

@@ -256,6 +256,7 @@ export interface RunDispatchPassOptions {
   nowOverride?: Date;
   deadlineMs?: number;
   correlationId?: string;
+  targetCampaignId?: string;
   oauthClientOverride?: any;
   dryRunTransport?: (
     ctx: DispatchDryRunContext
@@ -365,6 +366,9 @@ export async function runDispatchPass(
 
     if (targetWorkspaceId) {
       campQuery = campQuery.eq('workspace_id', targetWorkspaceId);
+    }
+    if (options?.targetCampaignId) {
+      campQuery = campQuery.eq('id', options.targetCampaignId);
     }
 
     const { data: campaigns, error: campErr } = await campQuery;

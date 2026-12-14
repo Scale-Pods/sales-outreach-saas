@@ -586,6 +586,7 @@ export async function processIncomingSupabaseMessage(params: {
 
     // 4. Stage 1 & Stage 2 Two-Stage Inbound Triage
     let detectedIntentForSubseq: string | null = null;
+    let aiSummaryForNotif: string | null = null;
     try {
       const aiSettings = await getWorkspaceAiSettings(account.workspace_id);
       if (aiSettings.auto_classify_enabled) {
@@ -636,6 +637,7 @@ export async function processIncomingSupabaseMessage(params: {
         if (classification.confidence_score >= aiSettings.classify_confidence_threshold) {
           detectedIntentForSubseq = classification.detected_intent;
         }
+        aiSummaryForNotif = classification.reasoning || null;
 
         const suppressionRes = await enforceCampaignAutoSuppression({
           workspaceId: account.workspace_id,
@@ -696,7 +698,10 @@ export async function processIncomingSupabaseMessage(params: {
             prospectName: [matchedLead.leads?.first_name, matchedLead.leads?.last_name].filter(Boolean).join(' '),
             prospectEmail: matchedLead.leads?.email || fromEmail,
             detectedIntent: finalCrmStatus === 'wrong_person' ? 'wrong_person' : 'not_interested',
+            aiSummary: classification.reasoning || null,
             snippet: snippet || bodyText || subject || '',
+            subject,
+            headers,
             threadKey,
           }).catch(() => {});
 
@@ -836,7 +841,10 @@ export async function processIncomingSupabaseMessage(params: {
         prospectName: [matchedLead.leads?.first_name, matchedLead.leads?.last_name].filter(Boolean).join(' '),
         prospectEmail: matchedLead.leads?.email || fromEmail,
         detectedIntent: detectedIntentForSubseq || matchedLead.crm_status,
+        aiSummary: aiSummaryForNotif,
         snippet: snippet || bodyText || subject || '',
+        subject,
+        headers,
         threadKey,
       });
     } catch (notifErr: any) {

@@ -16,8 +16,20 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const workspace = await getActiveWorkspace(supabase, user);
+    const workspace = await getActiveWorkspace(supabase, user, request);
     const threadKey = decodeURIComponent(params.threadKey);
+
+    const { data: threadExists } = await supabase
+      .from('messages')
+      .select('id')
+      .eq('workspace_id', workspace.id)
+      .eq('thread_key', threadKey)
+      .limit(1)
+      .maybeSingle();
+
+    if (!threadExists) {
+      return NextResponse.json({ success: false, error: 'Thread not found' }, { status: 404 });
+    }
 
     const { data: notes, error } = await supabase
       .from('unibox_internal_notes')
@@ -47,9 +59,21 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const workspace = await getActiveWorkspace(supabase, user);
+    const workspace = await getActiveWorkspace(supabase, user, request);
     const threadKey = decodeURIComponent(params.threadKey);
     const body = await request.json();
+
+    const { data: threadExists } = await supabase
+      .from('messages')
+      .select('id')
+      .eq('workspace_id', workspace.id)
+      .eq('thread_key', threadKey)
+      .limit(1)
+      .maybeSingle();
+
+    if (!threadExists) {
+      return NextResponse.json({ success: false, error: 'Thread not found' }, { status: 404 });
+    }
     const noteBody = typeof body.body === 'string' ? body.body.trim() : '';
 
     if (!noteBody) {

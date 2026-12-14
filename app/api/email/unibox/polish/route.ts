@@ -33,9 +33,6 @@ export async function POST(request: NextRequest) {
     });
     if (rateLimited) return rateLimited;
 
-    const featureGate = await requirePlanFeature(workspace.id, 'ai_reply_copilot');
-    if (featureGate) return featureGate;
-
     const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: false });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
@@ -44,6 +41,25 @@ export async function POST(request: NextRequest) {
       ? body.mode
       : 'polish';
     const threadKey = typeof body.threadKey === 'string' ? body.threadKey.trim() : '';
+
+    let threadHint = '';
+    if (threadKey) {
+      const { data: msgCtx } = await supabase
+        .from('messages')
+        .select('subject, from_email')
+        .eq('workspace_id', workspace.id)
+        .eq('thread_key', threadKey)
+        .order('sent_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (!msgCtx) {
+        return NextResponse.json({ success: false, error: 'Thread not found' }, { status: 404 });
+      }
+      threadHint = `Context: Replying to ${msgCtx.from_email || 'prospect'} on subject "${msgCtx.subject || ''}".`;
+    }
+
+    const featureGate = await requirePlanFeature(workspace.id, 'ai_reply_copilot');
+    if (featureGate) return featureGate;
 
     if (!draftText) {
       return NextResponse.json(
@@ -58,21 +74,6 @@ export async function POST(request: NextRequest) {
         { success: false, error: 'OPENAI_API_KEY is not configured.' },
         { status: 500 }
       );
-    }
-
-    let threadHint = '';
-    if (threadKey) {
-      const { data: msgCtx } = await supabase
-        .from('messages')
-        .select('subject, from_email')
-        .eq('workspace_id', workspace.id)
-        .eq('thread_key', threadKey)
-        .order('sent_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (msgCtx) {
-        threadHint = `Context: Replying to ${msgCtx.from_email || 'prospect'} on subject "${msgCtx.subject || ''}".`;
-      }
     }
 
     const systemPrompt = `You are a B2B email copy editor for ScalePods.

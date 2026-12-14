@@ -84,7 +84,10 @@ export function applySecurityHeaders(res: NextResponse, pathname: string): NextR
   );
   const isApiRoute = pathname.startsWith('/api/');
   const isHtmlInvoiceEndpoint = /^\/api\/email\/razorpay\/invoices\/[^/]+\/download$/.test(pathname);
-  const isHtmlUnsubscribeEndpoint = pathname === '/api/email/unsubscribe';
+  const isHtmlUnsubscribeEndpoint =
+    pathname === '/api/email/unsubscribe' ||
+    pathname === '/api/email/notifications/verify' ||
+    pathname === '/api/email/notifications/unsubscribe';
   const isMediaStreamEndpoint = pathname.startsWith('/api/voice/recordings/');
   if (isApiRoute && !isHtmlInvoiceEndpoint && !isHtmlUnsubscribeEndpoint && !isMediaStreamEndpoint) {
     res.headers.set('Content-Security-Policy', STRICT_API_CSP);
@@ -197,6 +200,8 @@ export async function emailProxy(request: NextRequest) {
     pathname === '/api/email/razorpay/webhook' ||
     pathname.startsWith('/api/email/cron/') ||
     pathname.startsWith('/api/email/unsubscribe') ||
+    pathname === '/api/email/notifications/verify' ||
+    pathname === '/api/email/notifications/unsubscribe' ||
     pathname.startsWith('/api/email/t/') ||
     pathname === '/api/email/campaigns/dispatch' ||
     pathname === '/api/email/sync/replies';
@@ -269,7 +274,11 @@ export async function emailProxy(request: NextRequest) {
     pathname.startsWith('/api/email/auth') ||
     pathname === '/unsubscribe' ||
     pathname.startsWith('/unsubscribe/') ||
+    pathname === '/notifications/verify' ||
+    pathname === '/notifications/unsubscribe' ||
     pathname.startsWith('/api/email/unsubscribe') ||
+    pathname === '/api/email/notifications/verify' ||
+    pathname === '/api/email/notifications/unsubscribe' ||
     pathname.startsWith('/api/email/t/') || // Public email open pixel & click redirect endpoints
     pathname.startsWith('/api/email/cron/') || // Protected by constant-time CRON_SECRET Bearer check
     pathname === '/api/email/razorpay/webhook' || // Protected by constant-time X-Razorpay-Signature HMAC
@@ -298,7 +307,11 @@ export async function emailProxy(request: NextRequest) {
     pathname === '/api/email/campaigns/dispatch' ||
     pathname === '/api/email/sync/replies' ||
     pathname.startsWith('/unsubscribe') ||
+    pathname === '/notifications/verify' ||
+    pathname === '/notifications/unsubscribe' ||
     pathname.startsWith('/api/email/unsubscribe') ||
+    pathname === '/api/email/notifications/verify' ||
+    pathname === '/api/email/notifications/unsubscribe' ||
     pathname === '/api/email/privacy/request' ||
     pathname === '/auth/callback' ||
     pathname.startsWith('/auth/callback/') ||

@@ -28,6 +28,7 @@ import {
   CardGridSkeleton,
 } from '@/components/email/ui';
 import { cachedFetchJson } from '@/lib/email/client-cache';
+import { resolveDeepLinkWorkspaceDecision } from '@/lib/email/url-safety';
 import { Inter, JetBrains_Mono } from 'next/font/google';
 import { logout as appLogout } from '@/app/actions/auth';
 
@@ -308,6 +309,8 @@ function DashboardContent() {
   const [workspaceName, setWorkspaceName] = useState<string>('My Workspace');
   const [workspaceRole, setWorkspaceRole] = useState<WorkspaceRole | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
+  const [deepLinkWorkspaceState, setDeepLinkWorkspaceState] = useState<'ready' | 'switching' | 'no_access'>('ready');
+  const [deepLinkBlockedWorkspaceId, setDeepLinkBlockedWorkspaceId] = useState<string>('');
   const [inboxesCount, setInboxesCount] = useState<number>(0);
 
   const [isLoadingAccounts, setIsLoadingAccounts] = useState(true);
@@ -391,10 +394,47 @@ function DashboardContent() {
         cachedFetchJson('/api/email/billing/entitlements', { ttlMs: 30_000 }).catch(() => null),
       ]);
       if (ctxData?.success && ctxData.workspace) {
-        setWorkspaceId(ctxData.workspace.id || '');
+        const activeId = ctxData.workspace.id || '';
+        const memberWorkspaces = Array.isArray(ctxData.workspaces) ? ctxData.workspaces : [];
+        setWorkspaceId(activeId);
         if (ctxData.workspace.name) setWorkspaceName(ctxData.workspace.name);
         if (ctxData.workspace_role) setWorkspaceRole(ctxData.workspace_role);
-        if (Array.isArray(ctxData.workspaces)) setWorkspaces(ctxData.workspaces);
+        if (Array.isArray(ctxData.workspaces)) setWorkspaces(memberWorkspaces);
+
+        const requestedWs =
+          (typeof window !== 'undefined'
+            ? new URLSearchParams(window.location.search).get('workspace')
+            : null) || searchParams.get('workspace');
+        const wsDecision = resolveDeepLinkWorkspaceDecision({
+          requestedWorkspaceId: requestedWs,
+          activeWorkspaceId: activeId,
+          memberWorkspaces,
+        });
+        if (wsDecision.action === 'switch') {
+          setDeepLinkWorkspaceState('switching');
+          try {
+            const switchRes = await fetch('/api/email/workspace/context', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ workspace_id: wsDecision.targetWorkspaceId }),
+            });
+            if (switchRes.ok) {
+              window.location.reload();
+              return;
+            }
+          } catch {
+            // fall through to no_access if switch fails
+          }
+          setDeepLinkBlockedWorkspaceId(wsDecision.targetWorkspaceId);
+          setDeepLinkWorkspaceState('no_access');
+        } else if (wsDecision.action === 'no_access') {
+          setDeepLinkBlockedWorkspaceId(wsDecision.requestedWorkspaceId);
+          setDeepLinkWorkspaceState('no_access');
+        } else {
+          setDeepLinkWorkspaceState('ready');
+          setDeepLinkBlockedWorkspaceId('');
+        }
+
         if (ctxData.revoked_fallback) {
           setNotification({
             type: 'error',
@@ -851,6 +891,33 @@ function DashboardContent() {
 
         {/* View Content Renderer with Tab Error Boundary & Smooth Page Transition */}
         <main className="flex-1 p-4 sm:p-6 pb-24 overflow-y-auto overflow-x-hidden min-w-0">
+          {deepLinkWorkspaceState === 'switching' ? (
+            <div className="max-w-lg mx-auto my-12 rounded-xl border border-white/[0.08] bg-[#141821] p-6 text-center space-y-3">
+              <Loader2 className="h-6 w-6 animate-spin text-primary mx-auto" />
+              <p className="text-sm font-medium text-fg">Switching to workspace...</p>
+              <p className="text-xs text-fg-3">Aligning your active workspace before opening this conversation.</p>
+            </div>
+          ) : deepLinkWorkspaceState === 'no_access' ? (
+            <div className="max-w-lg mx-auto my-12 rounded-xl border border-white/[0.08] bg-[#141821] p-6 text-center space-y-3">
+              <Shield className="h-6 w-6 text-danger mx-auto" />
+              <p className="text-sm font-semibold text-fg">No access to workspace</p>
+              <p className="text-xs text-fg-3">
+                You do not have permission to open workspace{' '}
+                <span className="font-mono text-fg-2">{deepLinkBlockedWorkspaceId || 'requested'}</span>.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setUrlParams({ workspace: null, thread: null, message: null });
+                  setDeepLinkWorkspaceState('ready');
+                  setDeepLinkBlockedWorkspaceId('');
+                }}
+                className="mt-2 inline-flex items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-fg hover:bg-white/[0.1] transition-colors"
+              >
+                Return to active workspace
+              </button>
+            </div>
+          ) : (
           <div key={activeTab} className="animate-page-enter min-w-0">
             <TabErrorBoundary tabName={activeTab}>
               {activeTab === 'fleet' && (
@@ -926,6 +993,7 @@ function DashboardContent() {
               )}
             </TabErrorBoundary>
           </div>
+          )}
         </main>
       </div>
 
