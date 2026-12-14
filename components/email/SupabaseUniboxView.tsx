@@ -247,7 +247,7 @@ export function SupabaseUniboxView({
   const [primaryView, setPrimaryView] = useState<'needs_attention' | 'replies' | 'all' | 'sent_no_reply'>(() => {
     if (typeof window === 'undefined') return 'replies';
     try {
-      const saved = JSON.parse(window.localStorage.getItem('scalepods:unibox:prefs') || '{}');
+      const saved = JSON.parse(window.localStorage.getItem('scalepods:unibox:v2:prefs') || '{}');
       return ['needs_attention', 'replies', 'all', 'sent_no_reply'].includes(saved.primaryView)
         ? saved.primaryView
         : 'replies';
@@ -258,7 +258,7 @@ export function SupabaseUniboxView({
   const [dateRangeChoice, setDateRangeChoice] = useState<'30d' | '7d' | 'all'>(() => {
     if (typeof window === 'undefined') return '30d';
     try {
-      const saved = JSON.parse(window.localStorage.getItem('scalepods:unibox:prefs') || '{}');
+      const saved = JSON.parse(window.localStorage.getItem('scalepods:unibox:v2:prefs') || '{}');
       return ['30d', '7d', 'all'].includes(saved.dateRangeChoice) ? saved.dateRangeChoice : '30d';
     } catch {
       return '30d';
@@ -267,7 +267,7 @@ export function SupabaseUniboxView({
   const [density, setDensity] = useState<'comfortable' | 'compact'>(() => {
     if (typeof window === 'undefined') return 'comfortable';
     try {
-      const saved = JSON.parse(window.localStorage.getItem('scalepods:unibox:prefs') || '{}');
+      const saved = JSON.parse(window.localStorage.getItem('scalepods:unibox:v2:prefs') || '{}');
       return saved.density === 'compact' ? 'compact' : 'comfortable';
     } catch {
       return 'comfortable';
@@ -276,7 +276,7 @@ export function SupabaseUniboxView({
   const [listPaneWidth, setListPaneWidth] = useState<number>(() => {
     if (typeof window === 'undefined') return 340;
     try {
-      const saved = JSON.parse(window.localStorage.getItem('scalepods:unibox:prefs') || '{}');
+      const saved = JSON.parse(window.localStorage.getItem('scalepods:unibox:v2:prefs') || '{}');
       const w = Number(saved.listPaneWidth);
       return Number.isFinite(w) && w >= 280 && w <= 520 ? w : 340;
     } catch {
@@ -301,12 +301,12 @@ export function SupabaseUniboxView({
 
   const [selectedFolder, setSelectedFolder] = useState<string>('all');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'campaign' | 'organic'>(() => {
-    if (typeof window === 'undefined') return 'all';
+    if (typeof window === 'undefined') return 'campaign';
     try {
-      const saved = JSON.parse(window.localStorage.getItem('scalepods:unibox:prefs') || '{}');
-      return ['all', 'campaign', 'organic'].includes(saved.scopeFilter) ? saved.scopeFilter : 'all';
+      const saved = JSON.parse(window.localStorage.getItem('scalepods:unibox:v2:prefs') || '{}');
+      return ['all', 'campaign', 'organic'].includes(saved.scopeFilter) ? saved.scopeFilter : 'campaign';
     } catch {
-      return 'all';
+      return 'campaign';
     }
   });
   const [searchQuery, setSearchQuery] = useState('');
@@ -452,7 +452,7 @@ export function SupabaseUniboxView({
   useEffect(() => {
     try {
       window.localStorage.setItem(
-        'scalepods:unibox:prefs',
+        'scalepods:unibox:v2:prefs',
         JSON.stringify({ primaryView, dateRangeChoice, scopeFilter, density, listPaneWidth })
       );
     } catch {
@@ -922,13 +922,7 @@ export function SupabaseUniboxView({
     const pollOnce = async () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       try {
-        const params = new URLSearchParams();
-        if (selectedFolder !== 'all') params.set('folder', selectedFolder);
-        if (scopeFilter !== 'all') params.set('scope', scopeFilter);
-        if (selectedCampaignId !== 'all') params.set('campaignId', selectedCampaignId);
-        if (selectedAccountId !== 'all') params.set('accountId', selectedAccountId);
-        if (searchQuery.trim()) params.set('search', searchQuery.trim());
-        params.set('limit', '50');
+        const params = buildThreadParams(null);
         const res = await fetch(`/api/email/unibox/threads?${params.toString()}`, { cache: 'no-store' });
         const data = await res.json().catch(() => null);
         if (!data?.success || !Array.isArray(data.threads)) return;
@@ -1543,7 +1537,7 @@ export function SupabaseUniboxView({
   const clearAllFilters = () => {
     setPrimaryView('replies');
     setDateRangeChoice('30d');
-    setScopeFilter('all');
+    setScopeFilter('campaign');
     setSelectedFolder('all');
     setSelectedCampaignId('all');
     setSelectedAccountId('all');
@@ -2649,23 +2643,26 @@ export function SupabaseUniboxView({
                         <div
                           key={msg.id}
                           data-message-id={msg.id}
-                          className={`w-full max-w-3xl rounded-xl p-4 border transition-all overflow-hidden ${
+                          className={`w-full rounded-xl p-4 border transition-all overflow-hidden ${
                             isHighlighted
                               ? 'ring-2 ring-[#2563EB]/60 border-[#2563EB] bg-[#2563EB]/[0.05]'
                               : isInbound
-                              ? 'bg-surface border-tint/[0.08] mr-auto'
-                              : 'bg-surface-2 border-blue-500/20 ml-auto'
+                              ? 'bg-surface border-tint/[0.08]'
+                              : 'bg-surface-2/60 border-tint/[0.08]'
                           }`}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-3 border-b border-tint/[0.06] min-w-0">
                             <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
-                              <span className={`px-1.5 py-0.5 rounded text-[11.5px] font-medium shrink-0 ${
+                              <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium shrink-0 ${
                                 isInbound ? 'bg-success/10 text-success border border-emerald-500/20' : 'bg-brand/10 text-brand border border-blue-500/20'
                               }`}>
                                 {isInbound ? 'Prospect' : 'You'}
                               </span>
                               <span className="font-medium text-fg truncate max-w-[240px] sm:max-w-none">
                                 {msg.from_email}
+                              </span>
+                              <span className="text-[11px] text-fg-3 truncate">
+                                to {msg.to_email}
                               </span>
                               {!isInbound && (
                                 <span className="px-1.5 py-0.5 rounded text-[10px] bg-surface border border-line text-fg-3">
