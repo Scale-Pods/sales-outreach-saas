@@ -9,6 +9,8 @@ import {
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, Page, PageHeader, Select, Stepper, ToggleRow, fmtDate, toast, NumberStepper } from "@/components/saas/ui";
 import { ScheduleEditor, defaultSchedule, scheduleSummary } from "@/components/voice/campaigns/schedule-editor";
 import type { CallSchedule } from "@/components/voice/campaigns/schedule-editor";
+import { PlanLock } from "@/components/voice/studio/plan-lock";
+import { useVoicePlan } from "@/lib/platform/use-voice-plan";
 import { CallLines } from "@/components/voice/campaigns/call-lines";
 import { CampaignDetail, STATUS_TONE } from "@/components/voice/campaigns/campaign-detail";
 import { useVoiceApi } from "@/lib/voice/vapi/client";
@@ -119,6 +121,9 @@ export default function VoiceCampaignsPage() {
     const { rows: shownCampaigns, pager } = usePaged(found, 8, `${find}|${state}`);
 
     const limits = ws?.limits ?? { max_calls_per_lead: 3, max_cadence_days: 30, max_concurrent_calls: 4, max_daily_calls: 100 };
+    const plan = useVoicePlan(campaigns?.length);
+    // only Free caps how many campaigns exist; paid plans cap how many run at once (checked at launch)
+    const full = !!plan && plan.limits.period === "total" && (campaigns?.length ?? 0) >= plan.limits.campaigns;
     const assistantName = (id: string) => assistants?.find((a) => a.id === id)?.name ?? "Agent";
 
     if (openId && ready) {
@@ -147,7 +152,7 @@ export default function VoiceCampaignsPage() {
                 description="Upload leads, choose the days, gaps and times of each call, and the AI agent calls them — up to your concurrency limit at once, the next call starting as soon as a line frees up."
                 actions={
                     <span data-guide="campaign" className="inline-flex rounded-xl">
-                        <Button variant="primary" icon={Plus} disabled={!ready} onClick={() => setCreating(true)}>
+                        <Button variant="primary" icon={Plus} disabled={!ready || full} onClick={() => setCreating(true)}>
                             New campaign
                         </Button>
                     </span>
@@ -155,6 +160,12 @@ export default function VoiceCampaignsPage() {
             />
 
             {ws && <Checklist ws={ws} api={api} assistants={assistants} numbers={numbers} vapiError={vapiError} campaigns={campaigns} onSynced={loadWs} onCreate={() => setCreating(true)} />}
+
+            {full && (
+                <PlanLock>
+                    The {plan!.limits.name} plan includes {plan!.limits.campaigns} campaign{plan!.limits.campaigns === 1 ? "" : "s"}. Keep using this one, or upgrade to create more.
+                </PlanLock>
+            )}
 
             {ready && live && <LivePanel live={live} />}
 
@@ -167,7 +178,7 @@ export default function VoiceCampaignsPage() {
                             icon={Rocket}
                             title="No voice campaigns yet"
                             description="Create one, upload a CSV of leads, launch — calls start within a minute during your calling hours."
-                            action={<Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>New campaign</Button>}
+                            action={<Button variant="primary" icon={Plus} disabled={full} onClick={() => setCreating(true)}>New campaign</Button>}
                         />
                     ) : (
                         <>

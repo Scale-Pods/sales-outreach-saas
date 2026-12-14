@@ -20,6 +20,8 @@ import { KnowledgePanel } from "./knowledge-panel";
 import { AskAiPrompt } from "./ask-ai-prompt";
 import { CustomPresetModal, PresetDetailsModal } from "./preset-details";
 import { PlanLock } from "./plan-lock";
+import { StepGuide } from "./step-guide";
+import { AskAiAnalysis } from "./ask-ai-analysis";
 import { useVoicePlan } from "@/lib/platform/use-voice-plan";
 import { useSetupFlags } from "@/lib/voice/setup/guide-bus";
 
@@ -179,6 +181,8 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                 <Stepper steps={WIZARD_STEPS} current={step} onStep={(i) => (i <= (row.step ?? 0) + 1 ? go(i) : toast("Finish the steps in order", { tone: "info" }))} />
             </div>
 
+            <StepGuide key={step} step={step} fromScratch={!c.templateId} />
+
             {step === 0 && (
                 <Card title="Who is calling?" description="The agent's identity and how every call starts." icon={UserCog} accent={ACCENT}>
                     <div className="grid gap-4 md:grid-cols-2">
@@ -263,7 +267,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                     <Card title="Prompt" description="How the agent thinks and talks. Identity (name + company) and tool rules are added automatically." icon={Brain} accent={ACCENT}>
                         <div className="grid gap-4 md:grid-cols-3">
                             {locked && <div className="md:col-span-3"><PlanLock>Model and temperature settings are on paid plans. Your agent uses the recommended ones.</PlanLock></div>}
-                            <fieldset disabled={locked} className="contents">
+                            <fieldset disabled={locked} className="contents [&:disabled>*]:opacity-60">
                             <Field label="LLM provider">
                                 <Select
                                     value={c.llmProvider}
@@ -379,7 +383,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                         <div className="space-y-2.5">
                             {[
                                 { k: "endCall" as const, icon: PhoneOff, t: "End call", d: "Vapi endCall tool — the agent hangs up when the conversation is done." },
-                                { k: "transfer" as const, icon: PhoneForwarded, t: "Transfer to a human", d: "Vapi transferCall tool — forwards the live call to your number." },
+                                { k: "transfer" as const, icon: PhoneForwarded, t: locked ? "Transfer to a human · Basic plan" : "Transfer to a human", d: "Vapi transferCall tool — forwards the live call to your number." },
                                 { k: "knowledgeBase" as const, icon: Search, t: "Search knowledge base", d: "Always on: the agent looks up your website, FAQs and documents during the call." },
                                 { k: "bookMeeting" as const, icon: CalendarCheck, t: "Offer a booking link", d: "The agent offers two slots and says it will send your booking link." },
                             ].map((tool) => (
@@ -416,7 +420,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
             )}
 
             {step === 4 && <NumberStep row={row} upRow={upRow} onOpenSetup={onOpenSetup} />}
-            {step === 5 && <AnalysisStep row={row} upAnalysis={upAnalysis} />}
+            {step === 5 && <AnalysisStep row={row} upAnalysis={upAnalysis} flush={flush} />}
             {step === 6 && <DeployStep row={row} setRow={setRow} flush={flush} onChanged={onChanged} up={up} onFinish={async () => (await flush(), onChanged(), announceFinished(), onClose())} />}
 
             <div className="glass-strong sticky bottom-0 z-20 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 lg:mr-[76px]">
@@ -502,7 +506,7 @@ function NumberStep({ row, upRow, onOpenSetup }: { row: Row; upRow: (p: { phone_
 const listText = (v?: string[]) => (v ?? []).join(", ");
 const toList = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 20);
 
-function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<AgentAnalysis>) => void }) {
+function AnalysisStep({ row, upAnalysis, flush }: { row: Row; upAnalysis: (p: Partial<AgentAnalysis>) => void; flush: () => Promise<boolean> }) {
     const a = row.analysis;
     const [rev, setRev] = useState(0); // remounts the editors after a preset is applied
     const [advanced, setAdvanced] = useState(false);
@@ -529,6 +533,16 @@ function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<A
                 icon={Brain}
                 accent={ACCENT}
             >
+                <div className="mb-4">
+                    <AskAiAnalysis
+                        agentId={row.id}
+                        flush={flush}
+                        onResult={(v) => {
+                            upAnalysis(customAnalysis(v, a));
+                            setRev((r) => r + 1);
+                        }}
+                    />
+                </div>
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                     {ANALYSIS_PRESETS.map((p) => (
                         <ChoiceCard key={p.id} accent={p.color} selected={a.preset_id === p.id} onClick={() => setDetails(p.id)}>
@@ -556,13 +570,13 @@ function AnalysisStep({ row, upAnalysis }: { row: Row; upAnalysis: (p: Partial<A
                     <ChoiceCard accent="#F59E0B" selected={!a.preset_id} onClick={openCustom}>
                         <div className="flex items-start justify-between gap-2">
                             <p className="text-[13.5px] font-semibold text-fg">Build your own</p>
-                            {!a.preset_id && <Badge tone="amber">In use</Badge>}
+                            {!ownStages ? <Badge tone="amber">Growth plan</Badge> : !a.preset_id && <Badge tone="amber">In use</Badge>}
                         </div>
                         <p className="mt-1 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>
                             Your business doesn&apos;t fit a preset? Describe your calls and type your own lead stages. We write the AI instructions for you.
                         </p>
                         <div className="mt-3">
-                            <Button size="sm" variant="secondary" className="w-full" icon={Plus} onClick={(e) => (e.stopPropagation(), openCustom())}>
+                            <Button size="sm" variant="secondary" className="w-full" icon={Plus} disabled={!ownStages} onClick={(e) => (e.stopPropagation(), openCustom())}>
                                 Customise
                             </Button>
                         </div>
@@ -716,6 +730,8 @@ function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row;
     const [calling, setCalling] = useState(false);
     const [to, setTo] = useState("");
     const [lastCall, setLastCall] = useState<string | null>(null);
+    const plan = useVoicePlan(lastCall);
+    const testsLeft = plan && plan.limits.testCalls >= 0 ? Math.max(0, plan.limits.testCalls - plan.usage.testCalls) : null;
     const needed = leadVariables(row.variables);
     const vars = { ...Object.fromEntries(needed.map((k) => [k, ""])), ...c.testVariables };
 
@@ -808,7 +824,7 @@ function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row;
                         <Field label="Your phone (with country code)">
                             <Input mono value={to} placeholder="+919876543210" onChange={(e) => setTo(e.target.value)} />
                         </Field>
-                        <Button className="w-full" variant="primary" icon={PhoneCall} loading={calling} disabled={!to || needed.some((k) => !String(vars[k] ?? "").trim())} onClick={call}>
+                        <Button className="w-full" variant="primary" icon={PhoneCall} loading={calling} disabled={testsLeft === 0 || !to || needed.some((k) => !String(vars[k] ?? "").trim())} onClick={call}>
                             Call me
                         </Button>
                         {lastCall && (
@@ -827,6 +843,11 @@ function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row;
                                     Finish setup: back to my agents
                                 </Button>
                             </div>
+                        )}
+                        {testsLeft === 0 ? (
+                            <PlanLock>You have used all {plan!.limits.testCalls} test calls on the {plan!.limits.name} plan.</PlanLock>
+                        ) : (
+                            testsLeft !== null && <p className="sp-hint">{testsLeft} of {plan!.limits.testCalls} test calls left on the {plan!.limits.name} plan.</p>
                         )}
                         <p className="sp-hint">Twilio trial accounts can only call numbers verified in Twilio. Ring timeout: {row.ring_timeout_seconds}s.</p>
                     </div>

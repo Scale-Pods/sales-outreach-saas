@@ -6,6 +6,8 @@ import { confirmDialog } from "@/components/platform/dialogs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, ChevronDown, FileText, Globe, HelpCircle, Loader2, Plus, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
 import { Badge, Button, Callout, Card, Field, Input, NumberInput, Textarea, fmtDate, toast } from "@/components/saas/ui";
+import { useVoicePlan } from "@/lib/platform/use-voice-plan";
+import { PlanLock } from "./plan-lock";
 import { api } from "@/lib/voice/agents/client";
 
 const ACCENT = "#8B5CF6";
@@ -22,6 +24,8 @@ const TONE = { queued: "slate", crawling: "amber", ready: "green", error: "red" 
 export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { agentId: string; deployedAt?: string | null; onReady?: (ready: number) => void; onSignature?: (sig: string) => void }) {
     const [howOpen, setHowOpen] = useState(false);
     const [sources, setSources] = useState<Source[] | null>(null);
+    const plan = useVoicePlan(sources?.length);
+    const full = !!plan && plan.limits.knowledgeSources >= 0 && plan.usage.knowledge >= plan.limits.knowledgeSources;
     const [mode, setMode] = useState<"website" | "faq" | "text" | "file" | null>(null);
     const [busy, setBusy] = useState(false);
     const [url, setUrl] = useState("");
@@ -143,6 +147,11 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
                 </Callout></div>
             )}
 
+            {full && (
+                <div className="mb-3">
+                    <PlanLock>The {plan!.limits.name} plan includes {plan!.limits.knowledgeSources} knowledge source{plan!.limits.knowledgeSources === 1 ? "" : "s"}. Delete one, or upgrade to add more.</PlanLock>
+                </div>
+            )}
             <div className="grid gap-2 sm:grid-cols-4">
                 {(
                     [
@@ -155,8 +164,9 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
                     <button
                         key={o.k}
                         type="button"
+                        disabled={full}
                         onClick={() => (o.k === "file" ? fileRef.current?.click() : setMode(mode === o.k ? null : o.k))}
-                        className="glass-inset flex items-start gap-2.5 rounded-xl p-3 text-left transition-colors hover:bg-tint/[0.04]"
+                        className="glass-inset flex items-start gap-2.5 rounded-xl p-3 text-left transition-colors hover:bg-tint/[0.04] disabled:cursor-not-allowed disabled:opacity-50"
                         style={mode === o.k ? { borderColor: `${ACCENT}AA` } : undefined}
                     >
                         <o.icon size={16} style={{ color: "rgb(var(--violet))" }} className="mt-0.5 shrink-0" />
@@ -169,7 +179,7 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
                 <input ref={fileRef} type="file" hidden accept=".pdf,.txt,.md,.csv,.json,.html,.htm" onChange={(e) => (onFile(e.target.files?.[0]), (e.target.value = ""))} />
             </div>
 
-            {mode === "website" && (
+            {!full && mode === "website" && (
                 <div className="glass-inset mt-3 rounded-xl p-3.5">
                     <div className="grid gap-3 md:grid-cols-[1fr_150px_auto] md:items-end">
                         <Field label="Website">

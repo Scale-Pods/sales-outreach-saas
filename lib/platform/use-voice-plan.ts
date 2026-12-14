@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { PlanSummary } from "./plan-summary";
 
 /** The workspace's plan and usage. null while loading, or when there is no real workspace. */
-export function useVoicePlan(): Omit<PlanSummary, "note"> | null {
+export function useVoicePlan(refresh: unknown = 0): Omit<PlanSummary, "note"> | null {
     const [plan, setPlan] = useState<Omit<PlanSummary, "note"> | null>(null);
     useEffect(() => {
         let alive = true;
@@ -15,6 +15,6 @@ export function useVoicePlan(): Omit<PlanSummary, "note"> | null {
         return () => {
             alive = false;
         };
-    }, []);
+    }, [refresh]);
     return plan;
 }

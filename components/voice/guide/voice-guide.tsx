@@ -258,7 +258,7 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         nav: STUDIO,
         title: "8. Pick your agent template",
         lines: [
-            "Choose the template closest to your business and press “Use template”.",
+            "Choose the template closest to your business and press “Use template”. Or press “Build from scratch” to write your own, with help on each step.",
             "It comes with a full script, voice, gatekeeper and voicemail handling, and the matching call-analysis statuses.",
         ],
         check: (l) => l.agents > 0,

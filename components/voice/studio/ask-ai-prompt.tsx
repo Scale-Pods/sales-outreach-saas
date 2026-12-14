@@ -71,10 +71,12 @@ export function AskAiPrompt({
         "and use the knowledge base for what we sell, who it is for and real objections. Keep everything else that still fits." +
         (stale.length ? `\nWhat changed:\n- ${stale.join("\n- ")}` : "");
 
-    if (plan && plan.limits.aiRewrites === 0) return <PlanLock><b className="text-fg">Ask AI</b> writes and updates this prompt for you. It is on paid plans.</PlanLock>;
+    const locked = plan?.limits.aiRewrites === 0;
 
     return (
         <div className="space-y-3">
+        {locked && <PlanLock><b className="text-fg">Ask AI</b> writes and updates this prompt for you. It is on the Basic plan and above.</PlanLock>}
+        <fieldset disabled={locked} className="min-w-0 space-y-3 disabled:opacity-60">
         {stale.length > 0 && (
             <div className="rounded-xl border p-3.5" style={{ borderColor: "rgba(245,158,11,0.55)", background: "rgba(245,158,11,0.10)", boxShadow: "0 0 0 3px rgba(245,158,11,0.12)" }}>
                 <div className="flex items-start gap-2.5">
@@ -153,6 +155,7 @@ export function AskAiPrompt({
                 </div>
             )}
         </div>
+        </fieldset>
         </div>
     );
 }

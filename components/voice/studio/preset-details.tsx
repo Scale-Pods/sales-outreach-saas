@@ -73,7 +73,7 @@ export function ScriptView({ text }: { text: string }) {
 }
 
 /** Full preview of an agent template: script, messages, voice and the call analysis it comes with. */
-export function TemplatePreviewModal({ template, open, onClose, onUse, busy }: { template: AgentTemplate | null; open: boolean; onClose: () => void; onUse: (id: string) => void; busy?: boolean }) {
+export function TemplatePreviewModal({ template, open, onClose, onUse, busy, disabled }: { template: AgentTemplate | null; open: boolean; onClose: () => void; onUse: (id: string) => void; busy?: boolean; disabled?: boolean }) {
     const [tab, setTab] = useState<"script" | "messages" | "analysis">("script");
     if (!template) return null;
     const t = template;
@@ -95,7 +95,7 @@ export function TemplatePreviewModal({ template, open, onClose, onUse, busy }: {
                     <Button variant="ghost" onClick={onClose}>
                         Close
                     </Button>
-                    <Button variant="primary" icon={Sparkles} loading={busy} onClick={() => onUse(t.id)}>
+                    <Button variant="primary" icon={Sparkles} loading={busy} disabled={disabled} onClick={() => onUse(t.id)}>
                         Use this template
                     </Button>
                 </>

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useVoicePlan } from "@/lib/platform/use-voice-plan";
 import { ExternalLink, PhoneCall } from "lucide-react";
 import { Button, Checkbox, Modal, NumberStepper, toast } from "@/components/saas/ui";
 
@@ -31,6 +33,9 @@ export function CallLines({ onChanged }: { onChanged: () => void }) {
             .catch((e) => toast("Could not read your call lines", { description: e.message, tone: "error" }));
     }, [open]);
 
+    const plan = useVoicePlan();
+    const locked = !!plan && plan.limits.linesAtOnce <= 1;
+
     const have = info?.vapi?.limit ?? info?.lines ?? 4;
     const extra = Math.max(0, want - have);
 
@@ -52,9 +57,14 @@ export function CallLines({ onChanged }: { onChanged: () => void }) {
 
     return (
         <>
-            <button type="button" onClick={() => setOpen(true)} className="mt-1.5 inline-flex items-center gap-1.5 text-[12px] font-semibold text-brand hover:underline">
+            <button type="button" disabled={locked} onClick={() => setOpen(true)} className="mt-1.5 inline-flex items-center gap-1.5 text-[12px] font-semibold text-brand hover:underline disabled:cursor-not-allowed disabled:text-fg-3 disabled:no-underline">
                 <PhoneCall size={12} /> Get more call lines
             </button>
+            {locked && (
+                <span className="mt-1 block text-[11.5px] text-fg-3">
+                    On the Basic plan and above. <Link href="/dashboard/billing" className="font-semibold text-brand hover:underline">Upgrade</Link>
+                </span>
+            )}
             <Modal
                 open={open}
                 onClose={() => setOpen(false)}

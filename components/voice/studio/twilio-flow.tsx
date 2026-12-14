@@ -6,6 +6,8 @@ import { AlertTriangle, ArrowRight, Check, Download, Globe2, LifeBuoy, Phone, Ph
 import { openHelp } from "@/components/support/open-help";
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, SecretInput, Select, Toggle, toast } from "@/components/saas/ui";
 import { useVoiceApi } from "@/lib/voice/vapi/client";
+import { useVoicePlan } from "@/lib/platform/use-voice-plan";
+import { PlanLock } from "./plan-lock";
 import type { VapiNumber } from "@/lib/voice/vapi/client";
 import type { VoiceAgent } from "@/lib/voice/agents/templates";
 import { ComplianceBundles, ComplianceWizard, bundleStatus } from "./compliance-wizard";
@@ -387,8 +389,22 @@ export function TwilioImport({ agents, twilioNumbers, onImported }: { agents: Vo
         }
     };
 
+    const plan = useVoicePlan(twilioNumbers.length);
+    const [connected, setConnected] = useState<string[]>([]);
+    useEffect(() => {
+        if (api.vapiConnected) api.listNumbers().then((r) => setConnected(r.numbers.map((n) => n.number))).catch(() => undefined);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [api.vapiConnected, twilioNumbers.length]);
+    // importing a number that is already there does not count again
+    const full = !!plan && plan.limits.numbers >= 0 && connected.length >= plan.limits.numbers && !connected.includes(number);
+
     return (
         <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
+            {full && (
+                <div className="md:col-span-3">
+                    <PlanLock>The {plan!.limits.name} plan includes {plan!.limits.numbers} phone number{plan!.limits.numbers === 1 ? "" : "s"}. Remove one from Vapi, or upgrade to connect more.</PlanLock>
+                </div>
+            )}
             <Field label="Twilio number">
                 {twilioNumbers.length ? (
                     <Select value={number} onChange={(e) => setNumber(e.target.value)} options={twilioNumbers} />
@@ -399,7 +415,7 @@ export function TwilioImport({ agents, twilioNumbers, onImported }: { agents: Vo
             <Field label="Agent that answers / calls from it">
                 <Select value={agentId} onChange={(e) => setAgentId(e.target.value)} options={[{ value: "", label: deployed.length ? "Assign later" : "Deploy an agent first (optional)" }, ...deployed.map((a) => ({ value: a.id, label: a.name }))]} />
             </Field>
-            <Button variant="primary" icon={Download} loading={busy} disabled={!number || !api.vapiConnected || !api.twilioConnected} onClick={run}>
+            <Button variant="primary" icon={Download} loading={busy} disabled={full || !number || !api.vapiConnected || !api.twilioConnected} onClick={run}>
                 Import into Vapi
             </Button>
         </div>

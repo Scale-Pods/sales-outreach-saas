@@ -4,7 +4,7 @@ import { Pager, usePaged } from "@/components/ui/pager";
 
 import { confirmDialog } from "@/components/platform/dialogs";
 import { useEffect, useState, useRef } from "react";
-import { Bot, Copy, ExternalLink, LayoutTemplate, ListChecks, Phone, PhoneCall, Plus, Rocket, Sparkles, Trash2, Waves, Wand2 } from "lucide-react";
+import { Bot, Copy, ExternalLink, LayoutTemplate, ListChecks, Lock, Phone, PhoneCall, Plus, Rocket, Sparkles, Trash2, Waves, Wand2 } from "lucide-react";
 import { Badge, Button, ChoiceCard, Page, PageHeader, ProviderTile, StatCard, Tabs, toast } from "@/components/saas/ui";
 import { AgentWizard } from "@/components/voice/studio/agent-wizard";
 import { VapiSetup } from "@/components/voice/studio/vapi-setup";
@@ -17,6 +17,9 @@ import { presetById } from "@/lib/voice/agents/analysis-presets";
 import type { AgentRow } from "@/lib/voice/agents/agent";
 import { agentApi, useAgents } from "@/lib/voice/agents/client";
 import { TemplatePreviewModal } from "@/components/voice/studio/preset-details";
+import { PlanLock } from "@/components/voice/studio/plan-lock";
+import { useVoicePlan } from "@/lib/platform/use-voice-plan";
+import { PLAN_LIMITS, templateAllowed, templateTier } from "@/lib/platform/plan-limits";
 
 const ACCENT = "#8B5CF6";
 type TabKey = "setup" | "agents" | "templates" | "numbers";
@@ -32,6 +35,8 @@ export default function VoiceStudioPage() {
     const [editing, setEditing] = useState<AgentRow | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
     const { rows: shownAgents, pager: agentPager } = usePaged(agents ?? [], 9);
+    const plan = useVoicePlan(agents?.length);
+    const full = !!plan && plan.limits.agents >= 0 && (agents?.length ?? 0) >= plan.limits.agents;
 
     // pick the tab once the workspace's saved keys are known (not before — that would always say "not connected")
     useEffect(() => {
@@ -120,8 +125,8 @@ export default function VoiceStudioPage() {
                 title="Voice agents"
                 description="1) Connect Vapi, Twilio and a phone number. 2) Build an agent step by step — voice, prompt, knowledge, tools, call analysis — and deploy it to your Vapi account. 3) Use it in a campaign."
                 actions={
-                    <Button variant="primary" icon={Plus} loading={busy === "new"} onClick={() => create()}>
-                        Create agent
+                    <Button variant="primary" icon={Plus} loading={busy === "new"} disabled={full} onClick={() => create()}>
+                        Build from scratch
                     </Button>
                 }
             />
@@ -130,7 +135,7 @@ export default function VoiceStudioPage() {
                 <StatCard label="Vapi" value={!api.credsLoaded ? "Checking…" : api.vapiConnected ? "Connected" : "Not connected"} hint={api.vapiSavedForWorkspace ? "Key saved for the workspace" : "Finish Setup"} icon={Waves} accent={api.vapiConnected ? "#10B981" : "#F59E0B"} />
                 <StatCard label="Twilio" value={!api.credsLoaded ? "Checking…" : api.twilioConnected ? "Connected" : "Not connected"} hint="Your phone numbers" icon={Phone} accent={api.twilioConnected ? "#10B981" : "#F59E0B"} />
                 <StatCard label="Agents" value={list.length} hint={`${live.length} live in Vapi`} icon={Bot} accent={ACCENT} />
-                <StatCard label="Templates" value={TEMPLATES.length} hint="Ready to customise" icon={LayoutTemplate} accent="#3B82F6" />
+                <StatCard label="Templates" value={TEMPLATES.length} hint={plan && plan.limits.templates >= 0 ? `${plan.limits.templates} on the ${plan.limits.name} plan` : "Ready to customise"} icon={LayoutTemplate} accent="#3B82F6" />
             </div>
 
             <Tabs
@@ -146,6 +151,12 @@ export default function VoiceStudioPage() {
 
             {error && <p className="text-[13px]" style={{ color: "rgb(var(--danger))" }}>{error}</p>}
 
+            {full && (tab === "agents" || tab === "templates") && (
+                <PlanLock>
+                    The {plan.limits.name} plan includes {plan.limits.agents} voice agent{plan.limits.agents === 1 ? "" : "s"}. Edit or delete one, or upgrade to build more.
+                </PlanLock>
+            )}
+
             {tab === "setup" && <VapiSetup agents={asLegacy(list)} onGoToBuilder={() => go("agents")} />}
             {tab === "numbers" && <VapiNumbersPanel agents={asLegacy(list)} />}
 
@@ -155,10 +166,10 @@ export default function VoiceStudioPage() {
                     <p className="py-10 text-center text-[13px]" style={{ color: "var(--text-3)" }}>Loading agents…</p>
                 ) : list.length === 0 ? (
                     <div className="grid gap-3 md:grid-cols-2">
-                        <ChoiceCard accent={ACCENT} onClick={() => create()}>
+                        <ChoiceCard accent={ACCENT} onClick={() => !full && create()}>
                             <ProviderTile icon={Wand2} color={ACCENT} />
                             <p className="mt-3 text-[14px] font-semibold text-fg">Build from scratch</p>
-                            <p className="mt-1 text-[12.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>Seven guided steps, saved as you go.</p>
+                            <p className="mt-1 text-[12.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>Your own script and settings. Seven guided steps with help on each, saved as you go.</p>
                         </ChoiceCard>
                         <ChoiceCard accent="#10B981" onClick={() => go("templates")}>
                             <ProviderTile icon={LayoutTemplate} color="#10B981" />
@@ -191,7 +202,7 @@ export default function VoiceStudioPage() {
                                 <div className="mt-4 flex items-center justify-between gap-2 border-t pt-3" style={{ borderColor: "var(--line)" }}>
                                     <div className="flex gap-1">
                                         {a.vapi_assistant_id && <Button variant="ghost" size="sm" icon={ExternalLink} aria-label="Open in Vapi" onClick={() => window.open(`https://dashboard.vapi.ai/assistants/${a.vapi_assistant_id}`, "_blank")} />}
-                                        <Button variant="ghost" size="sm" icon={Copy} aria-label="Duplicate" onClick={() => duplicate(a)} />
+                                        <Button variant="ghost" size="sm" icon={Copy} aria-label="Duplicate" disabled={full} onClick={() => duplicate(a)} />
                                         <Button variant="ghost" size="sm" icon={Trash2} aria-label="Delete agent" onClick={() => remove(a)} />
                                     </div>
                                     <Button size="sm" variant={a.vapi_assistant_id ? "secondary" : "primary"} icon={a.vapi_assistant_id ? undefined : Rocket} onClick={() => setEditing(a)}>
@@ -202,11 +213,12 @@ export default function VoiceStudioPage() {
                         ))}
                         <button
                             type="button"
+                            disabled={full}
                             onClick={() => create()}
-                            className="glass-inset flex min-h-[200px] flex-col items-center justify-center gap-2 rounded-2xl text-[13px] font-semibold transition-colors hover:bg-tint/[0.04]"
+                            className="glass-inset flex min-h-[200px] disabled:cursor-not-allowed disabled:opacity-50 flex-col items-center justify-center gap-2 rounded-2xl text-[13px] font-semibold transition-colors hover:bg-tint/[0.04]"
                             style={{ borderStyle: "dashed", color: "var(--text-2)" }}
                         >
-                            <Plus size={18} /> New agent
+                            <Plus size={18} /> Build from scratch
                         </button>
                     </div>
                 )}
@@ -214,17 +226,19 @@ export default function VoiceStudioPage() {
                 </div>
             )}
 
-            {tab === "templates" && <TemplatesGallery busy={busy} onUse={(id) => create(id)} />}
+            {tab === "templates" && <TemplatesGallery busy={busy} full={full} tier={plan?.tier} onUse={(id) => create(id)} onScratch={() => create()} />}
         </Page>
     );
 }
 
 /** Ready-made agents per industry: full script, voice, voicemail, tools and call-analysis preset. */
-function TemplatesGallery({ busy, onUse }: { busy: string | null; onUse: (id: string) => void }) {
+function TemplatesGallery({ busy, full, tier, onUse, onScratch }: { busy: string | null; full: boolean; tier?: keyof typeof PLAN_LIMITS; onUse: (id: string) => void; onScratch: () => void }) {
+    const locked = (id: string) => !!tier && !templateAllowed(tier, id);
     const cats = ["All", ...Array.from(new Set(TEMPLATES.map((t) => t.category)))];
     const [cat, setCat] = useState("All");
     const [open, setOpen] = useState<string | null>(null);
-    const list = TEMPLATES.filter((t) => cat === "All" || t.category === cat);
+    // the ones this plan can use come first
+    const list = TEMPLATES.filter((t) => cat === "All" || t.category === cat).sort((x, y) => Number(locked(x.id)) - Number(locked(y.id)));
     // two rows of three at a time; picking another category starts again at page 1
     const { rows, pager } = usePaged(list, 6, cat);
     const top = useRef<HTMLDivElement>(null);
@@ -237,6 +251,20 @@ function TemplatesGallery({ busy, onUse }: { busy: string | null; onUse: (id: st
             <p className="text-[13px]" style={{ color: "var(--text-2)" }}>
                 Click <b className="text-fg">Use template</b> and you get a complete agent: call script, first message, voicemail message, voice, tools and the matching call-analysis preset. Your company name is filled in from your workspace, and everything stays editable.
             </p>
+            <div className="glass-inset flex flex-wrap items-center gap-3 rounded-xl px-3.5 py-3">
+                <Wand2 size={16} className="shrink-0 text-violet2" />
+                <p className="min-w-0 flex-1 text-[12.5px]" style={{ color: "var(--text-2)" }}>
+                    <b className="text-fg">None of these fit?</b> Build your own agent from scratch, with help on every step. Available on every plan.
+                </p>
+                <Button size="sm" variant="primary" icon={Plus} loading={busy === "new"} disabled={full} onClick={onScratch}>
+                    Build from scratch
+                </Button>
+            </div>
+            {tier && PLAN_LIMITS[tier].templates >= 0 && (
+                <PlanLock>
+                    The {PLAN_LIMITS[tier].name} plan can use {PLAN_LIMITS[tier].templates} of {TEMPLATES.length} templates. {tier === "free" ? `Basic unlocks ${PLAN_LIMITS.basic.templates}, Growth all of them.` : "Growth unlocks all of them."}
+                </PlanLock>
+            )}
             <div className="flex flex-wrap gap-1.5">
                 {cats.map((c) => (
                     <button
@@ -258,7 +286,10 @@ function TemplatesGallery({ busy, onUse }: { busy: string | null; onUse: (id: st
                         <div key={t.id} className="glass glass-hover flex flex-col rounded-2xl p-4">
                             <div className="flex items-center justify-between gap-2">
                                 <ProviderTile icon={Sparkles} color={t.color} size={36} />
-                                <Badge tone="slate">{t.category}</Badge>
+                                <span className="flex gap-1.5">
+                                    {locked(t.id) && <Badge tone="amber">{PLAN_LIMITS[templateTier(t.id)].name} plan</Badge>}
+                                    <Badge tone="slate">{t.category}</Badge>
+                                </span>
                             </div>
                             <p className="mt-3 text-[14px] font-semibold text-fg">{t.name}</p>
                             <p className="mt-1 text-[12.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{t.description}</p>
@@ -273,10 +304,10 @@ function TemplatesGallery({ busy, onUse }: { busy: string | null; onUse: (id: st
                                 <p>Lead columns used: {vars.map((v) => `{{${v}}}`).join(" ") || "none"}</p>
                             </div>
                             <div className="mt-auto flex gap-2 pt-4">
-                                <Button className="flex-1" size="sm" variant="ghost" onClick={() => setOpen(t.id)}>
+                                <Button className="flex-1" size="sm" variant="ghost" disabled={locked(t.id)} onClick={() => setOpen(t.id)}>
                                     View script
                                 </Button>
-                                <Button className="flex-1" size="sm" variant="secondary" loading={busy === t.id} onClick={() => onUse(t.id)}>
+                                <Button className="flex-1" size="sm" variant="secondary" icon={locked(t.id) ? Lock : undefined} disabled={locked(t.id) || full} loading={busy === t.id} onClick={() => onUse(t.id)}>
                                     Use template
                                 </Button>
                             </div>
@@ -285,7 +316,7 @@ function TemplatesGallery({ busy, onUse }: { busy: string | null; onUse: (id: st
                 })}
             </div>
             <Pager {...pager} onPage={toPage} className="!pt-0" />
-            <TemplatePreviewModal template={TEMPLATES.find((t) => t.id === open) ?? null} open={!!open} onClose={() => setOpen(null)} busy={!!open && busy === open} onUse={(id) => (onUse(id), setOpen(null))} />
+            <TemplatePreviewModal template={TEMPLATES.find((t) => t.id === open) ?? null} open={!!open} disabled={full} onClose={() => setOpen(null)} busy={!!open && busy === open} onUse={(id) => (onUse(id), setOpen(null))} />
         </div>
     );
 }
