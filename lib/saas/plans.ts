@@ -16,7 +16,13 @@ export type Plan = {
     features: string[];
 };
 
-export const PLANS: Plan[] = [
+/**
+ * Testing only: NEXT_PUBLIC_TEST_PRICES=on makes the paid plans cost ₹1, ₹2 and ₹3 a month, both on screen
+ * and at checkout (checkout then uses the RAZORPAY_TEST_PLAN_* ids). Remove it and redeploy to go back.
+ */
+export const TEST_PRICES = process.env.NEXT_PUBLIC_TEST_PRICES === "on";
+
+const REAL_PLANS: Plan[] = [
     {
         id: "basic",
         name: "Basic",
@@ -74,6 +80,12 @@ export const PLANS: Plan[] = [
         ],
     },
 ];
+
+const TEST_AMOUNT: Record<PlanId, number> = { basic: 1, growth: 2, enterprise: 3 };
+
+export const PLANS: Plan[] = TEST_PRICES
+    ? REAL_PLANS.map((p) => ({ ...p, monthly: TEST_AMOUNT[p.id], yearlyMonthly: TEST_AMOUNT[p.id] }))
+    : REAL_PLANS;
 
 export const getPlan = (id: PlanId) => PLANS.find((p) => p.id === id)!;
 
