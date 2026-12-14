@@ -40,7 +40,6 @@ function legacyN8n(path: string): string | null {
     }
 }
 export const usingLegacyN8n = () => !publicAppUrl() && !!process.env.N8N_VOICE_WEBHOOK_URL;
-export const legacySupportWebhook = () => (publicAppUrl() ? null : process.env.N8N_SUPPORT_WEBHOOK_URL || legacyN8n("scalepods-support-ticket"));
 
 /** Where Vapi posts end-of-call reports (set as the assistant's server URL). */
 export const vapiEventsUrl = () => {
