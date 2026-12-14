@@ -5,6 +5,7 @@ import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace'
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { buildPreviewLinks, sanitizeIcpFilters } from '@/lib/lead-gen';
+import { llmFetch } from '@/lib/platform/llm-usage';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -125,7 +126,7 @@ export async function POST(request: NextRequest) {
 
     if (openAiKey) {
       try {
-        const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        const res = await llmFetch({ feature: 'leads.search' })('https://api.openai.com/v1/chat/completions', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

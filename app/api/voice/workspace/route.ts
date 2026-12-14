@@ -78,7 +78,6 @@ export const PUT = handle(async (req) => {
         else if (!cur?.concurrency_unlocked) throw new HttpError(403, "Use “Get more call lines” to change how many calls run at the same time.");
     }
     int("max_concurrent", 1, limits.max_concurrent_calls);
-    int("daily_cap", 0, limits.max_daily_calls);
     int("ring_timeout_seconds", 10, 60);
     int("max_call_seconds", 30, 3600);
     int("reply_track_seconds", 5, 600);

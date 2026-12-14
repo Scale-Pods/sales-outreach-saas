@@ -96,6 +96,7 @@ async function main() {
   // -------------------------------------------------------------------------
   const expectedFreeTools = [
     'create_support_ticket',
+    'get_voice_costs',
     'get_voice_setup_status',
     'navigate_in_app',
     'search_help_center',

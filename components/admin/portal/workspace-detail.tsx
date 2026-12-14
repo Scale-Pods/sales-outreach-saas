@@ -4,15 +4,16 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-    Activity, ArrowLeft, Bot, Building2, ClipboardList, ExternalLink, Inbox, KeyRound, LifeBuoy, Link2, LogIn, Mail, Megaphone, Pause, Pencil, Phone, Play, RefreshCw, RotateCcw, Settings, Trash2, Users,
+    Activity, ArrowLeft, Bot, Building2, ClipboardList, ExternalLink, Inbox, KeyRound, LifeBuoy, Link2, LogIn, Mail, Megaphone, Pause, Pencil, Phone, Play, Receipt, RefreshCw, RotateCcw, Settings, Trash2, Users,
 } from "lucide-react";
 import { Badge, Button, Callout, Card, Checkbox, CopyField, EmptyState, Input, Modal, PageHeader, StatCard, Tabs, fmtDate, toast } from "@/components/saas/ui";
 import { SupportAdmin } from "@/components/admin/support-admin";
 import { PlanCard } from "./plan-card";
+import { WorkspaceCosts } from "./api-costs";
 import { ACCENT, Err, LinkBtn, Loading, Mono, Row, STATUS_TONE, Section, Table, api, enterWorkspace, runAction, useAdminData } from "./kit";
 
-type Tab = "overview" | "voice" | "email" | "support" | "members" | "activity" | "danger";
-const TABS: Tab[] = ["overview", "voice", "email", "support", "members", "activity", "danger"];
+type Tab = "overview" | "costs" | "voice" | "email" | "support" | "members" | "activity" | "danger";
+const TABS: Tab[] = ["overview", "costs", "voice", "email", "support", "members", "activity", "danger"];
 
 /** Pages of the customer app the admin can jump straight into, as this workspace. */
 const ENTER: { label: string; path: string; icon: typeof Phone }[] = [
@@ -104,6 +105,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                 onChange={changeTab}
                 tabs={[
                     { value: "overview", label: "Overview", icon: Building2 },
+                    { value: "costs", label: "Costs", icon: Receipt },
                     { value: "voice", label: "Voice", icon: Phone, badge: failed || undefined },
                     { value: "email", label: "Email", icon: Mail },
                     { value: "support", label: "Support", icon: LifeBuoy, badge: openTickets || undefined },
@@ -177,6 +179,8 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                 </div>
             )}
 
+            {tab === "costs" && <WorkspaceCosts id={w.id} />}
+
             {tab === "voice" && (
                 <div className="space-y-6">
                     <div className="flex flex-wrap gap-2">
@@ -211,7 +215,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                                 <p className="text-[13px]" style={{ color: "var(--text-3)" }}>Not set up.</p>
                             ) : (
                                 <div className="grid gap-2 text-[12px] sm:grid-cols-2">
-                                    {["enabled", "paused", "max_concurrent", "concurrency_unlocked", "daily_cap", "timezone", "call_days", "call_window_start", "call_window_end", "ring_timeout_seconds", "max_call_seconds", "short_call_seconds", "stop_on_positive", "stop_on_dnd", "default_assistant_id", "default_phone_number_id"].map((k) => (
+                                    {["enabled", "paused", "max_concurrent", "concurrency_unlocked", "timezone", "call_days", "call_window_start", "call_window_end", "ring_timeout_seconds", "max_call_seconds", "short_call_seconds", "stop_on_positive", "stop_on_dnd", "default_assistant_id", "default_phone_number_id"].map((k) => (
                                         <div key={k} className="glass-inset rounded-lg px-3 py-2">
                                             <p className="text-[11.5px] " style={{ color: "var(--text-3)" }}>{k.replace(/_/g, " ")}</p>
                                             <p className="mt-0.5 truncate text-fg" title={String(s[k] ?? "")}>{Array.isArray(s[k]) ? s[k].join(", ") : String(s[k] ?? "—")}</p>

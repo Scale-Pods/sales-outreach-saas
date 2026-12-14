@@ -18,22 +18,13 @@ const whatsappAllowance = (t: Tier) => PLANS.find((p) => p.id === t)?.limits.wha
 const ROWS: Record<Channel, Row[]> = {
     voice: [
         voice("Campaigns", (l) => (l.period === "total" ? `${l.campaigns} in total` : l.campaigns < 0 ? "Unlimited" : `${l.campaigns} at a time`)),
-        voice("New leads", (l) => `${fmtLimit(l.leads)}${l.period === "total" ? " in total" : " / month"}`),
         voice("AI calls", (l) => `${fmtLimit(l.calls)}${l.period === "total" ? " in total" : " / month"}`),
-        voice("Calls per lead", (l) => String(l.callsPerLead)),
-        voice("Follow-up window", (l) => (l.followUpDays <= 1 ? "Same day" : `${l.followUpDays} days`)),
-        voice("Calls at the same time", (l) => String(l.linesAtOnce)),
+        voice("Leads", (l) => `Up to ${fmtLimit(l.leads)}${l.period === "total" ? " in total" : " / month"}`),
         voice("Voice agents", (l) => fmtLimit(l.agents)),
-        voice("Ready-made agent templates", (l) => (l.templates < 0 ? "All" : String(l.templates))),
-        voice("Build agents from scratch, with step-by-step help", () => "Yes"),
-        voice("Phone numbers", (l) => fmtLimit(l.numbers)),
         voice("Users", (l) => fmtLimit(l.users)),
-        voice("Ask AI prompt writing", (l) => (l.aiRewrites ? `${fmtLimit(l.aiRewrites)} / month` : "—")),
-        voice("Ask AI call analysis setup", (l) => (l.customAnalysis ? "Yes" : "—")),
-        voice("Knowledge base sources", (l) => fmtLimit(l.knowledgeSources)),
-        voice("Model & call behaviour settings", (l) => yes(l.advancedSettings)),
-        voice("Your own call analysis & hot-lead alerts", (l) => yes(l.customAnalysis)),
-        voice("Import agents & webhooks", (l) => yes(l.integrations)),
+        voice("Ask AI script writing", (l) => `${fmtLimit(l.aiRewrites)} / month`),
+        voice("Ask AI call analysis setup", (l) => yes(l.aiAnalysis)),
+        voice("Knowledge sources of each type", (l) => fmtLimit(l.knowledgeSources)),
     ],
     email: [
         email("Connected mailboxes", (l) => fmtLimit(l.inboxes)),
@@ -63,6 +54,7 @@ export function ChannelPlans() {
                     { value: "whatsapp", label: "WhatsApp", icon: FaWhatsapp, badge: <span className="rounded bg-tint/[0.08] px-1.5 py-0.5 text-[10.5px] text-fg-3">Soon</span> },
                 ]}
             />
+            {channel === "voice" && <p className="text-[13px] text-fg-3">Use your calls on any mix of leads and follow-ups.</p>}
             {channel === "whatsapp" && <p className="text-[13px] text-fg-3">WhatsApp is coming soon. These are the planned allowances and may change before launch.</p>}
             <div className="overflow-x-auto rounded-2xl border border-tint/[0.08]">
                 <table className="w-full min-w-[640px] table-fixed text-left text-[13px]">

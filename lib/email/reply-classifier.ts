@@ -11,6 +11,7 @@
  * Gracefully falls back to `gpt-6-luna` (strict JSON schema, reasoning_effort: 'none')
  * or deterministic heuristics when GEMINI_API_KEY / OPENROUTER_API_KEY are absent or fail.
  */
+import { llmFetch } from '@/lib/platform/llm-usage';
 
 export type TriageIntent =
   | 'interested'
@@ -405,7 +406,7 @@ async function callGeminiDecisions(
     headers: Record<string, string>,
     modelName: 'gemini-decision-1' | 'google/gemini-decision-1'
   ): Promise<InboundTriageResult | null> => {
-    const res = await fetch(url, {
+    const res = await llmFetch({ feature: 'email.reply_classifier' })(url, {
       method: 'POST',
       headers,
       body: JSON.stringify(buildDecisionsPayload(inputText, modelName)),
@@ -574,7 +575,7 @@ Return ONLY valid JSON with:
       payload.max_tokens = 180;
     }
 
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    const res = await llmFetch({ feature: 'email.reply_classifier' })('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

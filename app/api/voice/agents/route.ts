@@ -4,7 +4,6 @@ import { TEMPLATES, configFromAgentTemplate, configFromLegacy, defaultAnalysis, 
 import type { AgentRow } from "@/lib/voice/agents/agent";
 import { cleanConfig, missingTable, variablesOf } from "@/lib/voice/agents/server";
 import { agentCount, assertCanAddAgent, planFor } from "@/lib/platform/plan";
-import { PLAN_LIMITS, templateAllowed, templateTier } from "@/lib/platform/plan-limits";
 
 /** Agents of the signed-in user's workspace (+ knowledge-base counts). */
 export const GET = handle(async () => {
@@ -73,7 +72,6 @@ export const POST = handle(async (req) => {
     if (b.templateId) {
         const t = TEMPLATES.find((x) => x.id === b.templateId);
         if (!t) throw new HttpError(400, "Unknown template");
-        if (!templateAllowed((await planFor(s.workspaceId)).tier, t.id)) throw new HttpError(402, `This template is on the ${PLAN_LIMITS[templateTier(t.id)].name} plan and above. Upgrade your plan in Billing, or build the agent from scratch.`);
         ({ name, config, analysis } = configFromAgentTemplate(t, business));
     }
     const [row] = await db

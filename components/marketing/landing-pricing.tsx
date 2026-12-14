@@ -13,9 +13,8 @@ function highlights(tier: Tier) {
     const s = (n: number) => (n === 1 ? "" : "s");
     return [
         `Voice: ${fmtLimit(l.calls)} AI calls${per}`,
-        `Voice: ${l.agents} agent${s(l.agents)}, ${l.numbers} phone number${s(l.numbers)}`,
-        `Voice: ${l.templates < 0 ? "all" : l.templates} ready-made templates, or build from scratch`,
-        l.customAnalysis ? "Voice: Ask AI for scripts and call analysis" : l.aiRewrites ? "Voice: Ask AI for call scripts" : "",
+        `Voice: ${l.campaigns < 0 ? "unlimited" : l.campaigns} campaign${s(l.campaigns)}, ${l.agents < 0 ? "unlimited" : l.agents} agent${s(l.agents)}`,
+        l.aiAnalysis ? "Voice: Ask AI for scripts and call analysis" : "Voice: Ask AI for call scripts",
         `Email: ${fmtLimit(e.monthlyEmails)} emails a month`,
         `Email: ${e.inboxes} mailbox${e.inboxes === 1 ? "" : "es"}`,
         whatsapp ? `WhatsApp: ${fmtLimit(whatsapp)} messages (coming soon)` : "WhatsApp: on paid plans (coming soon)",

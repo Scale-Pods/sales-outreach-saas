@@ -21,6 +21,7 @@ import { AskAiPrompt } from "./ask-ai-prompt";
 import { CustomPresetModal, PresetDetailsModal } from "./preset-details";
 import { PlanLock } from "./plan-lock";
 import { StepGuide } from "./step-guide";
+import { AgentCost } from "@/components/voice/costs/agent-cost";
 import { AskAiAnalysis } from "./ask-ai-analysis";
 import { useVoicePlan } from "@/lib/platform/use-voice-plan";
 import { useSetupFlags } from "@/lib/voice/setup/guide-bus";
@@ -803,6 +804,8 @@ function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row;
                 </div>
                 {row.vapi_assistant_id && <p className="sp-hint mt-2">Changed something later? Edit any step, then press “Update in Vapi”.</p>}
             </Card>
+
+            <AgentCost agentId={row.id} />
 
             <Card title="Test call" description="Your phone rings from the agent's number — exactly like a campaign call." icon={PhoneCall} accent={ACCENT}>
                 {!row.vapi_assistant_id ? (

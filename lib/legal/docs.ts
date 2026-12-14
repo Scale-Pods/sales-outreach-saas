@@ -25,7 +25,7 @@ const SUBPROCESSORS = [
     ["Anthropic, OpenAI, Google Gemini, OpenRouter", "AI drafting, reply triage and call analysis", "The message or transcript being processed"],
     ["Google", "Sign in with Google and connected Gmail inboxes", "Name, email address; mail in inboxes you connect"],
     ["Razorpay", "Payments and subscriptions", "Billing details and payment data"],
-    ["n8n, with Gmail", "Sending the platform's own emails (confirmations, alerts, support)", "Recipient address and message"],
+    ["Amazon Web Services (SES)", "Sending the platform's own emails (confirmations, alerts, support)", "Recipient address and message"],
     ["Reoon", "Checking that lead email addresses exist", "Lead email addresses"],
     ["Hunter, Apollo, People Data Labs", "Lead discovery and enrichment, only when you use it", "Search criteria, names, company domains"],
 ];

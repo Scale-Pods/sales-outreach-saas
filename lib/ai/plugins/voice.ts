@@ -6,12 +6,14 @@ import type { AgentDomainPlugin } from '@/lib/ai/core/registry';
 import { auth } from '@/lib/supabase/admin';
 import { getSetupStatus } from '@/lib/voice/setup/setup-status';
 import { CATEGORIES, createTicket } from '@/lib/support/server';
+import { voiceCosts } from '@/lib/voice/costs';
 
 const GUIDANCE = `VOICE CALLING (AI voice agents that phone the customer's leads on their own Vapi + Twilio accounts):
 - You are the expert for everything in the voice panel: Vapi, Twilio, phone numbers, building and prompting agents, knowledge, analysis, campaigns, leads, costs, limits and errors.
 - For any voice question call \`search_help_center\` first (category \`voice_agents\`); search again with other words if the first result doesn't answer it.
 - Most users are not technical. Use everyday words, explain a term the first time, give short numbered steps with the exact screen and button names, and say what they should see at the end. Reply in the user's language and script: Hinglish typed in English letters gets Hinglish in English letters, not Devanagari.
 - Screens, buttons, limits and prices must come from the articles or tool results. For general Vapi or Twilio questions the articles don't cover, you may answer from general knowledge, but say it is general guidance and point to https://docs.vapi.ai or https://www.twilio.com/docs. Never invent a ScalePods feature.
+- Cost questions: for what THIS workspace actually spent (total, per call, per agent) call \`get_voice_costs\` and quote its numbers in USD; for prices in general and plan prices (in INR) use the articles. Say which figures are estimates. Vapi, Twilio and the AI provider bill the customer directly, separate from the ScalePods plan.
 - For "why" questions about calls or setup, call \`get_voice_setup_status\` first; it usually shows the cause.
 - If you can't solve it, or something looks broken on ScalePods' side, offer a support ticket. Call \`create_support_ticket\` only after the user agrees or asks for a person. Write it so a developer needs no follow-up question.
 - Never ask for API keys, passwords or card numbers in chat; keys are pasted only into the app's own fields.
@@ -21,7 +23,7 @@ Knowledge base (Agent studio → agent → "Prompt & knowledge"): website crawl,
 Variables: {{name}} placeholders in the first message / system prompt / voicemail. The text is a template and is never rewritten; each call fills the blanks with that lead's values (agent_name and business_name come from the agent). Adding an own variable (e.g. {{city}}) adds that column to the campaign's leads template; download the template again after adding one. Empty cells leave the blank empty. Leads already uploaded keep their old details (re-upload does not overwrite them). Edits save instantly but the live Vapi agent only changes after pressing Deploy again.
 
 Common problems and fixes:
-- Campaign is live but no calls: check calling days/hours and timezone in the campaign schedule (calls only go out inside them), the campaign has leads and is not paused, the agent is deployed and has a phone number, Vapi has credits, Twilio is upgraded (trial accounts only call verified numbers). Up to 4 calls run at the same time; the next starts when one ends.
+- Campaign is live but no calls: check calling days/hours and timezone in the campaign schedule (calls only go out inside them), the campaign has leads and is not paused, the agent is deployed and has a phone number, Vapi has credits, Twilio is upgraded (trial accounts only call verified numbers). Every account runs 4 calls at the same time (more lines can be bought from Vapi); the next starts when one ends.
 - Phone numbers: leads need + and the country code (e.g. +919373329763). Excel turns long numbers into 9.19373E+11 and loses digits — download the Excel template from the campaign (phone column is text) or format the column as Text. "Country for numbers without +" adds the code when missing.
 - UK / EU / many countries need an address and a regulatory bundle before Twilio sells a number. In Phone numbers → Buy, numbers that need it show "address required"; the "Compliance" wizard collects business details, address and documents and submits the bundle to Twilio (approval usually 1–3 business days), then the number can be bought with it.
 - Call analysis: presets (B2B sales, Real estate, Recruiting, Collections, Appointments, Feedback, Insurance, Loans, Admissions, Healthcare, Home services, Automotive, Order confirmation, Inbound reception) or "Build your own" in the agent's Call analysis step. Every preset handles voicemail, AI call screeners, gatekeepers, no answer, wrong numbers and do-not-call. E-mail alerts: same step, add addresses and pick which stages trigger an e-mail.
@@ -40,7 +42,7 @@ export const voicePlugin: AgentDomainPlugin = {
     { route: '/dashboard/voice/setup', label: 'Agent studio', description: 'Vapi, Twilio, phone numbers, AI key, agents and templates' },
     { route: '/dashboard/voice/campaigns', label: 'Voice campaigns', description: 'Create, upload leads, schedule, launch, pause' },
     { route: '/dashboard/voice/logs', label: 'Call logs', description: 'Recordings, transcripts, AI notes and automation runs' },
-    { route: '/dashboard/voice/analytics', label: 'Voice analytics', description: 'Outcomes, answer rate, best hours, cost' },
+    { route: '/dashboard/voice/analytics', label: 'Voice analytics', description: 'Outcomes, answer rate, best hours, and what calls cost' },
   ],
   tools: [
     {
@@ -54,6 +56,21 @@ export const voicePlugin: AgentDomainPlugin = {
       stepLabelDone: 'Checked your voice setup',
       async execute(_args, ctx) {
         return { ok: true, data: await getSetupStatus(ctx.workspaceId) };
+      },
+    },
+    {
+      name: 'get_voice_costs',
+      description:
+        "What this workspace's calls really cost in USD over the last N days: total, per call, per minute, split into Vapi, Twilio and AI analysis, and per agent.",
+      parameters: { type: 'object', properties: { days: { type: 'integer', description: 'How many days back (default 30, max 365)' } } },
+      tier: 'free',
+      creditWeight: 0,
+      stepLabelStart: 'Adding up your call costs...',
+      stepLabelDone: 'Added up your call costs',
+      async execute(args, ctx) {
+        const days = Math.min(365, Math.max(1, Number(args.days) || 30));
+        const c = await voiceCosts(ctx.workspaceId, { from: new Date(Date.now() - days * 86_400_000).toISOString(), to: null });
+        return { ok: true, data: { days, totals: c.totals, agents: c.agents.slice(0, 10), twilio: c.twilio, aiCostPartlyEstimated: c.aiEstimated, seeMore: '/dashboard/voice/analytics' } };
       },
     },
     {

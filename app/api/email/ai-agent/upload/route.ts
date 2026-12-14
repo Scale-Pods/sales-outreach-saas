@@ -5,6 +5,7 @@ import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { llmFetch } from '@/lib/platform/llm-usage';
 
 export const dynamic = 'force-dynamic';
 
@@ -123,7 +124,7 @@ export async function POST(request: NextRequest) {
         const oaiForm = new FormData();
         oaiForm.append('file', new Blob([bytes], { type: mimeType }), safeName);
         oaiForm.append('model', 'whisper-1');
-        const trRes = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+        const trRes = await llmFetch({ feature: 'email.transcribe', workspaceId: workspace.id })('https://api.openai.com/v1/audio/transcriptions', {
           method: 'POST',
           headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
           body: oaiForm,

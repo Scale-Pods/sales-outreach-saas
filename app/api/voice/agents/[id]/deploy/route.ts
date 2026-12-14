@@ -6,6 +6,7 @@ import { buildVapiAssistant } from "@/lib/voice/agents/agent";
 import { loadKnowledge } from "@/lib/voice/agents/knowledge";
 import { getAgent, workspaceToken } from "@/lib/voice/agents/server";
 import { knowledgeSearchUrl } from "@/lib/voice/engine/config";
+import { numberHasInboundAgent } from "@/lib/voice/campaigns/inbound";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -73,7 +74,8 @@ export const POST = handle(async (req, ctx: Ctx) => {
     try {
         assistantId = await upsert(assistantId, c.direction === "inbound" ? "inbound" : "outbound");
         if (c.direction === "both") inboundId = await upsert(inboundId, "inbound");
-        if (agent.phone_number_id) {
+        // a campaign with its own incoming agent decides who answers the number
+        if (agent.phone_number_id && !(await numberHasInboundAgent(ws, agent.phone_number_id))) {
             await vapi(key, `/phone-number/${agent.phone_number_id}`, { method: "PATCH", body: { assistantId: c.direction === "both" ? inboundId : assistantId } });
         }
         if (c.direction !== "both" && inboundId) {

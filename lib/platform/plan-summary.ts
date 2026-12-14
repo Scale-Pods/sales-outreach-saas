@@ -13,7 +13,9 @@ export async function planSummary(workspaceId: string) {
         knowledgeCount(workspaceId).catch(() => 0),
         aiRewritesUsed(workspaceId),
     ]);
-    return { ...p, usage: { campaigns, leads, calls, testCalls, agents, knowledge, aiRewrites } };
+    const kinds = ["website", "faq", "file", "text"] as const;
+    const knowledgeByKind = Object.fromEntries(await Promise.all(kinds.map(async (k) => [k, await knowledgeCount(workspaceId, k).catch(() => 0)]))) as Record<(typeof kinds)[number], number>;
+    return { ...p, usage: { campaigns, leads, calls, testCalls, agents, knowledge, knowledgeByKind, aiRewrites } };
 }
 
 export type PlanSummary = Awaited<ReturnType<typeof planSummary>>;

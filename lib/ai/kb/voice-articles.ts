@@ -102,7 +102,7 @@ More: https://www.twilio.com/docs/usage/trials`),
 - **Assign:** pick the number in the agent's **Phone number** step, then Deploy. That agent calls from it and answers it. A number attached elsewhere moves when you deploy.
 - **Release:** gives the number back to Twilio and removes it from Vapi. Monthly rental stops, charges already made are not refunded, and you may not get the same number back.
 
-The number of phone numbers depends on your plan.`),
+There is no plan limit on phone numbers; each campaign calls from one number.`),
 
   voice('regulatory', 'UK, EU, Australia, India and other countries that need documents', 'Regulatory bundles: what Twilio asks for and how long it takes.', SETUP,
     'regulatory, compliance, bundle, documents, address, kyc, rejected, approval, uk, europe, australia, address required',
@@ -124,7 +124,7 @@ More: https://www.twilio.com/docs/phone-numbers/regulatory/getting-started`),
 
 1. **Basics:** agent name, business name, direction (outbound, inbound or both), goal in your own words, first message.
 2. **Voice:** pick a voice and listen to the preview.
-3. **Prompt & knowledge:** write the instructions (or use "Ask AI") and add at least one knowledge source.
+3. **Prompt & knowledge:** write the instructions yourself, follow the step-by-step guide to build them from scratch, or use "Ask AI"; add at least one knowledge source.
 4. **Behaviour & tools:** model, interruption, silence timeout, end-call phrases, call transfer.
 5. **Phone number:** the number it calls from and answers.
 6. **Call analysis:** how each call is judged.
@@ -146,7 +146,7 @@ Use these sections:
 
 **First message:** short, say who is calling and why, then ask. Example: "Hi {{first_name}}, this is {{agent_name}} from {{business_name}}. Is this a good time for a quick question?"
 
-"Ask AI to write or update the prompt" drafts it from your basics, variables and knowledge (paid plans). Test with real calls and change one thing at a time.
+"Ask AI to write or update the prompt" drafts it from your basics, variables and knowledge (every plan has a monthly allowance). Test with real calls and change one thing at a time.
 
 More: https://docs.vapi.ai/prompting-guide`),
 
@@ -169,7 +169,7 @@ More: https://docs.vapi.ai/prompting-guide`),
 
 At Deploy, up to about 24,000 characters (FAQs first) are written into the live prompt; anything beyond that is looked up during the call. **Deploy again after every change.** At least one ready source is required.
 
-If the agent answers wrongly, add an FAQ with the exact question and answer. The number of sources depends on your plan.`),
+If the agent answers wrongly, add an FAQ with the exact question and answer. Each plan allows a number of sources of each type: Free 1 website, 1 FAQ, 1 document and 1 pasted text; Basic 3 of each; Growth 10 of each; Enterprise unlimited.`),
 
   voice('voices-languages', 'Choose a voice and language', 'Voice providers, previews, Hindi and other languages, sounding natural.', SETUP,
     'voice, language, hindi, hinglish, accent, elevenlabs, deepgram, cartesia, azure, preview, sounds robotic, male, female',
@@ -193,7 +193,7 @@ For ElevenLabs, lower stability sounds more expressive, higher more consistent.`
 
 **Slow or long pauses:** shorten the prompt, pick a faster model, and test again.
 
-Model, creativity, interruption, background sound and transfer need a paid plan.`),
+All of these settings are available on every plan.`),
 
   voice('test-call', 'Test your agent before calling real leads', 'Place a test call to your own phone and check the result.', SETUP,
     'test call, call me, trial, verify, listen, check, sample, before launch',
@@ -211,7 +211,7 @@ Try interrupting, asking a price, saying "not interested" and staying silent. On
 - **E-mail alerts:** add addresses and choose the stages that send one.
 - **Webhooks:** send positive calls, or every analysed call, to Slack, Zapier, Make or your CRM.
 
-Your own stages and e-mail alerts, and webhooks, need the Growth plan or higher. Change settings, then Deploy again.`),
+Your own stages, e-mail alerts and webhooks are on every plan; "Ask AI" to set the analysis up needs Basic or higher. Change settings, then Deploy again.`),
 
   voice('ai-key', 'Connect your Anthropic or OpenAI key for call analysis', 'Where to get the key and what analysis costs.', SETUP,
     'ai key, anthropic, openai, claude, gpt, api key, analysis not working, billing, cost',
@@ -231,7 +231,7 @@ Paste it in "Connect your AI key" on Agent studio; it is tested before saving. O
 - Schedule changes re-plan only calls not made yet.
 - Once a lead has a real conversation, their remaining attempts are cancelled in every campaign.
 
-Attempts per lead and campaigns at once depend on your plan.`),
+How many campaigns run and how many calls you can make depend on your plan; attempts per lead are your choice.`),
 
   voice('leads-upload', 'Prepare and upload your leads', 'The template, phone number format, Excel and Google Sheets problems.', CAMPAIGNS,
     'leads, upload, csv, excel, template, column mapping, invalid number, e.164, 9.19e+11, google sheets, import, duplicate, country code',
@@ -261,7 +261,7 @@ Attempts per lead and campaigns at once depend on your plan.`),
 4. Does Vapi have **credits** and a working card?
 5. Is Twilio **upgraded**? Trial accounts only call verified numbers.
 6. Is the destination country allowed in Twilio **Geo permissions**?
-7. Have you reached your plan's call or daily limit?
+7. Have you used up your plan's calls? (There is no daily limit.)
 8. Are all call lines busy? The next call starts when one ends.
 
 **Agent studio** and **Call logs → Automation runs** show errors. If everything looks right, open a support ticket.`),
@@ -298,11 +298,32 @@ More: https://docs.vapi.ai/calls/call-ended-reason and https://www.twilio.com/do
 
   voice('call-lines', 'How many calls run at once (concurrency and buying more lines)', 'Call lines, plan limits and buying extra lines in Vapi.', CAMPAIGNS,
     'concurrency, call lines, simultaneous, parallel, at once, speed, more calls, reserved concurrency, buy lines',
-    `One **line** is one call at a time, shared by all campaigns and incoming calls. The limit is the lower of your ScalePods plan and what your Vapi account allows.
+    `One **line** is one call at a time, shared by all campaigns and incoming calls. Every account has **4 lines**, on every ScalePods plan.
 
-To buy more, use "How many calls at the same time?" on the campaign screen. It points you to Vapi: **Settings → Billing & Add-Ons → Reserved concurrency (call lines)**. Vapi shows the exact charge before you pay. ScalePods checks on the next calls and lowers the setting if Vapi does not show the lines.
+**To buy more:**
+1. Open **Voice → Campaigns → Calling settings → Get more call lines**.
+2. Choose how many calls you want at the same time.
+3. Press **Open Vapi billing**, then in Vapi: **Billing & Payment → Packages → Add-ons → Concurrent call lines**. An extra line is about $10 a month (Vapi's Core package, $29 a month, includes 10). Vapi shows the exact charge before you pay.
+4. Come back, tick "My Vapi account has these lines" and press **Use N lines**. The number is saved and shown in Calling settings.
+
+ScalePods cannot buy lines for you (Vapi has no way to do that from outside). It checks Vapi's real limit on the next calls and lowers the setting if the lines are not there. You can lower the number at any time.
+
+The same window shows what Twilio is doing right now (calls in progress, ringing, queued). Twilio starts about 1 new call per second by default, and up to 5 with an approved Business Profile.
 
 More: https://docs.vapi.ai/billing/purchase-call-concurrency`),
+
+  voice('inbound', 'Incoming calls: a second agent with its own hours', 'One campaign, one number, an outbound agent and an optional incoming agent that answers 24 hours or at set hours.', CAMPAIGNS,
+    'inbound, incoming call, callback, receptionist, 24x7, business hours, office hours, closed, answer calls, two agents, attach agent',
+    `Each campaign has **one phone number**, **one outbound agent** that calls your leads, and optionally **one incoming agent** that answers when someone calls the number.
+
+1. In **Agent studio**, create the incoming agent with direction **Inbound** (or **Both**) and deploy it.
+2. When creating the campaign, pick it under **Incoming calls agent**. For an existing campaign, open it and use the **Incoming calls** card.
+3. Choose **24 hours a day** or **Only during set hours** (days, opening and closing time, timezone, and what is said when closed). A closing time earlier than the opening time runs past midnight.
+4. Press **Save incoming calls**.
+
+These hours are separate from the outbound calling schedule, and incoming calls are answered even while the campaign is paused. One number can have an incoming agent in only one campaign.
+
+A plan's **voice agents** number is how many different agents you can save. A higher number is better: Free 2, Basic 6, Growth 30, Enterprise unlimited. One agent can be reused in several campaigns.`),
 
   voice('results', 'Call logs, recordings, transcripts and analytics', 'Where to read what happened on each call.', LOGS,
     'logs, recording, transcript, history, analytics, report, answer rate, outcome, listen, automation runs',
@@ -313,27 +334,47 @@ More: https://docs.vapi.ai/billing/purchase-call-concurrency`),
 
   voice('costs', 'What calls cost, roughly', 'Vapi minutes, Twilio minutes, number rent and analysis. Estimates, not quotes.', '/dashboard/voice/setup',
     'cost, price, how much, expensive, per minute, charges, budget, billing',
-    `Approximate figures; providers bill you directly and prices change.
-- **Vapi**, all-in per connected minute: about $0.08–0.15.
-- **Twilio** outbound per minute: US/Canada about $0.014, UK $0.02, Australia $0.04, India $0.045, UAE $0.12.
-- **Phone number:** about $1.15 per month for a US number; other countries differ.
-- **Call analysis:** a fraction of a cent to a few cents per answered call, depending on the model.
+    `**Where to see your real spend**
+- **Voice → Analytics → What calling cost you:** total, average per call and per minute, split into Vapi, Twilio and AI call analysis, a table per agent and the latest calls one by one. Pick the dates at the top.
+- **One agent:** open it in Agent studio and go to **Deploy & test**. The "Cost of this agent" card shows the average cost per call and the exact split of the last call. Place a test call to get a real figure.
+- You can also ask me "how much did my calls cost this month?".
 
-Example: 100 answered two-minute US calls is roughly $19–33 for Vapi and Twilio. Check https://vapi.ai/pricing and https://www.twilio.com/voice/pricing`),
+**What makes up one call**
+- **Vapi:** speech-to-text, the AI model that talks, the voice and Vapi's own fee. Taken from what Vapi charged for that call.
+- **Twilio:** the phone line, taken from your Twilio account. A new call can take a few minutes to be priced. The number's monthly rent is shown separately.
+- **AI call analysis:** your Anthropic or OpenAI key reads the transcript after an answered call. Calls made before cost tracking started are estimated.
+
+**Rough figures before you have calls** (providers bill you directly and prices change)
+- Vapi, all-in per connected minute: about $0.08–0.15.
+- Twilio per minute: US/Canada about $0.014, UK $0.02, Australia $0.04, India $0.045, UAE $0.12.
+- Phone number: about $1.15 a month for a US number.
+- Analysis: a fraction of a cent to a few cents per answered call.
+So a 2-minute call to India is roughly $0.25–0.40.
+
+The ScalePods plan price is separate and is in rupees. Check https://vapi.ai/pricing and https://www.twilio.com/voice/pricing`),
 
   voice('plans', 'Voice limits by ScalePods plan', 'Leads, calls, attempts, lines, agents, numbers and features per plan.', '/dashboard/billing',
     'plan, limit, upgrade, free, basic, growth, enterprise, quota, how many, locked',
     `| | Free | Basic | Growth | Enterprise |
 |---|---|---|---|---|
-| Campaigns | 1 total | 3 at once | 15 at once | Unlimited |
-| Leads | 100 total | 1,000/month | 5,000/month | 25,000/month |
-| Calls | 100 total | 3,000/month | 30,000/month | 150,000/month |
-| Attempts per lead | 1 | 3 | 6 | 10 |
-| Calls at once | 1 | 4 | 10 | 30 |
-| Agents / numbers | 1 / 1 | 2 / 1 | 5 / 5 | 25 / 25 |
-| Knowledge sources | 1 | 10 | 50 | Unlimited |
+| Price per month | ₹0 | ₹2,499 (₹1,999 billed yearly) | ₹7,999 (₹6,399 yearly) | ₹24,999 (₹19,999 yearly) |
+| Campaigns | 1 in total | 3 at once | 15 at once | Unlimited |
+| AI calls | 100 in total | 1,200/month | 30,000/month | 150,000/month |
+| New leads | 100 in total | 1,200/month | 30,000/month | 150,000/month |
+| Test calls | 10 | Unlimited | Unlimited | Unlimited |
+| Voice agents | 2 | 6 | 30 | Unlimited |
+| Users on your company domain | 3 | 5 | 8 | 10 |
+| Ask AI script writing per month | 10 | 30 | 200 | 2,000 |
+| Ask AI call analysis setup | No | Yes | Yes | Yes |
+| Knowledge sources of EACH type (website, FAQs, document, pasted text) | 1 | 3 | 10 | Unlimited |
 
-Advanced behaviour settings need Basic or higher. Custom analysis stages, e-mail alerts, webhooks and agent import need Growth or higher.`),
+**Included on every plan:** all voice templates, building an agent from scratch, model and call settings, your own call analysis stages and e-mail alerts, webhooks, agent import, and any number of phone numbers (one number per campaign).
+
+**Calls and leads mix:** there is no fixed number of attempts per lead. Spend your calls how you like, for example 20 leads × 5 calls or 50 leads × 2 calls. The campaigns page shows progress bars for how much is left.
+
+**Calls at the same time** are not a plan limit: every account has 4, and more lines are bought from Vapi.
+
+The ScalePods price does not include what Vapi, Twilio and your AI provider charge for the calls themselves.`),
 
   voice('security-support', 'Keeping keys safe and getting human help', 'What to share, what never to share, and how to open a ticket.', '/dashboard/support',
     'support, ticket, human, help, contact, security, api key, password, stuck',

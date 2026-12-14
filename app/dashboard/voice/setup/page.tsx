@@ -4,7 +4,7 @@ import { Pager, usePaged } from "@/components/ui/pager";
 
 import { confirmDialog } from "@/components/platform/dialogs";
 import { useEffect, useState, useRef } from "react";
-import { Bot, Copy, ExternalLink, LayoutTemplate, ListChecks, Lock, Phone, PhoneCall, Plus, Rocket, Sparkles, Trash2, Waves, Wand2 } from "lucide-react";
+import { Bot, Copy, ExternalLink, LayoutTemplate, ListChecks, Phone, PhoneCall, Plus, Rocket, Sparkles, Trash2, Waves, Wand2 } from "lucide-react";
 import { Badge, Button, ChoiceCard, Page, PageHeader, ProviderTile, StatCard, Tabs, toast } from "@/components/saas/ui";
 import { AgentWizard } from "@/components/voice/studio/agent-wizard";
 import { VapiSetup } from "@/components/voice/studio/vapi-setup";
@@ -19,7 +19,6 @@ import { agentApi, useAgents } from "@/lib/voice/agents/client";
 import { TemplatePreviewModal } from "@/components/voice/studio/preset-details";
 import { PlanLock } from "@/components/voice/studio/plan-lock";
 import { useVoicePlan } from "@/lib/platform/use-voice-plan";
-import { PLAN_LIMITS, templateAllowed, templateTier } from "@/lib/platform/plan-limits";
 
 const ACCENT = "#8B5CF6";
 type TabKey = "setup" | "agents" | "templates" | "numbers";
@@ -135,7 +134,7 @@ export default function VoiceStudioPage() {
                 <StatCard label="Vapi" value={!api.credsLoaded ? "Checking…" : api.vapiConnected ? "Connected" : "Not connected"} hint={api.vapiSavedForWorkspace ? "Key saved for the workspace" : "Finish Setup"} icon={Waves} accent={api.vapiConnected ? "#10B981" : "#F59E0B"} />
                 <StatCard label="Twilio" value={!api.credsLoaded ? "Checking…" : api.twilioConnected ? "Connected" : "Not connected"} hint="Your phone numbers" icon={Phone} accent={api.twilioConnected ? "#10B981" : "#F59E0B"} />
                 <StatCard label="Agents" value={list.length} hint={`${live.length} live in Vapi`} icon={Bot} accent={ACCENT} />
-                <StatCard label="Templates" value={TEMPLATES.length} hint={plan && plan.limits.templates >= 0 ? `${plan.limits.templates} on the ${plan.limits.name} plan` : "Ready to customise"} icon={LayoutTemplate} accent="#3B82F6" />
+                <StatCard label="Templates" value={TEMPLATES.length} hint="Ready to customise" icon={LayoutTemplate} accent="#3B82F6" />
             </div>
 
             <Tabs
@@ -226,19 +225,17 @@ export default function VoiceStudioPage() {
                 </div>
             )}
 
-            {tab === "templates" && <TemplatesGallery busy={busy} full={full} tier={plan?.tier} onUse={(id) => create(id)} onScratch={() => create()} />}
+            {tab === "templates" && <TemplatesGallery busy={busy} full={full} onUse={(id) => create(id)} onScratch={() => create()} />}
         </Page>
     );
 }
 
 /** Ready-made agents per industry: full script, voice, voicemail, tools and call-analysis preset. */
-function TemplatesGallery({ busy, full, tier, onUse, onScratch }: { busy: string | null; full: boolean; tier?: keyof typeof PLAN_LIMITS; onUse: (id: string) => void; onScratch: () => void }) {
-    const locked = (id: string) => !!tier && !templateAllowed(tier, id);
+function TemplatesGallery({ busy, full, onUse, onScratch }: { busy: string | null; full: boolean; onUse: (id: string) => void; onScratch: () => void }) {
     const cats = ["All", ...Array.from(new Set(TEMPLATES.map((t) => t.category)))];
     const [cat, setCat] = useState("All");
     const [open, setOpen] = useState<string | null>(null);
-    // the ones this plan can use come first
-    const list = TEMPLATES.filter((t) => cat === "All" || t.category === cat).sort((x, y) => Number(locked(x.id)) - Number(locked(y.id)));
+    const list = TEMPLATES.filter((t) => cat === "All" || t.category === cat);
     // two rows of three at a time; picking another category starts again at page 1
     const { rows, pager } = usePaged(list, 6, cat);
     const top = useRef<HTMLDivElement>(null);
@@ -260,11 +257,6 @@ function TemplatesGallery({ busy, full, tier, onUse, onScratch }: { busy: string
                     Build from scratch
                 </Button>
             </div>
-            {tier && PLAN_LIMITS[tier].templates >= 0 && (
-                <PlanLock>
-                    The {PLAN_LIMITS[tier].name} plan can use {PLAN_LIMITS[tier].templates} of {TEMPLATES.length} templates. {tier === "free" ? `Basic unlocks ${PLAN_LIMITS.basic.templates}, Growth all of them.` : "Growth unlocks all of them."}
-                </PlanLock>
-            )}
             <div className="flex flex-wrap gap-1.5">
                 {cats.map((c) => (
                     <button
@@ -286,10 +278,7 @@ function TemplatesGallery({ busy, full, tier, onUse, onScratch }: { busy: string
                         <div key={t.id} className="glass glass-hover flex flex-col rounded-2xl p-4">
                             <div className="flex items-center justify-between gap-2">
                                 <ProviderTile icon={Sparkles} color={t.color} size={36} />
-                                <span className="flex gap-1.5">
-                                    {locked(t.id) && <Badge tone="amber">{PLAN_LIMITS[templateTier(t.id)].name} plan</Badge>}
-                                    <Badge tone="slate">{t.category}</Badge>
-                                </span>
+                                <Badge tone="slate">{t.category}</Badge>
                             </div>
                             <p className="mt-3 text-[14px] font-semibold text-fg">{t.name}</p>
                             <p className="mt-1 text-[12.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{t.description}</p>
@@ -304,10 +293,10 @@ function TemplatesGallery({ busy, full, tier, onUse, onScratch }: { busy: string
                                 <p>Lead columns used: {vars.map((v) => `{{${v}}}`).join(" ") || "none"}</p>
                             </div>
                             <div className="mt-auto flex gap-2 pt-4">
-                                <Button className="flex-1" size="sm" variant="ghost" disabled={locked(t.id)} onClick={() => setOpen(t.id)}>
+                                <Button className="flex-1" size="sm" variant="ghost" onClick={() => setOpen(t.id)}>
                                     View script
                                 </Button>
-                                <Button className="flex-1" size="sm" variant="secondary" icon={locked(t.id) ? Lock : undefined} disabled={locked(t.id) || full} loading={busy === t.id} onClick={() => onUse(t.id)}>
+                                <Button className="flex-1" size="sm" variant="secondary" disabled={full} loading={busy === t.id} onClick={() => onUse(t.id)}>
                                     Use template
                                 </Button>
                             </div>

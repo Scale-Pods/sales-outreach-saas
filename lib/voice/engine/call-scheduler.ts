@@ -9,7 +9,7 @@ import { httpJson, logRun, mapLimit, reportEngineError } from "./shared";
  *
  * voice_claim_due_calls (Supabase) returns the calls that are due right now across every
  * workspace and claims them atomically, already respecting: workspace on/paused, campaign active,
- * the campaign's days / hours / timezone, max concurrent calls (4) + daily cap, call order,
+ * the campaign's days / hours / timezone, max concurrent calls (4), call order,
  * stop rules and "contacted" leads. Several servers can run this at once: a row is only claimed once.
  * Each call is placed with the workspace's own Vapi key. Success → ringing; failure → retried or failed.
  */

@@ -3,6 +3,7 @@ import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { storedCredential } from "@/lib/voice/vapi/server";
 import { db, eq } from "@/lib/supabase/admin";
 import { assertCanLaunch } from "@/lib/platform/plan";
+import { restoreNumber } from "@/lib/voice/campaigns/inbound";
 import { getCampaign, parseSchedule, planLimits, toScheduleView, writeSteps } from "@/lib/voice/campaigns/campaigns";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -66,6 +67,7 @@ export const GET = handle(async (req, ctx: Ctx) => {
             status: c.status,
             assistantId: c.voice_assistant_id,
             phoneNumberId: c.voice_phone_number_id,
+            inbound: c.voice_inbound_assistant_id ? { assistantId: c.voice_inbound_assistant_id, hours: c.voice_inbound_hours } : null,
             createdAt: c.created_at,
             schedule: toScheduleView(c, steps),
         },
@@ -133,6 +135,8 @@ export const DELETE = handle(async (_req, ctx: Ctx) => {
     const c = await getCampaign(s.workspaceId, id);
     const live = await db.get<any[]>(`voice_call_attempts?campaign_id=${eq(c.id)}&status=in.(dialing,ringing,in_progress)&select=id&limit=1`);
     if (live.length) throw new HttpError(409, "A call from this campaign is live — pause it and wait for the call to end.");
+    // give the number back to the outbound agent; a Vapi problem must not block the delete
+    if (c.voice_inbound_assistant_id && c.voice_phone_number_id) await restoreNumber(s.workspaceId, c.voice_phone_number_id, c.voice_assistant_id).catch(() => undefined);
     await db.remove(`campaigns?id=${eq(c.id)}`);
     return { ok: true };
 });

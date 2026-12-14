@@ -6,6 +6,7 @@
  * with `gpt-6-luna` (OpenAI strict JSON, reasoning_effort: 'none') and deterministic
  * heuristic fallbacks when GEMINI_API_KEY / OPENROUTER_API_KEY are absent or rate-limited.
  */
+import { llmFetch } from '@/lib/platform/llm-usage';
 
 export type DecisionModelUsed =
   | 'gemini-decision-1'
@@ -133,7 +134,7 @@ async function executeMultiQuestionDecision(params: {
     headers: Record<string, string>,
     modelName: 'gemini-decision-1' | 'google/gemini-decision-1'
   ): Promise<RawDecisionResult> => {
-    const res = await fetch(url, {
+    const res = await llmFetch({ feature: 'email.decision' })(url, {
       method: 'POST',
       headers,
       signal: AbortSignal.timeout(timeoutMs),
@@ -204,7 +205,7 @@ async function executeMultiQuestionDecision(params: {
 
   if (openAiKey) {
     try {
-      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      const res = await llmFetch({ feature: 'email.decision' })('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

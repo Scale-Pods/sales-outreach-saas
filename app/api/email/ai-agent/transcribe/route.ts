@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { llmFetch } from '@/lib/platform/llm-usage';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,7 @@ export async function POST(request: NextRequest) {
     oaiForm.append('file', audioFile, audioFile.name || 'voice.webm');
     oaiForm.append('model', 'whisper-1');
 
-    const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+    const res = await llmFetch({ feature: 'email.transcribe' })('https://api.openai.com/v1/audio/transcriptions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}` },
       body: oaiForm,

@@ -9,10 +9,10 @@ import { PlanLock } from "./plan-lock";
 
 export type AnalysisIdea = { purpose: string; statuses: string[]; positiveStatuses: string[] };
 
-/** "Ask AI" for call analysis: suggests the lead stages and which count as a win. Shown to everyone, on for Growth and above. */
+/** "Ask AI" for call analysis: suggests the lead stages and which count as a win. Shown to everyone, on for Basic and above. */
 export function AskAiAnalysis({ agentId, flush, onResult }: { agentId: string; flush: () => Promise<boolean>; onResult: (v: AnalysisIdea) => void }) {
     const plan = useVoicePlan();
-    const locked = !!plan && (!plan.limits.customAnalysis || plan.limits.aiRewrites === 0);
+    const locked = !!plan && !plan.limits.aiAnalysis;
     const [text, setText] = useState("");
     const [busy, setBusy] = useState(false);
 
@@ -32,7 +32,7 @@ export function AskAiAnalysis({ agentId, flush, onResult }: { agentId: string; f
 
     return (
         <div className="space-y-2">
-            {locked && <PlanLock><b className="text-fg">Ask AI</b> creates lead stages and sentiment rules made for your business. It is on the Growth plan and above.</PlanLock>}
+            {locked && <PlanLock><b className="text-fg">Ask AI</b> creates lead stages and sentiment rules made for your business. It is on the Basic plan and above.</PlanLock>}
             <fieldset disabled={locked} className="glass-inset min-w-0 rounded-xl p-3.5 disabled:opacity-60">
                 <p className="flex items-center gap-2 text-[13px] font-semibold text-fg">
                     <Wand2 size={15} className="text-violet2" /> Ask AI to set up call analysis

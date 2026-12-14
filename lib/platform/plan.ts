@@ -66,7 +66,7 @@ export const aiRewritesUsed = (id: string) => db.count(`audit_logs?${ws(id)}&act
 export const campaignCount = (id: string, activeOnly: boolean, exceptId?: string) =>
     db.count(`campaigns?${ws(id)}&voice_enabled=is.true${activeOnly ? "&status=eq.active" : ""}${exceptId ? `&id=neq.${exceptId}` : ""}`);
 export const agentCount = (id: string) => db.count(`voice_agents?${ws(id)}`);
-export const knowledgeCount = (id: string) => db.count(`voice_kb_sources?${ws(id)}`);
+export const knowledgeCount = (id: string, kind?: string) => db.count(`voice_kb_sources?${ws(id)}${kind ? `&kind=${eq(kind)}` : ""}`);
 /** Leads added to voice campaigns. Kept in the audit log so deleting a campaign does not give the allowance back. */
 export async function leadsUsed(id: string, l: TierLimits) {
     const rows = await db.get<{ metadata: { count?: number } | null }[]>(`audit_logs?${ws(id)}&action=eq.voice.leads_added&created_at=gte.${periodStart(l)}&select=metadata&limit=10000`);
@@ -96,9 +96,10 @@ export async function assertCanAddNumber(id: string, connected: number) {
     if (full(connected, p.limits.numbers)) throw upgrade(p, `The ${p.limits.name} plan includes ${many(p.limits.numbers, "phone number")}.`);
 }
 
-export async function assertCanAddKnowledge(id: string) {
+export async function assertCanAddKnowledge(id: string, kind: string) {
     const p = await planFor(id);
-    if (full(await knowledgeCount(id), p.limits.knowledgeSources)) throw upgrade(p, `The ${p.limits.name} plan includes ${many(p.limits.knowledgeSources, "knowledge source")}.`);
+    const names: Record<string, string> = { website: "website", faq: "FAQ set", file: "document", text: "pasted text" };
+    if (full(await knowledgeCount(id, kind), p.limits.knowledgeSources)) throw upgrade(p, `The ${p.limits.name} plan includes ${p.limits.knowledgeSources} of each knowledge type, and you have used your ${names[kind] ?? "source"} allowance.`);
 }
 
 export async function assertCanCreateCampaign(id: string) {

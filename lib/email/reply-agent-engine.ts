@@ -13,6 +13,7 @@ import {
   mapTriageIntentToLegacyIntent,
   type InboundTriageResult,
 } from './reply-classifier';
+import { llmFetch } from '@/lib/platform/llm-usage';
 
 export interface ReplyAgentRecord {
   id: string;
@@ -626,7 +627,7 @@ ${input.inboundBody}
       payload.max_tokens = 600;
     }
 
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    const res = await llmFetch({ feature: 'email.reply_agent', workspaceId: input.workspaceId })('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

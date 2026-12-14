@@ -4,6 +4,7 @@ import { LEAD_VARIABLES, inboundPromptOf } from "@/lib/voice/agents/agent";
 import { loadKnowledge } from "@/lib/voice/agents/knowledge";
 import { getAgent } from "@/lib/voice/agents/server";
 import { assertAiRewrite, recordUsage } from "@/lib/platform/plan";
+import { llmFetch } from '@/lib/platform/llm-usage';
 
 /**
  * "Ask AI" in the agent builder: rewrites the agent's system prompt from the user's instruction,
@@ -117,7 +118,7 @@ export const POST = handle(async (req, ctx: { params: Promise<{ id: string }> })
 
     const release = take(s.workspaceId);
     try {
-        const r = await fetch("https://api.openai.com/v1/chat/completions", {
+        const r = await llmFetch({ feature: 'voice.prompt_writer', workspaceId: s.workspaceId })("https://api.openai.com/v1/chat/completions", {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
             signal: AbortSignal.timeout(110_000),

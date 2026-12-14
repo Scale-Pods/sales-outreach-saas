@@ -25,7 +25,8 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
     const [howOpen, setHowOpen] = useState(false);
     const [sources, setSources] = useState<Source[] | null>(null);
     const plan = useVoicePlan(sources?.length);
-    const full = !!plan && plan.limits.knowledgeSources >= 0 && plan.usage.knowledge >= plan.limits.knowledgeSources;
+    const max = plan?.limits.knowledgeSources ?? -1;
+    const isFull = (k: "website" | "faq" | "file" | "text") => max >= 0 && (plan?.usage.knowledgeByKind?.[k] ?? 0) >= max;
     const [mode, setMode] = useState<"website" | "faq" | "text" | "file" | null>(null);
     const [busy, setBusy] = useState(false);
     const [url, setUrl] = useState("");
@@ -147,9 +148,9 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
                 </Callout></div>
             )}
 
-            {full && (
+            {max >= 0 && (
                 <div className="mb-3">
-                    <PlanLock>The {plan!.limits.name} plan includes {plan!.limits.knowledgeSources} knowledge source{plan!.limits.knowledgeSources === 1 ? "" : "s"}. Delete one, or upgrade to add more.</PlanLock>
+                    <PlanLock>The {plan!.limits.name} plan includes {max} of each type: website, FAQs, document and pasted text. Upgrade to add more.</PlanLock>
                 </div>
             )}
             <div className="grid gap-2 sm:grid-cols-4">
@@ -164,7 +165,7 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
                     <button
                         key={o.k}
                         type="button"
-                        disabled={full}
+                        disabled={isFull(o.k)}
                         onClick={() => (o.k === "file" ? fileRef.current?.click() : setMode(mode === o.k ? null : o.k))}
                         className="glass-inset flex items-start gap-2.5 rounded-xl p-3 text-left transition-colors hover:bg-tint/[0.04] disabled:cursor-not-allowed disabled:opacity-50"
                         style={mode === o.k ? { borderColor: `${ACCENT}AA` } : undefined}
@@ -179,7 +180,7 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
                 <input ref={fileRef} type="file" hidden accept=".pdf,.txt,.md,.csv,.json,.html,.htm" onChange={(e) => (onFile(e.target.files?.[0]), (e.target.value = ""))} />
             </div>
 
-            {!full && mode === "website" && (
+            {mode === "website" && !isFull("website") && (
                 <div className="glass-inset mt-3 rounded-xl p-3.5">
                     <div className="grid gap-3 md:grid-cols-[1fr_150px_auto] md:items-end">
                         <Field label="Website">
@@ -195,7 +196,7 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
                     <p className="sp-hint">We start from this page and follow links on the same site, up to {maxPages} page{maxPages === 1 ? "" : "s"} (1–50). Usually done in under a minute.</p>
                 </div>
             )}
-            {mode === "faq" && (
+            {mode === "faq" && !isFull("faq") && (
                 <div className="glass-inset mt-3 space-y-2 rounded-xl p-3.5">
                     {faqs.map((x, i) => (
                         <div key={i} className="grid gap-2 md:grid-cols-[1fr_1.4fr_auto]">
@@ -214,7 +215,7 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
                     </div>
                 </div>
             )}
-            {mode === "text" && (
+            {mode === "text" && !isFull("text") && (
                 <div className="glass-inset mt-3 space-y-2 rounded-xl p-3.5">
                     <Input value={text.title} placeholder="Title — e.g. Pricing 2026" onChange={(e) => setText((t) => ({ ...t, title: e.target.value }))} />
                     <Textarea rows={6} value={text.text} placeholder="Paste the text…" onChange={(e) => setText((t) => ({ ...t, text: e.target.value }))} />

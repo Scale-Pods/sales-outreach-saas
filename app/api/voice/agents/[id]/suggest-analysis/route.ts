@@ -1,9 +1,10 @@
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
-import { assertAiRewrite, assertFeature, recordUsage } from "@/lib/platform/plan";
+import { assertAiRewrite, planFor, recordUsage } from "@/lib/platform/plan";
 import { getAgent } from "@/lib/voice/agents/server";
+import { llmFetch } from '@/lib/platform/llm-usage';
 
 /**
- * "Ask AI" for call analysis: suggests lead stages for this agent. Growth plan and above;
+ * "Ask AI" for call analysis: suggests lead stages for this agent. Basic plan and above;
  * each use counts as one Ask AI rewrite of the month. Same server key as prompt writing.
  */
 export const maxDuration = 60;
@@ -16,7 +17,7 @@ Do not include Voicemail, No Answer, Gatekeeper, Wrong Number or DND: they are a
 export const POST = handle(async (req, ctx: { params: Promise<{ id: string }> }) => {
     const s = await requireRealWorkspace();
     const agent = await getAgent(s.workspaceId, (await ctx.params).id);
-    await assertFeature(s.workspaceId, "customAnalysis", "Your own call-analysis stages");
+    if (!(await planFor(s.workspaceId)).limits.aiAnalysis) throw new HttpError(402, "Ask AI for call analysis is on the Basic plan and above. Upgrade your plan in Billing.");
     await assertAiRewrite(s.workspaceId);
     const key = process.env.IMPROVE_VOICE_AGENT_PROMPT_API_KEY || process.env.OPENAI_API_KEY;
     if (!key) throw new HttpError(503, "AI writing is not configured on the server.");
@@ -31,7 +32,7 @@ export const POST = handle(async (req, ctx: { params: Promise<{ id: string }> })
         `User's note: ${String(b.instruction ?? "").trim().slice(0, 2000) || "(none)"}`,
     ].join("\n");
 
-    const r = await fetch("https://api.openai.com/v1/chat/completions", {
+    const r = await llmFetch({ feature: 'voice.analysis_setup', workspaceId: s.workspaceId })("https://api.openai.com/v1/chat/completions", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
         signal: AbortSignal.timeout(50_000),

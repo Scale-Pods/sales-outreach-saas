@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { useVoicePlan } from "@/lib/platform/use-voice-plan";
+import { TwilioCapacity } from "@/components/voice/studio/twilio-capacity";
 import { ExternalLink, PhoneCall } from "lucide-react";
 import { Button, Checkbox, Modal, NumberStepper, toast } from "@/components/saas/ui";
 
@@ -33,9 +32,6 @@ export function CallLines({ onChanged }: { onChanged: () => void }) {
             .catch((e) => toast("Could not read your call lines", { description: e.message, tone: "error" }));
     }, [open]);
 
-    const plan = useVoicePlan();
-    const locked = !!plan && plan.limits.linesAtOnce <= 1;
-
     const have = info?.vapi?.limit ?? info?.lines ?? 4;
     const extra = Math.max(0, want - have);
 
@@ -57,14 +53,9 @@ export function CallLines({ onChanged }: { onChanged: () => void }) {
 
     return (
         <>
-            <button type="button" disabled={locked} onClick={() => setOpen(true)} className="mt-1.5 inline-flex items-center gap-1.5 text-[12px] font-semibold text-brand hover:underline disabled:cursor-not-allowed disabled:text-fg-3 disabled:no-underline">
+            <button type="button" onClick={() => setOpen(true)} className="mt-1.5 inline-flex items-center gap-1.5 text-[12px] font-semibold text-brand hover:underline">
                 <PhoneCall size={12} /> Get more call lines
             </button>
-            {locked && (
-                <span className="mt-1 block text-[11.5px] text-fg-3">
-                    On the Basic plan and above. <Link href="/dashboard/billing" className="font-semibold text-brand hover:underline">Upgrade</Link>
-                </span>
-            )}
             <Modal
                 open={open}
                 onClose={() => setOpen(false)}
@@ -84,6 +75,7 @@ export function CallLines({ onChanged }: { onChanged: () => void }) {
                         <p>In use here: <b className="text-fg">{info?.lines ?? "…"}</b></p>
                         <p>Your Vapi account allows: <b className="text-fg">{info?.vapi?.limit ?? "not reported yet"}</b></p>
                     </div>
+                    <TwilioCapacity />
                     <div>
                         <p className="mb-1.5 font-medium text-fg">1. How many calls at the same time?</p>
                         <NumberStepper className="w-44" min={1} max={info?.max ?? 50} value={want} onChange={setWant} />
@@ -92,7 +84,8 @@ export function CallLines({ onChanged }: { onChanged: () => void }) {
                         <p className="mb-1.5 font-medium text-fg">2. Buy the lines on Vapi</p>
                         {extra > 0 ? (
                             <p>
-                                Open Billing &amp; Add-Ons, find <b className="text-fg">Reserved concurrency (call lines)</b>, add <b className="text-fg">{extra}</b> and confirm. About ${extra * PRICE_PER_LINE} a month; Vapi shows the exact charge first.
+                                In Vapi, open Billing &amp; Payment, then Packages, Add-ons, <b className="text-fg">Concurrent call lines</b>. Add <b className="text-fg">{extra}</b> and confirm. About ${extra * PRICE_PER_LINE} a month, paid to Vapi; Vapi shows the exact charge first.
+                                {want <= 10 && extra * PRICE_PER_LINE > 29 && " Vapi’s Core package ($29 a month) includes 10 lines, which costs less."}
                             </p>
                         ) : (
                             <p>Your account already covers this number. Nothing to buy.</p>

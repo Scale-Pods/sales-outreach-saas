@@ -3,8 +3,6 @@
 import { useMemo } from "react";
 import { CalendarDays, Check, Clock, Plus, Trash2 } from "lucide-react";
 import { Button, Field, NumberStepper, Select, TimeSelect, cx } from "@/components/saas/ui";
-import { PlanLock } from "@/components/voice/studio/plan-lock";
-import { PLAN_LIMITS } from "@/lib/platform/plan-limits";
 
 export type CallSchedule = {
     timezone: string;
@@ -132,7 +130,7 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
                         <CalendarDays size={15} className="text-[#A78BFA]" /> Calls per lead
                     </p>
                     <span className="text-[11.5px]" style={{ color: "var(--text-3)" }}>
-                        Your plan: up to {maxCalls} calls within {maxDays} days
+                        Up to {maxCalls} calls within {maxDays} days. Every call counts towards your plan’s calls.
                     </span>
                 </div>
 
@@ -175,14 +173,6 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
                         </li>
                     ))}
                 </ol>
-
-                {value.calls.length >= maxCalls && maxCalls < PLAN_LIMITS.enterprise.callsPerLead && (
-                    <div className="mt-3">
-                        <PlanLock>
-                            More calls per lead on higher plans: Basic {PLAN_LIMITS.basic.callsPerLead}, Growth {PLAN_LIMITS.growth.callsPerLead}, Enterprise {PLAN_LIMITS.enterprise.callsPerLead}.
-                        </PlanLock>
-                    </div>
-                )}
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                     <Button size="sm" variant="secondary" icon={Plus} disabled={value.calls.length >= maxCalls} onClick={() => set({ calls: [...value.calls, { gapDays: 2, time: null }] })}>

@@ -9,6 +9,7 @@ import { useCredentials } from "@/lib/saas/integrations";
 import { ScheduleEditor, scheduleSummary } from "./schedule-editor";
 import type { CallSchedule } from "./schedule-editor";
 import { LeadUpload } from "./lead-upload";
+import { InboundCard, type InboundChoice } from "./inbound-agent";
 import { CampaignLeads, EMPTY_FILTERS, STATUS_TONE, type LeadFilters, type LeadRow } from "./campaign-leads";
 import { useDateRange } from "@/components/ui/date-range-picker";
 
@@ -17,7 +18,7 @@ export { STATUS_TONE };
 const ACCENT = "#8B5CF6";
 
 type Detail = {
-    campaign: { id: string; name: string; status: string; assistantId: string; phoneNumberId: string; createdAt: string; schedule: CallSchedule };
+    campaign: { id: string; name: string; status: string; assistantId: string; phoneNumberId: string; inbound: InboundChoice | null; createdAt: string; schedule: CallSchedule };
     stats: Record<string, number> | null;
     leads: LeadRow[];
     /** leads that match the filters / every lead in the campaign */
@@ -26,7 +27,7 @@ type Detail = {
     live: { id: string; call_no: number; status: string }[];
 };
 
-export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { max_calls_per_lead: number; max_cadence_days: number }; onBack: () => void }) {
+export function CampaignDetail({ id, limits, inboundAgents, onBack }: { id: string; inboundAgents: { id: string; name: string }[]; limits: { max_calls_per_lead: number; max_cadence_days: number }; onBack: () => void }) {
     const [data, setData] = useState<Detail | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
@@ -189,6 +190,8 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
                     concurrency limit at a time; the next call starts as soon as a line frees up.
                 </div>
             )}
+
+            <InboundCard campaignId={c.id} saved={c.inbound} agents={inboundAgents} onSaved={load} />
 
             <div data-guide="watch">
                 <CampaignLeads leads={leads} matching={data.matching} total={total} active={active} filters={filters} onFilters={setFilters} loading={stale} />
