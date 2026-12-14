@@ -3,8 +3,9 @@ import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { resolveWorkspaceUsers } from '@/lib/email/workspace-users';
-import { requirePlanFeature } from '@/lib/email/billing/quotas';
+import { getWorkspaceEntitlements, requirePlanFeature } from '@/lib/email/billing/quotas';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
+import { isEmailSuppressed } from '@/lib/email/suppression';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,8 +47,8 @@ export async function GET(
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
-    const featureGate = await requirePlanFeature(workspace.id, 'sales_crm');
-    if (featureGate) return featureGate;
+    const entitlements = await getWorkspaceEntitlements(workspace.id);
+    const hasSalesCrm = Boolean(entitlements.features.sales_crm);
 
     if (!UUID_REGEX.test(params.leadId || '')) {
       return NextResponse.json({ success: false, error: 'Contact not found' }, { status: 404 });
@@ -119,12 +120,9 @@ export async function GET(
         .eq('workspace_id', workspace.id)
         .or(`lead_id.eq.${lead.id},contact_email.ilike.${safeFilterEmail}`)
         .order('updated_at', { ascending: false }),
-      admin
-        .from('global_blocklist')
-        .select('id, value, type, reason')
-        .eq('workspace_id', workspace.id)
-        .in('value', leadDomain ? [leadEmail, leadDomain] : [leadEmail])
-        .limit(2),
+      isEmailSuppressed(admin, workspace.id, leadEmail).then((hit) => ({
+        data: hit ? [hit] : [],
+      })),
       admin
         .from('workspace_members')
         .select('user_id, role')
@@ -290,6 +288,7 @@ export async function GET(
       })),
       team_members: teamMembers,
       timeline,
+      has_sales_crm: hasSalesCrm,
     });
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
@@ -315,8 +314,6 @@ export async function PATCH(
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
-    const featureGate = await requirePlanFeature(workspace.id, 'sales_crm');
-    if (featureGate) return featureGate;
 
     if (!UUID_REGEX.test(params.leadId || '')) {
       return NextResponse.json({ success: false, error: 'Contact not found' }, { status: 404 });
@@ -325,6 +322,11 @@ export async function PATCH(
     const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
+
+    if (body.deal_value_dollars !== undefined) {
+      const featureGate = await requirePlanFeature(workspace.id, 'sales_crm');
+      if (featureGate) return featureGate;
+    }
 
     const admin = createAdminClient();
     const { data: existingLead, error: findErr } = await admin

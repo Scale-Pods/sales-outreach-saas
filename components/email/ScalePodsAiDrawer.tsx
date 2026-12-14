@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -8,47 +9,51 @@ import {
   X,
   Plus,
   History,
-  Send,
-  Paperclip,
   BookOpen,
-  Copy,
-  ThumbsUp,
-  ThumbsDown,
-  MoreHorizontal,
-  Check,
   AlertTriangle,
-  ExternalLink,
   Zap,
-  ArrowRight,
-  Compass,
-  Link2,
-  CheckCircle2,
   Trash2,
-  Mic,
-  Square,
   PanelRightClose,
-  FileText,
-  Image as ImageIcon,
-  Cpu,
   RotateCcw,
-  ChevronDown,
+  MoreHorizontal,
   UploadCloud,
   LifeBuoy,
+  ArrowDown,
+  Activity,
+  Mail,
+  Send,
+  Search,
+  Phone,
+  ShieldCheck,
+  Loader2,
+  CornerDownLeft,
+  Pencil,
+  MessageSquare,
 } from 'lucide-react';
-import { PageContext } from '@/lib/email/ai-ops-agent';
-import {
-  ScalePodsMicroLoader,
-  ScalePodsCheckDraw,
-  ScalePodsNeuralPulse,
-} from '@/components/email/ui/animations';
-import { ScalePodsTooltip } from '@/components/email/ui/Tooltip';
+import type { PageContext } from '@/lib/email/ai-ops-agent';
 import { SafeAiMarkdown } from '@/components/email/SafeAiMarkdown';
 import {
   SourcesAndArticleModal,
   SupportConsentModal,
-  type DrawerSourceItem,
 } from '@/components/email/AiDrawerModals';
 import { redactSupportTranscript, sanitizeMarkdownHref } from '@/lib/ai/ui/markdown-safety';
+import { ToolTimeline } from '@/components/ai/ToolTimeline';
+import { MessageBubble } from '@/components/ai/MessageBubble';
+import { Composer } from '@/components/ai/Composer';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import type {
+  AiMessageRecord,
+  DrawerSourceItem,
+  MessageRuntimeMeta,
+  PendingAttachment,
+  StreamStepItem,
+} from '@/components/ai/types';
 
 interface ScalePodsAiDrawerProps {
   isOpen: boolean;
@@ -59,67 +64,16 @@ interface ScalePodsAiDrawerProps {
   deepLinkMessageId?: string | null;
 }
 
-interface PendingAttachment {
-  id: string;
-  file_name: string;
-  mime_type: string;
-  file_size: number;
-  kind: 'image' | 'document' | 'audio';
-  storage_path: string;
-  signed_url?: string | null;
-}
-
-interface MessageRuntimeMeta {
-  tier?: 'free_chat' | 'metered_agent';
-  usage?: {
-    tier: 'free_chat' | 'metered_agent';
-    model: string;
-    creditsCharged: number;
-    creditsRemaining?: number;
-    tokens: { input: number; cachedInput: number; output: number; reasoning: number };
-    toolSummary: Array<{ name: string; count: number; weight: number }>;
-  };
-  navActions?: Array<{ route: string; label: string; reason?: string }>;
-  upgradeAction?: { label: string; prompt: string; confirmMetered: true } | null;
-  lowCreditNotice?: boolean;
-  sources?: DrawerSourceItem[];
-}
-
 const WIDTH_STORAGE_KEY = 'scalepods_ai_drawer_width';
-const DEFAULT_WIDTH = 480;
+const DEFAULT_WIDTH = 500;
 const MIN_WIDTH = 380;
 const MAX_WIDTH = 780;
 
-function DiffPreviewTable({
-  rows,
-}: {
-  rows?: Array<{ field: string; before: string; after: string }>;
-}) {
-  if (!Array.isArray(rows) || rows.length === 0) return null;
-  return (
-    <div className="rounded-lg bg-canvas border border-tint/[0.08] overflow-hidden">
-      <div className="px-2.5 py-1.5 bg-surface border-b border-tint/[0.08] text-[11.5px] font-medium r text-fg-3">
-        Proposed Diff Preview
-      </div>
-      <div className="divide-y divide-tint/[0.06] text-[11px] font-mono">
-        {rows.map((r, idx) => (
-          <div key={`${r.field}-${idx}`} className="px-2.5 py-1.5 space-y-0.5 min-w-0">
-            <div className="text-fg-3 truncate">{r.field}</div>
-            <div className="flex items-center gap-2 flex-wrap tabular-nums">
-              <span className="px-1.5 py-0.5 rounded bg-rose-500/10 text-danger line-through break-all">
-                {r.before}
-              </span>
-              <span className="text-fg-3">-&gt;</span>
-              <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-success break-all">
-                {r.after}
-              </span>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+const MODEL_OPTIONS = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'claude-haiku-5-5', label: 'claude-haiku-5-5' },
+  { value: 'gpt-6-luna', label: 'gpt-6-luna' },
+];
 
 export function ScalePodsAiDrawer({
   isOpen,
@@ -135,7 +89,7 @@ export function ScalePodsAiDrawer({
 
   const [sessions, setSessions] = useState<any[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<any[]>([]);
+  const [messages, setMessages] = useState<AiMessageRecord[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const [showHeaderMenu, setShowHeaderMenu] = useState(false);
 
@@ -146,25 +100,25 @@ export function ScalePodsAiDrawer({
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
 
-  // Live Credits & Runtime Metadata
   const [creditSummary, setCreditSummary] = useState<{
     available: number;
     balance: number;
     freeUsedToday: number;
     freeDailyLimit: number;
   } | null>(null);
+  const [selectedModel, setSelectedModel] = useState<string>('auto');
+  const [activeModel, setActiveModel] = useState<string | null>(null);
+  const [sessionCreditsUsed, setSessionCreditsUsed] = useState<number>(0);
+  const [contextPinned, setContextPinned] = useState<boolean>(false);
+  const [contextCleared, setContextCleared] = useState<boolean>(false);
   const [msgMetaById, setMsgMetaById] = useState<Record<string, MessageRuntimeMeta>>({});
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
 
-  // SSE Streaming & Live Tool Steps
-  const [streamSteps, setStreamSteps] = useState<
-    Array<{ id?: string; label: string; status: 'running' | 'done' | 'blocked'; tier?: 'free' | 'metered' }>
-  >([]);
+  const [streamSteps, setStreamSteps] = useState<StreamStepItem[]>([]);
   const [streamingText, setStreamingText] = useState('');
-  const [activeModel, setActiveModel] = useState<string | null>(null);
-  const [isStepsExpanded, setIsStepsExpanded] = useState(true);
-  const [expandedMsgSteps, setExpandedMsgSteps] = useState<Record<string, boolean>>({});
+  const [thinkingElapsedMs, setThinkingElapsedMs] = useState(0);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [isUserScrolledUp, setIsUserScrolledUp] = useState(false);
 
   const [executingMsgId, setExecutingMsgId] = useState<string | null>(null);
   const [sourcesModalList, setSourcesModalList] = useState<DrawerSourceItem[] | null>(null);
@@ -173,12 +127,7 @@ export function ScalePodsAiDrawer({
     redactedBody: string;
     autoContext: Record<string, any>;
   } | null>(null);
-  const [feedbackReasonForMsgId, setFeedbackReasonForMsgId] = useState<string | null>(null);
-  const [feedbackReasonText, setFeedbackReasonText] = useState('');
   const [supportNotice, setSupportNotice] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [copiedLinkMsgId, setCopiedLinkMsgId] = useState<string | null>(null);
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [retryPayload, setRetryPayload] = useState<{
     message: string;
@@ -187,15 +136,44 @@ export function ScalePodsAiDrawer({
     idempotencyKey: string;
   } | null>(null);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const composerInputRef = useRef<HTMLTextAreaElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const abortControllerRef = useRef<AbortController | null>(null);
   const dragCounterRef = useRef<number>(0);
   const activeSourcesTriggerRef = useRef<HTMLElement | null>(null);
   const lastDeepLinkRef = useRef<string | null>(null);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      const id = window.setTimeout(() => composerInputRef.current?.focus(), 60);
+      return () => window.clearTimeout(id);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!showHeaderMenu) return;
+    const onOutside = (e: MouseEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setShowHeaderMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [showHeaderMenu]);
+
+  useEffect(() => {
+    if (!isSending || streamingText) {
+      setThinkingElapsedMs(0);
+      return;
+    }
+    const start = Date.now();
+    const t = setInterval(() => setThinkingElapsedMs(Date.now() - start), 250);
+    return () => clearInterval(t);
+  }, [isSending, streamingText]);
 
   const navigateInApp = useCallback(
     (rawRoute: string) => {
@@ -247,39 +225,19 @@ export function ScalePodsAiDrawer({
   }, []);
 
   useEffect(() => {
-    if (isOpen) {
-      const id = window.setTimeout(() => textareaRef.current?.focus(), 60);
-      return () => window.clearTimeout(id);
-    }
-  }, [isOpen]);
-
-  // Restore saved drawer width safely within viewport bounds
-  useEffect(() => {
     try {
       const saved = localStorage.getItem(WIDTH_STORAGE_KEY);
       if (saved) {
         const parsed = parseInt(saved, 10);
         if (!isNaN(parsed)) {
-          const maxCap = typeof window !== 'undefined' ? Math.min(MAX_WIDTH, window.innerWidth - 40) : MAX_WIDTH;
+          const maxCap =
+            typeof window !== 'undefined' ? Math.min(MAX_WIDTH, window.innerWidth - 40) : MAX_WIDTH;
           setDrawerWidth(Math.max(MIN_WIDTH, Math.min(maxCap, parsed)));
         }
       }
     } catch {}
   }, []);
 
-  // Auto-grow composer textarea for long text briefs, capped at 160px, and reset cleanly on clear/send
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    if (!input) {
-      el.style.height = '44px';
-      return;
-    }
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(160, Math.max(44, el.scrollHeight))}px`;
-  }, [input]);
-
-  // Left-edge drag-to-resize mouse handling
   useEffect(() => {
     if (!isResizing) return;
 
@@ -307,6 +265,17 @@ export function ScalePodsAiDrawer({
     };
   }, [isResizing, drawerWidth]);
 
+  useEffect(() => {
+    const handlePrefill = (e: Event) => {
+      const prompt = (e as CustomEvent<{ prompt?: string }>).detail?.prompt;
+      if (typeof prompt === 'string' && prompt.trim()) {
+        setInput(prompt);
+      }
+    };
+    window.addEventListener('scalepods:ai-prefill', handlePrefill);
+    return () => window.removeEventListener('scalepods:ai-prefill', handlePrefill);
+  }, []);
+
   const loadSession = useCallback(async (sessionId?: string | null) => {
     try {
       const qs = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
@@ -325,7 +294,10 @@ export function ScalePodsAiDrawer({
   useEffect(() => {
     if (!isOpen) return;
     refreshCredits();
-    if (deepLinkSessionId && lastDeepLinkRef.current !== `${deepLinkSessionId}:${deepLinkMessageId || ''}`) {
+    if (
+      deepLinkSessionId &&
+      lastDeepLinkRef.current !== `${deepLinkSessionId}:${deepLinkMessageId || ''}`
+    ) {
       lastDeepLinkRef.current = `${deepLinkSessionId}:${deepLinkMessageId || ''}`;
       (async () => {
         try {
@@ -345,7 +317,6 @@ export function ScalePodsAiDrawer({
                 el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
               }, 120);
             }
-            // Refresh sidebar session list cleanly
             loadSession(data.session?.id || deepLinkSessionId);
             return;
           }
@@ -357,11 +328,24 @@ export function ScalePodsAiDrawer({
     loadSession(activeSessionId);
   }, [isOpen, deepLinkSessionId, deepLinkMessageId, loadSession, refreshCredits]);
 
+  // Stick to bottom only when user hasn't scrolled up
   useEffect(() => {
-    if (isOpen && !deepLinkMessageId) {
+    if (isOpen && !deepLinkMessageId && !isUserScrolledUp) {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, isSending, isOpen, deepLinkMessageId]);
+  }, [messages, streamingText, isSending, isOpen, deepLinkMessageId, isUserScrolledUp]);
+
+  const handleChatScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setIsUserScrolledUp(distanceFromBottom > 80);
+  };
+
+  const scrollToLatest = () => {
+    setIsUserScrolledUp(false);
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
 
   const handleNewChat = () => {
     setActiveSessionId(null);
@@ -370,6 +354,7 @@ export function ScalePodsAiDrawer({
     setShowHistory(false);
     setShowHeaderMenu(false);
     setErrorMsg(null);
+    setIsUserScrolledUp(false);
   };
 
   const handleResetWidth = () => {
@@ -413,14 +398,6 @@ export function ScalePodsAiDrawer({
     }
   };
 
-  const handleFileAttach = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    for (const file of files) {
-      await uploadSingleFile(file);
-    }
-    e.target.value = '';
-  };
-
   const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const items = Array.from(e.clipboardData?.items || []);
     const imageItem = items.find((item) => item.type.startsWith('image/'));
@@ -428,7 +405,9 @@ export function ScalePodsAiDrawer({
       const blob = imageItem.getAsFile();
       if (blob) {
         e.preventDefault();
-        const pastedFile = new File([blob], `screenshot-${Date.now()}.png`, { type: blob.type || 'image/png' });
+        const pastedFile = new File([blob], `screenshot-${Date.now()}.png`, {
+          type: blob.type || 'image/png',
+        });
         await uploadSingleFile(pastedFile);
       }
     }
@@ -458,7 +437,9 @@ export function ScalePodsAiDrawer({
 
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        const audioBlob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        const audioBlob = new Blob(audioChunksRef.current, {
+          type: recorder.mimeType || 'audio/webm',
+        });
         if (audioBlob.size === 0) return;
 
         setIsTranscribing(true);
@@ -498,369 +479,612 @@ export function ScalePodsAiDrawer({
     }
   };
 
-  const handleSendPrompt = async (
-    promptText?: string,
-    opts?: { confirmMetered?: boolean; retryKey?: string; explicitAttachmentIds?: string[] }
-  ) => {
-    const text = (promptText ?? input).trim();
-    const attachmentsToSend = promptText ? [] : pendingAttachments;
-    const attachmentIds =
-      opts?.explicitAttachmentIds ?? attachmentsToSend.map((a) => a.id);
-    if ((!text && attachmentIds.length === 0) || isSending || isUploading) return;
+  const handleSendPrompt = useCallback(
+    async (
+      promptText?: string,
+      opts?: { confirmMetered?: boolean; retryKey?: string; explicitAttachmentIds?: string[] }
+    ) => {
+      const text = (promptText ?? input).trim();
+      const attachmentsToSend = promptText ? [] : pendingAttachments;
+      const attachmentIds = opts?.explicitAttachmentIds ?? attachmentsToSend.map((a) => a.id);
+      if ((!text && attachmentIds.length === 0) || isSending || isUploading) return;
 
-    const effectiveMsg = text || 'Please analyze the attached file or screenshot.';
-    const idempotencyKey =
-      opts?.retryKey ||
-      (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `turn_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+      const effectiveMsg = text || 'Please analyze the attached file or screenshot.';
+      const idempotencyKey =
+        opts?.retryKey ||
+        (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `turn_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
 
-    setErrorMsg(null);
-    setRetryPayload(null);
-    if (!promptText) {
-      setInput('');
-      setPendingAttachments([]);
-    }
-    setIsSending(true);
-    setStreamSteps([]);
-    setStreamingText('');
-    setIsStepsExpanded(true);
-
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    const tempUserMsg = {
-      id: `temp-${Date.now()}`,
-      role: 'user',
-      content: effectiveMsg,
-      attachments: attachmentsToSend,
-      created_at: new Date().toISOString(),
-    };
-    setMessages((prev) => [...prev, tempUserMsg]);
-
-    let liveSources: DrawerSourceItem[] = [];
-    let liveNavActions: Array<{ route: string; label: string; reason?: string }> = [];
-    let liveUpgradeAction: { label: string; prompt: string; confirmMetered: true } | null = null;
-    let liveUsage: MessageRuntimeMeta['usage'] | undefined;
-    let liveTier: 'free_chat' | 'metered_agent' | undefined;
-    let liveLowCreditNotice = false;
-
-    try {
-      const res = await fetch('/api/email/ai/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'text/event-stream',
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          sessionId: activeSessionId,
-          message: effectiveMsg,
-          attachmentIds,
-          pageContext,
-          confirmMetered: opts?.confirmMetered === true,
-          idempotencyKey,
-          stream: true,
-        }),
-      });
-
-      const contentType = res.headers.get('content-type') || '';
-      if (!res.ok) {
-        let errText = 'AI agent failed to respond';
-        try {
-          const errJson = await res.json();
-          errText = errJson.error || errText;
-        } catch {
-          // ignore
-        }
-        throw new Error(errText);
+      setErrorMsg(null);
+      setRetryPayload(null);
+      setIsUserScrolledUp(false);
+      if (!promptText) {
+        setInput('');
+        setPendingAttachments([]);
       }
-
-      if (contentType.includes('text/event-stream') && res.body) {
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        let resolvedSessionId = activeSessionId;
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
-
-          for (const rawLine of lines) {
-            const line = rawLine.trim();
-            if (!line.startsWith('data:')) continue;
-            const jsonStr = line.slice(5).trim();
-            if (!jsonStr) continue;
-
-            let ev: any;
-            try {
-              ev = JSON.parse(jsonStr);
-            } catch {
-              continue;
-            }
-
-            if (ev.type === 'step' && ev.label) {
-              setStreamSteps((prev) => {
-                const idx = ev.id ? prev.findIndex((s) => s.id === ev.id) : -1;
-                const entry = {
-                  id: ev.id,
-                  label: ev.label,
-                  status: (ev.status || 'running') as 'running' | 'done' | 'blocked',
-                  tier: ev.tier,
-                };
-                if (idx >= 0) {
-                  const next = [...prev];
-                  next[idx] = entry;
-                  return next;
-                }
-                return [...prev, entry];
-              });
-            } else if (ev.type === 'step_start' && ev.label) {
-              setStreamSteps((prev) => [...prev, { label: ev.label, status: 'running' }]);
-            } else if (ev.type === 'step_done' && ev.label) {
-              setStreamSteps((prev) => {
-                const idx = prev.findIndex((s) => s.status === 'running');
-                if (idx >= 0) {
-                  const next = [...prev];
-                  next[idx] = { ...next[idx], label: ev.label, status: 'done' };
-                  return next;
-                }
-                return [...prev, { label: ev.label, status: 'done' }];
-              });
-            } else if (ev.type === 'token' && typeof ev.delta === 'string') {
-              setStreamingText((prev) => prev + ev.delta);
-            } else if (ev.type === 'sources' && Array.isArray(ev.sources)) {
-              liveSources = ev.sources;
-            } else if (ev.type === 'nav' && ev.route && ev.label) {
-              liveNavActions = [
-                ...liveNavActions,
-                { route: ev.route, label: ev.label, reason: ev.reason },
-              ];
-            } else if (ev.type === 'upgrade_action' && ev.action) {
-              liveUpgradeAction = ev.action;
-            } else if (ev.type === 'usage' && ev.usage) {
-              liveUsage = ev.usage;
-              liveTier = ev.usage.tier;
-              if (typeof ev.usage.creditsRemaining === 'number') {
-                setCreditSummary((prev) => ({
-                  available: ev.usage.creditsRemaining,
-                  balance: ev.usage.creditsRemaining,
-                  freeUsedToday: ev.usage.freeUsedToday ?? prev?.freeUsedToday ?? 0,
-                  freeDailyLimit: ev.usage.freeDailyLimit ?? prev?.freeDailyLimit ?? 60,
-                }));
-              } else if (typeof ev.usage.freeUsedToday === 'number') {
-                setCreditSummary((prev) =>
-                  prev
-                    ? {
-                        ...prev,
-                        freeUsedToday: ev.usage.freeUsedToday,
-                        freeDailyLimit: ev.usage.freeDailyLimit ?? prev.freeDailyLimit,
-                      }
-                    : prev
-                );
-              }
-            } else if (ev.type === 'done') {
-              if (ev.active_model || ev.model_used) {
-                setActiveModel(ev.active_model || ev.model_used);
-              }
-              if (ev.sessionId) {
-                resolvedSessionId = ev.sessionId;
-                setActiveSessionId(ev.sessionId);
-              }
-              if (ev.tier) liveTier = ev.tier;
-              if (ev.usage) liveUsage = ev.usage;
-              if (Array.isArray(ev.sources)) liveSources = ev.sources;
-              if (Array.isArray(ev.navActions)) liveNavActions = ev.navActions;
-              if (ev.upgradeAction !== undefined) liveUpgradeAction = ev.upgradeAction;
-              if (ev.lowCreditNotice === true) liveLowCreditNotice = true;
-              if (typeof ev.usage?.creditsRemaining === 'number') {
-                setCreditSummary((prev) => ({
-                  available: ev.usage.creditsRemaining,
-                  balance: ev.usage.creditsRemaining,
-                  freeUsedToday: ev.usage.freeUsedToday ?? prev?.freeUsedToday ?? 0,
-                  freeDailyLimit: ev.usage.freeDailyLimit ?? prev?.freeDailyLimit ?? 60,
-                }));
-              }
-              if (ev.messageId) {
-                setMsgMetaById((prev) => ({
-                  ...prev,
-                  [ev.messageId]: {
-                    tier: liveTier,
-                    usage: liveUsage,
-                    navActions: liveNavActions,
-                    upgradeAction: liveUpgradeAction,
-                    lowCreditNotice: liveLowCreditNotice,
-                    sources: liveSources,
-                  },
-                }));
-              }
-            } else if (ev.type === 'error') {
-              throw new Error(ev.message || 'Streaming error');
-            }
-          }
-        }
-
-        if (resolvedSessionId) {
-          await loadSession(resolvedSessionId);
-        }
-      } else {
-        const data = await res.json();
-        if (!data.success) {
-          throw new Error(data.error || 'AI agent failed to respond');
-        }
-        if (data.active_model || data.model_used) {
-          setActiveModel(data.active_model || data.model_used);
-        }
-        setActiveSessionId(data.sessionId);
-        if (data.assistantMessage?.id) {
-          setMsgMetaById((prev) => ({
-            ...prev,
-            [data.assistantMessage.id]: {
-              tier: data.tier,
-              usage: data.usage,
-              navActions: data.navActions || [],
-              upgradeAction: data.upgradeAction || null,
-              lowCreditNotice: data.lowCreditNotice === true,
-              sources: data.sources || [],
-            },
-          }));
-        }
-        setMessages((prev) => [
-          ...prev.filter((m) => m.id !== tempUserMsg.id),
-          data.userMessage,
-          data.assistantMessage,
-        ]);
-        loadSession(data.sessionId);
-      }
-    } catch (err: any) {
-      if (err?.name === 'AbortError' || controller.signal.aborted) {
-        setStreamingText((currentPartial) => {
-          if (currentPartial.trim()) {
-            setMessages((prev) => [
-              ...prev,
-              {
-                id: `aborted-${Date.now()}`,
-                role: 'assistant',
-                content: `${currentPartial}\n\n*(Stopped)*`,
-                created_at: new Date().toISOString(),
-              },
-            ]);
-          }
-          return '';
-        });
-        refreshCredits();
-      } else {
-        setErrorMsg(err?.message || 'Failed contacting ScalePods AI');
-        setRetryPayload({
-          message: effectiveMsg,
-          attachmentIds,
-          confirmMetered: opts?.confirmMetered,
-          idempotencyKey,
-        });
-      }
-    } finally {
-      abortControllerRef.current = null;
-      setIsSending(false);
+      setIsSending(true);
       setStreamSteps([]);
       setStreamingText('');
-    }
-  };
 
-  const handleDecision = async (
-    messageId: string,
-    decision: 'approve' | 'cancel',
-    opts?: { actionIndex?: number; approveAll?: boolean }
-  ) => {
-    setExecutingMsgId(messageId);
-    setErrorMsg(null);
-    try {
-      const res = await fetch('/api/email/ai-agent/execute', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messageId,
-          decision,
-          ...(typeof opts?.actionIndex === 'number' ? { actionIndex: opts.actionIndex } : {}),
-          ...(opts?.approveAll ? { approveAll: true } : {}),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to resolve action');
-      }
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
 
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === messageId
-            ? {
-                ...m,
-                action_status: data.action_status,
-                action_statuses: data.action_statuses || m.action_statuses,
-                execution_summary: data.summary,
+      const tempUserMsg: AiMessageRecord = {
+        id: `temp-${Date.now()}`,
+        role: 'user',
+        content: effectiveMsg,
+        attachments: attachmentsToSend,
+        created_at: new Date().toISOString(),
+      };
+      setMessages((prev) => [...prev, tempUserMsg]);
+
+      let liveSources: DrawerSourceItem[] = [];
+      let liveNavActions: Array<{ route: string; label: string; reason?: string }> = [];
+      let liveUpgradeAction: { label: string; prompt: string; confirmMetered: true } | null = null;
+      let liveUsage: MessageRuntimeMeta['usage'] | undefined;
+      let liveTier: 'free_chat' | 'metered_agent' | undefined;
+      let liveLowCreditNotice = false;
+
+      try {
+        const res = await fetch('/api/email/ai/chat', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'text/event-stream',
+          },
+          signal: controller.signal,
+          body: JSON.stringify({
+            sessionId: activeSessionId,
+            message: effectiveMsg,
+            attachmentIds,
+            pageContext,
+            preferredModel: selectedModel !== 'auto' ? selectedModel : undefined,
+            confirmMetered: opts?.confirmMetered === true,
+            idempotencyKey,
+            stream: true,
+          }),
+        });
+
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok) {
+          let errText = 'AI agent failed to respond';
+          try {
+            const errJson = await res.json();
+            errText = errJson.error || errText;
+          } catch {}
+          throw new Error(errText);
+        }
+
+        if (contentType.includes('text/event-stream') && res.body) {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          let resolvedSessionId = activeSessionId;
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+
+            const lines = buffer.split('\n');
+            buffer = lines.pop() ?? '';
+
+            for (const rawLine of lines) {
+              const line = rawLine.trim();
+              if (!line.startsWith('data:')) continue;
+              const jsonStr = line.slice(5).trim();
+              if (!jsonStr) continue;
+
+              let ev: any;
+              try {
+                ev = JSON.parse(jsonStr);
+              } catch {
+                continue;
               }
-            : m
-        )
-      );
 
-      if (decision === 'approve') {
-        window.dispatchEvent(
-          new CustomEvent('scalepods:data-mutated', {
-            detail: {
-              scope: data.scope || 'all',
-              campaignId: data.campaignId || null,
-              affected: data.affected || null,
-            },
-          })
-        );
-        router.refresh();
+              if (ev.type === 'step' && ev.label) {
+                setStreamSteps((prev) => {
+                  const idx = ev.id ? prev.findIndex((s) => s.id === ev.id) : -1;
+                  const entry: StreamStepItem = {
+                    id: ev.id,
+                    label: ev.label,
+                    status: (ev.status || 'running') as StreamStepItem['status'],
+                    tier: ev.tier,
+                    durationMs: ev.durationMs,
+                    input: ev.input,
+                    output: ev.output,
+                    error: ev.error,
+                  };
+                  if (idx >= 0) {
+                    const next = [...prev];
+                    next[idx] = entry;
+                    return next;
+                  }
+                  return [...prev, entry];
+                });
+              } else if (ev.type === 'step_start' && ev.label) {
+                setStreamSteps((prev) => [...prev, { label: ev.label, status: 'running' }]);
+              } else if (ev.type === 'step_done' && ev.label) {
+                setStreamSteps((prev) => {
+                  const idx = prev.findIndex((s) => s.status === 'running');
+                  if (idx >= 0) {
+                    const next = [...prev];
+                    next[idx] = { ...next[idx], label: ev.label, status: 'done' };
+                    return next;
+                  }
+                  return [...prev, { label: ev.label, status: 'done' }];
+                });
+              } else if (ev.type === 'token' && typeof ev.delta === 'string') {
+                setStreamingText((prev) => prev + ev.delta);
+              } else if (ev.type === 'sources' && Array.isArray(ev.sources)) {
+                liveSources = ev.sources;
+              } else if (ev.type === 'nav' && ev.route && ev.label) {
+                liveNavActions = [
+                  ...liveNavActions,
+                  { route: ev.route, label: ev.label, reason: ev.reason },
+                ];
+              } else if (ev.type === 'upgrade_action' && ev.action) {
+                liveUpgradeAction = ev.action;
+              } else if (ev.type === 'usage' && ev.usage) {
+                liveUsage = ev.usage;
+                liveTier = ev.usage.tier;
+                if (typeof ev.usage.creditsCharged === 'number' && ev.usage.creditsCharged > 0) {
+                  setSessionCreditsUsed((c) => c + Number(ev.usage.creditsCharged || 0));
+                }
+                if (typeof ev.usage.creditsRemaining === 'number') {
+                  setCreditSummary((prev) => ({
+                    available: ev.usage.creditsRemaining,
+                    balance: ev.usage.creditsRemaining,
+                    freeUsedToday: ev.usage.freeUsedToday ?? prev?.freeUsedToday ?? 0,
+                    freeDailyLimit: ev.usage.freeDailyLimit ?? prev?.freeDailyLimit ?? 60,
+                  }));
+                } else if (typeof ev.usage.freeUsedToday === 'number') {
+                  setCreditSummary((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          freeUsedToday: ev.usage.freeUsedToday,
+                          freeDailyLimit: ev.usage.freeDailyLimit ?? prev.freeDailyLimit,
+                        }
+                      : prev
+                  );
+                }
+              } else if (ev.type === 'done') {
+                if (ev.active_model || ev.model_used) {
+                  setActiveModel(ev.active_model || ev.model_used);
+                }
+                if (ev.sessionId) {
+                  resolvedSessionId = ev.sessionId;
+                  setActiveSessionId(ev.sessionId);
+                }
+                if (ev.tier) liveTier = ev.tier;
+                if (ev.usage) liveUsage = ev.usage;
+                if (Array.isArray(ev.sources)) liveSources = ev.sources;
+                if (Array.isArray(ev.navActions)) liveNavActions = ev.navActions;
+                if (ev.upgradeAction !== undefined) liveUpgradeAction = ev.upgradeAction;
+                if (ev.lowCreditNotice === true) liveLowCreditNotice = true;
+                if (typeof ev.usage?.creditsRemaining === 'number') {
+                  setCreditSummary((prev) => ({
+                    available: ev.usage.creditsRemaining,
+                    balance: ev.usage.creditsRemaining,
+                    freeUsedToday: ev.usage.freeUsedToday ?? prev?.freeUsedToday ?? 0,
+                    freeDailyLimit: ev.usage.freeDailyLimit ?? prev?.freeDailyLimit ?? 60,
+                  }));
+                }
+                if (ev.messageId) {
+                  setMsgMetaById((prev) => ({
+                    ...prev,
+                    [ev.messageId]: {
+                      tier: liveTier,
+                      usage: liveUsage,
+                      navActions: liveNavActions,
+                      upgradeAction: liveUpgradeAction,
+                      lowCreditNotice: liveLowCreditNotice,
+                      sources: liveSources,
+                    },
+                  }));
+                }
+              } else if (ev.type === 'error') {
+                throw new Error(ev.message || 'Streaming error');
+              }
+            }
+          }
+
+          if (resolvedSessionId) {
+            await loadSession(resolvedSessionId);
+          }
+        } else {
+          const data = await res.json();
+          if (!data.success) {
+            throw new Error(data.error || 'AI agent failed to respond');
+          }
+          if (data.active_model || data.model_used) {
+            setActiveModel(data.active_model || data.model_used);
+          }
+          setActiveSessionId(data.sessionId);
+          if (data.assistantMessage?.id) {
+            setMsgMetaById((prev) => ({
+              ...prev,
+              [data.assistantMessage.id]: {
+                tier: data.tier,
+                usage: data.usage,
+                navActions: data.navActions || [],
+                upgradeAction: data.upgradeAction || null,
+                lowCreditNotice: data.lowCreditNotice === true,
+                sources: data.sources || [],
+              },
+            }));
+          }
+          setMessages((prev) => [
+            ...prev.filter((m) => m.id !== tempUserMsg.id),
+            data.userMessage,
+            data.assistantMessage,
+          ]);
+          loadSession(data.sessionId);
+        }
+      } catch (err: any) {
+        if (err?.name === 'AbortError' || controller.signal.aborted) {
+          setStreamingText((currentPartial) => {
+            if (currentPartial.trim()) {
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: `aborted-${Date.now()}`,
+                  role: 'assistant',
+                  content: currentPartial,
+                  stopped: true,
+                  created_at: new Date().toISOString(),
+                },
+              ]);
+            }
+            return '';
+          });
+          refreshCredits();
+        } else {
+          setErrorMsg(err?.message || 'Failed contacting ScalePods AI');
+          setRetryPayload({
+            message: effectiveMsg,
+            attachmentIds,
+            confirmMetered: opts?.confirmMetered,
+            idempotencyKey,
+          });
+        }
+      } finally {
+        abortControllerRef.current = null;
+        setIsSending(false);
+        setStreamSteps([]);
+        setStreamingText('');
       }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Execution failed');
-    } finally {
-      setExecutingMsgId(null);
-    }
-  };
+    },
+    [
+      input,
+      pendingAttachments,
+      isSending,
+      isUploading,
+      activeSessionId,
+      pageContext,
+      selectedModel,
+      loadSession,
+      refreshCredits,
+    ]
+  );
+
+  const handleDecision = useCallback(
+    async (
+      messageId: string,
+      decision: 'approve' | 'cancel',
+      opts?: { actionIndex?: number; approveAll?: boolean }
+    ) => {
+      setExecutingMsgId(messageId);
+      setErrorMsg(null);
+      try {
+        const res = await fetch('/api/email/ai-agent/execute', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messageId,
+            decision,
+            ...(typeof opts?.actionIndex === 'number' ? { actionIndex: opts.actionIndex } : {}),
+            ...(opts?.approveAll ? { approveAll: true } : {}),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'Failed to resolve action');
+        }
+
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === messageId
+              ? {
+                  ...m,
+                  action_status: data.action_status,
+                  action_statuses: data.action_statuses || m.action_statuses,
+                  execution_summary: data.summary,
+                }
+              : m
+          )
+        );
+
+        if (decision === 'approve') {
+          window.dispatchEvent(
+            new CustomEvent('scalepods:data-mutated', {
+              detail: {
+                scope: data.scope || 'all',
+                campaignId: data.campaignId || null,
+                affected: data.affected || null,
+              },
+            })
+          );
+          router.refresh();
+        }
+      } catch (err: any) {
+        setErrorMsg(err?.message || 'Execution failed');
+      } finally {
+        setExecutingMsgId(null);
+      }
+    },
+    [router]
+  );
 
   useEffect(() => {
     onStreamingChange?.(isSending);
   }, [isSending, onStreamingChange]);
 
-  const handleFeedback = async (
-    messageId: string,
-    rating: 'up' | 'down',
-    reason?: string
-  ) => {
-    setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, feedback: rating } : m)));
-    if (rating === 'down' && reason === undefined) {
-      setFeedbackReasonForMsgId(messageId);
-      setFeedbackReasonText('');
-    } else if (reason !== undefined) {
-      setFeedbackReasonForMsgId(null);
-      setFeedbackReasonText('');
-    }
-    await fetch('/api/ai/feedback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        conversationId: activeSessionId || 'ephemeral',
-        messageId,
-        rating,
-        ...(reason?.trim() ? { reason: reason.trim() } : {}),
-      }),
-    }).catch(() => {});
-  };
+  const handleFeedback = useCallback(
+    async (messageId: string, rating: 'up' | 'down', reason?: string) => {
+      setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, feedback: rating } : m)));
+      await fetch('/api/ai/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          conversationId: activeSessionId || 'ephemeral',
+          messageId,
+          rating,
+          ...(reason?.trim() ? { reason: reason.trim() } : {}),
+        }),
+      }).catch(() => {});
+    },
+    [activeSessionId]
+  );
 
-  return (
+  const handleOpenSupportForMsg = useCallback(
+    (msg: AiMessageRecord) => {
+      const redactedBody = redactSupportTranscript(msg.content || '');
+      setSupportModalData({
+        subject: `AI Copilot Assistance (${pageContext.channel || 'email'})`,
+        redactedBody,
+        autoContext: {
+          channel: pageContext.channel || 'email',
+          sessionId: activeSessionId,
+          messageId: msg.id,
+          currentPath: pageContext.currentPath || pageContext.pathname,
+          model: msg.model_used || activeModel,
+        },
+      });
+    },
+    [pageContext, activeSessionId, activeModel]
+  );
+
+  const contextBreadcrumb = [
+    pageContext.channel
+      ? pageContext.channel.charAt(0).toUpperCase() + pageContext.channel.slice(1)
+      : 'Workspace',
+    pageContext.currentView && pageContext.currentView !== pageContext.channel
+      ? pageContext.currentView.charAt(0).toUpperCase() + pageContext.currentView.slice(1)
+      : null,
+    pageContext.activeCampaignName
+      ? pageContext.activeCampaignName
+      : pageContext.activeCampaignId
+      ? 'Campaign'
+      : null,
+    pageContext.activeCampaignSubTab
+      ? pageContext.activeCampaignSubTab.charAt(0).toUpperCase() +
+        pageContext.activeCampaignSubTab.slice(1)
+      : null,
+    pageContext.activeCampaignSubTab === 'editor' && pageContext.activeStepOrder
+      ? `Step ${pageContext.activeStepOrder}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const starterCards = (() => {
+    const activeDomain =
+      pageContext.activeDomain || (pageContext.channel === 'leads' ? 'leads' : 'email');
+    if (activeDomain === 'voice') {
+      return [
+        {
+          icon: Phone,
+          title: 'Set up Vapi & Twilio',
+          description: 'Guides you through connecting voice keys and phone numbers',
+          prompt: 'How do I set up Vapi & Twilio credentials?',
+          sendImmediately: true,
+        },
+        {
+          icon: ShieldCheck,
+          title: 'Open Credentials page',
+          description: 'Jumps directly to your workspace API keys',
+          prompt: 'Take me to Credentials',
+          sendImmediately: true,
+        },
+        {
+          icon: Zap,
+          title: 'Understand voice & AI credits',
+          description: 'Explains how call minutes and AI actions are billed',
+          prompt: 'How do AI Copilot credits work?',
+          sendImmediately: true,
+        },
+        {
+          icon: Activity,
+          title: 'Audit voice workspace health',
+          description: 'Checks active assistants, trunks, and recent call errors',
+          prompt: 'Check workspace health and recent activity',
+          sendImmediately: true,
+        },
+      ];
+    }
+    if (String(activeDomain) === 'whatsapp' || pageContext.pathname?.startsWith('/dashboard/whatsapp')) {
+      return [
+        {
+          icon: MessageSquare,
+          title: 'Plan a WhatsApp follow-up flow',
+          description: 'Drafts compliant template messages for your leads',
+          prompt: 'Draft a WhatsApp follow-up sequence for ',
+          sendImmediately: false,
+        },
+        {
+          icon: Activity,
+          title: 'Check workspace readiness',
+          description: 'Verifies connected channels and quota limits',
+          prompt: 'Check workspace health and quotas',
+          sendImmediately: true,
+        },
+        {
+          icon: Mail,
+          title: 'Cross-channel email + WhatsApp',
+          description: 'Suggests how to combine email replies with WhatsApp',
+          prompt: 'How should I pair email outreach with WhatsApp?',
+          sendImmediately: true,
+        },
+        {
+          icon: Zap,
+          title: 'Review AI credit usage',
+          description: 'Shows current balance and free daily chat allowance',
+          prompt: 'How do AI Copilot credits work?',
+          sendImmediately: true,
+        },
+      ];
+    }
+    if (activeDomain === 'lead_discovery' || activeDomain === 'leads') {
+      return [
+        {
+          icon: Search,
+          title: 'Compare Apollo, Hunter & PDL',
+          description: 'Shows preview vs reveal credit costs across all 3 providers',
+          prompt: 'How do Apollo, Hunter & PDL credits work?',
+          sendImmediately: true,
+        },
+        {
+          icon: ShieldCheck,
+          title: 'Verify leads before sending',
+          description: 'Explains Reoon 0.5 cr checks and 30-day free cache',
+          prompt: 'How does Reoon lead verification work before sending?',
+          sendImmediately: true,
+        },
+        {
+          icon: Send,
+          title: 'Draft a sequence for these leads',
+          description: 'Pre-fills a 3-step campaign prompt you can customize',
+          prompt: 'Create a 3-step cold email campaign targeting ',
+          sendImmediately: false,
+        },
+        {
+          icon: Mail,
+          title: 'Check sending inbox capacity',
+          description: 'Lists active inboxes and remaining daily send limits',
+          prompt: 'Check my connected email accounts',
+          sendImmediately: true,
+        },
+      ];
+    }
+    if (pageContext.currentView === 'unibox') {
+      return [
+        {
+          icon: MessageSquare,
+          title: 'Configure AI Reply Agent',
+          description: 'Reviews autopilot delay, tone, and approval settings',
+          prompt: 'Check my AI Reply Agent settings and status',
+          sendImmediately: true,
+        },
+        {
+          icon: Mail,
+          title: 'Draft a reply to a prospect',
+          description: 'Fills the composer so you can paste their email',
+          prompt: 'Draft a concise, high-converting reply to: ',
+          sendImmediately: false,
+        },
+        {
+          icon: Activity,
+          title: 'Check reply sync health',
+          description: 'Verifies IMAP sync status and recent inbound errors',
+          prompt: 'Check my connected email accounts',
+          sendImmediately: true,
+        },
+        {
+          icon: Zap,
+          title: 'Manage OOO & auto-replies',
+          description: 'Explains how auto-pause and OOO resume work',
+          prompt: 'How does stop_on_auto_reply work?',
+          sendImmediately: true,
+        },
+      ];
+    }
+    return [
+      {
+        icon: Activity,
+        title: "Why isn't my campaign sending?",
+        description: 'Runs 11 delivery checks and shows what to fix',
+        prompt: 'Why is my campaign not sending? Run 11-point diagnostics',
+        sendImmediately: true,
+      },
+      {
+        icon: Mail,
+        title: 'Check inbox & worker health',
+        description: 'Lists connected accounts, daily limits, and reconnect alerts',
+        prompt: 'Check workspace Email quotas, inboxes, and worker health',
+        sendImmediately: true,
+      },
+      {
+        icon: Send,
+        title: 'Draft a multi-step campaign',
+        description: 'Pre-fills a campaign brief you can tailor to your ICP',
+        prompt: 'Create a 3-step SaaS outreach draft campaign for ',
+        sendImmediately: false,
+      },
+      {
+        icon: Search,
+        title: 'Find B2B leads to contact',
+        description: 'Opens Lead Discovery with 0-credit preview mode',
+        prompt: 'Open Lead Discovery',
+        sendImmediately: true,
+      },
+    ];
+  })();
+
+  // Collapse consecutive identical user messages into one entry with duplicateCount
+  const groupedMessages = React.useMemo(() => {
+    const out: Array<{ msg: AiMessageRecord; duplicateCount: number }> = [];
+    for (const m of messages) {
+      const prev = out[out.length - 1];
+      if (
+        m.role === 'user' &&
+        prev &&
+        prev.msg.role === 'user' &&
+        prev.msg.content.trim() === m.content.trim() &&
+        (!m.attachments || m.attachments.length === 0) &&
+        (!prev.msg.attachments || prev.msg.attachments.length === 0)
+      ) {
+        prev.duplicateCount += 1;
+      } else {
+        out.push({ msg: m, duplicateCount: 1 });
+      }
+    }
+    return out;
+  }, [messages]);
+
+  const isOutOfCreditsError =
+    Boolean(errorMsg) && /credit|balance|insufficient|402/i.test(errorMsg || '');
+
+  const drawerContent = (
     <>
-      {/* Backdrop + Smooth Width/Opacity Drawer (transform: none at rest so nested modals/popovers never clip) */}
       <div
         aria-hidden={!isOpen}
         className={`fixed inset-0 z-[320] flex justify-end transition-opacity duration-200 ease-out ${
-          isOpen ? 'opacity-100 pointer-events-auto bg-tint/[0.04]' : 'opacity-0 pointer-events-none bg-transparent'
+          isOpen
+            ? 'opacity-100 pointer-events-auto bg-black/40'
+            : 'opacity-0 pointer-events-none bg-transparent'
         }`}
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
@@ -875,15 +1099,11 @@ export function ScalePodsAiDrawer({
               setIsDraggingFile(true);
             }
           }}
-          onDragOver={(e) => {
-            e.preventDefault();
-          }}
+          onDragOver={(e) => e.preventDefault()}
           onDragLeave={(e) => {
             e.preventDefault();
             dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
-            if (dragCounterRef.current === 0) {
-              setIsDraggingFile(false);
-            }
+            if (dragCounterRef.current === 0) setIsDraggingFile(false);
           }}
           onDrop={async (e) => {
             e.preventDefault();
@@ -901,14 +1121,15 @@ export function ScalePodsAiDrawer({
           } ${isOpen ? 'opacity-100' : 'opacity-0 border-l-0'}`}
         >
           {isDraggingFile && (
-            <div className="absolute inset-0 z-50 bg-canvas/90 backdrop-blur-sm border-2 border-dashed border-blue-500/70 m-2 rounded-xl flex flex-col items-center justify-center gap-2 pointer-events-none animate-fade-in">
-              <div className="w-11 h-11 rounded-full bg-blue-600/15 border border-blue-500/40 flex items-center justify-center text-brand">
+            <div className="absolute inset-0 z-50 bg-canvas/90 backdrop-blur-sm border-2 border-dashed border-brand/70 m-2 rounded-xl flex flex-col items-center justify-center gap-2 pointer-events-none">
+              <div className="w-11 h-11 rounded-full bg-brand/15 border border-brand/40 flex items-center justify-center text-brand">
                 <UploadCloud className="w-5 h-5" />
               </div>
               <p className="text-sm font-medium text-fg">Drop image or document to attach</p>
               <p className="text-xs text-fg-3">PNG, JPG, WEBP, TXT, MD, CSV supported</p>
             </div>
           )}
+
           {/* Left-edge drag resize handle */}
           {isOpen && (
             <div
@@ -919,166 +1140,185 @@ export function ScalePodsAiDrawer({
               aria-valuemin={MIN_WIDTH}
               aria-valuemax={MAX_WIDTH}
               onMouseDown={() => setIsResizing(true)}
-              className={`absolute left-0 top-0 bottom-0 w-2.5 cursor-col-resize z-30 flex items-center justify-center group ${
-                isResizing ? 'bg-blue-500/20' : 'hover:bg-blue-500/15'
+              className={`absolute left-0 top-0 bottom-0 w-2 cursor-col-resize z-30 flex items-center justify-center group ${
+                isResizing ? 'bg-brand/20' : 'hover:bg-brand/15'
               }`}
-              title="Drag to resize drawer (380px–780px)"
+              title="Drag to resize panel"
             >
               <div
                 className={`w-0.5 h-10 rounded-full transition-colors ${
-                  isResizing ? 'bg-blue-400' : 'bg-surface-3 group-hover:bg-blue-400'
+                  isResizing ? 'bg-brand' : 'bg-surface-3 group-hover:bg-brand'
                 }`}
               />
             </div>
           )}
 
-          {/* Header */}
-          <header className="px-4 py-3 border-b border-line flex items-center justify-between bg-canvas shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-lg bg-blue-600/15 border border-blue-500/30 flex items-center justify-center text-brand shrink-0">
+          {/* Clean Grouped Header */}
+          <header className="px-3.5 py-2.5 border-b border-line flex items-center justify-between gap-2 bg-canvas shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-7 h-7 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center text-brand shrink-0">
                 <Sparkles className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-sm font-semibold text-fg truncate">ScalePods AI</h2>
-                  {creditSummary && (
-                    <ScalePodsTooltip content="Basic help & navigation: Free (up to 60/day) · Live workspace tools & vision: metered by tokens + tools">
-                      <span
-                        data-testid="ai-credit-pill"
-                        className="px-2 py-0.5 rounded-full border border-tint/[0.08] bg-surface-2 text-[10px] font-mono text-warning inline-flex items-center gap-1 tabular-nums shrink-0"
-                      >
-                        <Zap className="w-2.5 h-2.5 text-warning" />
-                        {creditSummary.available.toFixed(2)} cr
-                      </span>
-                    </ScalePodsTooltip>
-                  )}
-                  {activeModel && (
-                    <span
-                      title={`Active routed model: ${activeModel}`}
-                      className={`px-1.5 py-0.5 rounded border text-[9px] font-mono inline-flex items-center gap-1 shrink-0 ${
-                        activeModel.includes('claude')
-                          ? 'bg-emerald-500/10 border-emerald-500/30 text-success'
-                          : 'bg-blue-600/10 border-blue-500/30 text-brand'
-                      }`}
-                    >
-                      <Cpu className="w-2.5 h-2.5" />
-                      {activeModel}
-                    </span>
-                  )}
-                </div>
-                <p className="text-[10px] text-fg-3 font-mono truncate">
-                  {pageContext.channel
-                    ? pageContext.channel.charAt(0).toUpperCase() + pageContext.channel.slice(1)
-                    : 'Workspace'}
-                  {pageContext.currentView && pageContext.currentView !== pageContext.channel
-                    ? ` · ${pageContext.currentView.charAt(0).toUpperCase() + pageContext.currentView.slice(1)}`
-                    : ''}
-                  {pageContext.activeCampaignName
-                    ? ` · ${pageContext.activeCampaignName}`
-                    : pageContext.activeCampaignId
-                    ? ' · Campaign Active'
-                    : ''}
-                  {pageContext.activeCampaignSubTab
-                    ? ` · ${pageContext.activeCampaignSubTab.charAt(0).toUpperCase() + pageContext.activeCampaignSubTab.slice(1)}`
-                    : ''}
-                  {pageContext.activeCampaignSubTab === 'editor' && pageContext.activeStepOrder
-                    ? ` · Step ${pageContext.activeStepOrder}`
-                    : ''}
-                  {pageContext.activeSettingsSection ? ` · ${pageContext.activeSettingsSection}` : ''}
-                  {' · Cmd+K'}
+                <h2 className="text-[13.5px] font-semibold text-fg leading-tight truncate">
+                  ScalePods AI
+                </h2>
+                <p className="text-[11px] text-fg-3 truncate">
+                  {contextBreadcrumb}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0 relative">
-              <button
-                type="button"
-                onClick={() => window.dispatchEvent(new CustomEvent('scalepods:open-support'))}
-                className="px-2 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-blue-500/40 text-[11px] text-fg inline-flex items-center gap-1"
-                title="Open Support / Raise Ticket"
-              >
-                <LifeBuoy className="w-3.5 h-3.5 text-brand" />
-                {drawerWidth >= 600 && <span className="hidden sm:inline">Support</span>}
-              </button>
-              <Link
-                href="/help"
-                target="_blank"
-                title="Help center"
-                aria-label="Help center"
-                className="px-2 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-[11px] text-fg-2 inline-flex items-center gap-1"
-              >
-                <BookOpen className="w-3.5 h-3.5 text-brand" />
-                {drawerWidth >= 600 && <span className="hidden sm:inline">Help</span>}
-              </Link>
+            <div className="flex items-center gap-1 shrink-0">
+              {creditSummary && (
+                <button
+                  type="button"
+                  onClick={() => navigateInApp('/dashboard/billing')}
+                  title={`Credits used this conversation: ${sessionCreditsUsed.toFixed(2)} cr · Remaining: ${creditSummary.available.toFixed(2)} cr`}
+                  className={`inline-flex items-center gap-1 h-7 px-2 rounded-full border text-[11px] font-mono tabular-nums transition-colors ${
+                    creditSummary.available < 10
+                      ? 'border-warning/40 bg-warning/10 text-warning'
+                      : 'border-line bg-surface-2 hover:border-line-strong text-fg-2'
+                  }`}
+                >
+                  <Zap className="w-3 h-3 text-warning shrink-0" />
+                  <span>{creditSummary.available.toFixed(2)} cr</span>
+                </button>
+              )}
+
+              <Select value={selectedModel} onValueChange={setSelectedModel}>
+                <SelectTrigger
+                  aria-label="Select AI model"
+                  title="Auto routes simple help to Haiku (free/fast) and deep campaign strategy to Luna 6"
+                  className="h-7 w-[92px] sm:w-[112px] px-2 rounded-lg bg-surface-2 border-line text-[11px] text-fg-2 font-mono"
+                >
+                  <SelectValue placeholder="Auto" />
+                </SelectTrigger>
+                <SelectContent className="z-[340] bg-surface text-fg border border-line shadow-xl">
+                  {MODEL_OPTIONS.map((m) => (
+                    <SelectItem key={m.value} value={m.value} className="text-[11.5px] font-mono">
+                      {m.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <button
                 type="button"
                 onClick={handleNewChat}
-                className="p-1.5 rounded-lg bg-surface-2 border border-line text-fg-2 hover:text-fg"
-                title="New Chat"
+                aria-label="New chat"
+                title="New chat"
+                className="hidden min-[420px]:inline-flex w-7 h-7 rounded-lg bg-surface-2 border border-line text-fg-2 hover:text-fg items-center justify-center transition-colors"
               >
-                <Plus className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowHistory(!showHistory)}
-                className={`p-1.5 rounded-lg border transition-colors ${
-                  showHistory
-                    ? 'bg-blue-600/20 border-blue-500/40 text-brand'
-                    : 'bg-surface-2 border-line text-fg-2 hover:text-fg'
-                }`}
-                title="Chat History (auto-deleted after 30 days)"
-              >
-                <History className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowHeaderMenu((prev) => !prev)}
-                className="p-1.5 rounded-lg bg-surface-2 border border-line text-fg-2 hover:text-fg"
-                title="Panel options"
-              >
-                <MoreHorizontal className="w-4 h-4" />
+                <Plus className="w-3.5 h-3.5" />
               </button>
 
-              {showHeaderMenu && (
-                <div className="absolute right-8 top-10 w-44 rounded-lg border border-line bg-surface-2 shadow-2xl py-1 z-40 text-xs">
-                  <button
-                    type="button"
-                    onClick={handleResetWidth}
-                    className="w-full px-3 py-1.5 text-left text-fg hover:bg-surface-3 flex items-center gap-2"
+              <button
+                type="button"
+                onClick={() => setShowHistory((v) => !v)}
+                aria-label="Chat history"
+                aria-expanded={showHistory}
+                title="Chat history"
+                className={`hidden min-[420px]:inline-flex w-7 h-7 rounded-lg border items-center justify-center transition-colors ${
+                  showHistory
+                    ? 'bg-brand/15 border-brand/40 text-brand'
+                    : 'bg-surface-2 border-line text-fg-2 hover:text-fg'
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+              </button>
+
+              <div className="relative" ref={headerMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setShowHeaderMenu((prev) => !prev)}
+                  aria-haspopup="menu"
+                  aria-expanded={showHeaderMenu}
+                  aria-label="Panel options"
+                  title="More options"
+                  className="w-7 h-7 rounded-lg bg-surface-2 border border-line text-fg-2 hover:text-fg inline-flex items-center justify-center transition-colors"
+                >
+                  <MoreHorizontal className="w-3.5 h-3.5" />
+                </button>
+
+                {showHeaderMenu && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-9 w-48 rounded-xl border border-line bg-surface shadow-xl py-1.5 z-50 text-[12px]"
                   >
-                    <RotateCcw className="w-3.5 h-3.5 text-fg-3" />
-                    Reset panel width
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleNewChat}
-                    className="w-full px-3 py-1.5 text-left text-fg hover:bg-surface-3 flex items-center gap-2"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-fg-3" />
-                    New chat session
-                  </button>
-                </div>
-              )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleNewChat}
+                      className="min-[420px]:hidden w-full px-3 py-1.5 text-left text-fg hover:bg-surface-2 flex items-center gap-2"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-fg-3" />
+                      <span>New chat</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowHeaderMenu(false);
+                        setShowHistory((v) => !v);
+                      }}
+                      className="min-[420px]:hidden w-full px-3 py-1.5 text-left text-fg hover:bg-surface-2 flex items-center gap-2"
+                    >
+                      <History className="w-3.5 h-3.5 text-fg-3" />
+                      <span>Chat history</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowHeaderMenu(false);
+                        window.dispatchEvent(new CustomEvent('scalepods:open-support'));
+                      }}
+                      className="w-full px-3 py-1.5 text-left text-fg hover:bg-surface-2 flex items-center gap-2"
+                    >
+                      <LifeBuoy className="w-3.5 h-3.5 text-brand" />
+                      <span>Help &amp; Support</span>
+                    </button>
+                    <Link
+                      href="/help"
+                      target="_blank"
+                      role="menuitem"
+                      onClick={() => setShowHeaderMenu(false)}
+                      className="w-full px-3 py-1.5 text-left text-fg hover:bg-surface-2 flex items-center gap-2"
+                    >
+                      <BookOpen className="w-3.5 h-3.5 text-brand" />
+                      <span>Help Center Docs</span>
+                    </Link>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleResetWidth}
+                      className="w-full px-3 py-1.5 text-left text-fg hover:bg-surface-2 flex items-center gap-2"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 text-fg-3" />
+                      <span>Reset panel width</span>
+                    </button>
+                  </div>
+                )}
+              </div>
 
               <button
                 type="button"
                 onClick={onClose}
-                className="px-2 py-1.5 rounded-lg bg-surface-2 border border-line text-fg-2 hover:text-fg inline-flex items-center gap-1 text-[11px]"
-                aria-label="Hide AI drawer"
-                title="Hide ScalePods AI sidebar"
+                aria-label="Hide AI panel"
+                title="Hide panel (Cmd+K)"
+                className="w-7 h-7 rounded-lg bg-surface-2 border border-line text-fg-2 hover:text-fg inline-flex items-center justify-center transition-colors"
               >
                 <PanelRightClose className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Hide</span>
               </button>
             </div>
           </header>
 
           {/* Session History Panel */}
           {showHistory && (
-            <div className="border-b border-line bg-canvas p-3 max-h-52 overflow-y-auto space-y-1">
+            <div className="border-b border-line bg-canvas p-3 max-h-52 overflow-y-auto space-y-1 shrink-0">
               <div className="flex items-center justify-between text-[11px] font-medium text-fg-3 px-2 pb-1">
-                <span>Recent Sessions</span>
-                <span className="font-mono text-[10px] text-fg-3">30-day retention</span>
+                <span>Recent sessions</span>
+                <span className="font-mono text-[10.5px]">30-day retention</span>
               </div>
               {sessions.length === 0 ? (
                 <div className="text-xs text-fg-3 px-2 py-2">No previous chats yet.</div>
@@ -1088,7 +1328,7 @@ export function ScalePodsAiDrawer({
                     key={s.id}
                     className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs cursor-pointer ${
                       s.id === activeSessionId
-                        ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                        ? 'bg-brand/15 text-brand border border-brand/30'
                         : 'text-fg-2 hover:bg-surface-2'
                     }`}
                   >
@@ -1110,6 +1350,7 @@ export function ScalePodsAiDrawer({
                         if (s.id === activeSessionId) handleNewChat();
                         loadSession(s.id === activeSessionId ? null : activeSessionId);
                       }}
+                      aria-label="Delete session"
                       className="text-fg-3 hover:text-danger ml-2"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1121,1012 +1362,263 @@ export function ScalePodsAiDrawer({
           )}
 
           {/* Chat Thread */}
-          <div
-            role="log"
-            aria-live="polite"
-            aria-label="ScalePods AI conversation"
-            className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5"
-          >
-            {messages.length === 0 ? (
-              <div className="py-8 space-y-6">
-                <div className="text-center space-y-2">
-                  <div className="w-10 h-10 rounded-xl bg-blue-600/15 border border-blue-500/30 text-brand flex items-center justify-center mx-auto">
-                    <Sparkles className="w-5 h-5" />
+          <div className="relative flex-1 min-h-0 flex flex-col">
+            <div
+              ref={scrollContainerRef}
+              onScroll={handleChatScroll}
+              role="log"
+              aria-live="polite"
+              aria-label="ScalePods AI conversation"
+              className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5"
+            >
+              {messages.length === 0 ? (
+                <div className="py-6 space-y-6 max-w-md mx-auto">
+                  <div className="text-center space-y-2">
+                    <div className="w-10 h-10 rounded-xl bg-brand/15 border border-brand/30 text-brand flex items-center justify-center mx-auto">
+                      <Sparkles className="w-5 h-5" />
+                    </div>
+                    <h3 className="text-[15px] font-semibold text-fg">
+                      How can ScalePods AI help?
+                    </h3>
+                    <p className="text-[12.5px] text-fg-3 leading-relaxed">
+                      Ask product questions, diagnose campaign delivery, or stage draft sequences and workspace updates for your approval.
+                    </p>
                   </div>
-                  <h3 className="text-sm font-semibold text-fg">ScalePods AI Copilot</h3>
-                  <p className="text-xs text-fg-3 max-w-md mx-auto">
-                    Calibrated by <code className="text-success">gemini-decision-1</code> · Dynamic{' '}
-                    <code className="text-brand">claude-haiku-5-5</code> &amp;{' '}
-                    <code className="text-fg-2">gpt-6-luna</code> routing. Upload UI screenshots, paste long 1–10 email briefs, speak via mic, or ask where any setting lives.
-                  </p>
-                </div>
-                <div className="space-y-2 max-w-md mx-auto">
-                  {(() => {
-                    const activeDomain =
-                      pageContext.activeDomain ||
-                      (pageContext.channel === 'leads' ? 'leads' : 'email');
-                    if (activeDomain === 'voice') {
-                      return [
-                        'How do I set up Vapi & Twilio credentials?',
-                        'Take me to Credentials',
-                        'How do AI Copilot credits work?',
-                      ];
-                    }
-                    if (activeDomain === 'lead_discovery' || activeDomain === 'leads') {
-                      return [
-                        'How do Apollo, Hunter & PDL credits work?',
-                        'Open Lead Discovery',
-                        'Check my connected email accounts',
-                      ];
-                    }
-                    return [
-                      'Why is my campaign not sending? Run 11-point diagnostics',
-                      'Check workspace Email quotas, inboxes, and worker health',
-                      'Attach or paste a 5-step email sequence to build a campaign',
-                    ];
-                  })().map((starter) => (
-                    <button
-                      key={starter}
-                      type="button"
-                      onClick={() => handleSendPrompt(starter)}
-                      className="w-full text-left px-3.5 py-2.5 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-xs text-fg transition-colors"
-                    >
-                      {starter}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              messages.map((msg, idx) => {
-                const isUser = msg.role === 'user';
-                const isLatestAssistant = !isUser && idx === messages.length - 1;
-                const runtimeMeta = msgMetaById[msg.id];
-                const sources: DrawerSourceItem[] =
-                  runtimeMeta?.sources && runtimeMeta.sources.length > 0
-                    ? runtimeMeta.sources
-                    : Array.isArray(msg.sources)
-                    ? msg.sources
-                    : [];
-                const navActions = runtimeMeta?.navActions || [];
-                const upgradeAction = runtimeMeta?.upgradeAction || null;
-                const lowCreditNotice = runtimeMeta?.lowCreditNotice === true;
-                const followUps = Array.isArray(msg.follow_up_suggestions) ? msg.follow_up_suggestions : [];
-                const attachments = Array.isArray(msg.attachments) ? msg.attachments : [];
-                const stagedCards: any[] =
-                  Array.isArray(msg.pending_actions) && msg.pending_actions.length > 0
-                    ? msg.pending_actions
-                    : msg.pending_action
-                    ? [msg.pending_action]
-                    : [];
-                const cardStatuses: string[] = stagedCards.map((_, cIdx) => {
-                  const s = Array.isArray(msg.action_statuses) ? msg.action_statuses[cIdx] : undefined;
-                  return s || msg.action_status || 'pending';
-                });
-                const pendingIndicesCount = cardStatuses.filter((s) => s === 'pending').length;
-                const prevUserPrompt =
-                  idx > 0 && messages[idx - 1]?.role === 'user' ? String(messages[idx - 1].content || '') : '';
-
-                return (
-                  <div
-                    key={msg.id}
-                    data-ai-message-id={msg.id}
-                    className={`space-y-2.5 ${
-                      highlightedMsgId === msg.id
-                        ? 'rounded-xl p-2 -mx-2 bg-brand/10 ring-1 ring-blue-500/50 transition-all'
-                        : ''
-                    }`}
-                  >
-                    {isUser ? (
-                      <div className="ml-auto max-w-[85%] space-y-2">
-                        {attachments.length > 0 && (
-                          <div className="flex flex-wrap gap-2 justify-end">
-                            {attachments.map((att: any) => (
-                              <div
-                                key={att.id}
-                                className="rounded-lg border border-line bg-canvas p-1.5 flex items-center gap-2 text-[11px] text-fg-2"
-                              >
-                                {att.kind === 'image' && att.signed_url ? (
-                                  <img
-                                    src={att.signed_url}
-                                    alt={att.file_name}
-                                    className="w-16 h-12 object-cover rounded border border-line"
-                                  />
-                                ) : att.kind === 'image' ? (
-                                  <ImageIcon className="w-3.5 h-3.5 text-brand" />
-                                ) : (
-                                  <FileText className="w-3.5 h-3.5 text-brand" />
-                                )}
-                                <span className="max-w-[140px] truncate font-mono">{att.file_name}</span>
-                              </div>
-                            ))}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {starterCards.map((card) => {
+                      const Icon = card.icon;
+                      return (
+                        <button
+                          key={card.title}
+                          type="button"
+                          onClick={() => {
+                            if (card.sendImmediately) {
+                              handleSendPrompt(card.prompt);
+                            } else {
+                              setInput(card.prompt);
+                              composerInputRef.current?.focus();
+                            }
+                          }}
+                          className="p-3 rounded-xl bg-surface-2/80 border border-line hover:border-brand/40 hover:bg-surface-2 text-left transition-colors space-y-1.5 group"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <Icon className="w-4 h-4 text-brand" />
+                            <span
+                              title={card.sendImmediately ? 'Sends immediately' : 'Fills composer to edit'}
+                              className="text-fg-4 group-hover:text-fg-2 transition-colors"
+                            >
+                              {card.sendImmediately ? (
+                                <CornerDownLeft className="w-3 h-3" />
+                              ) : (
+                                <Pencil className="w-3 h-3" />
+                              )}
+                            </span>
                           </div>
-                        )}
-                        <div className="rounded-xl bg-surface-2 border border-line px-3.5 py-2.5 text-xs text-fg whitespace-pre-wrap">
-                          {msg.content}
-                        </div>
+                          <div className="text-[12.5px] font-medium text-fg group-hover:text-brand transition-colors">
+                            {card.title}
+                          </div>
+                          <div className="text-[11px] text-fg-3 line-clamp-2 leading-snug">
+                            {card.description}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                groupedMessages.map(({ msg, duplicateCount }, idx) => {
+                  const isUser = msg.role === 'user';
+                  const isLatestAssistant = !isUser && idx === groupedMessages.length - 1;
+                  const showAvatar = !isUser && (idx === 0 || groupedMessages[idx - 1]?.msg.role === 'user');
+                  const prevUserPrompt =
+                    idx > 0 && groupedMessages[idx - 1]?.msg.role === 'user'
+                      ? String(groupedMessages[idx - 1].msg.content || '')
+                      : '';
+
+                  return (
+                    <MessageBubble
+                      key={msg.id}
+                      msg={msg}
+                      duplicateCount={duplicateCount}
+                      showAvatar={showAvatar}
+                      isLatestAssistant={isLatestAssistant}
+                      isHighlighted={highlightedMsgId === msg.id}
+                      isBusy={isSending}
+                      hideSuggestions={input.trim().length > 0}
+                      executingMsgId={executingMsgId}
+                      runtimeMeta={msgMetaById[msg.id]}
+                      activeSessionId={activeSessionId}
+                      currentPath={
+                        (typeof window !== 'undefined' && window.location.pathname) ||
+                        pageContext.currentPath ||
+                        '/dashboard/email'
+                      }
+                      prevUserPrompt={prevUserPrompt}
+                      onNavigateInternal={navigateInApp}
+                      onSendPrompt={handleSendPrompt}
+                      onEditUserMessage={(txt) => {
+                        setInput(txt);
+                        composerInputRef.current?.focus();
+                      }}
+                      onDecision={handleDecision}
+                      onEditAction={(pa) => {
+                        setInput(`Update the staged "${pa.name || pa.campaign_name || pa.type}" action: `);
+                        composerInputRef.current?.focus();
+                      }}
+                      onFeedback={handleFeedback}
+                      onRegenerate={(prompt) => handleSendPrompt(prompt)}
+                      onOpenSourcesModal={(list, el) => {
+                        activeSourcesTriggerRef.current = el;
+                        setSourcesModalList(list);
+                      }}
+                      onOpenSupport={handleOpenSupportForMsg}
+                    />
+                  );
+                })
+              )}
+
+              {/* Live Streaming State */}
+              {isSending && (
+                <div className="flex items-start gap-2.5">
+                  <div className="w-6 shrink-0 pt-0.5">
+                    <div className="w-6 h-6 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center text-brand">
+                      <Sparkles className="w-3.5 h-3.5" />
+                    </div>
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-2.5">
+                    {streamSteps.length > 0 && (
+                      <ToolTimeline steps={streamSteps} isStreaming defaultExpanded />
+                    )}
+
+                    {streamingText ? (
+                      <div className="text-[14px] text-fg leading-[1.6]">
+                        <SafeAiMarkdown content={streamingText} onNavigateInternal={navigateInApp} />
+                        <span className="inline-block w-1.5 h-4 align-middle ml-0.5 rounded-sm bg-brand animate-pulse" />
                       </div>
                     ) : (
-                      <div className="space-y-3">
-                        {Array.isArray(msg.progress_steps) && msg.progress_steps.length > 0 && (
-                          <div className="rounded-lg border border-tint/[0.08] bg-surface px-3 py-2 text-xs">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setExpandedMsgSteps((prev) => ({
-                                  ...prev,
-                                  [msg.id]: !prev[msg.id],
-                                }))
-                              }
-                              className="w-full flex items-center justify-between text-fg-2 hover:text-fg"
-                            >
-                              <span className="inline-flex items-center gap-1.5 font-medium">
-                                <ScalePodsCheckDraw size={14} withRing className="text-success" />
-                                Finished {msg.progress_steps.length}{' '}
-                                {msg.progress_steps.length === 1 ? 'step' : 'steps'}
-                              </span>
-                              <ChevronDown
-                                className={`w-3.5 h-3.5 text-fg-3 transition-transform duration-200 ${
-                                  expandedMsgSteps[msg.id] ? 'rotate-180' : ''
-                                }`}
-                              />
-                            </button>
-                            {expandedMsgSteps[msg.id] && (
-                              <div className="mt-2 pt-2 border-t border-tint/[0.06] space-y-1">
-                                {msg.progress_steps.map((stepLabel: string, idx: number) => (
-                                  <div
-                                    key={`${msg.id}-step-${idx}`}
-                                    className="flex items-center gap-2 text-[11px] text-fg-3"
-                                  >
-                                    <CheckCircle2 className="w-3 h-3 text-success shrink-0" />
-                                    <span>{stepLabel}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                        <SafeAiMarkdown content={msg.content} onNavigateInternal={navigateInApp} />
-
-                        {/* Low-Credit Non-Blocking Fallback Banner */}
-                        {lowCreditNotice && (
-                          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[11px] text-warning">
-                            <span>
-                              Free Help &amp; Navigation stay active; live workspace tools require AI credits.
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => navigateInApp('/dashboard/billing')}
-                              className="px-2 py-0.5 rounded bg-surface-2 border border-tint/[0.08] text-warning hover:text-fg whitespace-nowrap shrink-0"
-                            >
-                              Billing →
-                            </button>
-                          </div>
-                        )}
-
-                        {/* Verified In-App Navigation Chips */}
-                        {navActions.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {navActions.map((nav, nIdx) => (
-                              <button
-                                key={`${msg.id}-nav-${nIdx}`}
-                                type="button"
-                                onClick={() => navigateInApp(nav.route)}
-                                title={nav.reason || nav.route}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-blue-500/50 text-xs text-fg transition-colors"
-                              >
-                                <Compass className="w-3.5 h-3.5 text-brand" />
-                                <span>{nav.label}</span>
-                                <ArrowRight className="w-3 h-3 text-fg-3" />
-                              </button>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* One-Click Upgrade Action from Free Chat -> Metered Live Check */}
-                        {upgradeAction && isLatestAssistant && (
-                          <div>
-                            <button
-                              type="button"
-                              disabled={isSending}
-                              onClick={() =>
-                                handleSendPrompt(upgradeAction.prompt, { confirmMetered: true })
-                              }
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB]/15 border border-blue-500/40 hover:bg-[#2563EB]/25 text-xs font-medium text-white transition-colors disabled:opacity-50"
-                            >
-                              <Zap className="w-3.5 h-3.5 text-warning" />
-                              <span>{upgradeAction.label}</span>
-                              <ArrowRight className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
-
-                        {/* Approval / Review Card(s) */}
-                        {stagedCards.length > 0 && (
-                          <div className="space-y-3">
-                            {stagedCards.length > 1 && pendingIndicesCount > 1 && (
-                              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface-2 border border-blue-500/30 text-xs">
-                                <span className="text-fg font-medium">
-                                  {pendingIndicesCount} actions staged for approval
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={executingMsgId === msg.id}
-                                  onClick={() => handleDecision(msg.id, 'approve', { approveAll: true })}
-                                  className="px-3 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
-                                >
-                                  {executingMsgId === msg.id ? (
-                                    <ScalePodsMicroLoader variant="orbit" size={12} />
-                                  ) : (
-                                    <Check className="w-3 h-3" />
-                                  )}
-                                  Approve All ({pendingIndicesCount})
-                                </button>
-                              </div>
-                            )}
-                            {stagedCards.map((pa, cardIdx) => {
-                              const cardStatus = cardStatuses[cardIdx] || 'pending';
-                              return (
-                          <div key={`${msg.id}-card-${cardIdx}`} className="rounded-xl border border-blue-500/30 bg-surface p-4 space-y-3">
-                            <div className="flex items-center justify-between gap-2 border-b border-line pb-2.5">
-                              <div className="flex items-center gap-2 text-xs font-semibold text-fg">
-                                <AlertTriangle className="w-4 h-4 text-warning" />
-                                <span>
-                                  {stagedCards.length > 1 ? `#${cardIdx + 1} · ` : ''}
-                                  Approval Required:{' '}
-                                  {pa.type === 'create_campaign_from_brief'
-                                    ? 'Create Draft Campaign'
-                                    : pa.type === 'bulk_pause_accounts'
-                                    ? `${pa.action === 'pause' ? 'Pause' : 'Activate'} Email Accounts`
-                                    : pa.type === 'update_campaign_steps'
-                                    ? `Update Steps (${pa.campaign_name})`
-                                    : pa.type === 'manage_subsequences'
-                                    ? `Manage Subsequences (${pa.campaign_name})`
-                                    : pa.type === 'update_campaign_settings'
-                                    ? `Update Settings (${pa.campaign_name})`
-                                    : pa.type === 'set_campaign_status'
-                                    ? `${pa.status === 'active' ? 'Resume' : 'Pause'} Campaign (${pa.campaign_name})`
-                                    : pa.type === 'update_account_settings'
-                                    ? `Update Inbox Settings (${pa.emails?.length || 0})`
-                                    : pa.type === 'lead_crm_action'
-                                    ? `Lead CRM Action (${pa.action.replace(/_/g, ' ')})`
-                                    : pa.type === 'manage_reply_agent'
-                                    ? `Reply Agent (${pa.operation}: ${pa.name || 'AI Reply Agent'})`
-                                    : pa.type === 'move_leads_to_campaign'
-                                    ? `Move ${pa.lead_ids?.length || 0} Lead(s) -> ${pa.target_campaign_name}`
-                                    : pa.type}
-                                </span>
-                              </div>
-                              <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase ${
-                                  cardStatus === 'executed'
-                                    ? 'bg-emerald-500/15 text-success border border-emerald-500/30'
-                                    : cardStatus === 'cancelled'
-                                    ? 'bg-surface-3 text-fg-3 border border-tint/[0.16]'
-                                    : 'bg-amber-500/15 text-warning border border-amber-500/30'
-                                }`}
-                              >
-                                {cardStatus}
-                              </span>
-                            </div>
-
-                            {pa.type === 'create_campaign_from_brief' && (
-                              <div className="space-y-2.5 text-xs">
-                                <div className="grid grid-cols-2 gap-2 text-[11px] bg-canvas p-2.5 rounded-lg border border-line">
-                                  <div>
-                                    <span className="text-fg-3 block">Campaign Name</span>
-                                    <span className="text-fg font-medium">{pa.name}</span>
-                                  </div>
-                                  <div>
-                                    <span className="text-fg-3 block">Window &amp; Status</span>
-                                    <span className="text-fg font-mono">
-                                      Draft · {pa.timezone} ({pa.send_window_start}-{pa.send_window_end})
-                                    </span>
-                                  </div>
-                                  <div className="col-span-2">
-                                    <span className="text-fg-3 block">Assigned Accounts</span>
-                                    <span className="text-fg-2 font-mono">
-                                      {pa.assigned_account_emails?.length > 0
-                                        ? pa.assigned_account_emails.join(', ')
-                                        : 'None assigned yet (can select in Campaign Settings)'}
-                                    </span>
-                                  </div>
-                                </div>
-
-                                <div className="max-h-48 overflow-y-auto space-y-2">
-                                  {pa.steps?.map((st: any) => (
-                                    <div
-                                      key={st.step_order}
-                                      className="p-2.5 rounded-lg bg-canvas border border-line space-y-1 text-[11px]"
-                                    >
-                                      <div className="flex items-center justify-between text-fg-3 font-mono">
-                                        <span className="text-brand font-semibold">Step {st.step_order}</span>
-                                        <span>
-                                          Wait +{st.delay_days || 0}d {st.delay_hours || 0}h {st.delay_minutes || 0}m ·{' '}
-                                          {st.variants?.length || 1} variant(s)
-                                        </span>
-                                      </div>
-                                      <div className="text-fg font-medium truncate">
-                                        Subject: {st.variants?.[0]?.subject || '(Same Thread)'}
-                                      </div>
-                                      <div className="text-fg-3 line-clamp-2">{st.variants?.[0]?.body}</div>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-
-                            {pa.type === 'update_campaign_steps' && (
-                              <div className="space-y-2 text-xs">
-                                <div className="text-[11px] text-fg-3 font-mono bg-canvas px-2.5 py-1.5 rounded-lg border border-line">
-                                  Mode: <span className="text-fg ">{pa.mode}</span> · {pa.steps?.length || 0} step(s)
-                                  {pa.timezone ? ` · TZ ${pa.timezone}` : ''}
-                                  {pa.status ? ` · Status -> ${pa.status}` : ''}
-                                </div>
-                                <div className="max-h-48 overflow-y-auto space-y-2">
-                                  {pa.steps?.map((st: any, idx: number) => (
-                                    <div
-                                      key={idx}
-                                      className="p-2.5 rounded-lg bg-canvas border border-line space-y-1 text-[11px]"
-                                    >
-                                      <div className="flex items-center justify-between text-fg-3 font-mono">
-                                        <span className="text-brand font-semibold">Step {st.step_order}</span>
-                                        <span>{st.schedule_mode || 'relative'} · {st.variants?.length || 1} variant(s)</span>
-                                      </div>
-                                      <div className="text-fg font-medium truncate">
-                                        Subject: {st.variants?.[0]?.subject || '(Same Thread)'}
-                                      </div>
-                                      <div className="text-fg-3 line-clamp-2">{st.variants?.[0]?.body}</div>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-
-                            {pa.type === 'manage_subsequences' && (
-                              <div className="space-y-2 text-xs">
-                                <div className="text-[11px] text-fg-3 font-mono bg-canvas px-2.5 py-1.5 rounded-lg border border-line">
-                                  Campaign: <span className="text-fg">{pa.campaign_name}</span> ·{' '}
-                                  <span className="text-warning">{pa.operations?.length || 0} operation(s)</span>
-                                </div>
-                                <div className="max-h-52 overflow-y-auto space-y-2">
-                                  {(pa.operations || []).map((op: any, idx: number) => (
-                                    <div
-                                      key={idx}
-                                      className="p-2.5 rounded-lg bg-canvas border border-line space-y-1 text-[11px]"
-                                    >
-                                      <div className="flex items-center justify-between gap-2 font-mono">
-                                        <span className="text-warning font-medium ">
-                                          {op.operation} · {op.name || op.subsequence_id}
-                                        </span>
-                                        <span className="text-fg-3">
-                                          {op.trigger_type || 'crm_status'}
-                                          {op.trigger_crm_statuses?.length ? ` (${op.trigger_crm_statuses.join(', ')})` : ''}
-                                          {op.trigger_keywords?.length ? ` (${op.trigger_keywords.join(', ')})` : ''}
-                                        </span>
-                                      </div>
-                                      {(op.subject || op.body) && (
-                                        <div className="text-fg-2 line-clamp-2">
-                                          {op.subject ? `Subj: ${op.subject} — ` : ''}
-                                          {op.body}
-                                        </div>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-
-                            {pa.type === 'update_campaign_settings' && (
-                              <div className="p-2.5 rounded-lg bg-canvas border border-line text-[11px] font-mono text-fg-2 space-y-1">
-                                {Object.entries(pa.settings || {}).map(([k, v]) => (
-                                  <div key={k} className="flex justify-between gap-2">
-                                    <span className="text-fg-3">{k}</span>
-                                    <span className="text-fg truncate">{Array.isArray(v) ? v.join(', ') : String(v)}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-
-                            {pa.type === 'set_campaign_status' && (
-                              <div className="p-2.5 rounded-lg bg-canvas border border-line text-xs text-fg-2">
-                                Transition <strong className="text-fg">{pa.campaign_name}</strong> to{' '}
-                                <span className="font-mono uppercase text-brand">{pa.status}</span>
-                              </div>
-                            )}
-
-                            {pa.type === 'update_account_settings' && (
-                              <div className="p-2.5 rounded-lg bg-canvas border border-line text-[11px] text-fg-2 space-y-1 font-mono">
-                                <div>Inboxes: <span className="text-fg">{(pa.emails || []).join(', ')}</span></div>
-                                {pa.daily_send_limit !== undefined && <div>daily_send_limit: {pa.daily_send_limit}</div>}
-                                {pa.slow_ramp_enabled !== undefined && <div>slow_ramp_enabled: {String(pa.slow_ramp_enabled)}</div>}
-                                {pa.is_active !== undefined && <div>is_active: {String(pa.is_active)}</div>}
-                              </div>
-                            )}
-
-                            {pa.type === 'lead_crm_action' && (
-                              <div className="p-2.5 rounded-lg bg-canvas border border-line text-[11px] text-fg-2 space-y-1 font-mono">
-                                <div>Action: <span className="text-warning">{pa.action}</span>{pa.crm_status ? ` -> ${pa.crm_status}` : ''}</div>
-                                {pa.lead_emails?.length > 0 && <div>Leads: {pa.lead_emails.join(', ')}</div>}
-                                {pa.blocklist_entries?.length > 0 && (
-                                  <div>Blocklist: {pa.blocklist_entries.map((b: any) => b.value).join(', ')}</div>
-                                )}
-                              </div>
-                            )}
-
-                            {pa.type === 'manage_reply_agent' && (
-                              <div className="p-2.5 rounded-lg bg-canvas border border-line text-[11px] text-fg-2 space-y-1 font-mono">
-                                <div>Agent: <span className="text-fg">{pa.name}</span> ({pa.mode})</div>
-                                <div>Skip OOO: {String(pa.skip_ooo)} · Skip Auto-Replies: {String(pa.skip_auto_replies)}</div>
-                                {pa.calendar_link && <div className="truncate">Calendar: {pa.calendar_link}</div>}
-                              </div>
-                            )}
-
-                            {Array.isArray(pa.diff_preview) && pa.diff_preview.length > 0 && (
-                              <DiffPreviewTable rows={pa.diff_preview} />
-                            )}
-
-                            {pa.type === 'move_leads_to_campaign' && (
-                              <div className="p-2.5 rounded-lg bg-canvas border border-tint/[0.08] text-[11px] font-mono text-fg-2 space-y-1">
-                                <div>
-                                  Target: <span className="text-fg">{pa.target_campaign_name}</span>
-                                </div>
-                                {pa.source_campaign_name && (
-                                  <div>From: {pa.source_campaign_name}</div>
-                                )}
-                                {Array.isArray(pa.lead_emails) && pa.lead_emails.length > 0 && (
-                                  <div className="truncate text-fg-3">
-                                    Leads ({pa.lead_ids?.length || pa.lead_emails.length}): {pa.lead_emails.join(', ')}
-                                  </div>
-                                )}
-                              </div>
-                            )}
-
-                            {pa.type === 'bulk_pause_accounts' && (
-                              <div className="space-y-1.5 text-xs">
-                                <div className="text-fg-2">
-                                  Affected Inboxes (<strong>{pa.emails?.length || 0}</strong>):{' '}
-                                  <span className="font-mono text-fg">{(pa.emails || []).join(', ')}</span>
-                                </div>
-                                {pa.consequence_note && (
-                                  <p className="text-[11px] text-warning">{pa.consequence_note}</p>
-                                )}
-                              </div>
-                            )}
-
-                            {cardStatus === 'pending' && (
-                              <div className="flex items-center gap-2 pt-1">
-                                <button
-                                  type="button"
-                                  disabled={executingMsgId === msg.id}
-                                  onClick={() => handleDecision(msg.id, 'approve', { actionIndex: cardIdx })}
-                                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white inline-flex items-center gap-1.5 disabled:opacity-50"
-                                >
-                                  {executingMsgId === msg.id ? (
-                                    <ScalePodsMicroLoader variant="orbit" size={14} />
-                                  ) : (
-                                    <Check className="w-3.5 h-3.5" />
-                                  )}
-                                  {pa.type === 'create_campaign_from_brief'
-                                    ? 'Approve & Create Campaign'
-                                    : 'Apply Change'}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={executingMsgId === msg.id}
-                                  onClick={() => handleDecision(msg.id, 'cancel', { actionIndex: cardIdx })}
-                                  className="px-3 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-xs text-fg-2"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            )}
-
-                            {cardIdx === stagedCards.length - 1 && msg.execution_summary && (
-                              <div className="flex items-center gap-1.5 text-xs text-success pt-1">
-                                <ScalePodsCheckDraw size={14} withRing className="text-success" />
-                                <span>{msg.execution_summary}</span>
-                              </div>
-                            )}
-                          </div>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {/* Action Bar: Sources, Copy, Feedback, Overflow (...) & Model Badge */}
-                        <div className="flex items-center justify-between gap-2 pt-1 relative">
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                activeSourcesTriggerRef.current = e.currentTarget;
-                                setSourcesModalList(sources);
-                              }}
-                              className="px-2.5 py-1 rounded-full bg-surface-2 border border-tint/[0.08] hover:border-tint/[0.16] text-[11px] text-fg inline-flex items-center gap-1.5"
-                            >
-                              <BookOpen className="w-3 h-3 text-brand" />
-                              <span className="tabular-nums">
-                                Sources{sources.length > 0 ? ` (${sources.length})` : ''}
-                              </span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard.writeText(msg.content || '');
-                                setCopiedId(msg.id);
-                                setTimeout(() => setCopiedId(null), 1500);
-                              }}
-                              className="p-1.5 rounded text-fg-3 hover:text-fg"
-                              aria-label="Copy reply"
-                              title="Copy reply"
-                            >
-                              {copiedId === msg.id ? (
-                                <ScalePodsCheckDraw size={14} className="text-success" />
-                              ) : (
-                                <Copy className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleFeedback(msg.id, 'up')}
-                              aria-label="Mark reply helpful"
-                              aria-pressed={msg.feedback === 'up'}
-                              className={`p-1.5 rounded ${
-                                msg.feedback === 'up' ? 'text-success' : 'text-fg-3 hover:text-fg'
-                              }`}
-                              title="Helpful"
-                            >
-                              <ThumbsUp className="w-3.5 h-3.5" />
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleFeedback(msg.id, 'down')}
-                              aria-label="Mark reply needs improvement"
-                              aria-pressed={msg.feedback === 'down'}
-                              className={`p-1.5 rounded ${
-                                msg.feedback === 'down' ? 'text-danger' : 'text-fg-3 hover:text-fg'
-                              }`}
-                              title="Needs improvement"
-                            >
-                              <ThumbsDown className="w-3.5 h-3.5" />
-                            </button>
-
-                            <div className="relative">
-                              <button
-                                type="button"
-                                aria-haspopup="menu"
-                                aria-expanded={openMenuId === msg.id}
-                                onClick={() => setOpenMenuId(openMenuId === msg.id ? null : msg.id)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Escape') setOpenMenuId(null);
-                                }}
-                                aria-label="More message actions"
-                                className="p-1.5 rounded text-fg-3 hover:text-fg"
-                              >
-                                <MoreHorizontal className="w-3.5 h-3.5" />
-                              </button>
-                              {openMenuId === msg.id && (
-                                <div
-                                  role="menu"
-                                  aria-label="Message actions"
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Escape') {
-                                      e.stopPropagation();
-                                      setOpenMenuId(null);
-                                    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                                      e.preventDefault();
-                                      const items = Array.from(
-                                        e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')
-                                      );
-                                      const curIdx = items.indexOf(document.activeElement as HTMLElement);
-                                      const nextIdx =
-                                        e.key === 'ArrowDown'
-                                          ? (curIdx + 1) % items.length
-                                          : (curIdx - 1 + items.length) % items.length;
-                                      items[nextIdx]?.focus();
-                                    }
-                                  }}
-                                  className="absolute left-0 bottom-8 w-56 rounded-lg border border-tint/[0.08] bg-surface-2 shadow-2xl py-1 z-30 text-xs"
-                                >
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      const origin =
-                                        typeof window !== 'undefined' ? window.location.origin : '';
-                                      const currentPath =
-                                        (typeof window !== 'undefined' && window.location.pathname) ||
-                                        pageContext.currentPath ||
-                                        pageContext.pathname ||
-                                        '/dashboard/email';
-                                      const deepUrl = activeSessionId
-                                        ? `${origin}${currentPath}?aiSession=${encodeURIComponent(
-                                            activeSessionId
-                                          )}&aiMsg=${encodeURIComponent(msg.id)}`
-                                        : `${origin}${currentPath}`;
-                                      navigator.clipboard?.writeText(deepUrl).catch(() => {});
-                                      setCopiedLinkMsgId(msg.id);
-                                      window.setTimeout(() => setCopiedLinkMsgId(null), 1500);
-                                      setOpenMenuId(null);
-                                    }}
-                                    className="w-full px-3 py-2 text-left text-fg hover:bg-tint/[0.06] flex items-center gap-2 focus:outline-none focus:bg-tint/[0.06]"
-                                  >
-                                    <Link2 className="w-3.5 h-3.5 text-brand" />
-                                    <span>
-                                      {copiedLinkMsgId === msg.id ? 'Copied message link!' : 'Copy message link'}
-                                    </span>
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      const rawTranscript = [
-                                        prevUserPrompt ? `User Question:\n${prevUserPrompt}\n` : '',
-                                        `ScalePods AI Reply:\n${msg.content || ''}`,
-                                      ]
-                                        .filter(Boolean)
-                                        .join('\n');
-                                      setSupportModalData({
-                                        subject: `ScalePods AI Excerpt (${pageContext.currentView || 'email'})`,
-                                        redactedBody: redactSupportTranscript(rawTranscript),
-                                        autoContext: {
-                                          channel: pageContext.channel || 'email',
-                                          currentView: pageContext.currentView || null,
-                                          activeCampaignId: pageContext.activeCampaignId || null,
-                                          sessionId: activeSessionId || null,
-                                          messageId: msg.id,
-                                          redacted: true,
-                                        },
-                                      });
-                                      setOpenMenuId(null);
-                                    }}
-                                    className="w-full px-3 py-2 text-left text-fg hover:bg-tint/[0.06] flex items-center gap-2 focus:outline-none focus:bg-tint/[0.06]"
-                                  >
-                                    <LifeBuoy className="w-3.5 h-3.5 text-brand" />
-                                    <span>Send to support</span>
-                                  </button>
-
-                                  <div className="my-1 border-t border-tint/[0.06]" />
-                                  <div className="px-3 py-1.5 space-y-0.5">
-                                    <div className="flex items-center justify-between text-[11px]">
-                                      <span className="text-fg-3">Credits used</span>
-                                      {runtimeMeta?.tier === 'free_chat' ||
-                                      (runtimeMeta?.usage && runtimeMeta.usage.creditsCharged === 0) ? (
-                                        <span className="font-mono font-semibold text-success">
-                                          Free (0 cr)
-                                        </span>
-                                      ) : runtimeMeta?.usage ? (
-                                        <span className="font-mono font-semibold text-warning tabular-nums">
-                                          {runtimeMeta.usage.creditsCharged.toFixed(2)} credits
-                                        </span>
-                                      ) : (
-                                        <span className="font-mono text-fg-3 tabular-nums">
-                                          {Number(msg.tokens_used?.total || 0)} tok
-                                        </span>
-                                      )}
-                                    </div>
-                                    {runtimeMeta?.usage && (
-                                      <div className="text-[10px] font-mono text-fg-3 tabular-nums">
-                                        {runtimeMeta.usage.tokens.input + runtimeMeta.usage.tokens.output} tokens +{' '}
-                                        {runtimeMeta.usage.toolSummary.reduce((a, b) => a + b.count, 0)} tools
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-
-                          {msg.model_used && (
-                            <span
-                              title={`Dynamic model routed for this response: ${msg.model_used}`}
-                              className={`px-2 py-0.5 rounded-full border text-[10px] font-mono inline-flex items-center gap-1 ${
-                                String(msg.model_used).includes('claude')
-                                  ? 'bg-emerald-500/10 border-emerald-500/30 text-success'
-                                  : msg.model_used === 'gpt-4o' || msg.model_used === 'gpt-6-luna'
-                                  ? 'bg-blue-600/10 border-blue-500/30 text-brand'
-                                  : 'bg-surface-2 border-line text-fg-3'
-                              }`}
-                            >
-                              <Cpu className="w-2.5 h-2.5" />
-                              {msg.model_used}
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Compact optional reason box after Thumbs Down */}
-                        {feedbackReasonForMsgId === msg.id && (
-                          <div className="flex items-center gap-1.5 pt-1">
-                            <input
-                              type="text"
-                              value={feedbackReasonText}
-                              onChange={(e) => setFeedbackReasonText(e.target.value)}
-                              placeholder="Optional: what missed the mark?"
-                              maxLength={500}
-                              className="flex-1 px-2.5 py-1 rounded-lg bg-canvas border border-tint/[0.08] text-[11px] text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleFeedback(msg.id, 'down', feedbackReasonText || 'needs_improvement')
-                              }
-                              className="px-2.5 py-1 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-[11px] text-white font-medium"
-                            >
-                              Save
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setFeedbackReasonForMsgId(null)}
-                              className="px-2 py-1 rounded-lg text-[11px] text-fg-3 hover:text-fg"
-                            >
-                              Skip
-                            </button>
-                          </div>
-                        )}
-
-                        {/* Suggested Next Steps Stack */}
-                        {isLatestAssistant && followUps.length > 0 && (
-                          <div className="space-y-1.5 pt-2">
-                            <div className="text-[11.5px] font-medium r text-fg-3">
-                              Suggested next steps
-                            </div>
-                            {followUps.map((promptStr: string, fIdx: number) => (
-                              <button
-                                key={fIdx}
-                                type="button"
-                                onClick={() => handleSendPrompt(promptStr)}
-                                className="w-full text-left px-3 py-2 rounded-lg bg-surface border border-tint/[0.08] hover:border-blue-500/40 hover:bg-surface-2 text-xs text-fg hover:text-fg transition-colors flex items-center justify-between gap-2 group"
-                              >
-                                <span className="min-w-0 truncate">{promptStr}</span>
-                                <ArrowRight className="w-3.5 h-3.5 text-fg-3 group-hover:text-brand shrink-0 transition-transform group-hover:translate-x-0.5" />
-                              </button>
-                            ))}
-                          </div>
+                      <div className="inline-flex items-center gap-2 text-[12.5px] text-fg-3 py-1">
+                        <Loader2 className="w-3.5 h-3.5 text-brand animate-spin" />
+                        <span>Thinking…</span>
+                        {thinkingElapsedMs >= 500 && (
+                          <span className="font-mono text-[11px] tabular-nums text-fg-4">
+                            {(thinkingElapsedMs / 1000).toFixed(1)}s
+                          </span>
                         )}
                       </div>
                     )}
                   </div>
-                );
-              })
-            )}
+                </div>
+              )}
 
-            {isSending && (
-              <div className="space-y-2.5">
-                {streamSteps.length > 0 && (
-                  <div className="rounded-lg border border-tint/[0.08] bg-surface px-3 py-2 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setIsStepsExpanded((prev) => !prev)}
-                      className="w-full flex items-center justify-between text-fg-2 hover:text-fg"
-                    >
-                      <span className="inline-flex items-center gap-2 font-medium">
-                        {streamSteps.some((s) => s.status === 'running') ? (
-                          <ScalePodsMicroLoader variant="pulse" size={16} className="text-brand" />
-                        ) : (
-                          <ScalePodsCheckDraw size={14} withRing className="text-success" />
-                        )}
-                        {streamSteps.some((s) => s.status === 'running')
-                          ? 'Working...'
-                          : `Finished ${streamSteps.length} ${streamSteps.length === 1 ? 'step' : 'steps'}`}
-                      </span>
-                      <ChevronDown
-                        className={`w-3.5 h-3.5 text-fg-3 transition-transform duration-200 ${
-                          isStepsExpanded ? 'rotate-180' : ''
-                        }`}
-                      />
-                    </button>
-                    {isStepsExpanded && (
-                      <div className="mt-2 pt-2 border-t border-tint/[0.06] space-y-1">
-                        {streamSteps.map((s, idx) => (
-                          <div key={`live-step-${idx}`} className="flex items-center gap-2 text-[11px] text-fg-2">
-                            {s.status === 'running' ? (
-                              <ScalePodsMicroLoader variant="orbit" size={14} className="text-brand shrink-0" />
-                            ) : s.status === 'blocked' ? (
-                              <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0" />
-                            ) : (
-                              <ScalePodsCheckDraw size={12} className="text-success shrink-0" />
-                            )}
-                            <span>{s.label}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {streamingText ? (
-                  <div className="text-xs text-fg leading-relaxed">
-                    <SafeAiMarkdown content={streamingText} onNavigateInternal={navigateInApp} />
-                    <span className="inline-block w-1.5 h-3.5 align-middle ml-0.5 rounded-[1px] bg-blue-400 sp-caret-blink" />
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2.5 text-xs text-fg-3">
-                    <ScalePodsNeuralPulse size={26} className="text-brand" />
-                    <span>Thinking...</span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {supportNotice && (
-              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-success flex items-center justify-between gap-2">
-                <span>{supportNotice}</span>
-                <button
-                  type="button"
-                  onClick={() => setSupportNotice(null)}
-                  className="text-success hover:text-fg"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-
-            {errorMsg && (
-              <div className="p-3 rounded-lg bg-danger/10 border border-rose-500/30 text-xs text-danger flex items-center justify-between gap-2">
-                <span>{errorMsg}</span>
-                {retryPayload && (
+              {supportNotice && (
+                <div className="p-3 rounded-xl bg-success/10 border border-success/30 text-[12px] text-success flex items-center justify-between gap-2">
+                  <span>{supportNotice}</span>
                   <button
                     type="button"
-                    onClick={() =>
-                      handleSendPrompt(retryPayload.message, {
-                        confirmMetered: retryPayload.confirmMetered,
-                        retryKey: retryPayload.idempotencyKey,
-                        explicitAttachmentIds: retryPayload.attachmentIds,
-                      })
-                    }
-                    className="px-2.5 py-1 rounded bg-rose-600/25 border border-rose-500/40 hover:bg-rose-600/40 text-[11px] font-medium text-fg shrink-0"
+                    onClick={() => setSupportNotice(null)}
+                    aria-label="Dismiss notice"
+                    className="text-success hover:text-fg"
                   >
-                    Retry
+                    <X className="w-3.5 h-3.5" />
                   </button>
-                )}
-              </div>
-            )}
-            <div ref={bottomRef} />
+                </div>
+              )}
+
+              {errorMsg && (
+                <div className="p-3 rounded-xl bg-danger/10 border border-danger/30 text-[12.5px] text-danger flex items-center justify-between gap-2">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span className="break-words">{errorMsg}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isOutOfCreditsError && (
+                      <button
+                        type="button"
+                        onClick={() => navigateInApp('/dashboard/billing')}
+                        className="h-7 px-2.5 rounded-lg bg-surface border border-line text-[11.5px] font-medium text-fg"
+                      >
+                        Billing →
+                      </button>
+                    )}
+                    {retryPayload && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSendPrompt(retryPayload.message, {
+                            confirmMetered: retryPayload.confirmMetered,
+                            retryKey: retryPayload.idempotencyKey,
+                            explicitAttachmentIds: retryPayload.attachmentIds,
+                          })
+                        }
+                        className="h-7 px-2.5 rounded-lg bg-danger/20 border border-danger/35 hover:bg-danger/30 text-[11.5px] font-medium text-fg"
+                      >
+                        Retry
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div ref={bottomRef} />
+            </div>
+
+            <div
+              className={`pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 z-20 transition-opacity duration-150 motion-reduce:transition-none ${
+                isUserScrolledUp ? 'opacity-100' : 'opacity-0'
+              }`}
+            >
+              <button
+                type="button"
+                tabIndex={isUserScrolledUp ? 0 : -1}
+                onClick={scrollToLatest}
+                className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface border border-line shadow-md text-[11.5px] font-medium text-fg hover:border-brand/50 transition-colors"
+              >
+                <ArrowDown className="w-3.5 h-3.5 text-brand" />
+                <span>Jump to latest</span>
+              </button>
+            </div>
           </div>
 
           {/* Composer */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleSendPrompt();
-            }}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={async (e) => {
-              e.preventDefault();
-              const files = Array.from(e.dataTransfer.files || []);
+          <Composer
+            inputRef={composerInputRef}
+            value={input}
+            onChange={setInput}
+            onSubmit={() => handleSendPrompt()}
+            onStop={handleStopStream}
+            onPaste={handlePaste}
+            onFilesSelected={async (files) => {
               for (const f of files) await uploadSingleFile(f);
             }}
-            className="p-3.5 border-t border-line bg-canvas space-y-2 shrink-0"
-          >
-            {/* Staged Attachment Preview Chips */}
-            {(pendingAttachments.length > 0 || isUploading) && (
-              <div className="flex flex-wrap gap-2 pb-1">
-                {pendingAttachments.map((att) => (
-                  <div
-                    key={att.id}
-                    className="flex items-center gap-2 px-2 py-1 rounded-lg bg-surface-2 border border-line text-[11px] text-fg"
-                  >
-                    {att.kind === 'image' && att.signed_url ? (
-                      <img src={att.signed_url} alt={att.file_name} className="w-6 h-6 rounded object-cover" />
-                    ) : att.kind === 'image' ? (
-                      <ImageIcon className="w-3.5 h-3.5 text-brand" />
-                    ) : (
-                      <FileText className="w-3.5 h-3.5 text-brand" />
-                    )}
-                    <span className="max-w-[140px] truncate font-mono">{att.file_name}</span>
-                    <button
-                      type="button"
-                      onClick={() => setPendingAttachments((prev) => prev.filter((x) => x.id !== att.id))}
-                      className="text-fg-3 hover:text-danger"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
-                {isUploading && (
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-2 border border-blue-500/30 text-[11px] text-brand skeleton-shimmer">
-                    <ScalePodsMicroLoader variant="orbit" size={14} className="text-brand" />
-                    Uploading...
-                  </div>
-                )}
-              </div>
-            )}
-
-            <textarea
-              ref={textareaRef}
-              rows={1}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onPaste={handlePaste}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  handleSendPrompt();
-                }
-              }}
-              placeholder="Ask ScalePods AI, drop/paste screenshots, or paste a long campaign sequence..."
-              className="w-full min-h-[44px] max-h-[160px] px-3 py-2.5 rounded-lg bg-surface-2 border border-line text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500 resize-none overflow-y-auto"
-            />
-
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  accept="image/png,image/jpeg,image/webp,.txt,.md,.csv,.json,audio/webm,audio/mpeg,audio/wav,audio/mp4"
-                  onChange={handleFileAttach}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-[11px] text-fg-2 inline-flex items-center gap-1.5"
-                  title="Attach screenshot image (PNG/JPG/WEBP), brief (.txt/.md/.csv), or audio note"
-                >
-                  <Paperclip className="w-3.5 h-3.5" />
-                  <span>Attach File / Image</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={isTranscribing}
-                  onClick={handleToggleVoice}
-                  className={`p-1.5 rounded-lg border transition-colors ${
-                    isRecording
-                      ? 'bg-rose-600/20 border-rose-500 text-danger animate-pulse'
-                      : 'bg-surface-2 border-line hover:border-tint/[0.16] text-fg-2 hover:text-fg'
-                  }`}
-                  title={
-                    isTranscribing
-                      ? 'Transcribing voice note...'
-                      : isRecording
-                      ? 'Stop voice recording'
-                      : 'Record voice prompt (OpenAI Whisper)'
-                  }
-                  aria-label="Voice input"
-                >
-                  {isTranscribing ? (
-                    <ScalePodsMicroLoader variant="tick" size={14} className="text-brand" />
-                  ) : isRecording ? (
-                    <Square className="w-3.5 h-3.5 fill-danger" />
-                  ) : (
-                    <Mic className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                {isSending && (
-                  <button
-                    type="button"
-                    onClick={handleStopStream}
-                    className="px-3 py-1.5 rounded-lg bg-rose-600/15 border border-rose-500/40 hover:bg-rose-600/25 text-xs font-medium text-danger inline-flex items-center gap-1.5"
-                    title="Stop generating response"
-                  >
-                    <Square className="w-3 h-3 fill-danger" />
-                    Stop generating
-                  </button>
-                )}
-                <button
-                  type="submit"
-                  disabled={isSending || isUploading || (!input.trim() && pendingAttachments.length === 0)}
-                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white inline-flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  Send
-                </button>
-              </div>
-            </div>
-          </form>
+            onRemoveAttachment={(id) =>
+              setPendingAttachments((prev) => prev.filter((x) => x.id !== id))
+            }
+            onToggleVoice={handleToggleVoice}
+            onCancelVoice={() => {
+              if (mediaRecorderRef.current && isRecording) {
+                mediaRecorderRef.current.onstop = null;
+                mediaRecorderRef.current.stop();
+                setIsRecording(false);
+              }
+            }}
+            onEditLastUserMessage={() => {
+              const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+              if (lastUser) setInput(lastUser.content);
+            }}
+            pendingAttachments={pendingAttachments}
+            isSending={isSending}
+            isUploading={isUploading}
+            isRecording={isRecording}
+            isTranscribing={isTranscribing}
+            creditsAvailable={creditSummary?.available ?? null}
+            contextLabel={contextCleared ? null : contextBreadcrumb}
+            contextPinned={contextPinned}
+            onToggleContextPin={() => setContextPinned((v) => !v)}
+            onClearContext={() => setContextCleared(true)}
+          />
         </aside>
       </div>
 
-      {/* Focus-Trapped Sources & Help Article Reader Modal */}
       {sourcesModalList && (
         <SourcesAndArticleModal
           sources={sourcesModalList}
@@ -2136,7 +1628,6 @@ export function ScalePodsAiDrawer({
         />
       )}
 
-      {/* Focus-Trapped Redacted Support Consent Modal */}
       {supportModalData && (
         <SupportConsentModal
           initialSubject={supportModalData.subject}
@@ -2150,4 +1641,7 @@ export function ScalePodsAiDrawer({
       )}
     </>
   );
+
+  if (typeof document === 'undefined') return null;
+  return createPortal(drawerContent, document.body);
 }

@@ -473,7 +473,7 @@ ${JSON.stringify(findings.slice(0, 12))}`;
   // Send alert email if critical issues found & escalation_email configured
   if (criticalCount > 0 && agent.escalation_email) {
     const dedupKey = `deliv-alert:${cycle.id}`;
-    const agentsUrl = `${getAppUrl()}/?tab=agents`;
+    const agentsUrl = `${getAppUrl()}/dashboard/email?tab=agents`;
     const htmlBody = `
     <div style="font-family:Inter,Arial,sans-serif;background:#09090b;color:#f4f4f5;padding:24px;border-radius:12px;max-width:600px;">
       <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#f87171;font-weight:700;">ScalePods Deliverability Alert</div>

@@ -1,12 +1,32 @@
 import type { NextConfig } from "next";
 
-const APP_ORIGIN = (
-    process.env.NEXT_PUBLIC_APP_URL ||
-    process.env.APP_PUBLIC_URL ||
-    "https://sales.scalepods.tech"
-)
-    .trim()
-    .replace(/\/+$/, "");
+function resolveStaticAppOrigin(): string {
+    const normalize = (raw: string | undefined): string => {
+        const t = (raw || "").trim().replace(/\/+$/, "");
+        if (!t) return "";
+        return /^https?:\/\//i.test(t) ? t : `https://${t}`;
+    };
+    const isVercelDefault = (url: string): boolean => {
+        try {
+            return new URL(url).hostname.toLowerCase().endsWith(".vercel.app");
+        } catch {
+            return false;
+        }
+    };
+
+    const candidates = [
+        normalize(process.env.APP_PUBLIC_URL),
+        normalize(process.env.NEXT_PUBLIC_APP_URL),
+        process.env.VERCEL_ENV === "production"
+            ? normalize(process.env.VERCEL_PROJECT_PRODUCTION_URL)
+            : "",
+    ].filter(Boolean);
+
+    const custom = candidates.find((u) => !isVercelDefault(u));
+    return custom || candidates[0] || "https://sales.scalepods.tech";
+}
+
+const APP_ORIGIN = resolveStaticAppOrigin();
 
 const nextConfig: NextConfig = {
     poweredByHeader: false,

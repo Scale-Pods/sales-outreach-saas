@@ -94,8 +94,16 @@ async function main() {
   // -------------------------------------------------------------------------
   // 3. Server-Side Free Tier Tool Whitelist Enforcement Proof
   // -------------------------------------------------------------------------
-  const freeToolNames = getAllowedToolsForTier('free', 'owner').map((t) => t.name).sort();
-  assert.deepEqual(freeToolNames, ['navigate_in_app', 'search_help_center']);
+  const expectedFreeTools = [
+    'create_support_ticket',
+    'get_voice_setup_status',
+    'navigate_in_app',
+    'search_help_center',
+  ];
+  const freeToolObjects = getAllowedToolsForTier('free', 'owner');
+  assert.ok(freeToolObjects.every((t) => t.tier === 'free'), 'Free tier whitelist must only allow free tools');
+  const freeToolNames = freeToolObjects.map((t) => t.name).sort();
+  assert.deepEqual(freeToolNames, expectedFreeTools);
 
   const store = new InMemoryAiCreditStore();
   store.ensureWorkspace('ws_free_test', 100);
@@ -112,7 +120,7 @@ async function main() {
     runModelStep: async ({ tools }) => {
       // Assert model NEVER receives metered tool schemas in free_chat
       const receivedNames = tools.map((t) => t.function.name);
-      assert.deepEqual(receivedNames.sort(), ['navigate_in_app', 'search_help_center']);
+      assert.deepEqual(receivedNames.sort(), expectedFreeTools);
       modelRound++;
       if (modelRound === 1) {
         // Simulated hallucinated / prompt-injected attempt to run metered tools in free tier
@@ -269,7 +277,7 @@ async function main() {
     'javascript:alert(1)',
     '%2f%2fevil.com',
     '%2F..%2Fadmin',
-    '/dashboard/voice/setup', // Not registered before mock voice plugin is added!
+    '/dashboard/unregistered/mock-route', // Not registered before mock plugin is added!
   ];
   for (const payload of blockedNavPayloads) {
     const res = await navTool.execute(
@@ -291,9 +299,9 @@ async function main() {
     kbCategories: ['voice_agents_mock_cat'],
     routes: [
       {
-        route: '/dashboard/voice/setup',
-        label: 'Voice Agent Studio',
-        description: 'Configure voice assistants',
+        route: '/dashboard/unregistered/mock-route',
+        label: 'Mock Domain Studio',
+        description: 'Configure mock assistants',
       },
     ],
     tools: [
@@ -327,7 +335,7 @@ async function main() {
   try {
     assert.ok(getRegisteredPlugins('owner').some((p) => p.id === 'voice_mock_test'));
     assert.ok(getDynamicKbCategories('owner').includes('voice_agents_mock_cat'));
-    assert.ok(validateNavRouteForRole('/dashboard/voice/setup', 'owner').allowed);
+    assert.ok(validateNavRouteForRole('/dashboard/unregistered/mock-route', 'owner').allowed);
     assert.ok(getAllowedToolsForTier('metered', 'owner').some((t) => t.name === 'list_voice_agents_mock'));
 
     // Multi-step metered turn (Round 1 calls search_help_center + list_voice_agents_mock, Round 2 finalizes)
@@ -424,7 +432,7 @@ async function main() {
       runModelStep: async ({ tools }) => {
         assert.deepEqual(
           tools.map((t) => t.function.name).sort(),
-          ['navigate_in_app', 'search_help_center']
+          expectedFreeTools
         );
         return {
           text: JSON.stringify({

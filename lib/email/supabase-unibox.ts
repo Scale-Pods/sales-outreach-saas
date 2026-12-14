@@ -15,6 +15,7 @@ import {
 } from './google-auth';
 import { sendEmailViaSmtp } from './smtp-imap';
 import { recordAuditLog } from './audit-log';
+import { isEmailSuppressed } from './suppression';
 
 export interface ConflictLatestMessage {
   id: string;
@@ -121,6 +122,16 @@ export async function sendUniboxReply(params: SendUniboxReplyParams) {
     recipient = latestMsg.from_email;
   } else {
     recipient = latestMsg.to_email;
+  }
+
+  // Final pre-send suppression check across Unibox / AI Reply Agent sends
+  if (recipient) {
+    const suppressionHit = await isEmailSuppressed(admin, workspaceId, recipient);
+    if (suppressionHit) {
+      throw new Error(
+        `Recipient ${recipient} is suppressed (${suppressionHit.source || suppressionHit.reason || 'unsubscribed'}) in Global Blocklist.`
+      );
+    }
   }
 
   // Format Subject

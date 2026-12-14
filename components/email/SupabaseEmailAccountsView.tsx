@@ -34,8 +34,18 @@ import {
   Info,
   ChevronDown,
   ChevronUp,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { Checkbox, Select, ScalePodsTooltip, InfoTooltip, InfoHoverCard, ConfirmDialog, SkeletonBlock } from '@/components/email/ui';
+import { toast } from 'sonner';
+import { emitEmailSetupRefresh } from '@/lib/email/guide/guide-bus';
+import {
+  EMAIL_PROVIDER_PRESETS,
+  resolveImapTransportSecurity,
+  resolveSmtpTransportSecurity,
+  type EmailProviderPreset,
+} from '@/lib/email/provider-presets';
 import { cachedFetchJson } from '@/lib/email/client-cache';
 import { formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from '@/lib/email/billing/format';
 import type { WorkspaceRole } from '@/lib/email/workspace';
@@ -101,6 +111,9 @@ export function SupabaseEmailAccountsView({
   const [formImapEnabled, setFormImapEnabled] = useState(true);
   const [formSameAsSmtp, setFormSameAsSmtp] = useState(true);
   const [formDailyLimit, setFormDailyLimit] = useState(30);
+  const [showAppPassword, setShowAppPassword] = useState(false);
+  const [showSmtpPassword, setShowSmtpPassword] = useState(false);
+  const [showImapPassword, setShowImapPassword] = useState(false);
 
   // Inline editing state for daily limit
   const [editingLimitId, setEditingLimitId] = useState<string | null>(null);
@@ -188,10 +201,22 @@ export function SupabaseEmailAccountsView({
     setIsLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch('/api/email/email-accounts');
+      const res = await fetch('/api/email/email-accounts', { cache: 'no-store' });
       const data = await res.json();
       if (data.success) {
-        setAccounts(data.accounts || []);
+        const nextAccounts = data.accounts || [];
+        setAccounts(nextAccounts);
+        setUsage((prev) =>
+          prev
+            ? {
+                ...prev,
+                inboxes: {
+                  ...prev.inboxes,
+                  used: nextAccounts.length,
+                },
+              }
+            : prev
+        );
       } else {
         setErrorMsg(data.error || 'Failed to load email accounts');
       }
@@ -404,6 +429,8 @@ export function SupabaseEmailAccountsView({
           prev.map((a) => (a.id === id ? { ...a, is_active: !currentStatus } : a))
         );
         onAccountListChanged?.();
+        emitEmailSetupRefresh();
+        toast.success(!currentStatus ? 'Inbox activated' : 'Inbox paused');
         window.dispatchEvent(
           new CustomEvent('scalepods:data-mutated', {
             detail: { scope: 'email_accounts', source: 'email_accounts' },
@@ -535,11 +562,14 @@ export function SupabaseEmailAccountsView({
           throw new Error(data.error || 'Failed to connect App Password.');
         }
 
+        const connectedEmail = formEmail;
         setIsModalOpen(false);
         resetForm();
-        setSuccessMsg(`Successfully connected ${formEmail}`);
-        fetchAccounts();
+        setSuccessMsg(`Successfully connected ${connectedEmail}`);
+        toast.success(`Connected ${connectedEmail}`);
+        await fetchAccounts();
         onAccountListChanged?.();
+        emitEmailSetupRefresh();
         window.dispatchEvent(
           new CustomEvent('scalepods:data-mutated', {
             detail: { scope: 'email_accounts', source: 'email_accounts' },
@@ -582,11 +612,14 @@ export function SupabaseEmailAccountsView({
           throw new Error(data.error || 'Failed to verify IMAP/SMTP credentials.');
         }
 
+        const connectedEmail = formEmail;
         setIsModalOpen(false);
         resetForm();
-        setSuccessMsg(`Successfully connected ${formEmail}`);
-        fetchAccounts();
+        setSuccessMsg(`Successfully connected ${connectedEmail}`);
+        toast.success(`Connected ${connectedEmail}`);
+        await fetchAccounts();
         onAccountListChanged?.();
+        emitEmailSetupRefresh();
         window.dispatchEvent(
           new CustomEvent('scalepods:data-mutated', {
             detail: { scope: 'email_accounts', source: 'email_accounts' },
@@ -616,6 +649,28 @@ export function SupabaseEmailAccountsView({
     setFormSmtpUser('');
     setFormSmtpPass('');
     setFormDailyLimit(30);
+    setShowAppPassword(false);
+    setShowSmtpPassword(false);
+    setShowImapPassword(false);
+    setModalError(null);
+  };
+
+  const closeConnectModal = () => {
+    resetForm();
+    setIsModalOpen(false);
+  };
+
+  const handleProviderTabChange = (provider: SupabaseEmailProvider) => {
+    resetForm();
+    setSelectedProvider(provider);
+  };
+
+  const applyProviderPreset = (preset: EmailProviderPreset) => {
+    setFormSmtpHost(preset.smtpHost);
+    setFormSmtpPort(preset.smtpPort);
+    setFormImapEnabled(true);
+    setFormImapHost(preset.imapHost);
+    setFormImapPort(preset.imapPort);
     setModalError(null);
   };
 
@@ -698,6 +753,7 @@ export function SupabaseEmailAccountsView({
             <span>Google Admin Setup</span>
           </button>
           <button
+            data-guide="email-connect-inbox"
             onClick={() => {
               resetForm();
               setIsModalOpen(true);
@@ -1309,7 +1365,10 @@ export function SupabaseEmailAccountsView({
       {/* ======================================================== */}
       {/* CUSTOM TRACKING DOMAINS (CNAME SETUP) SECTION           */}
       {/* ======================================================== */}
-      <div className="bg-surface border border-tint/[0.08] rounded-xl p-5 shadow-sm space-y-4">
+      <div
+        data-guide="email-dns-tracking"
+        className="bg-surface border border-tint/[0.08] rounded-xl p-5 shadow-sm space-y-4"
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-tint/[0.08]">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-fg flex items-center gap-2">
@@ -1458,16 +1517,21 @@ export function SupabaseEmailAccountsView({
       {/* ADD NEW INBOX MODAL                                      */}
       {/* ======================================================== */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="w-full max-w-xl bg-surface border border-line rounded-xl shadow-2xl overflow-hidden">
+        <div
+          data-email-modal="true"
+          className="fixed inset-0 z-50 overflow-y-auto p-4 sm:p-6 flex items-start sm:items-center justify-center bg-black/75 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-2xl my-auto max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col overflow-hidden rounded-xl border border-line bg-surface text-fg shadow-2xl">
             {/* Modal Header */}
-            <div className="p-4 border-b border-line flex items-center justify-between">
+            <div className="p-4 border-b border-line flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-sm font-semibold text-fg">Connect Email Account</h3>
                 <p className="text-xs text-fg-3">Select an authentication method to add an inbox to your sending pool.</p>
               </div>
               <button
-                onClick={() => setIsModalOpen(false)}
+                type="button"
+                onClick={closeConnectModal}
+                aria-label="Close modal"
                 className="p-1 rounded text-fg-3 hover:text-fg"
               >
                 <X className="w-4 h-4" />
@@ -1475,13 +1539,10 @@ export function SupabaseEmailAccountsView({
             </div>
 
             {/* Provider Picker Tabs */}
-            <div className="grid grid-cols-3 p-3 gap-2 border-b border-line bg-canvas/50">
+            <div className="grid grid-cols-3 p-3 gap-2 border-b border-line bg-canvas/50 shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedProvider('google_oauth');
-                  setModalError(null);
-                }}
+                onClick={() => handleProviderTabChange('google_oauth')}
                 className={`py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border ${
                   selectedProvider === 'google_oauth'
                     ? 'bg-blue-600/15 border-blue-600 text-brand font-semibold'
@@ -1494,10 +1555,7 @@ export function SupabaseEmailAccountsView({
 
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedProvider('google_app_password');
-                  setModalError(null);
-                }}
+                onClick={() => handleProviderTabChange('google_app_password')}
                 className={`py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border ${
                   selectedProvider === 'google_app_password'
                     ? 'bg-blue-600/15 border-blue-600 text-brand font-semibold'
@@ -1510,10 +1568,7 @@ export function SupabaseEmailAccountsView({
 
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedProvider('custom_imap_smtp');
-                  setModalError(null);
-                }}
+                onClick={() => handleProviderTabChange('custom_imap_smtp')}
                 className={`py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border ${
                   selectedProvider === 'custom_imap_smtp'
                     ? 'bg-blue-600/15 border-blue-600 text-brand font-semibold'
@@ -1526,11 +1581,28 @@ export function SupabaseEmailAccountsView({
             </div>
 
             {/* Modal Body */}
-            <form onSubmit={handleConnectSubmit} className="p-4 space-y-4 text-xs">
+            <form onSubmit={handleConnectSubmit} className="flex flex-col flex-1 min-h-0 text-xs">
+              <div className="flex-1 overflow-y-auto min-h-0 p-4 space-y-4">
               {modalError && (
                 <div className="p-2.5 rounded-lg bg-danger/10 border border-rose-500/30 text-danger flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 text-danger mt-0.5" />
-                  <span>{modalError}</span>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <span className="block">{modalError}</span>
+                    {selectedProvider === 'custom_imap_smtp' &&
+                      formSmtpPort === 465 &&
+                      /465|timeout|timed out|refused/i.test(modalError) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFormSmtpPort(587);
+                            setModalError(null);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-500/15 border border-amber-500/30 text-[11px] font-medium text-warning hover:bg-amber-500/25 transition-colors"
+                        >
+                          Switch SMTP to Port 587 (STARTTLS)
+                        </button>
+                      )}
+                  </div>
                 </div>
               )}
 
@@ -1652,11 +1724,14 @@ export function SupabaseEmailAccountsView({
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-fg-3 font-medium">Display Name *</label>
+                    <label htmlFor="app_display_name" className="block text-fg-3 font-medium">Display Name *</label>
                     <input
+                      id="app_display_name"
+                      name="app_display_name"
                       type="text"
                       required
-                      placeholder="Naveen R"
+                      autoComplete="section-app-password name"
+                      placeholder="Alex Rivera"
                       value={formName}
                       onChange={(e) => setFormName(e.target.value)}
                       className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-blue-600"
@@ -1664,11 +1739,14 @@ export function SupabaseEmailAccountsView({
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-fg-3 font-medium">Email Address *</label>
+                    <label htmlFor="app_mailbox_email" className="block text-fg-3 font-medium">Email Address *</label>
                     <input
+                      id="app_mailbox_email"
+                      name="app_mailbox_email"
                       type="email"
                       required
-                      placeholder="user@gmail.com or user@company.com"
+                      autoComplete="section-app-password email"
+                      placeholder="you@yourdomain.com"
                       value={formEmail}
                       onChange={(e) => setFormEmail(e.target.value)}
                       className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-blue-600"
@@ -1676,15 +1754,28 @@ export function SupabaseEmailAccountsView({
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-fg-3 font-medium">16-Character App Password *</label>
-                    <input
-                      type="password"
-                      required
-                      placeholder="xxxx xxxx xxxx xxxx"
-                      value={formAppPassword}
-                      onChange={(e) => setFormAppPassword(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg font-mono focus:outline-none focus:border-blue-600"
-                    />
+                    <label htmlFor="gmail_app_secret" className="block text-fg-3 font-medium">16-Character App Password *</label>
+                    <div className="relative">
+                      <input
+                        id="gmail_app_secret"
+                        name="gmail_app_secret"
+                        type={showAppPassword ? 'text' : 'password'}
+                        required
+                        autoComplete="section-app-password new-password"
+                        placeholder="••••••••••••••••"
+                        value={formAppPassword}
+                        onChange={(e) => setFormAppPassword(e.target.value)}
+                        className="w-full px-3 py-2 pr-9 rounded-lg bg-canvas border border-line text-fg font-mono focus:outline-none focus:border-blue-600"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAppPassword((prev) => !prev)}
+                        aria-label={showAppPassword ? 'Hide app password' : 'Show app password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-fg-3 hover:text-fg"
+                      >
+                        {showAppPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
                     <span className="text-[10px] text-fg-3 block">
                       Generated at myaccount.google.com/apppasswords with 2-Step Verification enabled. Both SMTP &amp; IMAP handshakes are verified automatically.
                     </span>
@@ -1706,23 +1797,57 @@ export function SupabaseEmailAccountsView({
 
               {selectedProvider === 'custom_imap_smtp' && (
                 <div className="space-y-3">
+                  {/* One-click Provider Presets */}
+                  <div className="space-y-1.5">
+                    <span className="block text-[10px] font-medium uppercase tracking-wider text-[#9ca3af]">
+                      Quick Provider Presets
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {EMAIL_PROVIDER_PRESETS.map((preset) => {
+                        const isActive =
+                          formSmtpHost.trim().toLowerCase() === preset.smtpHost &&
+                          formSmtpPort === preset.smtpPort;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => applyProviderPreset(preset)}
+                            className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors ${
+                              isActive
+                                ? 'bg-blue-600/20 border-blue-500/50 text-blue-300'
+                                : 'bg-[#0a0b0d] border-[#1e222b] text-[#9ca3af] hover:text-white hover:border-[#2c313a]'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <label className="block text-fg-3 font-medium">Account Email *</label>
+                      <label htmlFor="smtp_account_email" className="block text-fg-3 font-medium">Account Email *</label>
                       <input
+                        id="smtp_account_email"
+                        name="smtp_account_email"
                         type="email"
                         required
-                        placeholder="rep@scalepods.co"
+                        autoComplete="section-smtp email"
+                        placeholder="you@yourdomain.com"
                         value={formEmail}
                         onChange={(e) => setFormEmail(e.target.value)}
                         className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-blue-600"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="block text-fg-3 font-medium">Sender Display Name</label>
+                      <label htmlFor="smtp_sender_name" className="block text-fg-3 font-medium">Sender Display Name</label>
                       <input
+                        id="smtp_sender_name"
+                        name="smtp_sender_name"
                         type="text"
-                        placeholder="Naveen R"
+                        autoComplete="section-smtp name"
+                        placeholder="Alex Rivera"
                         value={formName}
                         onChange={(e) => setFormName(e.target.value)}
                         className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-blue-600"
@@ -1732,9 +1857,17 @@ export function SupabaseEmailAccountsView({
 
                   {/* SMTP Config (Required for Sending) */}
                   <div className="p-3 rounded-lg bg-canvas border border-line space-y-2">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold text-fg">SMTP (Required for Sending)</span>
-                      <span className="text-[10px] text-fg-3 font-mono">SSL 465 / STARTTLS 587</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono border tabular-nums ${
+                          formSmtpPort === 465
+                            ? 'bg-emerald-500/10 border-emerald-500/30 text-success'
+                            : 'bg-blue-500/10 border-blue-500/30 text-brand'
+                        }`}
+                      >
+                        {resolveSmtpTransportSecurity(formSmtpPort).modeLabel}
+                      </span>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
                       <div className="col-span-2 space-y-1">
@@ -1761,24 +1894,41 @@ export function SupabaseEmailAccountsView({
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div className="space-y-1">
-                        <label className="text-[10px] text-fg-3">SMTP Username</label>
+                        <label htmlFor="smtp_mailbox_login" className="text-[10px] text-fg-3">SMTP Username</label>
                         <input
+                          id="smtp_mailbox_login"
+                          name="smtp_mailbox_login"
                           type="text"
-                          placeholder={formEmail || 'username'}
+                          autoComplete="section-smtp username"
+                          placeholder="you@yourdomain.com"
                           value={formSmtpUser}
                           onChange={(e) => setFormSmtpUser(e.target.value)}
                           className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="text-[10px] text-fg-3">SMTP Password *</label>
-                        <input
-                          type="password"
-                          required
-                          value={formSmtpPass}
-                          onChange={(e) => setFormSmtpPass(e.target.value)}
-                          className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
-                        />
+                        <label htmlFor="smtp_mailbox_secret" className="text-[10px] text-fg-3">SMTP Password *</label>
+                        <div className="relative">
+                          <input
+                            id="smtp_mailbox_secret"
+                            name="smtp_mailbox_secret"
+                            type={showSmtpPassword ? 'text' : 'password'}
+                            required
+                            autoComplete="section-smtp new-password"
+                            placeholder="••••••••••••••••"
+                            value={formSmtpPass}
+                            onChange={(e) => setFormSmtpPass(e.target.value)}
+                            className="w-full px-2 py-1.5 pr-8 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowSmtpPassword((prev) => !prev)}
+                            aria-label={showSmtpPassword ? 'Hide SMTP password' : 'Show SMTP password'}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-fg-3 hover:text-fg"
+                          >
+                            {showSmtpPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1815,6 +1965,18 @@ export function SupabaseEmailAccountsView({
 
                     {formImapEnabled ? (
                       <>
+                        <div className="flex items-center justify-between text-[10px] text-[#9ca3af]">
+                          <span>Incoming sync security</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-mono border tabular-nums ${
+                              formImapPort === 993
+                                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                                : 'bg-blue-500/10 border-blue-500/30 text-blue-300'
+                            }`}
+                          >
+                            {resolveImapTransportSecurity(formImapPort).modeLabel}
+                          </span>
+                        </div>
                         <div className="grid grid-cols-3 gap-2">
                           <div className="col-span-2 space-y-1">
                             <label className="text-[10px] text-fg-3">IMAP Host *</label>
@@ -1842,24 +2004,41 @@ export function SupabaseEmailAccountsView({
                         {!formSameAsSmtp && (
                           <div className="grid grid-cols-2 gap-2">
                             <div className="space-y-1">
-                              <label className="text-[10px] text-fg-3">IMAP Username</label>
+                              <label htmlFor="imap_mailbox_login" className="text-[10px] text-fg-3">IMAP Username</label>
                               <input
+                                id="imap_mailbox_login"
+                                name="imap_mailbox_login"
                                 type="text"
-                                placeholder={formEmail || 'username'}
+                                autoComplete="section-imap username"
+                                placeholder="you@yourdomain.com"
                                 value={formImapUser}
                                 onChange={(e) => setFormImapUser(e.target.value)}
                                 className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
                               />
                             </div>
                             <div className="space-y-1">
-                              <label className="text-[10px] text-fg-3">IMAP Password *</label>
-                              <input
-                                type="password"
-                                required={formImapEnabled && !formSameAsSmtp}
-                                value={formImapPass}
-                                onChange={(e) => setFormImapPass(e.target.value)}
-                                className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
-                              />
+                              <label htmlFor="imap_mailbox_secret" className="text-[10px] text-fg-3">IMAP Password *</label>
+                              <div className="relative">
+                                <input
+                                  id="imap_mailbox_secret"
+                                  name="imap_mailbox_secret"
+                                  type={showImapPassword ? 'text' : 'password'}
+                                  required={formImapEnabled && !formSameAsSmtp}
+                                  autoComplete="section-imap new-password"
+                                  placeholder="••••••••••••••••"
+                                  value={formImapPass}
+                                  onChange={(e) => setFormImapPass(e.target.value)}
+                                  className="w-full px-2 py-1.5 pr-8 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setShowImapPassword((prev) => !prev)}
+                                  aria-label={showImapPassword ? 'Hide IMAP password' : 'Show IMAP password'}
+                                  className="absolute right-2 top-1/2 -translate-y-1/2 text-fg-3 hover:text-fg"
+                                >
+                                  {showImapPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                </button>
+                              </div>
                             </div>
                           </div>
                         )}
@@ -1886,11 +2065,13 @@ export function SupabaseEmailAccountsView({
                 </div>
               )}
 
+              </div>
+
               {/* Modal Actions */}
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-line">
+              <div className="shrink-0 px-4 py-3 flex items-center justify-end gap-2 border-t border-line bg-surface">
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={closeConnectModal}
                   className="px-3.5 py-2 rounded-lg bg-canvas hover:bg-surface-2 border border-line text-fg font-medium"
                 >
                   Cancel

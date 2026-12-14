@@ -155,7 +155,7 @@ export function SourcesAndArticleModal({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-[270] flex items-center justify-center bg-black/75 p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -388,7 +388,7 @@ export function SupportConsentModal({
 
   return (
     <div
-      className="fixed inset-0 z-[75] flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-[275] flex items-center justify-center bg-black/75 p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

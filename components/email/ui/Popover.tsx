@@ -12,20 +12,18 @@ export function PopoverContent({
   className = '',
   align = 'start',
   sideOffset = 6,
-}: {
-  children: React.ReactNode;
-  className?: string;
-  align?: 'start' | 'center' | 'end';
-  sideOffset?: number;
-}) {
+  style,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
         align={align}
         sideOffset={sideOffset}
         collisionPadding={12}
-        style={{ backgroundColor: 'rgb(var(--surface))' }}
-        className={`z-[95] rounded-xl bg-surface opacity-100 border border-tint/[0.1] shadow-2xl focus:outline-none animate-popover-enter ${className}`}
+        style={{ backgroundColor: 'rgb(var(--surface))', ...style }}
+        className={`z-[95] rounded-xl bg-surface opacity-100 border border-tint/[0.1] shadow-2xl focus:outline-none [&[data-state=open]]:animate-popover-enter ${className}`}
+        {...props}
       >
         {children}
       </PopoverPrimitive.Content>

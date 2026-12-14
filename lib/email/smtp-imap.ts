@@ -1,6 +1,17 @@
 import nodemailer, { SendMailOptions } from 'nodemailer';
 import { ImapFlow } from 'imapflow';
 import { InternalAccountRecord, InboxMessageSummary, ThreadDetail } from './types';
+import {
+  formatTransportError,
+  resolveImapTransportSecurity,
+  resolveSmtpTransportSecurity,
+} from './provider-presets';
+
+export {
+  formatTransportError,
+  resolveImapTransportSecurity,
+  resolveSmtpTransportSecurity,
+} from './provider-presets';
 
 /**
  * Instantiates an ImapFlow client with bounded timeouts and a permanent error handler
@@ -13,11 +24,15 @@ export function createSafeImapClient(opts: {
   user: string;
   pass: string;
   label?: string;
+  connectionTimeout?: number;
+  greetingTimeout?: number;
+  socketTimeout?: number;
 }): ImapFlow {
+  const imapSec = resolveImapTransportSecurity(opts.port);
   const client = new ImapFlow({
     host: opts.host.trim(),
     port: opts.port,
-    secure: opts.secure !== undefined ? opts.secure : opts.port === 993,
+    secure: opts.secure !== undefined ? opts.secure : imapSec.secure,
     auth: {
       user: opts.user.trim(),
       pass: opts.pass.trim(),
@@ -29,9 +44,9 @@ export function createSafeImapClient(opts: {
       name: 'ScalePods-Outreach',
       version: '1.0.0',
     },
-    connectionTimeout: 15_000,
-    greetingTimeout: 15_000,
-    socketTimeout: 25_000,
+    connectionTimeout: opts.connectionTimeout ?? 15_000,
+    greetingTimeout: opts.greetingTimeout ?? 15_000,
+    socketTimeout: opts.socketTimeout ?? 25_000,
     logger: false,
   });
 
@@ -54,12 +69,14 @@ export async function verifySmtpCredentials({
   port?: number;
 }): Promise<{ valid: boolean; error?: string }> {
   const cleanPassword = appPassword.trim();
-  const isSecure = port === 465;
+  const cleanHost = host.trim();
+  const { secure, requireTLS } = resolveSmtpTransportSecurity(port);
 
   const transporter = nodemailer.createTransport({
-    host,
+    host: cleanHost,
     port,
-    secure: isSecure,
+    secure,
+    requireTLS,
     auth: {
       user: email.trim(),
       pass: cleanPassword,
@@ -67,20 +84,19 @@ export async function verifySmtpCredentials({
     tls: {
       rejectUnauthorized: false, // Permit self-signed internal corporate test certs if needed
     },
-    connectionTimeout: 10000,
+    connectionTimeout: 10_000,
+    greetingTimeout: 12_000,
+    socketTimeout: 12_000,
   });
 
   try {
     await transporter.verify();
     return { valid: true };
   } catch (err: any) {
-    console.error(`SMTP verification failed on ${host}:${port}:`, err);
+    console.error(`SMTP verification failed on ${cleanHost}:${port}:`, err);
     return {
       valid: false,
-      error:
-        err?.response ||
-        err?.message ||
-        `Could not authenticate with SMTP server at ${host}:${port}. Verify your username, password, and port.`,
+      error: formatTransportError('SMTP', cleanHost, port, err),
     };
   }
 }
@@ -90,7 +106,7 @@ export async function verifyImapCredentials({
   port = 993,
   user,
   pass,
-  secure = true,
+  secure,
 }: {
   host?: string;
   port?: number;
@@ -99,14 +115,20 @@ export async function verifyImapCredentials({
   secure?: boolean;
 }): Promise<{ valid: boolean; error?: string }> {
   const cleanPassword = pass.trim();
+  const cleanHost = host.trim();
+  const resolvedSecure =
+    secure !== undefined ? secure : resolveImapTransportSecurity(port).secure;
 
   const client = createSafeImapClient({
-    host,
+    host: cleanHost,
     port,
-    secure,
+    secure: resolvedSecure,
     user,
     pass: cleanPassword,
     label: `verify:${user}`,
+    connectionTimeout: 10_000,
+    greetingTimeout: 12_000,
+    socketTimeout: 12_000,
   });
 
   try {
@@ -116,15 +138,13 @@ export async function verifyImapCredentials({
     await client.logout();
     return { valid: true };
   } catch (err: any) {
-    console.error(`IMAP verification failed on ${host}:${port}:`, err);
+    console.error(`IMAP verification failed on ${cleanHost}:${port}:`, err);
     try {
       await client.logout();
     } catch (_) {}
     return {
       valid: false,
-      error:
-        err?.message ||
-        `Could not authenticate with IMAP server at ${host}:${port}. Verify your username, password, and port.`,
+      error: formatTransportError('IMAP', cleanHost, port, err),
     };
   }
 }
@@ -161,10 +181,12 @@ export async function sendEmailViaSmtp({
     throw new Error('No SMTP password configured for this account.');
   }
 
+  const smtpSec = resolveSmtpTransportSecurity(port);
   const transporter = nodemailer.createTransport({
     host,
     port,
-    secure: port === 465,
+    secure: smtpSec.secure,
+    requireTLS: smtpSec.requireTLS,
     auth: {
       user,
       pass,
@@ -172,6 +194,9 @@ export async function sendEmailViaSmtp({
     tls: {
       rejectUnauthorized: false,
     },
+    connectionTimeout: 10_000,
+    greetingTimeout: 12_000,
+    socketTimeout: 15_000,
   });
 
   const fromHeader = account.name

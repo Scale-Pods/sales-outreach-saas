@@ -204,6 +204,7 @@ export async function POST(request: NextRequest) {
       stop_on_reply = true,
       auto_pause_bounce_rate = 5.0,
       insert_unsubscribe_header = true,
+      append_unsubscribe_footer = true,
     } = body;
 
     if (!name || name.trim().length === 0) {
@@ -268,6 +269,7 @@ export async function POST(request: NextRequest) {
         auto_pause_bounce_rate: effectiveBounceRate,
         bounce_rate_threshold: effectiveBounceRate,
         insert_unsubscribe_header: Boolean(insert_unsubscribe_header),
+        append_unsubscribe_footer: Boolean(append_unsubscribe_footer),
       })
       .select('*')
       .single();

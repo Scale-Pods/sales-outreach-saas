@@ -23,7 +23,11 @@ export interface BlocklistItem {
   workspace_id: string;
   value: string;
   type: 'email' | 'domain';
-  reason: 'manual' | 'unsubscribed' | 'hard_bounce';
+  reason: 'manual' | 'unsubscribed' | 'one_click_unsubscribe' | 'hard_bounce';
+  source?: 'one_click_header' | 'body_link' | 'manual' | 'import' | null;
+  campaign_id?: string | null;
+  campaign_name?: string | null;
+  unsubscribed_at?: string | null;
   created_at: number;
 }
 
@@ -316,10 +320,16 @@ export function SupabaseBlocklistView({
                     Type
                   </th>
                   <th className="py-3 px-4 text-xs font-medium r text-fg-3">
+                    Source
+                  </th>
+                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
+                    Campaign
+                  </th>
+                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
                     Reason
                   </th>
                   <th className="py-3 px-4 text-xs font-medium r text-fg-3">
-                    Added Date
+                    Unsubscribed / Added
                   </th>
                   <th className="py-3 px-4 text-xs font-medium r text-fg-3 text-right">
                     Actions
@@ -348,12 +358,20 @@ export function SupabaseBlocklistView({
                       </span>
                     </td>
 
+                    <td className="py-3 px-4 text-xs text-fg-2 capitalize whitespace-nowrap">
+                      {(item.source || 'manual').replace(/_/g, ' ')}
+                    </td>
+
+                    <td className="py-3 px-4 text-xs text-fg-3 max-w-[180px] truncate" title={item.campaign_name || ''}>
+                      {item.campaign_name || '—'}
+                    </td>
+
                     <td className="py-3 px-4">
                       <span
                         className={`px-2 py-0.5 rounded text-[11px] font-medium r border ${
                           item.reason === 'hard_bounce'
                             ? 'bg-danger/10 border-rose-500/30 text-danger'
-                            : item.reason === 'unsubscribed'
+                            : item.reason === 'unsubscribed' || item.reason === 'one_click_unsubscribe'
                             ? 'bg-warning/10 border-amber-500/30 text-warning'
                             : 'bg-surface border-tint/[0.16] text-fg-3'
                         }`}
@@ -362,8 +380,8 @@ export function SupabaseBlocklistView({
                       </span>
                     </td>
 
-                    <td className="py-3 px-4 text-xs text-fg-3 font-mono">
-                      {new Date(item.created_at).toLocaleDateString()}
+                    <td className="py-3 px-4 text-xs text-fg-3 font-mono tabular-nums whitespace-nowrap">
+                      {new Date(item.unsubscribed_at || item.created_at).toLocaleDateString()}
                     </td>
 
                     <td className="py-3 px-4 text-right">

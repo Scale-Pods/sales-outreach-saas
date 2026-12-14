@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import Link from 'next/link';
 import {
   X,
   Copy,
@@ -11,7 +12,6 @@ import {
   CheckSquare,
   Ban,
   ExternalLink,
-  Calendar,
   Building2,
   Phone,
   Globe,
@@ -23,8 +23,21 @@ import {
   MessageSquare,
   Clock,
   Loader2,
+  RefreshCw,
+  AlertCircle,
+  Sparkles,
+  User,
+  DollarSign,
 } from 'lucide-react';
 import { SkeletonBlock } from '@/components/email/ui';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 
 export interface ContactDrawerProps {
   leadId: string | null;
@@ -33,36 +46,43 @@ export interface ContactDrawerProps {
   onOpenDeal?: (dealId: string) => void;
 }
 
+const UNASSIGNED_SENTINEL = '__unassigned__';
+
 const CRM_STAGE_OPTIONS = [
-  { value: 'lead', label: 'Lead' },
-  { value: 'interested', label: 'Interested' },
-  { value: 'meeting_booked', label: 'Meeting Booked' },
-  { value: 'meeting_completed', label: 'Meeting Completed' },
-  { value: 'proposal_sent', label: 'Proposal Sent' },
-  { value: 'won', label: 'Won' },
-  { value: 'lost', label: 'Lost' },
-  { value: 'not_interested', label: 'Not Interested' },
-  { value: 'unsubscribe', label: 'Unsubscribed' },
+  { value: 'lead', label: 'Lead', dot: 'bg-zinc-400' },
+  { value: 'interested', label: 'Interested', dot: 'bg-emerald-400' },
+  { value: 'meeting_booked', label: 'Meeting Booked', dot: 'bg-blue-400' },
+  { value: 'meeting_completed', label: 'Meeting Completed', dot: 'bg-indigo-400' },
+  { value: 'proposal_sent', label: 'Proposal Sent', dot: 'bg-violet-400' },
+  { value: 'won', label: 'Won', dot: 'bg-emerald-500' },
+  { value: 'lost', label: 'Lost', dot: 'bg-rose-400' },
+  { value: 'not_interested', label: 'Not Interested', dot: 'bg-amber-400' },
+  { value: 'unsubscribe', label: 'Unsubscribed', dot: 'bg-rose-500' },
 ];
 
 const VERIFY_BADGE: Record<string, string> = {
-  valid: 'bg-success/10 text-success border-emerald-500/35',
-  safe: 'bg-success/10 text-success border-emerald-500/35',
-  risky: 'bg-warning/10 text-warning border-amber-500/35',
-  catchall: 'bg-warning/10 text-warning border-amber-500/35',
-  invalid: 'bg-danger/10 text-danger border-rose-500/35',
+  valid: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+  safe: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+  risky: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+  catchall: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+  invalid: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
 };
 
 export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: ContactDrawerProps) {
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [savingField, setSavingField] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [activeSection, setActiveSection] = useState<'overview' | 'crm' | 'activity'>('overview');
+
   const [contact, setContact] = useState<any>(null);
+  const [hasSalesCrm, setHasSalesCrm] = useState(true);
   const [deals, setDeals] = useState<any[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   const [campaigns, setCampaigns] = useState<any[]>([]);
   const [teamMembers, setTeamMembers] = useState<any[]>([]);
   const [timeline, setTimeline] = useState<any[]>([]);
   const [timelineFilter, setTimelineFilter] = useState<'all' | 'email' | 'crm' | 'note'>('all');
+
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [tagInput, setTagInput] = useState('');
   const [showTaskForm, setShowTaskForm] = useState(false);
@@ -84,13 +104,15 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
 
   const loadContact = useCallback(async (id: string) => {
     setLoading(true);
+    setLoadError(null);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/email/crm/leads/${id}`);
-      const data = await res.json();
+      const res = await fetch(`/api/email/crm/leads/${id}`, { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.success && data.contact) {
         const c = data.contact;
         setContact(c);
+        setHasSalesCrm(data.has_sales_crm !== false);
         setDeals(data.deals || []);
         setTasks(data.tasks || []);
         setCampaigns(data.campaigns || []);
@@ -109,9 +131,13 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
         setLinkedinUrl(c.linkedin_url || '');
         setTags(Array.isArray(c.tags) ? c.tags : []);
         setNotes(c.crm_notes || '');
+      } else {
+        setContact(null);
+        setLoadError(data.error || `Failed to load contact (HTTP ${res.status}).`);
       }
     } catch {
-      setFeedback({ type: 'error', message: 'Failed loading contact record.' });
+      setContact(null);
+      setLoadError('Network error loading contact record.');
     } finally {
       setLoading(false);
     }
@@ -119,6 +145,9 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
 
   useEffect(() => {
     if (!leadId) return;
+    setContact(null);
+    setActiveSection('overview');
+    setShowTaskForm(false);
     loadContact(leadId);
   }, [leadId, loadContact]);
 
@@ -145,7 +174,11 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
         onUpdated?.();
         setTimeout(() => setSavingField((cur) => (cur === 'saved' ? 'idle' : cur)), 1800);
       } else {
+        const d = await res.json().catch(() => ({}));
         setSavingField('error');
+        if (d.error) {
+          setFeedback({ type: 'error', message: d.error });
+        }
       }
     } catch {
       setSavingField('error');
@@ -169,6 +202,8 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
       if (onOpenDeal) {
         onClose();
         onOpenDeal(existing.id);
+      } else {
+        setActiveSection('crm');
       }
       return;
     }
@@ -194,9 +229,10 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
           value_dollars: Number(dealValueDollars || 0),
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         setFeedback({ type: 'success', message: 'Deal linked to contact.' });
+        setActiveSection('crm');
         await loadContact(contact.id);
         onUpdated?.();
       } else {
@@ -229,9 +265,9 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
             value_dollars: Number(dealValueDollars || 0),
           }),
         });
-        const dealData = await dealRes.json();
+        const dealData = await dealRes.json().catch(() => ({}));
         if (!dealRes.ok || !dealData.deal?.id) {
-          setFeedback({ type: 'error', message: dealData.error || 'Upgrade or link deal first to add task.' });
+          setFeedback({ type: 'error', message: dealData.error || 'Upgrade plan or link a deal first to add tasks.' });
           return;
         }
         targetDealId = dealData.deal.id;
@@ -249,12 +285,34 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
         setTaskTitle('');
         setTaskDue('');
         setShowTaskForm(false);
+        setActiveSection('crm');
         setFeedback({ type: 'success', message: 'Follow-up task added.' });
         await loadContact(contact.id);
         onUpdated?.();
+      } else {
+        const td = await taskRes.json().catch(() => ({}));
+        setFeedback({ type: 'error', message: td.error || 'Failed creating task.' });
       }
     } finally {
       setActionBusy(null);
+    }
+  };
+
+  const handleToggleTask = async (taskId: string, nextCompleted: boolean) => {
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, completed: nextCompleted } : t)));
+    try {
+      const res = await fetch(`/api/email/crm/tasks/${taskId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ completed: nextCompleted }),
+      });
+      if (res.ok) {
+        onUpdated?.();
+      } else if (contact?.id) {
+        await loadContact(contact.id);
+      }
+    } catch {
+      if (contact?.id) await loadContact(contact.id);
     }
   };
 
@@ -293,16 +351,27 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
     return timeline.filter((t) => t.channel === 'note');
   }, [timeline, timelineFilter]);
 
+  const openTaskCount = useMemo(() => tasks.filter((t) => !t.completed).length, [tasks]);
+  const activeStageMeta = useMemo(
+    () => CRM_STAGE_OPTIONS.find((s) => s.value === crmStatus) || CRM_STAGE_OPTIONS[0],
+    [crmStatus]
+  );
+
   if (!leadId || typeof document === 'undefined') return null;
 
   const fullName = contact
     ? [contact.first_name, contact.last_name].filter(Boolean).join(' ').trim() || contact.email
-    : 'Loading Contact...';
-  const initials = fullName
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p: string) => p[0]?.toUpperCase() || '')
-    .join('');
+    : loading
+    ? 'Loading Contact...'
+    : 'Contact Unavailable';
+
+  const initials = contact
+    ? fullName
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((p: string) => p[0]?.toUpperCase() || '')
+        .join('')
+    : 'C';
 
   return createPortal(
     <div
@@ -314,59 +383,69 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
         aria-modal="true"
         aria-label="Contact 360 Drawer"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl h-full bg-surface border-l border-tint/[0.08] shadow-2xl flex flex-col overflow-hidden animate-drawer-in"
+        className="w-full max-w-2xl h-full bg-[#0E1117] border-l border-white/[0.08] shadow-2xl flex flex-col overflow-hidden animate-drawer-in"
       >
-        {/* Top Header */}
-        <div className="p-5 border-b border-tint/[0.08] bg-surface shrink-0 space-y-4">
+        {/* Top Sticky CRM Header */}
+        <div className="px-5 pt-5 pb-3 border-b border-white/[0.08] bg-[#0E1117] shrink-0 space-y-3.5">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-blue-600/15 border border-blue-500/30 text-brand flex items-center justify-center font-semibold text-xs shrink-0">
+              <div className="w-11 h-11 rounded-xl bg-blue-600/15 border border-blue-500/30 text-blue-300 flex items-center justify-center font-semibold text-sm shrink-0">
                 {initials || 'C'}
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <h2 className="text-base font-semibold text-fg truncate">{fullName}</h2>
+                  <h2 className="text-base font-semibold text-slate-100 truncate">{fullName}</h2>
                   {contact?.verification_status && (
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-medium border capitalize ${
                         VERIFY_BADGE[contact.verification_status] ||
-                        'bg-tint/[0.05] text-fg-2 border-tint/[0.1]'
+                        'bg-white/[0.05] text-zinc-300 border-white/[0.08]'
                       }`}
                     >
                       {contact.verification_status}
                     </span>
                   )}
                   {contact?.icp_fit_score !== null && contact?.icp_fit_score !== undefined && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums bg-brand/10 text-brand border border-blue-500/30">
-                      Score {contact.icp_fit_score}
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                      ICP {contact.icp_fit_score}
                     </span>
                   )}
                   {contact?.is_dnc && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-danger/10 text-danger border border-rose-500/35">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">
                       DNC
                     </span>
                   )}
                 </div>
+
                 {(jobTitle || company) && (
-                  <p className="text-xs text-fg-3 truncate mt-0.5">
+                  <p className="text-xs text-zinc-400 truncate">
                     {[jobTitle, company].filter(Boolean).join(' · ')}
                   </p>
                 )}
+
                 {contact?.email && (
-                  <div className="flex items-center gap-1.5 mt-1 min-w-0">
-                    <span className="text-xs font-mono text-fg-2 truncate">{contact.email}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(contact.email);
-                        setCopiedEmail(true);
-                        setTimeout(() => setCopiedEmail(false), 1800);
-                      }}
-                      className="p-1 rounded text-fg-3 hover:text-fg transition-colors shrink-0"
-                      aria-label="Copy email"
-                    >
-                      {copiedEmail ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
-                    </button>
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <div className="inline-flex items-center gap-1 min-w-0">
+                      <span className="text-xs font-mono text-zinc-300 truncate">{contact.email}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(contact.email);
+                          setCopiedEmail(true);
+                          setTimeout(() => setCopiedEmail(false), 1800);
+                        }}
+                        className="p-1 rounded text-zinc-400 hover:text-white transition-colors shrink-0"
+                        aria-label="Copy email"
+                      >
+                        {copiedEmail ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                      </button>
+                    </div>
+                    {phone && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400">
+                        <Phone className="w-3 h-3 text-zinc-500" />
+                        {phone}
+                      </span>
+                    )}
                   </div>
                 )}
               </div>
@@ -374,13 +453,13 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
 
             <div className="flex items-center gap-2 shrink-0">
               {savingField === 'saving' && (
-                <span className="text-[11px] text-fg-3 inline-flex items-center gap-1">
+                <span className="text-[11px] text-zinc-400 inline-flex items-center gap-1">
                   <Loader2 className="w-3 h-3 animate-spin" />
                   Saving
                 </span>
               )}
               {savingField === 'saved' && (
-                <span className="text-[11px] text-success inline-flex items-center gap-1">
+                <span className="text-[11px] text-emerald-400 inline-flex items-center gap-1">
                   <Check className="w-3 h-3" />
                   Saved
                 </span>
@@ -388,7 +467,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1.5 rounded-lg text-fg-3 hover:text-fg hover:bg-tint/[0.06] transition-colors"
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors"
                 aria-label="Close drawer"
               >
                 <X className="w-4 h-4" />
@@ -397,59 +476,77 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
           </div>
 
           {/* Quick Actions Bar */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleOpenInUnibox}
-              className="px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
-            >
-              <Mail className="w-3.5 h-3.5" />
-              <span>Reply in Unibox</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleCreateOrOpenDeal}
-              disabled={actionBusy === 'deal'}
-              className="px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-tint/[0.08] border border-tint/[0.08] text-xs font-medium text-fg inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
-            >
-              <Briefcase className="w-3.5 h-3.5 text-fg-3" />
-              <span>{deals[0] ? 'Open Linked Deal' : 'Create Deal'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowTaskForm((v) => !v)}
-              className="px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-tint/[0.08] border border-tint/[0.08] text-xs font-medium text-fg inline-flex items-center gap-1.5 transition-colors"
-            >
-              <CheckSquare className="w-3.5 h-3.5 text-fg-3" />
-              <span>Add Task</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleMoveToDnc}
-              disabled={actionBusy === 'dnc' || contact?.is_dnc}
-              className="px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-danger/10 border border-tint/[0.08] hover:border-rose-500/40 text-xs font-medium text-danger inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
-            >
-              <Ban className="w-3.5 h-3.5" />
-              <span>{contact?.is_dnc ? 'Blocked (DNC)' : 'Move to DNC'}</span>
-            </button>
-          </div>
-
-          {feedback && (
-            <div
-              className={`px-3 py-2 rounded-lg text-xs border ${
-                feedback.type === 'success'
-                  ? 'bg-success/10 border-emerald-500/30 text-success'
-                  : 'bg-danger/10 border-rose-500/30 text-danger'
-              }`}
-            >
-              {feedback.message}
+          {contact && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleOpenInUnibox}
+                className="h-9 px-3 rounded-lg bg-[#0A84FF] hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>Reply in Unibox</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCreateOrOpenDeal}
+                disabled={actionBusy === 'deal'}
+                className="h-9 px-3 rounded-lg bg-[#141821] hover:bg-[#1C212C] border border-white/[0.08] text-xs font-medium text-slate-200 inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+              >
+                {actionBusy === 'deal' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Briefcase className="w-3.5 h-3.5 text-zinc-400" />
+                )}
+                <span>{deals[0] ? 'Open Linked Deal' : 'Create Deal'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTaskForm((v) => !v)}
+                className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                  showTaskForm
+                    ? 'bg-blue-500/15 border-blue-500/35 text-blue-300'
+                    : 'bg-[#141821] hover:bg-[#1C212C] border-white/[0.08] text-slate-200'
+                }`}
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
+                <span>Add Task</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleMoveToDnc}
+                disabled={actionBusy === 'dnc' || contact?.is_dnc}
+                className="h-9 px-3 rounded-lg bg-[#141821] hover:bg-rose-500/10 border border-white/[0.08] hover:border-rose-500/40 text-xs font-medium text-rose-300 inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+              >
+                <Ban className="w-3.5 h-3.5" />
+                <span>{contact?.is_dnc ? 'Blocked (DNC)' : 'Move to DNC'}</span>
+              </button>
             </div>
           )}
 
-          {showTaskForm && (
+          {feedback && (
+            <div
+              className={`px-3 py-2 rounded-lg text-xs border flex items-center justify-between gap-2 ${
+                feedback.type === 'success'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                  : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+              }`}
+            >
+              <span>{feedback.message}</span>
+              <button
+                type="button"
+                onClick={() => setFeedback(null)}
+                className="text-current opacity-70 hover:opacity-100"
+                aria-label="Dismiss"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {showTaskForm && contact && (
             <form
               onSubmit={handleCreateQuickTask}
-              className="p-3 rounded-xl bg-surface-2 border border-tint/[0.08] flex flex-wrap items-center gap-2"
+              className="p-3 rounded-xl bg-[#141821] border border-white/[0.08] flex flex-wrap items-center gap-2"
             >
               <input
                 type="text"
@@ -457,174 +554,255 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 value={taskTitle}
                 onChange={(e) => setTaskTitle(e.target.value)}
                 placeholder="e.g. Send tailored Loom video..."
-                className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg bg-canvas border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-blue-500"
+                className="flex-1 min-w-[180px] h-9 px-2.5 rounded-lg bg-[#06070B] border border-white/[0.08] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
               />
               <input
                 type="date"
                 value={taskDue}
                 onChange={(e) => setTaskDue(e.target.value)}
-                className="px-2 py-1.5 rounded-lg bg-canvas border border-tint/[0.08] text-xs text-fg focus:outline-none"
+                className="h-9 px-2.5 rounded-lg bg-[#06070B] border border-white/[0.08] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
               />
               <button
                 type="submit"
                 disabled={actionBusy === 'task'}
-                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white disabled:opacity-50"
+                className="h-9 px-3 rounded-lg bg-[#0A84FF] hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
               >
+                {actionBusy === 'task' && <Loader2 className="w-3 h-3 animate-spin" />}
                 Save Task
               </button>
             </form>
           )}
+
+          {/* CRM Section Tabs */}
+          {contact && (
+            <div className="flex items-center gap-1 pt-1">
+              {[
+                { id: 'overview', label: 'Overview & Notes' },
+                {
+                  id: 'crm',
+                  label: 'Deals & Tasks',
+                  count: deals.length + openTaskCount,
+                },
+                {
+                  id: 'activity',
+                  label: 'Activity',
+                  count: timeline.length,
+                },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveSection(tab.id as any)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                    activeSection === tab.id
+                      ? 'bg-[#1C212C] text-white border border-white/[0.1]'
+                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {typeof tab.count === 'number' && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-white/[0.06] text-[10px] font-mono tabular-nums text-zinc-300">
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Scrollable Body: Inline Properties + Omnichannel Timeline */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-6">
+        {/* Scrollable Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-5 bg-[#06070B]/40">
           {loading && !contact ? (
             <div className="space-y-4">
-              <SkeletonBlock className="h-24 w-full" />
-              <SkeletonBlock className="h-40 w-full" />
+              <SkeletonBlock className="h-28 w-full" />
+              <SkeletonBlock className="h-44 w-full" />
+              <SkeletonBlock className="h-32 w-full" />
             </div>
-          ) : (
+          ) : !contact ? (
+            <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-5 text-center space-y-3">
+              <AlertCircle className="w-6 h-6 text-rose-400 mx-auto" />
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-slate-100">Unable to load contact</p>
+                <p className="text-xs text-zinc-400">{loadError || 'This contact could not be found.'}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => leadId && loadContact(leadId)}
+                className="h-9 px-3.5 rounded-lg bg-[#141821] border border-white/[0.08] hover:bg-[#1C212C] text-xs font-medium text-slate-200 inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Retry
+              </button>
+            </div>
+          ) : activeSection === 'overview' ? (
             <>
-              {/* Inline Editable Properties */}
-              <section className="rounded-xl bg-canvas border border-tint/[0.08] p-4 space-y-3.5">
+              {/* Pipeline & Ownership Card */}
+              <section className="rounded-xl bg-[#0E1117] border border-white/[0.08] p-4 space-y-3.5">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-[11px] font-medium r text-fg-3">
-                    Contact Properties
-                  </h3>
-                  <span className="text-[10px] text-fg-3">Auto-saves on edit</span>
+                  <div className="flex items-center gap-2">
+                    <span className={`w-2 h-2 rounded-full ${activeStageMeta.dot}`} />
+                    <h3 className="text-xs font-semibold text-slate-200">Pipeline &amp; Ownership</h3>
+                  </div>
+                  <span className="text-[11px] text-zinc-400">Auto-saves on change</span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div className="min-w-0">
-                    <label className="text-[11px] text-fg-3 block mb-1">CRM Stage</label>
-                    <select
+                    <label className="text-[11px] text-zinc-400 block mb-1.5">CRM Stage</label>
+                    <Select
                       value={crmStatus}
-                      onChange={(e) => {
-                        const next = e.target.value;
+                      onValueChange={(next) => {
                         setCrmStatus(next);
                         autoSavePatch({ crm_status: next });
                       }}
-                      className="w-full min-w-0 truncate pl-2.5 pr-8 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-blue-500"
                     >
-                      {CRM_STAGE_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value} className="bg-surface">
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger className="h-9 w-full min-w-0 truncate bg-[#141821] border-white/[0.08] text-xs text-slate-100">
+                        <SelectValue placeholder="Select stage" />
+                      </SelectTrigger>
+                      <SelectContent className="z-[95] bg-[#141821] text-slate-100 border border-white/[0.08] shadow-2xl">
+                        {CRM_STAGE_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            <span className="inline-flex items-center gap-2">
+                              <span className={`w-1.5 h-1.5 rounded-full ${opt.dot}`} />
+                              <span>{opt.label}</span>
+                            </span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
 
                   <div className="min-w-0">
-                    <label className="text-[11px] text-fg-3 block mb-1">Assigned Owner</label>
-                    <select
-                      value={assignedTo}
-                      onChange={(e) => {
-                        const next = e.target.value;
+                    <label className="text-[11px] text-zinc-400 block mb-1.5">Assigned Owner</label>
+                    <Select
+                      value={assignedTo || UNASSIGNED_SENTINEL}
+                      onValueChange={(val) => {
+                        const next = val === UNASSIGNED_SENTINEL ? '' : val;
                         setAssignedTo(next);
                         autoSavePatch({ assigned_to_user_id: next || null });
                       }}
-                      className="w-full min-w-0 truncate pl-2.5 pr-8 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-blue-500"
                     >
-                      <option value="" className="bg-surface">Unassigned</option>
-                      {teamMembers.map((m) => (
-                        <option key={m.user_id} value={m.user_id} className="bg-surface">
-                          {m.full_name ? `${m.full_name} (${m.email})` : m.email}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger className="h-9 w-full min-w-0 truncate bg-[#141821] border-white/[0.08] text-xs text-slate-100">
+                        <User className="w-3.5 h-3.5 text-zinc-400 mr-1.5 shrink-0" />
+                        <SelectValue placeholder="Unassigned" />
+                      </SelectTrigger>
+                      <SelectContent className="z-[95] bg-[#141821] text-slate-100 border border-white/[0.08] shadow-2xl">
+                        <SelectItem value={UNASSIGNED_SENTINEL}>Unassigned</SelectItem>
+                        {teamMembers.map((m) => (
+                          <SelectItem key={m.user_id} value={m.user_id}>
+                            {m.full_name ? `${m.full_name} (${m.email})` : m.email}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
 
                   <div className="min-w-0">
-                    <label className="text-[11px] text-fg-3 block mb-1">Deal Value ($)</label>
+                    <label className="text-[11px] text-zinc-400 block mb-1.5">Deal Value ($)</label>
+                    <div className="relative flex items-center">
+                      <DollarSign className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none" />
+                      <input
+                        type="number"
+                        min={0}
+                        disabled={!hasSalesCrm}
+                        value={dealValueDollars}
+                        onChange={(e) => setDealValueDollars(e.target.value)}
+                        onBlur={() =>
+                          hasSalesCrm && autoSavePatch({ deal_value_dollars: Number(dealValueDollars || 0) })
+                        }
+                        title={hasSalesCrm ? 'Estimated deal value in USD' : 'Upgrade plan to track Deal Values'}
+                        className="h-9 w-full min-w-0 pl-7 pr-2.5 rounded-lg bg-[#141821] border border-white/[0.08] text-xs font-mono tabular-nums text-slate-100 focus:outline-none focus:border-blue-500 disabled:opacity-50"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* Contact & Company Details */}
+              <section className="rounded-xl bg-[#0E1117] border border-white/[0.08] p-4 space-y-3.5">
+                <h3 className="text-xs font-semibold text-slate-200">Contact &amp; Company</h3>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="min-w-0">
+                    <label className="text-[11px] text-zinc-400 block mb-1.5">Company</label>
+                    <div className="relative flex items-center">
+                      <Building2 className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={company}
+                        onChange={(e) => setCompany(e.target.value)}
+                        onBlur={() => autoSavePatch({ company })}
+                        placeholder="Company name"
+                        className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-[#141821] border border-white/[0.08] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="min-w-0">
+                    <label className="text-[11px] text-zinc-400 block mb-1.5">Job Title</label>
                     <input
-                      type="number"
-                      min={0}
-                      value={dealValueDollars}
-                      onChange={(e) => setDealValueDollars(e.target.value)}
-                      onBlur={() => autoSavePatch({ deal_value_dollars: Number(dealValueDollars || 0) })}
-                      className="w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs font-mono tabular-nums text-fg focus:outline-none focus:border-blue-500"
+                      type="text"
+                      value={jobTitle}
+                      onChange={(e) => setJobTitle(e.target.value)}
+                      onBlur={() => autoSavePatch({ job_title: jobTitle })}
+                      placeholder="Role / title"
+                      className="h-9 w-full min-w-0 px-2.5 rounded-lg bg-[#141821] border border-white/[0.08] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
                     />
                   </div>
 
                   <div className="min-w-0">
-                    <label className="text-[11px] text-fg-3 block mb-1">Phone</label>
+                    <label className="text-[11px] text-zinc-400 block mb-1.5">Phone</label>
                     <div className="relative flex items-center">
-                      <Phone className="w-3.5 h-3.5 text-fg-3 absolute left-2.5 pointer-events-none" />
+                      <Phone className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none" />
                       <input
                         type="text"
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         onBlur={() => autoSavePatch({ phone })}
                         placeholder="+1 (555) 000-0000"
-                        className="w-full min-w-0 pl-8 pr-2.5 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs font-mono text-fg focus:outline-none focus:border-blue-500"
+                        className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-[#141821] border border-white/[0.08] text-xs font-mono text-slate-100 focus:outline-none focus:border-blue-500"
                       />
                     </div>
                   </div>
 
                   <div className="min-w-0">
-                    <label className="text-[11px] text-fg-3 block mb-1">Company</label>
-                    <div className="relative flex items-center">
-                      <Building2 className="w-3.5 h-3.5 text-fg-3 absolute left-2.5 pointer-events-none" />
+                    <label className="text-[11px] text-zinc-400 block mb-1.5">LinkedIn URL</label>
+                    <div className="relative flex items-center gap-1.5">
+                      <Globe className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none" />
                       <input
-                        type="text"
-                        value={company}
-                        onChange={(e) => setCompany(e.target.value)}
-                        onBlur={() => autoSavePatch({ company })}
-                        placeholder="Acme Corp"
-                        className="w-full min-w-0 pl-8 pr-2.5 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-blue-500"
+                        type="url"
+                        value={linkedinUrl}
+                        onChange={(e) => setLinkedinUrl(e.target.value)}
+                        onBlur={() => autoSavePatch({ linkedin_url: linkedinUrl })}
+                        placeholder="https://linkedin.com/in/..."
+                        className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-[#141821] border border-white/[0.08] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
                       />
+                      {linkedinUrl && (
+                        <a
+                          href={linkedinUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="h-9 w-9 inline-flex items-center justify-center rounded-lg bg-[#141821] border border-white/[0.08] text-zinc-400 hover:text-white shrink-0"
+                          aria-label="Open LinkedIn"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
                     </div>
                   </div>
-
-                  <div className="min-w-0">
-                    <label className="text-[11px] text-fg-3 block mb-1">Job Title</label>
-                    <input
-                      type="text"
-                      value={jobTitle}
-                      onChange={(e) => setJobTitle(e.target.value)}
-                      onBlur={() => autoSavePatch({ job_title: jobTitle })}
-                      placeholder="VP of Growth"
-                      className="w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-blue-500"
-                    />
-                  </div>
                 </div>
 
-                <div className="min-w-0">
-                  <label className="text-[11px] text-fg-3 block mb-1">LinkedIn URL</label>
-                  <div className="relative flex items-center gap-2">
-                    <Globe className="w-3.5 h-3.5 text-fg-3 absolute left-2.5 pointer-events-none" />
-                    <input
-                      type="url"
-                      value={linkedinUrl}
-                      onChange={(e) => setLinkedinUrl(e.target.value)}
-                      onBlur={() => autoSavePatch({ linkedin_url: linkedinUrl })}
-                      placeholder="https://linkedin.com/in/prospect"
-                      className="w-full min-w-0 pl-8 pr-2.5 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-blue-500"
-                    />
-                    {linkedinUrl && (
-                      <a
-                        href={linkedinUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="p-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-fg-3 hover:text-fg shrink-0"
-                        aria-label="Open LinkedIn"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-
-                {/* Custom Tags */}
-                <div className="space-y-1.5">
-                  <label className="text-[11px] text-fg-3 block">Tags</label>
+                {/* Tags */}
+                <div className="space-y-1.5 pt-1">
+                  <label className="text-[11px] text-zinc-400 block">Tags</label>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {tags.map((tag) => (
                       <span
                         key={tag}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-2 border border-tint/[0.08] text-[11px] text-fg"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#141821] border border-white/[0.08] text-[11px] text-slate-200"
                       >
-                        <Tag className="w-2.5 h-2.5 text-brand" />
+                        <Tag className="w-2.5 h-2.5 text-blue-400" />
                         <span>{tag}</span>
                         <button
                           type="button"
@@ -633,7 +811,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                             setTags(nextTags);
                             autoSavePatch({ tags: nextTags });
                           }}
-                          className="text-fg-3 hover:text-fg ml-0.5"
+                          className="text-zinc-400 hover:text-white ml-0.5"
                         >
                           <X className="w-2.5 h-2.5" />
                         </button>
@@ -656,12 +834,12 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         value={tagInput}
                         onChange={(e) => setTagInput(e.target.value)}
                         placeholder="+ Add tag"
-                        className="w-24 px-2 py-0.5 rounded-md bg-surface-2 border border-tint/[0.08] text-[11px] text-fg placeholder-fg-3 focus:outline-none focus:border-blue-500"
+                        className="h-7 w-28 px-2 rounded-md bg-[#141821] border border-white/[0.08] text-[11px] text-slate-100 placeholder-zinc-500 focus:outline-none focus:border-blue-500"
                       />
                       {tagInput.trim() && (
                         <button
                           type="submit"
-                          className="p-1 rounded bg-blue-600 text-white"
+                          className="h-7 w-7 inline-flex items-center justify-center rounded-md bg-[#0A84FF] text-white"
                           aria-label="Add tag"
                         >
                           <Plus className="w-3 h-3" />
@@ -671,128 +849,266 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                   </div>
                 </div>
 
-                <div>
-                  <label className="text-[11px] text-fg-3 block mb-1">Notes</label>
-                  <textarea
-                    rows={2}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    onBlur={() => autoSavePatch({ crm_notes: notes })}
-                    placeholder="Capture call notes, objections, or next steps..."
-                    className="w-full px-2.5 py-2 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-              </section>
-
-              {/* Enrolled Campaigns Summary */}
-              {campaigns.length > 0 && (
-                <section className="space-y-2">
-                  <h3 className="text-[11px] font-medium r text-fg-3">
-                    Campaign Sequences ({campaigns.length})
-                  </h3>
-                  <div className="flex flex-wrap gap-1.5">
-                    {campaigns.map((c) => (
-                      <span
-                        key={c.campaign_lead_id}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-tint/[0.08] text-[11px] text-fg"
-                      >
-                        <span className="truncate max-w-[180px]">{c.campaign_name}</span>
-                        <span className="px-1.5 py-0.2 rounded bg-tint/[0.06] text-[10px] text-fg-3 capitalize">
-                          {c.status}
-                        </span>
-                      </span>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {/* Unified Omnichannel Activity Timeline */}
-              <section className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-[11px] font-medium r text-fg-3">
-                    Activity Timeline
-                  </h3>
-                  <div className="inline-flex items-center gap-1 rounded-lg bg-canvas border border-tint/[0.08] p-0.5 text-[11px]">
-                    {[
-                      { id: 'all', label: 'All' },
-                      { id: 'email', label: 'Email' },
-                      { id: 'crm', label: 'Deals & Tasks' },
-                      { id: 'note', label: 'Notes' },
-                    ].map((tab) => (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setTimelineFilter(tab.id as any)}
-                        className={`px-2 py-1 rounded-md transition-colors ${
-                          timelineFilter === tab.id
-                            ? 'bg-surface-2 text-fg font-medium'
-                            : 'text-fg-3 hover:text-fg'
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {filteredTimeline.length === 0 ? (
-                  <div className="py-8 text-center rounded-xl border border-dashed border-tint/[0.08] text-xs text-fg-3">
-                    No activity recorded in this channel yet.
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    {filteredTimeline.map((item) => {
-                      const ChannelIcon =
-                        item.kind === 'email_opened'
-                          ? MailOpen
-                          : item.kind === 'link_clicked'
-                          ? MousePointerClick
-                          : item.kind === 'reply_received'
-                          ? MessageSquare
-                          : item.channel === 'email'
-                          ? Send
-                          : item.channel === 'task'
-                          ? CheckSquare
-                          : Briefcase;
-
-                      return (
-                        <div
-                          key={item.id}
-                          className="p-3 rounded-xl bg-canvas border border-tint/[0.08] space-y-1.5"
+                {/* Enrolled Campaigns */}
+                {campaigns.length > 0 && (
+                  <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
+                    <span className="text-[11px] text-zinc-400 block">
+                      Enrolled Campaigns ({campaigns.length})
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {campaigns.map((c) => (
+                        <span
+                          key={c.campaign_lead_id}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#141821] border border-white/[0.08] text-[11px] text-slate-200"
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="p-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-brand shrink-0">
-                                <ChannelIcon className="w-3.5 h-3.5" />
-                              </span>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="px-1.5 py-0.2 rounded text-[11.5px] font-medium bg-tint/[0.05] border border-tint/[0.08] text-fg-2">
-                                    {item.channel}
-                                  </span>
-                                  <span className="text-xs font-medium text-fg truncate">
-                                    {item.title}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                            <span className="text-[10px] text-fg-3 font-mono tabular-nums shrink-0 inline-flex items-center gap-1">
-                              <Clock className="w-2.5 h-2.5" />
-                              {new Date(item.timestamp).toLocaleDateString()}
-                            </span>
-                          </div>
-                          {item.body && (
-                            <p className="text-[11px] text-fg-3 leading-relaxed pl-8 line-clamp-3">
-                              {item.body}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
+                          <span className="truncate max-w-[200px]">{c.campaign_name}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[10px] text-zinc-400 capitalize">
+                            {c.status}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 )}
               </section>
+
+              {/* CRM Notes */}
+              <section className="rounded-xl bg-[#0E1117] border border-white/[0.08] p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold text-slate-200">CRM Notes</h3>
+                  <button
+                    type="button"
+                    onClick={() => autoSavePatch({ crm_notes: notes })}
+                    disabled={savingField === 'saving'}
+                    className="px-2.5 py-1 rounded-md bg-[#141821] hover:bg-[#1C212C] border border-white/[0.08] text-[11px] font-medium text-slate-200 disabled:opacity-50"
+                  >
+                    Save Note
+                  </button>
+                </div>
+                <textarea
+                  rows={3}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  onBlur={() => autoSavePatch({ crm_notes: notes })}
+                  placeholder="Capture call notes, objections, budget, or next steps..."
+                  className="w-full px-3 py-2 rounded-lg bg-[#141821] border border-white/[0.08] text-xs text-slate-100 placeholder-zinc-500 focus:outline-none focus:border-blue-500 leading-relaxed"
+                />
+              </section>
             </>
+          ) : activeSection === 'crm' ? (
+            <div className="space-y-4">
+              {!hasSalesCrm && deals.length === 0 && tasks.length === 0 && (
+                <div className="rounded-xl bg-blue-500/10 border border-blue-500/25 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-xs font-semibold text-blue-200 inline-flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-blue-400" />
+                      Sales CRM Pipeline (Deals &amp; Tasks)
+                    </p>
+                    <p className="text-[11px] text-zinc-300">
+                      Contact properties, stage, tags, and notes are active. Upgrade to unlock Deal cards &amp; Follow-up Tasks.
+                    </p>
+                  </div>
+                  <Link
+                    href="/dashboard/billing"
+                    className="h-8 px-3 rounded-lg bg-[#0A84FF] hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center shrink-0"
+                  >
+                    Upgrade Plan
+                  </Link>
+                </div>
+              )}
+
+              {/* Deals Section */}
+              <section className="rounded-xl bg-[#0E1117] border border-white/[0.08] p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold text-slate-200">
+                    Linked Deals ({deals.length})
+                  </h3>
+                  {!deals[0] && (
+                    <button
+                      type="button"
+                      onClick={handleCreateOrOpenDeal}
+                      disabled={actionBusy === 'deal'}
+                      className="h-8 px-2.5 rounded-lg bg-[#141821] hover:bg-[#1C212C] border border-white/[0.08] text-[11px] font-medium text-slate-200 inline-flex items-center gap-1.5"
+                    >
+                      <Plus className="w-3 h-3" />
+                      Create Deal
+                    </button>
+                  )}
+                </div>
+
+                {deals.length === 0 ? (
+                  <p className="text-xs text-zinc-400 py-3">
+                    No deals linked to this contact yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {deals.map((deal) => (
+                      <div
+                        key={deal.id}
+                        className="p-3 rounded-lg bg-[#141821] border border-white/[0.08] flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-xs font-medium text-slate-100 truncate">{deal.title}</p>
+                          <div className="flex items-center gap-2 text-[11px] text-zinc-400">
+                            <span className="capitalize">{String(deal.stage || 'lead').replace(/_/g, ' ')}</span>
+                            <span>·</span>
+                            <span className="font-mono tabular-nums text-emerald-300">
+                              ${Math.round(Number(deal.value_cents || 0) / 100).toLocaleString()}
+                            </span>
+                          </div>
+                        </div>
+                        {onOpenDeal && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onOpenDeal(deal.id);
+                            }}
+                            className="h-8 px-2.5 rounded-lg bg-[#1C212C] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-medium text-slate-200 shrink-0"
+                          >
+                            Open Deal
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* Tasks Section */}
+              <section className="rounded-xl bg-[#0E1117] border border-white/[0.08] p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold text-slate-200">
+                    Follow-Up Tasks ({tasks.length})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowTaskForm(true)}
+                    className="h-8 px-2.5 rounded-lg bg-[#141821] hover:bg-[#1C212C] border border-white/[0.08] text-[11px] font-medium text-slate-200 inline-flex items-center gap-1.5"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Add Task
+                  </button>
+                </div>
+
+                {tasks.length === 0 ? (
+                  <p className="text-xs text-zinc-400 py-3">
+                    No follow-up tasks scheduled.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {tasks.map((task) => (
+                      <div
+                        key={task.id}
+                        className="p-3 rounded-lg bg-[#141821] border border-white/[0.08] flex items-center justify-between gap-3"
+                      >
+                        <label className="flex items-center gap-2.5 min-w-0 cursor-pointer">
+                          <Checkbox
+                            checked={Boolean(task.completed)}
+                            onCheckedChange={(checked) => handleToggleTask(task.id, Boolean(checked))}
+                          />
+                          <span
+                            className={`text-xs truncate ${
+                              task.completed ? 'line-through text-zinc-500' : 'text-slate-100'
+                            }`}
+                          >
+                            {task.title}
+                          </span>
+                        </label>
+                        {task.due_at && (
+                          <span className="text-[11px] font-mono tabular-nums text-zinc-400 shrink-0">
+                            {new Date(task.due_at).toLocaleDateString()}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          ) : (
+            /* Activity Timeline Section */
+            <section className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold text-slate-200">Activity Timeline</h3>
+                <div className="inline-flex items-center gap-1 rounded-lg bg-[#0E1117] border border-white/[0.08] p-0.5 text-[11px]">
+                  {[
+                    { id: 'all', label: 'All' },
+                    { id: 'email', label: 'Email' },
+                    { id: 'crm', label: 'Deals & Tasks' },
+                    { id: 'note', label: 'Notes' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setTimelineFilter(tab.id as any)}
+                      className={`px-2.5 py-1 rounded-md transition-colors ${
+                        timelineFilter === tab.id
+                          ? 'bg-[#1C212C] text-white font-medium'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredTimeline.length === 0 ? (
+                <div className="py-10 text-center rounded-xl border border-dashed border-white/[0.08] text-xs text-zinc-400">
+                  No activity recorded in this channel yet.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {filteredTimeline.map((item) => {
+                    const ChannelIcon =
+                      item.kind === 'email_opened'
+                        ? MailOpen
+                        : item.kind === 'link_clicked'
+                        ? MousePointerClick
+                        : item.kind === 'reply_received'
+                        ? MessageSquare
+                        : item.channel === 'email'
+                        ? Send
+                        : item.channel === 'task'
+                        ? CheckSquare
+                        : Briefcase;
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-3.5 rounded-xl bg-[#0E1117] border border-white/[0.08] space-y-1.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="p-1.5 rounded-lg bg-[#141821] border border-white/[0.08] text-blue-400 shrink-0">
+                              <ChannelIcon className="w-3.5 h-3.5" />
+                            </span>
+                            <div className="min-w-0 flex items-center gap-1.5">
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-white/[0.05] border border-white/[0.08] text-zinc-300 capitalize">
+                                {item.channel}
+                              </span>
+                              <span className="text-xs font-medium text-slate-100 truncate">
+                                {item.title}
+                              </span>
+                            </div>
+                          </div>
+                          <span className="text-[10px] text-zinc-400 font-mono tabular-nums shrink-0 inline-flex items-center gap-1">
+                            <Clock className="w-2.5 h-2.5" />
+                            {new Date(item.timestamp).toLocaleDateString()}
+                          </span>
+                        </div>
+                        {item.body && (
+                          <p className="text-[11px] text-zinc-400 leading-relaxed pl-9 line-clamp-3">
+                            {item.body}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           )}
         </div>
       </aside>

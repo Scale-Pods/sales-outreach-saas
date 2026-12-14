@@ -245,7 +245,7 @@ async function sendEscalationAlert(params: {
 
   if (existing) return false;
 
-  const uniboxUrl = `${getAppUrl()}/?tab=unibox&thread=${encodeURIComponent(params.input.threadKey)}`;
+  const uniboxUrl = `${getAppUrl()}/dashboard/email?tab=unibox&thread=${encodeURIComponent(params.input.threadKey)}`;
   const subject = `[ScalePods Agent Escalation] ${params.agent.name}: ${params.input.prospectEmail}`;
   const htmlBody = `
   <div style="font-family:Inter,Arial,sans-serif;background:#09090b;color:#f4f4f5;padding:24px;border-radius:12px;max-width:600px;">

@@ -89,14 +89,22 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (err: any) {
-    if (err instanceof InsufficientCreditsError || err?.code === 'insufficient_credits') {
+    if (
+      err instanceof InsufficientCreditsError ||
+      err?.code === 'INSUFFICIENT_CREDITS' ||
+      err?.code === 'insufficient_credits'
+    ) {
+      const requiredCredits = err.requiredCredits ?? err.required ?? 0;
+      const availableCredits = err.availableCredits ?? err.available ?? 0;
       return NextResponse.json(
         {
           success: false,
-          error: err.message,
-          code: 'insufficient_credits',
-          available: err.available,
-          required: err.required,
+          error: 'INSUFFICIENT_CREDITS',
+          code: 'INSUFFICIENT_CREDITS',
+          message: err.message || 'Not enough workspace credits to verify these emails.',
+          requiredCredits,
+          availableCredits,
+          upgradeUrl: err.upgradeUrl || '/dashboard/billing',
         },
         { status: 402 }
       );
