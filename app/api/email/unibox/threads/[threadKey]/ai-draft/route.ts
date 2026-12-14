@@ -20,10 +20,22 @@ export async function GET(
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
+    const threadKey = decodeURIComponent(params.threadKey);
+
+    const { data: threadExists } = await supabase
+      .from('messages')
+      .select('id')
+      .eq('workspace_id', workspace.id)
+      .eq('thread_key', threadKey)
+      .limit(1)
+      .maybeSingle();
+
+    if (!threadExists) {
+      return NextResponse.json({ success: false, error: 'Thread not found' }, { status: 404 });
+    }
+
     const featureGate = await requirePlanFeature(workspace.id, 'ai_reply_copilot');
     if (featureGate) return featureGate;
-
-    const threadKey = decodeURIComponent(params.threadKey);
 
     const { data: draft, error } = await supabase
       .from('ai_reply_drafts')
@@ -80,10 +92,22 @@ export async function POST(
     });
     if (rateLimited) return rateLimited;
 
+    const threadKey = decodeURIComponent(params.threadKey);
+
+    const { data: threadExists } = await supabase
+      .from('messages')
+      .select('id')
+      .eq('workspace_id', workspace.id)
+      .eq('thread_key', threadKey)
+      .limit(1)
+      .maybeSingle();
+
+    if (!threadExists) {
+      return NextResponse.json({ success: false, error: 'Thread not found' }, { status: 404 });
+    }
+
     const featureGate = await requirePlanFeature(workspace.id, 'ai_reply_copilot');
     if (featureGate) return featureGate;
-
-    const threadKey = decodeURIComponent(params.threadKey);
     const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;

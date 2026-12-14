@@ -51,14 +51,10 @@ function getLegacyFallbackKey(): Buffer {
  */
 export function constantTimeEqual(a: string | undefined | null, b: string | undefined | null): boolean {
   if (!a || !b) return false;
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) {
-    // Compare against dummy buffer of same length to preserve constant-time behavior on mismatch
-    crypto.timingSafeEqual(bufA, bufA);
-    return false;
-  }
-  return crypto.timingSafeEqual(bufA, bufB);
+  // Compare fixed-length SHA-256 digests so different-length secrets never throw or leak length.
+  const digestA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const digestB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(digestA, digestB);
 }
 
 /**

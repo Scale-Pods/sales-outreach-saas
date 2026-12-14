@@ -4,17 +4,13 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   User,
   Building2,
-  Bell,
   Shield,
   Copy,
   Check,
   Save,
-  Send,
   RefreshCw,
   CheckCircle2,
   AlertCircle,
-  Clock,
-  Mail,
   Camera,
   Trash2,
   LogOut,
@@ -24,7 +20,7 @@ import {
   CreditCard,
   ArrowUpRight,
 } from 'lucide-react';
-import { Select, Checkbox, InfoTooltip } from '@/components/email/ui';
+import { Select, InfoTooltip } from '@/components/email/ui';
 import { createClient } from '@/lib/email/supabase/client';
 import { cachedFetchJson } from '@/lib/email/client-cache';
 import { formatQuotaLimit } from '@/lib/email/billing/format';
@@ -56,7 +52,6 @@ export function SupabaseProfileView({
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
-  const [isTestingNotif, setIsTestingNotif] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -83,14 +78,6 @@ export function SupabaseProfileView({
     counts: { leads: number; campaigns: number; kb_docs: number; ai_sessions: number };
     retention_policy: string;
   } | null>(null);
-
-  const [notifyEmail, setNotifyEmail] = useState('');
-  const [notifyPositive, setNotifyPositive] = useState(true);
-  const [notifyNegative, setNotifyNegative] = useState(false);
-  const [notifyOoo, setNotifyOoo] = useState(false);
-  const [notifyAllReplies, setNotifyAllReplies] = useState(false);
-  const [notifyDisconnect, setNotifyDisconnect] = useState(false);
-  const [notificationLogs, setNotificationLogs] = useState<any[]>([]);
 
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -145,17 +132,6 @@ export function SupabaseProfileView({
       } catch {
         // ignore credit/storage/billing fetch errors
       }
-
-      if (data.notifications) {
-        setNotifyEmail(data.notifications.notify_email || data.profile?.email || '');
-        setNotifyPositive(data.notifications.notify_on_positive ?? true);
-        setNotifyNegative(data.notifications.notify_on_negative ?? false);
-        setNotifyOoo(data.notifications.notify_on_ooo ?? false);
-        setNotifyAllReplies(data.notifications.notify_on_all_replies ?? false);
-        setNotifyDisconnect(data.notifications.notify_on_disconnect ?? false);
-      }
-
-      setNotificationLogs(Array.isArray(data.notificationLogs) ? data.notificationLogs : []);
     } catch (err: any) {
       showToast('error', err?.message || 'Network error loading profile');
     } finally {
@@ -174,14 +150,6 @@ export function SupabaseProfileView({
       const payload: Record<string, any> = {
         full_name: fullName,
         default_timezone: defaultTimezone,
-        notifications: {
-          notify_email: notifyEmail,
-          notify_on_positive: notifyPositive,
-          notify_on_negative: notifyNegative,
-          notify_on_ooo: notifyOoo,
-          notify_on_all_replies: notifyAllReplies,
-          notify_on_disconnect: notifyDisconnect,
-        },
       };
 
       if (canEditWorkspace && workspaceName.trim()) {
@@ -198,40 +166,19 @@ export function SupabaseProfileView({
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to save preferences');
+        throw new Error(data.error || 'Failed to save profile settings');
       }
 
       if (canEditWorkspace && workspaceName.trim() && onWorkspaceRenamed) {
         onWorkspaceRenamed(workspaceName.trim());
       }
       window.dispatchEvent(new CustomEvent('scalepods:profile-updated'));
-      showToast('success', 'Profile, workspace & reply notification preferences saved.');
+      showToast('success', 'Profile and workspace settings saved.');
       await fetchProfile(true);
     } catch (err: any) {
       showToast('error', err?.message || 'Error saving settings');
     } finally {
       setIsSaving(false);
-    }
-  };
-
-  const handleSendTestNotification = async () => {
-    try {
-      setIsTestingNotif(true);
-      const res = await fetch('/api/email/profile/test-notification', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notify_email: notifyEmail }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed sending test notification');
-      }
-      showToast('success', data.message || 'Test notification sent.');
-      await fetchProfile(true);
-    } catch (err: any) {
-      showToast('error', err?.message || 'Test notification failed');
-    } finally {
-      setIsTestingNotif(false);
     }
   };
 
@@ -382,7 +329,7 @@ export function SupabaseProfileView({
       )}
 
       <form onSubmit={handleSaveProfile} className="space-y-6">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
           {/* Card 1: Personal Profile */}
           <div className="rounded-2xl bg-surface border border-line p-6 space-y-4">
             <div className="flex items-center gap-2 border-b border-line pb-3">
@@ -701,101 +648,6 @@ export function SupabaseProfileView({
           </div>
         </div>
 
-        {/* Card 3: Reply Notification Alerts */}
-        <div className="rounded-2xl bg-surface border border-line p-6 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-4">
-            <div className="flex items-center gap-2.5">
-              <Bell className="w-4 h-4 text-brand" />
-              <div>
-                <h3 className="text-sm font-semibold text-fg">Reply Notification Preferences</h3>
-                <p className="text-xs text-fg-3">
-                  Choose which reply categories send instant email alerts and which destination email receives them.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={isTestingNotif}
-              onClick={handleSendTestNotification}
-              className="px-3.5 py-2 rounded-lg bg-surface-2 border border-line hover:border-blue-500/40 text-xs font-medium text-fg inline-flex items-center gap-1.5 self-start sm:self-auto disabled:opacity-50"
-            >
-              {isTestingNotif ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5 text-brand" />}
-              Send Test Notification
-            </button>
-          </div>
-
-          <div className="space-y-1.5 max-w-lg">
-            <label className="text-xs font-medium text-fg-2 block">Notification Email Address</label>
-            <div className="relative">
-              <Mail className="w-3.5 h-3.5 text-fg-3 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="email"
-                value={notifyEmail}
-                onChange={(e) => setNotifyEmail(e.target.value)}
-                placeholder="alerts@yourcompany.com"
-                className="w-full pl-9 pr-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono focus:outline-none focus:border-blue-500"
-              />
-            </div>
-            <p className="text-[11px] text-fg-3">
-              Instant reply alerts are sent via your active connected workspace inbox with deduplication per message.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            <div className="p-3.5 rounded-xl bg-canvas border border-line flex items-start justify-between gap-3">
-              <div>
-                <div className="text-xs font-medium text-fg">Positive Reply Alerts</div>
-                <div className="text-[11px] text-fg-3 mt-0.5">
-                  Notify when AI classifies a reply as <span className="text-success">interested</span>,{' '}
-                  <span className="text-success">meeting_booked</span>, or <span className="text-success">won</span>.
-                </div>
-              </div>
-              <Checkbox checked={notifyPositive} onCheckedChange={setNotifyPositive} />
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-canvas border border-line flex items-start justify-between gap-3">
-              <div>
-                <div className="text-xs font-medium text-fg">Negative Reply Alerts</div>
-                <div className="text-[11px] text-fg-3 mt-0.5">
-                  Notify when classified as <span className="text-danger">not_interested</span>,{' '}
-                  <span className="text-danger">wrong_person</span>, or opt-out.
-                </div>
-              </div>
-              <Checkbox checked={notifyNegative} onCheckedChange={setNotifyNegative} />
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-canvas border border-line flex items-start justify-between gap-3">
-              <div>
-                <div className="text-xs font-medium text-fg">Out of Office (OOO) Alerts</div>
-                <div className="text-[11px] text-fg-3 mt-0.5">
-                  Notify when an auto-responder <span className="text-warning">out_of_office</span> reply arrives.
-                </div>
-              </div>
-              <Checkbox checked={notifyOoo} onCheckedChange={setNotifyOoo} />
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-canvas border border-line flex items-start justify-between gap-3">
-              <div>
-                <div className="text-xs font-medium text-fg">All Inbound Replies</div>
-                <div className="text-[11px] text-fg-3 mt-0.5">
-                  Notify on every non-bounce prospect reply regardless of AI category.
-                </div>
-              </div>
-              <Checkbox checked={notifyAllReplies} onCheckedChange={setNotifyAllReplies} />
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-canvas border border-line flex items-start justify-between gap-3 md:col-span-2">
-              <div>
-                <div className="text-xs font-medium text-fg">Account Disconnect Notifications</div>
-                <div className="text-[11px] text-fg-3 mt-0.5">
-                  Alert this address if an inbox token expires (<code className="text-fg-2">needs_reconnect</code>).
-                </div>
-              </div>
-              <Checkbox checked={notifyDisconnect} onCheckedChange={setNotifyDisconnect} />
-            </div>
-          </div>
-        </div>
-
         <div className="flex justify-end">
           <button
             type="submit"
@@ -803,58 +655,10 @@ export function SupabaseProfileView({
             className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center gap-2 transition-colors disabled:opacity-50"
           >
             {isSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-            {isSaving ? 'Saving Changes...' : 'Save Profile & Notification Settings'}
+            {isSaving ? 'Saving Changes...' : 'Save Profile & Workspace'}
           </button>
         </div>
       </form>
-
-      {/* Recent Notification Dispatches */}
-      <div className="rounded-2xl bg-surface border border-line p-5 space-y-3">
-        <div className="flex items-center gap-2 text-xs font-semibold text-fg-2">
-          <Clock className="w-3.5 h-3.5 text-fg-3" />
-          Recent Notification Alerts
-        </div>
-        {notificationLogs.length === 0 ? (
-          <p className="text-xs text-fg-3">No reply notifications dispatched yet.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="text-[11px] text-fg-3 border-b border-line">
-                <tr>
-                  <th className="py-2 pr-4">Category</th>
-                  <th className="py-2 pr-4">Prospect</th>
-                  <th className="py-2 pr-4">Recipient</th>
-                  <th className="py-2 pr-4">Status</th>
-                  <th className="py-2">Time</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {notificationLogs.map((log) => (
-                  <tr key={log.id}>
-                    <td className="py-2 pr-4 font-mono text-fg-2">{log.category}</td>
-                    <td className="py-2 pr-4 text-fg-2">{log.lead_email || '-'}</td>
-                    <td className="py-2 pr-4 font-mono text-fg-2">{log.notify_email}</td>
-                    <td className="py-2 pr-4">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-mono ${
-                          log.status === 'sent'
-                            ? 'bg-emerald-500/15 text-success'
-                            : 'bg-amber-500/15 text-warning'
-                        }`}
-                      >
-                        {log.status}
-                      </span>
-                    </td>
-                    <td className="py-2 text-fg-3 font-mono">
-                      {new Date(log.created_at).toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
     </div>
   );
 }

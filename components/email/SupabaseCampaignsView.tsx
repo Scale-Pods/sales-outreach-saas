@@ -21,6 +21,7 @@ import {
   TextSelectionRange,
 } from '@/components/email/editor/editor-utils';
 import { ConfirmDialog } from '@/components/email/ui';
+import { CampaignReplyNotificationsCard } from '@/components/email/notifications/CampaignReplyNotificationsCard';
 import {
   Send,
   Plus,
@@ -256,6 +257,7 @@ export interface SupabaseCampaign {
   daily_limit?: number | null;
   start_date?: string | null;
   end_date?: string | null;
+  notification_routing?: 'inherit' | 'add' | 'override';
   copy_readiness_score?: number | null;
   copy_warnings?: string[];
   copy_checked_at?: string | null;
@@ -1219,6 +1221,7 @@ export function SupabaseCampaignsView({
               : null,
           start_date: currentCampaign.start_date || null,
           end_date: currentCampaign.end_date || null,
+          notification_routing: currentCampaign.notification_routing || 'inherit',
           account_ids: currentCampaign.assigned_account_ids || [],
         }),
       });
@@ -4675,6 +4678,18 @@ export function SupabaseCampaignsView({
                   </div>
                 ) : null}
               </div>
+
+              {/* 3b. Reply Notifications (Multi-Recipient & Live Resolved Preview) */}
+              <CampaignReplyNotificationsCard
+                campaignId={currentCampaign.id}
+                routingMode={currentCampaign.notification_routing || 'inherit'}
+                canEdit={canEditUnsubscribeSettings}
+                onRoutingModeChange={(mode) =>
+                  setCurrentCampaign((prev) =>
+                    prev ? { ...prev, notification_routing: mode } : null
+                  )
+                }
+              />
 
               {/* 4. Basic Deliverability (Collapsed) */}
               <details className="sp-accordion rounded-xl border border-tint/[0.08] bg-surface overflow-hidden">

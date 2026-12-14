@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/email/supabase/admin';
 import { runDispatchPass } from '@/lib/email/supabase-dispatch';
 import { runSupabaseReplySync } from '@/lib/email/supabase-reply-sync';
 import { dispatchDueScheduledAutopilotReplies } from '@/lib/email/reply-agent-engine';
+import { retryDueNotificationDeliveries } from '@/lib/email/reply-notifications';
 import { runStoragePruning } from '@/lib/email/data-pruning';
 import { logger } from '@/lib/email/logger';
 import { recordJobEvent, recordOpsWorkerHeartbeat } from '@/lib/email/ops-telemetry';
@@ -22,12 +23,13 @@ function verifyCronSecret(authHeader: string | null, expectedSecret: string): bo
     return false;
   }
   const provided = authHeader.slice('Bearer '.length).trim();
-  const a = Buffer.from(provided, 'utf8');
-  const b = Buffer.from(expectedSecret, 'utf8');
-  if (a.length !== b.length || a.length === 0) {
+  if (!provided || !expectedSecret) {
     return false;
   }
-  return crypto.timingSafeEqual(a, b);
+  // Hash both sides to fixed 32-byte digests so timingSafeEqual never throws or leaks secret length.
+  const digestA = crypto.createHash('sha256').update(provided, 'utf8').digest();
+  const digestB = crypto.createHash('sha256').update(expectedSecret, 'utf8').digest();
+  return crypto.timingSafeEqual(digestA, digestB);
 }
 
 async function handleCronTick(request: NextRequest) {
@@ -172,6 +174,16 @@ async function handleCronTick(request: NextRequest) {
       }
     }
 
+    // 2c. Retry due customer notification outbox deliveries (bounded inside tick budget)
+    let notificationRetryResult: any = null;
+    if (Date.now() - startedAt < SOFT_BUDGET_MS - 3_000) {
+      try {
+        notificationRetryResult = await retryDueNotificationDeliveries();
+      } catch (nrErr: any) {
+        notificationRetryResult = { error: nrErr?.message || 'notification_retry_error' };
+      }
+    }
+
     // 3. Storage pruning at most once per 24 hours (if time budget permits)
     if (Date.now() - startedAt < SOFT_BUDGET_MS - 5_000) {
       try {
@@ -225,6 +237,7 @@ async function handleCronTick(request: NextRequest) {
         duration_ms: durationMs,
         dispatch: dispatchResult,
         autopilot: autopilotResult,
+        notifications_retry: notificationRetryResult,
         sync: syncResult,
         pruned,
       },

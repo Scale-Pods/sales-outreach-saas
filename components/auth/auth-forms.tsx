@@ -5,13 +5,13 @@ import { useRouter } from 'next/navigation';
 import { Mail, Lock, ArrowRight, Loader2, CheckCircle2, Eye, EyeOff, User, Building2 } from 'lucide-react';
 import { login, forgotPassword, signup, googleSignIn, googleSignInAvailable } from '@/app/actions/auth';
 import { validateWorkEmail } from '@/lib/platform/domain-restrictions';
+import { sanitizeLocalRedirectPath } from '@/lib/email/url-safety';
 import Link from 'next/link';
 import { Checkbox } from '@/components/ui/checkbox';
 
 const nextPath = () => {
     const q = new URLSearchParams(window.location.search);
-    const raw = q.get('next') || q.get('returnTo') || '';
-    return raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/\\') ? raw : '/dashboard';
+    return sanitizeLocalRedirectPath(q.get('next') || q.get('returnTo'), '/dashboard');
 };
 
 function GoogleMark() {
@@ -104,6 +104,7 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
     const [mode, setMode] = useState<AuthMode>(defaultMode);
     const router = useRouter();
 
+    const [forgotResetNonce, setForgotResetNonce] = useState(0);
     const [loginState, loginAction, isLoginPending] = useActionState(login, null as any);
     const [forgotState, forgotAction, isForgotPending] = useActionState(forgotPassword, null as any);
     const [signupState, signupAction, isSignupPending] = useActionState(signup, null as any);
@@ -179,7 +180,7 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
         );
     }
 
-    if (mode === 'forgot' && forgotState?.success) {
+    if (mode === 'forgot' && forgotState?.success && forgotResetNonce < (forgotState.requestedAt || 1)) {
         return (
             <div style={{ textAlign: 'center', padding: '8px 0 16px' }}>
                 <div style={{
@@ -196,12 +197,22 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
                 <p style={{ fontSize: 14, color: 'rgb(var(--fg-3))', lineHeight: 1.6, marginBottom: 16 }}>
                     If an account exists for that address, you&apos;ll receive a password reset link shortly.
                 </p>
-                <button
-                    onClick={() => setMode('login')}
-                    style={{ fontSize: 13, fontWeight: 600, color: '#0A84FF', background: 'none', border: 'none', cursor: 'pointer' }}
-                >
-                    Back to Login
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 16 }}>
+                    <button
+                        type="button"
+                        onClick={() => setForgotResetNonce(Date.now())}
+                        style={{ fontSize: 13, fontWeight: 600, color: '#0A84FF', background: 'none', border: 'none', cursor: 'pointer' }}
+                    >
+                        Didn&apos;t receive it? Send again
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setMode('login')}
+                        style={{ fontSize: 13, fontWeight: 600, color: 'rgb(var(--fg-2))', background: 'none', border: 'none', cursor: 'pointer' }}
+                    >
+                        Back to Login
+                    </button>
+                </div>
             </div>
         );
     }

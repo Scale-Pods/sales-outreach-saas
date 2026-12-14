@@ -4,7 +4,7 @@ import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import DOMPurify from 'isomorphic-dompurify';
-import { setUrlParams } from '@/lib/email/url-state';
+import { getUrlParam, setUrlParams } from '@/lib/email/url-state';
 import { ScalePodsTooltip, InfoTooltip } from '@/components/email/ui/Tooltip';
 import { SkeletonBlock } from '@/components/email/ui';
 import {
@@ -244,6 +244,13 @@ export function SupabaseUniboxView({
   const [selectedThreadKey, setSelectedThreadKey] = useState<string | null>(() =>
     searchParams.get('thread')
   );
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(() =>
+    searchParams.get('message') || getUrlParam('message')
+  );
+  const [threadDetailError, setThreadDetailError] = useState<{
+    status: number;
+    message: string;
+  } | null>(null);
   const selectedThreadKeyRef = useRef<string | null>(selectedThreadKey);
   selectedThreadKeyRef.current = selectedThreadKey;
   const threadDetailCacheRef = useRef<
@@ -255,6 +262,17 @@ export function SupabaseUniboxView({
     setUrlParams({ thread: selectedThreadKey });
     setReplyCollision(null);
   }, [selectedThreadKey, onActiveThreadChange]);
+
+  useEffect(() => {
+    const paramThread = searchParams.get('thread');
+    const paramMsg = searchParams.get('message');
+    if (paramThread && paramThread !== selectedThreadKeyRef.current) {
+      setSelectedThreadKey(paramThread);
+    }
+    if (paramMsg !== null) {
+      setHighlightedMessageId(paramMsg);
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -476,7 +494,8 @@ export function SupabaseUniboxView({
       const notesJson = notesRes ? await notesRes.json().catch(() => null) : null;
       const nextNotes = notesJson?.success ? notesJson.notes || [] : cached?.notes || [];
 
-      if (data.success) {
+      if (detailRes.ok && data.success) {
+        setThreadDetailError(null);
         const nextContext = {
           lead: data.lead,
           campaign: data.campaign,
@@ -509,17 +528,49 @@ export function SupabaseUniboxView({
           setInternalNotes(nextNotes);
         }
 
-        // Decrement unread count locally in threads list AND left-rail folderCounts
+        // Ensure archived/filtered/off-page deep-linked threads appear in the rail and decrement unread cleanly
+        const latestMsg = nextMessages[nextMessages.length - 1];
         let wasUnread = false;
-        setThreads((prev) =>
-          prev.map((t) => {
+        setThreads((prev) => {
+          const exists = prev.some((t) => t.thread_key === key);
+          const mapped = prev.map((t) => {
             if (t.thread_key === key && t.unread_count > 0) {
               wasUnread = true;
               return { ...t, unread_count: 0 };
             }
             return t;
-          })
-        );
+          });
+          if (exists || !latestMsg) return mapped;
+          const syntheticSummary: ThreadSummary = {
+            thread_key: key,
+            threadKey: key,
+            latest_message: {
+              id: latestMsg.id,
+              direction: latestMsg.direction,
+              from_email: latestMsg.from_email,
+              to_email: latestMsg.to_email,
+              subject: latestMsg.subject || '(No subject)',
+              snippet: (latestMsg.body_text || '').slice(0, 140),
+              received_at: latestMsg.received_at,
+              is_read: true,
+            },
+            unread_count: 0,
+            total_messages: nextMessages.length,
+            lead: {
+              id: data.lead?.id,
+              email: data.lead?.email || latestMsg.from_email,
+              name: data.lead?.name || data.lead?.email || latestMsg.from_email,
+              first_name: data.lead?.first_name,
+              last_name: data.lead?.last_name,
+              company: data.lead?.company,
+            },
+            campaign: data.campaign || null,
+            account: data.account || null,
+            crm_status: nextContext.crm_status || 'lead',
+            crm_notes: nextContext.crm_notes || null,
+          };
+          return [syntheticSummary, ...mapped];
+        });
         setServerFolderCounts((prev) => {
           if (!prev || !wasUnread) return prev;
           return {
@@ -527,6 +578,18 @@ export function SupabaseUniboxView({
             unread: Math.max(0, Number(prev.unread || 0) - 1),
           };
         });
+      } else {
+        if (selectedThreadKeyRef.current === key) {
+          setThreadMessages([]);
+          setThreadContext(null);
+          setThreadDetailError({
+            status: detailRes.status || 404,
+            message:
+              detailRes.status === 404
+                ? 'This conversation could not be found in the current workspace.'
+                : data?.error || 'Could not load conversation.',
+          });
+        }
       }
     } catch (err) {
       console.error('Failed to load thread detail:', err);
@@ -559,14 +622,31 @@ export function SupabaseUniboxView({
 
   useEffect(() => {
     if (selectedThreadKey) {
+      setThreadDetailError(null);
       fetchThreadDetail(selectedThreadKey);
       fetchAiDraft(selectedThreadKey);
     } else {
       setThreadMessages([]);
       setThreadContext(null);
+      setThreadDetailError(null);
       setPendingDraft(null);
     }
   }, [selectedThreadKey, fetchThreadDetail, fetchAiDraft]);
+
+  // Scroll deep-linked message (?message=...) into view and highlight it
+  useEffect(() => {
+    if (!highlightedMessageId || threadMessages.length === 0 || typeof document === 'undefined') return;
+    const match = threadMessages.find(
+      (m: any) => m.id === highlightedMessageId || m.message_id === highlightedMessageId
+    );
+    if (!match) return;
+    const el = document.querySelector(`[data-message-id="${CSS.escape(match.id)}"]`);
+    if (el && typeof el.scrollIntoView === 'function') {
+      requestAnimationFrame(() => {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    }
+  }, [highlightedMessageId, threadMessages]);
 
   // AI draft generators and actions
   const handleGenerateDraft = async (
@@ -1834,11 +1914,20 @@ export function SupabaseUniboxView({
                         })
                       : null;
 
+                    const isHighlighted = Boolean(
+                      highlightedMessageId &&
+                        (msg.id === highlightedMessageId ||
+                          (msg as any).message_id === highlightedMessageId)
+                    );
+
                     return (
                       <div
                         key={msg.id}
-                        className={`w-full max-w-3xl rounded-xl p-4 border transition-colors overflow-hidden ${
-                          isInbound
+                        data-message-id={msg.id}
+                        className={`w-full max-w-3xl rounded-xl p-4 border transition-all overflow-hidden ${
+                          isHighlighted
+                            ? 'ring-2 ring-[#2563EB]/60 border-[#2563EB] bg-[#2563EB]/[0.05]'
+                            : isInbound
                             ? 'bg-surface border-tint/[0.08] mr-auto'
                             : 'bg-surface-2 border-blue-500/20 ml-auto'
                         }`}
@@ -2207,6 +2296,36 @@ export function SupabaseUniboxView({
                 </div>
               </div>
             </>
+          ) : selectedThreadKey && isLoadingDetail ? (
+            <div className="flex-1 flex flex-col items-center justify-center p-8">
+              <ScalePodsOrbitalLoader
+                size="md"
+                label="Loading conversation..."
+                className="text-brand"
+              />
+            </div>
+          ) : selectedThreadKey && threadDetailError ? (
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3 text-fg-3">
+              <ScalePodsEmptyEmblem size={48} icon={<AlertCircle className="w-5 h-5 text-warning" />} />
+              <h4 className="text-sm font-semibold text-fg">
+                {threadDetailError.status === 404 ? 'Conversation not found' : 'Unable to open thread'}
+              </h4>
+              <p className="text-xs text-fg-3 max-w-sm leading-relaxed">
+                {threadDetailError.message}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setThreadDetailError(null);
+                  setHighlightedMessageId(null);
+                  setUrlParams({ thread: null, message: null });
+                  setSelectedThreadKey(null);
+                }}
+                className="px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-semibold text-white transition-colors"
+              >
+                Back to Unibox
+              </button>
+            </div>
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3 text-fg-3">
               <ScalePodsEmptyEmblem size={48} icon={<Inbox className="w-5 h-5 text-fg-3" />} />

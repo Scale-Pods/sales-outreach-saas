@@ -36,6 +36,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
+          delivered: false,
+          provider: res.provider || null,
           error:
             res.error ||
             'Connect and activate at least one workspace email account before sending test alerts.',
@@ -46,9 +48,11 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      delivered: true,
+      provider: res.provider || null,
       message: res.error
         ? `Test alert logged for ${targetEmail} (${res.error})`
-        : `Test notification dispatched to ${targetEmail} via ${res.fromEmail}`,
+        : `Test notification dispatched to ${targetEmail} via ${res.provider || res.fromEmail}`,
     });
   } catch (err: any) {
     return safeApiError(err, { service: 'profile:test-notification', action: 'handler_error', fallbackMessage: 'Failed sending test notification', request });

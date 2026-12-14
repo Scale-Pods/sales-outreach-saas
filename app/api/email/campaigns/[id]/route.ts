@@ -130,6 +130,7 @@ export async function PATCH(
       'insert_unsubscribe_header',
       'append_unsubscribe_footer',
       'include_physical_address',
+      'notification_routing',
       'auto_pause_bounce_rate',
       'auto_pause_on_high_bounce',
       'bounce_rate_threshold',
@@ -266,13 +267,30 @@ export async function PATCH(
       updatePayload.pause_reason = null;
     }
 
-    const { data: updatedCampaign, error: campErr } = await supabase
+    let { data: updatedCampaign, error: campErr } = await supabase
       .from('campaigns')
       .update(updatePayload)
       .eq('id', params.id)
       .eq('workspace_id', workspace.id)
       .select('*')
       .single();
+
+    if (
+      campErr &&
+      (campErr.code === '42703' || campErr.code === 'PGRST204') &&
+      'notification_routing' in updatePayload
+    ) {
+      delete updatePayload.notification_routing;
+      const retry = await supabase
+        .from('campaigns')
+        .update(updatePayload)
+        .eq('id', params.id)
+        .eq('workspace_id', workspace.id)
+        .select('*')
+        .single();
+      updatedCampaign = retry.data;
+      campErr = retry.error;
+    }
 
     if (campErr || !updatedCampaign) {
       return safeApiError(campErr, { service: 'campaigns:[id]', action: 'handler_error', fallbackMessage: 'Failed to update campaign', request });

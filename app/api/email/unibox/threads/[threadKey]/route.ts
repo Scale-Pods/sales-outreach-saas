@@ -199,6 +199,18 @@ export async function PATCH(
 
     // 1. Explicit Read / Unread toggle
     if (typeof body.is_read === 'boolean') {
+      const { data: threadExists } = await admin
+        .from('messages')
+        .select('id')
+        .eq('workspace_id', workspace.id)
+        .eq('thread_key', threadKey)
+        .limit(1)
+        .maybeSingle();
+
+      if (!threadExists) {
+        return NextResponse.json({ success: false, error: 'Thread not found' }, { status: 404 });
+      }
+
       const { error: readErr } = await admin
         .from('messages')
         .update({ is_read: body.is_read })

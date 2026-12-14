@@ -14,11 +14,48 @@ export interface StoragePruningSummary {
     deliverability_cycles: number;
     deliverability_recommendations: number;
     messages: number;
+    notification_deliveries: number;
+    notification_deliveries_payload_scrubbed: number;
     ai_agent_sessions: number;
     ai_agent_uploads: number;
     storage_objects: number;
   };
   duration_ms: number;
+}
+
+/**
+ * Nulls `payload_json` on notification_deliveries rows older than `cutoffIso` in bounded batches,
+ * preserving summary metadata rows until the 90-day hard deletion window.
+ */
+async function scrubNotificationPayloadsInBatch(
+  admin: ReturnType<typeof createAdminClient>,
+  cutoffIso: string
+): Promise<number> {
+  const { data: rows, error: selErr } = await admin
+    .from('notification_deliveries')
+    .select('id')
+    .lt('created_at', cutoffIso)
+    .not('payload_json', 'is', null)
+    .limit(BATCH_LIMIT);
+
+  if (selErr || !rows || rows.length === 0) {
+    return 0;
+  }
+
+  const ids = rows.map((r: any) => r.id).filter(Boolean);
+  if (ids.length === 0) return 0;
+
+  const { data: updated, error: updErr } = await admin
+    .from('notification_deliveries')
+    .update({ payload_json: null })
+    .in('id', ids)
+    .select('id');
+
+  if (updErr) {
+    console.warn('[pruning] Failed scrubbing payload_json from notification_deliveries:', updErr.message);
+    return 0;
+  }
+  return updated?.length || 0;
 }
 
 /**
@@ -71,14 +108,16 @@ export async function runStoragePruning(options?: { now?: Date }): Promise<Stora
   const cutoff90d = new Date(refNow.getTime() - 90 * 86400_000).toISOString();
 
   // 30-day policies
-  const [webhookDeliveries, verificationJobs, domainMxCache, aiRetention] = await Promise.all([
-    deleteOlderInBatch(admin, 'webhook_deliveries', 'delivered_at', cutoff30d),
-    deleteOlderInBatch(admin, 'verification_jobs', 'created_at', cutoff30d, (q) =>
-      q.in('status', ['resolved', 'failed'])
-    ),
-    deleteOlderInBatch(admin, 'domain_mx_cache', 'checked_at', cutoff30d, undefined, 'domain'),
-    cleanupExpiredAiRetention({ now: refNow }),
-  ]);
+  const [webhookDeliveries, verificationJobs, domainMxCache, aiRetention, notifPayloadsScrubbed] =
+    await Promise.all([
+      deleteOlderInBatch(admin, 'webhook_deliveries', 'delivered_at', cutoff30d),
+      deleteOlderInBatch(admin, 'verification_jobs', 'created_at', cutoff30d, (q) =>
+        q.in('status', ['resolved', 'failed'])
+      ),
+      deleteOlderInBatch(admin, 'domain_mx_cache', 'checked_at', cutoff30d, undefined, 'domain'),
+      cleanupExpiredAiRetention({ now: refNow }),
+      scrubNotificationPayloadsInBatch(admin, cutoff30d),
+    ]);
 
   // 60-day policies
   const [aiAgentRuns, delivRecs, delivCycles] = await Promise.all([
@@ -89,8 +128,11 @@ export async function runStoragePruning(options?: { now?: Date }): Promise<Stora
     deleteOlderInBatch(admin, 'deliverability_cycles', 'created_at', cutoff60d),
   ]);
 
-  // 90-day policy (raw message rows in `messages`; preserves `campaign_leads` & campaign analytics counters)
-  const rawMessages = await deleteOlderInBatch(admin, 'messages', 'received_at', cutoff90d);
+  // 90-day policies (raw message rows & notification delivery summaries)
+  const [rawMessages, notificationDeliveries] = await Promise.all([
+    deleteOlderInBatch(admin, 'messages', 'received_at', cutoff90d),
+    deleteOlderInBatch(admin, 'notification_deliveries', 'created_at', cutoff90d),
+  ]);
 
   const summary: StoragePruningSummary = {
     success: true,
@@ -102,6 +144,8 @@ export async function runStoragePruning(options?: { now?: Date }): Promise<Stora
       deliverability_cycles: delivCycles,
       deliverability_recommendations: delivRecs,
       messages: rawMessages,
+      notification_deliveries: notificationDeliveries,
+      notification_deliveries_payload_scrubbed: notifPayloadsScrubbed,
       ai_agent_sessions: aiRetention.deletedSessions,
       ai_agent_uploads: aiRetention.deletedUploads,
       storage_objects: aiRetention.deletedStorageObjects,

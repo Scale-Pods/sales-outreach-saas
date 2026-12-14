@@ -16,7 +16,7 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const workspace = await getActiveWorkspace(supabase, user);
+    const workspace = await getActiveWorkspace(supabase, user, request);
 
     // Verify campaign in workspace
     const { data: campaign, error: campErr } = await supabase
@@ -89,8 +89,12 @@ export async function GET(
         totalBounced++;
         totalSent++;
       } else if (l.status === 'unsubscribed' || l.unsubscribed_at) {
-        totalUnsubscribed++;
-        if (l.sent_at) totalSent++;
+        // Only attribute an unsubscribe to this campaign if it actually sent to the lead;
+        // pre-send skips from another campaign's suppression (sent_at === null) are not double-counted.
+        if (l.sent_at) {
+          totalUnsubscribed++;
+          totalSent++;
+        }
       } else if (l.status === 'sent' || l.sent_at) {
         totalSent++;
       } else {

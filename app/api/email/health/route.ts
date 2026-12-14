@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { logger } from '@/lib/email/logger';
+import { getSystemMailStatus, getSystemMailerHealthMetrics } from '@/lib/platform/mailer';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -33,6 +34,7 @@ export async function GET(request: NextRequest) {
       ).trim()
     ),
     cron_secret: Boolean((process.env.CRON_SECRET || '').trim()),
+    system_mail_provider: getSystemMailStatus().provider,
     razorpay_configured: Boolean(
       (process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '').trim() &&
         (process.env.RAZORPAY_KEY_SECRET || '').trim() &&
@@ -86,6 +88,12 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  const mailerMetrics = await getSystemMailerHealthMetrics().catch(() => ({
+    active_provider: getSystemMailStatus().provider,
+    last_failover_at: null,
+    failures_24h: 0,
+  }));
+
   return NextResponse.json(
     {
       status,
@@ -93,6 +101,7 @@ export async function GET(request: NextRequest) {
       db: dbConnected ? 'connected' : 'disconnected',
       db_latency_ms: dbLatencyMs,
       worker_last_seen_at: workerLastSeenAt,
+      mailer: mailerMetrics,
       checks: {
         database: dbConnected,
         env: envChecks,

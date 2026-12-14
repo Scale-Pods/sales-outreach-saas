@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
-import { sendUniboxReply, ThreadConflictError } from '@/lib/email/supabase-unibox';
+import { sendUniboxReply, ThreadConflictError, ThreadNotFoundError } from '@/lib/email/supabase-unibox';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,6 +56,9 @@ export async function POST(
 
     return NextResponse.json(result);
   } catch (err: any) {
+    if (err instanceof ThreadNotFoundError) {
+      return NextResponse.json({ success: false, error: 'Thread not found' }, { status: 404 });
+    }
     if (err instanceof ThreadConflictError) {
       return NextResponse.json(
         {

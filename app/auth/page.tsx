@@ -6,6 +6,7 @@ import { AuthForms } from "@/components/auth/auth-forms";
 import { Logo } from "@/components/brand/logo";
 import { authSecret } from "@/lib/demo-auth";
 import { BLOCKED_REASON } from "@/lib/platform/domain-restrictions";
+import { sanitizeLocalRedirectPath } from "@/lib/email/url-safety";
 
 export const metadata = { title: "Sign in · ScalePods" };
 
@@ -22,7 +23,10 @@ const DENIED: Record<string, string> = {
 export default async function AuthPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
     const q = await searchParams;
     const token = (await cookies()).get("auth_token")?.value;
-    if (token && (await jwtVerify(token, authSecret).catch(() => null))) redirect("/dashboard");
+    if (token && (await jwtVerify(token, authSecret).catch(() => null))) {
+        const rawNext = typeof q.next === "string" ? q.next : typeof q.returnTo === "string" ? q.returnTo : "";
+        redirect(sanitizeLocalRedirectPath(rawNext, "/dashboard"));
+    }
     const error = typeof q.error === "string" ? DENIED[q.error] : undefined;
 
     return (

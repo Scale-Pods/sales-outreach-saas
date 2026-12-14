@@ -8,20 +8,43 @@ import { appSessionCookie } from '@/lib/platform/app-session';
 import { canDeliverLinks, readLink, sendLink, signLink } from '@/lib/platform/auth-mail';
 import { checkAdmission } from '@/lib/platform/domain-admission';
 import { acceptedTerms, saveConsents } from '@/lib/platform/consent';
-import { checkRateLimit } from '@/lib/email/rate-limit';
+import { checkPersistentRateLimit } from '@/lib/email/rate-limit';
 import { getAppOrigin } from '@/lib/email/app-url';
 import { sanitizeLocalRedirectPath } from '@/lib/email/url-safety';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TOO_MANY = 'Too many attempts. Please wait a few minutes and try again.';
 
-/** Slows down password guessing and mail bombing: per visitor and per address. */
+function hashTokenNonce(nonce: string): string {
+    return crypto.createHash('sha256').update(String(nonce || ''), 'utf8').digest('hex');
+}
+
+function constantTimeHexMatch(a: unknown, b: unknown): boolean {
+    if (typeof a !== 'string' || typeof b !== 'string' || !a || a.length !== b.length) return false;
+    try {
+        return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+    } catch {
+        return false;
+    }
+}
+
+/** Durable Postgres-backed (with memory fallback) rate limiter keyed by BOTH visitor IP and target email. */
 async function allowed(namespace: string, limit: number, minutes: number, email = '') {
     const h = await headers();
-    const ip = (h.get('x-forwarded-for') || '').split(',')[0].trim() || h.get('x-real-ip') || 'local';
-    return [`ip:${ip}`, email && `to:${email}`]
-        .filter(Boolean)
-        .every((who) => checkRateLimit({ namespace: `auth-${namespace}`, limit, windowMs: minutes * 60_000, userId: String(who) }).allowed);
+    const rawIp = (h.get('x-forwarded-for') || '').split(',')[0].trim() || h.get('x-real-ip') || 'local';
+    const ipHash = crypto.createHash('sha256').update(rawIp).digest('hex').slice(0, 16);
+    const keys = [`ip:${ipHash}`, ...(email ? [`to:${email.trim().toLowerCase()}`] : [])];
+    const results = await Promise.all(
+        keys.map((who) =>
+            checkPersistentRateLimit({
+                namespace: `auth-${namespace}`,
+                limit,
+                windowMs: minutes * 60_000,
+                userId: who,
+            })
+        )
+    );
+    return results.every((r) => r.allowed);
 }
 
 async function startSession(p: { userId: string; email: string; name: string; workspaceId?: string }) {
@@ -40,7 +63,9 @@ async function linkOrigin() {
 }
 
 async function sendVerification(userId: string, email: string) {
-    const token = await signLink('verify-email', { sub: userId, email }, '24h');
+    const nonce = crypto.randomUUID();
+    await auth.patchMetadata(userId, { email_verify_hash: hashTokenNonce(nonce) });
+    const token = await signLink('verify-email', { sub: userId, email, nonce }, '24h');
     const url = `${await linkOrigin()}/auth/verify?token=${encodeURIComponent(token)}`;
     return sendLink(email, 'Confirm your ScalePods email', {
         heading: 'Confirm your email address',
@@ -67,7 +92,9 @@ export async function login(prevState: any, formData: FormData) {
             if (e instanceof SupabaseError && e.status >= 500) return { error: 'Sign-in service unavailable, try again.' };
             if (e instanceof SupabaseError && (e.code === 'email_not_confirmed' || /not confirmed/i.test(e.message))) {
                 const u = await auth.findUserByEmail(email);
-                if (u && (await sendVerification(u.id, email))) return { error: 'Confirm your email first. We just sent you a new link.' };
+                if (u && (await allowed('verify-resend', 3, 15, email)) && (await sendVerification(u.id, email))) {
+                    return { error: 'Confirm your email first. We just sent you a new link.' };
+                }
                 return { error: 'Confirm your email first, using the link we sent you.' };
             }
             return { error: 'Invalid email or password' };
@@ -135,10 +162,19 @@ export async function confirmEmail(prevState: any, formData: FormData) {
     try {
         const user = await auth.getUser(link.sub);
         if (user.email.toLowerCase() !== link.email) return { error: 'This link is no longer valid.' };
+        const storedHash = user.user_metadata?.email_verify_hash;
+        if (storedHash && !constantTimeHexMatch(hashTokenNonce(link.nonce || ''), storedHash)) {
+            return { error: 'This link has already been used or superseded.' };
+        }
         if (!user.email_confirmed_at) {
             const access = await checkAdmission(user.email, user.id);
             if (!access.allowed) return { error: access.reason || 'This account cannot be activated.' };
-            await auth.updateUser(user.id, { email_confirm: true });
+            await auth.updateUser(user.id, {
+                email_confirm: true,
+                user_metadata: { ...user.user_metadata, email_verify_hash: null },
+            });
+        } else if (storedHash) {
+            await auth.patchMetadata(user.id, { email_verify_hash: null });
         }
         return { success: true };
     } catch (err) {
@@ -193,7 +229,7 @@ export async function forgotPassword(prevState: any, formData: FormData) {
         const found = await auth.findUserByEmail(email);
         if (found) {
             const nonce = crypto.randomUUID();
-            await auth.patchMetadata(found.id, { pw_reset: nonce });
+            await auth.patchMetadata(found.id, { pw_reset: hashTokenNonce(nonce) });
             const token = await signLink('password-reset', { sub: found.id, email, nonce }, '30m');
             const url = `${await linkOrigin()}/reset-password?token=${encodeURIComponent(token)}`;
             await sendLink(email, 'Reset your ScalePods password', {
@@ -204,10 +240,10 @@ export async function forgotPassword(prevState: any, formData: FormData) {
                 note: 'This link works once, for 30 minutes. If you did not ask for it, ignore this email and your password stays the same.',
             });
         }
-        return { success: true };
+        return { success: true, requestedAt: Date.now() };
     } catch (err) {
-        console.error('Forgot password error:', err);
-        return { error: 'An unexpected error occurred' };
+        console.error('Forgot password error:', (err as Error)?.message || 'unknown');
+        return { success: true, requestedAt: Date.now() };
     }
 }
 
@@ -226,13 +262,21 @@ export async function resetPassword(prevState: any, formData: FormData) {
 
     try {
         const user = await auth.getUser(link.sub);
-        if (user.email.toLowerCase() !== link.email || user.user_metadata?.pw_reset !== link.nonce) return invalid;
+        const matchesResetHash = constantTimeHexMatch(
+            hashTokenNonce(link.nonce || ''),
+            user.user_metadata?.pw_reset
+        );
+        if (user.email.toLowerCase() !== link.email || !matchesResetHash) return invalid;
         // using the link also proves the address, so an unconfirmed account becomes confirmed if the rules allow it
         const confirm = !user.email_confirmed_at && (await checkAdmission(user.email, user.id)).allowed;
-        await auth.updateUser(user.id, { password, user_metadata: { ...user.user_metadata, pw_reset: null }, ...(confirm ? { email_confirm: true } : {}) });
+        await auth.updateUser(user.id, {
+            password,
+            user_metadata: { ...user.user_metadata, pw_reset: null },
+            ...(confirm ? { email_confirm: true } : {}),
+        });
         return { success: true, message: 'Password updated successfully. Redirecting to login…' };
     } catch (err) {
-        console.error('Reset password error:', err);
+        console.error('Reset password error:', (err as Error)?.message || 'unknown');
         return { error: 'An unexpected error occurred' };
     }
 }

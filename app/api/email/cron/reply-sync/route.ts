@@ -4,6 +4,7 @@ import { isAuthorizedCronRequest } from '@/lib/email/cron-auth';
 import { runSupabaseReplySync } from '@/lib/email/supabase-reply-sync';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
 
 async function handleCronReplySync(request: NextRequest) {
   if (!isAuthorizedCronRequest(request)) {
