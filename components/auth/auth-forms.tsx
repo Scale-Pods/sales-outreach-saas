@@ -119,7 +119,7 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
     const continueWithGoogle = async () => {
         setBlocked(null);
         setChecking(true);
-        const r = await googleSignIn(nextPath()).catch(() => ({ url: undefined, error: 'Could not start Google sign-in.' }));
+        const r = await googleSignIn(nextPath(), mode === 'signup' ? 'signup' : 'login').catch(() => ({ url: undefined, error: 'Could not start Google sign-in.' }));
         if (r.url) window.location.href = r.url;
         else {
             setChecking(false);
@@ -236,18 +236,6 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
                 </p>
             </div>
 
-            {mode === 'login' && (
-                <div style={{
-                    padding: '10px 12px', borderRadius: 10, marginBottom: 16,
-                    background: 'rgba(0,102,255,0.08)', border: '1px solid rgba(0,102,255,0.18)',
-                    fontSize: 12, lineHeight: 1.6, color: 'rgb(var(--fg-2))', textAlign: 'center',
-                }}>
-                    <strong style={{ color: 'rgb(var(--tint) / 0.86)' }}>Demo workspace</strong>
-                    <br />
-                    demo@scalepods.co · ScalePods2026!
-                </div>
-            )}
-
             {/* Error */}
             {error && (
                 <div style={{
@@ -350,7 +338,7 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
                         fontSize: 15,
                         fontWeight: 600,
                         color: '#ffffff',
-                        background: isPending ? 'rgba(10,132,255,0.60)' : '#0A84FF',
+                        background: isPending ? 'rgba(0,102,255,0.60)' : '#0066FF',
                         border: 'none',
                         cursor: isPending ? 'not-allowed' : 'pointer',
                         display: 'flex',
@@ -358,7 +346,7 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
                         justifyContent: 'center',
                         gap: 8,
                         letterSpacing: '-0.01em',
-                        boxShadow: '0 2px 8px rgba(10,132,255,0.30)',
+                        boxShadow: '0 2px 8px rgba(0,102,255,0.30)',
                         transition: 'opacity 150ms ease, transform 100ms ease',
                     }}
                     onMouseEnter={e => { if (!isPending) e.currentTarget.style.opacity = '0.88'; }}

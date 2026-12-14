@@ -246,13 +246,6 @@ export default function LandingPage() {
                                 <Logo size={44} />
                             </div>
                             <AuthForms defaultMode="login" />
-                            <div
-                                className="mt-7 flex items-center justify-center gap-2 border-t pt-5 text-[11px]"
-                                style={{ borderColor: "rgb(var(--tint) / 0.07)", color: "rgb(var(--fg-3))" }}
-                            >
-                                <span className="h-1.5 w-1.5 rounded-full" style={{ background: GREEN }} />
-                                Secure demo workspace · No setup required
-                            </div>
                         </div>
                     </div>
                 </div>
@@ -294,7 +287,7 @@ export default function LandingPage() {
                                 >
                                     <Icon size={19} />
                                 </div>
-                                <div className="mb-2 text-[10px] font-semibold tracking-[0.14em]" style={{ color }}>
+                                <div className="mb-2 text-[10px] font-semibold tracking-[0.14em]" style={{ color: `color-mix(in srgb, ${color} 65%, rgb(var(--fg)))` }}>
                                     {tag}
                                 </div>
                                 <h3 className="mb-2 text-[16px] font-semibold tracking-[-0.02em]">{title}</h3>

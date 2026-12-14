@@ -22,7 +22,11 @@ async function validateUserDomainAccess(supabase: SupabaseClient, origin: string
   return { denied: deny(origin, access.code === 'BLOCKED_CONSUMER' ? 'domain_restricted' : 'domain_limit_reached') };
 }
 
-const deny = (origin: string, error: string) => NextResponse.redirect(new URL(`/auth?error=${error}`, origin));
+const deny = (origin: string, error: string) => NextResponse.redirect(new URL(`/auth?error=${error}${error === 'no_account' ? '&mode=signup' : ''}`, origin));
+
+/** Supabase creates the account on any first Google visit; true when this visit is the one that did. */
+const justCreatedByGoogle = (user: User) =>
+  user.app_metadata?.provider === 'google' && !user.app_metadata?.consents && Date.now() - Date.parse(user.created_at) < 10 * 60_000;
 
 /** The host the visitor is on: the cookies set here are only sent back to that host. */
 function visitorOrigin(request: NextRequest) {
@@ -55,6 +59,15 @@ export async function GET(request: NextRequest) {
     if (error) {
       console.error('[auth/callback] exchangeCodeForSession failed:', error.message);
       return deny(origin, 'signin_failed');
+    }
+    // "Sign in" never opens a new account: remove what Google sign-in just created and send them to sign up
+    if (params.get('intent') !== 'signup') {
+      const { data } = await supabase.auth.getUser();
+      if (data.user && justCreatedByGoogle(data.user)) {
+        await supabase.auth.signOut();
+        await auth.deleteUser(data.user.id); // its empty workspace goes with it
+        return deny(origin, 'no_account');
+      }
     }
     const result = await validateUserDomainAccess(supabase, origin);
     if ('denied' in result) return result.denied;

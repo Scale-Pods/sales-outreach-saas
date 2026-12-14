@@ -3,12 +3,37 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { HELP_ARTICLES } from '@/lib/email/help-center';
 import { ArrowLeft, BookOpen } from 'lucide-react';
+import { getHelpArticleBySlug } from '@/lib/ai/kb/search';
+import { SafeAiMarkdown } from '@/components/email/SafeAiMarkdown';
 
 export default async function HelpArticlePage(context: { params: Promise<{ slug: string }> }) {
   const params = await context.params;
   const article = HELP_ARTICLES.find((a) => a.slug === params.slug);
+  // Guides not in the email list (voice agents and the rest) come from the knowledge base.
   if (!article) {
-    notFound();
+    const kb = await getHelpArticleBySlug(params.slug);
+    if (!kb) notFound();
+    return (
+      <div className="min-h-screen bg-canvas text-fg">
+        <header className="border-b border-line bg-surface">
+          <div className="max-w-3xl mx-auto px-6 h-14 flex items-center justify-between">
+            <Link href="/help" className="text-xs font-medium text-fg-2 hover:text-fg inline-flex items-center gap-1.5">
+              <ArrowLeft className="w-3.5 h-3.5" />
+              All Collections
+            </Link>
+          </div>
+        </header>
+        <main className="max-w-3xl mx-auto px-6 py-10">
+          <div className="rounded-xl border border-line bg-surface p-6 sm:p-8 space-y-5">
+            <div className="space-y-2 border-b border-line pb-5">
+              <h1 className="text-xl font-semibold text-fg tracking-tight">{kb.title}</h1>
+              <p className="text-sm text-fg-3">{kb.summary}</p>
+            </div>
+            <SafeAiMarkdown content={kb.content_md} />
+          </div>
+        </main>
+      </div>
+    );
   }
 
   return (

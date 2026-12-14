@@ -244,7 +244,8 @@ ${contextBlock}`;
 function parseStructuredFinalResponse(
   rawText: string,
   tier: ClassifiedIntentTier,
-  hasPendingActions: boolean
+  hasPendingActions: boolean,
+  aboutVoice = false
 ): { content: string; nextSteps: string[] } {
   const cleaned = String(rawText || '')
     .replace(/^```json\s*/i, '')
@@ -274,8 +275,9 @@ function parseStructuredFinalResponse(
   }
 
   if (nextSteps.length < 2) {
-    const defaults =
-      tier === 'free_chat'
+    const defaults = aboutVoice
+      ? ['Check my voice setup', 'How do I create an AI agent?', 'Why are my calls not going out?']
+      : tier === 'free_chat'
         ? [
             'Open the relevant dashboard screen',
             'Search Help Center for another setup guide',
@@ -646,7 +648,8 @@ export async function runUnifiedAiTurn(input: UnifiedAiTurnInput): Promise<Unifi
     const { content, nextSteps } = parseStructuredFinalResponse(
       finalRawText,
       activeTier,
-      pendingActions.length > 0
+      pendingActions.length > 0,
+      /^\/dashboard\/voice/.test(String(input.pageContext?.pathname || '')) || /\b(vapi|twilio|voice|calls?|calling|agent)\b/i.test(input.message)
     );
 
     const sources = Array.from(sourcesMap.values());

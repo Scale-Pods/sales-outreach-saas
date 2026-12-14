@@ -5,7 +5,6 @@
 import { HttpError } from "@/lib/platform/api";
 import { SupabaseError, db, eq } from "@/lib/supabase/admin";
 import { mailConfigured, sendMail } from "@/lib/platform/mailer";
-import { legacySupportWebhook, webhookSecret } from "@/lib/voice/engine/config";
 
 const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -152,19 +151,6 @@ export async function notifySupportTeam(id: string, extra: { guideStep?: string 
                 replyTo: t.user_email || undefined,
                 fromName: "ScalePods Support",
             });
-        } else {
-            const hook = legacySupportWebhook();
-            if (hook) {
-                // transition only (no mailer configured): the old n8n support webhook
-                const secret = webhookSecret();
-                const r = await fetch(hook, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json", ...(secret ? { "x-scalepods-secret": secret } : {}) },
-                    body: JSON.stringify({ to: SUPPORT_EMAIL, ticket_id: t.id, ticket_number: t.ticket_number, ref, subject: t.subject, message: t.message, category: t.category, priority: t.priority, source: t.source, page: t.page, guide_step: guideStep, user_email: t.user_email, workspace_id: t.workspace_id, workspace_name: ws, context: ctx, admin_url: links.admin }),
-                    signal: AbortSignal.timeout(10_000),
-                }).catch(() => null);
-                emailed = !!r?.ok;
-            }
         }
         if (emailed) await db.update(`support_tickets?id=${eq(t.id)}`, { emailed_at: new Date().toISOString() }).catch(() => undefined);
         return emailed;

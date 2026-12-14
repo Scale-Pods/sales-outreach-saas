@@ -16,7 +16,7 @@ function randomSecret() {
 
 export function AutomationPanel({ channel, accent }: { channel: Channel; accent: string }) {
     const { draft, set, save, reset, dirty } = useDraft<AutomationConfig>(`${channel}.automation`, defaultAutomation(channel));
-    const [origin, setOrigin] = useState("https://app.scalepods.co");
+    const [origin, setOrigin] = useState("https://sales.scalepods.tech");
     const [testing, setTesting] = useState<string | null>(null);
 
     useEffect(() => setOrigin(window.location.origin), []);
