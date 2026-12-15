@@ -10,6 +10,7 @@ import { ScheduleEditor, scheduleSummary } from "./schedule-editor";
 import type { CallSchedule } from "./schedule-editor";
 import { LeadUpload } from "./lead-upload";
 import { InboundCard, type InboundChoice } from "./inbound-agent";
+import { SheetSync } from "./sheet-sync";
 import { CampaignLeads, EMPTY_FILTERS, STATUS_TONE, type LeadFilters, type LeadRow } from "./campaign-leads";
 import { useDateRange } from "@/components/ui/date-range-picker";
 
@@ -190,6 +191,8 @@ export function CampaignDetail({ id, limits, inboundAgents, onBack }: { id: stri
                     concurrency limit at a time; the next call starts as soon as a line frees up.
                 </div>
             )}
+
+            <SheetSync campaignId={c.id} />
 
             <InboundCard campaignId={c.id} saved={c.inbound} agents={inboundAgents} onSaved={load} />
 

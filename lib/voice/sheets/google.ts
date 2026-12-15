@@ -1,0 +1,213 @@
+/**
+ * Google Sheets access for the voice campaigns, through ONE ScalePods service account.
+ * A customer shares a single sheet with the service account's e-mail (Editor); we can only ever see the
+ * sheets that were shared that way. No customer password or token is stored anywhere.
+ *
+ * Env: GOOGLE_SHEETS_CLIENT_EMAIL, GOOGLE_SHEETS_PRIVATE_KEY (from the service account's JSON key;
+ * the key may hold real line breaks or the literal \n that Vercel / .env files use).
+ * No SDK: a signed JWT is exchanged for a token and the REST API is called directly.
+ */
+import crypto from "crypto";
+import { HttpError } from "@/lib/platform/api";
+
+const SCOPE = "https://www.googleapis.com/auth/spreadsheets";
+/** only files this service account created (used to share the ready-made sheets) */
+const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+const API = "https://sheets.googleapis.com/v4/spreadsheets";
+const DRIVE = "https://www.googleapis.com/drive/v3/files";
+
+export const serviceEmail = () => (process.env.GOOGLE_SHEETS_CLIENT_EMAIL || "").trim();
+const privateKey = () =>
+    (process.env.GOOGLE_SHEETS_PRIVATE_KEY || "")
+        .trim()
+        .replace(/^["']|["']$/g, "")
+        .replace(/\\n/g, "\n");
+export const sheetsConfigured = () => !!serviceEmail() && privateKey().includes("BEGIN PRIVATE KEY");
+
+const b64 = (v: string | Buffer) => Buffer.from(v).toString("base64url");
+
+const cached = new Map<string, { value: string; exp: number }>();
+async function accessToken(scope = SCOPE): Promise<string> {
+    if (!sheetsConfigured()) throw new HttpError(503, "Google Sheets is not set up on this server yet.");
+    const hit = cached.get(scope);
+    if (hit && hit.exp > Date.now() + 60_000) return hit.value;
+    const iat = Math.floor(Date.now() / 1000);
+    const claims = { iss: serviceEmail(), scope, aud: "https://oauth2.googleapis.com/token", iat, exp: iat + 3600 };
+    const unsigned = `${b64(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${b64(JSON.stringify(claims))}`;
+    let signature: string;
+    try {
+        signature = crypto.createSign("RSA-SHA256").update(unsigned).sign(privateKey()).toString("base64url");
+    } catch {
+        throw new HttpError(503, "The Google Sheets key on this server is not valid. Re-paste GOOGLE_SHEETS_PRIVATE_KEY.");
+    }
+    const r = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${unsigned}.${signature}` }),
+        signal: AbortSignal.timeout(15_000),
+    });
+    const j = (await r.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error_description?: string };
+    if (!r.ok || !j.access_token) throw new HttpError(503, `Google rejected the service account (${j.error_description || r.status}).`);
+    cached.set(scope, { value: j.access_token, exp: Date.now() + (j.expires_in ?? 3600) * 1000 });
+    return j.access_token;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** One Sheets API call. Retries Google's "slow down" answers; turns the others into plain messages. */
+async function call<T = any>(path: string, init: { method?: string; body?: unknown; drive?: boolean } = {}): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+        const r = await fetch(`${init.drive ? DRIVE : API}${path}`, {
+            method: init.method || "GET",
+            headers: { Authorization: `Bearer ${await accessToken(init.drive ? DRIVE_SCOPE : SCOPE)}`, ...(init.body ? { "content-type": "application/json" } : {}) },
+            body: init.body ? JSON.stringify(init.body) : undefined,
+            signal: AbortSignal.timeout(30_000),
+        });
+        if (r.ok) return (await r.json().catch(() => ({}))) as T;
+        if ((r.status === 429 || r.status >= 500) && attempt < 3) {
+            await sleep(800 * 2 ** attempt + Math.random() * 400);
+            continue;
+        }
+        const j = (await r.json().catch(() => ({}))) as { error?: { message?: string } };
+        const msg = j.error?.message || "";
+        if (r.status === 401) cached.clear();
+        if (/has not been used|is disabled|accessNotConfigured/i.test(msg)) {
+            throw new HttpError(503, `The Google ${/drive/i.test(msg) ? "Drive" : "Sheets"} API is not enabled for ScalePods' Google project yet.`);
+        }
+        if (init.drive && r.status >= 400 && r.status < 500) {
+            throw new HttpError(400, "Google would not share the sheet with that address. Use the e-mail of your Google account (Gmail or Google Workspace).");
+        }
+        if (!init.drive && r.status === 403 && init.method === "POST" && path === "") {
+            throw new HttpError(503, "Google would not let ScalePods create the sheet. Check that the Google Drive API is enabled for its Google project.");
+        }
+        if (r.status === 403 || r.status === 404) {
+            throw new HttpError(404, `ScalePods can't open this sheet. Share it with ${serviceEmail()} as Editor and check the link.`);
+        }
+        if (/not supported for this document/i.test(msg)) throw new HttpError(400, "That file is an Excel file stored in Drive, not a Google Sheet. Open it and use File → Save as Google Sheets, then use the new link.");
+        if (r.status === 429) throw new HttpError(429, "Google is busy right now. Try again in a minute.");
+        if (r.status === 400 && /Unable to parse range|Range .* exceeds/i.test(msg)) throw new HttpError(400, "That tab or range does not exist in the sheet.");
+        throw new HttpError(502, `Google Sheets: ${msg || r.status}`);
+    }
+}
+
+/** docs.google.com/spreadsheets/d/<id>/edit#gid=<tab>  →  { id, gid } */
+export function parseSheetUrl(raw: string): { id: string; gid: number | null } {
+    let u: URL;
+    try {
+        u = new URL(String(raw || "").trim());
+    } catch {
+        throw new HttpError(400, "Paste the full link of your Google Sheet (docs.google.com/spreadsheets/…).");
+    }
+    const m = u.pathname.match(/^\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/);
+    if (u.protocol !== "https:" || u.hostname !== "docs.google.com" || !m) throw new HttpError(400, "Paste the full link of your Google Sheet (docs.google.com/spreadsheets/…).");
+    const g = (u.hash.match(/gid=(\d+)/) || u.search.match(/gid=(\d+)/))?.[1];
+    return { id: m[1], gid: g != null ? Number(g) : null };
+}
+
+export type TabInfo = { sheetId: number; title: string; index: number };
+export async function getMeta(id: string): Promise<{ title: string; tabs: TabInfo[] }> {
+    const m = await call<any>(`/${id}?fields=properties.title,sheets.properties(sheetId,title,index)`);
+    return { title: m.properties?.title || "Google Sheet", tabs: (m.sheets ?? []).map((s: any) => ({ sheetId: s.properties.sheetId, title: s.properties.title, index: s.properties.index })) };
+}
+
+const q = (tab: string) => `'${tab.replace(/'/g, "''")}'`;
+export const colLetter = (i: number) => {
+    let s = "";
+    for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+    return s;
+};
+
+export async function getValues(id: string, range: string): Promise<string[][]> {
+    const r = await call<{ values?: unknown[][] }>(`/${id}/values/${encodeURIComponent(range)}?valueRenderOption=FORMATTED_VALUE&majorDimension=ROWS`);
+    return (r.values ?? []).map((row) => row.map((c) => String(c ?? "")));
+}
+
+export const tabRange = (tab: string, a1: string) => `${q(tab)}!${a1}`;
+
+/** Writes cells exactly as given (RAW: nothing is turned into a formula or a date). */
+export async function updateCells(id: string, data: { range: string; values: string[][] }[]) {
+    for (let i = 0; i < data.length; i += 400) {
+        await call(`/${id}/values:batchUpdate`, { method: "POST", body: { valueInputOption: "RAW", data: data.slice(i, i + 400) } });
+    }
+}
+
+export async function appendRows(id: string, tab: string, rows: string[][]) {
+    for (let i = 0; i < rows.length; i += 400) {
+        await call(`/${id}/values/${encodeURIComponent(tabRange(tab, "A1"))}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { method: "POST", body: { values: rows.slice(i, i + 400) } });
+    }
+}
+
+/** Adds a tab (or returns the existing one with that name). */
+export async function ensureTab(id: string, title: string): Promise<number> {
+    const meta = await getMeta(id);
+    const have = meta.tabs.find((t) => t.title === title);
+    if (have) return have.sheetId;
+    const r = await call<any>(`/${id}:batchUpdate`, { method: "POST", body: { requests: [{ addSheet: { properties: { title } } }] } });
+    return r.replies?.[0]?.addSheet?.properties?.sheetId;
+}
+
+export async function deleteTab(id: string, sheetId: number) {
+    await call(`/${id}:batchUpdate`, { method: "POST", body: { requests: [{ deleteSheet: { sheetId } }] } });
+}
+
+/** Runs sheet jobs for the same spreadsheet one after another (no two writers racing for the same row). */
+const chains = new Map<string, Promise<unknown>>();
+export function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const next = (chains.get(key) ?? Promise.resolve()).catch(() => undefined).then(fn);
+    chains.set(key, next);
+    next.finally(() => chains.get(key) === next && chains.delete(key)).catch(() => undefined);
+    return next;
+}
+
+/**
+ * A ready-made lead sheet for a campaign: a "Leads" tab with fixed columns (lead details, the agent's own
+ * variables, then the result columns ScalePods fills in) and a short "How to use" tab. Owned by the service
+ * account, so nothing from the customer's Drive is involved; they get Editor access by e-mail.
+ */
+export async function createLeadSheet(opts: { title: string; leadHeaders: string[]; resultHeaders: string[] }): Promise<{ id: string; url: string; tab: string }> {
+    const tab = "Leads";
+    const created = await call<any>("", {
+        method: "POST",
+        body: { properties: { title: opts.title }, sheets: [{ properties: { title: tab, gridProperties: { frozenRowCount: 1, rowCount: 2000, columnCount: Math.max(12, opts.leadHeaders.length + opts.resultHeaders.length) } } }, { properties: { title: "How to use" } }] },
+    });
+    const id = created.spreadsheetId as string;
+    const leadsId = created.sheets[0].properties.sheetId as number;
+    const headers = [...opts.leadHeaders, ...opts.resultHeaders];
+    const resultStart = opts.leadHeaders.length;
+    await updateCells(id, [
+        { range: tabRange(tab, "A1"), values: [headers] },
+        {
+            range: tabRange("How to use", "A1"),
+            values: [
+                ["Your ScalePods lead sheet"],
+                [""],
+                ["1. Add one lead per row in the “Leads” tab. Phone is required: type it with + and the country code, for example +14155550123."],
+                ["2. In ScalePods press “Import from Google Sheet” on your campaign to add the new rows as leads."],
+                ["3. After every call ScalePods fills in the grey columns (status, sentiment, notes, length…) in that lead’s row."],
+                ["4. Keep row 1 as it is: ScalePods finds the columns by their names. You can add your own columns to the right and move rows around."],
+                ["5. Do not rename or delete this sheet’s “Leads” tab."],
+            ],
+        },
+    ]);
+    const grey = { red: 0.9, green: 0.92, blue: 0.95 };
+    const blue = { red: 0.85, green: 0.9, blue: 1 };
+    await call(`/${id}:batchUpdate`, {
+        method: "POST",
+        body: {
+            requests: [
+                // lead columns: blue header; result columns: grey header (filled in by ScalePods)
+                { repeatCell: { range: { sheetId: leadsId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: resultStart }, cell: { userEnteredFormat: { backgroundColor: blue, textFormat: { bold: true } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } },
+                { repeatCell: { range: { sheetId: leadsId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: resultStart, endColumnIndex: headers.length }, cell: { userEnteredFormat: { backgroundColor: grey, textFormat: { bold: true } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } },
+                // phone column stays plain text, so +91… is never turned into a number
+                { repeatCell: { range: { sheetId: leadsId, startRowIndex: 1, endRowIndex: 2000, startColumnIndex: 0, endColumnIndex: 1 }, cell: { userEnteredFormat: { numberFormat: { type: "TEXT" } } }, fields: "userEnteredFormat.numberFormat" } },
+                { updateDimensionProperties: { range: { sheetId: leadsId, dimension: "COLUMNS", startIndex: 0, endIndex: headers.length }, properties: { pixelSize: 150 }, fields: "pixelSize" } },
+            ],
+        },
+    });
+    return { id, url: `https://docs.google.com/spreadsheets/d/${id}/edit`, tab };
+}
+
+/** Gives a Google account Editor access to a sheet this service account owns. No e-mail is sent (the link is shown in the app). */
+export async function shareSheet(id: string, email: string) {
+    await call(`/${id}/permissions?sendNotificationEmail=false`, { method: "POST", drive: true, body: { type: "user", role: "writer", emailAddress: email } });
+}

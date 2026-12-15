@@ -4,6 +4,7 @@ import type { NormalizedCall, Runtime } from "./call-events";
 import { sendCallAlerts } from "./call-alerts";
 import { logRun } from "./shared";
 import { recordLlm } from "@/lib/platform/llm-usage";
+import { syncCallToSheet } from "@/lib/voice/sheets/sync";
 
 /**
  * AI call analysis (was the second half of the n8n "Voice Call Sentiment" workflow).
@@ -388,4 +389,6 @@ export async function analyseCall(src: Source, rt: Runtime, row: Record<string, 
         }),
     ]);
     await db.update(`voice_calls?call_id=${eq(req.call_id)}`, { analysis_lease_until: null }).catch(() => undefined);
+    // the customer's Google Sheet (if connected) gets this lead's result; never affects the call
+    if (result.analysis_status !== "failed") await syncCallToSheet(req.call_id);
 }

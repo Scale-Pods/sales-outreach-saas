@@ -90,6 +90,35 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
             .catch(() => undefined);
     }, [assistantId]);
 
+    // a connected Google Sheet is a second place the leads can come from
+    const [sheet, setSheet] = useState<{ title: string; tab: string | null; url: string } | null>(null);
+    const [sheetKnown, setSheetKnown] = useState(false); // the answer has arrived (and Google Sheets is available)
+    const [sheetBusy, setSheetBusy] = useState(false);
+    useEffect(() => {
+        fetch(`/api/voice/campaigns/${campaignId}/sheet?light=1`, { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+                setSheet(d?.connected ? { title: d.connected.title, tab: d.connected.tab, url: d.connected.url } : null);
+                setSheetKnown(!!d?.configured && !!d?.ready);
+            })
+            .catch(() => undefined);
+    }, [campaignId]);
+    const importFromSheet = async () => {
+        setSheetBusy(true);
+        try {
+            const r = await fetch(`/api/voice/campaigns/${campaignId}/sheet/rows`, { cache: "no-store" });
+            const d = (await r.json().catch(() => ({}))) as { csv?: string; rows?: number; error?: string };
+            if (!r.ok || !d.csv) throw new Error(d.error || `Could not read the sheet (${r.status})`);
+            setText(d.csv);
+            setFileName(`Google Sheet: ${sheet?.title ?? ""}`);
+            setResult(null);
+        } catch (e) {
+            toast("Could not read the Google Sheet", { description: (e as Error).message, tone: "error" });
+        } finally {
+            setSheetBusy(false);
+        }
+    };
+
     const agentVars = leadVariables(agent?.variables ?? []).filter((v) => v !== "call_no");
     const customVars = agentVars.filter((v) => !isStandardLeadVar(v));
     const fields = [...BASE_FIELDS, ...customVars.map((v) => ({ key: v, label: `{{${v}}} (agent variable)`, required: false }))];
@@ -250,6 +279,38 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
                     <Select value={cc} onChange={(e) => setCc(e.target.value)} options={COUNTRIES} />
                 </Field>
             </div>
+
+            {!text && sheet && (
+                <div className="glass-inset flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
+                    <div className="min-w-0">
+                        <p className="text-[13px] font-semibold text-fg">…or use your Google Sheet</p>
+                        <p className="truncate text-[12px]" style={{ color: "var(--text-3)" }}>
+                            {sheet.title}{sheet.tab ? ` · tab “${sheet.tab}”` : ""}. Add leads in the sheet, then import them here. Call results are written back to the same sheet.
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        <a href={sheet.url} target="_blank" rel="noreferrer" className="sp-btn sp-btn-ghost">
+                            Open the sheet
+                        </a>
+                        <Button variant="secondary" icon={FileSpreadsheet} loading={sheetBusy} onClick={importFromSheet}>
+                            Import from Google Sheet
+                        </Button>
+                    </div>
+                </div>
+            )}
+            {!text && !sheet && sheetKnown && (
+                <div className="glass-inset flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
+                    <div className="min-w-0">
+                        <p className="text-[13px] font-semibold text-fg">…or work in a Google Sheet</p>
+                        <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
+                            We create a ready-made sheet with the right columns and share it with you. Add your leads there, and every call&apos;s result (status, sentiment, notes) shows up in it.
+                        </p>
+                    </div>
+                    <Button variant="secondary" icon={FileSpreadsheet} onClick={() => document.getElementById("sheet-card")?.scrollIntoView({ behavior: "smooth", block: "center" })}>
+                        Create my Google Sheet
+                    </Button>
+                </div>
+            )}
 
             {!text && (
                 <Field label="…or paste rows (first line = column names)">

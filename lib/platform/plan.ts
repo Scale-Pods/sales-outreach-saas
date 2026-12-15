@@ -76,7 +76,7 @@ export async function leadsUsed(id: string, l: TierLimits) {
     return rows.reduce((n, r) => n + (Number(r.metadata?.count) || 0), 0);
 }
 
-export async function recordUsage(workspaceId: string, action: "voice.leads_added" | "voice.ai_rewrite", who: { userId?: string | null; email?: string }, metadata: Record<string, unknown> = {}) {
+export async function recordUsage(workspaceId: string, action: "voice.leads_added" | "voice.ai_rewrite" | "voice.sheet_created", who: { userId?: string | null; email?: string }, metadata: Record<string, unknown> = {}) {
     await db
         .insert("audit_logs", { workspace_id: workspaceId, actor_user_id: who.userId || null, actor_email: who.email || null, action, resource_type: "plan_usage", resource_id: null, metadata })
         .catch((e) => console.error("[plan] could not record usage", action, (e as Error).message));
