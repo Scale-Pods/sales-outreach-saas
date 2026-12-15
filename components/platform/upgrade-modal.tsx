@@ -78,7 +78,7 @@ export function UpgradeModalHost() {
 
     return (
         <Dialog open={open} onOpenChange={setOpen}>
-            <DialogContent className="z-[60] max-w-6xl bg-[#141821] pb-24 text-slate-100 border border-white/[0.08] shadow-2xl">
+            <DialogContent overlayClassName="z-[540]" className="z-[550] max-w-6xl bg-surface pb-24 text-fg border shadow-2xl" style={{ borderColor: "var(--line)" }}>
                 <DialogHeader>
                     <DialogTitle>{done ? "Plan upgraded" : "Choose a plan"}</DialogTitle>
                     <DialogDescription>

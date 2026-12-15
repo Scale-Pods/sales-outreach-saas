@@ -190,6 +190,8 @@ export function CampaignDetail({ id, limits, inboundAgents, onBack }: { id: stri
                         onDone={() => {
                             setShowUpload(false);
                             load();
+                            // the new leads are in the list further down: bring it into view once the page has settled
+                            setTimeout(() => document.getElementById("sp-leads-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 700);
                             window.dispatchEvent(new Event("sp:server-creds")); // the setup guide re-checks now
                         }}
                     />
@@ -208,7 +210,7 @@ export function CampaignDetail({ id, limits, inboundAgents, onBack }: { id: stri
 
             <InboundCard campaignId={c.id} saved={c.inbound} agents={inboundAgents} onSaved={load} />
 
-            <div data-guide="watch">
+            <div id="sp-leads-list" className="scroll-mt-20" data-guide="watch">
                 <CampaignLeads leads={leads} matching={data.matching} total={total} active={active} filters={filters} onFilters={setFilters} loading={stale} />
             </div>
 

@@ -1297,3 +1297,20 @@ input[type="number"]::-webkit-outer-spin-button {
 @media (max-width: 639px) {
   body.sp-guide-open main { padding-bottom: 52dvh; }
 }
+
+
+/* ─── LIGHT THEME: panels written with fixed dark colours (email contact drawer, setup guide…) ─── */
+html:not(.dark) .bg-\[\#141821\],
+html:not(.dark) .bg-\[\#0E1117\] { background-color: rgb(var(--surface)) !important; }
+html:not(.dark) .bg-\[\#0E1117\]\/70 { background-color: rgb(var(--surface) / 0.85) !important; }
+html:not(.dark) .bg-\[\#06070B\] { background-color: rgb(var(--surface-2)) !important; }
+html:not(.dark) .bg-\[\#06070B\]\/40 { background-color: rgb(var(--canvas) / 0.6) !important; }
+html:not(.dark) .hover\:bg-\[\#1C212C\]:hover { background-color: rgb(var(--surface-3)) !important; }
+html:not(.dark) .text-slate-100,
+html:not(.dark) .text-slate-200 { color: rgb(var(--fg)) !important; }
+html:not(.dark) .text-slate-300,
+html:not(.dark) .text-zinc-300 { color: rgb(var(--fg-2)) !important; }
+html:not(.dark) .text-zinc-400,
+html:not(.dark) .text-zinc-500 { color: rgb(var(--fg-3)) !important; }
+html:not(.dark) .border-white\/\[0\.08\] { border-color: var(--line) !important; }
+html:not(.dark) .placeholder-zinc-500::placeholder { color: rgb(var(--fg-4)) !important; }
