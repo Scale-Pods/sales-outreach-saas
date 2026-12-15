@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Receipt, RefreshCw } from "lucide-react";
-import { Button, Card, Field, Select, fmtDate } from "@/components/saas/ui";
-import { TWILIO_PER_MIN, analysisCostPerCall, usd } from "@/lib/voice/setup/cost-estimates";
+import { Receipt } from "lucide-react";
+import { Card, Field, Select } from "@/components/saas/ui";
+import { TWILIO_PER_MIN, usd } from "@/lib/voice/setup/cost-estimates";
 import { useCosts } from "./cost-panel";
 
-const money = (n: number) => (n ? usd(n) : "$0");
 const range = (a: number, b: number) => (a === b ? usd(a) : `${usd(a)} – ${usd(b)}`);
 
 /** Vapi's published per-minute rates (vapi.ai/pricing calculator: Deepgram, OpenAI, ElevenLabs), low – high. */
@@ -24,6 +23,10 @@ type Rates = { country?: string; low: number | null; high: number | null; items:
 /** What one call by this agent costs, per minute: Vapi, Twilio by country, and all together. Real calls show the measured figure. */
 export function AgentCost({ agentId }: { agentId: string }) {
     const [round, setRound] = useState(0);
+    useEffect(() => {
+        const timer = setInterval(() => !document.hidden && setRound((r) => r + 1), 30_000); // follows new calls
+        return () => clearInterval(timer);
+    }, []);
     const { data: d, error } = useCosts(`/api/voice/costs?range=all&agent=${agentId}&r=${round}`);
     const t = d?.totals;
     const last = d?.recent[0];
@@ -65,9 +68,11 @@ export function AgentCost({ agentId }: { agentId: string }) {
     const approx = TWILIO_PER_MIN.find((x) => x.code === country) ?? TWILIO_PER_MIN[0];
     const twLow = countries ? rates?.low ?? null : approx.perMin;
     const twHigh = countries ? rates?.high ?? null : approx.perMin;
-    const ai = analysisCostPerCall("claude-sonnet-5-5") ?? 0;
-    const totalLow = twLow === null ? null : VAPI_LOW + twLow;
-    const totalHigh = twHigh === null ? null : VAPI_HIGH + twHigh;
+    const mins = t?.minutes ?? 0;
+    const vapiPerMin = t && t.calls > 0 && mins > 0 ? t.vapi / mins : null;
+    const lastPerMin = last && last.seconds >= 5 ? last.vapi / (last.seconds / 60) : null;
+    const total =
+        twLow === null ? null : vapiPerMin !== null ? { low: vapiPerMin + twLow, high: vapiPerMin + (twHigh ?? twLow) } : { low: VAPI_LOW + twLow, high: VAPI_HIGH + (twHigh ?? twLow) };
 
     const line = (label: string, value: string, bold = false) => (
         <div className={`flex items-center justify-between gap-3 text-[13px] ${bold ? "border-t border-line pt-1.5 font-semibold" : ""}`}>
@@ -75,23 +80,30 @@ export function AgentCost({ agentId }: { agentId: string }) {
             <span className="font-medium tabular-nums text-fg">{value}</span>
         </div>
     );
-    const mins = t?.minutes ?? 0;
-    const measured = (v: number | undefined) => (mins > 0 && v !== undefined ? v / mins : null);
 
     return (
-        <Card title="Cost of this agent" description="What one call costs you per minute at Vapi and Twilio, and all together." icon={Receipt} accent="#8B5CF6">
+        <Card title="Cost of this agent" description="What a minute of calling costs you: Vapi (from your real calls) and Twilio." icon={Receipt} accent="#8B5CF6">
             <div className="space-y-4">
                 <div>
                     <p className="mb-1.5 text-[12px] font-semibold uppercase tracking-wide text-fg-3">Vapi · per minute</p>
                     <div className="glass-inset space-y-1.5 rounded-xl p-3">
-                        {VAPI_ROWS.map((r) => {
-                            const m = measured(t?.parts?.[r.key]);
-                            return line(r.label, m !== null ? `${usd(m)} measured` : range(r.low, r.high));
-                        })}
-                        {line("Vapi total per minute", mins > 0 && t ? `${usd(t.vapi / mins)} measured` : range(VAPI_LOW, VAPI_HIGH), true)}
+                        {vapiPerMin !== null && t ? (
+                            <>
+                                {VAPI_ROWS.map((r) => line(r.label, usd((t.parts?.[r.key] ?? 0) / mins)))}
+                                {line("Vapi per minute (average)", usd(vapiPerMin), true)}
+                                {lastPerMin !== null && line(`Last call · ${Math.round(last!.seconds)}s`, `${usd(lastPerMin)} / min`)}
+                            </>
+                        ) : (
+                            <>
+                                {line("Vapi per minute", range(VAPI_LOW, VAPI_HIGH), true)}
+                                <p className="text-[11.5px] text-fg-3">Not measured yet: this is Vapi&apos;s published range for its default model and voice.</p>
+                            </>
+                        )}
                     </div>
                     <p className="mt-1.5 text-[11px] text-fg-3">
-                        {mins > 0 ? "Measured from your real calls on this agent." : "Vapi's published rates for its default providers."} Vapi also shows this agent&apos;s exact cost per minute on its assistant page in the Vapi dashboard.
+                        {vapiPerMin !== null
+                            ? `Taken from Vapi's cost on your ${t!.calls} call${t!.calls === 1 ? "" : "s"} with this agent, so a more expensive model or voice shows up here. It updates as calls go out.`
+                            : "Place a test call: the exact cost per minute of this agent's model and voice then appears here from Vapi."}
                     </p>
                 </div>
 
@@ -119,42 +131,11 @@ export function AgentCost({ agentId }: { agentId: string }) {
                 </div>
 
                 <div>
-                    <p className="mb-1.5 text-[12px] font-semibold uppercase tracking-wide text-fg-3">All together</p>
+                    <p className="mb-1.5 text-[12px] font-semibold uppercase tracking-wide text-fg-3">Per minute together</p>
                     <div className="glass-inset space-y-1.5 rounded-xl p-3">
-                        {line("Per minute (Vapi + Twilio)", totalLow === null ? "—" : range(totalLow, totalHigh ?? totalLow), true)}
-                        {totalLow !== null && line("2-minute call", range(2 * totalLow + ai, 2 * (totalHigh ?? totalLow) + ai))}
-                        {totalLow !== null && line("5-minute call", range(5 * totalLow + ai, 5 * (totalHigh ?? totalLow) + ai))}
+                        {line("Vapi + Twilio", total === null ? "—" : range(total.low, total.high), true)}
                     </div>
-                    <p className="mt-1.5 text-[11px] text-fg-3">Calls include about {usd(ai)} for the AI call analysis on your own key. Voicemails and unanswered calls cost less.</p>
                 </div>
-
-                {error ? (
-                    <p className="text-[12px] text-fg-3">Could not load your real calls: {error}</p>
-                ) : t && t.calls > 0 ? (
-                    <div className="space-y-2 border-t border-line pt-3">
-                        <p className="text-[13px] text-fg-2">
-                            Your real calls: <b className="text-[16px] tabular-nums text-fg">{money(t.perCall)}</b> per call · {money(t.perMinute)} per talk minute, from {t.calls} call{t.calls === 1 ? "" : "s"}
-                        </p>
-                        {last && (
-                            <div className="glass-inset space-y-1 rounded-xl p-3">
-                                <p className="text-[12px] font-semibold text-fg">Last call · {fmtDate(last.at)} · {Math.round(last.seconds)}s{last.test ? " · test" : ""}</p>
-                                {line("Vapi (AI voice)", money(last.vapi))}
-                                {line("Twilio (phone line)", last.twilio === null ? (last.phone ? "Not priced yet" : "No phone line") : money(last.twilio))}
-                                {line("Call analysis (your AI key)", money(last.ai))}
-                                {line("Total", money(last.total), true)}
-                            </div>
-                        )}
-                        <Button variant="ghost" size="sm" icon={RefreshCw} onClick={() => setRound(round + 1)}>Refresh</Button>
-                        <p className="text-[11px] text-fg-3">A new call shows here about a minute after it ends; Twilio can take a few minutes more to price it.</p>
-                    </div>
-                ) : (
-                    d && (
-                        <div className="flex items-center gap-3 border-t border-line pt-3">
-                            <p className="text-[12px] text-fg-3">No calls yet. Place a test call to see the measured figure.</p>
-                            <Button variant="ghost" size="sm" icon={RefreshCw} onClick={() => setRound(round + 1)}>Refresh</Button>
-                        </div>
-                    )
-                )}
             </div>
         </Card>
     );
