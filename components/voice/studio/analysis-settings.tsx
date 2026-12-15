@@ -176,17 +176,6 @@ export function AnalysisSettingsPanel({ agents }: { agents: VoiceAgent[] }) {
                 </div>
             </div>
 
-            <Card title="Where results go" description="Results always appear in Calls & sentiment. Optionally post them to your own tools too." icon={Webhook} accent="#F59E0B">
-                <div className="grid gap-4 md:grid-cols-2">
-                    <Field label="Positive-call alert webhook" hint="POSTed when a call is classified with a positive label — e.g. a Slack, Zapier or Make webhook.">
-                        <Input mono value={draft.alertWebhookUrl} placeholder="https://hooks.zapier.com/…" onChange={(e) => set({ alertWebhookUrl: e.target.value })} />
-                    </Field>
-                    <Field label="CRM webhook (every call)" hint="POSTed for every analysed call — e.g. a Zoho Flow / Zapier webhook that updates the lead in Zoho CRM.">
-                        <Input mono value={draft.crmWebhookUrl} placeholder="https://flow.zoho.com/…" onChange={(e) => set({ crmWebhookUrl: e.target.value })} />
-                    </Field>
-                </div>
-            </Card>
-
             {!api.vapiConnected && <Callout tone="amber">Connect Vapi (Vapi setup tab) so these settings can be pushed to your agents.</Callout>}
 
             <SaveBar

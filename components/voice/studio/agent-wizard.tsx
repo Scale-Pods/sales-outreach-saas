@@ -646,14 +646,6 @@ function AnalysisStep({ row, upAnalysis, flush }: { row: Row; upAnalysis: (p: Pa
                                 </p>
                             </div>
                         </fieldset>
-                        <fieldset disabled={!webhooks} className="space-y-4 disabled:opacity-60">
-                        <Field label="Positive-call alert webhook" hint="Fires right after a positive call.">
-                            <Input defaultValue={a.alert_webhook_url ?? ""} placeholder="https://hooks.zapier.com/…" onBlur={(e) => upAnalysis({ alert_webhook_url: e.target.value || null })} />
-                        </Field>
-                        <Field label="CRM webhook (every analysed call)">
-                            <Input defaultValue={a.crm_webhook_url ?? ""} placeholder="https://…" onBlur={(e) => upAnalysis({ crm_webhook_url: e.target.value || null })} />
-                        </Field>
-                        </fieldset>
                         <NotPickedSection a={a} upAnalysis={upAnalysis} />
                         <Callout tone="slate">
                             Each analysed call gets: <b>sentiment</b>, <b>lead status</b>, a <b>5–6 line note</b>, next action, interest score, voicemail / AI-screener / gatekeeper flags. A real conversation (picked up by the lead and longer than your set time) marks the lead as <b>contacted</b>, so it is never called again.
