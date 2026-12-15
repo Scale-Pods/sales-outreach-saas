@@ -2,7 +2,7 @@ import crypto from "crypto";
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { getCampaign } from "@/lib/voice/campaigns/campaigns";
-import { createLeadSheet, deleteTab, ensureTab, getMeta, getValues, parseSheetUrl, serviceEmail, shareSheet, sheetsConfigured, tabRange, updateCells } from "@/lib/voice/sheets/google";
+import { createLeadSheet, trashSheet, deleteTab, ensureTab, getMeta, getValues, parseSheetUrl, serviceEmail, shareSheet, sheetsConfigured, tabRange, updateCells } from "@/lib/voice/sheets/google";
 import { isStandardLeadVar, leadVariables } from "@/lib/voice/agents/agent";
 import { recordUsage } from "@/lib/platform/plan";
 import { FIELD_KEYS, SHEET_FIELDS, configOf, ensureColumns, readHeaders } from "@/lib/voice/sheets/sync";
@@ -164,12 +164,19 @@ export const PUT = handle(async (req, ctx: Ctx) => {
     return { ok: true };
 });
 
-export const DELETE = handle(async (_req, ctx: Ctx) => {
+/** Disconnects the sheet. With ?delete=1 a ready-made sheet (one ScalePods created) is also moved to Google's trash; a customer's own sheet is never deleted. */
+export const DELETE = handle(async (req, ctx: Ctx) => {
     const s = await requireRealWorkspace();
     const c = await getCampaign(s.workspaceId, (await ctx.params).id);
     if (!("sheet_id" in c)) return { ok: true };
+    let deleted = false;
+    if (new URL(req.url).searchParams.get("delete") === "1") {
+        if (!c.sheet_managed || !c.sheet_id) throw new HttpError(400, "Only a ready-made sheet can be deleted here. Your own sheet stays in your Drive: disconnect it instead.");
+        await trashSheet(c.sheet_id); // fails loudly: the link is kept so you can try again
+        deleted = true;
+    }
     await db.update(`campaigns?id=${eq(c.id)}`, clear);
-    return { ok: true };
+    return { ok: true, deleted };
 });
 
 async function dropVerifyTab(id?: string) {

@@ -103,6 +103,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
             })
             .catch(() => undefined);
     }, [campaignId]);
+    const [auto, setAuto] = useState(false);
     const importFromSheet = async () => {
         setSheetBusy(true);
         try {
@@ -112,6 +113,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
             setText(d.csv);
             setFileName(`Google Sheet: ${sheet?.title ?? ""}`);
             setResult(null);
+            setAuto(true); // the sheet's columns are matched by name and the leads are added straight away
         } catch (e) {
             toast("Could not read the Google Sheet", { description: (e as Error).message, tone: "error" });
         } finally {
@@ -219,7 +221,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
     const phoneSample = map.phone ? body[0]?.[Number(map.phone)] ?? "" : "";
     const excelBroke = body.some((r) => map.phone && SCIENTIFIC.test(r[Number(map.phone)] ?? ""));
 
-    const upload = async () => {
+    const upload = async (): Promise<void> => {
         if (!map.phone) return toast("Choose which column has the phone number", { tone: "error" });
         setBusy(true);
         try {
@@ -243,6 +245,23 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
             setBusy(false);
         }
     };
+
+    // one click from the sheet: once its columns are matched, add the leads without another step
+    useEffect(() => {
+        if (!auto || !header.length) return;
+        setAuto(false);
+        if (map.phone && body.length && !busy) void upload();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [auto, map, text]);
+    // the "Add leads from the sheet" button in the Google Sheet card
+    useEffect(() => {
+        const go = () => {
+            if (sheet) void importFromSheet();
+        };
+        window.addEventListener("sp:import-sheet", go);
+        return () => window.removeEventListener("sp:import-sheet", go);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [sheet, campaignId]);
 
     return (
         <div className="space-y-4">
@@ -284,11 +303,11 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
             </div>
 
             {!text && sheet && (
-                <div data-guide="leads-template leads-upload" className="glass-inset flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
+                <div data-guide="leads-template leads-upload sheet-fill sheet-import" className="glass-inset flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
                     <div className="min-w-0">
                         <p className="text-[13px] font-semibold text-fg">Option B · Use your Google Sheet</p>
                         <p className="truncate text-[12px]" style={{ color: "var(--text-3)" }}>
-                            {sheet.title}{sheet.tab ? ` · tab “${sheet.tab}”` : ""}. Add leads in the sheet, then import them here. Call results are written back to the same sheet.
+                            {sheet.title}{sheet.tab ? ` · tab “${sheet.tab}”` : ""}. Step 1: add your leads in the sheet. Step 2: press “Add leads from the sheet”. Leads already added are skipped. Call results are written back to the same sheet.
                         </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -296,7 +315,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
                             Open the sheet
                         </a>
                         <Button variant="secondary" icon={FileSpreadsheet} loading={sheetBusy} onClick={importFromSheet}>
-                            Import from Google Sheet
+                            Add leads from the sheet
                         </Button>
                     </div>
                 </div>

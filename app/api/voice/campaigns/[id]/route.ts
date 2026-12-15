@@ -3,6 +3,7 @@ import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { storedCredential } from "@/lib/voice/vapi/server";
 import { db, eq } from "@/lib/supabase/admin";
 import { assertCanLaunch } from "@/lib/platform/plan";
+import { trashSheet } from "@/lib/voice/sheets/google";
 import { restoreNumber } from "@/lib/voice/campaigns/inbound";
 import { getCampaign, parseSchedule, planLimits, toScheduleView, writeSteps } from "@/lib/voice/campaigns/campaigns";
 
@@ -137,6 +138,8 @@ export const DELETE = handle(async (_req, ctx: Ctx) => {
     if (live.length) throw new HttpError(409, "A call from this campaign is live — pause it and wait for the call to end.");
     // give the number back to the outbound agent; a Vapi problem must not block the delete
     if (c.voice_inbound_assistant_id && c.voice_phone_number_id) await restoreNumber(s.workspaceId, c.voice_phone_number_id, c.voice_assistant_id).catch(() => undefined);
+    // a ready-made Google Sheet goes to the trash with its campaign (a customer's own sheet is never touched); never blocks the delete
+    if (c.sheet_managed && c.sheet_id) await trashSheet(c.sheet_id).catch(() => undefined);
     await db.remove(`campaigns?id=${eq(c.id)}`);
     return { ok: true };
 });

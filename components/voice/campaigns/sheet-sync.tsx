@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Copy, ExternalLink, RefreshCw, Sheet, Unplug } from "lucide-react";
+import { CheckCircle2, Copy, ExternalLink, RefreshCw, Sheet, Trash2, Unplug, Upload } from "lucide-react";
 import { confirmDialog } from "@/components/platform/dialogs";
 import { Badge, Button, Callout, Card, Checkbox, Field, Input, Select, toast } from "@/components/saas/ui";
 
@@ -137,12 +137,30 @@ export function SheetSync({ campaignId }: { campaignId: string }) {
         }
     };
 
+    const removeSheet = async () => {
+        if (!(await confirmDialog({ title: "Delete this Google Sheet?", description: "The sheet is moved to the trash for you and everyone it is shared with (Google keeps it there for 30 days). The leads already added to ScalePods are kept. Calls stop writing results to it.", confirmLabel: "Delete sheet", danger: true }))) return;
+        setBusy("delete");
+        try {
+            const r = await api(campaignId, "?delete=1", { method: "DELETE" });
+            const d = (await r.json().catch(() => ({}))) as { error?: string };
+            if (!r.ok) throw new Error(d.error || `Could not delete the sheet (${r.status})`);
+            setUrl("");
+            setCode("");
+            toast("Google Sheet deleted", { description: "It is in your Google Drive trash for 30 days." });
+            await load();
+        } catch (e) {
+            fail("Could not delete the sheet", e);
+        } finally {
+            setBusy(null);
+        }
+    };
+
     if (!st) return null;
     const c = st.connected;
     const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => toast("Copied"), () => undefined);
 
     const head = (
-        <div id="sheet-card" data-guide="leads-template leads-upload">
+        <div id="sheet-card" data-guide="leads-template leads-upload sheet-fill sheet-import sheet-results">
         <Card title="Google Sheet" description="Import leads from your sheet and see every call's result in it: status, sentiment, notes and more." icon={Sheet} accent="#10B981">
             {!st.configured ? (
                 <Callout tone="amber" title="Not available yet">Google Sheets is being set up on this server. It will appear here shortly.</Callout>
@@ -225,12 +243,15 @@ export function SheetSync({ campaignId }: { campaignId: string }) {
                             </a>
                             <Badge tone={c.writeback ? "green" : "slate"}>{c.writeback ? "Writing results" : "Import only"}</Badge>
                         </div>
-                        <Button size="sm" variant="ghost" icon={Unplug} loading={busy === "disconnect"} onClick={disconnect}>Disconnect</Button>
+                        <div className="flex flex-wrap gap-1.5">
+                            <Button size="sm" variant="ghost" icon={Unplug} loading={busy === "disconnect"} onClick={disconnect}>Disconnect</Button>
+                            {c.managed && <Button size="sm" variant="ghost" icon={Trash2} loading={busy === "delete"} onClick={removeSheet}>Delete sheet</Button>}
+                        </div>
                     </div>
 
                     {c.managed && (
                         <Callout tone="blue" title="Your ready-made sheet">
-                            Add your leads in the blue columns. ScalePods fills in the grey columns after every call. Keep row 1 as it is: columns are found by their names, and you can add your own columns to the right. The sheet is yours to edit; use File → Make a copy if you want one in your own Drive.
+                            <b>How to use it:</b> 1) Add your leads in the blue columns (row 2 is only an example and is never added). 2) Press “Add leads from the sheet” below. 3) Press Launch. ScalePods then fills in the grey columns after every call.<br /> Keep row 1 as it is: columns are found by their names, and you can add your own columns to the right. The sheet is yours to edit; use File → Make a copy if you want one in your own Drive.
                         </Callout>
                     )}
                     {c.problem && <Callout tone="red" title="Can't reach the sheet">{c.problem}</Callout>}
@@ -287,9 +308,10 @@ export function SheetSync({ campaignId }: { campaignId: string }) {
 
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <p className="text-[11.5px]" style={{ color: "var(--text-3)" }}>
-                            {c.syncedAt ? `Last updated ${new Date(c.syncedAt).toLocaleString()}` : "No call has been written to the sheet yet."} Importing leads: use “Upload leads” and choose the Google Sheet.
+                            {c.syncedAt ? `Last updated ${new Date(c.syncedAt).toLocaleString()}` : "No call has been written to the sheet yet."}
                         </p>
                         <div className="flex flex-wrap gap-2">
+                            <Button variant="secondary" icon={Upload} onClick={() => window.dispatchEvent(new Event("sp:import-sheet"))}>Add leads from the sheet</Button>
                             {c.writeback && !dirty && (
                                 <Button variant="ghost" icon={RefreshCw} loading={busy === "sync"} onClick={syncPast}>Update sheet with past calls</Button>
                             )}

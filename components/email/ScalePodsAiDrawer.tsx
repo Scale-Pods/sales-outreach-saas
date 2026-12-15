@@ -1,5 +1,6 @@
 'use client';
 
+import { openUpgrade } from '@/components/platform/upgrade-modal';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
@@ -179,6 +180,10 @@ export function ScalePodsAiDrawer({
     (rawRoute: string) => {
       const check = sanitizeMarkdownHref(rawRoute);
       if (!check.safe) return;
+      if (check.href.split(/[?#]/)[0] === '/dashboard/billing' && !window.location.pathname.startsWith('/dashboard/billing')) {
+        openUpgrade();
+        return;
+      }
       const isOnEmailPage =
         typeof window !== 'undefined' && window.location.pathname.startsWith('/dashboard/email');
 

@@ -35,6 +35,18 @@ export function CampaignDetail({ id, limits, inboundAgents, onBack }: { id: stri
     const { records: aiCreds, loaded: credsLoaded } = useCredentials();
     const hasAiKey = !!(aiCreds.anthropic || aiCreds.openai);
     const [showUpload, setShowUpload] = useState(false);
+    // "Add leads from the sheet" in the Google Sheet card: make sure the upload area is there, then run it
+    useEffect(() => {
+        const on = (e: Event) => {
+            if ((e as CustomEvent).detail?.again) return;
+            if (!document.getElementById("sp-lead-upload")) {
+                setShowUpload(true);
+                setTimeout(() => window.dispatchEvent(new CustomEvent("sp:import-sheet", { detail: { again: true } })), 1000);
+            }
+        };
+        window.addEventListener("sp:import-sheet", on);
+        return () => window.removeEventListener("sp:import-sheet", on);
+    }, []);
     const [editing, setEditing] = useState<CallSchedule | null>(null);
     const [filters, setFilters] = useState<LeadFilters>(EMPTY_FILTERS);
     const [search, setSearch] = useState("");
@@ -169,7 +181,7 @@ export function CampaignDetail({ id, limits, inboundAgents, onBack }: { id: stri
             </div>
 
             {(showUpload || !total) && (
-                <div>
+                <div id="sp-lead-upload">
                 <Card title="Upload leads" description="Each lead gets its call_1…call_N scheduled the moment it is added." icon={Upload} accent={ACCENT}>
                     <LeadUpload
                         campaignId={c.id}

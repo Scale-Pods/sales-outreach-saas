@@ -17,9 +17,13 @@ import { HttpError } from "@/lib/platform/api";
 const SCOPE = "https://www.googleapis.com/auth/spreadsheets";
 /** only files this service account created (used to share the ready-made sheets) */
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+/** moving a sheet to the trash (the service account only ever sees what was shared with it) */
+const DRIVE_FULL_SCOPE = "https://www.googleapis.com/auth/drive";
 const API = "https://sheets.googleapis.com/v4/spreadsheets";
 const DRIVE = "https://www.googleapis.com/drive/v3/files";
 
+/** the fake number in the example row of every ready-made sheet */
+export const EXAMPLE_PHONE_DIGITS = "14155550123";
 export const serviceEmail = () => (process.env.GOOGLE_SHEETS_CLIENT_EMAIL || "").trim();
 /** the Shared Drive id; a pasted drive.google.com/drive/folders/<id> link works too */
 const sharedDriveId = () => {
@@ -67,11 +71,11 @@ async function accessToken(scope = SCOPE, sub = ""): Promise<string> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** One Sheets API call. Retries Google's "slow down" answers; turns the others into plain messages. */
-async function call<T = any>(path: string, init: { method?: string; body?: unknown; drive?: boolean; sub?: string; raw?: boolean } = {}): Promise<T> {
+async function call<T = any>(path: string, init: { method?: string; body?: unknown; drive?: boolean; sub?: string; raw?: boolean; scope?: string } = {}): Promise<T> {
     for (let attempt = 0; ; attempt++) {
         const r = await fetch(`${init.drive ? DRIVE : API}${path}`, {
             method: init.method || "GET",
-            headers: { Authorization: `Bearer ${await accessToken(init.drive ? DRIVE_SCOPE : SCOPE, init.sub)}`, ...(init.body ? { "content-type": "application/json" } : {}) },
+            headers: { Authorization: `Bearer ${await accessToken(init.scope ?? (init.drive ? DRIVE_SCOPE : SCOPE), init.sub)}`, ...(init.body ? { "content-type": "application/json" } : {}) },
             body: init.body ? JSON.stringify(init.body) : undefined,
             signal: AbortSignal.timeout(30_000),
         });
@@ -214,15 +218,19 @@ export async function createLeadSheet(opts: { title: string; leadHeaders: string
     });
     const headers = [...opts.leadHeaders, ...opts.resultHeaders];
     const resultStart = opts.leadHeaders.length;
+    // one example row, so it is clear what a lead looks like (never imported: see EXAMPLE_PHONE_DIGITS)
+    const example = opts.leadHeaders.map((h) => ({ phone: "+14155550123", "first name": "Example", "last name": "Person", email: "example@example.com", company: "Example Co", "job title": "Delete this row" })[h.trim().toLowerCase()] ?? "");
     await updateCells(id, [
         { range: tabRange(tab, "A1"), values: [headers] },
+        { range: tabRange(tab, "A2"), values: [example] },
         {
             range: tabRange("How to use", "A1"),
             values: [
                 ["Your ScalePods lead sheet"],
                 [""],
                 ["1. Add one lead per row in the “Leads” tab. Phone is required: type it with + and the country code, for example +14155550123."],
-                ["2. In ScalePods press “Import from Google Sheet” on your campaign to add the new rows as leads."],
+                ["2. In ScalePods press “Add leads from the sheet” on your campaign to add the new rows as leads."],
+                ["   Row 2 is only an example (a fake +1 415 555 0123 number): it is never imported, so overwrite or delete it."],
                 ["3. After every call ScalePods fills in the grey columns (status, sentiment, notes, length…) in that lead’s row."],
                 ["4. Keep row 1 as it is: ScalePods finds the columns by their names. You can add your own columns to the right and move rows around."],
                 ["5. Do not rename or delete this sheet’s “Leads” tab."],
@@ -240,11 +248,27 @@ export async function createLeadSheet(opts: { title: string; leadHeaders: string
                 { repeatCell: { range: { sheetId: leadsId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: resultStart, endColumnIndex: headers.length }, cell: { userEnteredFormat: { backgroundColor: grey, textFormat: { bold: true } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } },
                 // phone column stays plain text, so +91… is never turned into a number
                 { repeatCell: { range: { sheetId: leadsId, startRowIndex: 1, endRowIndex: 2000, startColumnIndex: 0, endColumnIndex: 1 }, cell: { userEnteredFormat: { numberFormat: { type: "TEXT" } } }, fields: "userEnteredFormat.numberFormat" } },
+                // the example row looks like an example: grey italic text
+                { repeatCell: { range: { sheetId: leadsId, startRowIndex: 1, endRowIndex: 2, startColumnIndex: 0, endColumnIndex: resultStart }, cell: { userEnteredFormat: { textFormat: { italic: true, foregroundColor: { red: 0.5, green: 0.5, blue: 0.55 } } } }, fields: "userEnteredFormat.textFormat" } },
                 { updateDimensionProperties: { range: { sheetId: leadsId, dimension: "COLUMNS", startIndex: 0, endIndex: headers.length }, properties: { pixelSize: 150 }, fields: "pixelSize" } },
             ],
         },
     });
     return { id, url: `https://docs.google.com/spreadsheets/d/${id}/edit`, tab };
+}
+
+/**
+ * Moves a ready-made sheet to the trash (Google keeps it there for 30 days). Only for sheets ScalePods created:
+ * a customer's own sheet is never touched. Already gone counts as done.
+ */
+export async function trashSheet(id: string) {
+    const delegated = !sharedDriveId() && !!ownerUser();
+    try {
+        await call(`/${id}?supportsAllDrives=true`, { method: "PATCH", drive: true, raw: true, sub: delegated ? ownerUser() : undefined, scope: delegated ? DRIVE_SCOPE : DRIVE_FULL_SCOPE, body: { trashed: true } });
+    } catch (e) {
+        if (/not found|404/i.test((e as Error).message)) return;
+        throw e;
+    }
 }
 
 /** Gives a Google account Editor access to a sheet this service account owns. No e-mail is sent (the link is shown in the app). */

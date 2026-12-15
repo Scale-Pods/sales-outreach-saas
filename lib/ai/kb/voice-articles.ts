@@ -7,6 +7,13 @@
  * same slug replaces this one, so wording can be edited in Supabase without a deploy.
  */
 import type { HelpKbArticle } from '@/lib/ai/kb/articles';
+import { PLANS, inr, type PlanId } from '@/lib/saas/plans';
+
+/** Prices come from the one price list, so test prices (₹1/2/3) show here too. */
+const priceCell = (id: PlanId) => {
+  const p = PLANS.find((x) => x.id === id)!;
+  return p.yearlyMonthly === p.monthly ? inr(p.monthly) : `${inr(p.monthly)} (${inr(p.yearlyMonthly)} billed yearly)`;
+};
 
 const SETUP = '/dashboard/voice/setup';
 const CAMPAIGNS = '/dashboard/voice/campaigns';
@@ -247,7 +254,7 @@ How many campaigns run, how many calls you can make and how long the follow-up s
 - Numbers without + can get a country code from "Country for numbers without +".
 - Re-uploading does not overwrite existing leads.
 
-**Using Google Sheets instead:** open the campaign and use the **Google Sheet** card to create a ready-made sheet (or connect your own), then press **Import from Google Sheet** in the leads step. Up to 2,000 rows are imported at a time. Details: "Google Sheet sync for leads and call results".`),
+**Using Google Sheets instead:** open the campaign and use the **Google Sheet** card to create a ready-made sheet (or connect your own), then press **Add leads from the sheet** in the leads step. Up to 2,000 rows are imported at a time. Details: "Google Sheet sync for leads and call results".`),
 
   voice('google-sheet', 'Google Sheet sync for leads and call results', 'Create a ready-made sheet or connect your own, import leads and get every call written back.', CAMPAIGNS,
     'google sheet, sheets, spreadsheet, sync, write back, results, sentiment column, notes, duration, import from sheet, template sheet, share, editor, confirmation code, service account, crm',
@@ -256,7 +263,7 @@ How many campaigns run, how many calls you can make and how long the follow-up s
 **Option 1: ready-made sheet (easiest)**
 1. Open the campaign and find the **Google Sheet** card.
 2. Enter your Google e-mail and press create. ScalePods makes a sheet with the right columns (Phone, First name, Last name, Email, Company, Job title and your agent's variables) and shares it with that e-mail as an editor. You can make up to 5 per day per workspace.
-3. Add your leads, then press **Import from Google Sheet** in the leads step.
+3. Add your leads, then press **Add leads from the sheet** in the leads step.
 
 **Option 2: your own sheet**
 1. Share your sheet as **Editor** with the ScalePods service e-mail shown in the card.
@@ -382,7 +389,7 @@ The ScalePods plan price is separate and is in rupees. Check https://vapi.ai/pri
     'plan, limit, upgrade, free, basic, growth, enterprise, quota, how many, locked',
     `| | Free | Basic | Growth | Enterprise |
 |---|---|---|---|---|
-| Price per month | ₹0 | ₹2,499 (₹1,999 billed yearly) | ₹7,999 (₹6,399 yearly) | ₹24,999 (₹19,999 yearly) |
+| Price per month | ₹0 | ${priceCell('basic')} | ${priceCell('growth')} | ${priceCell('enterprise')} |
 | Campaigns | 1 in total | 3 at once | 15 at once | Unlimited |
 | AI calls | 100 in total | 1,200/month | 30,000/month | 150,000/month |
 | New leads | 100 in total | 1,200/month | 30,000/month | 150,000/month |

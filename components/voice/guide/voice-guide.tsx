@@ -56,6 +56,10 @@ type Step = {
     confirms?: { label: string; flag: keyof SetupFlags; auto?: (l: Live) => boolean }[];
     /** "Skip this step" allowed */
     optional?: boolean;
+    /** Skip goes to this step instead of the next one */
+    skipTo?: string;
+    /** Next goes to this step (instead of the next one) once the step is done */
+    nextWhenDone?: string;
     modal?: boolean;
     /** do not move on by itself when the check passes */
     manualNext?: boolean;
@@ -324,29 +328,73 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         checkLabel: "Leads uploaded",
         optional: true,
         manualNext: true,
+        nextWhenDone: "launch",
     },
     {
         id: "leads-upload",
         phase: "Launch",
         href: "/dashboard/voice/campaigns",
         nav: "/dashboard/voice/campaigns",
-        title: "13. Option B: use a Google Sheet",
+        title: "13. Option B: create your Google Sheet",
         lines: [
-            "In the “Google Sheet” card, check your Google e-mail and press “Create my Google Sheet”. We make a sheet with the right columns (phone, name, company and your agent's variables) and share it with you as an editor. Already have your own sheet? Choose that option and follow the steps shown.",
-            "Open the sheet, add your leads (phone with + and country code), then press “Import from Google Sheet” in the Upload leads card. Choose which results to write back (status, sentiment, notes, duration…) and the columns for them.",
-            "Already uploaded a file in the last step? Press “Skip this step”, you can still connect a sheet later for the results.",
+            "In the “Google Sheet” card, check your Google e-mail (it's filled in for you) and press “Create my Google Sheet”. We build a sheet with the right columns and share it with you as an editor. It appears in “Shared with me” in your Google Drive and opens from the card.",
+            "Already have your own sheet? Choose “Use your own sheet” in the same card: share it with the e-mail shown, type back the confirmation code we write into it, then pick the tab and the phone column.",
+            "Using Excel or CSV instead? Press “Skip this step”.",
+        ],
+        optional: true,
+        skipTo: "launch",
+    },
+    {
+        id: "sheet-fill",
+        phase: "Launch",
+        href: "/dashboard/voice/campaigns",
+        nav: "/dashboard/voice/campaigns",
+        title: "14. Add your leads in the sheet",
+        lines: [
+            "Press “Open the sheet”. Add one lead per row in the blue columns: at least the phone number and first name. Row 2 is only an example (it's never added), so overwrite or delete it.",
+            "Don't rename the header row, because we find the columns by their names. You can add your own columns to the right.",
+        ],
+        callout: {
+            title: "Phone numbers: always + and the country code",
+            body: "Type numbers like +919876543210 or +14155550123. The phone column is plain text so the + stays. If a number shows as =919876543210, we fix it when adding the leads.",
+        },
+        optional: true,
+        skipTo: "launch",
+    },
+    {
+        id: "sheet-import",
+        phase: "Launch",
+        href: "/dashboard/voice/campaigns",
+        nav: "/dashboard/voice/campaigns",
+        title: "15. Add the leads from the sheet",
+        lines: [
+            "Press “Add leads from the sheet” (in the Google Sheet card, or in Upload leads). We read the sheet, match the columns by name and add every lead in one go. Leads already added are skipped, so you can press it again after adding more rows.",
+            "We show how many were added and why any row was skipped. Up to 2,000 rows at a time.",
         ],
         check: (l) => l.hasLeads,
         checkLabel: "Leads added",
         optional: true,
         manualNext: true,
+        skipTo: "launch",
+    },
+    {
+        id: "sheet-results",
+        phase: "Launch",
+        href: "/dashboard/voice/campaigns",
+        nav: "/dashboard/voice/campaigns",
+        title: "16. Choose what is written back to the sheet",
+        lines: [
+            "After every call the result is written into the lead's row. In the Google Sheet card, tick “Write call results” and choose which results go in and in which column: status, sentiment, notes, next action, interest, outcome, duration, call time, call number, appointment and recording link. Missing columns are added for you. Press Save.",
+            "“Update sheet with past calls” fills in calls made before. “Delete sheet” moves a ready-made sheet to the trash; “Disconnect” only unlinks it. Deleting the campaign also deletes its ready-made sheet.",
+        ],
+        optional: true,
     },
     {
         id: "launch",
         phase: "Launch",
         href: "/dashboard/voice/campaigns",
         nav: "/dashboard/voice/campaigns",
-        title: "14. Launch the campaign",
+        title: "17. Launch the campaign",
         lines: [
             "Press the green “Launch” button at the top of your campaign.",
             "Calls start within a minute when you're inside your calling days and hours, up to 4 at the same time. Outside those hours they wait and start by themselves.",
@@ -359,7 +407,7 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         phase: "Launch",
         href: "/dashboard/voice/campaigns",
         nav: "/dashboard/voice/campaigns",
-        title: "15. See how it works",
+        title: "18. See how it works",
         lines: [
             "The cards at the top update live: Live now (calls ringing or talking), Dialed, Connected, and Positive (leads the AI marked interested).",
             "Click any lead below to see each call: status, length, the AI's note and lead stage, and the recording. Real conversations are never called again; leads who didn't answer are retried on your schedule.",
@@ -370,7 +418,7 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         phase: "Launch",
         href: "/dashboard/voice/logs",
         nav: "/dashboard/voice/logs",
-        title: "16. Watch the results in Call logs",
+        title: "19. Watch the results in Call logs",
         lines: [
             "Every call from every campaign lands here with the recording, transcript, AI summary and lead stage. Positive leads are flagged so you can follow up fast.",
             "Below the list, “Automation runs” shows each step the system took (call placed, analysed, alert sent), so you can always see what happened.",
@@ -824,15 +872,15 @@ function Coach({
                                         </button>
                                     )}
                                     <div className="flex-1" />
-                                    {step.optional && !canNext && (
-                                        <button type="button" onClick={() => go(idx + 1)} className="text-[12px] font-medium text-fg-3 hover:text-fg">
+                                    {step.optional && (!canNext || (!!step.skipTo && !done)) && (
+                                        <button type="button" onClick={() => go(step.skipTo ? Math.max(idx + 1, VOICE_GUIDE_STEPS.findIndex((x) => x.id === step.skipTo)) : idx + 1)} className="text-[12px] font-medium text-fg-3 hover:text-fg">
                                             Skip this step
                                         </button>
                                     )}
                                     <button
                                         type="button"
                                         disabled={!canNext}
-                                        onClick={() => go(idx + 1)}
+                                        onClick={() => go(step.nextWhenDone && done ? Math.max(idx + 1, VOICE_GUIDE_STEPS.findIndex((x) => x.id === step.nextWhenDone)) : idx + 1)}
                                         title={canNext ? undefined : "Finish this step first"}
                                         className="sp-btn sp-btn-primary sp-btn-sm disabled:cursor-not-allowed disabled:opacity-40"
                                     >

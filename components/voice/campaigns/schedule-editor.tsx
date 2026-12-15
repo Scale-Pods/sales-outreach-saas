@@ -1,10 +1,9 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { CalendarDays, Check, Clock, Lock, Plus, Trash2 } from "lucide-react";
-import { toast } from "sonner";
 import { PLAN_LIMITS, TIERS } from "@/lib/platform/plan-limits";
-import { Button, Field, NumberStepper, Select, TimeSelect, cx } from "@/components/saas/ui";
+import { Button, Field, NumberStepper, Select, TimeSelect, toast, cx } from "@/components/saas/ui";
 
 export type CallSchedule = {
     timezone: string;
@@ -47,10 +46,26 @@ export function scheduleSummary(s: CallSchedule) {
     return `${s.calls.length} call${s.calls.length === 1 ? "" : "s"} · ${dayText} · ${s.windowStart}–${s.windowEnd} (${s.timezone})`;
 }
 
+/** Squeezes a sequence into the plan: at most maxCalls calls, the last one before day maxDays (days are counted from the lead being added). */
+export function fitSchedule(v: CallSchedule, maxCalls: number, maxDays: number): CallSchedule {
+    let left = Math.max(0, maxDays - 1);
+    const calls = v.calls.slice(0, Math.max(1, maxCalls)).map((c) => {
+        const gapDays = Math.min(Math.max(0, Math.floor(c.gapDays || 0)), left);
+        left -= gapDays;
+        return { ...c, gapDays };
+    });
+    const same = calls.length === v.calls.length && calls.every((c, i) => c.gapDays === v.calls[i].gapDays);
+    return same ? v : { ...v, calls };
+}
+
 /** Lets the user choose preferred days, calling hours, and for each call the gap after the previous call and its time. */
 export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: CallSchedule; onChange: (v: CallSchedule) => void; maxCalls: number; maxDays: number }) {
     const set = (p: Partial<CallSchedule>) => onChange({ ...value, ...p });
-    const setCall = (i: number, p: Partial<CallSchedule["calls"][number]>) => set({ calls: value.calls.map((c, j) => (j === i ? { ...c, ...p } : c)) });
+    const setCall = (i: number, p: Partial<CallSchedule["calls"][number]>) => {
+        const next = value.calls.map((c, j) => (j === i ? { ...c, ...p } : c));
+        // a gap can never push the last call past the plan's window: it stops at what is left
+        onChange(fitSchedule({ ...value, calls: next }, maxCalls, maxDays));
+    };
     const toggleDay = (d: string) => set({ days: value.days.includes(d) ? value.days.filter((x) => x !== d) : [...value.days, d] });
 
     const timeline = useMemo(() => {
@@ -62,7 +77,17 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
     }, [value.calls]);
     const lastDay = timeline[timeline.length - 1] ?? 0;
     const tooLong = lastDay >= maxDays;
-    const atLimit = value.calls.length >= maxCalls;
+    const daysLeft = Math.max(0, maxDays - 1 - lastDay);
+    const atCallLimit = value.calls.length >= maxCalls;
+    const atDayLimit = !atCallLimit && daysLeft === 0 && value.calls.length > 0 && maxDays - 1 > 0;
+    const atLimit = atCallLimit || atDayLimit;
+
+    // an older schedule that no longer fits the plan is brought back inside it
+    useEffect(() => {
+        const fitted = fitSchedule(value, maxCalls, maxDays);
+        if (fitted !== value) onChange(fitted);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [maxCalls, maxDays, value.calls.length, lastDay]);
 
     const dayPreset = (days: string[]) => set({ days });
     const tzOptions = (TIMEZONES.includes(value.timezone) ? TIMEZONES : [value.timezone, ...TIMEZONES]).map((t) => ({ value: t, label: t.replace(/_/g, " ") }));
@@ -133,7 +158,7 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
                         <CalendarDays size={15} className="text-[#A78BFA]" /> Calls per lead
                     </p>
                     <span className="text-[11.5px]" style={{ color: "var(--text-3)" }}>
-                        Up to {maxCalls} calls within {maxDays} days. Every call counts towards your plan’s calls.
+                        Up to {maxCalls} calls within {maxDays} days ({daysLeft} day{daysLeft === 1 ? "" : "s"} left in your window). Every call counts towards your plan’s calls.
                     </span>
                 </div>
 
@@ -156,7 +181,7 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
                                 </div>
                                 <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)_150px]">
                                     <Field label={i === 0 ? "Days after the lead is added" : `Days after call ${i}`}>
-                                        <NumberStepper value={c.gapDays} min={0} max={i === 0 ? Math.max(0, maxDays - 1) : 60} onChange={(v) => setCall(i, { gapDays: v })} suffix={c.gapDays === 1 ? "day" : "days"} />
+                                        <NumberStepper value={c.gapDays} min={0} max={Math.max(0, c.gapDays + daysLeft)} onChange={(v) => setCall(i, { gapDays: v })} suffix={c.gapDays === 1 ? "day" : "days"} />
                                     </Field>
                                     <Field label="When">
                                         <Select
@@ -180,10 +205,10 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
                 {atLimit && (
                     <div className="mt-3 rounded-xl border p-3.5" style={{ borderColor: "rgba(167,139,250,0.4)", background: "rgba(167,139,250,0.08)" }}>
                         <p className="flex items-center gap-2 text-[12.5px] font-semibold text-fg">
-                            <Lock size={13} className="text-[#A78BFA]" /> Your plan allows {maxCalls} calls per lead
+                            <Lock size={13} className="text-[#A78BFA]" /> {atCallLimit ? `Your plan allows ${maxCalls} calls per lead` : `Your plan's ${maxDays}-day follow-up window is used up`}
                         </p>
                         <p className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>
-                            You have used all {maxCalls}. Higher plans allow longer follow-up sequences:
+                            {atCallLimit ? `You have used all ${maxCalls}.` : `Call ${value.calls.length} is on day ${lastDay}, the last day of the window.`} Higher plans allow longer follow-up sequences:
                         </p>
                         <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
                             {TIERS.map((t) => {
@@ -204,11 +229,11 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
                 )}
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                    <Button size="sm" variant="secondary" icon={atLimit ? Lock : Plus} aria-disabled={atLimit} onClick={() => { if (atLimit) { toast.info(`Your plan allows ${maxCalls} calls per lead. See the plans below to add more.`); return; } set({ calls: [...value.calls, { gapDays: 2, time: null }] }); }}>
+                    <Button size="sm" variant="secondary" icon={atLimit ? Lock : Plus} aria-disabled={atLimit} onClick={() => { if (atLimit) { toast(atCallLimit ? `Your plan allows ${maxCalls} calls per lead.` : `Your ${maxDays}-day follow-up window is used up.`, { tone: "info", description: "See the plans below, or shorten the gaps between calls." }); return; } set({ calls: [...value.calls, { gapDays: Math.min(2, daysLeft), time: null }] }); }}>
                         {atLimit ? "Limit reached" : `Add call ${value.calls.length + 1}`}
                     </Button>
                     <span className="text-[11.5px]" style={{ color: tooLong ? "rgb(var(--danger))" : "var(--text-3)" }}>
-                        {tooLong ? `Last call on day ${lastDay}: must be before day ${maxDays}` : `Sequence length: ${lastDay + 1} day${lastDay ? "s" : ""}`}
+                        {`Sequence length: ${lastDay + 1} day${lastDay ? "s" : ""} of ${maxDays}`}
                     </span>
                 </div>
             </div>
