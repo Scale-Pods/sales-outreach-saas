@@ -25,6 +25,7 @@ const ROWS: Record<Channel, Row[]> = {
         voice("Ask AI script writing", (l) => `${fmtLimit(l.aiRewrites)} / month`),
         voice("Ask AI call analysis setup", (l) => yes(l.aiAnalysis)),
         voice("Knowledge sources of each type", (l) => fmtLimit(l.knowledgeSources)),
+        voice("Transfer live calls to a human", (l) => yes(l.callTransfer)),
     ],
     email: [
         email("Connected mailboxes", (l) => fmtLimit(l.inboxes)),

@@ -7,6 +7,7 @@ import { loadKnowledge } from "@/lib/voice/agents/knowledge";
 import { getAgent, workspaceToken } from "@/lib/voice/agents/server";
 import { knowledgeSearchUrl } from "@/lib/voice/engine/config";
 import { numberHasInboundAgent } from "@/lib/voice/campaigns/inbound";
+import { planFor } from "@/lib/platform/plan";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -37,7 +38,9 @@ export const POST = handle(async (req, ctx: Ctx) => {
         .catch(() => []);
     if (!kb.length) missing.push("at least one ready knowledge source (Prompt & knowledge)");
     if (missing.length) throw new HttpError(400, `Finish these first: ${missing.join(", ")}.`);
-    c.tools = { ...c.tools, knowledgeBase: true }; // the knowledge base is required, so its search tool is always attached
+    // transfer to a human is on Basic and above: a Free (or downgraded) workspace deploys without it
+    const allowTransfer = (await planFor(s.workspaceId)).limits.callTransfer;
+    c.tools = { ...c.tools, knowledgeBase: true, ...(allowTransfer ? {} : { transfer: false }) }; // the knowledge base is required, so its search tool is always attached
 
     const key = await resolveVapiKey(req, s);
     const token = await workspaceToken(ws);

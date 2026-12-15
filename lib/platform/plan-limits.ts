@@ -31,8 +31,10 @@ export type TierLimits = {
     aiAnalysis: boolean;
     /** of each type: website, FAQ, document, pasted text */
     knowledgeSources: number;
-    /** model, creativity, interruption, background sound, call transfer */
+    /** model, creativity, interruption, background sound */
     advancedSettings: boolean;
+    /** the agent can hand a live call over to a human (Basic and above) */
+    callTransfer: boolean;
     /** your own call-analysis stages and hot-lead e-mail alerts */
     customAnalysis: boolean;
     /** import agents from other platforms, webhooks */
@@ -42,10 +44,10 @@ export type TierLimits = {
 const EVERY_PLAN = { callsPerLead: 30, followUpDays: 60, linesAtOnce: 50, numbers: -1, advancedSettings: true, customAnalysis: true, integrations: true };
 
 export const PLAN_LIMITS: Record<Tier, TierLimits> = {
-    free: { ...EVERY_PLAN, name: "Free", period: "total", campaigns: 1, leads: 100, calls: 100, testCalls: 10, agents: 2, users: 3, aiRewrites: 10, aiAnalysis: false, knowledgeSources: 1 },
-    basic: { ...EVERY_PLAN, name: "Basic", period: "month", campaigns: 3, leads: 1200, calls: 1200, testCalls: -1, agents: 6, users: 5, aiRewrites: 30, aiAnalysis: true, knowledgeSources: 3 },
-    growth: { ...EVERY_PLAN, name: "Growth", period: "month", campaigns: 15, leads: 30000, calls: 30000, testCalls: -1, agents: 30, users: 8, aiRewrites: 200, aiAnalysis: true, knowledgeSources: 10 },
-    enterprise: { ...EVERY_PLAN, name: "Enterprise", period: "month", campaigns: -1, leads: 150000, calls: 150000, testCalls: -1, agents: -1, users: 10, aiRewrites: 2000, aiAnalysis: true, knowledgeSources: -1 },
+    free: { ...EVERY_PLAN, callTransfer: false, name: "Free", period: "total", campaigns: 1, leads: 100, calls: 100, testCalls: 10, agents: 2, users: 3, aiRewrites: 10, aiAnalysis: false, knowledgeSources: 1 },
+    basic: { ...EVERY_PLAN, callTransfer: true, name: "Basic", period: "month", campaigns: 3, leads: 1200, calls: 1200, testCalls: -1, agents: 6, users: 5, aiRewrites: 30, aiAnalysis: true, knowledgeSources: 3 },
+    growth: { ...EVERY_PLAN, callTransfer: true, name: "Growth", period: "month", campaigns: 15, leads: 30000, calls: 30000, testCalls: -1, agents: 30, users: 8, aiRewrites: 200, aiAnalysis: true, knowledgeSources: 10 },
+    enterprise: { ...EVERY_PLAN, callTransfer: true, name: "Enterprise", period: "month", campaigns: -1, leads: 150000, calls: 150000, testCalls: -1, agents: -1, users: 10, aiRewrites: 2000, aiAnalysis: true, knowledgeSources: -1 },
 };
 
 /** Billing and developer overrides store these slugs. */

@@ -44,7 +44,9 @@ type Row = AgentRow;
  */
 export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { initial: Row; onClose: () => void; onOpenSetup: () => void; onChanged: () => void }) {
     const [row, setRow] = useState<Row>(initial);
-    const locked = useVoicePlan()?.limits.advancedSettings === false;
+    const plan = useVoicePlan();
+    const locked = plan?.limits.advancedSettings === false;
+    const transferLocked = plan?.limits.callTransfer === false;
     const [step, setStep] = useState(Math.min(initial.step ?? 0, WIZARD_STEPS.length - 1));
     const [saving, setSaving] = useState<"idle" | "saving" | "saved" | "error">("idle");
     // ready knowledge sources (null until the panel has loaded); the step needs at least one
@@ -357,7 +359,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                             <Field label="Hang up after silence" hint="Ends the call when nobody speaks for this long.">
                                 <Slider value={c.silenceTimeoutSeconds} min={10} max={60} onChange={(v) => up({ silenceTimeoutSeconds: v })} format={(v) => `${v}s`} />
                             </Field>
-                            {locked && <PlanLock>Interruption, background sound and call transfer are on paid plans.</PlanLock>}
+                            {locked && <PlanLock>Interruption and background sound are on paid plans.</PlanLock>}
                             <fieldset disabled={locked} className="space-y-5 disabled:opacity-60">
                             <Field label="Interruption sensitivity" hint="Higher = the agent stops talking sooner when the lead speaks.">
                                 <Slider value={c.interruption} min={0} max={1} step={0.1} onChange={(v) => up({ interruption: v })} format={(v) => v.toFixed(1)} />
@@ -384,7 +386,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                         <div className="space-y-2.5">
                             {[
                                 { k: "endCall" as const, icon: PhoneOff, t: "End call", d: "Vapi endCall tool — the agent hangs up when the conversation is done." },
-                                { k: "transfer" as const, icon: PhoneForwarded, t: locked ? "Transfer to a human · Basic plan" : "Transfer to a human", d: "Vapi transferCall tool — forwards the live call to your number." },
+                                { k: "transfer" as const, icon: PhoneForwarded, t: transferLocked ? "Transfer to a human · Basic plan and above" : "Transfer to a human", d: "Vapi transferCall tool — forwards the live call to your number." },
                                 { k: "knowledgeBase" as const, icon: Search, t: "Search knowledge base", d: "Always on: the agent looks up your website, FAQs and documents during the call." },
                                 { k: "bookMeeting" as const, icon: CalendarCheck, t: "Offer a booking link", d: "The agent offers two slots and says it will send your booking link." },
                             ].map((tool) => (
@@ -396,10 +398,10 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                                         <p className="text-[13px] font-medium text-fg">{tool.t}</p>
                                         <p className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{tool.d}</p>
                                     </div>
-                                    <Toggle size="sm" checked={tool.k === "knowledgeBase" ? true : !!c.tools[tool.k]} onChange={(v) => (tool.k === "knowledgeBase" ? toast("The knowledge base search is always on", { tone: "info" }) : tool.k === "transfer" && locked ? toast("Call transfer is on paid plans", { tone: "info" }) : upTools({ [tool.k]: v }))} label={tool.t} />
+                                    <Toggle size="sm" checked={tool.k === "knowledgeBase" ? true : tool.k === "transfer" && transferLocked ? false : !!c.tools[tool.k]} onChange={(v) => (tool.k === "knowledgeBase" ? toast("The knowledge base search is always on", { tone: "info" }) : tool.k === "transfer" && transferLocked ? toast("Transfer to a human is on the Basic plan and above", { description: "Upgrade in Billing to let the agent hand live calls to your team.", tone: "info" }) : upTools({ [tool.k]: v }))} label={tool.t} />
                                 </div>
                             ))}
-                            {c.tools.transfer && (
+                            {c.tools.transfer && !transferLocked && (
                                 <div className="grid gap-2 pt-1 md:grid-cols-2">
                                     <Field label="Transfer to (with country code)">
                                         <Input mono value={c.tools.transferNumber} placeholder="+14155550123" onChange={(e) => upTools({ transferNumber: e.target.value })} />
