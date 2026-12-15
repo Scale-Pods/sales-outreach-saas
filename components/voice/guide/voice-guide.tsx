@@ -1041,7 +1041,10 @@ function Spotlight({ id, tour, nav, onRects }: { id: string; tour?: boolean; nav
             raf = requestAnimationFrame(tick);
         };
         tick();
-        const allowed = `${sel}, [data-guide-allow], [role="dialog"], [role="listbox"], [role="menu"], [data-radix-popper-content-wrapper]`;
+        const base = `[data-guide-allow], [role="dialog"], [role="listbox"], [role="menu"], [data-radix-popper-content-wrapper]`;
+        // Tour steps only show things: nothing on the page or in the sidebar can be pressed, so the tour
+        // can't be pulled off course. Setup steps keep their highlighted area usable.
+        const allowed = tour ? base : `${sel}, ${base}`;
         const OPEN_POPUP = '[data-radix-popper-content-wrapper], [role="listbox"], [role="menu"]';
         let dismissing = false;
         const block = (e: Event) => {
@@ -1049,6 +1052,14 @@ function Spotlight({ id, tour, nav, onRects }: { id: string; tour?: boolean; nav
             if (!e.isTrusted) return;
             const t = e.target;
             if (!(t instanceof Element) || !document.querySelector(sel) || t.closest(allowed)) return;
+            // keyboard: Enter / Space on a link or button outside the allowed area does nothing
+            if (e instanceof KeyboardEvent) {
+                if ((e.key === "Enter" || e.key === " ") && t.closest("a, button, [role='button'], [role='tab'], summary")) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+                return;
+            }
             // a dropdown is open: let this press reach it so it closes, then swallow the click quietly
             if (e.type === "pointerdown" && document.querySelector(OPEN_POPUP)) {
                 dismissing = true;
@@ -1065,13 +1076,13 @@ function Spotlight({ id, tour, nav, onRects }: { id: string; tour?: boolean; nav
             e.stopPropagation();
             if (e.type === "click" && Date.now() - lastToast > 4000) {
                 lastToast = Date.now();
-                toast(tour ? "Take a look around this page" : "Finish this step first", {
-                    description: tour ? "Press Next in the guide to go on. Minimise the guide (the arrow at its top) to click anywhere." : "Use the highlighted area. Minimise the guide (the arrow at its top) to use the rest of the page.",
+                toast(tour ? "Just look around for now" : "Finish this step first", {
+                    description: tour ? "This page is view-only during the tour. Press Next in the guide to go on." :"Use the highlighted area. Minimise the guide (the arrow at its top) to use the rest of the page.",
                     tone: "info",
                 });
             }
         };
-        const evts = ["pointerdown", "mousedown", "click"];
+        const evts = ["pointerdown", "mousedown", "click", "keydown"];
         evts.forEach((ev) => document.addEventListener(ev, block, true));
         return () => {
             cancelAnimationFrame(raf);
