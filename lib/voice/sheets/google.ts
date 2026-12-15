@@ -6,6 +6,10 @@
  * Env: GOOGLE_SHEETS_CLIENT_EMAIL, GOOGLE_SHEETS_PRIVATE_KEY (from the service account's JSON key;
  * the key may hold real line breaks or the literal \n that Vercel / .env files use).
  * No SDK: a signed JWT is exchanged for a token and the REST API is called directly.
+ *
+ * Service accounts have no Drive storage of their own, so ready-made sheets are created in one of two ways
+ * (set one): GOOGLE_SHEETS_DRIVE_ID = a Shared Drive the service account is a Content manager of, or
+ * GOOGLE_SHEETS_OWNER = a Google Workspace user to act as (domain-wide delegation, scope drive.file).
  */
 import crypto from "crypto";
 import { HttpError } from "@/lib/platform/api";
@@ -17,6 +21,13 @@ const API = "https://sheets.googleapis.com/v4/spreadsheets";
 const DRIVE = "https://www.googleapis.com/drive/v3/files";
 
 export const serviceEmail = () => (process.env.GOOGLE_SHEETS_CLIENT_EMAIL || "").trim();
+/** the Shared Drive id; a pasted drive.google.com/drive/folders/<id> link works too */
+const sharedDriveId = () => {
+    const v = (process.env.GOOGLE_SHEETS_DRIVE_ID || "").trim().replace(/^["']|["']$/g, "");
+    return v.match(/\/folders\/([A-Za-z0-9_-]+)/)?.[1] ?? v;
+};
+const ownerUser = () => (process.env.GOOGLE_SHEETS_OWNER || "").trim();
+export const canCreateSheets = () => !!(sharedDriveId() || ownerUser());
 const privateKey = () =>
     (process.env.GOOGLE_SHEETS_PRIVATE_KEY || "")
         .trim()
@@ -27,12 +38,13 @@ export const sheetsConfigured = () => !!serviceEmail() && privateKey().includes(
 const b64 = (v: string | Buffer) => Buffer.from(v).toString("base64url");
 
 const cached = new Map<string, { value: string; exp: number }>();
-async function accessToken(scope = SCOPE): Promise<string> {
+async function accessToken(scope = SCOPE, sub = ""): Promise<string> {
     if (!sheetsConfigured()) throw new HttpError(503, "Google Sheets is not set up on this server yet.");
-    const hit = cached.get(scope);
+    const ck = `${scope}|${sub}`;
+    const hit = cached.get(ck);
     if (hit && hit.exp > Date.now() + 60_000) return hit.value;
     const iat = Math.floor(Date.now() / 1000);
-    const claims = { iss: serviceEmail(), scope, aud: "https://oauth2.googleapis.com/token", iat, exp: iat + 3600 };
+    const claims = { iss: serviceEmail(), ...(sub ? { sub } : {}), scope, aud: "https://oauth2.googleapis.com/token", iat, exp: iat + 3600 };
     const unsigned = `${b64(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${b64(JSON.stringify(claims))}`;
     let signature: string;
     try {
@@ -47,19 +59,19 @@ async function accessToken(scope = SCOPE): Promise<string> {
         signal: AbortSignal.timeout(15_000),
     });
     const j = (await r.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error_description?: string };
-    if (!r.ok || !j.access_token) throw new HttpError(503, `Google rejected the service account (${j.error_description || r.status}).`);
-    cached.set(scope, { value: j.access_token, exp: Date.now() + (j.expires_in ?? 3600) * 1000 });
+    if (!r.ok || !j.access_token) throw new HttpError(503, sub ? `Google would not let ScalePods act as ${sub} (${j.error_description || r.status}). Allow the service account under Workspace admin → Domain-wide delegation with the scope ${DRIVE_SCOPE}.` : `Google rejected the service account (${j.error_description || r.status}).`);
+    cached.set(ck, { value: j.access_token, exp: Date.now() + (j.expires_in ?? 3600) * 1000 });
     return j.access_token;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** One Sheets API call. Retries Google's "slow down" answers; turns the others into plain messages. */
-async function call<T = any>(path: string, init: { method?: string; body?: unknown; drive?: boolean } = {}): Promise<T> {
+async function call<T = any>(path: string, init: { method?: string; body?: unknown; drive?: boolean; sub?: string; raw?: boolean } = {}): Promise<T> {
     for (let attempt = 0; ; attempt++) {
         const r = await fetch(`${init.drive ? DRIVE : API}${path}`, {
             method: init.method || "GET",
-            headers: { Authorization: `Bearer ${await accessToken(init.drive ? DRIVE_SCOPE : SCOPE)}`, ...(init.body ? { "content-type": "application/json" } : {}) },
+            headers: { Authorization: `Bearer ${await accessToken(init.drive ? DRIVE_SCOPE : SCOPE, init.sub)}`, ...(init.body ? { "content-type": "application/json" } : {}) },
             body: init.body ? JSON.stringify(init.body) : undefined,
             signal: AbortSignal.timeout(30_000),
         });
@@ -71,6 +83,12 @@ async function call<T = any>(path: string, init: { method?: string; body?: unkno
         const j = (await r.json().catch(() => ({}))) as { error?: { message?: string } };
         const msg = j.error?.message || "";
         if (r.status === 401) cached.clear();
+        if (init.raw) {
+            if (/has not been used|is disabled|accessNotConfigured/i.test(msg)) throw new HttpError(503, "The Google Drive API is not enabled for ScalePods' Google project yet.");
+            if (/storage quota/i.test(msg)) throw new HttpError(503, "The service account has no storage. Set GOOGLE_SHEETS_DRIVE_ID (a Shared Drive) or GOOGLE_SHEETS_OWNER (a Workspace user) on the server.");
+            if (/unauthorized_client|not authorized|delegation/i.test(msg)) throw new HttpError(503, "Google has not allowed ScalePods to act as the sheet owner. Add the service account in Workspace admin → Domain-wide delegation.");
+            throw new HttpError(502, `Google Drive: ${msg || r.status}`);
+        }
         if (/has not been used|is disabled|accessNotConfigured/i.test(msg)) {
             throw new HttpError(503, `The Google ${/drive/i.test(msg) ? "Drive" : "Sheets"} API is not enabled for ScalePods' Google project yet.`);
         }
@@ -161,17 +179,39 @@ export function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
 
 /**
  * A ready-made lead sheet for a campaign: a "Leads" tab with fixed columns (lead details, the agent's own
- * variables, then the result columns ScalePods fills in) and a short "How to use" tab. Owned by the service
- * account, so nothing from the customer's Drive is involved; they get Editor access by e-mail.
+ * variables, then the result columns ScalePods fills in) and a short "How to use" tab. Created in ScalePods' own Drive, so nothing from the customer's Drive is involved; they get Editor access by e-mail.
  */
 export async function createLeadSheet(opts: { title: string; leadHeaders: string[]; resultHeaders: string[] }): Promise<{ id: string; url: string; tab: string }> {
     const tab = "Leads";
-    const created = await call<any>("", {
+    if (!canCreateSheets()) {
+        throw new HttpError(503, "Ready-made sheets are not switched on for this server yet (Google service accounts have no storage). Use your own sheet for now.");
+    }
+    // a Drive file in the Shared Drive, or in the owner's Drive; the Sheets API then fills it in
+    const delegated = !sharedDriveId();
+    const file = await call<{ id: string }>("?supportsAllDrives=true&fields=id", {
         method: "POST",
-        body: { properties: { title: opts.title }, sheets: [{ properties: { title: tab, gridProperties: { frozenRowCount: 1, rowCount: 2000, columnCount: Math.max(12, opts.leadHeaders.length + opts.resultHeaders.length) } } }, { properties: { title: "How to use" } }] },
+        drive: true,
+        raw: true,
+        sub: delegated ? ownerUser() : undefined,
+        body: { name: opts.title, mimeType: "application/vnd.google-apps.spreadsheet", ...(delegated ? {} : { parents: [sharedDriveId()] }) },
     });
-    const id = created.spreadsheetId as string;
-    const leadsId = created.sheets[0].properties.sheetId as number;
+    const id = file.id;
+    if (delegated) {
+        // the service account needs Editor access to write the results later
+        await call(`/${id}/permissions?sendNotificationEmail=false&supportsAllDrives=true`, { method: "POST", drive: true, raw: true, sub: ownerUser(), body: { type: "user", role: "writer", emailAddress: serviceEmail() } });
+        await sleep(1200);
+    }
+    const meta0 = await call<any>(`/${id}?fields=sheets.properties(sheetId,title)`);
+    const leadsId = meta0.sheets[0].properties.sheetId as number;
+    await call(`/${id}:batchUpdate`, {
+        method: "POST",
+        body: {
+            requests: [
+                { updateSheetProperties: { properties: { sheetId: leadsId, title: tab, gridProperties: { frozenRowCount: 1, rowCount: 2000, columnCount: Math.max(12, opts.leadHeaders.length + opts.resultHeaders.length) } }, fields: "title,gridProperties(frozenRowCount,rowCount,columnCount)" } },
+                { addSheet: { properties: { title: "How to use" } } },
+            ],
+        },
+    });
     const headers = [...opts.leadHeaders, ...opts.resultHeaders];
     const resultStart = opts.leadHeaders.length;
     await updateCells(id, [
@@ -209,5 +249,6 @@ export async function createLeadSheet(opts: { title: string; leadHeaders: string
 
 /** Gives a Google account Editor access to a sheet this service account owns. No e-mail is sent (the link is shown in the app). */
 export async function shareSheet(id: string, email: string) {
-    await call(`/${id}/permissions?sendNotificationEmail=false`, { method: "POST", drive: true, body: { type: "user", role: "writer", emailAddress: email } });
+    const delegated = !sharedDriveId() && !!ownerUser();
+    await call(`/${id}/permissions?sendNotificationEmail=false&supportsAllDrives=true`, { method: "POST", drive: true, sub: delegated ? ownerUser() : undefined, body: { type: "user", role: "writer", emailAddress: email } });
 }
