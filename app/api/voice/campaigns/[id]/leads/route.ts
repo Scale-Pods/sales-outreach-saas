@@ -14,8 +14,8 @@ const SCIENTIFIC = /^\s*\d+(\.\d+)?e\+?\d+\s*$/i;
 
 /**
  * "+1 (415) 555-0123" → "+14155550123". Numbers without "+" get the default country code,
- * unless they already start with it and a full national number follows (919373329763 with
- * default 91 stays +919373329763 instead of becoming +91919373329763).
+ * unless they already start with it and a full national number follows (919876543210 with
+ * default 91 stays +919876543210 instead of becoming +91919876543210).
  */
 function normalizePhone(raw: unknown, cc: string) {
     let s = String(raw ?? "").trim();

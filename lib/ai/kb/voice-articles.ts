@@ -239,7 +239,7 @@ How many campaigns run, how many calls you can make and how long the follow-up s
     'leads, upload, csv, excel, template, column mapping, invalid number, e.164, 9.19e+11, google sheets, import, duplicate, country code',
     `1. Use the campaign's **Download template**; it matches your agent's variables.
 2. One lead per row.
-3. Phone numbers need **+ and the country code**, no spaces: +919373329763, +14155550123.
+3. Phone numbers need **+ and the country code**, no spaces: +919876543210, +14155550123.
 4. Upload, then check the column matching.
 
 - Excel showing 9.19E+11 has lost digits: use the template, where the phone column is text.
@@ -265,7 +265,7 @@ How many campaigns run, how many calls you can make and how long the follow-up s
 
 **Result columns:** pick which results to write and the column for each: status, sentiment, notes, next action, interest, outcome, duration, call time, call number, appointment and recording link. Missing columns are added to the sheet for you. Press **Update sheet with past calls** to fill in calls made earlier.
 
-- Leads are matched by phone number, so +91 93733 29763 and +919373329763 are the same lead. The latest call for a number wins.
+- Leads are matched by phone number, so +91 98765 43210 and +919876543210 are the same lead. The latest call for a number wins.
 - Writing to the sheet never delays or stops calls. If it fails, the card shows the reason and the next call tries again. A very busy account can see writes arrive a little late because Google limits how fast a sheet can be written.
 - Don't rename or delete the phone column. Keep the sheet shared with the ScalePods e-mail.
 - **Disconnect** removes the link only; your sheet and its data stay yours.`),

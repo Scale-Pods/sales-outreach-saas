@@ -142,7 +142,7 @@ export function SheetSync({ campaignId }: { campaignId: string }) {
     const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => toast("Copied"), () => undefined);
 
     const head = (
-        <div id="sheet-card">
+        <div id="sheet-card" data-guide="leads-template leads-upload">
         <Card title="Google Sheet" description="Import leads from your sheet and see every call's result in it: status, sentiment, notes and more." icon={Sheet} accent="#10B981">
             {!st.configured ? (
                 <Callout tone="amber" title="Not available yet">Google Sheets is being set up on this server. It will appear here shortly.</Callout>

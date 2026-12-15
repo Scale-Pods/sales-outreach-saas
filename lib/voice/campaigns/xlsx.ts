@@ -17,7 +17,7 @@ export async function buildLeadsTemplate(columns: string[], sample: string[]): P
     for (let r = 2; r <= 2000; r++) ws.getCell(r, phoneCol).numFmt = "@";
     ws.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
     ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF7C3AED" } };
-    ws.getCell(1, phoneCol).note = "Type the number with + and country code, e.g. +919373329763 or +14155550123. This column is formatted as Text so Excel keeps every digit.";
+    ws.getCell(1, phoneCol).note = "Type the number with + and country code, e.g. +919876543210 or +14155550123. This column is formatted as Text so Excel keeps every digit.";
     ws.views = [{ state: "frozen", ySplit: 1 }];
     return Buffer.from(await wb.xlsx.writeBuffer());
 }

@@ -186,7 +186,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
         setResult(null);
     };
 
-    /** Excel template: the phone column is formatted as Text, so +919373329763 stays exactly as typed. */
+    /** Excel template: the phone column is formatted as Text, so +919876543210 stays exactly as typed. */
     const [, patchFlags] = useSetupFlags();
     const [downloading, setDownloading] = useState(false);
     const downloadTemplate = async () => {
@@ -246,11 +246,13 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
 
     return (
         <div className="space-y-4">
-            <div data-guide="leads-template leads-fill leads-upload" className="glass-inset flex flex-col gap-3 rounded-xl p-4 md:flex-row md:items-center md:justify-between">
+            <div data-guide="leads-template leads-fill" className="space-y-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-3)" }}>Option A · Excel or CSV file</p>
+            <div className="glass-inset flex flex-col gap-3 rounded-xl p-4 md:flex-row md:items-center md:justify-between">
                 <div>
                     <p className="text-[13px] font-semibold text-fg">1 · Download the template for {agent ? `“${agent.name}”` : "this campaign"}</p>
                     <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-3)" }}>
-                        An Excel file with a column for every variable the agent uses; its phone column keeps numbers exactly as you type them (e.g. +919373329763)
+                        An Excel file with a column for every variable the agent uses; its phone column keeps numbers exactly as you type them (e.g. +919876543210)
                         {agentVars.length ? `: ${agentVars.map((v) => `{{${v}}}`).join(", ")}` : ""}. Using your own sheet? Fine — you map its columns in step 2.
                     </p>
                 </div>
@@ -279,11 +281,12 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
                     <Select value={cc} onChange={(e) => setCc(e.target.value)} options={COUNTRIES} />
                 </Field>
             </div>
+            </div>
 
             {!text && sheet && (
-                <div className="glass-inset flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
+                <div data-guide="leads-template leads-upload" className="glass-inset flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
                     <div className="min-w-0">
-                        <p className="text-[13px] font-semibold text-fg">…or use your Google Sheet</p>
+                        <p className="text-[13px] font-semibold text-fg">Option B · Use your Google Sheet</p>
                         <p className="truncate text-[12px]" style={{ color: "var(--text-3)" }}>
                             {sheet.title}{sheet.tab ? ` · tab “${sheet.tab}”` : ""}. Add leads in the sheet, then import them here. Call results are written back to the same sheet.
                         </p>
@@ -299,9 +302,9 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
                 </div>
             )}
             {!text && !sheet && sheetKnown && (
-                <div className="glass-inset flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
+                <div data-guide="leads-template leads-upload" className="glass-inset flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
                     <div className="min-w-0">
-                        <p className="text-[13px] font-semibold text-fg">…or work in a Google Sheet</p>
+                        <p className="text-[13px] font-semibold text-fg">Option B · Work in a Google Sheet</p>
                         <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
                             We create a ready-made sheet with the right columns and share it with you. Add your leads there, and every call&apos;s result (status, sentiment, notes) shows up in it.
                         </p>

@@ -169,7 +169,7 @@ export function CampaignDetail({ id, limits, inboundAgents, onBack }: { id: stri
             </div>
 
             {(showUpload || !total) && (
-                <div data-guide="leads-upload">
+                <div>
                 <Card title="Upload leads" description="Each lead gets its call_1…call_N scheduled the moment it is added." icon={Upload} accent={ACCENT}>
                     <LeadUpload
                         campaignId={c.id}
