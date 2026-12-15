@@ -7,8 +7,9 @@
  *   VOICE_WEBHOOK_SECRET   shared secret Vapi sends in the x-scalepods-secret header (falls back to N8N_VOICE_WEBHOOK_SECRET)
  *   VOICE_ENGINE_SECRET    protects /api/voice/engine/tick (for an external cron such as Supabase pg_cron)
  *   VOICE_ENGINE_WORKER    "on" = run the scheduler + monitor loops inside this server process
- *   ENGINE_ALERT_EMAIL     where engine errors are e-mailed (default: the ScalePods dev inbox)
+ *   (engine error e-mails go to the fixed list in lib/platform/recipients.ts)
  */
+import { VOICE_ERROR_EMAILS } from "@/lib/platform/recipients";
 
 const trim = (s?: string) => (s || "").trim().replace(/\/$/, "");
 
@@ -21,7 +22,7 @@ export function publicAppUrl(): string | null {
 
 export const webhookSecret = () => process.env.VOICE_WEBHOOK_SECRET || process.env.N8N_VOICE_WEBHOOK_SECRET || "";
 export const engineSecret = () => process.env.VOICE_ENGINE_SECRET || "";
-export const engineAlertEmail = () => process.env.ENGINE_ALERT_EMAIL || "abeer@scalepods.co";
+export const engineAlertEmail = () => VOICE_ERROR_EMAILS;
 export const supabaseUrl = () => trim(process.env.SUPABASE_URL);
 
 /**
