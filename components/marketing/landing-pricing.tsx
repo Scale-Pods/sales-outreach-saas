@@ -14,7 +14,10 @@ function highlights(tier: Tier) {
     return [
         `Voice: ${fmtLimit(l.calls)} AI calls${per}`,
         `Voice: ${l.campaigns < 0 ? "unlimited" : l.campaigns} campaign${s(l.campaigns)}, ${l.agents < 0 ? "unlimited" : l.agents} agent${s(l.agents)}`,
+        `Voice: up to ${l.callsPerLead} calls per lead over ${l.followUpDays} days`,
         l.aiAnalysis ? "Voice: Ask AI for scripts and call analysis" : "Voice: Ask AI for call scripts",
+        l.callTransfer ? "Voice: transfer live calls to a human" : null,
+        "Voice: Google Sheet sync for leads and results",
         `Email: ${fmtLimit(e.monthlyEmails)} emails a month`,
         `Email: ${e.inboxes} mailbox${e.inboxes === 1 ? "" : "es"}`,
         whatsapp ? `WhatsApp: ${fmtLimit(whatsapp)} messages (coming soon)` : "WhatsApp: on paid plans (coming soon)",

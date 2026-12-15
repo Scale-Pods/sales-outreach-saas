@@ -188,7 +188,7 @@ For ElevenLabs, lower stability sounds more expressive, higher more consistent.`
 - **Silence timeout:** ends the call when nobody speaks for that long.
 - **Ring timeout:** how long it rings before "no answer".
 - **End-call phrases:** the call ends when the agent says one.
-- **Transfer:** sends the caller to a person's number.
+- **Transfer:** sends the caller to a person's number (Basic plan and above).
 - **Model and creativity:** lower creativity is more consistent.
 
 **Slow or long pauses:** shorten the prompt, pick a faster model, and test again.
@@ -231,7 +231,7 @@ Paste it in "Connect your AI key" on Agent studio; it is tested before saving. O
 - Schedule changes re-plan only calls not made yet.
 - Once a lead has a real conversation, their remaining attempts are cancelled in every campaign.
 
-How many campaigns run and how many calls you can make depend on your plan; attempts per lead are your choice.`),
+How many campaigns run, how many calls you can make and how long the follow-up sequence can be depend on your plan: Free 3 calls per lead over 7 days, Basic 6 over 14 days, Growth 12 over 30 days, Enterprise 30 over 60 days.`),
 
   voice('leads-upload', 'Prepare and upload your leads', 'The template, phone number format, Excel and Google Sheets problems.', CAMPAIGNS,
     'leads, upload, csv, excel, template, column mapping, invalid number, e.164, 9.19e+11, google sheets, import, duplicate, country code',
@@ -368,9 +368,9 @@ The ScalePods plan price is separate and is in rupees. Check https://vapi.ai/pri
 | Ask AI call analysis setup | No | Yes | Yes | Yes |
 | Knowledge sources of EACH type (website, FAQs, document, pasted text) | 1 | 3 | 10 | Unlimited |
 
-**Included on every plan:** all voice templates, building an agent from scratch, model and call settings, your own call analysis stages and e-mail alerts, webhooks, agent import, and any number of phone numbers (one number per campaign).
+**Included on every plan:** all voice templates, building an agent from scratch, model and call settings, your own call analysis stages and e-mail alerts, agent import, Google Sheet sync, and any number of phone numbers (one number per campaign). Transferring a live call to a human is on Basic and above.
 
-**Calls and leads mix:** there is no fixed number of attempts per lead. Spend your calls how you like, for example 20 leads × 5 calls or 50 leads × 2 calls. The campaigns page shows progress bars for how much is left.
+**Calls and leads mix:** your plan sets the most calls per lead (Free 3, Basic 6, Growth 12, Enterprise 30) and the follow-up window (7, 14, 30 and 60 days). Within your call allowance, spend calls how you like, for example 20 leads × 5 calls or 50 leads × 2 calls. The campaigns page shows progress bars for how much is left.
 
 **Calls at the same time** are not a plan limit: every account has 4, and more lines are bought from Vapi.
 
