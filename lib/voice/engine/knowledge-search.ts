@@ -1,4 +1,5 @@
 import { db } from "@/lib/supabase/admin";
+import { expandQuery } from "@/lib/voice/knowledge/query";
 
 /**
  * search_knowledge_base tool (was the search half of the n8n "Voice Knowledge Base" workflow).
@@ -36,7 +37,7 @@ export async function answerToolCalls(body: any, query: Record<string, string | 
     const results = await Promise.all(
         calls.map(async (c) => {
             const r = await db
-                .rpc<{ text?: string }>("voice_kb_search", { p_workspace_id: c.ws, p_agent_id: c.agent, p_token: c.t, p_query: c.query, p_limit: 4 })
+                .rpc<{ text?: string }>("voice_kb_search", { p_workspace_id: c.ws, p_agent_id: c.agent, p_token: c.t, p_query: expandQuery(c.query), p_limit: 4 })
                 .catch(() => null);
             return { toolCallId: c.tool_call_id || "unknown", result: r?.text || UNAVAILABLE };
         }),

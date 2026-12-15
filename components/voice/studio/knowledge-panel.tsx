@@ -34,7 +34,8 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
     const [faqs, setFaqs] = useState([{ q: "", a: "" }]);
     const [text, setText] = useState({ title: "", text: "" });
     const [question, setQuestion] = useState("");
-    const [answer, setAnswer] = useState<{ hits: number; text: string } | null>(null);
+    type Hit = { title: string; url: string | null; snippet: string; score: number };
+    const [answer, setAnswer] = useState<{ q: string; hits: number; text: string; terms?: string; items?: Hit[] } | null>(null);
     const fileRef = useRef<HTMLInputElement>(null);
 
     const load = useCallback(async () => {
@@ -88,7 +89,8 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
     const test = async () => {
         setBusy(true);
         try {
-            setAnswer(await api("/api/voice/kb/search", { method: "POST", body: JSON.stringify({ agentId, q: question }) }));
+            const r = (await api("/api/voice/kb/search", { method: "POST", body: JSON.stringify({ agentId, q: question }) })) as { hits?: number; text?: string; terms?: string; items?: Hit[] };
+            setAnswer({ q: question, hits: r.hits ?? 0, text: r.text ?? "", terms: r.terms, items: r.items });
         } catch (e) {
             toast("Search failed", { description: (e as Error).message, tone: "error" });
         } finally {
@@ -284,13 +286,59 @@ export function KnowledgePanel({ agentId, deployedAt, onReady, onSignature }: { 
                         </Button>
                     </div>
                     {answer && (
-                        <pre className="glass-inset mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-xl p-3 text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
-                            {answer.hits ? `${answer.hits} match${answer.hits === 1 ? "" : "es"} — this is what the agent receives:\n\n` : ""}
-                            {answer.text}
-                        </pre>
+                        <div className="mt-2 space-y-2">
+                            {!answer.hits ? (
+                                <Callout tone="amber" title="Nothing in the knowledge base answers this">
+                                    On a call the agent would say it will check with the team. If a lead could ask this, add the answer under <b>Add FAQs</b> (or put it on a page you crawl), then test again.
+                                </Callout>
+                            ) : (
+                                <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
+                                    {answer.hits} passage{answer.hits === 1 ? "" : "s"} found, best first. This is what the agent works from.
+                                    {answer.terms ? ` Searched for: ${[...answer.terms.matchAll(/'([^']+)'/g)].map((m) => m[1]).join(", ")}.` : ""}
+                                </p>
+                            )}
+                            {answer.items?.map((h, i) => (
+                                <div key={i} className="glass-inset rounded-xl p-3">
+                                    <div className="flex items-center gap-2">
+                                        <Badge tone={i === 0 ? "green" : "slate"}>{i === 0 ? "Best match" : `#${i + 1}`}</Badge>
+                                        <p className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-fg">{h.title}</p>
+                                        {h.url && (
+                                            <a href={h.url} target="_blank" rel="noreferrer" className="shrink-0 text-[11.5px] font-semibold text-violet2 hover:underline">
+                                                Open page
+                                            </a>
+                                        )}
+                                    </div>
+                                    <p className="mt-1.5 text-[12.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+                                        <Highlighted text={h.snippet} />
+                                    </p>
+                                </div>
+                            ))}
+                            {answer.hits > 0 && !answer.items && (
+                                <pre className="glass-inset max-h-56 overflow-auto whitespace-pre-wrap rounded-xl p-3 text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+                                    {answer.text}
+                                </pre>
+                            )}
+                        </div>
                     )}
                 </div>
             )}
         </Card>
+    );
+}
+
+/** Shows a search snippet with the matching words marked (the database wraps them in <<…>>). */
+function Highlighted({ text }: { text: string }) {
+    return (
+        <>
+            {text.split(/(<<[^>]*>>)/g).map((p, i) =>
+                p.startsWith("<<") ? (
+                    <mark key={i} className="rounded px-0.5 font-semibold text-fg" style={{ background: "rgba(139,92,246,0.28)" }}>
+                        {p.slice(2, -2)}
+                    </mark>
+                ) : (
+                    <span key={i}>{p}</span>
+                ),
+            )}
+        </>
     );
 }
