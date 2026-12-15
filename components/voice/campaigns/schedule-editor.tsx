@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo } from "react";
-import { CalendarDays, Check, Clock, Plus, Trash2 } from "lucide-react";
+import { CalendarDays, Check, Clock, Lock, Plus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { PLAN_LIMITS, TIERS } from "@/lib/platform/plan-limits";
 import { Button, Field, NumberStepper, Select, TimeSelect, cx } from "@/components/saas/ui";
 
 export type CallSchedule = {
@@ -60,6 +62,7 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
     }, [value.calls]);
     const lastDay = timeline[timeline.length - 1] ?? 0;
     const tooLong = lastDay >= maxDays;
+    const atLimit = value.calls.length >= maxCalls;
 
     const dayPreset = (days: string[]) => set({ days });
     const tzOptions = (TIMEZONES.includes(value.timezone) ? TIMEZONES : [value.timezone, ...TIMEZONES]).map((t) => ({ value: t, label: t.replace(/_/g, " ") }));
@@ -174,9 +177,35 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
                     ))}
                 </ol>
 
+                {atLimit && (
+                    <div className="mt-3 rounded-xl border p-3.5" style={{ borderColor: "rgba(167,139,250,0.4)", background: "rgba(167,139,250,0.08)" }}>
+                        <p className="flex items-center gap-2 text-[12.5px] font-semibold text-fg">
+                            <Lock size={13} className="text-[#A78BFA]" /> Your plan allows {maxCalls} calls per lead
+                        </p>
+                        <p className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>
+                            You have used all {maxCalls}. Higher plans allow longer follow-up sequences:
+                        </p>
+                        <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            {TIERS.map((t) => {
+                                const l = PLAN_LIMITS[t];
+                                const here = l.callsPerLead === maxCalls && l.followUpDays === maxDays;
+                                return (
+                                    <div key={t} className="rounded-lg border px-2.5 py-2 text-[11.5px]" style={{ borderColor: here ? "rgba(167,139,250,0.6)" : "var(--line)", background: "rgb(var(--tint) / 0.03)" }}>
+                                        <p className="font-semibold capitalize text-fg">{t === "growth" ? "Growth" : t}{here ? " (yours)" : ""}</p>
+                                        <p style={{ color: "var(--text-3)" }}>{l.callsPerLead} calls over {l.followUpDays} days</p>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                        <a href="/dashboard/billing" className="mt-2.5 inline-block text-[12px] font-semibold text-[#A78BFA] hover:underline">
+                            See plans and upgrade
+                        </a>
+                    </div>
+                )}
+
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                    <Button size="sm" variant="secondary" icon={Plus} disabled={value.calls.length >= maxCalls} onClick={() => set({ calls: [...value.calls, { gapDays: 2, time: null }] })}>
-                        Add call {value.calls.length + 1}
+                    <Button size="sm" variant="secondary" icon={atLimit ? Lock : Plus} aria-disabled={atLimit} onClick={() => { if (atLimit) { toast.info(`Your plan allows ${maxCalls} calls per lead. See the plans below to add more.`); return; } set({ calls: [...value.calls, { gapDays: 2, time: null }] }); }}>
+                        {atLimit ? "Limit reached" : `Add call ${value.calls.length + 1}`}
                     </Button>
                     <span className="text-[11.5px]" style={{ color: tooLong ? "rgb(var(--danger))" : "var(--text-3)" }}>
                         {tooLong ? `Last call on day ${lastDay}: must be before day ${maxDays}` : `Sequence length: ${lastDay + 1} day${lastDay ? "s" : ""}`}

@@ -169,6 +169,8 @@ More: https://docs.vapi.ai/prompting-guide`),
 
 At Deploy, up to about 24,000 characters (FAQs first) are written into the live prompt; anything beyond that is looked up during the call. **Deploy again after every change.** At least one ready source is required.
 
+**Test it box:** below your sources, type a question a caller might ask and press Test. You see the best matching pieces of your content with the matching words highlighted, and the words that were searched. Common wordings are understood ("who are your clients?" also finds customers, brands and case studies). If it says nothing answers the question, add that answer as an FAQ or a document, then test again.
+
 If the agent answers wrongly, add an FAQ with the exact question and answer. Each plan allows a number of sources of each type: Free 1 website, 1 FAQ, 1 document and 1 pasted text; Basic 3 of each; Growth 10 of each; Enterprise unlimited.`),
 
   voice('voices-languages', 'Choose a voice and language', 'Voice providers, previews, Hindi and other languages, sounding natural.', SETUP,
@@ -193,7 +195,7 @@ For ElevenLabs, lower stability sounds more expressive, higher more consistent.`
 
 **Slow or long pauses:** shorten the prompt, pick a faster model, and test again.
 
-All of these settings are available on every plan.`),
+All of these settings are on every plan except **Transfer**, which needs Basic or higher. On the Free plan the switch stays off and shows an upgrade note; if a Free workspace had it on, it is switched off when the agent is deployed.`),
 
   voice('test-call', 'Test your agent before calling real leads', 'Place a test call to your own phone and check the result.', SETUP,
     'test call, call me, trial, verify, listen, check, sample, before launch',
@@ -203,15 +205,15 @@ All of these settings are available on every plan.`),
 
 Try interrupting, asking a price, saying "not interested" and staying silent. On a Twilio trial your number must be verified first. The Free plan includes 10 test calls; paid plans are unlimited.`),
 
-  voice('call-analysis', 'Call analysis, lead stages and hot-lead alerts', 'How calls are judged, how to choose stages, and how to get e-mails or webhooks.', SETUP,
-    'analysis, sentiment, lead status, stage, preset, hot lead, interested lead, notify me, notification, alert, email alert, webhook, crm, zapier, positive, note, ai key',
+  voice('call-analysis', 'Call analysis, lead stages and hot-lead alerts', 'How calls are judged, how to choose stages, and how to get e-mail alerts.', SETUP,
+    'analysis, sentiment, lead status, stage, preset, hot lead, interested lead, notify me, notification, alert, email alert, google sheet, positive, note, ai key',
     `After every call AI reads the transcript and gives a **sentiment**, a **lead stage** and a **short note**, using your own Anthropic or OpenAI key.
 
 - In the **Call analysis** step pick a preset for your business (B2B sales, real estate, recruiting, collections, appointments, insurance, loans, admissions, healthcare and more) or "Build your own". Every preset handles voicemail, AI screeners, gatekeepers, no answer, wrong numbers and do-not-call.
 - **E-mail alerts:** add addresses and choose the stages that send one.
-- **Webhooks:** send positive calls, or every analysed call, to Slack, Zapier, Make or your CRM.
+- **Google Sheet:** results can be written into a sheet after each call (see "Google Sheet sync for leads and call results").
 
-Your own stages, e-mail alerts and webhooks are on every plan; "Ask AI" to set the analysis up needs Basic or higher. Change settings, then Deploy again.`),
+Your own stages and e-mail alerts are on every plan; "Ask AI" to set the analysis up needs Basic or higher. Change settings, then Deploy again.`),
 
   voice('ai-key', 'Connect your Anthropic or OpenAI key for call analysis', 'Where to get the key and what analysis costs.', SETUP,
     'ai key, anthropic, openai, claude, gpt, api key, analysis not working, billing, cost',
@@ -243,7 +245,30 @@ How many campaigns run, how many calls you can make and how long the follow-up s
 - Excel showing 9.19E+11 has lost digits: use the template, where the phone column is text.
 - Google Sheets: **File → Download → Excel (.xlsx)**.
 - Numbers without + can get a country code from "Country for numbers without +".
-- Re-uploading does not overwrite existing leads.`),
+- Re-uploading does not overwrite existing leads.
+
+**Using Google Sheets instead:** open the campaign and use the **Google Sheet** card to create a ready-made sheet (or connect your own), then press **Import from Google Sheet** in the leads step. Up to 2,000 rows are imported at a time. Details: "Google Sheet sync for leads and call results".`),
+
+  voice('google-sheet', 'Google Sheet sync for leads and call results', 'Create a ready-made sheet or connect your own, import leads and get every call written back.', CAMPAIGNS,
+    'google sheet, sheets, spreadsheet, sync, write back, results, sentiment column, notes, duration, import from sheet, template sheet, share, editor, confirmation code, service account, crm',
+    `Each campaign can be linked to **one Google Sheet**. Leads come in from it, and after every analysed call the result is written back to the lead's row. It is on every plan.
+
+**Option 1: ready-made sheet (easiest)**
+1. Open the campaign and find the **Google Sheet** card.
+2. Enter your Google e-mail and press create. ScalePods makes a sheet with the right columns (Phone, First name, Last name, Email, Company, Job title and your agent's variables) and shares it with that e-mail as an editor. You can make up to 5 per day per workspace.
+3. Add your leads, then press **Import from Google Sheet** in the leads step.
+
+**Option 2: your own sheet**
+1. Share your sheet as **Editor** with the ScalePods service e-mail shown in the card.
+2. ScalePods writes a confirmation code in a tab called "ScalePods connection". Type that code back in the card to prove the sheet is yours. Only then is it connected.
+3. Choose the tab and the phone column.
+
+**Result columns:** pick which results to write and the column for each: status, sentiment, notes, next action, interest, outcome, duration, call time, call number, appointment and recording link. Missing columns are added to the sheet for you. Press **Update sheet with past calls** to fill in calls made earlier.
+
+- Leads are matched by phone number, so +91 93733 29763 and +919373329763 are the same lead. The latest call for a number wins.
+- Writing to the sheet never delays or stops calls. If it fails, the card shows the reason and the next call tries again. A very busy account can see writes arrive a little late because Google limits how fast a sheet can be written.
+- Don't rename or delete the phone column. Keep the sheet shared with the ScalePods e-mail.
+- **Disconnect** removes the link only; your sheet and its data stay yours.`),
 
   voice('contacted-rules', 'Why a lead was or was not called again', 'What counts as a real conversation, voicemail, screeners and do-not-call.', CAMPAIGNS,
     'contacted, not called again, voicemail, gatekeeper, screener, retry, stop, do not call, dnd, answered',
@@ -336,7 +361,7 @@ A plan's **voice agents** number is how many different agents you can save. A hi
     'cost, price, how much, expensive, per minute, charges, budget, billing',
     `**Where to see your real spend**
 - **Voice → Analytics → What calling cost you:** total, average per call and per minute, split into Vapi, Twilio and AI call analysis, a table per agent and the latest calls one by one. Pick the dates at the top.
-- **One agent:** open it in Agent studio and go to **Deploy & test**. The "Cost of this agent" card shows the average cost per call and the exact split of the last call. Place a test call to get a real figure.
+- **One agent:** open it in Agent studio and go to the last step. The "Cost of this agent" card shows **Vapi per minute** (measured from your real calls, with the split between speech-to-text, model, voice and platform; before any call it shows Vapi's published range of about $0.08–0.13), **Twilio per minute** with a country dropdown (exact rates once your Twilio account is connected, approximate otherwise) and **per minute together**. It refreshes every 30 seconds. Place a test call to get a real figure.
 - You can also ask me "how much did my calls cost this month?".
 
 **What makes up one call**
@@ -345,7 +370,7 @@ A plan's **voice agents** number is how many different agents you can save. A hi
 - **AI call analysis:** your Anthropic or OpenAI key reads the transcript after an answered call. Calls made before cost tracking started are estimated.
 
 **Rough figures before you have calls** (providers bill you directly and prices change)
-- Vapi, all-in per connected minute: about $0.08–0.15.
+- Vapi, all-in per connected minute: about $0.08–0.13.
 - Twilio per minute: US/Canada about $0.014, UK $0.02, Australia $0.04, India $0.045, UAE $0.12.
 - Phone number: about $1.15 a month for a US number.
 - Analysis: a fraction of a cent to a few cents per answered call.
@@ -367,6 +392,10 @@ The ScalePods plan price is separate and is in rupees. Check https://vapi.ai/pri
 | Ask AI script writing per month | 10 | 30 | 200 | 2,000 |
 | Ask AI call analysis setup | No | Yes | Yes | Yes |
 | Knowledge sources of EACH type (website, FAQs, document, pasted text) | 1 | 3 | 10 | Unlimited |
+| Calls per lead (follow-up sequence) | 3 | 6 | 12 | 30 |
+| Follow-up window | 7 days | 14 days | 30 days | 60 days |
+| Transfer live calls to a human | No | Yes | Yes | Yes |
+| Google Sheet sync | Yes | Yes | Yes | Yes |
 
 **Included on every plan:** all voice templates, building an agent from scratch, model and call settings, your own call analysis stages and e-mail alerts, agent import, Google Sheet sync, and any number of phone numbers (one number per campaign). Transferring a live call to a human is on Basic and above.
 
