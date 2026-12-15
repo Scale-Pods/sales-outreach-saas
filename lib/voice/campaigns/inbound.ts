@@ -6,6 +6,7 @@
  */
 import { HttpError } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
+import { inboundAllowed } from "@/lib/platform/plan";
 import { storedCredential, vapi, voiceWebhook } from "@/lib/voice/vapi/server";
 import { webhookServer } from "@/lib/voice/vapi/catalog";
 import { WEEKDAYS, validTimezone } from "./campaigns";
@@ -66,7 +67,24 @@ export async function answerInbound(workspaceId: string, numberId: string): Prom
         `campaigns?workspace_id=${eq(workspaceId)}&voice_phone_number_id=${eq(numberId)}&voice_inbound_assistant_id=not.is.null&select=voice_inbound_assistant_id,voice_inbound_hours&limit=1`,
     );
     if (!c) return { error: "Sorry, we can't take your call right now. Please try again later." };
+    // the plan's incoming-call allowance; if the plan can't be read the call is not answered (fails closed)
+    if (!(await inboundAllowed(workspaceId).catch(() => false))) return { error: "Sorry, we can't take your call right now. Please try again later." };
     const hours = c.voice_inbound_hours;
     if (hours && !isOpen(hours)) return { error: hours.closedMessage || CLOSED_MESSAGE };
     return { assistantId: c.voice_inbound_assistant_id };
+}
+
+/**
+ * Called after an incoming call ends. When the plan's incoming allowance is used up, a number that is pointed straight at
+ * the agent is switched to "ask us on every call", so answerInbound can refuse further calls. Best effort: never throws.
+ */
+export async function enforceInboundAllowance(workspaceId: string, numberId: string | null) {
+    try {
+        if (!numberId || (await inboundAllowed(workspaceId)) || !(await numberHasInboundAgent(workspaceId, numberId))) return;
+        const server = webhookServer(voiceWebhook.url, voiceWebhook.secret, workspaceId);
+        if (!server) return;
+        await vapi(await vapiKey(workspaceId), `/phone-number/${numberId}`, { method: "PATCH", body: { assistantId: null, server } });
+    } catch (e) {
+        console.error("[inbound] could not enforce the incoming allowance", (e as Error).message);
+    }
 }

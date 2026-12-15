@@ -18,7 +18,8 @@ const whatsappAllowance = (t: Tier) => PLANS.find((p) => p.id === t)?.limits.wha
 const ROWS: Record<Channel, Row[]> = {
     voice: [
         voice("Campaigns", (l) => (l.period === "total" ? `${l.campaigns} in total` : l.campaigns < 0 ? "Unlimited" : `${l.campaigns} at a time`)),
-        voice("AI calls", (l) => `${fmtLimit(l.calls)}${l.period === "total" ? " in total" : " / month"}`),
+        voice("AI calls (outgoing)", (l) => `${fmtLimit(l.calls)}${l.period === "total" ? " in total" : " / month"}`),
+        voice("AI calls (incoming)", (l) => `${fmtLimit(l.inboundCalls)}${l.period === "total" ? " in total" : " / month"}`),
         voice("Leads", (l) => `Up to ${fmtLimit(l.leads)}${l.period === "total" ? " in total" : " / month"}`),
         voice("Calls per lead (follow-up sequence)", (l) => `Up to ${l.callsPerLead}`),
         voice("Follow-up window", (l) => `${l.followUpDays} days`),

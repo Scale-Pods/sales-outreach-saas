@@ -64,10 +64,13 @@ const periodStart = (l: TierLimits) => since(l.period === "total" ? PLAN_LIMITS_
 const ws = (id: string) => `workspace_id=${eq(id)}`;
 
 export const callsUsed = (id: string, l: TierLimits) => db.count(`voice_calls?${ws(id)}&source=in.(scheduler,manual)&created_at=gte.${periodStart(l)}&select=call_id`);
+export const inboundCallsUsed = (id: string, l: TierLimits) => db.count(`voice_calls?${ws(id)}&source=eq.inbound&created_at=gte.${periodStart(l)}&select=call_id`);
 export const testCallsUsed = (id: string, l: TierLimits) => db.count(`voice_calls?${ws(id)}&source=eq.test&created_at=gte.${periodStart(l)}&select=call_id`);
 export const aiRewritesUsed = (id: string) => db.count(`audit_logs?${ws(id)}&action=eq.voice.ai_rewrite&created_at=gte.${since(monthStart())}`);
 export const campaignCount = (id: string, activeOnly: boolean, exceptId?: string) =>
     db.count(`campaigns?${ws(id)}&voice_enabled=is.true${activeOnly ? "&status=eq.active" : ""}${exceptId ? `&id=neq.${exceptId}` : ""}`);
+/** Campaigns ever created (kept in the audit log, so deleting one does not give the Free plan's campaign back). */
+export const campaignsCreated = (id: string) => db.count(`audit_logs?${ws(id)}&action=eq.voice.campaign_created&created_at=gte.${since(PLAN_LIMITS_FROM)}`);
 export const agentCount = (id: string) => db.count(`voice_agents?${ws(id)}`);
 export const knowledgeCount = (id: string, kind?: string) => db.count(`voice_kb_sources?${ws(id)}${kind ? `&kind=${eq(kind)}` : ""}`);
 /** Leads added to voice campaigns. Kept in the audit log so deleting a campaign does not give the allowance back. */
@@ -76,7 +79,7 @@ export async function leadsUsed(id: string, l: TierLimits) {
     return rows.reduce((n, r) => n + (Number(r.metadata?.count) || 0), 0);
 }
 
-export async function recordUsage(workspaceId: string, action: "voice.leads_added" | "voice.ai_rewrite" | "voice.sheet_created", who: { userId?: string | null; email?: string }, metadata: Record<string, unknown> = {}) {
+export async function recordUsage(workspaceId: string, action: "voice.leads_added" | "voice.ai_rewrite" | "voice.sheet_created" | "voice.campaign_created", who: { userId?: string | null; email?: string }, metadata: Record<string, unknown> = {}) {
     await db
         .insert("audit_logs", { workspace_id: workspaceId, actor_user_id: who.userId || null, actor_email: who.email || null, action, resource_type: "plan_usage", resource_id: null, metadata })
         .catch((e) => console.error("[plan] could not record usage", action, (e as Error).message));
@@ -108,7 +111,7 @@ export async function assertCanAddKnowledge(id: string, kind: string) {
 export async function assertCanCreateCampaign(id: string) {
     const p = await planFor(id);
     // paid plans limit how many run at once, checked at launch
-    if (p.limits.period === "total" && full(await campaignCount(id, false), p.limits.campaigns)) throw upgrade(p, `The ${p.limits.name} plan includes ${many(p.limits.campaigns, "campaign")}.`);
+    if (p.limits.period === "total" && full(Math.max(await campaignCount(id, false), await campaignsCreated(id)), p.limits.campaigns)) throw upgrade(p, `The ${p.limits.name} plan includes ${many(p.limits.campaigns, "campaign")}.`);
 }
 
 export async function assertCanLaunch(id: string, campaignId: string, callsPerLeadInCampaign: number) {
@@ -119,7 +122,16 @@ export async function assertCanLaunch(id: string, campaignId: string, callsPerLe
     if (full(await callsUsed(id, l), l.calls)) throw upgrade(p, `You have used all ${many(l.calls, "call")} ${l.period === "month" ? "for this month" : "in the Free plan"}.`);
 }
 
+/** Incoming calls have their own allowance, the same size as the plan's outbound calls. Fails closed. */
+export async function inboundAllowed(id: string) {
+    const p = await planFor(id);
+    return p.limits.inboundCalls < 0 || !full(await inboundCallsUsed(id, p.limits), p.limits.inboundCalls);
+}
+
+const validCount = (n: number) => Number.isInteger(n) && n > 0;
+
 export async function assertLeadRoom(id: string, adding: number) {
+    if (!validCount(adding)) throw Object.assign(new Error("The number of leads must be a whole number above zero."), { status: 400 });
     const p = await planFor(id);
     const l = p.limits;
     if (l.leads < 0) return;
@@ -128,6 +140,30 @@ export async function assertLeadRoom(id: string, adding: number) {
         const allowance = `${many(l.leads, "lead")}${l.period === "month" ? " a month" : " in total"}`;
         throw upgrade(p, left ? `The ${l.name} plan includes ${allowance} and you have room for ${left} more. This file has ${adding}.` : `You have used all ${allowance} on the ${l.name} plan.`);
     }
+}
+
+/**
+ * Claims room for `adding` new leads BEFORE they are saved, so several uploads at the same moment cannot each pass
+ * the check and together go over the allowance. The claim is a usage row; commit(added) sets the real number
+ * (0 removes it). When the claim itself overshoots the allowance it is withdrawn and the upload is refused.
+ */
+export async function reserveLeads(id: string, adding: number, who: { userId?: string | null; email?: string }, metadata: Record<string, unknown> = {}) {
+    const p = await planFor(id);
+    const l = p.limits;
+    await assertLeadRoom(id, adding); // friendly message with what is left
+    const [row] = await db.insert<{ id: string }[]>("audit_logs", { workspace_id: id, actor_user_id: who.userId || null, actor_email: who.email || null, action: "voice.leads_added", resource_type: "plan_usage", resource_id: null, metadata: { ...metadata, count: adding, reserved: true } });
+    const drop = () => (row?.id ? db.remove(`audit_logs?id=${eq(row.id)}`).catch(() => undefined) : Promise.resolve());
+    if (l.leads >= 0 && (await leadsUsed(id, l)) > l.leads) {
+        await drop();
+        throw upgrade(p, `The ${l.name} plan includes ${many(l.leads, "lead")}${l.period === "month" ? " a month" : " in total"} and another upload is using the room right now.`);
+    }
+    return {
+        commit: async (added: number) => {
+            if (!row?.id) return;
+            if (added > 0) await db.update(`audit_logs?id=${eq(row.id)}`, { metadata: { ...metadata, count: added } }).catch(() => undefined);
+            else await drop();
+        },
+    };
 }
 
 export async function assertCanTestCall(id: string) {

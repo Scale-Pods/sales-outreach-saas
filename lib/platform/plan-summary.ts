@@ -1,13 +1,14 @@
 /** Plan + usage of one workspace, as Billing and the developer portal show it (server only). */
-import { agentCount, aiRewritesUsed, callsUsed, campaignCount, knowledgeCount, leadsUsed, planFor, testCallsUsed } from "./plan";
+import { agentCount, aiRewritesUsed, callsUsed, campaignCount, inboundCallsUsed, knowledgeCount, leadsUsed, planFor, testCallsUsed } from "./plan";
 
 export async function planSummary(workspaceId: string) {
     const p = await planFor(workspaceId);
     const l = p.limits;
-    const [campaigns, leads, calls, testCalls, agents, knowledge, aiRewrites] = await Promise.all([
+    const [campaigns, leads, calls, inboundCalls, testCalls, agents, knowledge, aiRewrites] = await Promise.all([
         campaignCount(workspaceId, l.period === "month"),
         leadsUsed(workspaceId, l),
         callsUsed(workspaceId, l),
+        inboundCallsUsed(workspaceId, l),
         testCallsUsed(workspaceId, l),
         agentCount(workspaceId).catch(() => 0),
         knowledgeCount(workspaceId).catch(() => 0),
@@ -15,7 +16,7 @@ export async function planSummary(workspaceId: string) {
     ]);
     const kinds = ["website", "faq", "file", "text"] as const;
     const knowledgeByKind = Object.fromEntries(await Promise.all(kinds.map(async (k) => [k, await knowledgeCount(workspaceId, k).catch(() => 0)]))) as Record<(typeof kinds)[number], number>;
-    return { ...p, usage: { campaigns, leads, calls, testCalls, agents, knowledge, knowledgeByKind, aiRewrites } };
+    return { ...p, usage: { campaigns, leads, calls, inboundCalls, testCalls, agents, knowledge, knowledgeByKind, aiRewrites } };
 }
 
 export type PlanSummary = Awaited<ReturnType<typeof planSummary>>;

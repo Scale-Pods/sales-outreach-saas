@@ -12,7 +12,7 @@ function highlights(tier: Tier) {
     const whatsapp = PLANS.find((p) => p.id === tier)?.limits.whatsapp;
     const s = (n: number) => (n === 1 ? "" : "s");
     return [
-        `Voice: ${fmtLimit(l.calls)} AI calls${per}`,
+        `Voice: ${fmtLimit(l.calls)} outgoing + ${fmtLimit(l.inboundCalls)} incoming AI calls${per}`,
         `Voice: ${l.campaigns < 0 ? "unlimited" : l.campaigns} campaign${s(l.campaigns)}, ${l.agents < 0 ? "unlimited" : l.agents} agent${s(l.agents)}`,
         `Voice: up to ${l.callsPerLead} calls per lead over ${l.followUpDays} days`,
         l.aiAnalysis ? "Voice: Ask AI for scripts and call analysis" : "Voice: Ask AI for call scripts",

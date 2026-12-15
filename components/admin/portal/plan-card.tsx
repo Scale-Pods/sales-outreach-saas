@@ -50,7 +50,8 @@ export function PlanCard({ workspaceId, onChanged }: { workspaceId: string; onCh
         ? [
               [p.limits.period === "total" ? "Campaigns" : "Campaigns running", p.usage.campaigns, p.limits.campaigns],
               ["Leads", p.usage.leads, p.limits.leads],
-              ["Calls", p.usage.calls, p.limits.calls],
+              ["Outgoing calls", p.usage.calls, p.limits.calls],
+              ["Incoming calls", p.usage.inboundCalls, p.limits.inboundCalls],
               ["Voice agents", p.usage.agents, p.limits.agents],
               ["Knowledge sources", p.usage.knowledge, p.limits.knowledgeSources],
               ["Ask AI this month", p.usage.aiRewrites, p.limits.aiRewrites],

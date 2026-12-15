@@ -26,7 +26,8 @@ export default function BillingPage() {
             ? [
                   [l.period === "total" ? "Campaigns" : "Campaigns running", u.campaigns, l.campaigns],
                   [l.period === "total" ? "Leads uploaded" : "Leads this month", u.leads, l.leads],
-                  [l.period === "total" ? "Calls made" : "Calls this month", u.calls, l.calls],
+                  [l.period === "total" ? "Outgoing calls" : "Outgoing calls this month", u.calls, l.calls],
+                  [l.period === "total" ? "Incoming calls" : "Incoming calls this month", u.inboundCalls, l.inboundCalls],
                   ["Voice agents", u.agents, l.agents],
                   ["Knowledge sources", u.knowledge, l.knowledgeSources < 0 ? -1 : l.knowledgeSources * 4],
                   ...(l.testCalls >= 0 ? ([["Test calls", u.testCalls, l.testCalls]] as [string, number, number][]) : ([["Ask AI this month", u.aiRewrites, l.aiRewrites]] as [string, number, number][])),

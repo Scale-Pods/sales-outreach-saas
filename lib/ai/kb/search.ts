@@ -41,6 +41,8 @@ const STOPWORDS = new Set([
   'please', 'should', 'so', 'that', 'the', 'their', 'them', 'there', 'these',
   'they', 'this', 'to', 'us', 'was', 'we', 'were', 'what', 'when', 'where',
   'which', 'who', 'why', 'will', 'with', 'would', 'you', 'your',
+  // filler people put around a question
+  'help', 'need', 'urgent', 'panel', 'bhai', 'kaise', 'karu', 'hi', 'hello', 'question', 'scalepods', 'kindly', 'tell',
 ]);
 
 /**
@@ -330,7 +332,14 @@ export async function searchHelpCenterKb(
     ? allArticles.filter((a) => a.category.toLowerCase() === categoryFilter)
     : allArticles;
 
-  const trimmedQuery = String(query || '').trim().toLowerCase();
+  // "in the voice panel" / "voice: ..." only say where the user is; they must not pull in articles about the word "voice"
+  const trimmedQuery = String(query || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\b(in|on|of|from)\s+(the\s+)?voice\s+(panel|section|dashboard|page)\b/g, ' ')
+    .replace(/^voice\s*:\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!trimmedQuery) {
     return pool.slice(0, limit);
   }

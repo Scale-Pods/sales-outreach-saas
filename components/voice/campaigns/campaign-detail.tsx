@@ -127,8 +127,8 @@ export function CampaignDetail({ id, limits, inboundAgents, onBack }: { id: stri
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={onBack}>All campaigns</Button>
-                    <div className="mt-2 flex items-center gap-3">
-                        <h1 className="text-[22px] font-bold tracking-[-0.02em] text-fg">{c.name}</h1>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <h1 className="min-w-0 break-words text-[22px] font-bold tracking-[-0.02em] text-fg">{c.name}</h1>
                         <Badge tone={active ? "green" : c.status === "paused" ? "amber" : "slate"} dot>{active ? "Calling" : c.status}</Badge>
                     </div>
                     <p className="mt-1 text-[12.5px]" style={{ color: "var(--text-3)" }}>{scheduleSummary(c.schedule)}</p>

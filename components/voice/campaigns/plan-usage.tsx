@@ -8,7 +8,8 @@ export function PlanUsage({ plan }: { plan: NonNullable<ReturnType<typeof useVoi
     const { limits: l, usage: u } = plan;
     const month = l.period === "month" ? " this month" : "";
     const rows: [string, number, number][] = [
-        [`Calls${month}`, u.calls, l.calls],
+        [`Outgoing calls${month}`, u.calls, l.calls],
+        [`Incoming calls${month}`, u.inboundCalls, l.inboundCalls],
         [`Leads added${month}`, u.leads, l.leads],
         [l.period === "month" ? "Campaigns running" : "Campaigns", u.campaigns, l.campaigns],
     ];
