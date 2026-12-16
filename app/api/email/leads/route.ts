@@ -6,6 +6,7 @@ import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace'
 import { enforceLeadQuotaBeforeInsert, getWorkspaceLeadQuotaStatus } from '@/lib/email/quotas';
 import { findActiveSuppressions } from '@/lib/email/suppression';
 import { MAX_CUSTOM_VARIABLES } from '@/lib/email/lead-importer';
+import { mergeWithStoredLeads } from '@/lib/email/lead-merge';
 import { fetchAllRows, queryInChunks, writeInChunks } from '@/lib/email/chunked-supabase';
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { BULK_IMPORT_MAX_JSON_BYTES, readBoundedJson, safeApiError } from '@/lib/email/security';
@@ -495,8 +496,10 @@ export async function POST(request: NextRequest) {
 
     let leadIds: string[] = [];
     if (nonBlockedLeads.length > 0) {
+      // Empty cells in the file must not blank out what's already stored.
+      const rowsToWrite = await mergeWithStoredLeads(supabase, workspace.id, nonBlockedLeads);
       await writeInChunks(
-        nonBlockedLeads,
+        rowsToWrite,
         async (chunk) => {
           const { error: upsertErr } = await supabase.from('leads').upsert(chunk, {
             onConflict: 'workspace_id,email',

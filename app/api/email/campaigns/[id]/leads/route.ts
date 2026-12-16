@@ -1,3 +1,4 @@
+import { mergeWithStoredLeads } from '@/lib/email/lead-merge';
 import { NextRequest, NextResponse } from 'next/server';
 import { orIlikeContains } from '@/lib/email/postgrest-filter';
 import { getSessionUser } from '@/lib/email/supabase/server';
@@ -491,8 +492,10 @@ export async function POST(
           let imported = 0;
           if (nonBlockedLeads.length > 0) {
             // Upsert into leads directory in bounded 500-row batches
+            // Empty cells in the file must not blank out what's already stored.
+            const rowsToWrite = await mergeWithStoredLeads(supabase, workspace.id, nonBlockedLeads);
             await writeInChunks(
-              nonBlockedLeads,
+              rowsToWrite,
               async (chunk) => {
                 const { error: upsertErr } = await supabase.from('leads').upsert(chunk, {
                   onConflict: 'workspace_id,email',
