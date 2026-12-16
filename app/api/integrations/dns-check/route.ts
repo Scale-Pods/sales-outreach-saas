@@ -1,8 +1,21 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { HttpError, requireSession } from "@/lib/platform/api";
+import { enforceRateLimit } from "@/lib/email/rate-limit";
+
 import { promises as dns } from "dns";
 
 /** Live deliverability check for a sending domain: MX, SPF, DMARC and DKIM. */
-export async function GET(req: Request) {
+export async function GET(req: NextRequest) {
+    // Not covered by proxy.ts (its matcher skips /api outside /api/email), so this
+    // route must check the session itself.
+    try {
+        await requireSession();
+    } catch (e) {
+        const status = e instanceof HttpError ? e.status : 401;
+        return NextResponse.json({ error: e instanceof Error ? e.message : 'Not signed in' }, { status });
+    }
+    const limited = enforceRateLimit({ namespace: 'dns-check', limit: 30, windowMs: 60_000, request: req });
+    if (limited) return limited;
     const { searchParams } = new URL(req.url);
     const domain = (searchParams.get("domain") || "").trim().toLowerCase();
     const selector = (searchParams.get("selector") || "google").trim().toLowerCase();

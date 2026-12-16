@@ -1,8 +1,24 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { HttpError, requireSession } from "@/lib/platform/api";
+import { enforceRateLimit } from "@/lib/email/rate-limit";
+import { readBoundedJson } from "@/lib/email/security";
 
-export async function POST(request: Request) {
+
+export async function POST(request: NextRequest) {
+    // Not covered by proxy.ts (its matcher skips /api outside /api/email), so this
+    // route must check the session itself.
     try {
-        const body = await request.json();
+        await requireSession();
+    } catch (e) {
+        const status = e instanceof HttpError ? e.status : 401;
+        return NextResponse.json({ error: e instanceof Error ? e.message : 'Not signed in' }, { status });
+    }
+    const limited = enforceRateLimit({ namespace: 'scrappers', limit: 10, windowMs: 60_000, request: request });
+    if (limited) return limited;
+    try {
+        const parsed = await readBoundedJson<Record<string, any>>(request, { allowEmpty: false, maxBytes: 64 * 1024 });
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
         
         const webhookUrl = process.env.LEADS_SCRAPPER_WEBHOOK_URL;
         if (!webhookUrl) {
