@@ -193,7 +193,7 @@ export function AdminTicketsView() {
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <Link
                         href={`/admin/email/tickets/${t.id}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#2563EB] hover:bg-blue-500 text-xs font-medium text-white"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white"
                       >
                         Open Workbench
                         <ArrowUpRight className="w-3 h-3" />

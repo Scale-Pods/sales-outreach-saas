@@ -231,7 +231,7 @@ export function SupabaseSettingsHub({
                     onClick={() => setAuditSubTab('workspace')}
                     className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                       auditSubTab === 'workspace'
-                        ? 'bg-[#2563EB] text-white'
+                        ? 'bg-brand-solid text-white'
                         : 'text-fg-3 hover:text-fg'
                     }`}
                   >
@@ -242,7 +242,7 @@ export function SupabaseSettingsHub({
                     onClick={() => setAuditSubTab('security')}
                     className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                       auditSubTab === 'security'
-                        ? 'bg-[#2563EB] text-white'
+                        ? 'bg-brand-solid text-white'
                         : 'text-fg-3 hover:text-fg'
                     }`}
                   >

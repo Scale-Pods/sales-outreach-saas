@@ -506,7 +506,7 @@ export function NotificationRecipientsCard({
                 type="button"
                 disabled={!canEdit || isAdding || recipients.length >= maxLimit}
                 onClick={() => handleAdd()}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-medium text-white shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:opacity-50"
               >
                 {isAdding ? (
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />

@@ -159,7 +159,7 @@ export function SpintaxEmojiPopover({
             aria-selected={tab === 'spintax'}
             onClick={() => setTab('spintax')}
             className={`h-7 rounded-md text-xs font-medium transition-colors ${
-              tab === 'spintax' ? 'bg-brand text-white' : 'text-fg-3 hover:text-fg'
+              tab === 'spintax' ? 'bg-brand-solid text-white' : 'text-fg-3 hover:text-fg'
             }`}
           >
             Spintax
@@ -170,7 +170,7 @@ export function SpintaxEmojiPopover({
             aria-selected={tab === 'emoji'}
             onClick={() => setTab('emoji')}
             className={`h-7 rounded-md text-xs font-medium transition-colors ${
-              tab === 'emoji' ? 'bg-brand text-white' : 'text-fg-3 hover:text-fg'
+              tab === 'emoji' ? 'bg-brand-solid text-white' : 'text-fg-3 hover:text-fg'
             }`}
           >
             Emoji
@@ -253,7 +253,7 @@ export function SpintaxEmojiPopover({
               <button
                 type="submit"
                 disabled={!spintaxValid}
-                className="h-8 px-3 rounded-lg bg-brand hover:bg-brand-hover disabled:opacity-45 text-xs font-semibold text-white transition-colors"
+                className="h-8 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-45 text-xs font-semibold text-white transition-colors"
               >
                 Insert
               </button>

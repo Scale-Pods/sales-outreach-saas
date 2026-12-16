@@ -220,7 +220,7 @@ export function SourcesAndArticleModal({
                       onNavigateRoute(validAppRoute);
                       onClose();
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-medium text-white"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white"
                   >
                     <span>Open in ScalePods</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -455,7 +455,7 @@ export function SupportConsentModal({
               type="checkbox"
               checked={approved}
               onChange={(e) => setApproved(e.target.checked)}
-              className="mt-0.5 rounded border-tint/20 bg-canvas text-[#2563EB] focus:ring-[#2563EB]"
+              className="mt-0.5 rounded border-tint/20 bg-canvas text-brand focus:ring-brand"
             />
             <span>I approve sharing this redacted excerpt with ScalePods Support</span>
           </label>
@@ -477,7 +477,7 @@ export function SupportConsentModal({
             <button
               type="submit"
               disabled={!approved || !subject.trim() || !message.trim() || submitting}
-              className="px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-white font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
+              className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               {submitting ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />

@@ -1521,7 +1521,7 @@ export function SupabaseAgentsView() {
                           type="button"
                           onClick={() => void handleTestKb()}
                           disabled={isTestingKb || !kbTestQuestion.trim()}
-                          className="px-3 py-1.5 rounded-lg bg-brand text-white text-[11px] font-medium disabled:opacity-40"
+                          className="px-3 py-1.5 rounded-lg bg-brand-solid text-white text-[11px] font-medium disabled:opacity-40"
                         >
                           {isTestingKb ? 'Checking...' : 'Test'}
                         </button>

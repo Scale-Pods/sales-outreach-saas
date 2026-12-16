@@ -321,7 +321,7 @@ export function SupportTicketDrawer({
                 <ArrowLeft className="w-3.5 h-3.5" />
               </button>
             )}
-            <div className="w-7 h-7 rounded-lg bg-[#2563EB]/15 border border-blue-500/30 flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-brand/15 border border-blue-500/30 flex items-center justify-center shrink-0">
               <LifeBuoy className="w-4 h-4 text-brand" />
             </div>
             <div className="min-w-0">
@@ -343,7 +343,7 @@ export function SupportTicketDrawer({
               <button
                 type="button"
                 onClick={() => setView('new')}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-medium text-white"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Raise Ticket
@@ -381,7 +381,7 @@ export function SupportTicketDrawer({
                 <button
                   type="button"
                   onClick={() => setView('new')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-medium text-white"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Raise Support Ticket
@@ -522,7 +522,7 @@ export function SupportTicketDrawer({
               <button
                 type="submit"
                 disabled={creating}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 font-medium text-white"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 font-medium text-white"
               >
                 {creating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 Submit Ticket
@@ -552,7 +552,7 @@ export function SupportTicketDrawer({
                     key={m.id}
                     className={`max-w-[88%] rounded-xl p-3 space-y-2 border ${
                       isCust
-                        ? 'ml-auto bg-[#2563EB]/15 border-blue-500/30 text-fg'
+                        ? 'ml-auto bg-brand/15 border-blue-500/30 text-fg'
                         : 'mr-auto bg-surface border-tint/[0.08] text-fg'
                     }`}
                   >
@@ -661,7 +661,7 @@ export function SupportTicketDrawer({
                 <button
                   type="submit"
                   disabled={sendingReply || (!replyBody.trim() && pendingAttachments.length === 0)}
-                  className="p-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 text-white shrink-0"
+                  className="p-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-white shrink-0"
                 >
                   {sendingReply ? (
                     <Loader2 className="w-4 h-4 animate-spin" />

@@ -786,7 +786,7 @@ function DashboardContent() {
             {process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === 'true' && (
               <Link
                 href="/dashboard/leads/discover"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#2563EB]/15 border border-blue-500/30 hover:border-blue-400 text-xs font-medium text-brand transition-colors shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand/15 border border-blue-500/30 hover:border-blue-400 text-xs font-medium text-brand transition-colors shrink-0"
               >
                 <Search className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Discover Leads</span>

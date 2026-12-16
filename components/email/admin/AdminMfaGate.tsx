@@ -213,7 +213,7 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
               <button
                 type="submit"
                 disabled={submitting || code.length < 6}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white transition-colors"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-xs font-medium text-white transition-colors"
               >
                 {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 Verify & Continue
@@ -237,7 +237,7 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
                 type="button"
                 onClick={handleEnroll}
                 disabled={submitting}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white transition-colors"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-xs font-medium text-white transition-colors"
               >
                 <KeyRound className="w-3.5 h-3.5" />
                 Enroll TOTP Factor

@@ -1177,7 +1177,7 @@ export function LeadImportModal({
               <div className="w-full h-1.5 rounded-full bg-canvas border border-line overflow-hidden">
                 <div
                   className={`h-full transition-all duration-300 ${
-                    uploadProgress.percent === 100 ? 'bg-emerald-500' : 'bg-[#2563EB]'
+                    uploadProgress.percent === 100 ? 'bg-emerald-500' : 'bg-brand-solid'
                   }`}
                   style={{ width: `${uploadProgress.percent}%` }}
                 />

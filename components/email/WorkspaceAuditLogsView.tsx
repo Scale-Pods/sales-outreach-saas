@@ -136,7 +136,7 @@ export function WorkspaceAuditLogsView() {
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 px-3 py-1.5 text-xs font-medium text-white transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover px-3 py-1.5 text-xs font-medium text-white transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export</span>

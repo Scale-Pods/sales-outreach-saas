@@ -178,7 +178,7 @@ export function CampaignReplyNotificationsCard({
                 onClick={() => onRoutingModeChange(opt.mode)}
                 className={`text-left rounded-lg px-3 py-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 disabled:opacity-60 ${
                   active
-                    ? 'bg-[#2563EB] text-white shadow-sm'
+                    ? 'bg-brand-solid text-white shadow-sm'
                     : 'bg-transparent text-fg-2 hover:bg-surface-2 hover:text-fg'
                 }`}
               >
@@ -233,7 +233,7 @@ export function CampaignReplyNotificationsCard({
                   onClick={() => setPreviewCategory(cat.key)}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
                     active
-                      ? 'bg-[#2563EB] text-white'
+                      ? 'bg-brand-solid text-white'
                       : 'bg-surface-2 text-fg-3 hover:text-fg border border-line'
                   }`}
                 >

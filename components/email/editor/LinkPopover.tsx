@@ -172,7 +172,7 @@ export function LinkPopover({
             <button
               type="submit"
               disabled={!sanitized}
-              className="h-8 px-3 rounded-lg bg-brand hover:bg-brand-hover disabled:opacity-45 text-xs font-semibold text-white transition-colors"
+              className="h-8 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-45 text-xs font-semibold text-white transition-colors"
             >
               Insert
             </button>

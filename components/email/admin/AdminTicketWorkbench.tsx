@@ -294,7 +294,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                   key={m.id}
                   className={`max-w-[90%] rounded-xl p-3 space-y-2 border ${
                     isAdmin
-                      ? 'ml-auto bg-[#2563EB]/15 border-blue-500/30 text-fg'
+                      ? 'ml-auto bg-brand/15 border-blue-500/30 text-fg'
                       : 'mr-auto bg-surface-2 border-tint/[0.08] text-fg'
                   }`}
                 >
@@ -411,7 +411,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
               <button
                 type="submit"
                 disabled={sending || (!replyBody.trim() && pendingAttachments.length === 0)}
-                className="p-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 text-white shrink-0"
+                className="p-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-white shrink-0"
               >
                 {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               </button>

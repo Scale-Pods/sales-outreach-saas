@@ -21,6 +21,8 @@
     --fg-3: 101 110 125;
     --fg-4: 140 148 162;
     --brand: 29 91 214;
+    --brand-solid: 29 91 214;        /* filled buttons with white text (5.9:1) */
+    --brand-solid-hover: 23 76 184;
     --success: 4 120 87;
     --warning: 161 92 7;
     --danger: 196 43 43;
@@ -94,6 +96,8 @@
     --fg-3: 141 148 161;
     --fg-4: 104 111 124;
     --brand: 105 160 255;
+    --brand-solid: 37 99 235;        /* #2563EB: white text 5.2:1; --brand is too light for white text here */
+    --brand-solid-hover: 29 78 216;
     --success: 61 201 145;
     --warning: 232 175 72;
     --danger: 244 114 114;

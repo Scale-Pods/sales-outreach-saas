@@ -126,7 +126,7 @@ export function DarkSelect({
                 }}
                 className={`w-full flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
                   isSelected
-                    ? 'bg-[#2563EB]/20 text-white'
+                    ? 'bg-brand/20 text-white'
                     : isActive
                     ? 'bg-tint/[0.06] text-fg'
                     : 'text-fg-2 hover:bg-tint/[0.04]'

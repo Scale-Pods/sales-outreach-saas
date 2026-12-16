@@ -56,7 +56,7 @@ export function AdminStepUpModal({
       <div className="w-full max-w-sm bg-surface border border-tint/[0.12] rounded-xl p-5 space-y-4 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#2563EB]/15 border border-blue-500/30 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-brand/15 border border-blue-500/30 flex items-center justify-center shrink-0">
               <ShieldCheck className="w-4 h-4 text-brand" />
             </div>
             <div className="min-w-0">
@@ -110,7 +110,7 @@ export function AdminStepUpModal({
             <button
               type="submit"
               disabled={submitting || code.length < 6}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-xs font-medium text-white"
             >
               {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               Verify & Retry

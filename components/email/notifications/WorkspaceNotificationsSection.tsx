@@ -601,7 +601,7 @@ export function WorkspaceNotificationsSection({
                   type="button"
                   disabled={isSendingTest || !selectedTestEmail}
                   onClick={() => handleSendTest()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-medium text-white transition-colors disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white transition-colors disabled:opacity-50"
                 >
                   {isSendingTest ? (
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -686,7 +686,7 @@ export function WorkspaceNotificationsSection({
               type="button"
               disabled={isSavingPrefs}
               onClick={handleSavePrefs}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-semibold text-white disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" />
               <span>{isSavingPrefs ? 'Saving...' : 'Save'}</span>

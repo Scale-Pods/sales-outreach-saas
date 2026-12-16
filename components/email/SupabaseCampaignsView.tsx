@@ -2145,7 +2145,7 @@ export function SupabaseCampaignsView({
               type="button"
               onClick={handleResumeAutoPaused}
               disabled={isSavingSettings}
-              className="px-3.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+              className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
             >
               <Play className="w-3.5 h-3.5 fill-fg" />
               <span>Resume Campaign</span>
@@ -5729,7 +5729,7 @@ export function SupabaseCampaignsView({
                     type="button"
                     onClick={() => handleSendTestEmail(selectedPreviewSender?.id)}
                     disabled={!canEditUnsubscribeSettings || isSendingTest || !testSendEmail.trim()}
-                    className="h-8 px-3 rounded-lg bg-brand hover:bg-brand-hover disabled:opacity-50 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
+                    className="h-8 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
                   >
                     {isSendingTest ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -5835,7 +5835,7 @@ export function SupabaseCampaignsView({
                       onChange={(e) =>
                         setEditLeadForm({ ...editLeadForm, first_name: e.target.value })
                       }
-                      className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-[#2563EB]"
+                      className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand"
                       placeholder="First name"
                     />
                   </div>
@@ -5849,7 +5849,7 @@ export function SupabaseCampaignsView({
                       onChange={(e) =>
                         setEditLeadForm({ ...editLeadForm, last_name: e.target.value })
                       }
-                      className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-[#2563EB]"
+                      className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand"
                       placeholder="Last name"
                     />
                   </div>
@@ -5866,7 +5866,7 @@ export function SupabaseCampaignsView({
                     onChange={(e) =>
                       setEditLeadForm({ ...editLeadForm, email: e.target.value })
                     }
-                    className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg font-mono focus:outline-none focus:border-[#2563EB]"
+                    className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg font-mono focus:outline-none focus:border-brand"
                   />
                 </div>
 
@@ -5881,7 +5881,7 @@ export function SupabaseCampaignsView({
                       onChange={(e) =>
                         setEditLeadForm({ ...editLeadForm, company: e.target.value })
                       }
-                      className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-[#2563EB]"
+                      className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand"
                       placeholder="Acme Corp"
                     />
                   </div>
@@ -5895,7 +5895,7 @@ export function SupabaseCampaignsView({
                       onChange={(e) =>
                         setEditLeadForm({ ...editLeadForm, job_title: e.target.value })
                       }
-                      className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-[#2563EB]"
+                      className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand"
                       placeholder="VP of Sales"
                     />
                   </div>
@@ -5912,7 +5912,7 @@ export function SupabaseCampaignsView({
                       onChange={(e) =>
                         setEditLeadForm({ ...editLeadForm, phone: e.target.value })
                       }
-                      className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg font-mono focus:outline-none focus:border-[#2563EB]"
+                      className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg font-mono focus:outline-none focus:border-brand"
                       placeholder="+1 555-0100"
                     />
                   </div>
@@ -5926,7 +5926,7 @@ export function SupabaseCampaignsView({
                       onChange={(e) =>
                         setEditLeadForm({ ...editLeadForm, website: e.target.value })
                       }
-                      className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg font-mono focus:outline-none focus:border-[#2563EB]"
+                      className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg font-mono focus:outline-none focus:border-brand"
                       placeholder="https://company.com"
                     />
                   </div>
@@ -5989,7 +5989,7 @@ export function SupabaseCampaignsView({
                     onChange={(e) =>
                       setEditLeadForm({ ...editLeadForm, crm_notes: e.target.value })
                     }
-                    className="w-full bg-surface-2 border border-line rounded-lg p-2.5 text-xs text-fg focus:outline-none focus:border-[#2563EB] resize-none"
+                    className="w-full bg-surface-2 border border-line rounded-lg p-2.5 text-xs text-fg focus:outline-none focus:border-brand resize-none"
                     placeholder="Notes about this customer or prospect..."
                   />
                 </div>
@@ -6005,7 +6005,7 @@ export function SupabaseCampaignsView({
                   <button
                     type="submit"
                     disabled={isSavingLead}
-                    className="px-4 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                    className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
                   >
                     {isSavingLead ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />

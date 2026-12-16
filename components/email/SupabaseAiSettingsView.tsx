@@ -243,7 +243,7 @@ export default function SupabaseAiSettingsView() {
           <button
             onClick={handleSave}
             disabled={isSaving}
-            className="px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-2 whitespace-nowrap transition-colors disabled:opacity-50"
+            className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-semibold flex items-center gap-2 whitespace-nowrap transition-colors disabled:opacity-50"
           >
             {isSaving ? <ScalePodsMicroLoader variant="tick" size={14} className="text-fg" /> : <Save className="w-4 h-4" />}
             <span>{isSaving ? 'Saving...' : 'Save Settings'}</span>

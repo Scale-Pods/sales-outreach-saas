@@ -2708,7 +2708,7 @@ export function SupabaseUniboxView({
                           data-message-id={msg.id}
                           className={`w-full rounded-xl p-4 border transition-all overflow-hidden ${
                             isHighlighted
-                              ? 'ring-2 ring-[#2563EB]/60 border-[#2563EB] bg-[#2563EB]/[0.05]'
+                              ? 'ring-2 ring-brand/60 border-brand bg-brand/[0.05]'
                               : isInbound
                               ? 'bg-surface border-tint/[0.08]'
                               : 'bg-surface-2/60 border-tint/[0.08]'
@@ -3095,7 +3095,7 @@ export function SupabaseUniboxView({
                     type="button"
                     onClick={() => scheduleSendWithUndo(false)}
                     disabled={isSendingReply || !replyBody.trim() || Boolean(pendingUndoSend)}
-                    className="group/send px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="group/send px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isSendingReply ? (
                       <ScalePodsMicroLoader variant="orbit" size={14} className="text-fg shrink-0" />
@@ -3132,7 +3132,7 @@ export function SupabaseUniboxView({
                   setUrlParams({ thread: null, message: null });
                   setSelectedThreadKey(null);
                 }}
-                className="px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-semibold text-white transition-colors"
+                className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white transition-colors"
               >
                 Back to Unibox
               </button>
