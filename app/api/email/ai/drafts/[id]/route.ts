@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
-import { getActiveWorkspace } from '@/lib/email/workspace';
+import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +16,7 @@ export async function PATCH(
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const workspace = await getActiveWorkspace(supabase, user);
+    const workspace = await getActiveWorkspace(supabase, user, request);
     const body = await request.json();
 
     const statusMap: Record<string, string> = {
@@ -24,7 +24,6 @@ export async function PATCH(
       edited: 'edited',
       discarded: 'discarded',
       rejected: 'discarded',
-      auto_sent: 'auto_sent',
     };
     const updateData: Record<string, any> = {};
 
@@ -43,17 +42,19 @@ export async function PATCH(
       );
     }
 
+    // `auto_sent` is set only by the server after a real send, and a sent draft can't be changed.
     const { data: updated, error } = await supabase
       .from('ai_reply_drafts')
       .update(updateData)
       .eq('id', params.id)
       .eq('workspace_id', workspace.id)
+      .neq('status', 'auto_sent')
       .select('*')
-      .single();
+      .maybeSingle();
 
     if (error || !updated) {
       return NextResponse.json(
-        { success: false, error: 'Draft not found' },
+        { success: false, error: 'Draft not found or can no longer be changed' },
         { status: 404 }
       );
     }
@@ -63,6 +64,8 @@ export async function PATCH(
       draft: updated,
     });
   } catch (error: any) {
+    const wsResponse = handleWorkspaceError(error);
+    if (wsResponse) return wsResponse;
     console.error('PATCH /api/ai/drafts/[id] error:', error);
     return safeApiError(error, { service: 'ai:drafts:[id]', action: 'handler_error', fallbackMessage: 'Failed to update draft', request });
   }
