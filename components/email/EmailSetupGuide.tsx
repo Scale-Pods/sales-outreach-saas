@@ -799,7 +799,7 @@ export function EmailSetupGuide() {
                 setSpotlightEnabled(true);
                 startGuidedSetup();
               }}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#0A84FF] hover:bg-blue-500 text-xs font-semibold text-white transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-brand hover:bg-brand/90 text-xs font-semibold text-white transition-colors"
             >
               Start Guided Setup with Spotlight
               <ArrowRight className="w-3.5 h-3.5" />
@@ -1186,7 +1186,7 @@ export function EmailSetupGuide() {
                         effectiveGuideAttr
                       );
                     }}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[#0A84FF] hover:bg-blue-500 text-xs font-semibold text-white transition-colors"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-brand hover:bg-brand/90 text-xs font-semibold text-white transition-colors"
                   >
                     {activeSubStep?.actionLabel || currentStep.actionLabel}
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -1335,7 +1335,7 @@ export function EmailSetupGuide() {
               <button
                 type="button"
                 onClick={minimizeCoach}
-                className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-[#0A84FF] hover:bg-blue-500 text-xs font-semibold text-white transition-colors"
+                className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-brand hover:bg-brand/90 text-xs font-semibold text-white transition-colors"
               >
                 Done
                 <Check className="w-3.5 h-3.5" />
