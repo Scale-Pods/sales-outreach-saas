@@ -28,11 +28,13 @@ import {
   SlidersHorizontal,
   Sparkles,
   Stethoscope,
+  Route,
   Users,
 } from 'lucide-react';
 import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
 import { AdminAiCreditsPanel } from './AdminAiCreditsPanel';
 import { AdminDiagnosePanel } from './AdminDiagnosePanel';
+import { AdminLeadTracePanel } from './AdminLeadTracePanel';
 import type {
   ChannelDiagnosticAccount,
   ChannelErrorEvent,
@@ -49,7 +51,7 @@ const AdminStepUpModal = dynamic(
   { ssr: false }
 );
 
-type InspectorTab = 'diagnose' | 'errors' | 'dispatch' | 'inboxes' | 'billing' | 'credits' | 'history' | 'leads';
+type InspectorTab = 'diagnose' | 'trace' | 'errors' | 'dispatch' | 'inboxes' | 'billing' | 'credits' | 'history' | 'leads';
 
 interface InspectorPayload {
   workspace: {
@@ -160,7 +162,7 @@ export function AdminWorkspaceInspector({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const t = new URLSearchParams(window.location.search).get('tab');
-    if (t && ['diagnose', 'errors', 'dispatch', 'inboxes', 'billing', 'credits', 'history', 'leads'].includes(t)) {
+    if (t && ['diagnose', 'trace', 'errors', 'dispatch', 'inboxes', 'billing', 'credits', 'history', 'leads'].includes(t)) {
       setTab(t as InspectorTab);
     }
   }, []);
@@ -438,6 +440,7 @@ export function AdminWorkspaceInspector({
 
   const tabs: Array<{ id: InspectorTab; label: string; icon: React.ComponentType<any> }> = [
     { id: 'diagnose', label: 'Diagnose', icon: Stethoscope },
+    { id: 'trace', label: 'Trace a lead', icon: Route },
     { id: 'errors', label: `Errors & Bugs (${errorEvents.length})`, icon: AlertOctagon },
     { id: 'dispatch', label: 'Campaigns & Queue', icon: Send },
     { id: 'inboxes', label: 'Inboxes & OAuth', icon: Inbox },
@@ -554,6 +557,8 @@ export function AdminWorkspaceInspector({
           onChanged={loadWorkspace}
         />
       )}
+
+      {tab === 'trace' && <AdminLeadTracePanel workspaceId={workspaceId} getAuditMeta={getAuditMeta} />}
 
       {/* Tab 0: Errors & Bugs */}
       {tab === 'errors' && (
