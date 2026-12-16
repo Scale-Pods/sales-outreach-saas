@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
-import { getActiveWorkspace } from '@/lib/email/workspace';
+import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
 import { findOverlappingActiveReplyAgent } from '@/lib/email/reply-agent-engine';
 import {
   AgentAudiencePatchSchema,
@@ -205,7 +205,7 @@ export async function PATCH(
 
     let { data: existingAgent, error: existingErr } = await supabase
       .from('workspace_agents')
-      .select('id, agent_type, status, campaign_scope, campaign_ids, audience')
+      .select('id, agent_type, status, mode, campaign_scope, campaign_ids, audience')
       .eq('id', agentId)
       .eq('workspace_id', workspace.id)
       .maybeSingle();
@@ -213,7 +213,7 @@ export async function PATCH(
     if (existingErr && (existingErr.code === '42703' || existingErr.code === 'PGRST204' || /column/i.test(existingErr.message || ''))) {
       const fallback = await supabase
         .from('workspace_agents')
-        .select('id, agent_type, status, campaign_scope, campaign_ids')
+        .select('id, agent_type, status, mode, campaign_scope, campaign_ids')
         .eq('id', agentId)
         .eq('workspace_id', workspace.id)
         .maybeSingle();
@@ -222,6 +222,19 @@ export async function PATCH(
 
     if (!existingAgent) {
       return NextResponse.json({ success: false, error: 'Agent not found' }, { status: 404 });
+    }
+
+    // Autopilot sends emails in the customer's name with no human check, so only
+    // owners and admins may switch an agent to it (same rule as AI settings).
+    if (updates.mode === 'autopilot' && (existingAgent as any).mode !== 'autopilot') {
+      const guard = await requireWorkspaceRole(
+        supabase,
+        workspace,
+        user.id,
+        ['owner', 'admin'],
+        'Turning on autopilot replies'
+      );
+      if (!guard.authorized) return guard.response;
     }
 
     const nextStatus = updates.status ?? existingAgent.status;

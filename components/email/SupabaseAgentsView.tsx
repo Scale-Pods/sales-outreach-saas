@@ -27,6 +27,7 @@ import {
   Users,
 } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
+import { InfoTooltip } from '@/components/email/ui/Tooltip';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -1017,7 +1018,7 @@ export function SupabaseAgentsView() {
                 <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
                   <div className="text-xs font-semibold text-fg flex items-center gap-2">
                     <Sparkles className="w-3.5 h-3.5 text-brand" />
-                    Execution Mode
+                    How replies go out
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <button
@@ -1031,7 +1032,7 @@ export function SupabaseAgentsView() {
                     >
                       <div className="text-xs font-semibold">Review in Unibox (Recommended)</div>
                       <div className="text-[11px] text-fg-3 mt-1">
-                        Saves KB-grounded drafts for 1-click human approval.
+                        Writes a draft from your knowledge base. You check it in Unibox and send it with one click.
                       </div>
                     </button>
                     <button
@@ -1045,7 +1046,7 @@ export function SupabaseAgentsView() {
                     >
                       <div className="text-xs font-semibold">Autopilot</div>
                       <div className="text-[11px] text-fg-3 mt-1">
-                        Sends replies automatically in-thread when safety checks pass.
+                        Sends the reply for you, in the same email thread, when all safety checks pass. Only owners and admins can turn this on.
                       </div>
                     </button>
                   </div>
@@ -1381,8 +1382,9 @@ export function SupabaseAgentsView() {
 
                       {/* Daily AI run cap */}
                       <div className="space-y-1">
-                        <div className="text-[11px] font-medium text-fg-2">
+                        <div className="text-[11px] font-medium text-fg-2 inline-flex items-center gap-1">
                           Daily limit of AI replies
+                          <InfoTooltip label="About the daily limit" content="The most replies this agent handles in one day (the day resets at midnight UTC). Replies past the limit wait in Unibox for you, and you get one alert." />
                         </div>
                         <Input
                           type="number"
@@ -1571,13 +1573,13 @@ export function SupabaseAgentsView() {
                   <div>
                     <ToggleRow
                       label="Do not reply to Out-of-Office (OOO)"
-                      description="Skips vacation/away messages and logs skipped_ooo."
+                      description="Doesn't answer holiday or away messages."
                       checked={editingAgent.skip_ooo}
                       onChange={(val) => setEditingAgent({ ...editingAgent, skip_ooo: val })}
                     />
                     <ToggleRow
                       label="Do not reply to automated messages"
-                      description="Blocks Auto-Submitted, X-Autoreply, and no-reply@ senders."
+                      description="Doesn't answer automatic emails or no-reply addresses."
                       checked={editingAgent.skip_auto_replies}
                       onChange={(val) =>
                         setEditingAgent({ ...editingAgent, skip_auto_replies: val })
@@ -1585,7 +1587,7 @@ export function SupabaseAgentsView() {
                     />
                     <ToggleRow
                       label="Do not reply to Not Interested / Opt-outs"
-                      description="Stops immediately on negative or unsubscribe intent."
+                      description="Stops straight away when someone says no or asks to be removed."
                       checked={editingAgent.skip_not_interested}
                       onChange={(val) =>
                         setEditingAgent({ ...editingAgent, skip_not_interested: val })
@@ -1595,8 +1597,9 @@ export function SupabaseAgentsView() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                     <div>
-                      <label className="block text-[11px] font-medium text-fg-3 mb-1">
-                        Max Auto-Replies Per Lead
+                      <label className="flex items-center gap-1 text-[11px] font-medium text-fg-3 mb-1">
+                        Max AI replies per person
+                        <InfoTooltip label="About max replies per person" content="After this many AI replies to the same person, the agent stops and leaves the conversation to you." />
                       </label>
                       <input
                         type="number"
@@ -1613,8 +1616,9 @@ export function SupabaseAgentsView() {
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-medium text-fg-3 mb-1">
-                        Calendar Booking Link
+                      <label className="flex items-center gap-1 text-[11px] font-medium text-fg-3 mb-1">
+                        Calendar booking link
+                        <InfoTooltip label="About the booking link" content="Your scheduling page. The AI offers it when someone wants a call. Leave it empty and the AI won't offer one." />
                       </label>
                       <input
                         type="url"
@@ -1651,8 +1655,9 @@ export function SupabaseAgentsView() {
                     Escalation Notification
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-fg-3 mb-1">
-                      Escalation Email
+                    <label className="flex items-center gap-1 text-[11px] font-medium text-fg-3 mb-1">
+                      Escalation email
+                      <InfoTooltip label="About the escalation email" content="Where we email you when a reply looks like it needs a person, for example a complaint, a legal question or a big deal." />
                     </label>
                     <input
                       type="email"
