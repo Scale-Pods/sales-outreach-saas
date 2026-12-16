@@ -69,6 +69,17 @@ export async function getWorkspaceAiSpendThisMonth(workspaceId: string, now = ne
 async function readSpend(workspaceId: string, now: Date): Promise<number | null> {
   const admin = createAdminClient();
   const since = monthStartIso(now);
+  // One SQL sum when migration 060 is applied; otherwise add the rows up here as before.
+  try {
+    const { data, error } = await admin.rpc('ai_workspace_spend_usd', { p_workspace_id: workspaceId, p_since: since });
+    const total = Number(Array.isArray(data) ? data[0] : data);
+    if (!error && data !== null && data !== undefined && Number.isFinite(total)) {
+      spendCache.set(workspaceId, { at: now.getTime(), spent: total });
+      return total;
+    }
+  } catch {
+    // fall through to the row scan
+  }
   const { rows, error } = await fetchAllRows<UsageRow>(
     () =>
       admin

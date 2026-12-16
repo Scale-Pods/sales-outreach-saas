@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { Fragment, useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { setUrlParams } from '@/lib/email/url-state';
 import { useDebouncedValue } from '@/lib/email/hooks';
@@ -5238,8 +5238,14 @@ export function SupabaseCampaignsView({
                       ) : (
                         analyticsData.step_analytics.map((s: any) => {
                           const pct = (a: number) => (s.sent > 0 ? `${((a / s.sent) * 100).toFixed(1)}%` : '0%');
+                          const variantRows: any[] = Array.isArray(s.variants) && s.variants.length > 1 ? s.variants : [];
+                          const vPct = (a: number, sent: number) => (sent > 0 ? `${((a / sent) * 100).toFixed(1)}%` : '0%');
+                          const bestReply = variantRows.length
+                            ? Math.max(...variantRows.map((v: any) => (v.sent >= 20 ? v.replied / v.sent : -1)))
+                            : -1;
                           return (
-                            <tr key={s.step_order} className="hover:bg-surface-2 transition-colors">
+                            <Fragment key={s.step_order}>
+                            <tr className="hover:bg-surface-2 transition-colors">
                               <td className="px-4 py-2.5 text-fg font-medium">
                                 Step {s.step_order}
                                 {s.variants_count > 1 && (
@@ -5256,6 +5262,31 @@ export function SupabaseCampaignsView({
                               <td className="px-4 py-2.5 text-right tabular-nums text-fg-2">{Number(s.positive_replies || 0).toLocaleString()}</td>
                               <td className="px-4 py-2.5 text-right tabular-nums text-fg-2">{Number(s.opportunities || 0).toLocaleString()}</td>
                             </tr>
+                            {variantRows.map((v: any) => {
+                              const leads = bestReply > 0 && v.sent >= 20 && v.replied / v.sent === bestReply;
+                              return (
+                                <tr key={`${s.step_order}-${v.variant_id}`} className="bg-surface-2/40 text-[11.5px]">
+                                  <td className="pl-8 pr-4 py-2 text-fg-2">
+                                    {v.name}
+                                    {leads && (
+                                      <span className="ml-1.5 rounded-full bg-success/10 px-1.5 py-0.5 text-[10.5px] font-medium text-success">
+                                        Most replies
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="px-4 py-2 text-right tabular-nums text-fg-2">{Number(v.sent || 0).toLocaleString()}</td>
+                                  <td className="px-4 py-2 text-right tabular-nums text-fg-3">
+                                    {Number(v.opened || 0).toLocaleString()} · {vPct(v.opened || 0, v.sent || 0)}
+                                  </td>
+                                  <td className="px-4 py-2 text-right tabular-nums text-fg-3">
+                                    {Number(v.replied || 0).toLocaleString()} · {vPct(v.replied || 0, v.sent || 0)}
+                                  </td>
+                                  <td className="px-4 py-2 text-right tabular-nums text-fg-3">{Number(v.positive_replies || 0).toLocaleString()}</td>
+                                  <td className="px-4 py-2 text-right text-fg-4">·</td>
+                                </tr>
+                              );
+                            })}
+                            </Fragment>
                           );
                         })
                       )}

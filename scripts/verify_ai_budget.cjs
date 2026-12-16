@@ -1,5 +1,6 @@
 /**
- * Checks the monthly AI budget guard for email features (lib/email/ai-budget.ts).
+ * Checks the monthly AI budget guard for email features (lib/email/ai-budget.ts),
+ * including the SQL-sum path from migration 060.
  * Run: SUPABASE_URL=https://fake.supabase.co node scripts/verify_ai_budget.cjs
  */
 require('tsx/cjs');
@@ -94,5 +95,12 @@ let passed = 0;
   db = { from() { throw new Error('db down'); } };
   assert.strictEqual(await B.isWorkspaceOverAiBudget(WS), false);
   passed++;
-  console.log(`${passed}/7 passed`);
+  // G. with migration 060 the spend comes from one SQL sum, not the row scan
+  B.__resetAiBudgetCache();
+  let scans = 0;
+  db = { rpc: async (fn, args) => (fn === 'ai_workspace_spend_usd' && args.p_workspace_id === WS ? { data: '12.5', error: null } : { data: null, error: { code: 'PGRST202', message: 'missing' } }), from() { scans++; throw new Error('should not scan'); } };
+  assert.strictEqual(await B.getWorkspaceAiSpendThisMonth(WS), 12.5);
+  assert.strictEqual(scans, 0);
+  passed++;
+  console.log(`${passed}/8 passed`);
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

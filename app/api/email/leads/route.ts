@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { enforceLeadQuotaBeforeInsert, getWorkspaceLeadQuotaStatus } from '@/lib/email/quotas';
+import { acquireLeadImportLock, releaseLeadImportLock, leadImportMayProceed, LEAD_IMPORT_BUSY_MESSAGE } from '@/lib/email/lead-import-lock';
 import { findActiveSuppressions } from '@/lib/email/suppression';
 import { MAX_CUSTOM_VARIABLES } from '@/lib/email/lead-importer';
 import { mergeWithStoredLeads } from '@/lib/email/lead-merge';
@@ -475,7 +476,18 @@ export async function POST(request: NextRequest) {
     });
     const blockedCount = normalizedLeads.length - nonBlockedLeads.length;
 
-    const quotaCheck = await enforceLeadQuotaBeforeInsert(
+    // One import at a time per workspace, so two imports can't both use the same free slots.
+    const importLock = await acquireLeadImportLock(workspace.id);
+    if (!leadImportMayProceed(importLock)) {
+      return NextResponse.json(
+        { success: false, error: LEAD_IMPORT_BUSY_MESSAGE, code: 'LEAD_IMPORT_BUSY' },
+        { status: 409 }
+      );
+    }
+    let quotaCheck: Awaited<ReturnType<typeof enforceLeadQuotaBeforeInsert>>;
+    let leadIds: string[] = [];
+    try {
+    quotaCheck = await enforceLeadQuotaBeforeInsert(
       workspace.id,
       nonBlockedLeads.map((l) => l.email)
     );
@@ -494,7 +506,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let leadIds: string[] = [];
     if (nonBlockedLeads.length > 0) {
       // Empty cells in the file must not blank out what's already stored.
       const rowsToWrite = await mergeWithStoredLeads(supabase, workspace.id, nonBlockedLeads);
@@ -524,6 +535,9 @@ export async function POST(request: NextRequest) {
         { chunkSize: 200, concurrency: 4 }
       );
       leadIds = allMatched.map((r) => r.id);
+    }
+    } finally {
+      await releaseLeadImportLock(importLock);
     }
 
     const updatedQuota = await getWorkspaceLeadQuotaStatus(workspace.id);

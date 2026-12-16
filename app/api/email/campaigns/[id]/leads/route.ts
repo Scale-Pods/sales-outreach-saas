@@ -4,6 +4,7 @@ import { orIlikeContains } from '@/lib/email/postgrest-filter';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { enforceLeadQuotaBeforeInsert, getWorkspaceLeadQuotaStatus } from '@/lib/email/quotas';
+import { acquireLeadImportLock, releaseLeadImportLock, leadImportMayProceed, LEAD_IMPORT_BUSY_MESSAGE } from '@/lib/email/lead-import-lock';
 import { findActiveSuppressions } from '@/lib/email/suppression';
 import { computeStepOneInitialNextSendAt } from '@/lib/email/scheduling';
 import {
@@ -469,8 +470,18 @@ export async function POST(
           });
           const blockedCount = normalizedLeads.length - nonBlockedLeads.length;
 
+          // One import at a time per workspace, so two imports can't both use the same free slots.
+          const importLock = await acquireLeadImportLock(workspace.id);
+          if (!leadImportMayProceed(importLock)) {
+            return NextResponse.json(
+              { success: false, error: LEAD_IMPORT_BUSY_MESSAGE, code: 'LEAD_IMPORT_BUSY' },
+              { status: 409 }
+            );
+          }
+          let quotaCheck: Awaited<ReturnType<typeof enforceLeadQuotaBeforeInsert>>;
+          try {
           // Strictly enforce workspace net-new lead quota (already-stored leads don't consume new slots)
-          const quotaCheck = await enforceLeadQuotaBeforeInsert(
+          quotaCheck = await enforceLeadQuotaBeforeInsert(
             workspace.id,
             nonBlockedLeads.map((l) => l.email)
           );
@@ -489,7 +500,6 @@ export async function POST(
             );
           }
 
-          let imported = 0;
           if (nonBlockedLeads.length > 0) {
             // Upsert into leads directory in bounded 500-row batches
             // Empty cells in the file must not blank out what's already stored.
@@ -505,6 +515,13 @@ export async function POST(
               },
               { chunkSize: 500, concurrency: 2 }
             );
+          }
+          } finally {
+            await releaseLeadImportLock(importLock);
+          }
+
+          let imported = 0;
+          if (nonBlockedLeads.length > 0) {
 
             // Fetch all lead IDs in chunks of 200 (zero 414 URI Too Long)
             const emailsList = nonBlockedLeads.map((l) => l.email);

@@ -14,6 +14,7 @@ import {
 } from '@/lib/email/health';
 import { logger } from '@/lib/email/logger';
 import { recordJobEvent, recordOpsWorkerHeartbeat } from '@/lib/email/ops-telemetry';
+import { acquireWorkerLock, releaseWorkerLock, type WorkerLock } from '@/lib/email/worker-lock';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -64,6 +65,7 @@ async function handleCronTick(request: NextRequest) {
   const syncSoftBudgetMs = Math.min(20_000, Math.floor(softBudgetMs * 0.5));
   const admin = createAdminClient();
   let lockAcquired = false;
+  let tickLock: WorkerLock = { acquired: false, token: null };
   let aborted = Boolean(request.signal?.aborted);
   const onAbort = () => {
     aborted = true;
@@ -82,10 +84,8 @@ async function handleCronTick(request: NextRequest) {
   await getEmailEngineHealth({ includeDetails: false, triggerDeadMansSwitch: true }).catch(() => {});
 
   try {
-    const { data: acquired, error: lockErr } = await admin.rpc('try_acquire_worker_lock', {
-      p_lock_key: GLOBAL_TICK_LOCK_KEY,
-      p_ttl_seconds: computeTickLockTtlSeconds(maxDuration),
-    });
+    tickLock = await acquireWorkerLock(admin, GLOBAL_TICK_LOCK_KEY, computeTickLockTtlSeconds(maxDuration));
+    const lockErr = tickLock.error;
 
     if (lockErr) {
       logger.error({
@@ -101,7 +101,7 @@ async function handleCronTick(request: NextRequest) {
       );
     }
 
-    lockAcquired = Boolean(acquired);
+    lockAcquired = tickLock.acquired;
     if (!lockAcquired) {
       logger.info({
         service: 'cron_tick',
@@ -312,7 +312,8 @@ async function handleCronTick(request: NextRequest) {
     }
     if (lockAcquired) {
       try {
-        await admin.rpc('release_worker_lock', { p_lock_key: GLOBAL_TICK_LOCK_KEY });
+        // Only frees the lock while this run still holds it (a newer run may have taken it).
+        await releaseWorkerLock(admin, GLOBAL_TICK_LOCK_KEY, tickLock);
       } catch {
         // Ignore lock release failure (TTL expires automatically)
       }
