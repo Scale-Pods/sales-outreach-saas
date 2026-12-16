@@ -1391,24 +1391,15 @@ export async function runDispatchPass(
           // Advance state on send success & reset consecutive_hard_bounces
           const sendTimestamp = nowIso;
 
-          // Increment account counter, reset consecutive_hard_bounces, and update timestamps
-          await admin
-            .from('email_accounts')
-            .update({
-              emails_sent_today: (selectedAccount.emails_sent_today || 0) + 1,
-              consecutive_hard_bounces: 0,
-              pause_reason: null,
-              last_error: null,
-              last_sent_at: sendTimestamp,
-              last_dispatched_at: sendTimestamp,
-              updated_at: sendTimestamp,
-            })
-            .eq('id', selectedAccount.id);
+          // Increment account counter atomically (two sends at once must count as two),
+          // reset consecutive_hard_bounces, and update timestamps
+          const sentToday = await recordAccountSend(admin, selectedAccount.id, selectedAccount.emails_sent_today || 0, sendTimestamp);
 
           selectedAccount.consecutive_hard_bounces = 0;
 
           // Update local memory cache for rotation candidates
-          selectedAccount.emails_sent_today = (selectedAccount.emails_sent_today || 0) + 1;
+          // the database count also includes sends made by other runs at the same moment
+          selectedAccount.emails_sent_today = sentToday;
           selectedAccount.last_sent_at = sendTimestamp;
           selectedAccount.last_dispatched_at = sendTimestamp;
 
@@ -1864,4 +1855,50 @@ export async function runDispatchPass(
     await recordWorkerFinish('dispatch_worker', result.sent, dispatchError);
     (globalThis as any)[GLOBAL_DISPATCH_LOCK_KEY] = false;
   }
+}
+
+/**
+ * Adds one to an inbox's sent-today counter in a single UPDATE (migration 057) and returns the new count.
+ * Falls back to the old read-modify-write only when the function is not installed yet.
+ */
+export async function recordAccountSend(
+  admin: { rpc: (fn: string, args: Record<string, unknown>) => any; from: (t: string) => any },
+  accountId: string,
+  knownCount: number,
+  sentAtIso: string
+): Promise<number> {
+  let data: unknown = null;
+  let error: { code?: string; message?: string } | null = null;
+  try {
+    const res = await admin.rpc('increment_email_account_sent', {
+      p_account_id: accountId,
+      p_sent_at: sentAtIso,
+    });
+    data = res?.data ?? null;
+    error = res?.error ?? null;
+  } catch (err: any) {
+    error = { message: err?.message || 'increment_email_account_sent call failed' };
+  }
+  if (!error) {
+    const n = Array.isArray(data) ? data[0] : data;
+    return typeof n === 'number' ? n : knownCount + 1;
+  }
+  const missing =
+    error.code === 'PGRST202' || error.code === '42883' || /increment_email_account_sent/i.test(error.message || '');
+  if (!missing) {
+    console.error('[dispatch] increment_email_account_sent failed:', error.message);
+  }
+  await admin
+    .from('email_accounts')
+    .update({
+      emails_sent_today: knownCount + 1,
+      consecutive_hard_bounces: 0,
+      pause_reason: null,
+      last_error: null,
+      last_sent_at: sentAtIso,
+      last_dispatched_at: sentAtIso,
+      updated_at: sentAtIso,
+    })
+    .eq('id', accountId);
+  return knownCount + 1;
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
+import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { buildInternalAccountRecord } from '@/lib/email/supabase-dispatch';
 import { ensureFreshGoogleAccessToken, isInvalidGrantError, markAccountNeedsReconnect } from '@/lib/email/google-auth';
@@ -18,9 +19,11 @@ export async function GET(request: NextRequest) {
     const workspace = await getActiveWorkspace(supabase, user);
     const accountId = request.nextUrl.searchParams.get('accountId');
 
+    // The signed-in user's access only decides WHICH inboxes they may see (RLS); saved logins
+    // are read with the server key, because members cannot read credentials_encrypted.
     let query = supabase
       .from('email_accounts')
-      .select('*')
+      .select('id')
       .eq('workspace_id', workspace.id)
       .order('created_at', { ascending: false });
 
@@ -28,9 +31,24 @@ export async function GET(request: NextRequest) {
       query = query.eq('id', accountId);
     }
 
-    const { data: accounts, error } = await query;
+    const { data: visible, error } = await query;
     if (error) {
       return safeApiError(error, { service: 'mailbox-health', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+    }
+
+    const visibleIds = (visible || []).map((row: { id: string }) => row.id);
+    let accounts: any[] = [];
+    if (visibleIds.length > 0) {
+      const { data: fullRows, error: fullErr } = await createAdminClient()
+        .from('email_accounts')
+        .select('*')
+        .eq('workspace_id', workspace.id)
+        .in('id', visibleIds)
+        .order('created_at', { ascending: false });
+      if (fullErr) {
+        return safeApiError(fullErr, { service: 'mailbox-health', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+      }
+      accounts = fullRows || [];
     }
 
     const profiles = await Promise.all(
