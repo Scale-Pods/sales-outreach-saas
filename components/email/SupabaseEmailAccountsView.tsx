@@ -1,5 +1,6 @@
 'use client';
 
+import { isTrackingDomainsEnabled } from '@/lib/email/tracking-flag';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   SupabaseEmailAccount,
@@ -797,7 +798,7 @@ export function SupabaseEmailAccountsView({
             className="px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white font-medium text-xs flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add New</span>
+            <span>Connect inbox</span>
           </button>
         </div>
       </div>
@@ -1059,12 +1060,14 @@ export function SupabaseEmailAccountsView({
                     <InfoTooltip label="About dkim selector" content={EMAIL_HELP.dkimSelector} side="bottom" />
                   </span>
                 </th>
-                <th className="py-3 px-2 whitespace-nowrap min-w-[115px]">
+                {isTrackingDomainsEnabled() && (
+<th className="py-3 px-2 whitespace-nowrap min-w-[115px]">
                   <span className="inline-flex items-center gap-1">
                     Tracking Domain
                     <InfoTooltip label="About tracking domain" content={EMAIL_HELP.trackingDomain} side="bottom" />
                   </span>
                 </th>
+)}
                 <th className="py-3 px-2 whitespace-nowrap">
                   <span className="inline-flex items-center gap-1">
                     Daily Limit
@@ -1209,6 +1212,7 @@ export function SupabaseEmailAccountsView({
                           DMARC
                         </span>
                         <button
+                          data-guide="email-dns-check"
                           onClick={() => handleCheckDns(acc.id)}
                           disabled={checkingDnsId === acc.id}
                           className="p-1 rounded hover:bg-surface-3 text-fg-3 hover:text-fg transition-colors ml-1"
@@ -1267,7 +1271,8 @@ export function SupabaseEmailAccountsView({
                     </td>
 
                     {/* Tracking Domain (Custom Select) */}
-                    <td className="py-3 px-2 whitespace-nowrap">
+                    {isTrackingDomainsEnabled() && (
+<td className="py-3 px-2 whitespace-nowrap">
                       <Select
                         value={acc.custom_tracking_domain_id || ''}
                         onValueChange={(val) => handleBindTrackingDomain(acc.id, val || null)}
@@ -1283,6 +1288,7 @@ export function SupabaseEmailAccountsView({
                         ]}
                       />
                     </td>
+)}
 
                     {/* Daily Limit (Inline Editable) */}
                     <td className="py-3 px-2 font-mono whitespace-nowrap">
@@ -1441,6 +1447,7 @@ export function SupabaseEmailAccountsView({
                         )}
 
                         <button
+                          data-guide="email-inbox-identity"
                           onClick={() => setDrawerAccount(acc)}
                           className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-brand hover:border-brand/30 transition-colors"
                           title="Account Details & Signature"
@@ -1474,7 +1481,8 @@ export function SupabaseEmailAccountsView({
       {/* ======================================================== */}
       {/* CUSTOM TRACKING DOMAINS (CNAME SETUP) SECTION           */}
       {/* ======================================================== */}
-      <div
+      {isTrackingDomainsEnabled() && (
+<div
         data-guide="email-dns-tracking"
         className="bg-surface border border-tint/[0.08] rounded-xl p-5 shadow-sm space-y-4"
       >
@@ -1621,6 +1629,7 @@ export function SupabaseEmailAccountsView({
           </div>
         </div>
       </div>
+)}
 
       {/* ======================================================== */}
       {/* ADD NEW INBOX MODAL                                      */}

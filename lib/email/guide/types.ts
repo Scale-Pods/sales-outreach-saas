@@ -26,13 +26,27 @@ export interface EmailGuideState {
   updatedAt: string;
 }
 
-export interface EmailGuideSubStep {
+/** One thing the user does in a step. `target` lets the guide point at it on the page. */
+export interface EmailGuideTask {
+  text: string;
+  /** data-guide attribute of the element to point at ("Show me"). */
+  target?: string;
+  /** Campaign editor sub-tab to open first (editor | leads | settings ...). */
+  subTab?: string;
+}
+
+/**
+ * A choice inside a step, e.g. "Gmail / Google Workspace" vs "Other provider".
+ * The user picks one and only sees that path's tasks.
+ */
+export interface EmailGuidePath {
   id: string;
-  title: string;
-  detail: string;
-  targetGuideAttr?: string;
-  targetSubTab?: string;
-  actionLabel?: string;
+  label: string;
+  hint: string;
+  badge?: string;
+  comingSoon?: boolean;
+  tasks: EmailGuideTask[];
+  links?: EmailGuideResourceLink[];
 }
 
 export interface EmailGuideResourceLink {

@@ -1,5 +1,6 @@
 'use client';
 
+import { isTrackingDomainsEnabled } from '@/lib/email/tracking-flag';
 import { promptDialog } from "@/components/platform/dialogs";
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -684,7 +685,8 @@ export function AccountDetailsDrawer({
             </div>
 
             {/* Custom Tracking Domain */}
-            <div className="rounded-xl border border-line bg-surface p-4 space-y-3">
+            {isTrackingDomainsEnabled() && (
+<div className="rounded-xl border border-line bg-surface p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <div>
                   <div className="text-xs font-medium text-fg">Custom Tracking Domain</div>
@@ -725,6 +727,7 @@ export function AccountDetailsDrawer({
                 </div>
               )}
             </div>
+)}
 
             <div className="sticky bottom-0 pt-2 pb-1 bg-surface flex justify-end border-t border-line">
               <button

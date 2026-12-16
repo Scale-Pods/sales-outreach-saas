@@ -64,6 +64,7 @@ import {
   linkifyInternalDashboardRoutes,
   type EmailAppTab,
   getEmailGuidePrimaryLabel,
+  getStepTasks,
   getNextIncompleteEmailStep,
 } from '@/lib/email/guide/steps';
 import {
@@ -518,7 +519,15 @@ export function EmailSetupGuide() {
 
   const { openCopilot, navigateInApp, isOpen: isAiOpen } = useAiCopilot();
   const [expandedKb, setExpandedKb] = useState(false);
-  const [activeSubStepIndex, setActiveSubStepIndex] = useState(0);
+  const [activeTaskIndex, setActiveTaskIndex] = useState<number | null>(null);
+  const [pathChoice, setPathChoice] = useState<Record<string, string>>(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      return JSON.parse(window.localStorage.getItem('sp.emailGuide.paths') || '{}') || {};
+    } catch {
+      return {};
+    }
+  });
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const [hasOpenModal, setHasOpenModal] = useState(false);
   const [spotlightEnabled, setSpotlightEnabled] = useState(true);
@@ -534,9 +543,30 @@ export function EmailSetupGuide() {
   const currentStepId = guideState?.stepId ?? 'connect-inbox';
   const currentStep = useMemo(() => getEmailGuideStep(currentStepId), [currentStepId]);
   const currentIndex = EMAIL_GUIDE_STEPS.findIndex((s) => s.id === currentStep.id);
-  const subSteps = currentStep.subSteps ?? [];
-  const activeSubStep = subSteps[activeSubStepIndex] ?? null;
-  const effectiveGuideAttr = activeSubStep?.targetGuideAttr ?? currentStep.targetGuideAttr;
+  const activePathId = currentStep.paths ? pathChoice[currentStep.id] ?? currentStep.paths[0].id : null;
+  const activePath = currentStep.paths?.find((p) => p.id === activePathId) ?? null;
+  const stepTasks = getStepTasks(currentStep, activePathId);
+  const activeTask = activeTaskIndex !== null ? stepTasks[activeTaskIndex] ?? null : null;
+  const effectiveGuideAttr = activeTask?.target ?? currentStep.targetGuideAttr;
+  const choosePath = (id: string) => {
+    setPathChoice((prev) => {
+      const next = { ...prev, [currentStep.id]: id };
+      try {
+        window.localStorage.setItem('sp.emailGuide.paths', JSON.stringify(next));
+      } catch {
+        /* storage full or blocked: the choice just isn't remembered */
+      }
+      return next;
+    });
+    setActiveTaskIndex(null);
+  };
+  const showTask = (idx: number) => {
+    const task = stepTasks[idx];
+    if (!task) return;
+    setActiveTaskIndex(idx);
+    if (task.subTab) emitCampaignSubTab(task.subTab);
+    navigateToStepTarget(currentStep.targetTab, task.target ?? currentStep.targetGuideAttr);
+  };
 
   const isCurrentComplete = useMemo(
     () => (setupStatus ? currentStep.isComplete(setupStatus) : false),
@@ -553,7 +583,7 @@ export function EmailSetupGuide() {
     [currentStep.id, isCurrentComplete, setupStatus]
   );
 
-  const primaryLabel = getEmailGuidePrimaryLabel(currentStep, setupStatus ?? null, activeSubStep?.actionLabel);
+  const primaryLabel = getEmailGuidePrimaryLabel(currentStep, setupStatus ?? null);
 
   // Toast when active step flips from incomplete -> complete
   const prevCompleteRef = useRef<boolean | null>(null);
@@ -571,7 +601,7 @@ export function EmailSetupGuide() {
   // Reset expanded KB drawer & sub-step index when changing steps
   useEffect(() => {
     setExpandedKb(false);
-    setActiveSubStepIndex(0);
+    setActiveTaskIndex(null);
     setMoreHelpOpen(false);
   }, [currentStep.id]);
 
@@ -887,8 +917,11 @@ export function EmailSetupGuide() {
                 : undefined
           }
           data-anchor-side={anchor?.side ?? 'corner'}
-          className="fixed bottom-4 left-3 right-3 md:left-auto md:right-6 md:bottom-6 md:w-[340px] z-[35] max-h-[min(72vh,560px)] flex flex-col rounded-2xl bg-surface text-fg border border-line shadow-xl overflow-hidden transition-[left,top] duration-200 ease-out"
+          className="fixed inset-x-0 bottom-0 z-[35] flex max-h-[85dvh] flex-col overflow-hidden rounded-t-2xl border border-line bg-surface pb-[env(safe-area-inset-bottom)] text-fg shadow-xl transition-[left,top] duration-200 ease-out sm:inset-x-auto sm:bottom-5 sm:right-5 sm:w-[360px] sm:max-h-[min(80vh,620px)] sm:rounded-2xl sm:pb-0 lg:w-[380px]"
         >
+          <div className="flex justify-center pt-2 sm:hidden" aria-hidden="true">
+            <span className="h-1 w-9 rounded-full bg-tint/[0.15]" />
+          </div>
           {/* Sticky Draggable Header */}
           <div
             onPointerDown={handleDragStart}
@@ -897,7 +930,7 @@ export function EmailSetupGuide() {
             className="flex items-center justify-between gap-2 px-4 py-3 bg-surface border-b border-tint/[0.08] select-none md:cursor-grab active:md:cursor-grabbing shrink-0"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand/20 border border-brand/30 text-brand">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand">
                 <Compass className="w-4 h-4" />
               </div>
               <div className="min-w-0">
@@ -907,7 +940,7 @@ export function EmailSetupGuide() {
                   </h2>
                   <Badge
                     variant="outline"
-                    className="h-5 px-1.5 text-[10px] font-mono tabular-nums border-tint/[0.08] bg-tint/[0.05] text-fg"
+                    className="h-5 px-1.5 text-[10px] tabular-nums border-line bg-tint/[0.05] text-fg-2"
                   >
                     {completedCount}/{totalSteps}
                   </Badge>
@@ -1050,78 +1083,102 @@ export function EmailSetupGuide() {
                   </div>
                 )}
 
-                {/* Interactive Sub-Step Navigator */}
-                {subSteps.length > 0 && activeSubStep && (
-                  <div className="rounded-xl bg-surface border border-tint/[0.08] p-3 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-fg-3">
-                        Sub-Steps
-                      </span>
-                      <span className="text-[10px] font-mono text-fg-3 tabular-nums">
-                        {activeSubStepIndex + 1}/{subSteps.length}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {subSteps.map((sub, idx) => {
-                        const isSubActive = idx === activeSubStepIndex;
+                {/* Choose a path (e.g. Gmail vs another provider): only that path's steps show */}
+                {currentStep.paths && currentStep.paths.length > 0 && (
+                  <div role="radiogroup" aria-label="Which email do you use?" className="space-y-1.5">
+                    <p className="text-[11px] font-medium text-fg-3">Which email do you use?</p>
+                    <div className="grid gap-1.5">
+                      {currentStep.paths.map((path) => {
+                        const selected = path.id === activePathId;
                         return (
                           <button
-                            key={sub.id}
+                            key={path.id}
                             type="button"
-                            onClick={() => {
-                              setActiveSubStepIndex(idx);
-                              if (sub.targetSubTab) {
-                                emitCampaignSubTab(sub.targetSubTab);
-                              }
-                            }}
-                            className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors ${
-                              isSubActive
-                                ? 'bg-brand/20 border-brand/50 text-brand'
-                                : 'bg-tint/[0.03] border-tint/[0.08] text-fg-3 hover:text-fg hover:bg-tint/[0.06]'
+                            role="radio"
+                            aria-checked={selected}
+                            onClick={() => choosePath(path.id)}
+                            className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors ${
+                              selected ? 'border-brand bg-brand/[0.06]' : 'border-line hover:bg-tint/[0.04]'
                             }`}
                           >
-                            {sub.title}
+                            <span
+                              className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border ${
+                                selected ? 'border-brand' : 'border-fg-3/50'
+                              }`}
+                            >
+                              {selected && <span className="h-1.5 w-1.5 rounded-full bg-brand" />}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="flex items-center gap-1.5 text-xs font-medium text-fg">
+                                {path.label}
+                                {path.badge && !path.comingSoon && (
+                                  <span className="rounded bg-success/10 px-1.5 py-px text-[10px] font-medium text-success">{path.badge}</span>
+                                )}
+                                {path.comingSoon && (
+                                  <span className="rounded bg-tint/[0.08] px-1.5 py-px text-[10px] font-medium text-fg-3">Coming soon</span>
+                                )}
+                              </span>
+                              <span className="block truncate text-[11px] text-fg-3">{path.hint}</span>
+                            </span>
                           </button>
                         );
                       })}
                     </div>
-                    <div className="rounded-lg bg-surface border border-tint/[0.08] p-2.5 space-y-2">
-                      <p className="text-xs font-medium text-fg">{activeSubStep.title}</p>
-                      <p className="text-[11px] text-fg-2 leading-relaxed">
-                        {activeSubStep.detail}
-                      </p>
-                      {activeSubStepIndex < subSteps.length - 1 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextIdx = activeSubStepIndex + 1;
-                            const nextSub = subSteps[nextIdx];
-                            setActiveSubStepIndex(nextIdx);
-                            if (nextSub?.targetSubTab) {
-                              emitCampaignSubTab(nextSub.targetSubTab);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand hover:text-brand/80 transition-colors"
-                        >
-                          Next Sub-Step
-                          <ArrowRight className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
                   </div>
                 )}
 
-                {/* Action Instructions */}
-                <ol className="space-y-1.5 rounded-xl bg-surface border border-tint/[0.08] p-3">
-                  {currentStep.instructions.map((line, i) => (
-                    <li key={line} className="flex items-start gap-2 text-xs text-fg leading-relaxed">
-                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-tint/[0.06] text-[10px] font-mono text-fg-3 tabular-nums">
-                        {i + 1}
-                      </span>
-                      <span>{line}</span>
-                    </li>
-                  ))}
-                </ol>
+                {/* What to do: one numbered list; "Show me" points at the thing on the page */}
+                {stepTasks.length > 0 && (
+                  <ol className="space-y-2" aria-label="What to do">
+                    {stepTasks.map((task, i) => {
+                      const canShow = Boolean(task.target || task.subTab);
+                      const isShown = activeTaskIndex === i;
+                      return (
+                        <li key={`${currentStep.id}-${activePathId ?? ''}-${i}`} className="flex items-start gap-2.5">
+                          <span
+                            className={`mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10.5px] font-semibold tabular-nums ${
+                              isShown ? 'bg-brand-solid text-white' : 'bg-tint/[0.07] text-fg-2'
+                            }`}
+                          >
+                            {i + 1}
+                          </span>
+                          <div className="min-w-0 flex-1 text-[12.5px] leading-relaxed text-fg">
+                            {task.text}
+                            {canShow && (
+                              <button
+                                type="button"
+                                onClick={() => showTask(i)}
+                                className="ml-1.5 inline-flex items-center gap-0.5 whitespace-nowrap text-[11.5px] font-medium text-brand hover:underline"
+                              >
+                                Show me
+                                <ArrowRight className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+
+                {/* Links for the chosen path (e.g. Google app passwords) */}
+                {activePath?.links && activePath.links.length > 0 && (
+                  <ul className="space-y-1 rounded-lg bg-tint/[0.03] px-3 py-2">
+                    {activePath.links.map((l) => (
+                      <li key={l.href}>
+                        <a
+                          href={l.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-start gap-1 text-[11.5px] text-brand hover:underline"
+                        >
+                          <span>{l.label}</span>
+                          <ExternalLink className="mt-0.5 w-3 h-3 shrink-0" />
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
 
                 {/* Hybrid Manual Confirmation Checkbox (Steps 2 & 6) */}
                 {currentStep.manualConfirm && setupStatus && (() => {
@@ -1167,8 +1224,8 @@ export function EmailSetupGuide() {
                   <button
                     type="button"
                     onClick={() => {
-                      if (activeSubStep?.targetSubTab) {
-                        emitCampaignSubTab(activeSubStep.targetSubTab);
+                      if (activeTask?.subTab) {
+                        emitCampaignSubTab(activeTask.subTab);
                       }
                       navigateToStepTarget(
                         currentStep.targetTab,
@@ -1185,22 +1242,13 @@ export function EmailSetupGuide() {
                     <button
                       type="button"
                       onClick={() => selectStep(nextStep.id)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition-colors"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-success hover:opacity-90 text-xs font-semibold text-white transition-colors"
                     >
                       Next step: {nextStep.title}
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   )}
 
-                  {currentStep.secondaryRoute && (
-                    <Link
-                      href={currentStep.secondaryRoute.href}
-                      className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-surface-3 hover:bg-tint/[0.1] border border-tint/[0.08] text-xs font-medium text-fg transition-colors"
-                    >
-                      {currentStep.secondaryRoute.label}
-                      <ExternalLink className="w-3 h-3" />
-                    </Link>
-                  )}
                 </div>
 
                 {/* Tips, links, full article and AI help stay folded away until asked for */}
@@ -1302,7 +1350,7 @@ export function EmailSetupGuide() {
 
                 {allDone && (
                   <div className="flex items-center justify-between gap-2 rounded-xl bg-success/10 border border-success/30 px-3 py-2 text-xs text-success">
-                    <span className="font-medium">All 6 setup steps complete!</span>
+                    <span className="font-medium">You're all set up. Your first campaign is ready to go.</span>
                     <button
                       type="button"
                       onClick={replayGuide}
@@ -1347,7 +1395,7 @@ export function EmailSetupGuide() {
                 onClick={() => selectStep(EMAIL_GUIDE_STEPS[currentIndex + 1].id)}
                 className={`inline-flex items-center gap-1 h-8 px-3 rounded-lg text-xs font-semibold transition-colors ${
                   isCurrentComplete
-                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    ? 'bg-success text-white hover:opacity-90'
                     : 'bg-tint/[0.06] hover:bg-tint/[0.12] text-fg border border-tint/[0.08]'
                 }`}
               >
@@ -1370,7 +1418,7 @@ export function EmailSetupGuide() {
 
       {/* Compact Minimized Dock Chip */}
       {showMinimizedDock && (
-        <div className="fixed bottom-20 left-4 md:bottom-5 md:left-[272px] z-30 flex items-center gap-2 rounded-full bg-surface text-fg border border-tint/[0.08] px-3 py-1.5 shadow-xl">
+        <div className="fixed bottom-20 left-4 md:bottom-5 md:left-[240px] z-30 flex items-center gap-2 rounded-full bg-surface text-fg border border-tint/[0.08] px-3 py-1.5 shadow-xl">
           <Compass className="w-3.5 h-3.5 text-brand shrink-0" />
           <span className="text-xs font-medium text-fg truncate max-w-[200px] tabular-nums">
             Step {currentStep.order}/{totalSteps}: {currentStep.title}

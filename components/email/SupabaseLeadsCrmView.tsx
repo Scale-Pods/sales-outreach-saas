@@ -1,5 +1,6 @@
 'use client';
 
+import { VERIFY_CREDITS_LABEL } from '@/lib/email/guide/steps';
 import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
@@ -863,10 +864,10 @@ export function SupabaseLeadsCrmView() {
 
                 <span
                   className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-[11px] text-fg-2 tabular-nums"
-                  title="Unified Workspace Credits: 0.5 cr per new email check; 30-day cached leads are free"
+                  title={`${VERIFY_CREDITS_LABEL} credits per new email check. Emails checked in the last 30 days are free.`}
                 >
                   <ShieldCheck className="w-3.5 h-3.5 text-success shrink-0" />
-                  <span>0.5 cr / new email · cached free</span>
+                  <span>{VERIFY_CREDITS_LABEL} cr per new email · rechecks free</span>
                   {creditBalance !== null && (
                     <span className="font-mono font-semibold text-fg">
                       · {creditBalance.toFixed(2)} cr

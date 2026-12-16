@@ -24,10 +24,10 @@ export interface HelpKbArticle {
 export const BUNDLED_HELP_ARTICLES: HelpKbArticle[] = [
   {
     slug: 'email-account-connection-oauth-smtp',
-    title: 'Connecting Email Accounts (Google OAuth, App Passwords & Custom SMTP/IMAP)',
+    title: 'Connecting your sending inbox',
     category: 'email_accounts',
     summary:
-      'Connect Google Workspace via OAuth 2.0 Admin Console whitelisting, 16-character App Passwords, or Custom SMTP/IMAP with AES-256-GCM credential encryption and Slow Ramp.',
+      'Connect Gmail or Google Workspace with a Google sign-in or an app password, or any other provider with SMTP and IMAP settings.',
     app_route: '/dashboard/email?tab=fleet',
     tags: [
       'email accounts',
@@ -43,30 +43,42 @@ export const BUNDLED_HELP_ARTICLES: HelpKbArticle[] = [
       'signature',
     ],
     is_published: true,
-    content_md: `## Connecting a Sending Inbox
+    content_md: `## Pick how you connect
 
-Open **Email Accounts** (\`/dashboard/email?tab=fleet\`) and choose one of three connection methods:
+Open **Email Accounts** (\`/dashboard/email?tab=fleet\`) and press **Connect inbox**. There are three tabs.
 
-1. **Google Workspace OAuth 2.0 (Recommended for teams):**
-   - If Google shows \`admin_policy_enforced\` or access blocked, ask your Google Workspace Super Admin to open \`admin.google.com\` -> **Security** -> **Access and data control** -> **API controls** -> **Manage Third-Party App Access**, paste the ScalePods GCP OAuth Client ID shown in the Connect modal, and set access to **Trusted**.
-2. **Google App Password:**
-   - Personal \`@gmail.com\` or Workspace accounts with 2-Step Verification enabled can connect using a 16-character App Password (\`smtp.gmail.com:465\` and \`imap.gmail.com:993\`).
-3. **Custom SMTP / IMAP:**
-   - Enter SMTP and IMAP hosts/ports directly. Passwords and OAuth tokens are encrypted at rest with **AES-256-GCM** using per-record 12-byte IVs and authentication tags.
+### Gmail or Google Workspace: Google OAuth (easiest)
+1. Keep **Google OAuth** selected and press connect.
+2. Sign in with the Google account you send from and allow access.
+3. The inbox appears in the list as **Connected**.
 
-## Per-Inbox Settings & Warmup Controls
+If Google says **access blocked** or your admin doesn't allow the app, your Google Workspace admin needs to mark ScalePods as trusted. The Connect inbox window shows the ID they need. Or use an app password instead.
 
-Click any inbox row in **Email Accounts** to open the **Account Details** drawer:
-- **Daily Send Limit** (\`daily_send_limit\`) & **Min Wait Minutes** (\`min_wait_minutes\`)
-- **Slow Ramp** (\`slow_ramp_enabled\`): Starts at 2 sends/day and scales gradually over 14 days
-- **Reply-To Address**, sender First/Last Name, and HTML \`{{signature}}\``,
+### Gmail or Google Workspace: App Password
+1. Turn on 2-Step Verification for the Google account.
+2. Create an app password at myaccount.google.com/apppasswords. Google shows 16 letters.
+3. In ScalePods, open the **App Password** tab and enter your email and those 16 letters.
+
+### Any other provider: IMAP / SMTP
+Use this for Zoho, Hostinger, Titan, GoDaddy and most others.
+1. Open the **IMAP / SMTP** tab.
+2. Pick your provider under **Quick Provider Presets**, or type the SMTP and IMAP server and port from your provider's help page.
+3. Enter your email address and password. Some providers need an app password here too.
+
+### Outlook and Microsoft 365
+One-click Microsoft sign-in is coming soon. Until then, the **Outlook / 365** preset in the IMAP / SMTP tab works if your Microsoft admin allows SMTP sign-in for your mailbox.
+
+## After you connect
+Press the pencil on the inbox to set the name people see, your signature, a daily limit (around 30 to start) and **Slow Ramp**, which starts a new inbox slowly and builds up over two weeks.
+
+Passwords and sign-ins are stored encrypted.`,
   },
   {
     slug: 'dns-spf-dkim-dmarc-deliverability',
-    title: 'SPF, DKIM, DMARC Health & Custom CNAME Tracking Domains',
+    title: 'Making sure your emails reach the inbox (SPF, DKIM, DMARC)',
     category: 'deliverability',
     summary:
-      'Verify SPF, multi-selector DKIM, and DMARC records, configure Custom CNAME Tracking Domains (track.scalepods.tech), and enable ESP Matching.',
+      'Check the three domain records that prove your emails are really from you, and what to do if one is missing.',
     app_route: '/dashboard/email?tab=fleet',
     tags: [
       'dns',
@@ -81,20 +93,30 @@ Click any inbox row in **Email Accounts** to open the **Account Details** drawer
       'inbox placement',
     ],
     is_published: true,
-    content_md: `## Live DNS Verification (SPF, DKIM & DMARC)
+    content_md: `## Why it matters
+Email providers check three records on your domain before they trust your email. Without them, more of your emails land in spam.
 
-In **Email Accounts** (\`/dashboard/email?tab=fleet\`), click **Check DNS** on any connected inbox to inspect live DNS records:
-- **SPF:** Verifies a valid \`v=spf1\` TXT record authorizes your sending server.
-- **DKIM:** Checks \`v=DKIM1\` TXT keys across custom selectors as well as standard \`google\`, \`selector1\`, \`selector2\`, and \`default\`.
-- **DMARC:** Inspects \`_dmarc.<domain>\` for a valid \`v=DMARC1\` policy.
+- **SPF** lists which servers may send email for your domain.
+- **DKIM** adds a signature that proves the email wasn't changed.
+- **DMARC** tells providers what to do with email that fails the first two.
 
-## Custom CNAME Tracking Domains
+## Check your domain
+In **Email Accounts** (\`/dashboard/email?tab=fleet\`), press the DNS check on your inbox. Each record shows as found or missing.
 
-Point a branded subdomain (e.g. \`track.yourdomain.com\`) to \`track.scalepods.tech\` in your DNS registrar, verify it inside the **Custom Tracking Domains (CNAME)** section in **Email Accounts**, and assign it inside each inbox's **Account Details** drawer so open pixels and click links never share a generic tracking domain.
+Using a personal **@gmail.com** address? Google handles these for you, so there's nothing to add.
 
-## ESP Matching
+## If a record is missing
+Add it where you manage your domain (GoDaddy, Namecheap, Cloudflare, Google Domains and so on). Google Workspace users can follow Google's own guides:
+- SPF: support.google.com/a/answer/33786
+- DKIM: support.google.com/a/answer/174124
+- DMARC: support.google.com/a/answer/2466580
 
-Enable \`enable_esp_matching\` inside Campaign Settings to prefer matching Google-to-Google and Microsoft-to-Microsoft sending pairs based on recipient MX lookups.`,
+Changes can take up to a day to show. Press the DNS check again after that.
+
+## Send safely
+- Keep each inbox to around 30 to 50 cold emails a day.
+- Turn on **Slow Ramp** for a new inbox or domain.
+- Spread volume across two or three inboxes rather than pushing one hard.`,
   },
   {
     slug: 'email-not-received-troubleshooting',
@@ -258,10 +280,10 @@ Manage blocked emails and domains anytime under **Settings -> Global Blocklist**
   },
   {
     slug: 'bounce-analytics-and-apple-mpp',
-    title: 'Bounce Breakdown, Auto-Pause Bounce Guard & Apple MPP Filtering',
+    title: 'Bounces, auto-pause and open rates',
     category: 'deliverability',
     summary:
-      'Inspect Hard vs Soft bounces by SMTP failure category, configure Auto-Pause Bounce Guard thresholds, and view bot/Apple MPP-filtered open analytics.',
+      'What hard and soft bounces mean, how a campaign pauses itself when too many emails bounce, and why open rates can look higher than they are.',
     app_route: '/dashboard/email?tab=reports',
     tags: [
       'bounce',
@@ -276,23 +298,14 @@ Manage blocked emails and domains anytime under **Settings -> Global Blocklist**
       'analytics',
     ],
     is_published: true,
-    content_md: `## Bounce Categorization & Analytics
+    content_md: `## Bounces
+A **hard bounce** means the address doesn't exist or can't receive email. A **soft bounce** is temporary, like a full mailbox. Open a campaign's **Analytics** tab or **Reports** (\`/dashboard/email?tab=reports\`) to see both.
 
-Open **Campaigns -> Analytics** or **Reports** (\`/dashboard/email?tab=reports\`) to inspect deliverability metrics:
-- **Hard vs. Soft vs. Unknown Bounces:** Both immediate SMTP rejections and async IMAP DSN/NDR bounces are classified into structured reasons:
-  - \`5.1.1\` / \`5.1.3\` -> \`invalid_recipient\` (hard)
-  - \`5.2.1\` / \`5.2.2\` -> \`mailbox_disabled\` (hard/soft)
-  - \`5.7.*\` / \`4.7.*\` -> \`policy_blocked\`
-  - \`5.1.2\` / \`5.4.4\` -> \`bad_domain\` (hard)
-  - \`5.4.3\` / \`4.4.*\` -> \`routing_error\`
+## Auto-pause
+If too many emails in a campaign bounce, it pauses itself to protect your inbox. The limit is 5% unless you change it in the campaign's **Settings**. Fix the list (verify it in **Leads**) before starting again.
 
-## Auto-Pause Bounce Guard
-
-In Campaign Settings -> **Deliverability & Safeguards**, configure \`bounce_rate_threshold\` (%) and \`min_sends_before_bounce_check\`. When bounced sends cross your threshold after minimum volume is reached, the worker auto-pauses the campaign cleanly.
-
-## Bot & Apple MPP Open Filtering
-
-\`tracking-guard.ts\` tags security scanners, link prefetchers (< 5s hits), and Apple Mail Privacy Protection proxy fetches (\`apple_mpp_proxy\`) so analytics separate human opens from automated proxy hits.`,
+## Open rates
+Apple Mail and some security scanners open emails automatically. ScalePods filters those out where it can, but treat opens as a rough guide. Replies are the number that matters.`,
   },
   {
     slug: 'unibox-and-ai-reply-agent',

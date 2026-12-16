@@ -1,11 +1,13 @@
 import type {
+  EmailGuidePath,
   EmailGuideResourceLink,
   EmailGuideStepId,
-  EmailGuideSubStep,
+  EmailGuideTask,
   EmailSetupManualFlags,
   EmailSetupStatus,
 } from './types';
 import { isLeadDiscoveryEnabled } from '@/lib/lead-gen/feature-flag';
+import { creditsPerUnit } from '@/lib/credits/pricing';
 
 export type EmailAppTab =
   | 'fleet'
@@ -19,17 +21,16 @@ export interface EmailGuideStep {
   id: EmailGuideStepId;
   order: number;
   title: string;
+  /** One plain sentence: why this step matters. */
   subtitle: string;
   estimatedMinutes: number;
   targetTab: EmailAppTab;
   targetGuideAttr: string;
-  subSteps?: EmailGuideSubStep[];
+  /** What to do, in order. Steps with `paths` show the chosen path's tasks instead. */
+  tasks: EmailGuideTask[];
+  /** Mutually exclusive ways to do the step (e.g. Gmail vs other provider). */
+  paths?: EmailGuidePath[];
   resourceLinks?: EmailGuideResourceLink[];
-  secondaryRoute?: {
-    label: string;
-    href: string;
-  };
-  instructions: string[];
   proTip: string;
   kbArticleSlugs: string[];
   aiPrompt: string;
@@ -42,55 +43,96 @@ export interface EmailGuideStep {
   needsAttention?: (status: EmailSetupStatus) => string | null;
 }
 
+function formatCredits(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+/** Verification price shown in the guide always follows the live credit table. */
+export const VERIFY_CREDITS_LABEL = formatCredits(creditsPerUnit('reoon_verify'));
+
+const GOOGLE_LINKS: EmailGuideResourceLink[] = [
+  {
+    label: 'Turn on 2-Step Verification (needed for app passwords)',
+    href: 'https://myaccount.google.com/signinoptions/twosv',
+    external: true,
+  },
+  {
+    label: 'Create a Google app password',
+    href: 'https://myaccount.google.com/apppasswords',
+    external: true,
+  },
+  {
+    label: 'For Workspace admins: let users connect apps',
+    href: 'https://support.google.com/a/answer/7281227',
+    external: true,
+  },
+];
+
 export const EMAIL_GUIDE_STEPS: EmailGuideStep[] = [
   {
     id: 'connect-inbox',
     order: 1,
-    title: 'Connect a Sending Inbox',
-    subtitle: 'Link the mailbox your emails will be sent from (Google, Outlook or any other provider)',
+    title: "Connect the inbox you'll send from",
+    subtitle: 'Your emails go out from your own mailbox, so replies come straight back to you.',
     estimatedMinutes: 2,
     targetTab: 'fleet',
     targetGuideAttr: 'email-connect-inbox',
-    subSteps: [
+    tasks: [],
+    paths: [
       {
-        id: '1a-oauth-app',
-        title: '1a. Sign in with Google, or use an app password',
-        detail: 'Connect Google Workspace via OAuth 2.0 or a 16-character Gmail App Password.',
-        targetGuideAttr: 'email-connect-inbox',
-        actionLabel: 'Open Connect Inbox',
+        id: 'google',
+        label: 'Gmail or Google Workspace',
+        hint: 'Most people use this',
+        badge: 'Most common',
+        tasks: [
+          { text: 'In Email Accounts, press Connect inbox.', target: 'email-connect-inbox' },
+          { text: 'Keep Google OAuth selected and sign in with the Google account you send from.' },
+          {
+            text: 'If Google says your admin blocks the app, send your Workspace admin the link below, or use the App Password tab instead.',
+          },
+          { text: 'The inbox shows Connected in the list when it worked.' },
+        ],
+        links: GOOGLE_LINKS,
       },
       {
-        id: '1b-smtp-imap',
-        title: '1b. Other email providers (SMTP / IMAP settings)',
-        detail: 'Use a Quick Provider Preset (Outlook, Zoho, Hostinger, Ethereal) or enter SMTP/IMAP host & port.',
-        targetGuideAttr: 'email-connect-inbox',
-        actionLabel: 'Configure SMTP / IMAP',
+        id: 'other',
+        label: 'Another provider',
+        hint: 'Zoho, Hostinger, Titan, GoDaddy and others (SMTP / IMAP)',
+        tasks: [
+          { text: 'In Email Accounts, press Connect inbox.', target: 'email-connect-inbox' },
+          { text: 'Open the IMAP / SMTP tab and pick your provider under Quick Provider Presets.' },
+          {
+            text: "Not listed? Copy the SMTP and IMAP server and port from your provider's help page.",
+          },
+          { text: 'Enter your email address and password, then press Connect.' },
+        ],
+      },
+      {
+        id: 'microsoft',
+        label: 'Outlook or Microsoft 365',
+        hint: 'One-click sign-in is coming soon',
+        comingSoon: true,
+        tasks: [
+          { text: 'In Email Accounts, press Connect inbox.', target: 'email-connect-inbox' },
+          {
+            text: 'Open the IMAP / SMTP tab and pick Outlook / 365. This works only if your Microsoft admin allows SMTP sign-in.',
+          },
+          { text: 'If it fails, ask your admin to turn on SMTP AUTH for your mailbox, or wait for one-click sign-in.' },
+        ],
+        links: [
+          {
+            label: 'Microsoft: turn on SMTP AUTH for a mailbox',
+            href: 'https://learn.microsoft.com/en-us/exchange/clients-and-mobile-in-exchange-online/authenticated-client-smtp-submission',
+            external: true,
+          },
+        ],
       },
     ],
-    instructions: [
-      'Open Email Accounts and click Connect Inbox.',
-      'Choose Google OAuth 2.0 (recommended for teams), Gmail App Password, or Custom SMTP/IMAP.',
-      'Enable Slow Ramp so new domains warm up gradually from 2 sends/day.',
-      'Verify the inbox status badge shows Connected.',
-    ],
-    proTip:
-      'Credentials are encrypted at rest with AES-256-GCM. Use at least 2–3 inboxes with Slow Ramp enabled so volume scales safely.',
+    proTip: 'Passwords and sign-ins are stored encrypted. Two or three inboxes let you send more while keeping each one safe.',
     kbArticleSlugs: ['email-account-connection-oauth-smtp'],
-    resourceLinks: [
-      { label: 'Open Email Accounts', href: '/dashboard/email?tab=fleet' },
-      {
-        label: 'Google Workspace Admin API Controls',
-        href: 'https://admin.google.com/ac/owl/list?tab=configuredApps',
-        external: true,
-      },
-      {
-        label: 'Google Account App Passwords',
-        href: 'https://myaccount.google.com/apppasswords',
-        external: true,
-      },
-    ],
-    aiPrompt: 'How do I connect a Google Workspace or custom SMTP inbox to ScalePods?',
-    actionLabel: 'Go to Email Accounts',
+    resourceLinks: [{ label: 'Open Email Accounts', href: '/dashboard/email?tab=fleet' }],
+    aiPrompt: 'Help me connect my email inbox to ScalePods. Ask which provider I use first.',
+    actionLabel: 'Connect inbox',
     isComplete: (status) => status.inboxes.active > 0,
     needsAttention: (status) =>
       status.inboxes.needsAttention > 0
@@ -100,218 +142,182 @@ export const EMAIL_GUIDE_STEPS: EmailGuideStep[] = [
   {
     id: 'dns-deliverability',
     order: 2,
-    title: 'Check Your Domain Is Set Up to Send',
-    subtitle: 'Make sure your emails land in inboxes, not spam (SPF, DKIM, DMARC records)',
-    estimatedMinutes: 2,
+    title: 'Get your inbox ready to send',
+    subtitle: 'A few checks so your emails land in the inbox, not in spam.',
+    estimatedMinutes: 3,
     targetTab: 'fleet',
-    targetGuideAttr: 'email-dns-tracking',
-    instructions: [
-      'Run the DNS Health check on your connected inbox to verify SPF, DKIM, and DMARC.',
-      'Add a Custom Tracking Domain (e.g., track.yourdomain.com) pointing to the ScalePods CNAME target.',
-      'Verify the CNAME record so open/click links use your own domain reputation.',
-    ],
-    proTip:
-      'Custom tracking domains prevent shared-domain reputation bleed and significantly boost primary inbox placement.',
-    kbArticleSlugs: ['dns-spf-dkim-dmarc-deliverability'],
-    resourceLinks: [
-      { label: 'Open Custom Tracking Domains', href: '/dashboard/email?tab=fleet' },
+    targetGuideAttr: 'email-dns-check',
+    tasks: [
       {
-        label: 'MXToolbox SPF / DKIM / DMARC Check',
-        href: 'https://mxtoolbox.com/SuperTool.aspx',
-        external: true,
+        text: 'Press the DNS check on your inbox. It looks for the SPF, DKIM and DMARC records that prove the email is really from you.',
+        target: 'email-dns-check',
+      },
+      {
+        text: "If one is missing, add it where you bought your domain. Google's guides below show the exact record.",
+      },
+      {
+        text: 'Press the pencil on the inbox to open its details. Set the name people see and your signature, keep the daily limit around 30, and turn on Slow Ramp for a new inbox.',
+        target: 'email-inbox-identity',
       },
     ],
-    aiPrompt: 'Walk me through setting up SPF, DKIM, DMARC, and a custom tracking domain.',
-    actionLabel: 'Check DNS & Tracking',
+    proTip: 'Using a personal @gmail.com address? Google already handles these records, so you can tick the box below.',
+    kbArticleSlugs: ['dns-spf-dkim-dmarc-deliverability'],
+    resourceLinks: [
+      { label: 'Google: set up SPF', href: 'https://support.google.com/a/answer/33786', external: true },
+      { label: 'Google: set up DKIM', href: 'https://support.google.com/a/answer/174124', external: true },
+      { label: 'Google: set up DMARC', href: 'https://support.google.com/a/answer/2466580', external: true },
+      { label: 'Check any domain (MXToolbox)', href: 'https://mxtoolbox.com/SuperTool.aspx', external: true },
+    ],
+    aiPrompt: 'Explain SPF, DKIM and DMARC simply, and tell me which records my domain needs.',
+    actionLabel: 'Run the DNS check',
     manualConfirm: {
       flag: 'dnsVerified',
-      label: "I've verified SPF/DKIM/DMARC records externally",
+      label: 'My domain records are set, or I send from @gmail.com',
     },
-    isComplete: (status) =>
-      status.trackingDomains.verified > 0 ||
-      status.inboxes.dnsHealthyCount > 0 ||
-      status.manualFlags.dnsVerified,
+    isComplete: (status) => status.inboxes.dnsHealthyCount > 0 || status.manualFlags.dnsVerified,
   },
   {
     id: 'add-leads',
     order: 3,
-    title: 'Add or Discover Leads',
-    subtitle: 'Upload a spreadsheet, paste contacts, or find new people who fit your ideal customer',
-    estimatedMinutes: 2,
+    title: "Add the people you'll email",
+    subtitle: 'Bring in a list, then remove bad addresses before anything is sent.',
+    estimatedMinutes: 3,
     targetTab: 'leads',
     targetGuideAttr: 'email-add-leads',
-    subSteps: [
+    tasks: [
       {
-        id: '3a-import-leads',
-        title: '3a. Import or Add Leads',
-        detail: 'Upload a CSV/Excel file, paste contacts, or load a public Google Sheet.',
-        targetGuideAttr: 'email-add-leads',
-        actionLabel: 'Open Add Leads',
+        text: 'In Leads, press Add Leads to upload a CSV or Excel file, paste contacts, or link a Google Sheet.',
+        target: 'email-add-leads',
       },
+      { text: 'Match your columns to Email, First name and Company, so {{first_name}} fills in later.' },
       {
-        id: '3b-verify-emails',
-        title: '3b. Check emails are valid (0.5 credit per new email)',
-        detail: 'Select unverified leads and run Reoon checks; 30-day cached leads are free.',
-        targetGuideAttr: 'email-verify-leads',
-        actionLabel: 'Locate Verify Leads',
+        text: `Select the new leads and press Verify Selected. It costs ${VERIFY_CREDITS_LABEL} credits per email, and emails checked in the last 30 days are free.`,
+        target: 'email-verify-leads',
       },
+      ...(isLeadDiscoveryEnabled()
+        ? [{ text: 'No list yet? Lead Discovery finds people by job title, industry and location.' }]
+        : []),
     ],
-    secondaryRoute:
-      isLeadDiscoveryEnabled()
-        ? { label: 'Open Lead Discovery', href: '/dashboard/leads/discover' }
-        : undefined,
-    instructions: [
-      'Open Master Leads CRM (or Lead Discovery) to bring prospects into your workspace.',
-      'Upload a CSV, map First Name, Company, and Email columns, or save leads from ICP Waterfall.',
-      'People on your blocklist are skipped automatically.',
-    ],
-    proTip:
-      'Reoon verification costs 0.5 cr per new email; leads verified within the last 30 days are cached and free (0 cr).',
+    proTip: 'Emails that bounce hurt your domain. Verifying first is the cheapest way to protect it.',
     kbArticleSlugs: ['lead-management-and-discovery'],
     resourceLinks: [
-      { label: 'Open Leads CRM', href: '/dashboard/email?tab=leads' },
+      { label: 'Open Leads', href: '/dashboard/email?tab=leads' },
       ...(isLeadDiscoveryEnabled()
         ? [{ label: 'Open Lead Discovery', href: '/dashboard/leads/discover' }]
         : []),
+      { label: 'Open blocklist', href: '/dashboard/email?tab=blocklist' },
     ],
-    aiPrompt: 'How do I import leads and keep people on my blocklist out?',
-    actionLabel: 'Open Leads CRM',
+    aiPrompt: 'How should I format a CSV of leads for ScalePods, and which columns matter?',
+    actionLabel: 'Add leads',
     isComplete: (status) => status.leads.total > 0 || status.leads.inCampaigns > 0,
   },
   {
     id: 'create-campaign',
     order: 4,
-    title: 'Create Campaign & Sequence',
-    subtitle: 'Write your first email and follow-ups, test versions, and choose when they send',
-    estimatedMinutes: 2,
+    title: 'Write your first campaign',
+    subtitle: 'One email plus a follow-up or two, sent from your inbox on a schedule.',
+    estimatedMinutes: 5,
     targetTab: 'campaigns',
     targetGuideAttr: 'email-create-campaign',
-    subSteps: [
+    tasks: [
+      { text: 'In Campaigns, press Create Campaign and give it a name.', target: 'email-create-campaign' },
       {
-        id: '4a-create-campaign',
-        title: '4a. Create Campaign',
-        detail: 'Name your campaign and open it in the Campaign Editor.',
-        targetGuideAttr: 'email-create-campaign',
-        actionLabel: 'Create Campaign',
+        text: 'On the Sequence tab, write your first email, then press Add step for a follow-up 2 to 3 days later.',
+        target: 'email-campaign-sequence',
+        subTab: 'editor',
       },
       {
-        id: '4b-sequence-variants',
-        title: '4b. Write your emails and follow-ups',
-        detail: 'Add Step 1+ copy, {{RANDOM | Hi | Hello}} Spintax, A/B variants, and wait delays in Editor.',
-        targetGuideAttr: 'email-campaign-sequence',
-        targetSubTab: 'editor',
-        actionLabel: 'Open Sequence Editor',
+        text: 'Use {{first_name}} to personalise, and add the unsubscribe link from the editor toolbar.',
+        subTab: 'editor',
+      },
+      { text: 'Press Preview to check how it looks and send yourself a test.', subTab: 'editor' },
+      {
+        text: 'On the Settings tab, choose which inbox(es) send this campaign.',
+        target: 'email-campaign-inboxes',
+        subTab: 'settings',
       },
       {
-        id: '4c-assign-inboxes',
-        title: '4c. Assign Sending Inboxes',
-        detail: 'Select active sending inboxes in Settings so outbound volume rotates safely.',
-        targetGuideAttr: 'email-campaign-inboxes',
-        targetSubTab: 'settings',
-        actionLabel: 'Open Inbox Assignment',
-      },
-      {
-        id: '4d-schedule-window',
-        title: '4d. Choose sending days and hours',
-        detail: 'Configure active days, sending hours, IANA timezone, and daily cap in Settings.',
-        targetGuideAttr: 'email-campaign-schedule',
-        targetSubTab: 'settings',
-        actionLabel: 'Open Schedule & Limits',
+        text: 'Still on Settings, pick sending days, hours, time zone and a daily limit.',
+        target: 'email-campaign-schedule',
+        subTab: 'settings',
       },
     ],
-    instructions: [
-      'Click New Campaign and assign your connected sending inbox(es).',
-      'Add Step 1 + a 2–3 day follow-up step using {{RANDOM | Hi | Hello}} Spintax and A/B variants.',
-      'Set your sending window, IANA timezone, and daily send cap.',
-    ],
-    proTip:
-      'Keep "Stop on reply" and the one-click unsubscribe header turned on, and check contacts against your blocklist before sending.',
+    proTip: 'Short, plain emails get more replies. Ask one easy question and leave out images and links in the first email.',
     kbArticleSlugs: ['campaigns-sequences-delays-limits', 'spintax-variables-ab-testing'],
-    resourceLinks: [
-      { label: 'Open Campaigns', href: '/dashboard/email?tab=campaigns' },
-      { label: 'Open Settings & Blocklist', href: '/dashboard/email?tab=settings' },
-    ],
-    aiPrompt: 'How do Spintax, A/B variants, and sending windows work in ScalePods campaigns?',
+    resourceLinks: [{ label: 'Open Campaigns', href: '/dashboard/email?tab=campaigns' }],
+    aiPrompt: 'Help me write a short first cold email and one follow-up for my offer.',
     actionLabel: 'Open Campaigns',
-    isComplete: (status) =>
-      status.inboxes.active > 0 && status.campaigns.withInboxes > 0,
+    isComplete: (status) => status.inboxes.active > 0 && status.campaigns.withInboxes > 0,
     needsAttention: (status) =>
       status.campaigns.withSteps > 0 && status.campaigns.withInboxes === 0
-        ? 'Your campaign has no sending inbox yet. Assign at least one in Campaign Settings to finish this step.'
+        ? 'Your campaign has no sending inbox yet. Choose one on its Settings tab.'
         : null,
   },
   {
     id: 'launch-campaign',
     order: 5,
-    title: 'Launch and Keep an Eye on Results',
-    subtitle: 'Start sending, then watch replies, bounces and unsubscribes',
+    title: 'Add leads and start sending',
+    subtitle: 'Your campaign sends only inside the days and hours you chose.',
     estimatedMinutes: 1,
     targetTab: 'campaigns',
     targetGuideAttr: 'email-launch-campaign',
-    subSteps: [
+    tasks: [
+      { text: "On the campaign's Leads tab, add the leads or list you want to email.", subTab: 'leads' },
+      { text: 'Press Start campaign.', target: 'email-launch-campaign' },
       {
-        id: '5a-enroll-activate',
-        title: '5a. Add leads to the campaign and start it',
-        detail: 'Attach leads to the campaign and switch status to Active to start dispatching.',
-        targetGuideAttr: 'email-launch-campaign',
-        targetSubTab: 'leads',
-        actionLabel: 'Locate Launch Control',
-      },
-      {
-        id: '5b-monitor-reports',
-        title: '5b. Check reports and bounced emails',
-        detail: 'Watch open/click rates, Hard vs. Soft bounce breakdown, and auto-pause protection.',
-        targetGuideAttr: 'email-launch-campaign',
-        actionLabel: 'Check Launch Status',
+        text: 'Check the Analytics tab over the next days. If too many emails bounce (5% unless you change it in Settings), the campaign pauses itself.',
+        subTab: 'analytics',
       },
     ],
-    instructions: [
-      'Enroll your leads into the campaign and switch the campaign status to Active.',
-      'Monitor Bounce Breakdown (Hard vs. Soft) and Apple MPP-filtered opens in Reports.',
-      'RFC 8058 one-click List-Unsubscribe headers protect your domain automatically.',
-    ],
-    proTip:
-      'Set an auto-pause bounce threshold (e.g., 3% after 50 sends) and watch Apple MPP-filtered opens so your sender reputation stays protected.',
+    proTip: 'Every email carries a one-click unsubscribe, and people who unsubscribe are never emailed again.',
     kbArticleSlugs: ['bounce-analytics-and-apple-mpp', 'unsubscribe-rfc8058-and-blocklist'],
-    resourceLinks: [
-      { label: 'Open Deliverability Reports', href: '/dashboard/email?tab=reports' },
-    ],
-    aiPrompt: 'How do bounce protection, Apple MPP filtering, and RFC 8058 unsubscribe work?',
-    actionLabel: 'Go to Launch Controls',
-    isComplete: (status) =>
-      status.campaigns.active > 0 || status.messaging.outboundSent > 0,
+    resourceLinks: [{ label: 'Open Reports', href: '/dashboard/email?tab=reports' }],
+    aiPrompt: 'What should I watch in the first week after starting a campaign?',
+    actionLabel: 'Start campaign',
+    isComplete: (status) => status.campaigns.active > 0 || status.messaging.outboundSent > 0,
   },
   {
     id: 'unibox-ai',
     order: 6,
-    title: 'Answer Replies with AI Help',
-    subtitle: 'Read every reply in one inbox (Unibox) and let AI sort and draft answers',
-    estimatedMinutes: 1,
+    title: 'Answer replies in Unibox',
+    subtitle: 'Replies from all your inboxes arrive in one place, and AI can draft answers.',
+    estimatedMinutes: 2,
     targetTab: 'unibox',
     targetGuideAttr: 'email-unibox-ai',
-    instructions: [
-      'Open Unibox to view unified inbound prospect replies, thread history, and CRM stages.',
-      'Configure an AI Reply Agent (Draft Approval or Autopilot with reply delay) under AI Agents Hub.',
-      'Enable OOO auto-reply detection so out-of-office messages resume cleanly later.',
+    tasks: [
+      {
+        text: 'Open a reply in Unibox and set its status, like Interested or Meeting booked.',
+        target: 'email-unibox-ai',
+      },
+      {
+        text: 'In AI agents, turn on a reply agent. Start with Review in Unibox, so AI drafts and you press send.',
+      },
+      { text: 'Out-of-office replies are spotted for you, and those leads carry on later.' },
     ],
-    proTip:
-      'Start AI Reply Agent in Draft Approval mode for your first 20 replies before switching to Autopilot with a natural reply delay.',
+    proTip: 'Answer interested replies within an hour if you can. Fast answers book far more meetings.',
     kbArticleSlugs: ['unibox-and-ai-reply-agent', 'subsequences-and-ooo-auto-resume'],
     resourceLinks: [
       { label: 'Open Unibox', href: '/dashboard/email?tab=unibox' },
-      { label: 'Configure AI Reply Agents', href: '/dashboard/email?tab=agents' },
+      { label: 'Open AI agents', href: '/dashboard/email?tab=agents' },
     ],
-    aiPrompt: 'How do I set up the AI Reply Agent and OOO auto-resume in Unibox?',
+    aiPrompt: 'How does the AI reply agent work, and when should I let it send on its own?',
     actionLabel: 'Open Unibox',
     manualConfirm: {
       flag: 'uniboxReviewed',
-      label: "I've reviewed Unibox & AI Reply settings",
+      label: "I've looked at Unibox and AI agents",
     },
     isComplete: (status) =>
       (status.campaigns.active > 0 || status.messaging.outboundSent > 0) &&
       (status.messaging.inboundReplies > 0 || status.manualFlags.uniboxReviewed),
   },
 ];
+
+/** Tasks to show for a step, using the chosen path when the step has paths. */
+export function getStepTasks(step: EmailGuideStep, pathId?: string | null): EmailGuideTask[] {
+  if (!step.paths || step.paths.length === 0) return step.tasks;
+  const path = step.paths.find((p) => p.id === pathId) ?? step.paths[0];
+  return path.tasks;
+}
 
 export function getEmailGuideStep(stepId: EmailGuideStepId): EmailGuideStep {
   return EMAIL_GUIDE_STEPS.find((s) => s.id === stepId) ?? EMAIL_GUIDE_STEPS[0];
