@@ -6,7 +6,9 @@
  * insert, update, upsert, delete, rpc (custom handlers). Unknown filters throw so
  * tests fail loudly instead of silently matching everything.
  */
-function createFakeSupabase(seed = {}, rpcHandlers = {}) {
+function createFakeSupabase(seed = {}, rpcHandlers = {}, options = {}) {
+  // options.maxRows: emulate PostgREST's default row cap (1000 in Supabase) on selects.
+  const maxRows = options.maxRows || Infinity;
   const tables = {};
   for (const [k, rows] of Object.entries(seed)) tables[k] = rows.map((r) => ({ ...r }));
   const log = [];
@@ -124,6 +126,7 @@ function createFakeSupabase(seed = {}, rpcHandlers = {}) {
         const total = rows.length;
         if (st.range) rows = rows.slice(st.range[0], st.range[1] + 1);
         if (st.limit != null) rows = rows.slice(0, st.limit);
+        if (!st.head) rows = rows.slice(0, maxRows);
         if (st.head) return { data: null, error: null, count: total };
         const out = shape(rows);
         if (st.count) out.count = total;
