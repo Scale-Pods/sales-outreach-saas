@@ -98,6 +98,8 @@ interface EmailGuideContextValue {
 
 const EmailGuideContext = createContext<EmailGuideContextValue | null>(null);
 
+const SETUP_STATUS_TIMEOUT_MS = 15_000;
+
 export function useEmailGuide(): EmailGuideContextValue {
   const ctx = useContext(EmailGuideContext);
   if (!ctx) {
@@ -148,22 +150,63 @@ export function EmailGuideProvider({ children, onNavigateTab }: EmailGuideProvid
     []
   );
 
+  // Guards so the footer can never get stuck on "Checking...":
+  // - only one request at a time (background polls skip while one is running)
+  // - every request times out after SETUP_STATUS_TIMEOUT_MS
+  // - a response older than the newest request is ignored
+  // - background polls (fresh=false) never show the spinner
+  const statusSeqRef = useRef(0);
+  const inFlightRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      inFlightRef.current?.abort();
+    };
+  }, []);
+
   const refreshStatus = useCallback(async (fresh = false) => {
-    setIsRefreshing(true);
+    if (inFlightRef.current) {
+      if (!fresh) return; // a check is already running; skip this background poll
+      inFlightRef.current.abort();
+    }
+    const seq = ++statusSeqRef.current;
+    const controller = new AbortController();
+    inFlightRef.current = controller;
+    const timer = window.setTimeout(() => controller.abort(), SETUP_STATUS_TIMEOUT_MS);
+    if (fresh) setIsRefreshing(true);
     try {
       const res = await fetch(`/api/email/setup-status${fresh ? '?fresh=1' : ''}`, {
         cache: 'no-store',
+        signal: controller.signal,
       });
       const data = await res.json().catch(() => null);
+      if (!mountedRef.current || seq !== statusSeqRef.current) return;
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || 'Unable to load setup readiness');
       }
       setSetupStatus(data.status);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load setup readiness');
+      if (!mountedRef.current || seq !== statusSeqRef.current) return;
+      const timedOut = err instanceof DOMException && err.name === 'AbortError';
+      // A silent background poll that fails keeps the last good status.
+      if (fresh || timedOut) {
+        setError(
+          timedOut
+            ? 'Setup check is taking too long. Try again in a moment.'
+            : err instanceof Error
+              ? err.message
+              : 'Unable to load setup readiness'
+        );
+      }
     } finally {
-      setIsRefreshing(false);
+      window.clearTimeout(timer);
+      if (seq === statusSeqRef.current) {
+        inFlightRef.current = null;
+        if (mountedRef.current) setIsRefreshing(false);
+      }
     }
   }, []);
 
@@ -173,8 +216,14 @@ export function EmailGuideProvider({ children, onNavigateTab }: EmailGuideProvid
       setIsLoading(true);
       try {
         const [guideRes, statusRes] = await Promise.all([
-          fetch('/api/email/guide', { cache: 'no-store' }),
-          fetch('/api/email/setup-status', { cache: 'no-store' }),
+          fetch('/api/email/guide', {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(SETUP_STATUS_TIMEOUT_MS),
+          }),
+          fetch('/api/email/setup-status', {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(SETUP_STATUS_TIMEOUT_MS),
+          }),
         ]);
         const guideData = await guideRes.json().catch(() => null);
         const statusData = await statusRes.json().catch(() => null);
