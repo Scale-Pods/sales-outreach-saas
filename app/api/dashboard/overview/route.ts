@@ -14,6 +14,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const POSITIVE = ["interested", "meeting_booked", "won"];
+const CAMPAIGN_MAIL = "or=(campaign_lead_id.not.is.null,campaign_id.not.is.null)";
 
 export const GET = handle(async (req) => {
     const s = await requireRealWorkspace();
@@ -33,8 +34,10 @@ export const GET = handle(async (req) => {
 
     const [sent, replies, unread, contacted, replied, positive, bounced, unsubscribed, opens, clicks, emailLeads, waSent, waReceived, perDayRows] = await Promise.all([
         safe(db.count(`messages?${ws}&direction=eq.outbound${since("created_at")}`), 0),
-        safe(db.count(`messages?${ws}&direction=eq.inbound${since("created_at")}`), 0),
-        safe(db.count(`messages?${ws}&direction=eq.inbound&is_read=eq.false`), 0),
+        // Replies and unread count campaign conversations only, the same set the Unibox shows by default,
+        // so the "1 unread" badge never links to an empty inbox (newsletters and other mail are left out).
+        safe(db.count(`messages?${ws}&direction=eq.inbound&${CAMPAIGN_MAIL}${since("created_at")}`), 0),
+        safe(db.count(`messages?${ws}&direction=eq.inbound&is_read=eq.false&${CAMPAIGN_MAIL}`), 0),
         safe(db.count(`campaign_leads?${ws}&sent_at=not.is.null${since("sent_at")}`), 0),
         safe(db.count(`campaign_leads?${ws}&replied_at=not.is.null${since("replied_at")}`), 0),
         safe(db.count(`campaign_leads?${ws}&crm_status=in.(${POSITIVE.join(",")})${since("updated_at")}`), 0),

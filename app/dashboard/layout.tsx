@@ -376,13 +376,13 @@ function Shell({ children }: { children: ReactNode }) {
                     {!narrow ? (
                         <Link href="/dashboard/billing" data-no-modal={plan.paid ? "" : undefined} className="block rounded-lg border border-line bg-surface-2/60 p-2.5 transition-colors hover:bg-surface-2">
                             <div className="flex items-center justify-between gap-2">
-                                <span className="text-[12.5px] font-semibold text-fg">{plan.name} plan</span>
-                                <span className={cx("rounded px-1.5 py-0.5 text-[10.5px] font-medium", !plan.paid ? "bg-warning/10 text-warning" : "bg-success/10 text-success")}>
+                                <span className="text-[12.5px] font-semibold text-fg">{plan.loaded ? `${plan.name} plan` : "Your plan"}</span>
+                                <span className={cx("rounded px-1.5 py-0.5 text-[10.5px] font-medium", !plan.loaded ? "bg-tint/[0.06] text-fg-3" : !plan.paid ? "bg-warning/10 text-warning" : "bg-success/10 text-success")}>
                                     {!plan.loaded ? "…" : plan.paid ? (plan.status === "pending" ? "Payment due" : "Active") : "Free"}
                                 </span>
                             </div>
                             <span className="sp-btn sp-btn-secondary sp-btn-sm mt-2 w-full">
-                                <Rocket /> {plan.paid ? "Manage plan" : "Upgrade now"}
+                                <Rocket /> {!plan.loaded || plan.paid ? "Manage plan" : "Upgrade now"}
                             </span>
                         </Link>
                     ) : (
@@ -467,7 +467,7 @@ function Shell({ children }: { children: ReactNode }) {
                         </Link>
                         <ThemeToggle />
                         <Link href="/dashboard/billing" data-no-modal={plan.paid ? "" : undefined} className="sp-btn sp-btn-primary sp-btn-sm">
-                            <Rocket /> {plan.paid ? plan.name : "Upgrade"}
+                            <Rocket /> {!plan.loaded ? "Plan" : plan.paid ? plan.name : "Upgrade"}
                         </Link>
                     </div>
                 </header>
