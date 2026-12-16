@@ -5,6 +5,7 @@ import "./saas.css";
 import "@/components/email/email.css";
 import { AppDialogs } from "@/components/platform/dialogs";
 import { CookieConsent } from "@/components/legal/cookie-consent";
+import { AnalyticsTracker } from "@/components/legal/analytics-tracker";
 import { AppThemeProvider } from "@/components/platform/theme";
 import { ScalePodsTooltipProvider } from "@/components/email/ui/Tooltip";
 
@@ -28,6 +29,7 @@ export default function RootLayout({
                     <ScalePodsTooltipProvider>{children}</ScalePodsTooltipProvider>
                     <AppDialogs />
                     <CookieConsent />
+                    <AnalyticsTracker />
                 </AppThemeProvider>
             </body>
         </html>

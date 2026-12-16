@@ -19,7 +19,7 @@ export function FooterLegal() {
                     </li>
                 ))}
                 <li>
-                    <button type="button" onClick={openCookieSettings} className="transition-colors hover:text-fg">Cookie settings</button>
+                    <button type="button" onClick={openCookieSettings} className="transition-colors hover:text-fg">Manage cookies</button>
                 </li>
             </ul>
         </nav>
