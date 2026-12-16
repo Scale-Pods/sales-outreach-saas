@@ -66,6 +66,8 @@ import {
   getEmailGuideStep,
   linkifyInternalDashboardRoutes,
   type EmailAppTab,
+  getEmailGuidePrimaryLabel,
+  getNextIncompleteEmailStep,
 } from '@/lib/email/guide/steps';
 import {
   type EmailGuideState,
@@ -547,6 +549,13 @@ export function EmailSetupGuide() {
     [currentStep, setupStatus]
   );
 
+  const nextStep = useMemo(
+    () => (setupStatus && isCurrentComplete ? getNextIncompleteEmailStep(currentStep.id, setupStatus) : null),
+    [currentStep.id, isCurrentComplete, setupStatus]
+  );
+
+  const primaryLabel = getEmailGuidePrimaryLabel(currentStep, setupStatus ?? null, activeSubStep?.actionLabel);
+
   // Toast when active step flips from incomplete -> complete
   const prevCompleteRef = useRef<boolean | null>(null);
   useEffect(() => {
@@ -1027,7 +1036,7 @@ export function EmailSetupGuide() {
                       variant="outline"
                       className="shrink-0 bg-rose-500/15 text-danger border-rose-500/30 text-[10px]"
                     >
-                      {currentStep.id === 'connect-inbox' ? 'Needs Reconnect' : 'Needs Inbox'}
+                      {currentStep.id === 'connect-inbox' ? 'Needs reconnect' : 'Needs inbox'}
                     </Badge>
                   ) : isCurrentComplete ? (
                     <Badge
@@ -1043,7 +1052,7 @@ export function EmailSetupGuide() {
                       className="shrink-0 bg-amber-500/15 text-warning border-amber-500/30 text-[10px] gap-1"
                     >
                       <Circle className="w-2.5 h-2.5" />
-                      Needs Action
+                      Needs action
                     </Badge>
                   )}
                 </div>
@@ -1051,7 +1060,7 @@ export function EmailSetupGuide() {
                 {attentionWarning && (
                   <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-danger">
                     {attentionWarning}
-                    {currentStep.id === 'connect-inbox' ? ' — open Email Accounts to re-authorize.' : ''}
+                    {currentStep.id === 'connect-inbox' ? '. Use Reconnect inbox below to sign in to them again.' : ''}
                   </div>
                 )}
 
@@ -1188,9 +1197,20 @@ export function EmailSetupGuide() {
                     }}
                     className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white transition-colors"
                   >
-                    {activeSubStep?.actionLabel || currentStep.actionLabel}
+                    {primaryLabel}
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
+
+                  {nextStep && (
+                    <button
+                      type="button"
+                      onClick={() => selectStep(nextStep.id)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition-colors"
+                    >
+                      Next step: {nextStep.title}
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
 
                   {currentStep.secondaryRoute && (
                     <Link

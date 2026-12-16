@@ -163,7 +163,7 @@ export const EMAIL_GUIDE_STEPS: EmailGuideStep[] = [
     instructions: [
       'Open Master Leads CRM (or Lead Discovery) to bring prospects into your workspace.',
       'Upload a CSV, map First Name, Company, and Email columns, or save leads from ICP Waterfall.',
-      'Pre-screened Global DNC blocklist contacts are automatically skipped.',
+      'People on your blocklist are skipped automatically.',
     ],
     proTip:
       'Reoon verification costs 0.5 cr per new email; leads verified within the last 30 days are cached and free (0 cr).',
@@ -174,7 +174,7 @@ export const EMAIL_GUIDE_STEPS: EmailGuideStep[] = [
         ? [{ label: 'Open Lead Discovery', href: '/dashboard/leads/discover' }]
         : []),
     ],
-    aiPrompt: 'How do I import leads and keep Global DNC blocklist contacts excluded?',
+    aiPrompt: 'How do I import leads and keep people on my blocklist out?',
     actionLabel: 'Open Leads CRM',
     isComplete: (status) => status.leads.total > 0 || status.leads.inCampaigns > 0,
   },
@@ -225,11 +225,11 @@ export const EMAIL_GUIDE_STEPS: EmailGuideStep[] = [
       'Set your sending window, IANA timezone, and daily send cap.',
     ],
     proTip:
-      'Keep stop_on_reply and RFC 8058 unsubscribe headers enabled, and pre-screen contacts against your Global DNC blocklist.',
+      'Keep "Stop on reply" and the one-click unsubscribe header turned on, and check contacts against your blocklist before sending.',
     kbArticleSlugs: ['campaigns-sequences-delays-limits', 'spintax-variables-ab-testing'],
     resourceLinks: [
       { label: 'Open Campaigns', href: '/dashboard/email?tab=campaigns' },
-      { label: 'Open Global Settings & DNC', href: '/dashboard/email?tab=settings' },
+      { label: 'Open Settings & Blocklist', href: '/dashboard/email?tab=settings' },
     ],
     aiPrompt: 'How do Spintax, A/B variants, and sending windows work in ScalePods campaigns?',
     actionLabel: 'Open Campaigns',
@@ -237,7 +237,7 @@ export const EMAIL_GUIDE_STEPS: EmailGuideStep[] = [
       status.inboxes.active > 0 && status.campaigns.withInboxes > 0,
     needsAttention: (status) =>
       status.campaigns.withSteps > 0 && status.campaigns.withInboxes === 0
-        ? 'Campaign draft found — assign at least 1 sending inbox in Campaign Settings to complete Step 4'
+        ? 'Your campaign has no sending inbox yet. Assign at least one in Campaign Settings to finish this step.'
         : null,
   },
   {
@@ -355,4 +355,37 @@ export function linkifyInternalDashboardRoutes(markdown: string): string {
   );
 
   return out;
+}
+
+/**
+ * The next step the user should work on after `currentId`: the first incomplete
+ * step that comes after it, wrapping round to earlier incomplete steps. Returns
+ * null when every step is complete.
+ */
+export function getNextIncompleteEmailStep(
+  currentId: EmailGuideStepId,
+  status: EmailSetupStatus
+): EmailGuideStep | null {
+  const idx = EMAIL_GUIDE_STEPS.findIndex((s) => s.id === currentId);
+  const ordered = [
+    ...EMAIL_GUIDE_STEPS.slice(idx + 1),
+    ...EMAIL_GUIDE_STEPS.slice(0, Math.max(idx, 0)),
+  ];
+  return ordered.find((s) => !s.isComplete(status)) ?? null;
+}
+
+/**
+ * Label for the guide's main button. A step that needs attention (e.g. an inbox
+ * that must be re-authorized) names the fix, so the user isn't sent somewhere
+ * with a generic "Go to…" label.
+ */
+export function getEmailGuidePrimaryLabel(
+  step: EmailGuideStep,
+  status: EmailSetupStatus | null,
+  subStepLabel?: string | null
+): string {
+  const attention = status && step.needsAttention ? step.needsAttention(status) : null;
+  if (attention && step.id === 'connect-inbox') return 'Reconnect inbox';
+  if (attention && step.id === 'create-campaign') return 'Assign a sending inbox';
+  return subStepLabel || step.actionLabel;
 }
