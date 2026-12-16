@@ -575,7 +575,7 @@ export function SupabaseEmailAccountsView({
           window.location.href = data.url;
           return;
         } else {
-          throw new Error('Could not initiate Google OAuth.');
+          throw new Error(data.error || 'Could not start the Google connection. Please refresh and try again.');
         }
       }
 
@@ -717,6 +717,7 @@ export function SupabaseEmailAccountsView({
           window.location.href = data.url;
           return;
         }
+        setErrorMsg(data.error || 'Could not start the Google reconnect. Please refresh and try again.');
       } catch (err: any) {
         setErrorMsg(err?.message || 'Could not initiate Google OAuth reconnect');
       }
