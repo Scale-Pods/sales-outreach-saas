@@ -71,7 +71,8 @@ export function SupabaseProfileView({
   const [creditWallet, setCreditWallet] = useState<{
     balance: number;
     lifetime_used: number;
-    lifetime_purchased: number;
+    lifetime_purchased?: number;
+    monthly_allowance?: number;
   } | null>(null);
   const [creditTxns, setCreditTxns] = useState<any[]>([]);
   const [storageOverview, setStorageOverview] = useState<{
@@ -584,13 +585,13 @@ export function SupabaseProfileView({
             {creditWallet && (
               <div className="p-3 rounded-xl bg-canvas border border-blue-500/25 space-y-2">
                 <div className="flex items-center justify-between text-xs tabular-nums">
-                  <span className="font-medium text-fg">Verification Credit Wallet</span>
+                  <span className="font-medium text-fg">Credits</span>
                   <span className="px-2 py-0.5 rounded-full bg-blue-600/15 border border-blue-500/30 text-brand font-semibold">
                     {creditWallet.balance.toLocaleString()} available
                   </span>
                 </div>
                 <div className="text-[11px] text-fg-3 tabular-nums">
-                  Lifetime used: {creditWallet.lifetime_used.toLocaleString()} credits · 1 credit = 1 email verification
+                  Used this month: {creditWallet.lifetime_used.toLocaleString()} credits{creditWallet.monthly_allowance ? ` of ${creditWallet.monthly_allowance.toLocaleString()}` : ''} · AI, lead finding and email checks share this balance
                 </div>
                 {creditTxns.length > 0 && (
                   <div className="pt-1.5 border-t border-tint/[0.06] space-y-1">

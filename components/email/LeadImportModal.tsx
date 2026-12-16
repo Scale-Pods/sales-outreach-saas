@@ -100,6 +100,8 @@ export function LeadImportModal({
   const [isImporting, setIsImporting] = useState(false);
   const [verifyOnUpload, setVerifyOnUpload] = useState(false);
   const [creditBalance, setCreditBalance] = useState<number | null>(initialCreditBalance);
+  // Credits per email check, from the server's price list ($0.00119 per check x markup x 100).
+  const [verifyRate, setVerifyRate] = useState<number>(0.36);
 
   const [quotaInfo, setQuotaInfo] = useState<LeadQuotaInfo | null>(null);
   const [quotaPreview, setQuotaPreview] = useState<LeadQuotaPreviewInfo | null>(null);
@@ -151,6 +153,7 @@ export function LeadImportModal({
       .then((r) => r.json())
       .then((d) => {
         if (d.success && d.wallet) setCreditBalance(d.wallet.balance);
+        if (d.success && typeof d.rates?.email_verification === 'number') setVerifyRate(d.rates.email_verification);
       })
       .catch(() => {});
   }, [open, fetchQuotaStatus]);
@@ -1120,7 +1123,7 @@ export function LeadImportModal({
 
           {/* Verify Emails Before Sending Card */}
           {!(uploadSummary && !uploadSummary.error) && tab !== 'manual' && parsedImportRows.length > 0 && (() => {
-            const cost = parsedImportRows.length;
+            const cost = Math.round(parsedImportRows.length * verifyRate * 100) / 100;
             const avail = creditBalance ?? 0;
             const hasEnough = creditBalance === null || avail >= cost;
             return (
@@ -1130,7 +1133,7 @@ export function LeadImportModal({
                     <ShieldCheck className="w-4 h-4 text-success mt-0.5 shrink-0" />
                     <div>
                       <div className="text-xs font-semibold text-fg">
-                        Verify Emails Before Sending (Reoon Power)
+                        Check emails on upload
                       </div>
                       <ul className="mt-1 space-y-0.5 text-[11px] text-fg-3">
                         <li>• Prevents high bounce rates &amp; protects domain reputation</li>
@@ -1147,7 +1150,8 @@ export function LeadImportModal({
                 </div>
                 <div className="flex items-center justify-between pt-1.5 border-t border-tint/[0.06] text-[11px] tabular-nums">
                   <span className="text-fg-2">
-                    Cost: <strong className="text-fg">{cost} credits</strong>{' '}
+                    {verifyRate.toLocaleString()} credits per lead · Total:{' '}
+                    <strong className="text-fg">{cost.toLocaleString()} credits</strong>{' '}
                     <span className="text-fg-3">
                       (Available: {creditBalance !== null ? creditBalance.toLocaleString() : '...'} credits)
                     </span>
