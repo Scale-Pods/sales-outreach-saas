@@ -9,7 +9,6 @@ import {
   Calendar,
   Check,
   CheckCircle2,
-  CheckSquare,
   ChevronDown,
   ChevronRight,
   Code2,
@@ -37,7 +36,6 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
-  Square,
   Tag,
   TrendingUp,
   User,
@@ -251,13 +249,7 @@ const LeadResultRow = memo(function LeadResultRow({
       className="hover:bg-tint/[0.03] cursor-pointer transition-colors"
     >
       <td className="py-2.5 px-3" onClick={(e) => e.stopPropagation()}>
-        <button type="button" onClick={() => onToggle(rowId)} aria-label={`Select ${lead.full_name}`}>
-          {checked ? (
-            <CheckSquare className="w-4 h-4 text-brand" />
-          ) : (
-            <Square className="w-4 h-4 text-fg-3" />
-          )}
-        </button>
+        <SelectBox checked={checked} onToggle={() => onToggle(rowId)} label={`Select ${lead.full_name}`} />
       </td>
 
       {/* Contact / Company */}
@@ -581,7 +573,7 @@ export function LeadDiscoverView() {
   const [yearFoundedMax, setYearFoundedMax] = useState('');
 
   // Direct Preview Platform Selector & Action Toasts
-  const [previewPlatform, setPreviewPlatform] = useState<'apollo' | 'hunter' | 'pdl' | 'all'>('all');
+  const previewPlatform = 'all' as const;
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [previewToast, setPreviewToast] = useState<string | null>(null);
 
@@ -1369,7 +1361,7 @@ export function LeadDiscoverView() {
                     }
                     className={`px-2 py-0.5 rounded text-[11px] border transition-colors ${
                       selected
-                        ? 'bg-brand/20 border-brand/50 text-white'
+                        ? 'bg-brand/15 border-brand/50 text-brand font-medium'
                         : 'bg-surface-2 border-tint/[0.08] text-fg-3 hover:text-fg'
                     }`}
                   >
@@ -1653,98 +1645,13 @@ export function LeadDiscoverView() {
 
         {/* Right Results & Direct Preview Panel */}
         <main className="flex-1 min-w-0 w-full space-y-4">
-          {/* Direct Platform Preview Bar */}
-          <section className="bg-surface border border-tint/[0.08] rounded-xl p-3.5 space-y-3 min-w-0">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-medium text-fg">
-                <span>Open this search on the provider&apos;s site</span>
-                <InfoHoverCard
-                  title="Honest Platform Preview Links"
-                  description="Run the same search on each provider's own site. Apollo opens with your filters already applied. Hunter and PDL can't take filters in a link, so we copy a ready prompt or SQL query for you to paste."
-                  side="bottom"
-                  align="start"
-                />
-              </div>
-              <div className="inline-flex items-center gap-1 rounded-lg bg-canvas border border-tint/[0.08] p-0.5">
-                {(['apollo', 'hunter', 'pdl', 'all'] as const).map((plat) => (
-                  <button
-                    key={plat}
-                    type="button"
-                    onClick={() => setPreviewPlatform(plat)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
-                      previewPlatform === plat ? 'bg-brand-solid text-white' : 'text-fg-3 hover:text-fg'
-                    }`}
-                  >
-                    {plat === 'all' ? 'All' : plat === 'pdl' ? 'PDL' : plat === 'apollo' ? 'Apollo' : 'Hunter'}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {previewToast && (
-              <div className="rounded-lg bg-brand/10 px-3 py-1.5 text-[11px] text-brand">
-                {previewToast}
-              </div>
-            )}
-
-            <div className="space-y-2">
-              {previewLinks.apollo && (
-                <PreviewRow
-                  provider="apollo"
-                  label="Search link"
-                  value={previewLinks.apollo.url}
-                  copied={copiedKey === 'apollo-url'}
-                  onCopy={() => copyValue('apollo-url', previewLinks.apollo!.url, 'Apollo link copied')}
-                  openLabel="Copy & open Apollo"
-                  onOpen={() => {
-                    copyValue('apollo-url', previewLinks.apollo!.url, 'Apollo link copied, opening Apollo People search');
-                    window.open(previewLinks.apollo!.url, '_blank', 'noopener,noreferrer');
-                  }}
-                  hint="Opens Apollo People search with these filters. Sign in to Apollo first."
-                />
-              )}
-
-              {previewLinks.hunter && (
-                <PreviewRow
-                  provider="hunter"
-                  label="AI search prompt"
-                  value={previewLinks.hunter.aiPrompt}
-                  copied={copiedKey === 'hunter-prompt'}
-                  onCopy={() => copyValue('hunter-prompt', previewLinks.hunter!.aiPrompt, 'Hunter prompt copied')}
-                  openLabel="Copy & open Hunter"
-                  onOpen={() => {
-                    copyValue('hunter-prompt', previewLinks.hunter!.aiPrompt, 'Prompt copied. Paste it into Hunter Discover');
-                    window.open(
-                      previewLinks.hunter!.domainSearchUrl || previewLinks.hunter!.url,
-                      '_blank',
-                      'noopener,noreferrer'
-                    );
-                  }}
-                  hint={
-                    previewLinks.hunter.domainSearchUrl
-                      ? 'Opens Hunter Domain Search for this company.'
-                      : 'Opens Hunter Discover. Paste the copied prompt into its AI search box.'
-                  }
-                />
-              )}
-
-              {previewLinks.pdl && (
-                <PreviewRow
-                  provider="pdl"
-                  label="SQL query"
-                  value={previewLinks.pdl.sqlQuery}
-                  copied={copiedKey === 'pdl-sql'}
-                  onCopy={() => copyValue('pdl-sql', previewLinks.pdl!.sqlQuery, 'PDL SQL copied')}
-                  openLabel="Copy & open PDL"
-                  onOpen={() => {
-                    copyValue('pdl-sql', previewLinks.pdl!.sqlQuery, 'SQL copied. Paste it into the PDL Query Builder');
-                    window.open(previewLinks.pdl!.url, '_blank', 'noopener,noreferrer');
-                  }}
-                  hint="Opens the PDL Query Builder. Paste the copied SQL there."
-                />
-              )}
-            </div>
-          </section>
+          {/* Provider site links: compact row, details on demand */}
+          <ProviderLinksBar
+            links={previewLinks}
+            copiedKey={copiedKey}
+            toast={previewToast}
+            onCopy={copyValue}
+          />
 
           {errorMsg && (
             <div className="rounded-xl bg-danger/10 px-4 py-3 text-xs text-danger">
@@ -2062,13 +1969,15 @@ export function LeadDiscoverView() {
                   <thead>
                     <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] text-fg-3">
                       <th className="py-2.5 px-3 w-8">
-                        <button type="button" onClick={toggleAllVisible} aria-label="Toggle visible leads">
-                          {visibleLeads.length > 0 && visibleLeads.every((l) => selectedIds.has(l.id!)) ? (
-                            <CheckSquare className="w-4 h-4 text-brand" />
-                          ) : (
-                            <Square className="w-4 h-4 text-fg-3" />
-                          )}
-                        </button>
+                        <SelectBox
+                          checked={visibleLeads.length > 0 && visibleLeads.every((l) => selectedIds.has(l.id!))}
+                          indeterminate={
+                            visibleLeads.some((l) => selectedIds.has(l.id!)) &&
+                            !visibleLeads.every((l) => selectedIds.has(l.id!))
+                          }
+                          onToggle={toggleAllVisible}
+                          label="Select all visible leads"
+                        />
                       </th>
                       <th className="py-2.5 px-3">Contact / Company</th>
                       <th className="py-2.5 px-3">Organization &amp; Size</th>
@@ -2947,46 +2856,250 @@ export function LeadDiscoverView() {
   );
 }
 
-function PreviewRow(props: {
-  provider: 'apollo' | 'hunter' | 'pdl';
+type PreviewLinks = ReturnType<typeof buildPreviewLinks>;
+type LinkProvider = 'apollo' | 'hunter' | 'pdl';
+
+const PROVIDER_LINKS_SEEN_KEY = 'sp.leadDiscover.providerLinksSeen';
+
+/** A clearly visible checkbox for table rows. Filled brand colour when ticked. */
+export function SelectBox({
+  checked,
+  indeterminate = false,
+  onToggle,
+  label,
+}: {
+  checked: boolean;
+  indeterminate?: boolean;
+  onToggle: () => void;
   label: string;
-  value: string;
-  copied: boolean;
-  onCopy: () => void;
-  openLabel: string;
-  onOpen: () => void;
-  hint: string;
 }) {
+  const on = checked || indeterminate;
   return (
-    <div className="rounded-lg bg-surface-2 border border-tint/[0.08] px-3 py-2.5 min-w-0 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <ProviderBadge provider={props.provider} />
-          <span className="text-[11px] text-fg-3">{props.label}</span>
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={indeterminate ? 'mixed' : checked}
+      aria-label={label}
+      onClick={onToggle}
+      className="group/cb -m-1.5 inline-flex items-center justify-center rounded-md p-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
+    >
+      <span
+        className={`inline-flex h-4 w-4 items-center justify-center rounded-[5px] border-[1.5px] transition-colors ${
+          on
+            ? 'border-brand-solid bg-brand-solid text-white'
+            : 'border-fg-3 bg-surface group-hover/cb:border-brand'
+        }`}
+      >
+        {indeterminate ? (
+          <span className="h-[2px] w-2 rounded bg-white" />
+        ) : checked ? (
+          <Check className="h-3 w-3" strokeWidth={3} />
+        ) : null}
+      </span>
+    </button>
+  );
+}
+
+/**
+ * Compact "open this search on the provider's site" row. Each provider is one chip
+ * with Copy and Open buttons; the long URL, prompt or SQL only shows when the
+ * chip is clicked, so the page stays clean.
+ */
+export function ProviderLinksBar({
+  links,
+  copiedKey,
+  toast,
+  onCopy,
+}: {
+  links: PreviewLinks;
+  copiedKey: string | null;
+  toast: string | null;
+  onCopy: (key: string, value: string, toastMessage?: string) => void;
+}) {
+  const [expanded, setExpanded] = useState<LinkProvider | null>(null);
+  const [isNew, setIsNew] = useState(false);
+
+  useEffect(() => {
+    try {
+      setIsNew(window.localStorage.getItem(PROVIDER_LINKS_SEEN_KEY) !== '1');
+    } catch {
+      setIsNew(false);
+    }
+  }, []);
+
+  const markSeen = () => {
+    if (!isNew) return;
+    setIsNew(false);
+    try {
+      window.localStorage.setItem(PROVIDER_LINKS_SEEN_KEY, '1');
+    } catch {
+      /* storage unavailable */
+    }
+  };
+
+  const items: Array<{
+    id: LinkProvider;
+    name: string;
+    label: string;
+    copyKey: string;
+    value: string;
+    openUrl: string;
+    copyToast: string;
+    openToast: string;
+    hint: string;
+  }> = [];
+
+  if (links.apollo) {
+    items.push({
+      id: 'apollo',
+      name: 'Apollo',
+      label: 'Search link',
+      copyKey: 'apollo-url',
+      value: links.apollo.url,
+      openUrl: links.apollo.url,
+      copyToast: 'Apollo link copied',
+      openToast: 'Apollo link copied, opening Apollo People search',
+      hint: 'Opens Apollo People search with these filters. Sign in to Apollo first.',
+    });
+  }
+  if (links.hunter) {
+    items.push({
+      id: 'hunter',
+      name: 'Hunter',
+      label: 'AI search prompt',
+      copyKey: 'hunter-prompt',
+      value: links.hunter.aiPrompt,
+      openUrl: links.hunter.domainSearchUrl || links.hunter.url,
+      copyToast: 'Hunter prompt copied',
+      openToast: 'Prompt copied. Paste it into Hunter Discover',
+      hint: links.hunter.domainSearchUrl
+        ? 'Opens Hunter Domain Search for this company.'
+        : 'Opens Hunter Discover. Paste the copied prompt into its AI search box.',
+    });
+  }
+  if (links.pdl) {
+    items.push({
+      id: 'pdl',
+      name: 'PDL',
+      label: 'SQL query',
+      copyKey: 'pdl-sql',
+      value: links.pdl.sqlQuery,
+      openUrl: links.pdl.url,
+      copyToast: 'PDL SQL copied',
+      openToast: 'SQL copied. Paste it into the PDL Query Builder',
+      hint: 'Opens the PDL Query Builder. Paste the copied SQL there.',
+    });
+  }
+
+  if (items.length === 0) return null;
+  const open = items.find((i) => i.id === expanded) || null;
+
+  return (
+    <section
+      data-guide="lead-provider-links"
+      className="bg-surface border border-tint/[0.08] rounded-xl px-3 py-2 min-w-0"
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex items-center gap-1.5 text-[11px] font-medium text-fg-3">
+          <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Open on provider site</span>
+          <InfoHoverCard
+            title="Run this search on the provider's own site"
+            description="Apollo opens with your filters already applied. Hunter and PDL can't take filters in a link, so we copy a ready prompt or SQL query for you to paste. Click a provider to see exactly what gets copied."
+            side="bottom"
+            align="start"
+          />
+          {isNew && (
+            <span className="rounded-full bg-brand/10 px-1.5 py-px text-[10px] font-semibold text-brand">New</span>
+          )}
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={props.onCopy}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-canvas border border-tint/[0.08] text-[11px] text-fg-2 hover:text-fg"
-          >
-            {props.copied ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
-            <span>{props.copied ? 'Copied' : 'Copy'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={props.onOpen}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-brand-solid hover:bg-brand-solid-hover text-[11px] font-medium text-white"
-          >
-            <span>{props.openLabel}</span>
-            <ExternalLink className="w-3 h-3" />
-          </button>
+
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Provider links">
+          {items.map((item) => {
+            const isOpen = expanded === item.id;
+            const copied = copiedKey === item.copyKey;
+            return (
+              <div
+                key={item.id}
+                className={`inline-flex items-center rounded-lg border transition-colors ${
+                  isOpen ? 'border-brand/40 bg-brand/5' : 'border-tint/[0.1] bg-surface-2 hover:border-tint/[0.2]'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    markSeen();
+                    setExpanded(isOpen ? null : item.id);
+                  }}
+                  aria-expanded={isOpen}
+                  title={`Show the ${item.label.toLowerCase()} for ${item.name}`}
+                  className="inline-flex items-center gap-1.5 pl-2 pr-1.5 py-1 text-[11px] font-medium text-fg"
+                >
+                  <ProviderLogo provider={item.id} className="w-3.5 h-3.5 shrink-0" />
+                  <span>{item.name}</span>
+                  <ChevronDown
+                    className={`w-3 h-3 text-fg-3 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
+                <span className="h-4 w-px bg-tint/[0.1]" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    markSeen();
+                    onCopy(item.copyKey, item.value, item.copyToast);
+                  }}
+                  aria-label={`Copy ${item.name} ${item.label.toLowerCase()}`}
+                  title={`Copy ${item.label.toLowerCase()}`}
+                  className="p-1.5 text-fg-3 hover:text-fg"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    markSeen();
+                    onCopy(item.copyKey, item.value, item.openToast);
+                    window.open(item.openUrl, '_blank', 'noopener,noreferrer');
+                  }}
+                  aria-label={`Copy and open ${item.name}`}
+                  title={`Copy and open ${item.name}`}
+                  className="p-1.5 pr-2 text-fg-3 hover:text-brand"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            );
+          })}
         </div>
+
+        {toast && (
+          <span className="text-[11px] text-brand" role="status">
+            {toast}
+          </span>
+        )}
       </div>
-      <p className="font-mono text-[11px] leading-relaxed text-fg-2 whitespace-pre-wrap break-all max-h-24 overflow-y-auto">
-        {props.value}
-      </p>
-      <p className="text-[10px] text-fg-3">{props.hint}</p>
-    </div>
+
+      {open && (
+        <div className="mt-2 rounded-lg bg-surface-2 border border-tint/[0.08] px-3 py-2.5 space-y-1.5 min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-fg-2">
+              {open.name} {open.label.toLowerCase()}
+            </span>
+            <button
+              type="button"
+              onClick={() => setExpanded(null)}
+              className="text-[11px] text-fg-3 hover:text-fg"
+            >
+              Hide
+            </button>
+          </div>
+          <p className="font-mono text-[11px] leading-relaxed text-fg-2 whitespace-pre-wrap break-all max-h-24 overflow-y-auto">
+            {open.value}
+          </p>
+          <p className="text-[10px] text-fg-3">{open.hint}</p>
+        </div>
+      )}
+    </section>
   );
 }
