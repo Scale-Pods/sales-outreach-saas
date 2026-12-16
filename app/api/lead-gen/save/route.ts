@@ -109,6 +109,8 @@ export async function POST(request: NextRequest) {
         saved_new_leads: saved.savedCount,
         enrolled_in_campaign: saved.enrolledCount,
         skipped_preview_from_campaign: saved.skippedPreviewCount,
+        skipped_blocklisted: saved.blockedCount,
+        skipped_in_other_campaign: saved.skippedOtherCampaignCount,
         list_tag: listTag || null,
       },
       affectedCount: saved.leadIds.length,
@@ -119,6 +121,8 @@ export async function POST(request: NextRequest) {
       savedCount: saved.savedCount,
       enrolledCount: saved.enrolledCount,
       skippedPreviewCount: saved.skippedPreviewCount,
+      blockedCount: saved.blockedCount,
+      skippedOtherCampaignCount: saved.skippedOtherCampaignCount,
       leadIds: saved.leadIds,
     });
   } catch (err) {

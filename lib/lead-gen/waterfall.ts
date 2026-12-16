@@ -1,5 +1,7 @@
 import crypto from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { findActiveSuppressions } from '@/lib/email/suppression';
+import { queryInChunks } from '@/lib/email/chunked-supabase';
 import {
   apolloLeadGenProvider,
   buildApolloMatchPayload,
@@ -469,10 +471,17 @@ export async function saveDiscoveredLeads(params: {
   leads: NormalizedLead[];
   campaignId?: string | null;
   listTag?: string | null;
-}): Promise<{ savedCount: number; enrolledCount: number; skippedPreviewCount: number; leadIds: string[] }> {
+}): Promise<{
+  savedCount: number;
+  enrolledCount: number;
+  skippedPreviewCount: number;
+  blockedCount: number;
+  skippedOtherCampaignCount: number;
+  leadIds: string[];
+}> {
   const { supabase, workspaceId, jobId, leads, campaignId, listTag } = params;
   if (leads.length === 0) {
-    return { savedCount: 0, enrolledCount: 0, skippedPreviewCount: 0, leadIds: [] };
+    return { savedCount: 0, enrolledCount: 0, skippedPreviewCount: 0, blockedCount: 0, skippedOtherCampaignCount: 0, leadIds: [] };
   }
 
   const normalizedForDb = leads.map((l) => {
@@ -588,10 +597,13 @@ export async function saveDiscoveredLeads(params: {
   const skippedPreviewCount = normalizedForDb.filter((x) => !x.hasRealEmail).length;
   let enrolledCount = 0;
 
+  let blockedCount = 0;
+  let skippedOtherCampaignCount = 0;
+
   if (campaignId && realEmailLeadIds.length > 0) {
     const { data: camp } = await supabase
       .from('campaigns')
-      .select('id')
+      .select('id, skip_if_in_other_campaign')
       .eq('id', campaignId)
       .eq('workspace_id', workspaceId)
       .maybeSingle();
@@ -600,27 +612,66 @@ export async function saveDiscoveredLeads(params: {
       throw new Error('Target campaign not found in workspace');
     }
 
-    const { data: existingCampLeads } = await supabase
-      .from('campaign_leads')
-      .select('lead_id')
-      .eq('campaign_id', campaignId)
-      .in('lead_id', realEmailLeadIds);
+    // Never enroll someone on the blocklist or who unsubscribed (by address or domain).
+    const emailById = new Map<string, string>();
+    for (const x of normalizedForDb) {
+      const id = existingByEmail.get(x.dbEmail);
+      if (id && x.hasRealEmail) emailById.set(id, x.dbEmail);
+    }
+    const lookupKeys = Array.from(
+      new Set(
+        Array.from(emailById.values()).flatMap((e) => {
+          const domain = e.split('@')[1] || '';
+          return domain ? [e, domain] : [e];
+        })
+      )
+    );
+    const suppressed = await queryInChunks(
+      lookupKeys,
+      async (chunk) => findActiveSuppressions(supabase, workspaceId, chunk),
+      { chunkSize: 200, concurrency: 4 }
+    );
+    const blocked = new Set(suppressed.map((b: any) => String(b.value || '').toLowerCase().trim()));
+    const allowedIds = realEmailLeadIds.filter((id) => {
+      const email = emailById.get(id) || '';
+      return !blocked.has(email) && !blocked.has(email.split('@')[1] || '');
+    });
+    blockedCount = realEmailLeadIds.length - allowedIds.length;
 
-    const alreadyInCampaign = new Set((existingCampLeads || []).map((r: any) => String(r.lead_id)));
-    const newEnrollments = realEmailLeadIds
-      .filter((id) => !alreadyInCampaign.has(id))
-      .map((lead_id) => ({
-        campaign_id: campaignId,
-        lead_id,
-        status: 'pending',
-        current_step_order: 1,
-        next_send_at: new Date().toISOString(),
-      }));
+    let otherCampaignIds = new Set<string>();
+    if ((camp as any).skip_if_in_other_campaign && allowedIds.length > 0) {
+      const { data: inOther } = await supabase
+        .from('campaign_leads')
+        .select('lead_id')
+        .eq('workspace_id', workspaceId)
+        .neq('campaign_id', campaignId)
+        .in('lead_id', allowedIds)
+        .in('status', ['pending', 'queued', 'sent']);
+      otherCampaignIds = new Set((inOther || []).map((r: any) => String(r.lead_id)));
+    }
+    const toEnroll = allowedIds.filter((id) => !otherCampaignIds.has(id));
+    skippedOtherCampaignCount = allowedIds.length - toEnroll.length;
 
-    if (newEnrollments.length > 0) {
-      const { error: enrollErr } = await supabase.from('campaign_leads').insert(newEnrollments);
+    if (toEnroll.length > 0) {
+      const nowIso = new Date().toISOString();
+      // workspace_id is required (NOT NULL); without it every enrollment failed.
+      // ignoreDuplicates: leads already in this campaign are left as they are.
+      const { data: enrolled, error: enrollErr } = await supabase
+        .from('campaign_leads')
+        .upsert(
+          toEnroll.map((lead_id) => ({
+            workspace_id: workspaceId,
+            campaign_id: campaignId,
+            lead_id,
+            status: 'pending',
+            current_step_order: 1,
+            next_send_at: nowIso,
+          })),
+          { onConflict: 'campaign_id,lead_id', ignoreDuplicates: true }
+        )
+        .select('id');
       if (enrollErr) throw new Error(enrollErr.message);
-      enrolledCount = newEnrollments.length;
+      enrolledCount = enrolled?.length || 0;
     }
   }
 
@@ -628,6 +679,8 @@ export async function saveDiscoveredLeads(params: {
     savedCount: insertedIds.length,
     enrolledCount,
     skippedPreviewCount: campaignId ? skippedPreviewCount : 0,
+    blockedCount,
+    skippedOtherCampaignCount,
     leadIds: allLeadIds,
   };
 }

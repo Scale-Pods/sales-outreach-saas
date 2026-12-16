@@ -1034,15 +1034,18 @@ export function LeadDiscoverView() {
         throw new Error(json.error || `HTTP ${res.status}`);
       }
 
-      const previewWarn =
-        selectedCampaignId && json.skippedPreviewCount > 0
-          ? ` (${json.skippedPreviewCount} preview-only lead(s) saved to CRM only; reveal emails to enroll into campaigns)`
-          : '';
-      setBannerMsg(
-        selectedCampaignId
-          ? `Saved ${json.savedCount} new lead(s) to CRM and enrolled ${json.enrolledCount} into campaign${previewWarn}.`
-          : `Saved ${json.savedCount} new lead(s) to workspace CRM.`
-      );
+      if (!selectedCampaignId) {
+        setBannerMsg(`Saved ${json.savedCount} new lead(s) to your leads.`);
+      } else {
+        const notes: string[] = [];
+        if (json.skippedPreviewCount > 0) notes.push(`${json.skippedPreviewCount} without a revealed email stayed in your leads only`);
+        if (json.blockedCount > 0) notes.push(`${json.blockedCount} on your blocklist or unsubscribed were left out`);
+        if (json.skippedOtherCampaignCount > 0) notes.push(`${json.skippedOtherCampaignCount} already in another active campaign were left out`);
+        setBannerMsg(
+          `Saved ${json.savedCount} new lead(s) and added ${json.enrolledCount} to the campaign.` +
+            (notes.length ? ` ${notes.join('; ')}.` : '')
+        );
+      }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to save leads');
     } finally {

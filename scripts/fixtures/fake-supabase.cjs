@@ -81,7 +81,7 @@ function createFakeSupabase(seed = {}, rpcHandlers = {}) {
       maybeSingle() { st.single = 'maybe'; return b; },
       insert(p) { st.mode = 'insert'; st.payload = p; return b; },
       update(p) { st.mode = 'update'; st.payload = p; return b; },
-      upsert(p, opts = {}) { st.mode = 'upsert'; st.payload = p; st.onConflict = opts.onConflict || 'id'; return b; },
+      upsert(p, opts = {}) { st.mode = 'upsert'; st.payload = p; st.onConflict = opts.onConflict || 'id'; st.ignoreDuplicates = Boolean(opts.ignoreDuplicates); return b; },
       delete() { st.mode = 'delete'; return b; },
       then(resolve, reject) { try { resolve(run()); } catch (e) { reject ? reject(e) : resolve({ data: null, error: { message: e.message } }); } },
     };
@@ -138,6 +138,7 @@ function createFakeSupabase(seed = {}, rpcHandlers = {}) {
             const keys = String(st.onConflict).split(',').map((k) => k.trim());
             existing = table(name).find((r) => keys.every((k) => r[k] !== undefined && String(r[k]) === String(p[k])));
           }
+          if (existing && st.ignoreDuplicates) continue;
           if (existing) { Object.assign(existing, p); out.push(existing); }
           else { const row = { id: p.id || `fake-${name}-${idSeq++}`, created_at: now, ...p }; table(name).push(row); out.push(row); }
           log.push({ table: name, op: st.mode, row: { ...p } });
