@@ -23,14 +23,14 @@ import {
 async function testPricingAndMultiStepSumming() {
   // Plan tier allowance resolution matching ScalePods plans
   assert.equal(resolveMonthlyAiAllowance('free'), 100);
-  assert.equal(resolveMonthlyAiAllowance('starter'), 100);
-  assert.equal(resolveMonthlyAiAllowance('basic_monthly'), 100);
-  assert.equal(resolveMonthlyAiAllowance('growth'), 500);
-  assert.equal(resolveMonthlyAiAllowance('pro'), 500);
-  assert.equal(resolveMonthlyAiAllowance('pro_monthly'), 500);
-  assert.equal(resolveMonthlyAiAllowance('scale'), 2000);
-  assert.equal(resolveMonthlyAiAllowance('enterprise'), 2000);
-  assert.equal(resolveMonthlyAiAllowance('enterprise_monthly'), 2000);
+  assert.equal(resolveMonthlyAiAllowance('starter'), 500);
+  assert.equal(resolveMonthlyAiAllowance('basic_monthly'), 500);
+  assert.equal(resolveMonthlyAiAllowance('growth'), 2500);
+  assert.equal(resolveMonthlyAiAllowance('pro'), 2500);
+  assert.equal(resolveMonthlyAiAllowance('pro_monthly'), 2500);
+  assert.equal(resolveMonthlyAiAllowance('scale'), 10000);
+  assert.equal(resolveMonthlyAiAllowance('enterprise'), 10000);
+  assert.equal(resolveMonthlyAiAllowance('enterprise_monthly'), 10000);
 
   // Multi-step token summing across 3 loop steps + cached + reasoning + PII-stripped tools
   const usage = calculateTurnUsage(

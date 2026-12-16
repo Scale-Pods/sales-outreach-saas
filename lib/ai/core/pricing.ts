@@ -2,8 +2,11 @@
  * ScalePods AI Per-Model Pricing, Metering & Plan Allowance Engine (PR 1)
  */
 
-export const USD_PER_CREDIT = 0.01;
-export const MARGIN_MULTIPLIER = 3.0;
+import { CREDIT_UNIT_USD, DEFAULT_CREDIT_MARKUP, getCreditMarkup, monthlyCreditsForPlan } from '@/lib/credits/pricing';
+
+export const USD_PER_CREDIT = CREDIT_UNIT_USD;
+/** Default markup; the live value comes from getCreditMarkup() (NEXT_PUBLIC_CREDIT_MARKUP). */
+export const MARGIN_MULTIPLIER = DEFAULT_CREDIT_MARKUP;
 export const MAX_TOOL_ITERATIONS = 6;
 export const MAX_CREDITS_PER_TURN = 15.0;
 export const DEFAULT_RESERVE_CREDITS = 5.0;
@@ -11,18 +14,12 @@ export const DEFAULT_FREE_CHAT_DAILY_LIMIT = 60;
 
 export type CanonicalAiPlanTier = 'starter' | 'growth' | 'scale';
 
-export const PLAN_MONTHLY_ALLOWANCE: Record<string, number> = {
-  free: 100,
-  starter: 100,
-  basic: 100,
-  basic_monthly: 100,
-  growth: 500,
-  pro: 500,
-  pro_monthly: 500,
-  scale: 2000,
-  enterprise: 2000,
-  enterprise_monthly: 2000,
-};
+/** Monthly credits by plan slug or tier; single source is EMAIL_PLAN_LIMITS via lib/credits/pricing. */
+export const PLAN_MONTHLY_ALLOWANCE: Record<string, number> = Object.fromEntries(
+  ['free', 'starter', 'basic', 'basic_monthly', 'growth', 'pro', 'pro_monthly', 'scale', 'enterprise', 'enterprise_monthly'].map(
+    (k) => [k, monthlyCreditsForPlan(k)]
+  )
+);
 
 export function normalizeAiPlanTier(planSlugOrTier?: string | null): CanonicalAiPlanTier {
   const key = String(planSlugOrTier || 'starter').trim().toLowerCase();
@@ -104,22 +101,12 @@ export const MODEL_PRICING_USD_PER_1M: Record<string, ModelPricingEntry> = {
     output: 5.0,
     imagePerUnitUsd: 0.004,
   },
-  // PRICE_UNCONFIRMED: conservative fallback rates until official Google Decisions API pricing is published
-  'gemini-decision-1': {
-    input: 0.3,
-    cachedInput: 0.075,
-    output: 1.2,
-    imagePerUnitUsd: 0.001,
-    priceUnconfirmed: true,
-  },
-  // PRICE_UNCONFIRMED: OpenRouter alias for gemini-decision-1
-  'google/gemini-decision-1': {
-    input: 0.3,
-    cachedInput: 0.075,
-    output: 1.2,
-    imagePerUnitUsd: 0.001,
-    priceUnconfirmed: true,
-  },
+  // Gemini Decisions: $0.10 / 1M input, no output tokens billed (AI Studio pricing, checked Nov 2026).
+  'gemini-decision-1': { input: 0.1, cachedInput: 0.1, output: 0, imagePerUnitUsd: 0.001 },
+  'google/gemini-decision-1': { input: 0.1, cachedInput: 0.1, output: 0, imagePerUnitUsd: 0.001 },
+  // gemini-decision-2 (Dec 2026): same price as decision-1 per release notes; not yet on Google's price page.
+  'gemini-decision-2': { input: 0.1, cachedInput: 0.1, output: 0, imagePerUnitUsd: 0.001, priceUnconfirmed: true },
+  'google/gemini-decision-2': { input: 0.1, cachedInput: 0.1, output: 0, imagePerUnitUsd: 0.001, priceUnconfirmed: true },
 };
 
 export const FALLBACK_MODEL_PRICING_USD_PER_1M: ModelPricingEntry = {
@@ -298,7 +285,7 @@ export function calculateTurnUsage(
   );
 
   const roundedProviderCost = roundTo(providerCostUsd, 6);
-  const tokenCredits = (providerCostUsd * MARGIN_MULTIPLIER) / USD_PER_CREDIT;
+  const tokenCredits = (providerCostUsd * getCreditMarkup()) / USD_PER_CREDIT;
   const rawCredits = roundTo(tokenCredits + toolWeightSum, 2);
   const wasCapped = rawCredits > MAX_CREDITS_PER_TURN;
   const creditsCharged = Math.min(MAX_CREDITS_PER_TURN, rawCredits);

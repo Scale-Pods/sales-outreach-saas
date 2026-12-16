@@ -47,7 +47,9 @@ function main() {
       continue;
     }
     const resolved = getModelPricing(modelId);
-    if (resolved.input <= 0 || resolved.output <= 0) {
+    // Gemini Decisions bills input only (it returns no output tokens), so $0 output is correct there.
+    const inputOnly = /gemini-decision-/.test(modelId);
+    if (resolved.input <= 0 || (resolved.output <= 0 && !inputOnly)) {
       zeroCost.push(modelId);
       console.error(`FAIL: ${modelId} has $0 rate in MODEL_PRICING_USD_PER_1M`);
       continue;
