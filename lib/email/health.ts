@@ -41,6 +41,9 @@ export function deriveSchedulerCallerId(headers: Headers): string {
   if (ua.includes('scalepods-cloudflare-cron')) {
     return 'cloudflare-legacy-pinger';
   }
+  if (ua.includes('scalepods-supabase-email-scheduler')) {
+    return 'supabase-pg-cron';
+  }
   if (ua.includes('vercel-cron') || headers.get('x-vercel-cron')) {
     return 'vercel-cron';
   }

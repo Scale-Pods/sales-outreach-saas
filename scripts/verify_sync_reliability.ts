@@ -128,6 +128,10 @@ async function main() {
   assert.equal(cfId1, 'cloudflare-email-scheduler');
   assert.equal(legacyId, 'cloudflare-legacy-pinger');
   assert.equal(vercelId, 'vercel-cron');
+  const pgCronId = deriveSchedulerCallerId(
+    new Headers({ 'user-agent': 'ScalePods-Supabase-Email-Scheduler/1.0' })
+  );
+  assert.equal(pgCronId, 'supabase-pg-cron');
 
   // Same caller across deploy overlap -> only 1 distinct ID (no multiple_schedulers)
   assert.equal(
