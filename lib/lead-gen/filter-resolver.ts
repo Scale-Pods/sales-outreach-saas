@@ -484,3 +484,124 @@ export function toPdlSqlQuery(filters: CanonicalIcpFilters): string {
   const whereClause = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '';
   return `SELECT * FROM person${whereClause}`;
 }
+
+// ─── Prospeo ──────────────────────────────────────────────────────────────────
+// Docs: https://prospeo.io/api-docs/filters-documentation
+
+const PROSPEO_SENIORITY: Record<SeniorityLevel, string> = {
+  owner: 'Founder/Owner',
+  founder: 'Founder/Owner',
+  c_suite: 'C-Suite',
+  vp: 'Vice President',
+  director: 'Director',
+  manager: 'Manager',
+  senior: 'Senior',
+};
+
+const PROSPEO_HEADCOUNT: Record<string, string[]> = {
+  '1-10': ['1-10'],
+  '11-50': ['11-20', '21-50'],
+  '51-200': ['51-100', '101-200'],
+  '201-500': ['201-500'],
+  '501-1000': ['501-1000'],
+  '1001-5000': ['1001-2000', '2001-5000'],
+  '5001+': ['5001-10000', '10000+'],
+};
+
+const PROSPEO_COMPANY_STATUS: Partial<Record<CanonicalCompanyType, string>> = {
+  private: 'Private',
+  public: 'Public',
+  non_profit: 'Non Profit',
+};
+
+export interface ProspeoPayloadOptions {
+  /** Location strings already resolved to Prospeo's own suggestion values. */
+  personLocations?: string[];
+  companyLocations?: string[];
+  /** Leave out filters that need a paid Prospeo plan (technology, etc.). */
+  basicOnly?: boolean;
+}
+
+/**
+ * Maps canonical ICP filters to Prospeo /search-person `filters`.
+ * Industries go in as company keywords (Prospeo's industry list uses its own exact names),
+ * which matches how the Apollo mapping treats them.
+ */
+export function toProspeoSearchFilters(
+  filters: CanonicalIcpFilters,
+  options: ProspeoPayloadOptions = {}
+): Record<string, any> {
+  const out: Record<string, any> = {};
+  const uniq = (xs: string[]) => Array.from(new Set(xs.map((x) => x.trim()).filter(Boolean)));
+
+  const titles = uniq(filters.titles || []);
+  const excludeTitles = uniq(filters.excludeTitles || []);
+  if (titles.length || excludeTitles.length) {
+    out.person_job_title = {
+      ...(titles.length ? { include: titles.slice(0, 100) } : {}),
+      ...(excludeTitles.length ? { exclude: excludeTitles.slice(0, 100) } : {}),
+      match_mode: 'CONTAINS',
+    };
+  }
+
+  const seniorities = uniq((filters.seniorities || []).map((s) => PROSPEO_SENIORITY[s]).filter(Boolean));
+  if (seniorities.length) out.person_seniority = { include: seniorities };
+
+  const personLocs = uniq(options.personLocations ?? []);
+  if (personLocs.length) out.person_location_search = { include: personLocs.slice(0, 100) };
+  const companyLocs = uniq(options.companyLocations ?? []);
+  if (companyLocs.length) out.company_location_search = { include: companyLocs.slice(0, 100) };
+
+  const keywords = uniq([...(filters.keywords || []), ...(filters.industries || [])]);
+  const excludeKeywords = uniq(filters.excludeKeywords || []);
+  if (keywords.length || excludeKeywords.length) {
+    out.company_keywords = {
+      ...(keywords.length ? { include: keywords.slice(0, 100) } : {}),
+      ...(excludeKeywords.length ? { exclude: excludeKeywords.slice(0, 100) } : {}),
+    };
+  }
+
+  const names = uniq(filters.companyNames || []);
+  const websites = uniq(filters.companyDomains || []);
+  if (names.length || websites.length) {
+    out.company = {
+      ...(names.length ? { names: { include: names.slice(0, 500) } } : {}),
+      ...(websites.length ? { websites: { include: websites.slice(0, 500) } } : {}),
+    };
+  }
+
+  const headcount = filters.companySize ? PROSPEO_HEADCOUNT[filters.companySize] : undefined;
+  if (headcount) out.company_headcount_range = headcount;
+
+  const status = filters.companyType ? PROSPEO_COMPANY_STATUS[filters.companyType] : undefined;
+  if (status) out.company_type = { status };
+
+  if (filters.yearFoundedMin || filters.yearFoundedMax) {
+    out.company_founded = {
+      ...(filters.yearFoundedMin ? { min: filters.yearFoundedMin } : {}),
+      ...(filters.yearFoundedMax ? { max: filters.yearFoundedMax } : {}),
+      include_unknown_founded: false,
+    };
+  }
+
+  if (!options.basicOnly) {
+    const tech = uniq(filters.technologies || []);
+    if (tech.length) out.company_technology = { include: tech.slice(0, 100) };
+  }
+
+  return out;
+}
+
+/** Prospeo rejects searches made only of exclude filters. */
+export function prospeoFiltersHaveInclude(filters: Record<string, any>): boolean {
+  return Object.values(filters).some((value) => {
+    if (Array.isArray(value)) return value.length > 0;
+    if (!value || typeof value !== 'object') return false;
+    if (Array.isArray(value.include) && value.include.length > 0) return true;
+    if (typeof value.status === 'string') return true;
+    if (value.min !== undefined || value.max !== undefined) return true;
+    return Object.values(value).some(
+      (inner: any) => inner && typeof inner === 'object' && Array.isArray(inner.include) && inner.include.length > 0
+    );
+  });
+}

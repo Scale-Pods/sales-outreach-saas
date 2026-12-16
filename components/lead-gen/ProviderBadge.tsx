@@ -28,6 +28,15 @@ export function ProviderLogo({ provider, className = 'w-3.5 h-3.5' }: { provider
     );
   }
 
+  if (key === 'prospeo') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+        <rect x="3" y="3" width="18" height="18" rx="5" fill="#10B981" fillOpacity="0.16" stroke="#10B981" strokeWidth="1.6" />
+        <path d="M9.5 16.5V7.5H13a2.75 2.75 0 0 1 0 5.5H9.5" stroke="#10B981" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+
   if (key === 'pdl') {
     return (
       <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
@@ -54,7 +63,7 @@ export function ProviderLogo({ provider, className = 'w-3.5 h-3.5' }: { provider
 
 export function ProviderBadge({ provider }: { provider: string }) {
   const key = provider.toLowerCase();
-  const label = key === 'apollo' ? 'Apollo' : key === 'hunter' ? 'Hunter' : key === 'pdl' ? 'PDL' : provider;
+  const label = key === 'apollo' ? 'Apollo' : key === 'hunter' ? 'Hunter' : key === 'pdl' ? 'PDL' : key === 'prospeo' ? 'Prospeo' : provider;
   const styles =
     key === 'apollo'
       ? 'bg-amber-500/10 text-warning border-amber-500/25'
@@ -62,6 +71,8 @@ export function ProviderBadge({ provider }: { provider: string }) {
       ? 'bg-orange-500/10 text-warning border-orange-500/25'
       : key === 'pdl'
       ? 'bg-indigo-500/10 text-brand border-indigo-500/25'
+      : key === 'prospeo'
+      ? 'bg-emerald-500/10 text-success border-emerald-500/25'
       : 'bg-surface-3 text-fg-2 border-tint/[0.08]';
 
   return (

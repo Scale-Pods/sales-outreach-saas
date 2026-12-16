@@ -8,6 +8,7 @@ import {
 } from '@/lib/lead-gen/adapters/apollo';
 import { expandHunterDomainContacts, hunterLeadGenProvider } from '@/lib/lead-gen/adapters/hunter';
 import { mockLeadGenProvider } from '@/lib/lead-gen/adapters/mock';
+import { prospeoLeadGenProvider } from '@/lib/lead-gen/adapters/prospeo';
 import { mapPdlRecordToLead, pdlLeadGenProvider } from '@/lib/lead-gen/adapters/pdl';
 import { sanitizeIcpFilters } from '@/lib/lead-gen/filter-resolver';
 import { resolveLeadGenApiKey } from '@/lib/lead-gen/keys';
@@ -67,6 +68,7 @@ const PROVIDER_REGISTRY: Record<LeadGenProviderId, LeadGenProvider> = {
   apollo: apolloLeadGenProvider,
   hunter: hunterLeadGenProvider,
   pdl: pdlLeadGenProvider,
+  prospeo: prospeoLeadGenProvider,
 };
 
 export interface LeadGenStore {

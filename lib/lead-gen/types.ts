@@ -1,4 +1,4 @@
-export type LeadGenProviderId = 'mock' | 'apollo' | 'hunter' | 'pdl';
+export type LeadGenProviderId = 'mock' | 'apollo' | 'hunter' | 'pdl' | 'prospeo';
 
 export type EnrichPreference = 'preview_only' | 'email_only' | 'phone_only' | 'email_and_phone';
 export type RevealMode = 'preview' | 'email_only' | 'phone_only' | 'email_and_phone';
@@ -102,6 +102,7 @@ export type LeadAccessTier =
   | 'hunter_preview'
   | 'pdl_starter_masked'
   | 'pdl_unlocked'
+  | 'prospeo_preview'
   | 'enriched';
 
 export interface LeadPhoneEntry {

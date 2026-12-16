@@ -50,7 +50,7 @@ const SearchSchema = z.object({
   revealMode: z.enum(['preview', 'email_only', 'phone_only', 'email_and_phone']).optional(),
   enrichPreference: z.enum(['preview_only', 'email_only', 'phone_only', 'email_and_phone']).optional(),
   targetCount: z.number().int().min(1).max(200).default(5),
-  providerOrder: z.array(z.enum(['mock', 'apollo', 'hunter', 'pdl'])).min(1).max(4).optional(),
+  providerOrder: z.array(z.enum(['mock', 'apollo', 'hunter', 'pdl', 'prospeo'])).min(1).max(5).optional(),
 });
 
 export async function POST(request: NextRequest) {

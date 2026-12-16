@@ -20,6 +20,7 @@ export {
   mapHunterDomainContactToLead,
 } from '@/lib/lead-gen/adapters/hunter';
 export { mapPdlRecordToLead, pdlLeadGenProvider } from '@/lib/lead-gen/adapters/pdl';
+export { mapProspeoResultToLead, prospeoLeadGenProvider } from '@/lib/lead-gen/adapters/prospeo';
 export {
   createMemoryLeadGenStore,
   createSupabaseLeadGenStore,

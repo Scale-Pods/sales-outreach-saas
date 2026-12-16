@@ -57,6 +57,20 @@ export const PROVIDER_PRICING: Record<LeadGenProviderId, ProviderPricingConfig> 
     notes:
       'PDL bills 1 credit per record returned on Person Search (skipped automatically in 0-credit preview mode). Search & Enrich bundle available email + phone; Free tier obfuscates raw values.',
   },
+  prospeo: {
+    id: 'prospeo',
+    name: 'Prospeo',
+    freePreviewSupported: false,
+    previewCostPerLead: null,
+    emailCostPerLead: 1,
+    phoneCostPerLead: 10,
+    emailAndPhoneCostPerLead: 10,
+    previewCostLabel: '1 cr / page of 25',
+    emailCostLabel: '1 cr / email (enrich)',
+    phoneCostLabel: '10 cr / mobile (enrich)',
+    notes:
+      'People Search costs 1 credit per page of up to 25 people (repeat searches within 30 days are free). Emails and mobiles are masked until enriched.',
+  },
   mock: {
     id: 'mock',
     name: 'Mock Sandbox',

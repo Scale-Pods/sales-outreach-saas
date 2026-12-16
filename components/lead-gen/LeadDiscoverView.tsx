@@ -76,6 +76,7 @@ const ALL_LIVE_PROVIDERS: Array<{ id: LeadGenProviderId; label: string }> = [
   { id: 'apollo', label: 'Apollo' },
   { id: 'hunter', label: 'Hunter' },
   { id: 'pdl', label: 'PDL' },
+  { id: 'prospeo', label: 'Prospeo' },
 ];
 
 const SENIORITY_OPTIONS: Array<{ id: SeniorityLevel; label: string }> = [
@@ -156,6 +157,9 @@ function getLeadTierMeta(lead: NormalizedLead): {
   }
   if (prov === 'hunter') {
     return { label: 'Hunter Preview (0 cr)', tone: 'orange' };
+  }
+  if (prov === 'prospeo') {
+    return { label: 'Prospeo Preview (1 cr / 25)', tone: 'emerald' };
   }
   return { label: 'Apollo Preview (0 cr)', tone: 'amber' };
 }
@@ -538,6 +542,8 @@ export function LeadDiscoverView() {
     apollo: true,
     hunter: true,
     pdl: true,
+    // Prospeo charges 1 credit per page of 25, so it is opt-in.
+    prospeo: false,
   });
 
   // Secondary More Filters Accordion
@@ -1179,7 +1185,7 @@ export function LeadDiscoverView() {
                   align="start"
                 />
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {ALL_LIVE_PROVIDERS.map((p) => {
                   const active = Boolean(enabledProviders[p.id]);
                   return (
