@@ -63,6 +63,32 @@ export function buildApolloPreviewUrl(input: CanonicalIcpFilters | Partial<LeadG
   return `https://app.apollo.io/#/people?${parts.join('&')}`;
 }
 
+function joinNatural(items: string[]): string {
+  if (items.length <= 1) return items[0] || '';
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/**
+ * Builds a plain-English prompt for Hunter Discover's AI search, e.g.
+ * "Find founders and CEOs at private real estate companies with 51-200 employees in United States".
+ */
+export function buildHunterDiscoverPrompt(filters: CanonicalIcpFilters): string {
+  const who = filters.titles.length > 0 ? joinNatural(filters.titles) : 'decision makers';
+
+  const companyWords: string[] = [];
+  if (filters.companyType) companyWords.push(filters.companyType.replace(/_/g, ' '));
+  const sectors = Array.from(new Set([...(filters.industries || []), ...(filters.keywords || [])]));
+  if (sectors.length > 0) companyWords.push(joinNatural(sectors));
+  companyWords.push('companies');
+
+  let prompt = `Find ${who} at ${companyWords.join(' ')}`;
+  if (filters.companySize) prompt += ` with ${filters.companySize} employees`;
+  const locs = filters.companyLocations?.length ? filters.companyLocations : filters.personLocations;
+  if (locs?.length) prompt += ` in ${joinNatural(locs)}`;
+  if (filters.excludeTitles?.length) prompt += `, excluding ${joinNatural(filters.excludeTitles)}`;
+  return prompt;
+}
+
 export function buildHunterPreviewTarget(input: CanonicalIcpFilters | Partial<LeadGenFilters>): {
   url: string;
   domainSearchUrl?: string;
@@ -72,19 +98,7 @@ export function buildHunterPreviewTarget(input: CanonicalIcpFilters | Partial<Le
     ? (input as CanonicalIcpFilters)
     : sanitizeIcpFilters(input);
 
-  const segments: string[] = [];
-  if (filters.companyType) segments.push(filters.companyType.replace('_', ' '));
-  if (filters.industries?.length) segments.push(filters.industries.join(', '));
-  if (filters.keywords?.length) segments.push(`keywords: ${filters.keywords.join(', ')}`);
-  if (filters.companySize) segments.push(`${filters.companySize} employees`);
-  const locs = filters.companyLocations || filters.personLocations;
-  if (locs?.length) segments.push(`in ${locs.join(', ')}`);
-  if (filters.titles.length > 0) segments.push(`targeting ${filters.titles.join(', ')}`);
-
-  const aiPrompt =
-    segments.length > 0
-      ? `Find ${segments.join(' ')}`
-      : 'Find B2B decision makers matching my ICP';
+  const aiPrompt = buildHunterDiscoverPrompt(filters);
 
   const domain = filters.companyDomains?.[0];
   return {
@@ -103,7 +117,7 @@ export function buildPdlPreviewTarget(input: CanonicalIcpFilters | Partial<LeadG
     : sanitizeIcpFilters(input);
 
   return {
-    url: 'https://dashboard.peopledatalabs.com/',
+    url: 'https://dashboard.peopledatalabs.com/tools/query-builder',
     sqlQuery: toPdlSqlQuery(filters),
   };
 }

@@ -1482,10 +1482,10 @@ export function LeadDiscoverView() {
           <section className="bg-surface border border-tint/[0.08] rounded-xl p-3.5 space-y-3 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-medium text-fg">
-                <span>Direct Platform Website Preview</span>
+                <span>Open this search on the provider&apos;s site</span>
                 <InfoHoverCard
                   title="Honest Platform Preview Links"
-                  description="Apollo loads full filters directly via URL hash. Hunter Discover uses a copyable AI prompt (no URL query filter params). PDL Console uses a copyable SQL query."
+                  description="Run the same search on each provider's own site. Apollo opens with your filters already applied. Hunter and PDL can't take filters in a link, so we copy a ready prompt or SQL query for you to paste."
                   side="bottom"
                   align="start"
                 />
@@ -1500,7 +1500,7 @@ export function LeadDiscoverView() {
                       previewPlatform === plat ? 'bg-[#2563EB] text-white' : 'text-fg-3 hover:text-fg'
                     }`}
                   >
-                    {plat}
+                    {plat === 'all' ? 'All' : plat === 'pdl' ? 'PDL' : plat === 'apollo' ? 'Apollo' : 'Hunter'}
                   </button>
                 ))}
               </div>
@@ -1514,132 +1514,59 @@ export function LeadDiscoverView() {
 
             <div className="space-y-2">
               {previewLinks.apollo && (
-                <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 rounded-lg bg-surface-2 border border-tint/[0.08] px-3 py-2 min-w-0">
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <ProviderBadge provider="apollo" />
-                    <span className="font-mono text-[11px] text-fg-3 truncate">
-                      {previewLinks.apollo.url}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        copyValue('apollo-url', previewLinks.apollo!.url, 'Apollo deep-link copied to clipboard')
-                      }
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-canvas border border-tint/[0.08] text-[11px] text-fg-2 hover:text-fg"
-                    >
-                      {copiedKey === 'apollo-url' ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
-                      <span>{copiedKey === 'apollo-url' ? 'Copied' : 'Copy Link'}</span>
-                    </button>
-                    <a
-                      href={previewLinks.apollo.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#2563EB] hover:bg-blue-500 text-[11px] font-medium text-white"
-                    >
-                      <span>Open in Apollo</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </div>
-                </div>
+                <PreviewRow
+                  provider="apollo"
+                  label="Search link"
+                  value={previewLinks.apollo.url}
+                  copied={copiedKey === 'apollo-url'}
+                  onCopy={() => copyValue('apollo-url', previewLinks.apollo!.url, 'Apollo link copied')}
+                  openLabel="Copy & open Apollo"
+                  onOpen={() => {
+                    copyValue('apollo-url', previewLinks.apollo!.url, 'Apollo link copied, opening Apollo People search');
+                    window.open(previewLinks.apollo!.url, '_blank', 'noopener,noreferrer');
+                  }}
+                  hint="Opens Apollo People search with these filters. Sign in to Apollo first."
+                />
               )}
 
               {previewLinks.hunter && (
-                <div className="space-y-1">
-                  <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 rounded-lg bg-surface-2 border border-tint/[0.08] px-3 py-2 min-w-0">
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <ProviderBadge provider="hunter" />
-                      <span className="font-mono text-[11px] text-fg-3 truncate">
-                        {previewLinks.hunter.domainSearchUrl
-                          ? previewLinks.hunter.domainSearchUrl
-                          : previewLinks.hunter.aiPrompt}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          copyValue(
-                            'hunter-prompt',
-                            previewLinks.hunter!.aiPrompt,
-                            'Hunter prompt copied — press Ctrl+V in Hunter Discover'
-                          )
-                        }
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-canvas border border-tint/[0.08] text-[11px] text-fg-2 hover:text-fg"
-                      >
-                        {copiedKey === 'hunter-prompt' ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
-                        <span>{copiedKey === 'hunter-prompt' ? 'Copied' : 'Copy Prompt'}</span>
-                      </button>
-                      {previewLinks.hunter.domainSearchUrl ? (
-                        <a
-                          href={previewLinks.hunter.domainSearchUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#2563EB] hover:bg-blue-500 text-[11px] font-medium text-white"
-                        >
-                          <span>Open Domain in Hunter</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            copyValue(
-                              'hunter-prompt',
-                              previewLinks.hunter!.aiPrompt,
-                              'Hunter prompt copied — press Ctrl+V in Hunter Discover'
-                            );
-                            window.open(previewLinks.hunter!.url, '_blank', 'noopener,noreferrer');
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#2563EB] hover:bg-blue-500 text-[11px] font-medium text-white"
-                        >
-                          <span>Copy Prompt &amp; Open Hunter</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {!previewLinks.hunter.domainSearchUrl && (
-                    <p className="text-[10px] text-fg-3 px-1">
-                      Hunter Discover uses natural-language prompts rather than URL query deep-links.
-                    </p>
-                  )}
-                </div>
+                <PreviewRow
+                  provider="hunter"
+                  label="AI search prompt"
+                  value={previewLinks.hunter.aiPrompt}
+                  copied={copiedKey === 'hunter-prompt'}
+                  onCopy={() => copyValue('hunter-prompt', previewLinks.hunter!.aiPrompt, 'Hunter prompt copied')}
+                  openLabel="Copy & open Hunter"
+                  onOpen={() => {
+                    copyValue('hunter-prompt', previewLinks.hunter!.aiPrompt, 'Prompt copied. Paste it into Hunter Discover');
+                    window.open(
+                      previewLinks.hunter!.domainSearchUrl || previewLinks.hunter!.url,
+                      '_blank',
+                      'noopener,noreferrer'
+                    );
+                  }}
+                  hint={
+                    previewLinks.hunter.domainSearchUrl
+                      ? 'Opens Hunter Domain Search for this company.'
+                      : 'Opens Hunter Discover. Paste the copied prompt into its AI search box.'
+                  }
+                />
               )}
 
               {previewLinks.pdl && (
-                <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 rounded-lg bg-surface-2 border border-tint/[0.08] px-3 py-2 min-w-0">
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <ProviderBadge provider="pdl" />
-                    <span className="font-mono text-[11px] text-fg-3 truncate">
-                      {previewLinks.pdl.sqlQuery}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        copyValue('pdl-sql', previewLinks.pdl!.sqlQuery, 'PDL SQL copied — paste into PDL API Explorer')
-                      }
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-canvas border border-tint/[0.08] text-[11px] text-fg-2 hover:text-fg"
-                    >
-                      {copiedKey === 'pdl-sql' ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
-                      <span>{copiedKey === 'pdl-sql' ? 'Copied' : 'Copy SQL'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        copyValue('pdl-sql', previewLinks.pdl!.sqlQuery, 'PDL SQL copied — paste into PDL API Explorer');
-                        window.open(previewLinks.pdl!.url, '_blank', 'noopener,noreferrer');
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#2563EB] hover:bg-blue-500 text-[11px] font-medium text-white"
-                    >
-                      <span>Copy SQL &amp; Open PDL</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
+                <PreviewRow
+                  provider="pdl"
+                  label="SQL query"
+                  value={previewLinks.pdl.sqlQuery}
+                  copied={copiedKey === 'pdl-sql'}
+                  onCopy={() => copyValue('pdl-sql', previewLinks.pdl!.sqlQuery, 'PDL SQL copied')}
+                  openLabel="Copy & open PDL"
+                  onOpen={() => {
+                    copyValue('pdl-sql', previewLinks.pdl!.sqlQuery, 'SQL copied. Paste it into the PDL Query Builder');
+                    window.open(previewLinks.pdl!.url, '_blank', 'noopener,noreferrer');
+                  }}
+                  hint="Opens the PDL Query Builder. Paste the copied SQL there."
+                />
               )}
             </div>
           </section>
@@ -2781,6 +2708,50 @@ export function LeadDiscoverView() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function PreviewRow(props: {
+  provider: 'apollo' | 'hunter' | 'pdl';
+  label: string;
+  value: string;
+  copied: boolean;
+  onCopy: () => void;
+  openLabel: string;
+  onOpen: () => void;
+  hint: string;
+}) {
+  return (
+    <div className="rounded-lg bg-surface-2 border border-tint/[0.08] px-3 py-2.5 min-w-0 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <ProviderBadge provider={props.provider} />
+          <span className="text-[11px] text-fg-3">{props.label}</span>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={props.onCopy}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-canvas border border-tint/[0.08] text-[11px] text-fg-2 hover:text-fg"
+          >
+            {props.copied ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
+            <span>{props.copied ? 'Copied' : 'Copy'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={props.onOpen}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#2563EB] hover:bg-blue-500 text-[11px] font-medium text-white"
+          >
+            <span>{props.openLabel}</span>
+            <ExternalLink className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+      <p className="font-mono text-[11px] leading-relaxed text-fg-2 whitespace-pre-wrap break-all max-h-24 overflow-y-auto">
+        {props.value}
+      </p>
+      <p className="text-[10px] text-fg-3">{props.hint}</p>
     </div>
   );
 }
