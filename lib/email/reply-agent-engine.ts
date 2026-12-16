@@ -41,7 +41,8 @@ import {
   type InboundTriageResult,
 } from './reply-classifier';
 import { llmFetch } from '@/lib/platform/llm-usage';
-import { buildThreadHistoryForPrompt, cleanMessageForPrompt, selectKnowledgeBaseContext } from './ai-context';
+import { buildThreadHistoryForPrompt, cleanMessageForPrompt } from './ai-context';
+import { selectKnowledgeBase } from './kb-retrieval';
 
 export interface ReplyAgentRecord {
   id: string;
@@ -1312,11 +1313,21 @@ export async function executeReplyAgentForInbound(
 
   const promptInbound = cleanMessageForPrompt(input.inboundBody, 6000) || String(input.inboundBody || '').slice(0, 6000);
   const chronologicalThread = [...(threadMsgs || [])].reverse();
-  const kbContext = selectKnowledgeBaseContext(
-    kbRows as any[],
-    `${input.subject || ''}\n${promptInbound}\n${chronologicalThread.map((m: any) => m.body_text || '').join('\n').slice(-4000)}`,
-    24_000
-  );
+  // Vectorless retrieval: BM25 over section-aware chunks, latest message weighted highest.
+  const kbSelection = selectKnowledgeBase(kbRows as any[], {
+    latest: promptInbound,
+    subject: input.subject || '',
+    history: chronologicalThread
+      .slice(0, -1)
+      .map((m: any) => cleanMessageForPrompt(m.body_text, 600))
+      .join('\n')
+      .slice(-2400),
+  });
+  const kbContext = kbSelection.text;
+  const kbUsedNote =
+    kbSelection.mode === 'retrieved'
+      ? ` | KB: ${kbSelection.chunks.map((c) => c.heading).slice(0, 4).join('; ')}`.slice(0, 160)
+      : '';
 
   const threadHistory = buildThreadHistoryForPrompt(chronologicalThread, {
     maxMessages: 6,
@@ -1536,7 +1547,7 @@ ${promptInbound}
     draftModel: modelUsed,
     confidence: triage.confidence,
     summary:
-      outcome === 'auto_replied'
+      (outcome === 'auto_replied'
         ? `Auto-replied (${triage.classifier_model} -> ${modelUsed}, conf=${triage.confidence.toFixed(2)})`
         : shouldScheduleLater
         ? `Scheduled autopilot reply in ${delayMins}m (${scheduledSendAt})`
@@ -1544,7 +1555,7 @@ ${promptInbound}
         ? `Downgraded autopilot -> review (exceeded_agent_max_reply_age:${agentMaxAgeHours}h) for ${input.prospectEmail}`
         : lowConfidenceDowngrade
         ? `Downgraded autopilot -> review (conf=${triage.confidence.toFixed(2)} < 0.80) for ${input.prospectEmail}`
-        : `Drafted reply in Unibox (${triage.classifier_model} -> ${modelUsed}) for ${input.prospectEmail}`,
+        : `Drafted reply in Unibox (${triage.classifier_model} -> ${modelUsed}) for ${input.prospectEmail}`) + kbUsedNote,
   });
 
   // 5. Escalation trigger check

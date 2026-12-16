@@ -562,7 +562,7 @@ export function SupabaseAgentsView() {
       const data = await res.json();
       if (data.success && data.file) {
         setKbFiles((prev) => [data.file, ...prev]);
-        showToast('success', `Uploaded ${data.file.filename}`);
+        showToast(data.warning ? 'error' : 'success', data.warning ? `Uploaded ${data.file.filename}. ${data.warning}` : `Uploaded ${data.file.filename}`);
       } else {
         showToast('error', data.error || 'KB upload failed');
       }
@@ -591,7 +591,7 @@ export function SupabaseAgentsView() {
         setPasteModalOpen(false);
         setPasteTitle('');
         setPasteContent('');
-        showToast('success', 'Added knowledge base note');
+        showToast(data.warning ? 'error' : 'success', data.warning ? `Added note. ${data.warning}` : 'Added knowledge base note');
       } else {
         showToast('error', data.error || 'Failed adding KB note');
       }
@@ -1674,7 +1674,7 @@ export function SupabaseAgentsView() {
                     <div>
                       <div className="text-xs font-semibold text-fg">Knowledge Base (KB)</div>
                       <div className="text-[11px] text-fg-3 tabular-nums">
-                        {kbFiles.length} / 5 documents attached (max 50K chars each)
+                        {kbFiles.length} / 5 documents attached (up to 120K characters each; only the parts that match each reply are sent to the AI)
                       </div>
                     </div>
                     <button
