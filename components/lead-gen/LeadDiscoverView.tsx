@@ -264,7 +264,7 @@ const LeadResultRow = memo(function LeadResultRow({
       <td className="py-2.5 px-3 max-w-[230px]">
         <div className="font-medium text-fg truncate flex items-center gap-1.5">
           {isCompanyOnly ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-warning/15 border border-warning/30 text-[10px] font-mono text-warning shrink-0">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-warning/15 text-[10px] text-warning shrink-0">
               <Building2 className="w-2.5 h-2.5" />
               <span>Company</span>
             </span>
@@ -290,7 +290,7 @@ const LeadResultRow = memo(function LeadResultRow({
       <td className="py-2.5 px-3 max-w-[210px]">
         <div className="text-fg truncate">{asCleanString(lead.company) || '—'}</div>
         {lead.domain || lead.company_size || lead.annual_revenue ? (
-          <div className="text-[11px] font-mono text-fg-3 truncate tabular-nums">
+          <div className="text-[11px] text-fg-3 truncate tabular-nums">
             {[
               asCleanString(lead.domain),
               lead.employee_count != null
@@ -424,7 +424,7 @@ const LeadResultRow = memo(function LeadResultRow({
                 target="_blank"
                 rel="noreferrer"
                 title="Open X / Twitter"
-                className="inline-flex items-center justify-center w-5 h-5 rounded border bg-surface-2 border-tint/[0.1] text-[10px] font-mono text-fg-2 hover:text-fg"
+                className="inline-flex items-center justify-center w-5 h-5 rounded border bg-surface-2 border-tint/[0.1] text-[10px] text-fg-2 hover:text-fg"
               >
                 𝕏
               </a>
@@ -435,7 +435,7 @@ const LeadResultRow = memo(function LeadResultRow({
                 target="_blank"
                 rel="noreferrer"
                 title="Open Facebook"
-                className="inline-flex items-center justify-center w-5 h-5 rounded border bg-surface-2 border-tint/[0.1] text-[10px] font-mono text-fg-2 hover:text-fg"
+                className="inline-flex items-center justify-center w-5 h-5 rounded border bg-surface-2 border-tint/[0.1] text-[10px] text-fg-2 hover:text-fg"
               >
                 fb
               </a>
@@ -444,7 +444,7 @@ const LeadResultRow = memo(function LeadResultRow({
             {lead.email_confidence != null && lead.email_confidence >= 80 && (
               <span
                 title={`Verification confidence: ${lead.email_confidence}%`}
-                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-success/10 border border-success/25 text-[10px] font-mono text-success"
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-success/10 text-[10px] text-success"
               >
                 <ShieldCheck className="w-2.5 h-2.5" />
                 <span>{lead.email_confidence}%</span>
@@ -454,7 +454,7 @@ const LeadResultRow = memo(function LeadResultRow({
 
           {/* Unlocked Contact Values or Crisp Status */}
           {hasRealEmail ? (
-            <div className="inline-flex items-center gap-1 font-mono text-[11px] text-success">
+            <div className="inline-flex items-center gap-1 text-[11px] text-success">
               <span className="truncate max-w-[185px]">{lead.email}</span>
               <button
                 type="button"
@@ -471,7 +471,7 @@ const LeadResultRow = memo(function LeadResultRow({
             </div>
           ) : (
             <span
-              className={`inline-block w-fit px-1.5 py-0.5 rounded border text-[10px] font-mono ${
+              className={`inline-block w-fit px-1.5 py-0.5 rounded border text-[10px] ${
                 pdlMasked
                   ? 'bg-violet-500/10 border-brand/25 text-violet2'
                   : 'bg-surface-2 border-tint/[0.08] text-fg-3'
@@ -488,7 +488,7 @@ const LeadResultRow = memo(function LeadResultRow({
           )}
 
           {lead.phone ? (
-            <div className="inline-flex items-center gap-1 font-mono text-[11px] text-success">
+            <div className="inline-flex items-center gap-1 text-[11px] text-success">
               <span>{lead.phone}</span>
               <button
                 type="button"
@@ -504,7 +504,7 @@ const LeadResultRow = memo(function LeadResultRow({
               </button>
             </div>
           ) : lead.phone_status === 'pending' ? (
-            <span className="inline-block w-fit px-1.5 py-0.5 rounded bg-warning/10 border border-warning/25 text-[10px] font-mono text-warning">
+            <span className="inline-block w-fit px-1.5 py-0.5 rounded bg-warning/10 text-[10px] text-warning">
               Phone Pending
             </span>
           ) : null}
@@ -516,7 +516,7 @@ const LeadResultRow = memo(function LeadResultRow({
         <div className="flex items-center gap-1.5">
           <ProviderBadge provider={lead.source_provider} />
           {lead.enriched_by && lead.enriched_by !== lead.source_provider && (
-            <span className="px-1.5 py-0.5 rounded bg-success/10 border border-success/25 text-[10px] font-mono text-success">
+            <span className="px-1.5 py-0.5 rounded bg-success/10 text-[10px] text-success">
               +{lead.enriched_by}
             </span>
           )}
@@ -528,7 +528,7 @@ const LeadResultRow = memo(function LeadResultRow({
         <button
           type="button"
           onClick={() => onInspect(rowId)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-[11px] font-mono text-brand transition-colors"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-[11px] text-brand transition-colors"
         >
           <Code2 className="w-3 h-3" />
           <span>Inspect</span>
@@ -1202,7 +1202,7 @@ export function LeadDiscoverView() {
       {/* Top Header */}
       <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-tint/[0.08] pb-4 min-w-0">
         <div className="space-y-1 min-w-0">
-          <div className="flex items-center gap-2 text-[11px] font-mono text-brand">
+          <div className="flex items-center gap-2 text-[11px] text-brand">
             <Layers className="w-3.5 h-3.5 shrink-0" />
             <span>ICP LEAD DISCOVERY WATERFALL</span>
           </div>
@@ -1617,7 +1617,7 @@ export function LeadDiscoverView() {
           </div>
 
           {coverageNotes.length > 0 && (
-            <div className="rounded-lg bg-warning/10 border border-warning/30 px-2.5 py-2 text-[11px] text-warning space-y-0.5" aria-live="polite">
+            <div className="rounded-lg bg-warning/10 px-2.5 py-2 text-[11px] text-warning space-y-0.5" aria-live="polite">
               {unusedFilters.length > 0 && (
                 <p className="font-medium">
                   None of your chosen providers can filter by {unusedFilters.join(', ')}, so {unusedFilters.length === 1 ? 'it' : 'they'} won't narrow the results.
@@ -1682,7 +1682,7 @@ export function LeadDiscoverView() {
             </div>
 
             {previewToast && (
-              <div className="rounded-lg bg-brand/10 border border-brand/30 px-3 py-1.5 text-[11px] font-mono text-brand">
+              <div className="rounded-lg bg-brand/10 px-3 py-1.5 text-[11px] text-brand">
                 {previewToast}
               </div>
             )}
@@ -1747,13 +1747,13 @@ export function LeadDiscoverView() {
           </section>
 
           {errorMsg && (
-            <div className="rounded-xl bg-danger/10 border border-danger/30 px-4 py-3 text-xs text-danger">
+            <div className="rounded-xl bg-danger/10 px-4 py-3 text-xs text-danger">
               {errorMsg}
             </div>
           )}
 
           {bannerMsg && (
-            <div className="rounded-xl bg-success/10 border border-success/30 px-4 py-3 text-xs text-success flex items-center justify-between gap-2">
+            <div className="rounded-xl bg-success/10 px-4 py-3 text-xs text-success flex items-center justify-between gap-2">
               <span>{bannerMsg}</span>
               <Link href="/dashboard/email?tab=settings&section=activity" className="underline shrink-0">
                 Audit Logs →
@@ -1765,7 +1765,7 @@ export function LeadDiscoverView() {
           {result && (
             <section className="bg-surface border border-tint/[0.08] rounded-xl p-3.5 space-y-2 min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
                   {result.provider_runs.map((run) => (
                     <div
                       key={`${run.provider_id}-${run.status}`}
@@ -1791,12 +1791,12 @@ export function LeadDiscoverView() {
                 </div>
 
                 {expansionStats ? (
-                  <div className="px-2.5 py-1 rounded-lg bg-success/10 border border-success/25 text-[11px] font-mono text-success tabular-nums">
+                  <div className="px-2.5 py-1 rounded-lg bg-success/10 text-[11px] text-success tabular-nums">
                     {expansionStats.companiesFound} companies found · {expansionStats.contactsPulled} contacts pulled from {expansionStats.domainsExpanded} domain{expansionStats.domainsExpanded === 1 ? '' : 's'} · {expansionStats.creditsUsed} cr used
                   </div>
                 ) : (
                   <div className="flex items-center gap-2">
-                    <div className="text-xs font-mono text-success tabular-nums">
+                    <div className="text-xs text-success tabular-nums">
                       {result.leads.length} lead{result.leads.length === 1 ? '' : 's'}
                       {searchPage > 1 ? ` · batch ${searchPage}` : ` · ${result.status}`}
                     </div>
@@ -1828,7 +1828,7 @@ export function LeadDiscoverView() {
                 )}
               </div>
               {result.provider_runs.some((r) => r.error_message || r.adaptation_note) && (
-                <div className="text-[11px] font-mono text-fg-3 space-y-0.5">
+                <div className="text-[11px] text-fg-3 space-y-0.5">
                   {result.provider_runs
                     .filter((r) => r.error_message)
                     .map((r) => (
@@ -1859,7 +1859,7 @@ export function LeadDiscoverView() {
                     {result && visibleLeads.length !== result.leads.length ? ` of ${result.leads.length}` : ''})
                   </span>
                   {enrichedLeadsList.length > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-success/15 border border-success/30 text-[11px] font-mono text-success tabular-nums">
+                    <span className="px-2 py-0.5 rounded-full bg-success/15 text-[11px] text-success tabular-nums">
                       {enrichedLeadsList.length} Enriched
                     </span>
                   )}
@@ -2109,7 +2109,7 @@ export function LeadDiscoverView() {
           onClick={() => setInspectedLeadId(null)}
         >
           <div
-            className="w-full max-w-xl h-screen bg-surface border-l border-tint/[0.12] flex flex-col overflow-hidden shadow-2xl z-[60]"
+            className="w-full max-w-xl h-screen bg-surface border-l border-line flex flex-col overflow-hidden shadow-xl z-[60]"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Sticky Header */}
@@ -2125,14 +2125,14 @@ export function LeadDiscoverView() {
                       <div className="flex flex-wrap items-center gap-2">
                         <ProviderBadge provider={inspectedLead.source_provider} />
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-mono ${getTierBadgeClasses(
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] ${getTierBadgeClasses(
                             tier.tone
                           )}`}
                         >
                           {tier.label}
                         </span>
                         {inspectedLead.decision_maker && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-warning/10 border border-warning/25 text-[11px] font-mono text-warning">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-warning/10 text-[11px] text-warning">
                             <Award className="w-3 h-3" />
                             <span>Decision Maker</span>
                           </span>
@@ -2193,7 +2193,7 @@ export function LeadDiscoverView() {
                             rel="noreferrer"
                             title="X / Twitter"
                             aria-label="X / Twitter"
-                            className="px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-[11px] font-mono text-fg-2 hover:text-fg transition-colors"
+                            className="px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-[11px] text-fg-2 hover:text-fg transition-colors"
                           >
                             𝕏
                           </a>
@@ -2205,7 +2205,7 @@ export function LeadDiscoverView() {
                             rel="noreferrer"
                             title="Facebook"
                             aria-label="Facebook"
-                            className="px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-[11px] font-mono text-fg-2 hover:text-fg transition-colors"
+                            className="px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-[11px] text-fg-2 hover:text-fg transition-colors"
                           >
                             fb
                           </a>
@@ -2217,7 +2217,7 @@ export function LeadDiscoverView() {
                             rel="noreferrer"
                             title="GitHub"
                             aria-label="GitHub"
-                            className="px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-[11px] font-mono text-fg-2 hover:text-fg transition-colors"
+                            className="px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-[11px] text-fg-2 hover:text-fg transition-colors"
                           >
                             gh
                           </a>
@@ -2286,7 +2286,7 @@ export function LeadDiscoverView() {
                         onClick={() =>
                           copyValue('raw-json', JSON.stringify(inspectedLead.raw_payload ?? inspectedLead, null, 2))
                         }
-                        className="inline-flex items-center gap-1.5 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-tint/[0.16] px-2.5 py-1 text-[11px] font-mono text-fg-2"
+                        className="inline-flex items-center gap-1.5 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-tint/[0.16] px-2.5 py-1 text-[11px] text-fg-2"
                       >
                         {copiedKey === 'raw-json' ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
                         <span>{copiedKey === 'raw-json' ? 'Copied' : 'Copy JSON'}</span>
@@ -2307,7 +2307,7 @@ export function LeadDiscoverView() {
                       Contact Channels
                     </span>
                     {inspectedLead.enriched_at && (
-                      <span className="text-[10px] font-mono text-success">
+                      <span className="text-[10px] text-success">
                         Unlocked {new Date(inspectedLead.enriched_at).toLocaleTimeString()}
                       </span>
                     )}
@@ -2318,7 +2318,7 @@ export function LeadDiscoverView() {
                       <div className="flex items-center justify-between gap-2 text-xs rounded-lg bg-surface-2 border border-tint/[0.08] px-3 py-2.5">
                         <div className="flex items-center gap-2 min-w-0">
                           <Users className="w-4 h-4 text-warning shrink-0" />
-                          <span className="font-mono text-fg">
+                          <span className="text-fg">
                             Available Personal Emails:{' '}
                             <strong className="text-fg">
                               {inspectedLead.contacts_count ?? inspectedLead.company_email_counts?.personal ?? 0}
@@ -2326,7 +2326,7 @@ export function LeadDiscoverView() {
                           </span>
                         </div>
                         {inspectedLead.company_email_counts?.generic ? (
-                          <span className="text-[10px] font-mono text-fg-3">
+                          <span className="text-[10px] text-fg-3">
                             +{inspectedLead.company_email_counts.generic} generic
                           </span>
                         ) : null}
@@ -2340,7 +2340,7 @@ export function LeadDiscoverView() {
                                 key={cnt}
                                 type="button"
                                 onClick={() => setDomainContactLimit(cnt)}
-                                className={`px-2.5 py-1 rounded-md text-[11px] font-mono transition-colors ${
+                                className={`px-2.5 py-1 rounded-md text-[11px] transition-colors ${
                                   domainContactLimit === cnt
                                     ? 'bg-brand-solid text-white'
                                     : 'text-fg-3 hover:text-fg'
@@ -2382,19 +2382,19 @@ export function LeadDiscoverView() {
                               {emailsToShow.map((em, idx) => (
                                 <div
                                   key={em.address}
-                                  className="flex items-center justify-between gap-2 w-full rounded-lg bg-success/10 border border-success/25 px-3 py-2 min-w-0"
+                                  className="flex items-center justify-between gap-2 w-full rounded-lg bg-success/10 px-3 py-2 min-w-0"
                                 >
                                   <div className="flex items-center gap-2 min-w-0">
                                     <Mail className="w-4 h-4 text-success shrink-0" />
-                                    <span className="font-mono text-xs text-success truncate">{em.address}</span>
+                                    <span className="text-xs text-success truncate">{em.address}</span>
                                   </div>
                                   <div className="flex items-center gap-1.5 shrink-0">
                                     {idx === 0 && inspectedLead.email_confidence != null && (
-                                      <span className="px-1.5 py-0.5 rounded bg-success/20 text-[10px] font-mono text-success">
+                                      <span className="px-1.5 py-0.5 rounded bg-success/20 text-[10px] text-success">
                                         {inspectedLead.email_confidence}%
                                       </span>
                                     )}
-                                    <span className="px-1.5 py-0.5 rounded bg-success/20 text-[10px] font-mono text-success">
+                                    <span className="px-1.5 py-0.5 rounded bg-success/20 text-[10px] text-success">
                                       {em.status || inspectedLead.email_status || em.type || 'verified'}
                                     </span>
                                     <button
@@ -2420,7 +2420,7 @@ export function LeadDiscoverView() {
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <div className="flex items-center gap-2 min-w-0">
                               <Lock className="w-4 h-4 text-fg-3 shrink-0" />
-                              <span className="font-mono text-fg-2 truncate">
+                              <span className="text-fg-2 truncate">
                                 {isPdlEmailMasked(inspectedLead)
                                   ? 'PDL Starter masks raw email'
                                   : inspectedLead.has_email_available
@@ -2466,14 +2466,14 @@ export function LeadDiscoverView() {
                               {phonesToShow.map((ph, idx) => (
                                 <div
                                   key={ph.number}
-                                  className="flex items-center justify-between gap-2 w-full rounded-lg bg-success/10 border border-success/25 px-3 py-2 min-w-0"
+                                  className="flex items-center justify-between gap-2 w-full rounded-lg bg-success/10 px-3 py-2 min-w-0"
                                 >
                                   <div className="flex items-center gap-2 min-w-0">
                                     <Phone className="w-4 h-4 text-success shrink-0" />
-                                    <span className="font-mono text-xs text-success truncate">{ph.number}</span>
+                                    <span className="text-xs text-success truncate">{ph.number}</span>
                                   </div>
                                   <div className="flex items-center gap-1.5 shrink-0">
-                                    <span className="px-1.5 py-0.5 rounded bg-success/20 text-[10px] font-mono text-success capitalize">
+                                    <span className="px-1.5 py-0.5 rounded bg-success/20 text-[10px] text-success capitalize">
                                       {ph.type || 'direct'}
                                     </span>
                                     <button
@@ -2500,7 +2500,7 @@ export function LeadDiscoverView() {
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <div className="flex items-center gap-2 min-w-0">
                               <Phone className="w-4 h-4 text-fg-3 shrink-0" />
-                              <span className="font-mono text-fg-2 truncate">
+                              <span className="text-fg-2 truncate">
                                 {inspectedLead.phone_status === 'pending'
                                   ? 'Async Apollo phone job queued'
                                   : pdlPhoneMasked
@@ -2547,10 +2547,10 @@ export function LeadDiscoverView() {
                         <div className="flex items-center justify-between gap-2 rounded-lg bg-surface-2 border border-tint/[0.08] px-3 py-1.5 text-xs">
                           <div className="flex items-center gap-2 min-w-0">
                             <Building2 className="w-3.5 h-3.5 text-fg-3 shrink-0" />
-                            <span className="font-mono text-fg-2 truncate">{inspectedLead.company_phone}</span>
+                            <span className="text-fg-2 truncate">{inspectedLead.company_phone}</span>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="text-[10px] font-mono text-fg-3">Company HQ</span>
+                            <span className="text-[10px] text-fg-3">Company HQ</span>
                             <button
                               type="button"
                               onClick={() =>
@@ -2578,7 +2578,7 @@ export function LeadDiscoverView() {
                     <div className="text-[11px] font-medium r text-fg-3">
                       Available on Reveal
                     </div>
-                    <div className="flex flex-wrap gap-1.5 text-[11px] font-mono">
+                    <div className="flex flex-wrap gap-1.5 text-[11px]">
                       {inspectedLead.availability.has_city && (
                         <span className="px-2 py-0.5 rounded bg-surface-2 border border-tint/[0.08] text-fg-2">City ✓</span>
                       )}
@@ -2720,7 +2720,7 @@ export function LeadDiscoverView() {
                             <div className="font-medium text-fg truncate">
                               {exp.title || 'Role'}
                               {exp.is_primary && (
-                                <span className="ml-1.5 px-1.5 py-0.2 rounded bg-brand/15 text-brand text-[10px] font-mono">
+                                <span className="ml-1.5 px-1.5 py-0.2 rounded bg-brand/15 text-brand text-[10px]">
                                   Current
                                 </span>
                               )}
@@ -2728,7 +2728,7 @@ export function LeadDiscoverView() {
                             <div className="text-[11px] text-fg-3 truncate">{exp.company || '—'}</div>
                           </div>
                           {(exp.start_date || exp.end_date) && (
-                            <span className="text-[10px] font-mono text-fg-3 shrink-0 tabular-nums">
+                            <span className="text-[10px] text-fg-3 shrink-0 tabular-nums">
                               {exp.start_date || '?'} – {exp.end_date || 'Present'}
                             </span>
                           )}
@@ -2768,7 +2768,7 @@ export function LeadDiscoverView() {
                               </div>
                             </div>
                             {ed.end_date && (
-                              <span className="text-[10px] font-mono text-fg-3 shrink-0">{ed.end_date}</span>
+                              <span className="text-[10px] text-fg-3 shrink-0">{ed.end_date}</span>
                             )}
                           </div>
                         ))}
@@ -2804,7 +2804,7 @@ export function LeadDiscoverView() {
                           {inspectedLead.technologies.slice(0, 14).map((t) => (
                             <span
                               key={t}
-                              className="px-1.5 py-0.5 rounded bg-surface-2 border border-tint/[0.08] text-[10px] font-mono text-fg-2"
+                              className="px-1.5 py-0.5 rounded bg-surface-2 border border-tint/[0.08] text-[10px] text-fg-2"
                             >
                               {t}
                             </span>
@@ -2864,13 +2864,13 @@ export function LeadDiscoverView() {
                         <span>Verification &amp; Data Sources</span>
                       </span>
                       {inspectedLead.email_confidence != null && (
-                        <span className="px-2 py-0.5 rounded bg-success/15 border border-success/30 text-[11px] font-mono text-success tabular-nums">
+                        <span className="px-2 py-0.5 rounded bg-success/15 text-[11px] text-success tabular-nums">
                           Confidence: {inspectedLead.email_confidence}%
                         </span>
                       )}
                     </div>
                     {inspectedLead.email_verified_at && (
-                      <div className="text-[11px] font-mono text-fg-3">
+                      <div className="text-[11px] text-fg-3">
                         Verified on: <span className="text-fg">{inspectedLead.email_verified_at}</span>
                       </div>
                     )}
@@ -2881,7 +2881,7 @@ export function LeadDiscoverView() {
                             key={`${src.uri}-${idx}`}
                             className="flex items-center justify-between gap-2 rounded bg-surface-2 border border-tint/[0.06] px-2.5 py-1.5 text-[11px]"
                           >
-                            <span className="font-mono text-fg-2 truncate">{src.domain || src.uri}</span>
+                            <span className="text-fg-2 truncate">{src.domain || src.uri}</span>
                             {src.uri && (
                               <a
                                 href={src.uri}
@@ -2911,12 +2911,12 @@ export function LeadDiscoverView() {
                           {info.name} Credit Breakdown
                         </span>
                         {inspectedLead.credits_used != null && (
-                          <span className="px-2 py-0.5 rounded bg-brand/15 border border-brand/30 text-[10px] font-mono text-brand tabular-nums">
+                          <span className="px-2 py-0.5 rounded bg-brand/15 text-[10px] text-brand tabular-nums">
                             Credits Used: {inspectedLead.credits_used}
                           </span>
                         )}
                       </div>
-                      <div className="grid grid-cols-3 gap-2 text-[11px] font-mono tabular-nums">
+                      <div className="grid grid-cols-3 gap-2 text-[11px] tabular-nums">
                         <div className="p-2 rounded-lg bg-surface-2 border border-tint/[0.08]">
                           <div className="text-fg-3">Preview</div>
                           <div className="text-success mt-0.5">{info.previewCostLabel}</div>
