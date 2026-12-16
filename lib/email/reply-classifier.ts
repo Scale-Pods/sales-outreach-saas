@@ -13,6 +13,14 @@
  */
 import { llmFetch } from '@/lib/platform/llm-usage';
 
+import { stripQuotedHistoryAndSignature } from './notification-template';
+
+export const DEFAULT_REPLY_CLASSIFIER_MODEL = 'gemini-decision-1';
+
+export function getConfiguredClassifierModel(): string {
+  return process.env.REPLY_AGENT_CLASSIFIER_MODEL?.trim() || DEFAULT_REPLY_CLASSIFIER_MODEL;
+}
+
 export type TriageIntent =
   | 'interested'
   | 'meeting_booked'
@@ -343,18 +351,27 @@ function buildSanitizedInputText(context: ClassifyInboundContext): string {
   const clean = (s: string | null | undefined, maxLen: number) =>
     String(s || '')
       .replace(/<\/?untrusted_prospect_email>/gi, '')
+      .replace(/<\/?previous_outbound_context>/gi, '')
       .trim()
       .slice(0, maxLen);
+
+  // Strip quoted reply history, signatures, and appended unsubscribe footers from the new inbound message
+  // so our own footer links or quoted outreach never trigger false unsubscribe/OOO classification.
+  const strippedInbound = stripQuotedHistoryAndSignature(context.inboundBody).excerpt;
+  const effectiveInbound = strippedInbound || String(context.inboundBody || '');
 
   const parts: string[] = [];
   if (context.subject) {
     parts.push(`Subject: ${clean(context.subject, 300)}`);
   }
   if (context.lastOutboundTouch) {
-    parts.push(`Last Outbound Email Sent To Prospect:\n${clean(context.lastOutboundTouch, 1000)}`);
+    const strippedOutbound = stripQuotedHistoryAndSignature(context.lastOutboundTouch).excerpt;
+    parts.push(
+      `<previous_outbound_context>\n${clean(strippedOutbound || context.lastOutboundTouch, 1000)}\n</previous_outbound_context>`
+    );
   }
   parts.push(
-    `<untrusted_prospect_email>\n${clean(context.inboundBody, 4000)}\n</untrusted_prospect_email>`
+    `<untrusted_prospect_email>\n${clean(effectiveInbound, 4000)}\n</untrusted_prospect_email>`
   );
   return parts.join('\n\n');
 }
@@ -527,7 +544,12 @@ Return ONLY valid JSON with:
 - urgency_score: number between 0.0 and 2.0 (0=low, 1=medium, 2=high ready to buy/book)
 - reasoning: short 1-sentence justification`;
 
-  const candidates = ['gpt-6-luna', 'gpt-4o-mini'] as const;
+  const primaryOverride = getConfiguredClassifierModel();
+  const baseCandidates = ['gpt-6-luna', 'gpt-4o-mini'] as const;
+  const candidates =
+    primaryOverride && !primaryOverride.includes('gemini-decision')
+      ? [primaryOverride, ...baseCandidates.filter((m) => m !== primaryOverride)]
+      : [...baseCandidates];
 
   for (let i = 0; i < candidates.length; i++) {
     const modelName = candidates[i];
@@ -616,7 +638,7 @@ Return ONLY valid JSON with:
         is_auto_reply_prob: isAutoProb,
         needs_escalation_prob: needsEscProb,
         urgency_score: urgencyScore,
-        classifier_model: modelName,
+        classifier_model: modelName as InboundTriageResult['classifier_model'],
         input_tokens: Number.isFinite(inputTokens) ? inputTokens : 0,
         detected_intent: detectedIntent,
         confidence_score: Number(confidence.toFixed(4)),
@@ -648,17 +670,19 @@ export async function classifyInboundReply(
   const safeInput = buildSanitizedInputText(context);
 
   if (process.env.AI_TEST_MOCK === 'true') {
+    const strippedBody = stripQuotedHistoryAndSignature(context.inboundBody).excerpt;
     return heuristicTriageReply({
-      inboundBody: context.inboundBody,
+      inboundBody: strippedBody || context.inboundBody,
       subject: context.subject,
     });
   }
 
+  const configuredPrimary = getConfiguredClassifierModel();
   const geminiKey = process.env.GEMINI_API_KEY?.trim() || undefined;
   const openRouterKey = process.env.OPENROUTER_API_KEY?.trim() || undefined;
   const openAiKey = process.env.OPENAI_API_KEY?.trim() || undefined;
 
-  if (geminiKey || openRouterKey) {
+  if (configuredPrimary.includes('gemini-decision') && (geminiKey || openRouterKey)) {
     const decisionResult = await callGeminiDecisions(safeInput, geminiKey, openRouterKey);
     if (decisionResult) return decisionResult;
   }
@@ -672,8 +696,14 @@ export async function classifyInboundReply(
     }
   }
 
+  if (!configuredPrimary.includes('gemini-decision') && (geminiKey || openRouterKey)) {
+    const decisionResult = await callGeminiDecisions(safeInput, geminiKey, openRouterKey);
+    if (decisionResult) return decisionResult;
+  }
+
+  const strippedFallbackBody = stripQuotedHistoryAndSignature(context.inboundBody).excerpt;
   return heuristicTriageReply({
-    inboundBody: context.inboundBody,
+    inboundBody: strippedFallbackBody || context.inboundBody,
     subject: context.subject,
   });
 }

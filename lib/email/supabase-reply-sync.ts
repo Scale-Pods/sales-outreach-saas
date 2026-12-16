@@ -38,11 +38,20 @@ import {
 import { sendUniboxReply } from './supabase-unibox';
 import { evaluateAndEnrollSubsequences } from './subsequences';
 import { evaluateAndNotifyInboundReply } from './reply-notifications';
-import { executeReplyAgentForInbound } from './reply-agent-engine';
+import { executeReplyAgentForInbound, findMatchingReplyAgent } from './reply-agent-engine';
 import {
+  createAudienceGateStats,
+  recordAudienceGateStat,
+  type AudienceGateStats,
+} from './agent-audience';
+import {
+  detectMachineMailPrefilterReason,
   detectOooText,
   detectRfcAutoReply,
   enforceCampaignAutoSuppression,
+  extractMinimalHeadersSubset,
+  isMachineGeneratedInbound,
+  isPlatformSystemMailer,
 } from './reply-suppression';
 import { classifyUniboxMessage } from './decision-engine';
 import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
@@ -50,6 +59,28 @@ import { logger } from './logger';
 import { recordConnectionEvent, recordJobEvent } from './ops-telemetry';
 
 const GLOBAL_SYNC_LOCK_KEY = '__scalepods_supabase_sync_lock__';
+
+export interface SyncPipelineStats {
+  messages_seen: number;
+  ingested: number;
+  skipped_sync_scope: number;
+  prefiltered_by_reason: Record<string, number>;
+  llm_classified: number;
+  drafted: number;
+  gate_blocked_by_reason: Record<string, number>;
+}
+
+export function createSyncPipelineStats(): SyncPipelineStats {
+  return {
+    messages_seen: 0,
+    ingested: 0,
+    skipped_sync_scope: 0,
+    prefiltered_by_reason: {},
+    llm_classified: 0,
+    drafted: 0,
+    gate_blocked_by_reason: {},
+  };
+}
 
 export interface SupabaseSyncResult {
   success: boolean;
@@ -59,6 +90,8 @@ export interface SupabaseSyncResult {
   backlogSkipped?: number;
   timedOutBudget?: boolean;
   autoPausedCampaigns: string[];
+  audienceGateStats?: AudienceGateStats;
+  syncStats?: SyncPipelineStats;
   details: any[];
 }
 
@@ -267,7 +300,7 @@ function normalizeReplySubject(subject: string | undefined | null): string {
  * Finds a matching campaign_lead row in the workspace for incoming message headers.
  * Priority: 1) In-Reply-To / References Message-ID, 2) Thread-ID, 3) Normalized Subject + Prospect Email, 4) Bounce snippet email.
  */
-async function findMatchingSupabaseLead(
+export async function findMatchingSupabaseLead(
   admin: any,
   workspaceId: string,
   options: {
@@ -279,6 +312,7 @@ async function findMatchingSupabaseLead(
     snippet?: string | null;
     recipientHint?: string | null;
     bodyText?: string | null;
+    isBounce?: boolean;
   }
 ) {
   const { fromEmail, subject, inReplyTo, references, threadId, snippet, recipientHint, bodyText } = options;
@@ -353,14 +387,11 @@ async function findMatchingSupabaseLead(
     }
   }
 
-  // 4. For bounce notices, extract recipient from DSN Recipient hint, bodyText, or snippet
-  const bounceScanText = [
-    recipientHint || '',
-    bodyText || '',
-    snippet || '',
-  ]
-    .filter(Boolean)
-    .join('\n');
+  // 4. ONLY for DSN bounce notices, extract recipient from DSN Recipient hint, bodyText, or snippet.
+  // Never scan non-bounce bodies/snippets so alerts or forwards mentioning a lead address cannot false-match.
+  const bounceScanText = options.isBounce
+    ? [recipientHint || '', bodyText || '', snippet || ''].filter(Boolean).join('\n')
+    : '';
 
   if (bounceScanText) {
     const emailMatches = bounceScanText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g);
@@ -393,6 +424,42 @@ async function findMatchingSupabaseLead(
   return null;
 }
 
+const CRM_STATUS_RANK: Record<string, number> = {
+  lead: 10,
+  out_of_office: 20,
+  question: 30,
+  objection: 30,
+  interested: 50,
+  meeting_booked: 60,
+  meeting_completed: 70,
+  won: 80,
+  not_interested: 90,
+  wrong_person: 95,
+  unsubscribe: 100,
+};
+
+/**
+ * Non-downgrading CRM status progression rule:
+ * - Never downgrades `won`, `meeting_completed`, `meeting_booked`, `interested`,
+ *   `not_interested`, `wrong_person`, or `unsubscribe` back to `lead`/`out_of_office`.
+ * - Terminal opt-outs (`unsubscribe`, `wrong_person`, `not_interested`) can override
+ *   earlier open funnel stages (except `won` unless `unsubscribe`/`wrong_person`).
+ */
+export function resolveNextCrmStatus(
+  currentStatus: string | null | undefined,
+  nextStatus: string | null | undefined
+): string {
+  const curr = String(currentStatus || 'lead').toLowerCase().trim() || 'lead';
+  const next = String(nextStatus || 'lead').toLowerCase().trim() || 'lead';
+  if (curr === next) return curr;
+  if (curr === 'unsubscribe' || curr === 'wrong_person') return curr;
+  if (curr === 'won' && next !== 'unsubscribe' && next !== 'wrong_person') return curr;
+
+  const currRank = CRM_STATUS_RANK[curr] ?? 10;
+  const nextRank = CRM_STATUS_RANK[next] ?? 10;
+  return nextRank >= currRank ? next : curr;
+}
+
 /**
  * Ingests a single message into the Supabase messages table and processes
  * reply/bounce state machine transitions.
@@ -410,6 +477,8 @@ export async function processIncomingSupabaseMessage(params: {
   bodyHtml?: string | null;
   headers?: Record<string, string | undefined>;
   receivedAt?: string;
+  audienceGateStats?: AudienceGateStats;
+  syncStats?: SyncPipelineStats;
 }): Promise<{
   type: 'replied' | 'bounced' | 'ignored';
   leadId?: string;
@@ -447,7 +516,14 @@ export async function processIncomingSupabaseMessage(params: {
     if (row.reply_to_email) internalEmails.add(String(row.reply_to_email).toLowerCase().trim());
   }
 
-  if (fromEmail && internalEmails.has(fromEmail)) {
+  const syncStats = params.syncStats;
+  if (syncStats) syncStats.messages_seen++;
+
+  if (fromEmail && (internalEmails.has(fromEmail) || isPlatformSystemMailer(fromEmail))) {
+    if (syncStats) {
+      syncStats.prefiltered_by_reason.platform_alert =
+        (syncStats.prefiltered_by_reason.platform_alert || 0) + 1;
+    }
     return { type: 'ignored', reason: 'Self-sent workspace message ignored' };
   }
 
@@ -470,7 +546,8 @@ export async function processIncomingSupabaseMessage(params: {
     snippet,
     bodyText,
     recipientHint: bounceInfo.recipientEmail,
-  } as any);
+    isBounce,
+  });
 
   const nowIso = receivedAt || new Date().toISOString();
   const threadKey =
@@ -479,6 +556,21 @@ export async function processIncomingSupabaseMessage(params: {
     inReplyTo ||
     messageId;
 
+  // Enforce per-inbox sync_scope='campaign_only': skip non-campaign, non-our-thread messages before storing.
+  // Cursor still advances in runSupabaseReplySync after the batch completes.
+  if (account.sync_scope === 'campaign_only' && !matchedLead) {
+    const { count: ourThreadOutCount } = await admin
+      .from('messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('workspace_id', account.workspace_id)
+      .eq('thread_key', threadKey)
+      .eq('direction', 'outbound');
+    if ((ourThreadOutCount || 0) === 0) {
+      if (syncStats) syncStats.skipped_sync_scope++;
+      return { type: 'ignored', reason: 'Skipped by account sync_scope=campaign_only' };
+    }
+  }
+
   // Cap synced inbound message body at 150 KB to prevent database bloat from giant chains
   const MAX_BODY_CHARS = 150 * 1024;
   const TRUNC_MARKER = '\n\n[Truncated — message exceeded 150 KB]';
@@ -486,47 +578,183 @@ export async function processIncomingSupabaseMessage(params: {
     bodyHtml && bodyHtml.length > MAX_BODY_CHARS
       ? `${bodyHtml.slice(0, MAX_BODY_CHARS)}${TRUNC_MARKER}`
       : bodyHtml || null;
-  const rawText = bodyText || snippet || '';
+  const htmlDerivedText =
+    !bodyText && bodyHtml
+      ? String(bodyHtml)
+          .replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, (_, inner) =>
+            `\n> ${String(inner).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}\n`
+          )
+          .replace(/<br\s*\/?>/gi, '\n')
+          .replace(/<\/(?:p|div|li|tr|h[1-6])>/gi, '\n')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/&nbsp;/gi, ' ')
+          .replace(/&amp;/gi, '&')
+          .replace(/&lt;/gi, '<')
+          .replace(/&gt;/gi, '>')
+          .replace(/[ \t]+\n/g, '\n')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim()
+      : '';
+  const rawText = bodyText || htmlDerivedText || snippet || '';
   const safeBodyText =
     rawText.length > MAX_BODY_CHARS ? `${rawText.slice(0, MAX_BODY_CHARS)}${TRUNC_MARKER}` : rawText;
+
+  const minimalHeaders = extractMinimalHeadersSubset(headers);
 
   // 1. Ingest inbound message into messages store (idempotent upsert)
   let insertedMsgId: string | null = null;
   let existingTriagedAt: string | null = null;
   try {
-    const { data: upsertedMsg } = await admin
+    const baseMsgRow = {
+      workspace_id: account.workspace_id,
+      email_account_id: account.id,
+      campaign_id: matchedLead?.campaign_id || null,
+      campaign_lead_id: matchedLead?.id || null,
+      lead_id: matchedLead?.lead_id || null,
+      thread_key: threadKey,
+      direction: 'inbound',
+      from_email: fromEmail,
+      to_email: account.email,
+      subject: subject || 'No Subject',
+      body_html: safeBodyHtml,
+      body_text: safeBodyText,
+      message_id: messageId,
+      in_reply_to: inReplyTo || null,
+      is_read: false,
+      received_at: nowIso,
+    };
+
+    let { data: upsertedMsg, error: msgUpsertErr } = await admin
       .from('messages')
       .upsert(
         {
-          workspace_id: account.workspace_id,
-          email_account_id: account.id,
-          campaign_id: matchedLead?.campaign_id || null,
-          campaign_lead_id: matchedLead?.id || null,
-          lead_id: matchedLead?.lead_id || null,
-          thread_key: threadKey,
-          direction: 'inbound',
-          from_email: fromEmail,
-          to_email: account.email,
-          subject: subject || 'No Subject',
-          body_html: safeBodyHtml,
-          body_text: safeBodyText,
-          message_id: messageId,
-          in_reply_to: inReplyTo || null,
-          is_read: false,
-          received_at: nowIso,
+          ...baseMsgRow,
+          headers_json: minimalHeaders,
         },
         { onConflict: 'email_account_id,message_id' }
       )
       .select('id, triaged_at')
       .maybeSingle();
 
+    if (
+      msgUpsertErr &&
+      (msgUpsertErr.code === '42703' ||
+        msgUpsertErr.code === 'PGRST204' ||
+        /headers_json/i.test(msgUpsertErr.message || ''))
+    ) {
+      const retry = await admin
+        .from('messages')
+        .upsert(baseMsgRow, { onConflict: 'email_account_id,message_id' })
+        .select('id, triaged_at')
+        .maybeSingle();
+      upsertedMsg = retry.data;
+    }
+
     insertedMsgId = upsertedMsg?.id || null;
     existingTriagedAt = upsertedMsg?.triaged_at || null;
+    if (syncStats && insertedMsgId) syncStats.ingested++;
   } catch (msgErr) {
     console.error('Failed to upsert inbound message into messages table:', msgErr);
   }
 
   if (!matchedLead) {
+    // Zero-LLM machine-mail prefilter for non-campaign inbound messages
+    const prefilterReason = detectMachineMailPrefilterReason({
+      fromEmail,
+      subject,
+      headers: minimalHeaders,
+      isBounce,
+      isPlatformAlert: isPlatformSystemMailer(fromEmail),
+    });
+    if (prefilterReason) {
+      if (syncStats) {
+        syncStats.prefiltered_by_reason[prefilterReason] =
+          (syncStats.prefiltered_by_reason[prefilterReason] || 0) + 1;
+      }
+      if (insertedMsgId) {
+        await admin
+          .from('messages')
+          .update({
+            ai_triage_status: 'prefiltered_machine',
+            ai_triage_reason: prefilterReason,
+          })
+          .eq('id', insertedMsgId);
+      }
+      return { type: 'ignored', reason: `prefiltered_machine:${prefilterReason}` };
+    }
+
+    // Check if an active `lead_base` reply agent covers this sender without a campaign
+    const { data: leadBaseRow } = fromEmail
+      ? await admin
+          .from('leads')
+          .select('id, email, first_name, last_name, company')
+          .eq('workspace_id', account.workspace_id)
+          .ilike('email', fromEmail)
+          .limit(1)
+          .maybeSingle()
+      : { data: null };
+
+    const leadBaseAgent = leadBaseRow
+      ? await findMatchingReplyAgent(account.workspace_id, null)
+      : null;
+
+    if (leadBaseRow && leadBaseAgent && !isBounce) {
+      const { count: outCount } = await admin
+        .from('messages')
+        .select('id', { count: 'exact', head: true })
+        .eq('workspace_id', account.workspace_id)
+        .eq('thread_key', threadKey)
+        .eq('direction', 'outbound');
+
+      const lbRes = await executeReplyAgentForInbound({
+        workspaceId: account.workspace_id,
+        campaignId: null,
+        campaignName: null,
+        campaignLeadId: null,
+        leadId: leadBaseRow.id,
+        prospectEmail: leadBaseRow.email || fromEmail,
+        prospectName: [leadBaseRow.first_name, leadBaseRow.last_name].filter(Boolean).join(' ') || null,
+        companyName: leadBaseRow.company || null,
+        threadKey,
+        messageKey: insertedMsgId || messageId,
+        preferredAccountId: account.id,
+        subject,
+        inboundBody: safeBodyText || snippet || '',
+        headers,
+        inboundReceivedAt: nowIso,
+        leadBaseRecord: leadBaseRow,
+        threadHasWorkspaceOutbound: (outCount || 0) > 0,
+        audienceGateStats: params.audienceGateStats,
+      });
+
+      if (lbRes.handled) {
+        if (syncStats) syncStats.drafted++;
+        return {
+          type: 'replied',
+          leadId: leadBaseRow.id,
+          reason: 'Lead-base reply processed by AI Reply Agent',
+        };
+      }
+      return {
+        type: 'ignored',
+        reason: lbRes.blockedReason || 'outside_audience:not_in_lead_base',
+      };
+    }
+
+    const blockReason = 'outside_audience:not_campaign_lead';
+    if (insertedMsgId) {
+      await admin
+        .from('messages')
+        .update({
+          ai_triage_status: 'outside_audience',
+          ai_triage_reason: blockReason,
+        })
+        .eq('id', insertedMsgId);
+    }
+    recordAudienceGateStat(params.audienceGateStats, {
+      allowed: false,
+      reason: blockReason,
+    });
     return { type: 'ignored', reason: 'No matching outreach lead found' };
   }
 
@@ -544,6 +772,7 @@ export async function processIncomingSupabaseMessage(params: {
         subject,
         body: safeBodyText || snippet || subject || '',
       });
+      if (syncStats) syncStats.llm_classified++;
       const triagedNowIso = new Date().toISOString();
       await admin
         .from('messages')
@@ -556,19 +785,23 @@ export async function processIncomingSupabaseMessage(params: {
         })
         .eq('id', insertedMsgId);
 
+      const resolvedPreSyncCrm = resolveNextCrmStatus(
+        matchedLead.crm_status,
+        preSyncTriage.legacy_crm_status
+      );
       if (
-        matchedLead.crm_status === 'lead' &&
-        preSyncTriage.legacy_crm_status !== 'lead' &&
+        preSyncTriage.legacy_crm_status !== 'unsubscribe' &&
+        resolvedPreSyncCrm !== matchedLead.crm_status &&
         preSyncTriage.confidence >= 0.7
       ) {
         await admin
           .from('campaign_leads')
           .update({
-            crm_status: preSyncTriage.legacy_crm_status,
+            crm_status: resolvedPreSyncCrm,
             updated_at: triagedNowIso,
           })
           .eq('id', matchedLead.id);
-        matchedLead.crm_status = preSyncTriage.legacy_crm_status;
+        matchedLead.crm_status = resolvedPreSyncCrm;
       }
     } catch (preSyncErr) {
       console.warn('[reply-sync] Pre-sync triage skipped:', preSyncErr);
@@ -665,7 +898,17 @@ export async function processIncomingSupabaseMessage(params: {
     isOooText ||
     (preSyncTriage?.is_auto_reply_prob ?? 0) >= 0.75;
 
-  if (matchedLead.status !== 'replied' && matchedLead.status !== 'auto_replied') {
+  const isAlreadyReplied =
+    matchedLead.status === 'replied' || matchedLead.status === 'auto_replied';
+
+  // Duplicate provider message-id that was already triaged & processed: skip without re-running AI/alerts.
+  if (existingTriagedAt && isAlreadyReplied) {
+    return { type: 'ignored', reason: 'Reply already tracked' };
+  }
+
+  // One-time campaign transition & webhook on first reply (subsequent replies keep status='replied'
+  // while still running triage, alerts, and Reply Agent per new inbound message).
+  if (!isAlreadyReplied) {
     const shouldStop = campaign ? campaign.stop_on_reply !== false : true;
 
     if (isAutoReplyDetected) {
@@ -707,6 +950,9 @@ export async function processIncomingSupabaseMessage(params: {
       thread_key: threadKey,
       timestamp: Date.now(),
     });
+  }
+
+  {
 
     // 3b. Catch-up backlog guard: ingest into Unibox & stop_on_reply, but NEVER trigger AI/alerts for old backlog
     const maxAgeHours = getReplyAutomationMaxAgeHours();
@@ -807,17 +1053,84 @@ export async function processIncomingSupabaseMessage(params: {
           prospectEmail: matchedLead.leads?.email || fromEmail,
           crmIntent: classification.crm_intent,
           isUnsubscribeIntent: classification.is_unsubscribe_intent,
+          confidence: classification.confidence_score,
+          inboundBody: bodyText || snippet || '',
           isAutoReplyProb: classification.is_auto_reply_prob,
           isHeaderAutoReply: isHeaderAutoReply || isOooText,
           nowIso,
         });
 
+        if (suppressionRes.needsReview) {
+          if (insertedMsgId) {
+            await admin
+              .from('messages')
+              .update({
+                ai_triage_status: 'needs_review',
+                ai_triage_reason: suppressionRes.reviewReason || 'unsubscribe_needs_review',
+              })
+              .eq('id', insertedMsgId);
+          }
+
+          const machineGenerated = isMachineGeneratedInbound({
+            fromEmail,
+            subject,
+            body: bodyText || snippet || '',
+            headers,
+            isAutoReplyProb: classification.is_auto_reply_prob,
+            isBounce,
+          });
+
+          if (!machineGenerated) {
+            await executeReplyAgentForInbound({
+              workspaceId: account.workspace_id,
+              campaignId: matchedLead.campaign_id,
+              campaignName: campaign?.name || null,
+              campaignLeadId: matchedLead.id,
+              leadId: matchedLead.lead_id,
+              prospectEmail: matchedLead.leads?.email || fromEmail,
+              prospectName: [matchedLead.leads?.first_name, matchedLead.leads?.last_name]
+                .filter(Boolean)
+                .join(' '),
+              companyName: matchedLead.leads?.company || null,
+              threadKey,
+              messageKey: insertedMsgId || messageId,
+              preferredAccountId: account.id,
+              subject,
+              inboundBody: bodyText || snippet || '',
+              lastOutboundTouch,
+              triage: classification,
+              priorCrmStatus: matchedLead.crm_status,
+              campaignLeadStatus: matchedLead.status,
+              headers,
+            }).catch(() => {});
+
+            await evaluateAndNotifyInboundReply({
+              workspaceId: account.workspace_id,
+              messageKey: insertedMsgId || messageId,
+              preferredAccountId: account.id,
+              campaignId: matchedLead.campaign_id,
+              campaignName: campaign?.name || null,
+              prospectName: [matchedLead.leads?.first_name, matchedLead.leads?.last_name].filter(Boolean).join(' '),
+              prospectEmail: matchedLead.leads?.email || fromEmail,
+              detectedIntent: matchedLead.crm_status || 'lead',
+              aiSummary: `Needs review: ${suppressionRes.reviewReason || 'ambiguous opt-out'}`,
+              snippet: snippet || bodyText || subject || '',
+              subject,
+              headers,
+              threadKey,
+            }).catch(() => {});
+          }
+
+          return {
+            type: 'replied',
+            leadId: matchedLead.id,
+            campaignId: matchedLead.campaign_id,
+            reason: `Unsubscribe held for human review (${suppressionRes.reviewReason})`,
+          };
+        }
+
         // HARD UNSUBSCRIBE & CAMPAIGN AUTO-SUPPRESSION RULE (unsubscribe, wrong_person, etc.)
-        if (
-          suppressionRes.suppressed ||
-          classification.is_unsubscribe_intent ||
-          classification.crm_intent === 'unsubscribe'
-        ) {
+        if (suppressionRes.suppressed) {
           const finalCrmStatus = suppressionRes.matchedStatus || 'unsubscribe';
           detectedIntentForSubseq = finalCrmStatus;
 
@@ -875,12 +1188,16 @@ export async function processIncomingSupabaseMessage(params: {
           };
         }
 
-        // AUTO-CRM STATUS UPDATE (for non-suppressed intents):
-        const crmToPersist =
+        // AUTO-CRM STATUS UPDATE (for non-suppressed intents, non-downgrading):
+        const rawNextCrm =
           classification.crm_intent === 'wrong_person'
             ? 'wrong_person'
             : classification.detected_intent;
-        if (classification.confidence_score >= aiSettings.classify_confidence_threshold) {
+        const crmToPersist = resolveNextCrmStatus(matchedLead.crm_status, rawNextCrm);
+        if (
+          classification.confidence_score >= aiSettings.classify_confidence_threshold &&
+          crmToPersist !== matchedLead.crm_status
+        ) {
           await admin
             .from('campaign_leads')
             .update({
@@ -896,6 +1213,7 @@ export async function processIncomingSupabaseMessage(params: {
             previous_status: matchedLead.crm_status,
             confidence: classification.confidence_score,
           });
+          matchedLead.crm_status = crmToPersist;
         }
 
         // 4a. Custom AI Reply Agent (passes Stage 1 triage directly)
@@ -919,7 +1237,13 @@ export async function processIncomingSupabaseMessage(params: {
           detectedIntent: classification.detected_intent,
           isUnsubscribeIntent: classification.is_unsubscribe_intent,
           triage: classification,
+          priorCrmStatus: matchedLead.crm_status,
+          campaignLeadStatus: matchedLead.status,
+          audienceGateStats: params.audienceGateStats,
         });
+        if (customAgentRes.handled && syncStats) {
+          syncStats.drafted++;
+        }
 
         // Stage 2 Conditional Gate for Workspace AI Copilot fallback:
         const isActionableForDraft =
@@ -1066,6 +1390,7 @@ export async function runSupabaseReplySync(options?: {
   const admin = createAdminClient();
   let syncError: string | null = null;
   let totalProcessed = 0;
+  const syncStats = createSyncPipelineStats();
 
   try {
     let query = admin
@@ -1107,6 +1432,7 @@ export async function runSupabaseReplySync(options?: {
     let timedOutBudget = false;
     let syncedAccountsCount = 0;
     const autoPausedCampaigns: string[] = [];
+    const audienceGateStats = createAudienceGateStats();
     const details: any[] = [];
     const limit = options?.limitPerAccount || 25;
     const perAccountTimeoutMs = options?.perAccountTimeoutMs ?? 20_000;
@@ -1268,9 +1594,16 @@ export async function runSupabaseReplySync(options?: {
                   bodyHtml: html || null,
                   headers: {
                     'auto-submitted': getHeader('auto-submitted'),
+                    'precedence': getHeader('precedence'),
+                    'x-autoreply': getHeader('x-autoreply'),
+                    'x-autorespond': getHeader('x-autorespond'),
+                    'list-id': getHeader('list-id'),
+                    'list-unsubscribe': getHeader('list-unsubscribe'),
                     'content-type': getHeader('content-type'),
                     'x-failed-recipients': getHeader('x-failed-recipients'),
                   },
+                  audienceGateStats,
+                  syncStats,
                   receivedAt: detail.data.internalDate
                     ? new Date(parseInt(detail.data.internalDate, 10)).toISOString()
                     : new Date().toISOString(),
@@ -1370,6 +1703,7 @@ export async function runSupabaseReplySync(options?: {
                     let references = inReplyTo;
                     let bodyText = '';
                     let bodyHtml = '';
+                    let imapHeaders: Record<string, string | undefined> = {};
 
                     if (msg.source) {
                       try {
@@ -1385,6 +1719,12 @@ export async function runSupabaseReplySync(options?: {
                           references = parsed.references;
                         }
                         if (parsed.from?.text) fromStr = parsed.from.text;
+                        imapHeaders = {
+                          ...extractMinimalHeadersSubset(parsed.headers),
+                          ...(parsed.headers?.get('x-failed-recipients')
+                            ? { 'x-failed-recipients': String(parsed.headers.get('x-failed-recipients')) }
+                            : {}),
+                        };
                       } catch (parseErr) {
                         console.warn(`Failed to parse MIME for msg #${msg.seq}:`, parseErr);
                       }
@@ -1407,6 +1747,9 @@ export async function runSupabaseReplySync(options?: {
                       snippet: bodyText.substring(0, 200) || subject,
                       bodyText: bodyText || subject,
                       bodyHtml: bodyHtml || null,
+                      headers: imapHeaders,
+                      audienceGateStats,
+                      syncStats,
                       receivedAt: receivedAtStr,
                     });
 
@@ -1604,6 +1947,7 @@ export async function runSupabaseReplySync(options?: {
     );
 
     totalProcessed = repliesFound + bouncesFound;
+    syncStats.gate_blocked_by_reason = { ...audienceGateStats.blocked_by_reason };
     await recordJobEvent({
       queue: 'reply_sync',
       state: 'completed',
@@ -1617,6 +1961,7 @@ export async function runSupabaseReplySync(options?: {
       bounces_found: bouncesFound,
       backlog_skipped: backlogSkipped,
       timed_out_budget: timedOutBudget,
+      sync_stats: syncStats,
     });
     return {
       success: true,
@@ -1626,13 +1971,17 @@ export async function runSupabaseReplySync(options?: {
       backlogSkipped,
       timedOutBudget,
       autoPausedCampaigns,
+      audienceGateStats,
+      syncStats,
       details,
     };
   } catch (err: any) {
     syncError = err?.message || 'Sync cycle error';
     throw err;
   } finally {
-    await recordWorkerFinish('reply_sync_worker', totalProcessed, syncError);
+    await recordWorkerFinish('reply_sync_worker', totalProcessed, syncError, {
+      sync_stats: syncStats,
+    });
     delete (globalThis as any)[GLOBAL_SYNC_LOCK_KEY];
   }
 }

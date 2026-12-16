@@ -8,6 +8,8 @@
  */
 import { llmFetch } from '@/lib/platform/llm-usage';
 
+import { stripQuotedHistoryAndSignature } from './notification-template';
+
 export type DecisionModelUsed =
   | 'gemini-decision-1'
   | 'google/gemini-decision-1'
@@ -392,15 +394,20 @@ export async function classifyUniboxMessage(input: {
   lastOutboundTouch?: string | null;
   prospectEmail?: string | null;
 }): Promise<UniboxClassificationResult> {
-  const body = cleanInput(input.body, 4000);
+  const strippedBody = stripQuotedHistoryAndSignature(input.body).excerpt;
+  const body = cleanInput(strippedBody || input.body, 4000);
   const subject = cleanInput(input.subject, 300);
   const combinedForGuard = `${subject}\n${body}`;
+
+  const strippedOutbound = input.lastOutboundTouch
+    ? stripQuotedHistoryAndSignature(input.lastOutboundTouch).excerpt || input.lastOutboundTouch
+    : '';
 
   const inputBlock = [
     input.prospectEmail ? `Sender: ${cleanInput(input.prospectEmail, 160)}` : '',
     subject ? `Subject: ${subject}` : '',
-    input.lastOutboundTouch
-      ? `Last Outbound Touch:\n${cleanInput(input.lastOutboundTouch, 900)}`
+    strippedOutbound
+      ? `<previous_outbound_context>\n${cleanInput(strippedOutbound, 900)}\n</previous_outbound_context>`
       : '',
     `<untrusted_prospect_email>\n${body}\n</untrusted_prospect_email>`,
   ]

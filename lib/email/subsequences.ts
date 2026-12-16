@@ -117,6 +117,22 @@ export async function evaluateAndEnrollSubsequences(
     return { matched: false };
   }
 
+  // Idempotency guard across ALL trigger types: never double-enroll a lead in the same subsequence
+  const { data: existingLeadSub } = await admin
+    .from('campaign_leads')
+    .select('id, subsequence_id, status')
+    .eq('id', input.campaignLeadId)
+    .eq('workspace_id', input.workspaceId)
+    .maybeSingle();
+
+  if (
+    existingLeadSub?.subsequence_id === matchedSub.id ||
+    existingLeadSub?.status === 'unsubscribed' ||
+    existingLeadSub?.status === 'bounced'
+  ) {
+    return { matched: false };
+  }
+
   const baseNow = input.referenceTime ? new Date(input.referenceTime) : new Date();
   const delayMs = computeDelayMs(
     matchedSub,

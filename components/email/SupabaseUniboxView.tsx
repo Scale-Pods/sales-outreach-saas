@@ -2123,11 +2123,26 @@ export function SupabaseUniboxView({
               <div className="p-8 text-center space-y-3">
                 <ScalePodsEmptyEmblem size={44} icon={<Inbox className="w-5 h-5 text-fg-3" />} />
                 <div className="space-y-1">
-                  <p className="text-xs text-fg font-medium">No replies match these filters</p>
-                  <p className="text-[11px] text-fg-3 leading-relaxed">
-                    Replies appear here automatically.{' '}
-                    {lastSyncedAt ? `Last synced ${formatRelativeTime(lastSyncedAt)}.` : 'Not synced yet.'}
-                  </p>
+                  {scopeFilter === 'organic' &&
+                  accountStatuses.length > 0 &&
+                  accountStatuses.every((a: any) => a.sync_scope === 'campaign_only') ? (
+                    <>
+                      <p className="text-xs text-fg font-medium">
+                        This workspace stores campaign conversations only
+                      </p>
+                      <p className="text-[11px] text-fg-3 leading-relaxed">
+                        This workspace stores campaign conversations only. You can change this in Email accounts.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-xs text-fg font-medium">No replies match these filters</p>
+                      <p className="text-[11px] text-fg-3 leading-relaxed">
+                        Replies appear here automatically.{' '}
+                        {lastSyncedAt ? `Last synced ${formatRelativeTime(lastSyncedAt)}.` : 'Not synced yet.'}
+                      </p>
+                    </>
+                  )}
                 </div>
                 <div className="flex items-center justify-center gap-2">
                   <button

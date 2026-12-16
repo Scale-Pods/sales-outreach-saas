@@ -327,7 +327,7 @@ export interface DeliveryPipelineDeps {
   retryDelayMs?: (attempt: number) => number;
 }
 
-function defaultSupabasePipelineDeps(admin: ReturnType<typeof createAdminClient>): DeliveryPipelineDeps {
+export function defaultSupabasePipelineDeps(admin: ReturnType<typeof createAdminClient>): DeliveryPipelineDeps {
   return {
     async reserveOutboxRow(payload) {
       const { data: inserted, error } = await admin
