@@ -309,20 +309,11 @@ RULES:
         promptTokens = data?.usage?.prompt_tokens ?? null;
         completionTokens = data?.usage?.completion_tokens ?? null;
       } else {
-        modelUsed = 'gemini-1.5-flash';
-        const response = await llmFetch({ feature: 'email.reply_draft', workspaceId })(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ role: 'user', parts: [{ text: prompt }] }],
-              generationConfig: { temperature: 0.3, maxOutputTokens: 200 },
-            }),
-          }
-        );
-
-        const data = await response.json();
-        suggestedBody = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+        const gem = await generateGeminiDraft(prompt, llmFetch({ feature: 'email.reply_draft', workspaceId }));
+        suggestedBody = gem.text;
+        modelUsed = gem.model;
+        promptTokens = gem.promptTokens;
+        completionTokens = gem.completionTokens;
       }
 
       if (!suggestedBody) {
@@ -430,4 +421,62 @@ export function workspaceAutopilotBlocker(params: {
 export function workspaceAutopilotSendAt(now: number = Date.now(), rand: () => number = Math.random): string {
   const minutes = 4 + Math.floor(rand() * 6);
   return new Date(now + minutes * 60_000).toISOString();
+}
+
+
+/**
+ * Gemini models for reply drafts, newest cheap model first. gemini-1.5-flash
+ * (used before) was shut down by Google, so Gemini-only workspaces silently got
+ * the canned template on every draft. REPLY_DRAFT_GEMINI_MODEL pins one.
+ */
+export function getDraftGeminiCandidates(): string[] {
+  const pinned = (process.env.REPLY_DRAFT_GEMINI_MODEL || '').trim();
+  const defaults = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+  if (/^gemini-[a-z0-9.-]+$/.test(pinned)) return [pinned, ...defaults.filter((m) => m !== pinned)];
+  return defaults;
+}
+
+type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+
+export async function generateGeminiDraft(
+  prompt: string,
+  fetchImpl: FetchLike
+): Promise<{ text: string; model: string; promptTokens: number | null; completionTokens: number | null }> {
+  const candidates = getDraftGeminiCandidates();
+  for (let i = 0; i < candidates.length; i++) {
+    const m = candidates[i];
+    const response = await fetchImpl(
+      `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${process.env.GEMINI_API_KEY}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        // No temperature: Gemini 3.5+ ignores it and later models reject it.
+        // Thinking stays at the default "minimal" level; the cap leaves room for it.
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { maxOutputTokens: 400 },
+        }),
+      }
+    );
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => '');
+      const isModelMissing = response.status === 404 || /not found|not supported|NOT_FOUND/i.test(errBody);
+      if (isModelMissing && i < candidates.length - 1) continue;
+      throw new Error(`Gemini API returned status ${response.status}`);
+    }
+    const data: any = await response.json();
+    const parts: any[] = data?.candidates?.[0]?.content?.parts || [];
+    const text = parts
+      .filter((p) => p && !p.thought && typeof p.text === 'string')
+      .map((p) => p.text)
+      .join('')
+      .trim();
+    return {
+      text,
+      model: m,
+      promptTokens: data?.usageMetadata?.promptTokenCount ?? null,
+      completionTokens: data?.usageMetadata?.candidatesTokenCount ?? null,
+    };
+  }
+  throw new Error('No Gemini draft model available');
 }
