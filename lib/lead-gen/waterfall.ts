@@ -287,6 +287,8 @@ export interface RunLeadGenWaterfallOptions {
   byokOverrides?: Partial<Record<LeadGenProviderId, string | null | undefined>>;
   store?: LeadGenStore;
   circuitBreaker?: LeadGenCircuitBreaker;
+  /** When aborted (e.g. the user pressed Stop and the request closed), no further providers are asked. */
+  signal?: AbortSignal;
 }
 
 export async function runLeadGenWaterfall(
@@ -320,6 +322,7 @@ export async function runLeadGenWaterfall(
   try {
     for (const provider of providers) {
       if (uniqueLeads.length >= targetCount) break;
+      if (options.signal?.aborted) break;
 
       const needed = targetCount - uniqueLeads.length;
 

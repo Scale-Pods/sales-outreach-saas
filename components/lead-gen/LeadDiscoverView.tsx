@@ -1,6 +1,6 @@
 'use client';
 
-import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Award,
@@ -828,8 +828,17 @@ export function LeadDiscoverView() {
   const canPage =
     mode === 'mock' || selectedProviderOrder.some((id) => PAGEABLE_PROVIDERS.includes(id));
 
+  // Lets a free preview search be stopped partway. Paid searches can't be stopped,
+  // because leads already paid for would be lost before they are shown.
+  const searchAbortRef = useRef<AbortController | null>(null);
+  function handleStopSearch() {
+    searchAbortRef.current?.abort();
+  }
+
   async function handleSearch(nextPage: number = 1) {
     const isMore = nextPage > 1;
+    const ctrl = new AbortController();
+    searchAbortRef.current = ctrl;
     if (isMore) setLoadingMore(true);
     else setSearching(true);
     setErrorMsg(null);
@@ -839,6 +848,7 @@ export function LeadDiscoverView() {
     try {
       const res = await fetch('/api/lead-gen/search', {
         method: 'POST',
+        signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mode,
@@ -879,8 +889,13 @@ export function LeadDiscoverView() {
       }
       setSearchPage(nextPage);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Lead discovery failed');
+      if (err?.name === 'AbortError') {
+        setBannerMsg('Search stopped. No more providers were asked.');
+      } else {
+        setErrorMsg(err?.message || 'Lead discovery failed');
+      }
     } finally {
+      if (searchAbortRef.current === ctrl) searchAbortRef.current = null;
       if (isMore) setLoadingMore(false);
       else setSearching(false);
     }
@@ -1623,8 +1638,17 @@ export function LeadDiscoverView() {
             className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 px-4 py-2.5 text-xs font-medium text-white transition-colors"
           >
             {searching ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-            <span>{searching ? 'Running Waterfall...' : 'Search ICP Leads'}</span>
+            <span>{searching ? 'Searching...' : 'Search leads'}</span>
           </button>
+          {searching && (revealMode === 'preview' || mode !== 'live') && (
+            <button
+              type="button"
+              onClick={handleStopSearch}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-surface-2 border border-tint/[0.08] hover:bg-tint/[0.1] px-4 py-2 text-xs font-medium text-fg transition-colors"
+            >
+              Stop search
+            </button>
+          )}
         </aside>
 
         {/* Right Results & Direct Preview Panel */}
@@ -2026,7 +2050,7 @@ export function LeadDiscoverView() {
 
             {!result ? (
               <div className="py-12 text-center text-xs text-fg-3 border border-tint/[0.08] rounded-lg">
-                Use natural language or manual ICP filters on the left, then click <strong className="text-fg-2">Search ICP Leads</strong>.
+                Use natural language or manual ICP filters on the left, then click <strong className="text-fg-2">Search leads</strong>.
               </div>
             ) : visibleLeads.length === 0 ? (
               <div className="py-10 text-center text-xs text-fg-3 border border-tint/[0.08] rounded-lg">

@@ -145,6 +145,7 @@ export async function POST(request: NextRequest) {
       providerOrder: effectiveOrder,
       providers: mockProviders,
       store,
+      signal: request.signal,
     });
 
     let finalLeads = result.leads;
