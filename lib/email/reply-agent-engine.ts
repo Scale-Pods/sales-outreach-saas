@@ -917,6 +917,7 @@ export async function executeReplyAgentForInbound(
       subject: input.subject,
       lastOutboundTouch: input.lastOutboundTouch,
       prospectEmail: input.prospectEmail,
+      fromEmail: input.prospectEmail,
     }));
 
   const classifierTokens = triage.input_tokens || 0;
@@ -1072,7 +1073,7 @@ export async function executeReplyAgentForInbound(
   const isNegativeBranch =
     triage.is_unsubscribe_intent ||
     Boolean(input.isUnsubscribeIntent) ||
-    ['unsubscribe', 'not_interested', 'wrong_person'].includes(intentLower);
+    ['unsubscribe', 'not_interested', 'wrong_person', 'no_longer_at_company'].includes(intentLower);
 
   if (isAutoReplyBranch || isOooBranch || isNegativeBranch) {
     const outcome: ReplyAgentExecutionResult['outcome'] = isOooBranch

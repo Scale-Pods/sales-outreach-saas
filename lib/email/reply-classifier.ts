@@ -14,8 +14,10 @@
 import { llmFetch } from '@/lib/platform/llm-usage';
 
 import { stripQuotedHistoryAndSignature } from './notification-template';
+import { detectSystemMail, isNoLongerAtCompany } from './system-mail';
+import { getDecisionModelCandidates, toOpenRouterModel, type GeminiDecisionModel, type OpenRouterDecisionModel } from './decision-models';
 
-export const DEFAULT_REPLY_CLASSIFIER_MODEL = 'gemini-decision-1';
+export const DEFAULT_REPLY_CLASSIFIER_MODEL = 'gemini-decision-2';
 
 export function getConfiguredClassifierModel(): string {
   return process.env.REPLY_AGENT_CLASSIFIER_MODEL?.trim() || DEFAULT_REPLY_CLASSIFIER_MODEL;
@@ -30,6 +32,7 @@ export type TriageIntent =
   | 'not_interested'
   | 'unsubscribe'
   | 'wrong_person'
+  | 'no_longer_at_company'
   | 'lead';
 
 export type LegacyCrmIntent =
@@ -47,6 +50,8 @@ export interface ClassifyInboundContext {
   subject?: string | null;
   lastOutboundTouch?: string | null;
   prospectEmail?: string | null;
+  /** Actual From address of the inbound mail; used to skip system notices. */
+  fromEmail?: string | null;
 }
 
 export interface InboundTriageResult {
@@ -56,7 +61,7 @@ export interface InboundTriageResult {
   is_auto_reply_prob: number;
   needs_escalation_prob: number;
   urgency_score: number;
-  classifier_model: 'gemini-decision-1' | 'google/gemini-decision-1' | 'gpt-6-luna' | 'gpt-4o-mini' | 'heuristic';
+  classifier_model: GeminiDecisionModel | OpenRouterDecisionModel | 'gpt-6-luna' | 'gpt-4o-mini' | 'heuristic';
   input_tokens: number;
   // Compatible fields for existing callers (/api/email/ai/classify, supabase-reply-sync)
   detected_intent: LegacyCrmIntent;
@@ -74,6 +79,7 @@ export const TRIAGE_INTENT_OPTIONS: readonly TriageIntent[] = [
   'not_interested',
   'unsubscribe',
   'wrong_person',
+  'no_longer_at_company',
   'lead',
 ] as const;
 
@@ -93,7 +99,9 @@ const CRM_INTENT_CRITERIA: Record<TriageIntent, string> = {
   unsubscribe:
     'Prospect explicitly requests removal or opt-out (e.g., unsubscribe, remove me, stop emailing me, take me off your list, do not contact).',
   wrong_person:
-    'Recipient states they are not the right contact, moved roles, or left the organization.',
+    'Recipient still works there but says they are not the right contact or points to a colleague.',
+  no_longer_at_company:
+    'Reply says the person has left the company, no longer works there, or the mailbox is no longer monitored.',
   lead:
     'Neutral, very short ambiguous acknowledgment, or unclassifiable human reply needing general review.',
 };
@@ -121,6 +129,7 @@ export function mapTriageIntentToLegacyIntent(intent: TriageIntent): LegacyCrmIn
     case 'out_of_office':
       return 'out_of_office';
     case 'wrong_person':
+    case 'no_longer_at_company':
       return 'wrong_person';
     case 'not_interested':
     case 'unsubscribe':
@@ -133,6 +142,7 @@ export function mapTriageIntentToLegacyIntent(intent: TriageIntent): LegacyCrmIn
 }
 
 export function mapTriageIntentToCrmStatus(intent: TriageIntent): string {
+  if (intent === 'no_longer_at_company') return 'wrong_person';
   if (VALID_CAMPAIGN_LEAD_CRM_STATUSES.has(intent)) return intent;
   return mapTriageIntentToLegacyIntent(intent);
 }
@@ -152,6 +162,24 @@ function clampUrgency(val: unknown, fallback = 0): number {
 function normalizeIntent(val: unknown): TriageIntent {
   const s = String(val || '').trim().toLowerCase() as TriageIntent;
   return TRIAGE_INTENT_OPTIONS.includes(s) ? s : 'lead';
+}
+
+/** Mail not written by the prospect: no intent, no draft, no suppression, no model call. */
+export function systemNoticeTriage(reason: string): InboundTriageResult {
+  return {
+    crm_intent: 'lead',
+    confidence: 0.99,
+    probabilities: { lead: 0.99 },
+    is_auto_reply_prob: 1,
+    needs_escalation_prob: 0,
+    urgency_score: 0,
+    classifier_model: 'heuristic',
+    input_tokens: 0,
+    detected_intent: 'lead',
+    confidence_score: 0.99,
+    is_unsubscribe_intent: false,
+    reasoning: `${reason}; not a prospect reply, so no draft or status change.`,
+  };
 }
 
 export function heuristicTriageReply(context: {
@@ -225,8 +253,25 @@ export function heuristicTriageReply(context: {
     };
   }
 
+  if (isNoLongerAtCompany(combined)) {
+    return {
+      crm_intent: 'no_longer_at_company',
+      confidence: 0.9,
+      probabilities: { no_longer_at_company: 0.9, wrong_person: 0.1 },
+      is_auto_reply_prob: 0.5,
+      needs_escalation_prob: 0.05,
+      urgency_score: 0.15,
+      classifier_model: 'heuristic',
+      input_tokens: 0,
+      detected_intent: 'wrong_person',
+      confidence_score: 0.9,
+      is_unsubscribe_intent: false,
+      reasoning: 'Contact has left the company.',
+    };
+  }
+
   if (
-    /\b(wrong\s+person|not\s+the\s+right\s+person|no\s+longer\s+(?:at|with)|left\s+the\s+company|reach\s+out\s+to)\b/i.test(
+    /\b(wrong\s+person|not\s+the\s+right\s+person|reach\s+out\s+to)\b/i.test(
       combined
     )
   ) {
@@ -413,6 +458,11 @@ function buildDecisionsPayload(inputText: string, model: string) {
   };
 }
 
+function extractProspectText(inputText: string): string {
+  const m = inputText.match(/<untrusted_prospect_email>([\s\S]*?)<\/untrusted_prospect_email>/i);
+  return m ? m[1] : inputText;
+}
+
 async function callGeminiDecisions(
   inputText: string,
   geminiKey: string | undefined,
@@ -421,7 +471,7 @@ async function callGeminiDecisions(
   const tryEndpoint = async (
     url: string,
     headers: Record<string, string>,
-    modelName: 'gemini-decision-1' | 'google/gemini-decision-1'
+    modelName: GeminiDecisionModel | OpenRouterDecisionModel
   ): Promise<InboundTriageResult | null> => {
     const res = await llmFetch({ feature: 'email.reply_classifier' })(url, {
       method: 'POST',
@@ -458,22 +508,32 @@ async function callGeminiDecisions(
         0
     );
 
-    // Out-of-scope & hard unsubscribe safety guards
+    // Out-of-scope & hard unsubscribe safety guards. The keyword check reads
+    // only the prospect's own text, never our previous outbound context.
+    const prospectText = extractProspectText(inputText);
     const rawUnsub =
       crmIntent === 'unsubscribe' ||
       (Number(probabilities.unsubscribe || 0) >= 0.45) ||
       /\b(unsubscribe|remove\s+me|take\s+me\s+off|stop\s+emailing|opt\s*out|do\s+not\s+contact)\b/i.test(
-        inputText
+        prospectText
       );
+    const leftCompany =
+      !rawUnsub &&
+      ['wrong_person', 'out_of_office', 'lead', 'no_longer_at_company'].includes(crmIntent) &&
+      isNoLongerAtCompany(prospectText);
 
     if (rawUnsub) {
       crmIntent = 'unsubscribe';
+    } else if (leftCompany) {
+      crmIntent = 'no_longer_at_company';
     } else if (isAutoReplyProb >= 0.75 && crmIntent === 'lead') {
       crmIntent = 'out_of_office';
     }
 
     const detectedIntent: LegacyCrmIntent = rawUnsub
       ? 'not_interested'
+      : crmIntent === 'no_longer_at_company'
+      ? 'wrong_person'
       : isAutoReplyProb >= 0.75
       ? 'out_of_office'
       : mapTriageIntentToLegacyIntent(crmIntent);
@@ -496,33 +556,39 @@ async function callGeminiDecisions(
     };
   };
 
+  const models = getDecisionModelCandidates();
+
   if (geminiKey) {
-    try {
-      return await tryEndpoint(
-        'https://generativelanguage.googleapis.com/v1beta/decisions',
-        {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': geminiKey,
-        },
-        'gemini-decision-1'
-      );
-    } catch (err: any) {
-      console.warn('Gemini Decisions API v1beta failed:', err?.message || err);
+    for (const model of models) {
+      try {
+        return await tryEndpoint(
+          'https://generativelanguage.googleapis.com/v1beta/decisions',
+          {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': geminiKey,
+          },
+          model
+        );
+      } catch (err: any) {
+        console.warn(`Gemini Decisions API v1beta (${model}) failed:`, err?.message || err);
+      }
     }
   }
 
   if (openRouterKey) {
-    try {
-      return await tryEndpoint(
-        'https://openrouter.ai/api/v1/decisions',
-        {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${openRouterKey}`,
-        },
-        'google/gemini-decision-1'
-      );
-    } catch (err: any) {
-      console.warn('OpenRouter gemini-decision-1 failed:', err?.message || err);
+    for (const model of models) {
+      try {
+        return await tryEndpoint(
+          'https://openrouter.ai/api/v1/decisions',
+          {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${openRouterKey}`,
+          },
+          toOpenRouterModel(model)
+        );
+      } catch (err: any) {
+        console.warn(`OpenRouter ${model} failed:`, err?.message || err);
+      }
     }
   }
 
@@ -667,6 +733,13 @@ Return ONLY valid JSON with:
 export async function classifyInboundReply(
   context: ClassifyInboundContext
 ): Promise<InboundTriageResult> {
+  const system = detectSystemMail({
+    fromEmail: context.fromEmail,
+    subject: context.subject,
+    body: context.inboundBody,
+  });
+  if (system.isSystem) return systemNoticeTriage(system.reason || 'System notice');
+
   const safeInput = buildSanitizedInputText(context);
 
   if (process.env.AI_TEST_MOCK === 'true') {

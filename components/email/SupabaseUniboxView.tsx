@@ -176,6 +176,25 @@ const CRM_STATUS_CONFIG: Record<
   lost: { label: 'Lost', color: 'text-fg-3', bg: 'bg-surface/60', border: 'border-tint/[0.16]', icon: XCircle },
 };
 
+const INTENT_LABELS: Record<string, string> = {
+  interested: 'Interested',
+  meeting_booked: 'Meeting booked',
+  question: 'Question',
+  objection: 'Objection',
+  out_of_office: 'Out of office',
+  not_interested: 'Not interested',
+  unsubscribe: 'Unsubscribe',
+  wrong_person: 'Wrong person',
+  no_longer_at_company: 'No longer at company',
+  newsletter_or_system: 'System notice',
+  lead: 'Needs review',
+};
+
+function intentLabel(value: string | null | undefined): string {
+  if (!value) return '';
+  return INTENT_LABELS[value] || String(value).replace(/_/g, ' ');
+}
+
 function formatRelativeTime(dateString: string): string {
   try {
     const date = new Date(dateString);
@@ -1415,7 +1434,7 @@ export function SupabaseUniboxView({
           type: 'success',
           message:
             data.triaged > 0
-              ? `Triaged ${data.triaged} campaign thread(s) with gemini-decision-1.`
+              ? `Sorted ${data.triaged} campaign repl${data.triaged === 1 ? 'y' : 'ies'} with AI.`
               : data.message || 'All campaign replies are already triaged.',
         });
         fetchThreads(undefined, true);
@@ -1834,7 +1853,7 @@ export function SupabaseUniboxView({
                 type="button"
                 onClick={handleBatchTriageUntriaged}
                 disabled={isBatchTriaging}
-                title="Triage untriaged campaign replies via Gemini Decision 1"
+                title="Use AI to sort campaign replies that have no label yet"
                 className="px-2 py-1 rounded-md border border-emerald-500/30 bg-success/10 hover:bg-success/10 text-success text-[10px] font-medium inline-flex items-center gap-1 transition-colors disabled:opacity-50"
               >
                 {isBatchTriaging ? (
@@ -2786,14 +2805,14 @@ export function SupabaseUniboxView({
                         <span className="text-xs font-semibold text-fg">AI Copilot Draft Ready</span>
                         {pendingDraft.detected_intent && (
                           <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-success/10 text-success border border-emerald-500/30">
-                            {pendingDraft.detected_intent}
+                            {intentLabel(pendingDraft.detected_intent)}
                             {typeof pendingDraft.confidence_score === 'number'
                               ? ` · ${(pendingDraft.confidence_score * 100).toFixed(0)}% confidence`
                               : ''}
                           </span>
                         )}
                         <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-brand/10 text-brand border border-blue-500/25">
-                          {pendingDraft.classifier_model || 'gemini-decision-1'}
+                          {pendingDraft.classifier_model || 'AI'}
                         </span>
                         {pendingDraft.draft_model && (
                           <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-surface text-fg-2 border border-tint/[0.08]">
@@ -3172,7 +3191,7 @@ export function SupabaseUniboxView({
                     const modelVal =
                       triage?.classifier_model ||
                       pendingDraft?.classifier_model ||
-                      (confVal !== null ? 'gemini-decision-1' : null);
+                      null;
                     const isCampaignLinked =
                       threadContext.is_campaign_linked ??
                       Boolean(threadContext.campaign || threadContext.campaign_lead);
@@ -3189,7 +3208,7 @@ export function SupabaseUniboxView({
                             disabled={isTriagingThread || !isCampaignLinked}
                             title={
                               isCampaignLinked
-                                ? 'Analyze thread via Gemini Decision 1'
+                                ? 'Ask AI to label this reply (interested, out of office, unsubscribe and so on)'
                                 : 'Campaign-linked lead required for AI triage'
                             }
                             className="px-2 py-0.5 rounded bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 text-brand text-[10px] font-medium inline-flex items-center gap-1 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
@@ -3217,15 +3236,28 @@ export function SupabaseUniboxView({
                           <div className="space-y-1">
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-fg-3">Intent:</span>
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-success/10 text-success border border-emerald-500/25">
-                                {String(intentVal).replace(/_/g, ' ')}
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                                  intentVal === 'newsletter_or_system'
+                                    ? 'bg-surface-3/60 text-fg-3 border-tint/[0.12]'
+                                    : 'bg-success/10 text-success border-emerald-500/25'
+                                }`}
+                                title={
+                                  intentVal === 'newsletter_or_system'
+                                    ? 'Sent by a system (bounce, account or security alert, or no-reply notice), not by the prospect. No draft is written and the lead is not changed.'
+                                    : intentVal === 'no_longer_at_company'
+                                    ? 'The contact has left the company. The lead is marked Wrong person so the sequence stops.'
+                                    : undefined
+                                }
+                              >
+                                {intentLabel(String(intentVal))}
                               </span>
                             </div>
                             {confVal !== null && (
                               <div className="flex flex-wrap items-center justify-between gap-1.5">
                                 <span className="text-fg-3">Confidence:</span>
                                 <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-success/10 text-success border border-emerald-500/25">
-                                  {Math.round(confVal * 100)}% conf · {modelVal || 'gemini-decision-1'}
+                                  {Math.round(confVal * 100)}% sure{modelVal ? ` · ${modelVal}` : ''}
                                 </span>
                               </div>
                             )}

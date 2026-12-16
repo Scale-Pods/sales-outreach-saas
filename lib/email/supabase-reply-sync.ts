@@ -56,6 +56,7 @@ import {
   isPlatformSystemMailer,
 } from './reply-suppression';
 import { classifyUniboxMessage } from './decision-engine';
+import { detectSystemMail } from './system-mail';
 import { assertSafeMailServerHost } from './ssrf';
 import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
 import { logger } from './logger';
@@ -546,6 +547,12 @@ export async function processIncomingSupabaseMessage(params: {
     bodyHtml: bodyHtml || '',
   });
   const isBounce = bounceInfo.isBounce;
+  // Account/security notices and no-reply mail are not prospect replies: they
+  // get no AI triage, no draft, no suppression and no status change.
+  const systemMail = isBounce
+    ? null
+    : detectSystemMail({ fromEmail, subject, body: bodyText || snippet || '' });
+  const isSystemMail = Boolean(systemMail?.isSystem);
 
   const matchedLead = await findMatchingSupabaseLead(admin, account.workspace_id, {
     fromEmail,
@@ -708,7 +715,7 @@ export async function processIncomingSupabaseMessage(params: {
       ? await findMatchingReplyAgent(account.workspace_id, null)
       : null;
 
-    if (leadBaseRow && leadBaseAgent && !isBounce) {
+    if (leadBaseRow && leadBaseAgent && !isBounce && !isSystemMail) {
       const { count: outCount } = await admin
         .from('messages')
         .select('id', { count: 'exact', head: true })
@@ -775,9 +782,10 @@ export async function processIncomingSupabaseMessage(params: {
   // (active, paused, or completed) that have not already been triaged (`triaged_at IS NULL`),
   // while excluding purely organic / non-campaign emails.
   let preSyncTriage: Awaited<ReturnType<typeof classifyUniboxMessage>> | null = null;
-  if (!isBounce && insertedMsgId && !existingTriagedAt && matchedLead.campaign_id) {
+  if (!isBounce && !isSystemMail && insertedMsgId && !existingTriagedAt && matchedLead.campaign_id) {
     try {
       preSyncTriage = await classifyUniboxMessage({
+        fromEmail,
         prospectEmail: matchedLead.leads?.email || fromEmail,
         subject,
         body: safeBodyText || snippet || subject || '',
@@ -888,6 +896,33 @@ export async function processIncomingSupabaseMessage(params: {
       leadId: matchedLead.id,
       campaignId: matchedLead.campaign_id,
       reason: bounceInfo.reason || 'DSN Hard Bounce recorded',
+    };
+  }
+
+  // 2b. System notice (account/security alert, no-reply notification): keep it
+  // in the Unibox, label it, and stop here.
+  if (isSystemMail) {
+    if (insertedMsgId) {
+      await admin
+        .from('messages')
+        .update({
+          detected_intent: 'newsletter_or_system',
+          ai_confidence: 0.99,
+          classifier_model: 'heuristic',
+          triaged_at: nowIso,
+          ai_triage_reason: systemMail?.reason || 'System notice',
+        })
+        .eq('id', insertedMsgId);
+    }
+    if (syncStats) {
+      syncStats.prefiltered_by_reason.system_notice =
+        (syncStats.prefiltered_by_reason.system_notice || 0) + 1;
+    }
+    return {
+      type: 'ignored',
+      leadId: matchedLead.id,
+      campaignId: matchedLead.campaign_id,
+      reason: systemMail?.reason || 'System notice',
     };
   }
 
@@ -1031,11 +1066,7 @@ export async function processIncomingSupabaseMessage(params: {
               is_auto_reply_prob: preSyncTriage.is_auto_reply_prob,
               needs_escalation_prob: preSyncTriage.needs_escalation_prob,
               urgency_score: preSyncTriage.urgency_score,
-              classifier_model: (preSyncTriage.classifier_model === 'gpt-6-luna' ||
-              preSyncTriage.classifier_model === 'google/gemini-decision-1' ||
-              preSyncTriage.classifier_model === 'heuristic'
-                ? preSyncTriage.classifier_model
-                : 'gemini-decision-1') as any,
+              classifier_model: preSyncTriage.classifier_model as any,
               input_tokens: preSyncTriage.input_tokens,
               detected_intent: (preSyncTriage.legacy_crm_status === 'unsubscribe'
                 ? 'not_interested'
@@ -1048,6 +1079,7 @@ export async function processIncomingSupabaseMessage(params: {
               workspaceId: account.workspace_id,
               inboundBody: bodyText || snippet || subject || '',
               subject,
+              fromEmail,
               lastOutboundTouch,
               prospectEmail: matchedLead.leads?.email || fromEmail,
             });
@@ -1280,6 +1312,7 @@ export async function processIncomingSupabaseMessage(params: {
           const { count: autoSentCount } = await admin
             .from('ai_reply_drafts')
             .select('id', { count: 'exact', head: true })
+            .eq('workspace_id', account.workspace_id)
             .eq('thread_key', threadKey)
             .eq('status', 'auto_sent');
 
