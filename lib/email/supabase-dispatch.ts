@@ -215,18 +215,29 @@ export function pickVariant(variants: any[]): any {
   }
   if (variants.length === 1) return variants[0];
 
-  const totalWeight = variants.reduce((sum, v) => sum + (v.weight > 0 ? v.weight : 50), 0);
+  // A missing / invalid weight defaults to 50. An explicit 0 turns the variant off,
+  // unless every variant is 0, in which case they share traffic equally.
+  const weightOf = (v: any): number => {
+    const n = Number(v?.weight);
+    if (v?.weight === null || v?.weight === undefined || v?.weight === '' || !Number.isFinite(n)) return 50;
+    return n > 0 ? n : 0;
+  };
+  const weights = variants.map(weightOf);
+  const allZero = weights.every((w) => w === 0);
+  const effective = allZero ? weights.map(() => 1) : weights;
+  const totalWeight = effective.reduce((sum, w) => sum + w, 0);
   let randomVal = Math.random() * totalWeight;
 
-  for (const v of variants) {
-    const weight = v.weight > 0 ? v.weight : 50;
-    if (randomVal <= weight) {
-      return v;
+  for (let i = 0; i < variants.length; i++) {
+    const weight = effective[i];
+    if (weight <= 0) continue;
+    if (randomVal < weight) {
+      return variants[i];
     }
     randomVal -= weight;
   }
 
-  return variants[0];
+  return variants[effective.findIndex((w) => w > 0)] ?? variants[0];
 }
 
 /**
@@ -378,6 +389,13 @@ export async function runDispatchPass(
 
     if (!campaigns || campaigns.length === 0) {
       return result;
+    }
+
+    // Shuffle so that, when a tick runs out of time, the same campaigns are not always
+    // the ones left behind (the query has no ORDER BY and returns a stable order).
+    for (let i = campaigns.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [campaigns[i], campaigns[j]] = [campaigns[j], campaigns[i]];
     }
 
     // 3. Process each active campaign independently so one workspace/campaign error cannot halt others
