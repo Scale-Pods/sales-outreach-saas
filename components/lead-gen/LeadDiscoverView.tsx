@@ -54,6 +54,7 @@ import { mergeLeadBatches } from '@/lib/lead-gen/merge';
 import { MAX_SEARCH_PAGE, PAGEABLE_PROVIDERS } from '@/lib/lead-gen/filter-resolver';
 import { formatDiscoveredLeadsCsv, formatDiscoveredLeadsJson } from '@/lib/lead-gen/export';
 import { sanitizeIcpFilters } from '@/lib/lead-gen/filter-resolver';
+import { describeProviderCoverage, filtersIgnoredByAll } from '@/lib/lead-gen/provider-coverage';
 import { buildPreviewLinks } from '@/lib/lead-gen/preview-links';
 import { asCleanString } from '@/lib/lead-gen/taxonomy';
 import type {
@@ -691,6 +692,15 @@ export function LeadDiscoverView() {
     return active.length > 0 ? active : ['apollo', 'hunter', 'pdl'];
   }, [enabledProviders]);
 
+  const coverageNotes = useMemo(
+    () => (mode === 'live' ? describeProviderCoverage(canonicalFilters, selectedProviderOrder) : []),
+    [mode, canonicalFilters, selectedProviderOrder]
+  );
+  const unusedFilters = useMemo(
+    () => (mode === 'live' ? filtersIgnoredByAll(canonicalFilters, selectedProviderOrder) : []),
+    [mode, canonicalFilters, selectedProviderOrder]
+  );
+
   const runEstimate = useMemo(
     () => (mode === 'mock' ? null : estimateRunCredits(selectedProviderOrder, revealMode, targetCount)),
     [mode, selectedProviderOrder, revealMode, targetCount]
@@ -764,8 +774,11 @@ export function LeadDiscoverView() {
       if (f.revealMode) setRevealMode(f.revealMode);
       if (typeof f.limit === 'number') setTargetCount(f.limit);
 
-      const warn = Array.isArray(json.warnings) && json.warnings.length > 0 ? ` · ${json.warnings[0]}` : '';
-      setNlStatusMsg(`Populated via ${json.model || 'gpt-6-luna'}${warn}`);
+      setNlStatusMsg(
+        json.model === 'heuristic'
+          ? 'Filters filled in with a basic keyword match. Check them before searching.'
+          : 'Filters filled in from your description. Check them before searching.'
+      );
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to parse natural-language filters');
     } finally {
@@ -1199,10 +1212,10 @@ export function LeadDiscoverView() {
             className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-surface-2 border border-blue-500/40 hover:border-blue-400 disabled:opacity-50 px-3.5 py-2 text-xs font-medium text-brand transition-colors shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${parsingNl ? 'animate-spin' : ''}`} />
-            <span>{parsingNl ? 'Parsing...' : 'Generate Filters (GPT-6 Luna)'}</span>
+            <span>{parsingNl ? 'Filling in...' : 'Fill filters from description'}</span>
           </button>
         </div>
-        {nlStatusMsg && <div className="text-[11px] font-mono text-success">{nlStatusMsg}</div>}
+        {nlStatusMsg && <div className="text-[11px] text-success">{nlStatusMsg}</div>}
       </section>
 
       {/* Split: Left ICP Filter Sidebar + Right Results & Preview Panel */}
@@ -1542,6 +1555,21 @@ export function LeadDiscoverView() {
               align="end"
             />
           </div>
+
+          {coverageNotes.length > 0 && (
+            <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 px-2.5 py-2 text-[11px] text-warning space-y-0.5" aria-live="polite">
+              {unusedFilters.length > 0 && (
+                <p className="font-medium">
+                  None of your chosen providers can filter by {unusedFilters.join(', ')}, so {unusedFilters.length === 1 ? 'it' : 'they'} won't narrow the results.
+                </p>
+              )}
+              {coverageNotes.map((n) => (
+                <p key={n.provider}>
+                  {n.providerName} doesn't use: {n.ignored.join(', ')}.
+                </p>
+              ))}
+            </div>
+          )}
 
           <button
             type="button"

@@ -1,0 +1,117 @@
+import type { CanonicalIcpFilters, LeadGenProviderId } from '@/lib/lead-gen/types';
+
+/** Filters a user can set in Lead Discovery, with the name shown in the UI. */
+export const FILTER_LABELS = {
+  titles: 'job titles',
+  excludeTitles: 'excluded titles',
+  seniorities: 'seniority',
+  departments: 'departments',
+  personLocations: 'person location',
+  companyLocations: 'company location',
+  industries: 'industries',
+  keywords: 'keywords',
+  excludeKeywords: 'excluded keywords',
+  companyNames: 'company names',
+  companyDomains: 'company domains',
+  companySize: 'company size',
+  companyType: 'company type',
+  technologies: 'technologies',
+  revenueRange: 'revenue range',
+  fundingStage: 'funding stage',
+  yearFoundedMin: 'founded year',
+  yearFoundedMax: 'founded year',
+  emailStatus: 'email status',
+  hasPhone: 'has phone',
+} as const;
+
+export type CoverageFilterKey = keyof typeof FILTER_LABELS;
+
+/**
+ * Filters each provider's search request does NOT use. Kept in step with the
+ * payload builders in filter-resolver.ts by scripts/verify_provider_coverage.cjs,
+ * which sets each filter alone and checks whether the request changes.
+ * Prospeo gets locations through resolved location options, so they count as used.
+ */
+export const PROVIDER_IGNORED_FILTERS: Record<
+  Exclude<LeadGenProviderId, 'mock'>,
+  CoverageFilterKey[]
+> = {
+  apollo: [
+    'departments',
+    'excludeKeywords',
+    'companyType',
+    'technologies',
+    'revenueRange',
+    'fundingStage',
+    'yearFoundedMin',
+    'yearFoundedMax',
+    'hasPhone',
+  ],
+  hunter: ['excludeTitles', 'excludeKeywords', 'revenueRange', 'fundingStage', 'hasPhone'],
+  pdl: [
+    'departments',
+    'excludeKeywords',
+    'technologies',
+    'revenueRange',
+    'fundingStage',
+    'yearFoundedMin',
+    'yearFoundedMax',
+    'emailStatus',
+    'hasPhone',
+  ],
+  prospeo: ['departments', 'revenueRange', 'fundingStage', 'emailStatus', 'hasPhone'],
+};
+
+const PROVIDER_NAMES: Record<string, string> = {
+  apollo: 'Apollo',
+  hunter: 'Hunter',
+  pdl: 'People Data Labs',
+  prospeo: 'Prospeo',
+};
+
+function isSet(filters: CanonicalIcpFilters, key: CoverageFilterKey): boolean {
+  const v = (filters as any)[key];
+  if (Array.isArray(v)) return v.length > 0;
+  if (typeof v === 'string') return v.trim().length > 0;
+  return v !== undefined && v !== null && v !== false;
+}
+
+export interface ProviderCoverageNote {
+  provider: string;
+  providerName: string;
+  ignored: string[];
+}
+
+/**
+ * For the providers that will run, which of the filters the user set that provider
+ * will not apply. Providers that apply everything are left out.
+ */
+export function describeProviderCoverage(
+  filters: CanonicalIcpFilters,
+  providers: string[]
+): ProviderCoverageNote[] {
+  const notes: ProviderCoverageNote[] = [];
+  for (const p of providers) {
+    const ignoredKeys = PROVIDER_IGNORED_FILTERS[p as keyof typeof PROVIDER_IGNORED_FILTERS];
+    if (!ignoredKeys) continue;
+    const labels = Array.from(
+      new Set(ignoredKeys.filter((k) => isSet(filters, k)).map((k) => FILTER_LABELS[k]))
+    );
+    if (labels.length > 0) {
+      notes.push({ provider: p, providerName: PROVIDER_NAMES[p] || p, ignored: labels });
+    }
+  }
+  return notes;
+}
+
+/** Filters that no chosen provider applies at all (they change nothing). */
+export function filtersIgnoredByAll(filters: CanonicalIcpFilters, providers: string[]): string[] {
+  const known = providers.filter((p) => p in PROVIDER_IGNORED_FILTERS);
+  if (known.length === 0) return [];
+  const keys = (Object.keys(FILTER_LABELS) as CoverageFilterKey[]).filter(
+    (k) =>
+      isSet(filters, k) &&
+      known.every((p) => PROVIDER_IGNORED_FILTERS[p as keyof typeof PROVIDER_IGNORED_FILTERS].includes(k))
+  );
+  return Array.from(new Set(keys.map((k) => FILTER_LABELS[k])));
+}
