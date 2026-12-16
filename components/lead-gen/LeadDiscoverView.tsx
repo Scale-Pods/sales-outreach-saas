@@ -49,6 +49,7 @@ import {
 import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
 import { DarkSelect } from '@/components/lead-gen/DarkSelect';
 import { PROVIDER_PRICING, ProviderBadge, ProviderLogo } from '@/components/lead-gen/ProviderBadge';
+import { estimateRunCredits } from '@/lib/lead-gen/pricing';
 import { formatDiscoveredLeadsCsv, formatDiscoveredLeadsJson } from '@/lib/lead-gen/export';
 import { sanitizeIcpFilters } from '@/lib/lead-gen/filter-resolver';
 import { buildPreviewLinks } from '@/lib/lead-gen/preview-links';
@@ -682,6 +683,11 @@ export function LeadDiscoverView() {
     const active = ALL_LIVE_PROVIDERS.filter((p) => enabledProviders[p.id]).map((p) => p.id);
     return active.length > 0 ? active : ['apollo', 'hunter', 'pdl'];
   }, [enabledProviders]);
+
+  const runEstimate = useMemo(
+    () => (mode === 'mock' ? null : estimateRunCredits(selectedProviderOrder, revealMode, targetCount)),
+    [mode, selectedProviderOrder, revealMode, targetCount]
+  );
 
   const copyValue = useCallback((key: string, value: string, toastMessage?: string) => {
     navigator.clipboard?.writeText(value).catch(() => {});
@@ -1469,6 +1475,29 @@ export function LeadDiscoverView() {
                 ]}
               />
             </div>
+          </div>
+
+          <div className="flex items-start justify-between gap-2 rounded-lg bg-canvas border border-tint/[0.08] px-2.5 py-2 text-[11px] text-fg-3" aria-live="polite">
+            <span className="min-w-0">
+              {runEstimate === null
+                ? 'Sandbox mode uses no credits.'
+                : runEstimate.max === 0
+                  ? `Estimated cost: free for up to ${targetCount} leads.`
+                  : runEstimate.min === runEstimate.max
+                    ? `Estimated cost: ${runEstimate.max} credits for ${targetCount} leads.`
+                    : `Estimated cost: ${runEstimate.min} to ${runEstimate.max} credits for ${targetCount} leads.`}
+              {runEstimate && runEstimate.skipped.length > 0 && (
+                <span className="block text-fg-4">
+                  Skipped in this mode: {runEstimate.skipped.map((id) => PROVIDER_PRICING[id]?.name || id).join(', ')}.
+                </span>
+              )}
+            </span>
+            <InfoHoverCard
+              title="How this estimate works"
+              description="Each lead is paid for by one provider, so the cost falls between the cheapest and priciest provider you turned on. Prospeo also charges 1 credit per page of 25 results. You're only charged for leads actually found."
+              side="top"
+              align="end"
+            />
           </div>
 
           <button

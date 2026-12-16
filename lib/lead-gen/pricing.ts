@@ -106,3 +106,66 @@ export function estimateCredits(
   }
   return cfg.emailAndPhoneCostPerLead === null ? null : cfg.emailAndPhoneCostPerLead * n;
 }
+
+export interface RunCreditEstimate {
+  /** Fewest credits the run can use if every lead comes from the cheapest provider. */
+  min: number;
+  /** Most credits the run can use if every lead comes from the priciest provider. */
+  max: number;
+  /** Providers that will be skipped because they cannot serve this mode. */
+  skipped: LeadGenProviderId[];
+  /** Providers that will actually be tried. */
+  used: LeadGenProviderId[];
+}
+
+const PROSPEO_PAGE_SIZE = 25;
+
+/**
+ * Pre-run estimate for a waterfall search. Each lead is billed by one provider,
+ * so the per-lead cost ranges between the cheapest and priciest usable provider.
+ * Prospeo also bills 1 credit per search page of 25, which is added on top.
+ */
+export function estimateRunCredits(
+  providers: LeadGenProviderId[],
+  mode: RevealMode,
+  count: number
+): RunCreditEstimate {
+  const n = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
+  const used: LeadGenProviderId[] = [];
+  const skipped: LeadGenProviderId[] = [];
+  const perLead: number[] = [];
+  let pageFees = 0;
+
+  for (const id of Array.from(new Set(providers))) {
+    if (!PROVIDER_PRICING[id]) continue;
+    // Preview mode skips providers with no free preview (PDL); Prospeo still
+    // runs its paid search page.
+    if (mode === 'preview' && id === 'pdl') {
+      skipped.push(id);
+      continue;
+    }
+    if (id === 'prospeo') {
+      pageFees += Math.ceil(n / PROSPEO_PAGE_SIZE);
+      if (mode === 'preview') {
+        used.push(id);
+        perLead.push(0);
+        continue;
+      }
+    }
+    const one = estimateCredits(id, mode, 1);
+    if (one === null) {
+      skipped.push(id);
+      continue;
+    }
+    used.push(id);
+    perLead.push(one);
+  }
+
+  if (perLead.length === 0) return { min: 0, max: 0, skipped, used };
+  return {
+    min: Math.min(...perLead) * n,
+    max: Math.max(...perLead) * n + pageFees,
+    skipped,
+    used,
+  };
+}
