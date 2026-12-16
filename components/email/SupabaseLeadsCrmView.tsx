@@ -399,7 +399,7 @@ export function SupabaseLeadsCrmView() {
       {/* Left Rail: Reusable Lead Lists */}
       <aside className="lg:col-span-3 rounded-xl border border-line bg-surface p-4 space-y-4 h-fit">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold text-fg">Lead Lists</h3>
+          <h3 className="text-xs font-semibold text-fg">Lists</h3>
           <span className="text-[11px] text-fg-3 tabular-nums">{lists.length}</span>
         </div>
 
@@ -426,37 +426,39 @@ export function SupabaseLeadsCrmView() {
             onClick={() => setListFilter('all')}
             className={`w-full px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
               listFilter === 'all'
-                ? 'bg-brand/15 text-brand border border-brand/30'
+                ? 'bg-brand/10 text-brand font-medium'
                 : 'text-fg-3 hover:text-fg hover:bg-surface-2'
             }`}
           >
             <span className="flex items-center gap-2">
               <Users className="w-3.5 h-3.5" />
-              All Workspace Leads
+              All leads
             </span>
           </button>
 
           {lists.map((lst) => (
             <div
               key={lst.id}
-              className={`px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
+              className={`group/list px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
                 listFilter === lst.id
-                  ? 'bg-brand/15 text-brand border border-brand/30'
+                  ? 'bg-brand/10 text-brand font-medium'
                   : 'text-fg-3 hover:text-fg hover:bg-surface-2'
               }`}
             >
               <button
                 type="button"
                 onClick={() => setListFilter(lst.id)}
-                className="flex-1 text-left truncate"
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
               >
-                {lst.name} <span className="text-fg-3 font-mono">({lst.member_count})</span>
+                <span className="truncate">{lst.name}</span>
+                <span className="ml-auto text-[11px] text-fg-3 tabular-nums">{lst.member_count}</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleDeleteList(lst.id)}
-                className="text-fg-3 hover:text-danger ml-2"
-                title="Delete List"
+                className="text-fg-3 hover:text-danger ml-2 opacity-0 group-hover/list:opacity-100 focus:opacity-100 transition-opacity"
+                title="Delete list"
+                aria-label={`Delete list ${lst.name}`}
               >
                 <Trash2 className="w-3 h-3" />
               </button>
@@ -485,62 +487,54 @@ export function SupabaseLeadsCrmView() {
           };
           const reachPct = stats.total > 0 ? Math.min(100, Math.round((stats.reached_out / stats.total) * 100)) : 0;
           return (
-            <div className="rounded-xl border border-line bg-surface p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 overflow-hidden">
-              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 text-xs tabular-nums min-w-0">
+            <div className="rounded-xl border border-line bg-surface flex flex-col lg:flex-row lg:items-stretch overflow-hidden">
+              <div className="grid flex-1 grid-cols-2 sm:grid-cols-3 xl:grid-flow-col xl:auto-cols-fr gap-px bg-line border-b lg:border-b-0 lg:border-r border-line min-w-0">
                 <ScalePodsTooltip content="Total unique leads currently stored in your workspace Master Leads CRM.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line cursor-default">
-                    <Users className="w-3.5 h-3.5 text-fg-3" />
-                    <span className="font-semibold text-fg">{stats.total}</span>
-                    <span className="text-fg-3">Total</span>
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><Users className="w-3 h-3 text-fg-3" />Leads</div>
+                    <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-fg">{stats.total}</div>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads verified Deliverable (Safe) with valid MX/SMTP checks.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line cursor-default">
-                    <ShieldCheck className="w-3.5 h-3.5 text-success" />
-                    <span className="font-semibold text-success">{stats.verified_safe}</span>
-                    <span className="text-fg-3">Safe</span>
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><ShieldCheck className="w-3 h-3 text-success" />Verified safe</div>
+                    <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-success">{stats.verified_safe}</div>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Positive replies classified Interested, Meeting Booked, Meeting Completed, or Won.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line cursor-default">
-                    <Zap className="w-3.5 h-3.5 text-warning" />
-                    <span className="font-semibold text-warning">{stats.interested}</span>
-                    <span className="text-fg-3">Interested</span>
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><Zap className="w-3 h-3 text-warning" />Interested</div>
+                    <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-warning">{stats.interested}</div>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads with one or more hard bounces across campaigns.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line cursor-default">
-                    <AlertCircle className="w-3.5 h-3.5 text-danger" />
-                    <span className="font-semibold text-danger">{stats.bounced}</span>
-                    <span className="text-fg-3">Bounced</span>
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><AlertCircle className="w-3 h-3 text-danger" />Bounced</div>
+                    <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-danger">{stats.bounced}</div>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads that finished every step across enrolled outreach sequences.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line cursor-default">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-brand" />
-                    <span className="font-semibold text-brand">{stats.completed}</span>
-                    <span className="text-fg-3">Completed</span>
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><CheckCircle2 className="w-3 h-3 text-brand" />Completed</div>
+                    <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-brand">{stats.completed}</div>
                   </div>
                 </ScalePodsTooltip>
                 {quota && (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line tabular-nums">
-                    <Database className="w-3.5 h-3.5 text-fg-3" />
-                    <span className="font-semibold text-fg">
-                      {quota.current_leads.toLocaleString()} / {formatQuotaLimit(quota.max_leads)}
-                    </span>
-                    <span className="text-fg-3">quota</span>
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><Database className="w-3 h-3 text-fg-3" />Plan quota</div>
+                    <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-fg">{quota.current_leads.toLocaleString()} / {formatQuotaLimit(quota.max_leads)}</div>
                   </div>
                 )}
               </div>
-              <div className="w-full lg:w-64 shrink-0 space-y-1">
+              <div className="w-full lg:w-60 shrink-0 space-y-1.5 px-4 py-3 self-center">
                 <div className="flex items-center justify-between text-[11px] tabular-nums">
                   <span className="font-medium text-fg-2">{reachPct}% reached out</span>
-                  <span className="text-fg-3 font-mono">{stats.reached_out} / {stats.total} leads</span>
+                  <span className="text-fg-3">{stats.reached_out} of {stats.total}</span>
                 </div>
                 <div className="h-1.5 w-full rounded-full bg-surface-3 overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${
-                      reachPct >= 100 ? 'bg-emerald-500' : 'bg-brand'
+                      reachPct >= 100 ? 'bg-success' : 'bg-brand'
                     }`}
                     style={{ width: `${reachPct}%` }}
                   />
@@ -569,7 +563,7 @@ export function SupabaseLeadsCrmView() {
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search email, name, or company..."
+                    placeholder="Search leads"
                     className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
                   />
                 </div>
@@ -581,7 +575,7 @@ export function SupabaseLeadsCrmView() {
                       type="button"
                       className={`px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                         activeCount > 0
-                          ? 'bg-brand/15 border-brand/40 text-brand'
+                          ? 'bg-brand/10 border-brand/40 text-brand'
                           : 'bg-surface-2 border-line hover:border-tint/[0.16] text-fg'
                       }`}
                     >
