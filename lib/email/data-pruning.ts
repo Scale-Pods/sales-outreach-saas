@@ -14,6 +14,10 @@ export interface StoragePruningSummary {
     deliverability_cycles: number;
     deliverability_recommendations: number;
     messages: number;
+    messages_compacted: number;
+    reply_notification_logs: number;
+    system_mailer_events: number;
+    lead_gen_provider_runs: number;
     notification_deliveries: number;
     notification_deliveries_payload_scrubbed: number;
     ai_agent_sessions: number;
@@ -53,6 +57,40 @@ async function scrubNotificationPayloadsInBatch(
 
   if (updErr) {
     console.warn('[pruning] Failed scrubbing payload_json from notification_deliveries:', updErr.message);
+    return 0;
+  }
+  return updated?.length || 0;
+}
+
+/**
+ * Keeps old conversations readable while freeing most of their storage: for messages older than
+ * `cutoffIso` that still have a plain-text body, drops the (much larger) HTML body. The unibox
+ * falls back to body_text, so threads, reply matching and lead history all stay intact.
+ */
+async function compactOldMessagesInBatch(
+  admin: ReturnType<typeof createAdminClient>,
+  cutoffIso: string
+): Promise<number> {
+  const { data: rows, error: selErr } = await admin
+    .from('messages')
+    .select('id')
+    .lt('received_at', cutoffIso)
+    .not('body_html', 'is', null)
+    .not('body_text', 'is', null)
+    .limit(BATCH_LIMIT);
+
+  if (selErr || !rows || rows.length === 0) return 0;
+  const ids = rows.map((r: any) => r.id).filter(Boolean);
+  if (ids.length === 0) return 0;
+
+  const { data: updated, error: updErr } = await admin
+    .from('messages')
+    .update({ body_html: null })
+    .in('id', ids)
+    .select('id');
+
+  if (updErr) {
+    console.warn('[pruning] Failed compacting old message bodies:', updErr.message);
     return 0;
   }
   return updated?.length || 0;
@@ -106,10 +144,18 @@ export async function runStoragePruning(options?: { now?: Date }): Promise<Stora
   const cutoff30d = new Date(refNow.getTime() - 30 * 86400_000).toISOString();
   const cutoff60d = new Date(refNow.getTime() - 60 * 86400_000).toISOString();
   const cutoff90d = new Date(refNow.getTime() - 90 * 86400_000).toISOString();
+  const cutoff180d = new Date(refNow.getTime() - 180 * 86400_000).toISOString();
+  const cutoff365d = new Date(refNow.getTime() - 365 * 86400_000).toISOString();
 
   // 30-day policies
-  const [webhookDeliveries, verificationJobs, domainMxCache, aiRetention, notifPayloadsScrubbed] =
-    await Promise.all([
+  const [
+    webhookDeliveries,
+    verificationJobs,
+    domainMxCache,
+    aiRetention,
+    notifPayloadsScrubbed,
+    mailerEvents,
+  ] = await Promise.all([
       deleteOlderInBatch(admin, 'webhook_deliveries', 'delivered_at', cutoff30d),
       deleteOlderInBatch(admin, 'verification_jobs', 'created_at', cutoff30d, (q) =>
         q.in('status', ['resolved', 'failed'])
@@ -117,6 +163,7 @@ export async function runStoragePruning(options?: { now?: Date }): Promise<Stora
       deleteOlderInBatch(admin, 'domain_mx_cache', 'checked_at', cutoff30d, undefined, 'domain'),
       cleanupExpiredAiRetention({ now: refNow }),
       scrubNotificationPayloadsInBatch(admin, cutoff30d),
+      deleteOlderInBatch(admin, 'system_mailer_events', 'created_at', cutoff30d),
     ]);
 
   // 60-day policies
@@ -128,10 +175,21 @@ export async function runStoragePruning(options?: { now?: Date }): Promise<Stora
     deleteOlderInBatch(admin, 'deliverability_cycles', 'created_at', cutoff60d),
   ]);
 
-  // 90-day policies (raw message rows & notification delivery summaries)
-  const [rawMessages, notificationDeliveries] = await Promise.all([
-    deleteOlderInBatch(admin, 'messages', 'received_at', cutoff90d),
+  // 90-day policies. Messages are compacted (HTML body dropped), never deleted here:
+  // deleting them would wipe reply threads, lead history and reply matching.
+  const [messagesCompacted, notificationDeliveries, replyNotificationLogs] = await Promise.all([
+    compactOldMessagesInBatch(admin, cutoff90d),
     deleteOlderInBatch(admin, 'notification_deliveries', 'created_at', cutoff90d),
+    deleteOlderInBatch(admin, 'reply_notification_logs', 'created_at', cutoff90d),
+  ]);
+
+  // 180-day / 365-day policies
+  const [leadGenProviderRuns, rawMessages] = await Promise.all([
+    deleteOlderInBatch(admin, 'lead_gen_provider_runs', 'created_at', cutoff180d),
+    // Only inbox mail that never belonged to a lead or campaign is ever deleted, after a year.
+    deleteOlderInBatch(admin, 'messages', 'received_at', cutoff365d, (q) =>
+      q.is('campaign_lead_id', null).is('lead_id', null).is('campaign_id', null)
+    ),
   ]);
 
   const summary: StoragePruningSummary = {
@@ -144,6 +202,10 @@ export async function runStoragePruning(options?: { now?: Date }): Promise<Stora
       deliverability_cycles: delivCycles,
       deliverability_recommendations: delivRecs,
       messages: rawMessages,
+      messages_compacted: messagesCompacted,
+      reply_notification_logs: replyNotificationLogs,
+      system_mailer_events: mailerEvents,
+      lead_gen_provider_runs: leadGenProviderRuns,
       notification_deliveries: notificationDeliveries,
       notification_deliveries_payload_scrubbed: notifPayloadsScrubbed,
       ai_agent_sessions: aiRetention.deletedSessions,
