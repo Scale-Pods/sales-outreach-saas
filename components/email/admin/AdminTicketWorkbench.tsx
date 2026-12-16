@@ -98,10 +98,29 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
     }
   }, [ticketId]);
 
+  // Poll for new customer messages only while this tab is visible, never two at once,
+  // and fetch straight away when the admin comes back to the tab.
+  const pollingRef = useRef(false);
   useEffect(() => {
     loadTicket();
-    const timer = setInterval(() => loadTicket(true), 8000);
-    return () => clearInterval(timer);
+    const poll = async () => {
+      if (pollingRef.current || document.visibilityState !== 'visible') return;
+      pollingRef.current = true;
+      try {
+        await loadTicket(true);
+      } finally {
+        pollingRef.current = false;
+      }
+    };
+    const timer = setInterval(poll, 8000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void poll();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [loadTicket]);
 
   const handleStatusChange = async (status: string) => {

@@ -154,10 +154,26 @@ export function SupportTicketDrawer({
 
   useEffect(() => {
     if (!isOpen || view !== 'thread' || !activeTicket?.id) return;
-    const timer = setInterval(() => {
-      loadThread(activeTicket.id, true);
-    }, 8000);
-    return () => clearInterval(timer);
+    const ticketId = activeTicket.id;
+    let busy = false;
+    const poll = async () => {
+      if (busy || document.visibilityState !== 'visible') return;
+      busy = true;
+      try {
+        await loadThread(ticketId, true);
+      } finally {
+        busy = false;
+      }
+    };
+    const timer = setInterval(poll, 8000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void poll();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [isOpen, view, activeTicket?.id, loadThread]);
 
   useEffect(() => {
