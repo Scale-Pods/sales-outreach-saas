@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
+import { findOverlappingActiveReplyAgent } from '@/lib/email/reply-agent-engine';
+import {
+  AgentAudiencePatchSchema,
+  normalizeAndValidateExcludedDomains,
+} from '@/lib/email/agent-audience';
 
 export const dynamic = 'force-dynamic';
 
@@ -151,13 +156,116 @@ export async function PATCH(
       updates.escalation_triggers = body.escalation_triggers.filter((t: any) => typeof t === 'string');
     }
 
-    const { data: updated, error } = await supabase
+    const audienceParsed = AgentAudiencePatchSchema.safeParse({
+      ...(body.audience !== undefined ? { audience: body.audience } : {}),
+      ...(body.reply_only_in_our_threads !== undefined
+        ? { reply_only_in_our_threads: body.reply_only_in_our_threads }
+        : {}),
+      ...(body.excluded_domains !== undefined ? { excluded_domains: body.excluded_domains } : {}),
+      ...(body.skip_crm_statuses !== undefined ? { skip_crm_statuses: body.skip_crm_statuses } : {}),
+      ...(body.daily_ai_run_cap !== undefined ? { daily_ai_run_cap: body.daily_ai_run_cap } : {}),
+      ...(body.signature !== undefined ? { signature: body.signature } : {}),
+      ...(body.low_info_replies !== undefined ? { low_info_replies: body.low_info_replies } : {}),
+    });
+    if (!audienceParsed.success) {
+      return NextResponse.json(
+        { success: false, error: audienceParsed.error.issues[0]?.message || 'Invalid audience settings' },
+        { status: 400 }
+      );
+    }
+
+    const audienceUpdates: Record<string, any> = {};
+    if (audienceParsed.data.audience !== undefined) {
+      audienceUpdates.audience = audienceParsed.data.audience;
+    }
+    if (audienceParsed.data.reply_only_in_our_threads !== undefined) {
+      audienceUpdates.reply_only_in_our_threads = audienceParsed.data.reply_only_in_our_threads;
+    }
+    if (audienceParsed.data.excluded_domains !== undefined) {
+      const domRes = normalizeAndValidateExcludedDomains(audienceParsed.data.excluded_domains);
+      if (!domRes.ok) {
+        return NextResponse.json({ success: false, error: domRes.error }, { status: 400 });
+      }
+      audienceUpdates.excluded_domains = domRes.value;
+    }
+    if (audienceParsed.data.skip_crm_statuses !== undefined) {
+      audienceUpdates.skip_crm_statuses = audienceParsed.data.skip_crm_statuses
+        .map((s) => s.toLowerCase().trim())
+        .filter(Boolean);
+    }
+    if (audienceParsed.data.daily_ai_run_cap !== undefined) {
+      audienceUpdates.daily_ai_run_cap = audienceParsed.data.daily_ai_run_cap;
+    }
+    if (audienceParsed.data.signature !== undefined) {
+      audienceUpdates.signature = audienceParsed.data.signature;
+    }
+    if (audienceParsed.data.low_info_replies !== undefined) {
+      audienceUpdates.low_info_replies = audienceParsed.data.low_info_replies;
+    }
+
+    let { data: existingAgent, error: existingErr } = await supabase
       .from('workspace_agents')
-      .update(updates)
+      .select('id, agent_type, status, campaign_scope, campaign_ids, audience')
+      .eq('id', agentId)
+      .eq('workspace_id', workspace.id)
+      .maybeSingle();
+
+    if (existingErr && (existingErr.code === '42703' || existingErr.code === 'PGRST204' || /column/i.test(existingErr.message || ''))) {
+      const fallback = await supabase
+        .from('workspace_agents')
+        .select('id, agent_type, status, campaign_scope, campaign_ids')
+        .eq('id', agentId)
+        .eq('workspace_id', workspace.id)
+        .maybeSingle();
+      existingAgent = fallback.data as any;
+    }
+
+    if (!existingAgent) {
+      return NextResponse.json({ success: false, error: 'Agent not found' }, { status: 404 });
+    }
+
+    const nextStatus = updates.status ?? existingAgent.status;
+    const nextScope = updates.campaign_scope ?? existingAgent.campaign_scope;
+    const nextIds = updates.campaign_ids ?? existingAgent.campaign_ids ?? [];
+    const nextAudience = audienceUpdates.audience ?? (existingAgent as any).audience ?? 'campaign_leads';
+    const conflict = await findOverlappingActiveReplyAgent(supabase as any, {
+      workspaceId: workspace.id,
+      excludeAgentId: agentId,
+      agentType: existingAgent.agent_type,
+      status: nextStatus,
+      campaignScope: nextScope,
+      campaignIds: Array.isArray(nextIds) ? nextIds : [],
+      audience: nextAudience,
+    });
+    if (conflict) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Active reply agent "${conflict.name}" already covers this campaign scope. Pause it or narrow campaign selection first.`,
+        },
+        { status: 409 }
+      );
+    }
+
+    let { data: updated, error } = await supabase
+      .from('workspace_agents')
+      .update({ ...updates, ...audienceUpdates })
       .eq('id', agentId)
       .eq('workspace_id', workspace.id)
       .select('*')
       .maybeSingle();
+
+    if (error && (error.code === '42703' || error.code === 'PGRST204' || /column/i.test(error.message || ''))) {
+      const retry = await supabase
+        .from('workspace_agents')
+        .update(updates)
+        .eq('id', agentId)
+        .eq('workspace_id', workspace.id)
+        .select('*')
+        .maybeSingle();
+      updated = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       return safeApiError(error, { service: 'agents:[id]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });

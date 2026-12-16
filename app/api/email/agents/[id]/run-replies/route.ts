@@ -4,6 +4,8 @@ import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { executeReplyAgentForInbound, ReplyAgentRecord } from '@/lib/email/reply-agent-engine';
+import { isPlatformSystemMailer } from '@/lib/email/reply-suppression';
+import { parseDsnBounceClassification } from '@/lib/email/transport-resilience';
 import { mapWithConcurrency } from '@/lib/email/decision-engine';
 
 export const dynamic = 'force-dynamic';
@@ -106,13 +108,23 @@ export async function POST(
       .order('received_at', { ascending: false })
       .limit(limit * 5);
 
-    if (agent.campaign_scope === 'selected') {
+    if (agent.campaign_scope === 'selected' && agent.audience !== 'lead_base') {
       msgQuery = msgQuery.in('campaign_id', scopedIds);
     }
 
     const { data: candidates, error: mErr } = await msgQuery;
     if (mErr) {
       return safeApiError(mErr, { service: 'agents:[id]:run-replies', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+    }
+
+    const { data: wsAccts } = await admin
+      .from('email_accounts')
+      .select('email, reply_to_email')
+      .eq('workspace_id', workspace.id);
+    const internalEmails = new Set<string>();
+    for (const a of wsAccts || []) {
+      if (a.email) internalEmails.add(String(a.email).toLowerCase().trim());
+      if (a.reply_to_email) internalEmails.add(String(a.reply_to_email).toLowerCase().trim());
     }
 
     // Pick latest unhandled inbound thread per unique thread_key (requiring campaign & lead links cleanly)
@@ -122,7 +134,16 @@ export async function POST(
       if (!row.thread_key || seenThreads.has(row.thread_key)) continue;
       seenThreads.add(row.thread_key);
       if (handledThreadKeys.has(row.thread_key)) continue;
-      if (!row.campaign_id || !row.campaign_lead_id || !row.lead_id) continue;
+      if (!row.lead_id) continue;
+      if (agent.audience !== 'lead_base' && (!row.campaign_id || !row.campaign_lead_id)) continue;
+      const fromLower = String(row.from_email || '').toLowerCase().trim();
+      if (internalEmails.has(fromLower) || isPlatformSystemMailer(fromLower)) continue;
+      const dsn = parseDsnBounceClassification({
+        from: row.from_email,
+        subject: row.subject || '',
+        bodyText: row.body_text || '',
+      });
+      if (dsn.isBounce) continue;
       targets.push(row);
       if (targets.length >= limit) break;
     }
@@ -160,6 +181,7 @@ export async function POST(
         subject: msg.subject || '(no subject)',
         inboundBody: msg.body_text || msg.subject || '',
         detectedIntent: msg.detected_intent || null,
+        inboundReceivedAt: msg.received_at || null,
         overrideAgent: agent as ReplyAgentRecord,
       });
     });

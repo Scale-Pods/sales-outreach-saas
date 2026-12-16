@@ -11,6 +11,7 @@ import {
 } from '@/lib/email/crypto';
 import { verifyOAuthState } from '@/lib/email/google-auth';
 import { checkCanAddEmailAccount } from '@/lib/email/quotas';
+import { getNewAccountSyncScopeDefault } from '@/lib/email/agent-audience';
 
 export const dynamic = 'force-dynamic';
 
@@ -125,31 +126,55 @@ export async function GET(request: NextRequest) {
       ? new Date(tokens.expiry_date).toISOString()
       : new Date(Date.now() + 3500 * 1000).toISOString();
 
-    const { data: savedRow, error: upsertErr } = await admin
+    const { data: existingAccount } = await admin
+      .from('email_accounts')
+      .select('id')
+      .eq('workspace_id', targetWorkspaceId)
+      .eq('email', cleanEmail)
+      .maybeSingle();
+
+    const baseAccountPayload = {
+      workspace_id: targetWorkspaceId,
+      user_id: targetUserId,
+      email: cleanEmail,
+      display_name: profile.name || cleanEmail.split('@')[0],
+      provider: 'google_oauth',
+      esp_type: 'google',
+      imap_enabled: true,
+      credentials_encrypted: encryptedVault,
+      key_version: keyVersion,
+      token_expires_at: tokenExpiresAt,
+      ...(scopeList ? { oauth_scopes: scopeList } : {}),
+      connection_status: 'connected',
+      status: 'connected',
+      is_active: true,
+      last_error: null,
+      updated_at: new Date().toISOString(),
+    };
+
+    let { data: savedRow, error: upsertErr } = await admin
       .from('email_accounts')
       .upsert(
-        {
-          workspace_id: targetWorkspaceId,
-          user_id: targetUserId,
-          email: cleanEmail,
-          display_name: profile.name || cleanEmail.split('@')[0],
-          provider: 'google_oauth',
-          esp_type: 'google',
-          imap_enabled: true,
-          credentials_encrypted: encryptedVault,
-          key_version: keyVersion,
-          token_expires_at: tokenExpiresAt,
-          ...(scopeList ? { oauth_scopes: scopeList } : {}),
-          connection_status: 'connected',
-          status: 'connected',
-          is_active: true,
-          last_error: null,
-          updated_at: new Date().toISOString(),
-        },
+        existingAccount
+          ? baseAccountPayload
+          : ({ ...baseAccountPayload, sync_scope: getNewAccountSyncScopeDefault() } as any),
         { onConflict: 'workspace_id,email' }
       )
       .select('id, email')
       .single();
+
+    if (
+      upsertErr &&
+      (upsertErr.code === '42703' || upsertErr.code === 'PGRST204' || /sync_scope/i.test(upsertErr.message || ''))
+    ) {
+      const retry = await admin
+        .from('email_accounts')
+        .upsert(baseAccountPayload, { onConflict: 'workspace_id,email' })
+        .select('id, email')
+        .single();
+      savedRow = retry.data;
+      upsertErr = retry.error;
+    }
 
     if (upsertErr || !savedRow) {
       throw new Error(`Failed to persist connected Google inbox: ${upsertErr?.message || 'Unknown error'}`);

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
-import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
+import { getActiveWorkspace, getWorkspaceRole, handleWorkspaceError } from '@/lib/email/workspace';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,11 +14,9 @@ export async function GET(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
+    const workspaceRole = await getWorkspaceRole(supabase, workspace, user.id);
 
-    // Query safe public columns only — NEVER select credentials_encrypted
-    const { data: accounts, error: dbErr } = await supabase
-      .from('email_accounts')
-      .select(`
+    const baseSelectCols = `
         id,
         workspace_id,
         user_id,
@@ -57,9 +55,29 @@ export async function GET(request: NextRequest) {
         last_error,
         created_at,
         updated_at
-      `)
+      `;
+
+    let syncScopeSupported = true;
+    // Query safe public columns only — NEVER select credentials_encrypted
+    let { data: accounts, error: dbErr } = await supabase
+      .from('email_accounts')
+      .select(`${baseSelectCols}, sync_scope`)
       .eq('workspace_id', workspace.id)
       .order('created_at', { ascending: false });
+
+    if (
+      dbErr &&
+      (dbErr.code === '42703' || dbErr.code === 'PGRST204' || /sync_scope/i.test(dbErr.message || ''))
+    ) {
+      syncScopeSupported = false;
+      const retry = await supabase
+        .from('email_accounts')
+        .select(baseSelectCols)
+        .eq('workspace_id', workspace.id)
+        .order('created_at', { ascending: false });
+      accounts = retry.data as any;
+      dbErr = retry.error;
+    }
 
     if (dbErr) {
       console.error('Failed to fetch email accounts from Supabase:', dbErr);
@@ -71,7 +89,9 @@ export async function GET(request: NextRequest) {
       workspace: {
         id: workspace.id,
         name: workspace.name,
+        role: workspaceRole,
       },
+      sync_scope_supported: syncScopeSupported,
       accounts: accounts || [],
       count: accounts?.length || 0,
     });

@@ -5,6 +5,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { SupabaseEmailAccount, CustomTrackingDomainRecord } from '@/lib/email/types';
 import { Checkbox, Select } from '@/components/email/ui';
+import { toast } from 'sonner';
+import type { WorkspaceRole } from '@/lib/email/workspace';
 import {
   ResponsiveContainer,
   BarChart,
@@ -32,6 +34,8 @@ import { ScalePodsHealthOrb } from '@/components/email/ui/animations';
 interface AccountDetailsDrawerProps {
   account: SupabaseEmailAccount | null;
   trackingDomains: CustomTrackingDomainRecord[];
+  syncScopeSupported?: boolean;
+  workspaceRole?: WorkspaceRole;
   onClose: () => void;
   onSaved: () => void;
   onToggleActive: (id: string, currentActive: boolean) => void;
@@ -40,10 +44,13 @@ interface AccountDetailsDrawerProps {
 export function AccountDetailsDrawer({
   account,
   trackingDomains,
+  syncScopeSupported = true,
+  workspaceRole = 'owner',
   onClose,
   onSaved,
   onToggleActive,
 }: AccountDetailsDrawerProps) {
+  const canEditSyncScope = workspaceRole === 'owner' || workspaceRole === 'admin';
   const [drawerTab, setDrawerTab] = useState<'activity' | 'settings' | 'campaigns'>('activity');
   const [activitySummary, setActivitySummary] = useState<{
     sent: number;
@@ -68,6 +75,7 @@ export function AccountDetailsDrawer({
   const [replyToEmail, setReplyToEmail] = useState('');
   const [useCustomTracking, setUseCustomTracking] = useState(false);
   const [trackingDomainId, setTrackingDomainId] = useState('');
+  const [syncScope, setSyncScope] = useState<'campaign_only' | 'all'>('all');
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const sigRef = useRef<HTMLTextAreaElement | null>(null);
@@ -87,6 +95,7 @@ export function AccountDetailsDrawer({
     setReplyToEmail(account.reply_to_email || '');
     setUseCustomTracking(Boolean(account.custom_tracking_domain_id));
     setTrackingDomainId(account.custom_tracking_domain_id || '');
+    setSyncScope((account as any).sync_scope === 'campaign_only' ? 'campaign_only' : 'all');
     setDrawerTab('activity');
     setErrorMsg(null);
 
@@ -148,6 +157,7 @@ export function AccountDetailsDrawer({
           slow_ramp_increment: slowRampIncrement,
           reply_to_email: replyToEmail.trim() || null,
           custom_tracking_domain_id: useCustomTracking ? trackingDomainId || null : null,
+          ...(syncScopeSupported && canEditSyncScope ? { sync_scope: syncScope } : {}),
         }),
       });
       const data = await res.json();
@@ -157,7 +167,9 @@ export function AccountDetailsDrawer({
       onSaved();
       onClose();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to save account settings');
+      const msg = err?.message || 'Failed to save account settings';
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -570,6 +582,105 @@ export function AccountDetailsDrawer({
                   </div>
                 </div>
               )}
+
+              {/* Inbox Sync Scope */}
+              <div className="pt-2 border-t border-tint/[0.08] space-y-2.5 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span id="inbox-sync-scope-heading" className="text-xs font-semibold text-fg">
+                    Which emails should ScalePods store?
+                  </span>
+                  {!canEditSyncScope && (
+                    <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-line text-[10px] text-fg-3">
+                      Read-only (owner/admin)
+                    </span>
+                  )}
+                </div>
+
+                {!syncScopeSupported ? (
+                  <div className="p-2.5 rounded-lg bg-surface-2 border border-line text-[11px] text-fg-3">
+                    Inbox sync scope control is unavailable until database migration 052 is applied.
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      role="radiogroup"
+                      aria-labelledby="inbox-sync-scope-heading"
+                      className="space-y-2"
+                    >
+                      {[
+                        {
+                          value: 'campaign_only' as const,
+                          title: 'Campaign conversations only (recommended)',
+                          desc: 'Stores replies to your outreach and bounces. Newsletters and other mail are never stored or sent to AI.',
+                        },
+                        {
+                          value: 'all' as const,
+                          title: 'All mail in this inbox',
+                          desc: 'Stores everything in the inbox so you can read it in Unibox. Uses more storage.',
+                        },
+                      ].map((opt, idx, opts) => {
+                        const isSelected = syncScope === opt.value;
+                        const labelId = `inbox-sync-scope-label-${opt.value}`;
+                        const descId = `inbox-sync-scope-desc-${opt.value}`;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            disabled={!canEditSyncScope}
+                            tabIndex={isSelected ? 0 : -1}
+                            aria-checked={isSelected}
+                            aria-labelledby={labelId}
+                            aria-describedby={descId}
+                            onClick={() => {
+                              if (canEditSyncScope) setSyncScope(opt.value);
+                            }}
+                            onKeyDown={(e) => {
+                              if (!canEditSyncScope) return;
+                              if (
+                                e.key === 'ArrowDown' ||
+                                e.key === 'ArrowRight' ||
+                                e.key === 'ArrowUp' ||
+                                e.key === 'ArrowLeft'
+                              ) {
+                                e.preventDefault();
+                                const nextIdx =
+                                  e.key === 'ArrowDown' || e.key === 'ArrowRight'
+                                    ? (idx + 1) % opts.length
+                                    : (idx - 1 + opts.length) % opts.length;
+                                setSyncScope(opts[nextIdx].value);
+                                const radios =
+                                  e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
+                                    '[role="radio"]'
+                                  );
+                                radios?.[nextIdx]?.focus();
+                              } else if (e.key === ' ' || e.key === 'Enter') {
+                                e.preventDefault();
+                                setSyncScope(opt.value);
+                              }
+                            }}
+                            className={`w-full p-2.5 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-60 disabled:cursor-not-allowed ${
+                              isSelected
+                                ? 'bg-blue-600/10 border-blue-500/50 text-fg'
+                                : 'bg-surface-2 border-line text-fg-2 hover:border-white/[0.16]'
+                            }`}
+                          >
+                            <div id={labelId} className="text-xs font-semibold">
+                              {opt.title}
+                            </div>
+                            <p id={descId} className="text-[11px] text-fg-3 mt-1 leading-relaxed">
+                              {opt.desc}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[10px] text-fg-3 leading-relaxed">
+                      Switching to campaign-only does not delete already stored mail; switching to all does not backfill older mail.
+                    </p>
+                  </>
+                )}
+              </div>
             </div>
 
             {/* Custom Tracking Domain */}

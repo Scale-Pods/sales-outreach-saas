@@ -3,6 +3,12 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { ensureDefaultDeliverabilityAgent } from '@/lib/email/deliverability-agent';
+import { findOverlappingActiveReplyAgent } from '@/lib/email/reply-agent-engine';
+import {
+  AgentAudiencePatchSchema,
+  DEFAULT_AGENT_AUDIENCE_SETTINGS,
+  normalizeAndValidateExcludedDomains,
+} from '@/lib/email/agent-audience';
 
 export const dynamic = 'force-dynamic';
 
@@ -161,31 +167,103 @@ export async function POST(request: NextRequest) {
       ? body.campaign_ids.filter((id: any) => typeof id === 'string' && id.trim())
       : [];
 
-    const { data: created, error } = await supabase
+    const audienceParsed = AgentAudiencePatchSchema.safeParse({
+      ...(body.audience !== undefined ? { audience: body.audience } : {}),
+      ...(body.reply_only_in_our_threads !== undefined
+        ? { reply_only_in_our_threads: body.reply_only_in_our_threads }
+        : {}),
+      ...(body.excluded_domains !== undefined ? { excluded_domains: body.excluded_domains } : {}),
+      ...(body.skip_crm_statuses !== undefined ? { skip_crm_statuses: body.skip_crm_statuses } : {}),
+      ...(body.daily_ai_run_cap !== undefined ? { daily_ai_run_cap: body.daily_ai_run_cap } : {}),
+      ...(body.signature !== undefined ? { signature: body.signature } : {}),
+      ...(body.low_info_replies !== undefined ? { low_info_replies: body.low_info_replies } : {}),
+    });
+    if (!audienceParsed.success) {
+      return NextResponse.json(
+        { success: false, error: audienceParsed.error.issues[0]?.message || 'Invalid audience settings' },
+        { status: 400 }
+      );
+    }
+
+    const conflict = await findOverlappingActiveReplyAgent(supabase as any, {
+      workspaceId: workspace.id,
+      agentType,
+      status,
+      campaignScope,
+      campaignIds,
+      audience: audienceParsed.data.audience ?? DEFAULT_AGENT_AUDIENCE_SETTINGS.audience,
+    });
+    if (conflict) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Active reply agent "${conflict.name}" already covers this campaign scope. Pause it or narrow campaign selection first.`,
+        },
+        { status: 409 }
+      );
+    }
+
+    let normalizedExcludedDomains = DEFAULT_AGENT_AUDIENCE_SETTINGS.excluded_domains;
+    if (audienceParsed.data.excluded_domains !== undefined) {
+      const domRes = normalizeAndValidateExcludedDomains(audienceParsed.data.excluded_domains);
+      if (!domRes.ok) {
+        return NextResponse.json({ success: false, error: domRes.error }, { status: 400 });
+      }
+      normalizedExcludedDomains = domRes.value;
+    }
+
+    const baseInsert = {
+      workspace_id: workspace.id,
+      name,
+      agent_type: agentType,
+      status,
+      mode,
+      campaign_scope: campaignScope,
+      campaign_ids: campaignIds,
+      skip_ooo: body.skip_ooo !== false,
+      skip_auto_replies: body.skip_auto_replies !== false,
+      skip_not_interested: body.skip_not_interested !== false,
+      max_auto_replies_per_lead: Math.max(1, Math.min(20, Number(body.max_auto_replies_per_lead) || 2)),
+      reply_delay_minutes: Math.max(0, Math.min(120, Number(body.reply_delay_minutes) || 2)),
+      calendar_link: typeof body.calendar_link === 'string' ? body.calendar_link.trim() || null : null,
+      tone_instructions: typeof body.tone_instructions === 'string' ? body.tone_instructions.trim() || null : null,
+      custom_constraints: typeof body.custom_constraints === 'string' ? body.custom_constraints.trim() || null : null,
+      escalation_email: typeof body.escalation_email === 'string' ? body.escalation_email.trim() || null : null,
+      escalation_triggers: Array.isArray(body.escalation_triggers)
+        ? body.escalation_triggers
+        : ['interested', 'meeting_booked', 'human_handoff'],
+    };
+
+    const audienceFields = {
+      audience: audienceParsed.data.audience ?? DEFAULT_AGENT_AUDIENCE_SETTINGS.audience,
+      reply_only_in_our_threads:
+        audienceParsed.data.reply_only_in_our_threads ??
+        DEFAULT_AGENT_AUDIENCE_SETTINGS.reply_only_in_our_threads,
+      excluded_domains: normalizedExcludedDomains,
+      skip_crm_statuses:
+        audienceParsed.data.skip_crm_statuses?.map((s) => s.toLowerCase().trim()).filter(Boolean) ??
+        DEFAULT_AGENT_AUDIENCE_SETTINGS.skip_crm_statuses,
+      daily_ai_run_cap:
+        audienceParsed.data.daily_ai_run_cap ?? DEFAULT_AGENT_AUDIENCE_SETTINGS.daily_ai_run_cap,
+      ...(audienceParsed.data.signature !== undefined ? { signature: audienceParsed.data.signature } : {}),
+      ...(audienceParsed.data.low_info_replies !== undefined
+        ? { low_info_replies: audienceParsed.data.low_info_replies }
+        : {}),
+    };
+
+    let { data: created, error } = await supabase
       .from('workspace_agents')
-      .insert({
-        workspace_id: workspace.id,
-        name,
-        agent_type: agentType,
-        status,
-        mode,
-        campaign_scope: campaignScope,
-        campaign_ids: campaignIds,
-        skip_ooo: body.skip_ooo !== false,
-        skip_auto_replies: body.skip_auto_replies !== false,
-        skip_not_interested: body.skip_not_interested !== false,
-        max_auto_replies_per_lead: Math.max(1, Math.min(20, Number(body.max_auto_replies_per_lead) || 2)),
-        reply_delay_minutes: Math.max(0, Math.min(120, Number(body.reply_delay_minutes) || 2)),
-        calendar_link: typeof body.calendar_link === 'string' ? body.calendar_link.trim() || null : null,
-        tone_instructions: typeof body.tone_instructions === 'string' ? body.tone_instructions.trim() || null : null,
-        custom_constraints: typeof body.custom_constraints === 'string' ? body.custom_constraints.trim() || null : null,
-        escalation_email: typeof body.escalation_email === 'string' ? body.escalation_email.trim() || null : null,
-        escalation_triggers: Array.isArray(body.escalation_triggers)
-          ? body.escalation_triggers
-          : ['interested', 'meeting_booked', 'human_handoff'],
-      })
+      .insert({ ...baseInsert, ...audienceFields })
       .select('*')
       .single();
+
+    if (error && (error.code === '42703' || error.code === 'PGRST204' || /column/i.test(error.message || ''))) {
+      const retry = await supabase.from('workspace_agents').insert(baseInsert).select('*').single();
+      created = retry.data
+        ? { ...retry.data, ...DEFAULT_AGENT_AUDIENCE_SETTINGS }
+        : retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       return safeApiError(error, { service: 'agents', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });

@@ -244,6 +244,11 @@ export async function getEmailEngineHealth(options: {
     ...(reason ? { reason } : {}),
     heartbeat_age_seconds: heartbeatAgeSeconds,
     details: {
+      build:
+        process.env.VERCEL_GIT_COMMIT_SHA ||
+        process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ||
+        process.env.GIT_COMMIT_SHA ||
+        null,
       worker_name: primary?.worker_name || 'cron_tick',
       worker_status: primary?.status || 'unknown',
       last_seen_at: primary?.last_seen_at || null,
