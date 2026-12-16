@@ -155,7 +155,7 @@ const SETTINGS_TAB_MAP: Record<string, SettingsSection> = {
   activity: 'activity',
   audit: 'activity',
   billing: 'billing',
-  settings: 'profile',
+  settings: 'blocklist',
 };
 
 const CORE_TABS: TabView[] = [
@@ -237,7 +237,7 @@ function DashboardContent() {
     if (sec && VALID_SETTINGS_SECTIONS.includes(sec as SettingsSection)) {
       return sec as SettingsSection;
     }
-    return 'profile';
+    return 'blocklist';
   });
 
   const navigateToTab = (tab: TabView, section?: SettingsSection) => {
@@ -247,7 +247,7 @@ function DashboardContent() {
     setUrlParams(
       {
         tab,
-        section: tab === 'settings' ? nextSection || 'profile' : null,
+        section: tab === 'settings' ? nextSection || 'blocklist' : null,
         campaignId: tab === 'campaigns' ? undefined : null,
         ctab: tab === 'campaigns' ? undefined : null,
         thread: tab === 'unibox' ? undefined : null,
@@ -794,7 +794,7 @@ function DashboardContent() {
             )}
             <button
               type="button"
-              onClick={() => navigateToTab('settings', 'profile')}
+              onClick={() => window.location.assign('/dashboard/settings#profile')}
               className={`hidden sm:flex items-center gap-2 px-2 sm:px-2.5 py-1 rounded-lg border text-xs transition-colors ${
                 activeTab === 'settings'
                   ? 'bg-brand/15 border-brand/40 text-brand'

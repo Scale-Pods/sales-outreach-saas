@@ -843,7 +843,7 @@ export function SupabaseEmailAccountsView({
             </div>
           </div>
           <a
-            href="/dashboard/email?tab=settings&section=billing"
+            href="/dashboard/billing"
             className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-semibold text-[11px] shrink-0"
           >
             Upgrade Plan
@@ -1086,7 +1086,7 @@ export function SupabaseEmailAccountsView({
                     <InfoTooltip label="About status" content={EMAIL_HELP.mailboxStatus} side="bottom" />
                   </span>
                 </th>
-                <th className="py-3 pl-2 pr-3 text-right whitespace-nowrap">Actions</th>
+                <th className="sticky right-0 z-[1] py-3 pl-3 pr-3 text-right whitespace-nowrap bg-surface border-l border-line shadow-[-10px_0_12px_-12px_rgb(0_0_0/0.45)]">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line/70">
@@ -1124,7 +1124,7 @@ export function SupabaseEmailAccountsView({
                 </tr>
               ) : (
                 accounts.map((acc) => (
-                  <tr key={acc.id} className="hover:bg-surface-2 transition-colors">
+                  <tr key={acc.id} className="group/row hover:bg-surface-2 transition-colors">
                     {/* Email & Name (click to open Account Details Drawer) */}
                     <td
                       className="py-3 pl-3 pr-2 cursor-pointer group"
@@ -1265,7 +1265,7 @@ export function SupabaseEmailAccountsView({
                           <span className={`truncate ${acc.dkim_selector ? 'text-brand' : 'text-fg-3'}`}>
                             {acc.dkim_selector || '(auto)'}
                           </span>
-                          <Edit2 className="w-3 h-3 text-fg-3 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                          <Edit2 className="w-3 h-3 text-fg-3 opacity-60 group-hover:opacity-100 group-hover:text-brand transition-opacity shrink-0" />
                         </button>
                       )}
                     </td>
@@ -1327,7 +1327,7 @@ export function SupabaseEmailAccountsView({
                           title="Click to edit daily limit"
                         >
                           <span>{(acc.daily_send_limit || 30).toLocaleString()} / day</span>
-                          <Edit2 className="w-3 h-3 text-fg-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+                          <Edit2 className="w-3 h-3 text-fg-3 opacity-60 group-hover:opacity-100 group-hover:text-brand transition-opacity" />
                         </button>
                       )}
                     </td>
@@ -1413,8 +1413,8 @@ export function SupabaseEmailAccountsView({
                       </div>
                     </td>
 
-                    {/* Actions */}
-                    <td className="py-3 pl-2 pr-3 text-right whitespace-nowrap">
+                    {/* Actions: pinned to the right edge so they stay visible while the wide table scrolls */}
+                    <td className="sticky right-0 z-[1] py-3 pl-3 pr-3 text-right whitespace-nowrap bg-surface group-hover/row:bg-surface-2 transition-colors border-l border-line shadow-[-10px_0_12px_-12px_rgb(0_0_0/0.45)]">
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
@@ -1422,7 +1422,7 @@ export function SupabaseEmailAccountsView({
                           disabled={syncingAccountId === acc.id || !acc.is_active}
                           title="Sync replies now"
                           aria-label={`Sync ${acc.email} now`}
-                          className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-brand hover:border-brand/30 transition-colors disabled:opacity-50"
+                          className="p-1.5 rounded bg-surface-2 border border-tint/[0.14] text-fg-2 hover:text-brand hover:border-brand/30 transition-colors disabled:opacity-50"
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${syncingAccountId === acc.id ? 'animate-spin text-brand' : ''}`} />
                         </button>
@@ -1449,8 +1449,9 @@ export function SupabaseEmailAccountsView({
                         <button
                           data-guide="email-inbox-identity"
                           onClick={() => setDrawerAccount(acc)}
-                          className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-brand hover:border-brand/30 transition-colors"
-                          title="Account Details & Signature"
+                          className="p-1.5 rounded bg-surface-2 border border-tint/[0.14] text-fg-2 hover:text-brand hover:border-brand/30 transition-colors"
+                          title="Edit inbox: name, signature, daily limit"
+                          aria-label={`Edit ${acc.email}`}
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
@@ -1458,8 +1459,9 @@ export function SupabaseEmailAccountsView({
                         {canDeleteAccount ? (
                           <button
                             onClick={() => handleDeleteAccount(acc.id, acc.email)}
-                            className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-danger hover:border-danger/30 transition-colors"
+                            className="p-1.5 rounded bg-surface-2 border border-tint/[0.14] text-fg-2 hover:text-danger hover:border-danger/30 transition-colors"
                             title="Disconnect Account"
+                            aria-label={`Disconnect ${acc.email}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

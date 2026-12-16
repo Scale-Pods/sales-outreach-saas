@@ -148,7 +148,7 @@ export function CampaignReplyNotificationsCard({
           </div>
         </div>
         <Link
-          href="/dashboard/email?tab=settings&section=notifications"
+          href="/dashboard/settings#notifications"
           className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline shrink-0"
         >
           <span>Manage workspace recipients</span>

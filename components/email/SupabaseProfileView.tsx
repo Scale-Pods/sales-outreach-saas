@@ -546,7 +546,7 @@ export function SupabaseProfileView({
                       if (onManageBilling) {
                         onManageBilling();
                       } else {
-                        window.location.href = '/dashboard/email?tab=settings&section=billing';
+                        window.location.href = '/dashboard/billing';
                       }
                     }}
                     className="px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-surface-3 border border-line text-xs font-medium text-fg inline-flex items-center gap-1.5"

@@ -29,6 +29,10 @@ type NavGroup = { key: string; label: string; color: string; icon: NavItem["icon
 const OVERVIEW: NavItem[] = [
     { title: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
     { title: "Leads", href: "/dashboard/leads", icon: Users },
+    // its own top-level item (it feeds every channel, not only email)
+    ...(process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === "true"
+        ? [{ title: "Lead Discovery", href: "/dashboard/leads/discover", icon: Search }]
+        : []),
 ];
 
 const GROUPS: NavGroup[] = [
@@ -57,15 +61,12 @@ const GROUPS: NavGroup[] = [
             { title: "Email accounts", href: "/dashboard/email", icon: Mail },
             { title: "Campaigns", href: "/dashboard/email?tab=campaigns", icon: Send },
             { title: "Leads", href: "/dashboard/email?tab=leads", icon: Users },
-            ...(process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === "true"
-                ? [{ title: "Lead Discovery", href: "/dashboard/leads/discover", icon: Search }]
-                : []),
             { title: "Unibox", href: "/dashboard/email?tab=unibox", icon: Inbox },
             { title: "Sales CRM", href: "/dashboard/email?tab=crm", icon: Briefcase },
             { title: "Reports", href: "/dashboard/email?tab=reports", icon: BarChart2 },
             { title: "AI agents", href: "/dashboard/email?tab=agents", icon: Bot },
             { title: "AI copilot", href: "/dashboard/email?tab=ai-settings", icon: Sparkles },
-            { title: "Settings", href: "/dashboard/email?tab=settings", icon: Settings2 },
+            { title: "Email settings", href: "/dashboard/email?tab=settings", icon: Settings2 },
         ],
     },
     {
@@ -203,8 +204,9 @@ function Shell({ children }: { children: ReactNode }) {
             if (item) return [g.label, item.title === "Overview" ? "Overview" : item.title];
             if (pathname.startsWith(g.base)) return [g.label, "Details"];
         }
-        const all = [...OVERVIEW, ...WORKSPACE];
-        const hit = all.find((i) => i.href === pathname);
+        const overviewHit = OVERVIEW.find((i) => i.href === pathname);
+        if (overviewHit) return ["Overview", overviewHit.title];
+        const hit = WORKSPACE.find((i) => i.href === pathname);
         return ["Workspace", hit?.title ?? "Dashboard"];
     }, [pathname, tab, campaignId]);
 
@@ -451,6 +453,18 @@ function Shell({ children }: { children: ReactNode }) {
                         )}
                     </div>
                     <div className="flex items-center gap-2">
+                        <Link
+                            href="/dashboard/support"
+                            title="Help & support"
+                            className={cx(
+                                "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-medium transition-colors",
+                                pathname === "/dashboard/support"
+                                    ? "border-brand/40 bg-brand/10 text-brand"
+                                    : "border-line bg-surface text-fg-2 hover:border-tint/[0.18] hover:text-fg",
+                            )}
+                        >
+                            <LifeBuoy size={14} /> Help
+                        </Link>
                         <ThemeToggle />
                         <Link href="/dashboard/billing" data-no-modal={plan.paid ? "" : undefined} className="sp-btn sp-btn-primary sp-btn-sm">
                             <Rocket /> {plan.paid ? plan.name : "Upgrade"}
