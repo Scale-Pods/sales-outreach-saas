@@ -100,6 +100,7 @@ export async function POST(
         subject,
         body_text,
         detected_intent,
+        received_at,
         campaigns ( id, name ),
         leads ( id, email, first_name, last_name, company )
       `)
