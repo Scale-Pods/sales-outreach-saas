@@ -76,6 +76,14 @@ const PROVIDER_REGISTRY: Record<LeadGenProviderId, LeadGenProvider> = {
 export interface LeadGenStore {
   persisted: boolean;
   loadExclusions(): Promise<{ existingEmails: Set<string>; blocklistedEmails: Set<string>; blocklistedDomains: Set<string> }>;
+  /**
+   * Optional: look up only the given candidates (saved leads, active blocklist).
+   * Used instead of loading whole tables, which the database caps at 1,000 rows.
+   */
+  checkCandidates?(
+    emails: string[],
+    domains: string[]
+  ): Promise<{ existingEmails: Set<string>; blocklistedEmails: Set<string>; blocklistedDomains: Set<string> }>;
   createJob(params: {
     createdBy?: string | null;
     icpFilters: LeadGenFilters;
@@ -131,30 +139,46 @@ export function createSupabaseLeadGenStore(
   return {
     persisted: tablesReady,
     async loadExclusions() {
-      const [{ data: existingRows }, { data: blockRows }] = await Promise.all([
-        supabase.from('leads').select('email').eq('workspace_id', workspaceId).limit(5000),
-        supabase.from('global_blocklist').select('value').eq('workspace_id', workspaceId).limit(5000),
+      // Nothing is loaded up front; checkCandidates looks up each batch instead.
+      return { existingEmails: new Set<string>(), blocklistedEmails: new Set<string>(), blocklistedDomains: new Set<string>() };
+    },
+
+    async checkCandidates(emails, domains) {
+      const cleanEmails = Array.from(new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean)));
+      const cleanDomains = Array.from(new Set(domains.map((d) => d.trim().toLowerCase().replace(/^@/, '')).filter(Boolean)));
+      const [existingRows, blockRows] = await Promise.all([
+        queryInChunks(
+          cleanEmails,
+          async (chunk) => {
+            const { data, error } = await supabase
+              .from('leads')
+              .select('email')
+              .eq('workspace_id', workspaceId)
+              .in('email', chunk);
+            if (error) throw new Error(error.message);
+            return data || [];
+          },
+          { chunkSize: 200, concurrency: 4 }
+        ),
+        queryInChunks(
+          [...cleanEmails, ...cleanDomains],
+          async (chunk) => findActiveSuppressions(supabase, workspaceId, chunk),
+          { chunkSize: 200, concurrency: 4 }
+        ),
       ]);
 
       const existingEmails = new Set<string>();
-      for (const r of existingRows || []) {
-        if (typeof r?.email === 'string' && r.email.trim()) {
-          existingEmails.add(r.email.trim().toLowerCase());
-        }
+      for (const r of existingRows as any[]) {
+        if (typeof r?.email === 'string' && r.email.trim()) existingEmails.add(r.email.trim().toLowerCase());
       }
-
       const blocklistedEmails = new Set<string>();
       const blocklistedDomains = new Set<string>();
-      for (const b of blockRows || []) {
+      for (const b of blockRows as any[]) {
         const val = typeof b?.value === 'string' ? b.value.trim().toLowerCase() : '';
         if (!val) continue;
-        if (val.includes('@')) {
-          blocklistedEmails.add(val.replace(/^@/, ''));
-        } else {
-          blocklistedDomains.add(val);
-        }
+        if (val.includes('@') && !val.startsWith('@')) blocklistedEmails.add(val);
+        else blocklistedDomains.add(val.replace(/^@/, ''));
       }
-
       return { existingEmails, blocklistedEmails, blocklistedDomains };
     },
 
@@ -371,6 +395,20 @@ export async function runLeadGenWaterfall(
       breaker.recordSuccess(provider.id);
       let accepted = 0;
       let dupes = 0;
+
+      if (store.checkCandidates && res.leads.length > 0) {
+        const batchEmails: string[] = [];
+        const batchDomains: string[] = [];
+        for (const raw of res.leads) {
+          const n = normalizeLead(raw, provider.id);
+          if (n?.email) batchEmails.push(n.email);
+          if (n?.domain) batchDomains.push(n.domain);
+        }
+        const hits = await store.checkCandidates(batchEmails, batchDomains);
+        hits.existingEmails.forEach((e) => existingEmails.add(e));
+        hits.blocklistedEmails.forEach((e) => blocklistedEmails.add(e));
+        hits.blocklistedDomains.forEach((d) => blocklistedDomains.add(d));
+      }
 
       for (const rawLead of res.leads) {
         if (uniqueLeads.length >= targetCount) break;
