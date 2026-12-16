@@ -120,6 +120,26 @@ interface DeliverabilityCycleItem {
   created_at: string;
 }
 
+export function groupCyclesByDay<T extends { created_at: string }>(cycles: T[]): Array<{ day: string; items: T[] }> {
+  const sorted = [...cycles].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  const today = new Date();
+  const yest = new Date(today.getTime() - 86_400_000);
+  const label = (d: Date) =>
+    d.toDateString() === today.toDateString()
+      ? 'Today'
+      : d.toDateString() === yest.toDateString()
+        ? 'Yesterday'
+        : d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  const out: Array<{ day: string; items: T[] }> = [];
+  for (const c of sorted) {
+    const day = label(new Date(c.created_at));
+    const last = out[out.length - 1];
+    if (last && last.day === day) last.items.push(c);
+    else out.push({ day, items: [c] });
+  }
+  return out;
+}
+
 interface DeliverabilityRecItem {
   id: string;
   cycle_id: string;
@@ -1064,32 +1084,65 @@ export function SupabaseAgentsView() {
                   </section>
                 </div>
 
-                {/* Right: Cycle Activity Feed */}
-                <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
-                  <div className="text-xs font-semibold text-fg flex items-center gap-2">
-                    <Activity className="w-3.5 h-3.5 text-brand" />
-                    Diagnostic Cycle Feed
+                {/* Right: daily log, newest first, grouped by day */}
+                <section className="rounded-xl border border-line bg-surface">
+                  <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+                    <div className="text-xs font-semibold text-fg flex items-center gap-2">
+                      <Activity className="w-3.5 h-3.5 text-brand" />
+                      Daily log
+                    </div>
+                    {delivCycles.length > 0 && (
+                      <span className="text-[11px] text-fg-3 tabular-nums">{delivCycles.length} checks</span>
+                    )}
                   </div>
                   {delivCycles.length === 0 ? (
-                    <div className="p-6 rounded-lg bg-surface-2 border border-tint/[0.06] text-xs text-fg-3 text-center">
-                      No diagnostic cycles run yet. Click <strong className="text-fg">Run Check Now</strong> above.
+                    <div className="px-4 py-8 text-xs text-fg-3 text-center">
+                      No checks yet. Press <strong className="text-fg">Run check now</strong> above, or wait for the daily run.
                     </div>
                   ) : (
-                    <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
-                      {delivCycles.map((cyc) => (
-                        <div
-                          key={cyc.id}
-                          className="p-3.5 rounded-lg bg-surface-2 border border-tint/[0.06] space-y-2"
-                        >
-                          <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
-                            <span className="font-semibold text-fg">
-                              Score {cyc.health_score}/100 · {cyc.signals_checked} signals
-                            </span>
-                            <span className="text-[11px] text-fg-3">
-                              {new Date(cyc.created_at).toLocaleString()}
-                            </span>
+                    <div className="max-h-[560px] overflow-y-auto" data-testid="deliverability-log">
+                      {groupCyclesByDay(delivCycles).map(({ day, items }, dayIdx) => (
+                        <div key={day}>
+                          <div className="sticky top-0 z-[1] bg-surface-2/95 backdrop-blur px-4 py-1.5 text-[11px] font-medium text-fg-3 border-b border-line">
+                            {day}
                           </div>
-                          <CycleMarkdown content={cyc.summary_markdown} />
+                          <ol className="divide-y divide-line">
+                            {items.map((cyc, idx) => {
+                              const tone =
+                                cyc.critical_count > 0 || cyc.health_score < 50
+                                  ? 'danger'
+                                  : cyc.warnings_count > 0 || cyc.health_score < 80
+                                    ? 'warning'
+                                    : 'success';
+                              const dot = tone === 'danger' ? 'bg-danger' : tone === 'warning' ? 'bg-warning' : 'bg-success';
+                              const txt = tone === 'danger' ? 'text-danger' : tone === 'warning' ? 'text-warning' : 'text-success';
+                              return (
+                                <li key={cyc.id}>
+                                  <details className="group/cyc" open={dayIdx === 0 && idx === 0}>
+                                    <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-2.5 text-xs hover:bg-tint/[0.03] [&::-webkit-details-marker]:hidden">
+                                      <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
+                                      <span className="w-14 shrink-0 text-fg-3 tabular-nums">
+                                        {new Date(cyc.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                      </span>
+                                      <span className={`font-semibold tabular-nums ${txt}`}>{cyc.health_score}/100</span>
+                                      <span className="min-w-0 flex-1 truncate text-fg-2">
+                                        {cyc.critical_count > 0
+                                          ? `${cyc.critical_count} critical, ${cyc.warnings_count} warnings`
+                                          : cyc.warnings_count > 0
+                                            ? `${cyc.warnings_count} warning${cyc.warnings_count === 1 ? '' : 's'}`
+                                            : 'All clear'}
+                                        <span className="text-fg-3"> · {cyc.signals_checked} checks</span>
+                                      </span>
+                                      <ChevronDown className="w-3.5 h-3.5 shrink-0 text-fg-3 transition-transform group-open/cyc:rotate-180" />
+                                    </summary>
+                                    <div className="px-4 pb-3 pl-[52px]">
+                                      <CycleMarkdown content={cyc.summary_markdown} />
+                                    </div>
+                                  </details>
+                                </li>
+                              );
+                            })}
+                          </ol>
                         </div>
                       ))}
                     </div>
@@ -1126,7 +1179,7 @@ export function SupabaseAgentsView() {
                       onClick={() => setEditingAgent({ ...editingAgent, mode: 'autopilot' })}
                       className={`p-3 rounded-lg border text-left transition-colors ${
                         editingAgent.mode === 'autopilot'
-                          ? 'bg-emerald-600/10 border-success/50 text-fg'
+                          ? 'bg-success/10 border-success/50 text-fg'
                           : 'bg-surface-2 border-tint/[0.08] text-fg-2 hover:border-tint/[0.16]'
                       }`}
                     >
