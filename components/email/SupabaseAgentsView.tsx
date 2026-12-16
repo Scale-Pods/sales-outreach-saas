@@ -283,6 +283,18 @@ export function SupabaseAgentsView() {
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [pasteTitle, setPasteTitle] = useState('');
   const [pasteContent, setPasteContent] = useState('');
+  const [kbTestQuestion, setKbTestQuestion] = useState('');
+  const [kbTestResult, setKbTestResult] = useState<{
+    mode: string;
+    approx_tokens: number;
+    sections: Array<{ filename: string; heading: string; score: number }>;
+    text: string;
+  } | null>(null);
+  const [isTestingKb, setIsTestingKb] = useState(false);
+  useEffect(() => {
+    setKbTestResult(null);
+    setKbTestQuestion('');
+  }, [selectedAgentId]);
 
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const kbFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -570,6 +582,25 @@ export function SupabaseAgentsView() {
       showToast('error', err?.message || 'KB upload failed');
     } finally {
       setIsUploadingKb(false);
+    }
+  };
+
+  const handleTestKb = async () => {
+    if (!editingAgent || !kbTestQuestion.trim()) return;
+    try {
+      setIsTestingKb(true);
+      const res = await fetch(`/api/email/agents/${editingAgent.id}/knowledge/test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: kbTestQuestion.trim() }),
+      });
+      const data = await res.json();
+      if (data.success) setKbTestResult(data);
+      else showToast('error', data.error || 'Test failed');
+    } catch (err: any) {
+      showToast('error', err?.message || 'Test failed');
+    } finally {
+      setIsTestingKb(false);
     }
   };
 
@@ -976,296 +1007,6 @@ export function SupabaseAgentsView() {
                       ))}
                     </div>
                   )}
-                </section>
-
-                {/* Audience & Cost Guard */}
-                <section
-                  aria-labelledby="agent-audience-heading"
-                  className="p-4 rounded-xl border border-white/[0.08] bg-surface space-y-3.5 min-w-0"
-                >
-                  <div
-                    id="agent-audience-heading"
-                    className="text-xs font-semibold text-fg flex items-center gap-2"
-                  >
-                    <Users className="w-3.5 h-3.5 text-brand shrink-0" />
-                    <span>Who should this agent reply to?</span>
-                  </div>
-
-                  <div
-                    role="radiogroup"
-                    aria-labelledby="agent-audience-heading"
-                    className="space-y-2"
-                  >
-                    {[
-                      {
-                        value: 'campaign_leads' as const,
-                        title: 'Leads in my campaigns',
-                        badge: 'Recommended',
-                        desc: 'Replies only to people you emailed through a campaign. Newsletters, job alerts and other mail never use AI or credits.',
-                      },
-                      {
-                        value: 'lead_base' as const,
-                        title: 'Anyone in my lead base',
-                        badge: null,
-                        desc: 'Also replies to contacts in your Leads list who write to you, even if they are not in a campaign yet.',
-                      },
-                    ].map((opt, idx, opts) => {
-                      const currentAudience = editingAgent.audience || 'campaign_leads';
-                      const isSelected = currentAudience === opt.value;
-                      const labelId = `agent-audience-label-${opt.value}`;
-                      const descId = `agent-audience-desc-${opt.value}`;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          role="radio"
-                          tabIndex={isSelected ? 0 : -1}
-                          aria-checked={isSelected}
-                          aria-labelledby={labelId}
-                          aria-describedby={descId}
-                          onClick={() =>
-                            setEditingAgent({ ...editingAgent, audience: opt.value })
-                          }
-                          onKeyDown={(e) => {
-                            if (
-                              e.key === 'ArrowDown' ||
-                              e.key === 'ArrowRight' ||
-                              e.key === 'ArrowUp' ||
-                              e.key === 'ArrowLeft'
-                            ) {
-                              e.preventDefault();
-                              const nextIdx =
-                                e.key === 'ArrowDown' || e.key === 'ArrowRight'
-                                  ? (idx + 1) % opts.length
-                                  : (idx - 1 + opts.length) % opts.length;
-                              const nextOpt = opts[nextIdx];
-                              setEditingAgent({ ...editingAgent, audience: nextOpt.value });
-                              const radios =
-                                e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
-                                  '[role="radio"]'
-                                );
-                              radios?.[nextIdx]?.focus();
-                            } else if (e.key === ' ' || e.key === 'Enter') {
-                              e.preventDefault();
-                              setEditingAgent({ ...editingAgent, audience: opt.value });
-                            }
-                          }}
-                          className={`w-full p-3 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                            isSelected
-                              ? 'bg-blue-600/10 border-blue-500/50 text-fg'
-                              : 'bg-surface-2 border-white/[0.08] text-fg-2 hover:border-white/[0.16]'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span id={labelId} className="text-xs font-semibold">
-                              {opt.title}
-                            </span>
-                            {opt.badge && (
-                              <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
-                                {opt.badge}
-                              </Badge>
-                            )}
-                          </div>
-                          <p id={descId} className="text-[11px] text-fg-3 mt-1 leading-relaxed">
-                            {opt.desc}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div
-                    aria-live="polite"
-                    className="text-[11px] text-fg-3 px-1"
-                  >
-                    Active scope:{' '}
-                    {(editingAgent.audience || 'campaign_leads') === 'campaign_leads'
-                      ? 'Campaign leads only'
-                      : 'Workspace lead base'}{' '}
-                    ·{' '}
-                    {(editingAgent.reply_only_in_our_threads ?? true)
-                      ? 'only inside threads we started'
-                      : 'including fresh inbound threads'}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-surface-2 border border-white/[0.08]">
-                    <span className="text-xs text-fg min-w-0">
-                      Only reply inside conversations we started
-                    </span>
-                    <Switch
-                      checked={editingAgent.reply_only_in_our_threads ?? true}
-                      onCheckedChange={(checked) =>
-                        setEditingAgent({ ...editingAgent, reply_only_in_our_threads: checked })
-                      }
-                      aria-label="Only reply inside conversations we started"
-                    />
-                  </div>
-
-                  <Collapsible open={audienceAdvancedOpen} onOpenChange={setAudienceAdvancedOpen}>
-                    <CollapsibleTrigger asChild>
-                      <button
-                        type="button"
-                        className="flex items-center justify-between w-full text-[11px] font-medium text-fg-2 hover:text-fg py-1"
-                      >
-                        <span>Advanced audience controls</span>
-                        <ChevronDown
-                          className={`w-3.5 h-3.5 transition-transform ${
-                            audienceAdvancedOpen ? 'rotate-180' : ''
-                          }`}
-                        />
-                      </button>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent className="space-y-3 pt-2">
-                      {/* Excluded domains */}
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-medium text-fg-2">Excluded domains</div>
-                        <div className="flex items-center gap-2">
-                          <Input
-                            value={excludedDomainDraft}
-                            onChange={(e) => setExcludedDomainDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                const clean = excludedDomainDraft.trim().toLowerCase().replace(/^@+/, '');
-                                if (!clean) return;
-                                const existing = editingAgent.excluded_domains || [];
-                                if (!existing.includes(clean)) {
-                                  setEditingAgent({
-                                    ...editingAgent,
-                                    excluded_domains: [...existing, clean],
-                                  });
-                                }
-                                setExcludedDomainDraft('');
-                              }
-                            }}
-                            placeholder="competitor.com"
-                            className="h-8 text-xs bg-surface-2 border-white/[0.08]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const clean = excludedDomainDraft.trim().toLowerCase().replace(/^@+/, '');
-                              if (!clean) return;
-                              const existing = editingAgent.excluded_domains || [];
-                              if (!existing.includes(clean)) {
-                                setEditingAgent({
-                                  ...editingAgent,
-                                  excluded_domains: [...existing, clean],
-                                });
-                              }
-                              setExcludedDomainDraft('');
-                            }}
-                            className="px-2.5 h-8 rounded-md bg-surface-2 border border-white/[0.08] text-xs text-fg hover:border-white/[0.16] shrink-0"
-                          >
-                            Add
-                          </button>
-                        </div>
-                        {(editingAgent.excluded_domains || []).length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {(editingAgent.excluded_domains || []).map((dom) => (
-                              <Badge
-                                key={dom}
-                                variant="secondary"
-                                className="text-[11px] gap-1 pr-1"
-                              >
-                                <span>{dom}</span>
-                                <button
-                                  type="button"
-                                  aria-label={`Remove ${dom}`}
-                                  onClick={() =>
-                                    setEditingAgent({
-                                      ...editingAgent,
-                                      excluded_domains: (editingAgent.excluded_domains || []).filter(
-                                        (d) => d !== dom
-                                      ),
-                                    })
-                                  }
-                                  className="hover:text-fg"
-                                >
-                                  <X className="w-3 h-3" />
-                                </button>
-                              </Badge>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Skip CRM statuses */}
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-medium text-fg-2">
-                          Don&apos;t reply when the lead is marked
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {[
-                            { id: 'not_interested', label: 'Not Interested' },
-                            { id: 'unsubscribed', label: 'Unsubscribed' },
-                            { id: 'wrong_person', label: 'Wrong Person' },
-                            { id: 'meeting_booked', label: 'Meeting Booked' },
-                            { id: 'meeting_completed', label: 'Meeting Done' },
-                            { id: 'won', label: 'Won' },
-                          ].map((st) => {
-                            const activeList =
-                              editingAgent.skip_crm_statuses || [
-                                'not_interested',
-                                'unsubscribed',
-                                'wrong_person',
-                              ];
-                            const checked = activeList.includes(st.id);
-                            return (
-                              <div
-                                key={st.id}
-                                className="flex items-center gap-2 p-2 rounded-md bg-surface-2 border border-white/[0.08] text-[11px] text-fg-2"
-                              >
-                                <Checkbox
-                                  id={`skip-crm-${st.id}`}
-                                  checked={checked}
-                                  onCheckedChange={(isChecked) => {
-                                    const next = isChecked
-                                      ? Array.from(new Set([...activeList, st.id]))
-                                      : activeList.filter((x) => x !== st.id);
-                                    setEditingAgent({ ...editingAgent, skip_crm_statuses: next });
-                                  }}
-                                />
-                                <label
-                                  htmlFor={`skip-crm-${st.id}`}
-                                  className="cursor-pointer truncate"
-                                >
-                                  {st.label}
-                                </label>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Daily AI run cap */}
-                      <div className="space-y-1">
-                        <div className="text-[11px] font-medium text-fg-2">
-                          Daily limit of AI replies
-                        </div>
-                        <Input
-                          type="number"
-                          min={1}
-                          max={10000}
-                          value={editingAgent.daily_ai_run_cap ?? 200}
-                          onChange={(e) =>
-                            setEditingAgent({
-                              ...editingAgent,
-                              daily_ai_run_cap: Math.max(1, Number(e.target.value) || 1),
-                            })
-                          }
-                          className="h-8 text-xs tabular-nums bg-surface-2 border-white/[0.08]"
-                        />
-                        <p className="text-[11px] text-fg-3">
-                          When this limit is reached the agent stops and you get a notification.
-                        </p>
-                      </div>
-                    </CollapsibleContent>
-                  </Collapsible>
-
-                  <p className="text-[11px] text-fg-3 border-t border-white/[0.06] pt-2.5">
-                    Messages outside this audience are never sent to the AI and cost no credits.
-                  </p>
                 </section>
               </div>
             ) : (
@@ -1749,296 +1490,72 @@ export function SupabaseAgentsView() {
                       ))}
                     </div>
                   )}
-                </section>
 
-                {/* Audience & Cost Guard */}
-                <section
-                  aria-labelledby="agent-audience-heading"
-                  className="p-4 rounded-xl border border-white/[0.08] bg-surface space-y-3.5 min-w-0"
-                >
-                  <div
-                    id="agent-audience-heading"
-                    className="text-xs font-semibold text-fg flex items-center gap-2"
-                  >
-                    <Users className="w-3.5 h-3.5 text-brand shrink-0" />
-                    <span>Who should this agent reply to?</span>
-                  </div>
-
-                  <div
-                    role="radiogroup"
-                    aria-labelledby="agent-audience-heading"
-                    className="space-y-2"
-                  >
-                    {[
-                      {
-                        value: 'campaign_leads' as const,
-                        title: 'Leads in my campaigns',
-                        badge: 'Recommended',
-                        desc: 'Replies only to people you emailed through a campaign. Newsletters, job alerts and other mail never use AI or credits.',
-                      },
-                      {
-                        value: 'lead_base' as const,
-                        title: 'Anyone in my lead base',
-                        badge: null,
-                        desc: 'Also replies to contacts in your Leads list who write to you, even if they are not in a campaign yet.',
-                      },
-                    ].map((opt, idx, opts) => {
-                      const currentAudience = editingAgent.audience || 'campaign_leads';
-                      const isSelected = currentAudience === opt.value;
-                      const labelId = `agent-audience-label-${opt.value}`;
-                      const descId = `agent-audience-desc-${opt.value}`;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          role="radio"
-                          tabIndex={isSelected ? 0 : -1}
-                          aria-checked={isSelected}
-                          aria-labelledby={labelId}
-                          aria-describedby={descId}
-                          onClick={() =>
-                            setEditingAgent({ ...editingAgent, audience: opt.value })
-                          }
+                  {kbFiles.length > 0 && (
+                    <div className="pt-2 border-t border-tint/[0.06] space-y-2">
+                      <div>
+                        <div className="text-[11px] font-semibold text-fg">Test your knowledge base</div>
+                        <div className="text-[11px] text-fg-3">
+                          Type a question a prospect might ask. You&apos;ll see which parts of your documents the agent would use. Free, no AI credits used.
+                        </div>
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={kbTestQuestion}
+                          maxLength={2000}
+                          onChange={(e) => setKbTestQuestion(e.target.value)}
                           onKeyDown={(e) => {
-                            if (
-                              e.key === 'ArrowDown' ||
-                              e.key === 'ArrowRight' ||
-                              e.key === 'ArrowUp' ||
-                              e.key === 'ArrowLeft'
-                            ) {
+                            if (e.key === 'Enter') {
                               e.preventDefault();
-                              const nextIdx =
-                                e.key === 'ArrowDown' || e.key === 'ArrowRight'
-                                  ? (idx + 1) % opts.length
-                                  : (idx - 1 + opts.length) % opts.length;
-                              const nextOpt = opts[nextIdx];
-                              setEditingAgent({ ...editingAgent, audience: nextOpt.value });
-                              const radios =
-                                e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
-                                  '[role="radio"]'
-                                );
-                              radios?.[nextIdx]?.focus();
-                            } else if (e.key === ' ' || e.key === 'Enter') {
-                              e.preventDefault();
-                              setEditingAgent({ ...editingAgent, audience: opt.value });
+                              void handleTestKb();
                             }
                           }}
-                          className={`w-full p-3 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                            isSelected
-                              ? 'bg-blue-600/10 border-blue-500/50 text-fg'
-                              : 'bg-surface-2 border-white/[0.08] text-fg-2 hover:border-white/[0.16]'
-                          }`}
+                          placeholder="e.g. How much does the Growth plan cost?"
+                          aria-label="Sample prospect question"
+                          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-canvas border border-tint/[0.08] focus:border-brand/50 outline-none text-xs text-fg placeholder:text-fg-3"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleTestKb()}
+                          disabled={isTestingKb || !kbTestQuestion.trim()}
+                          className="px-3 py-1.5 rounded-lg bg-brand text-white text-[11px] font-medium disabled:opacity-40"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span id={labelId} className="text-xs font-semibold">
-                              {opt.title}
-                            </span>
-                            {opt.badge && (
-                              <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
-                                {opt.badge}
-                              </Badge>
-                            )}
-                          </div>
-                          <p id={descId} className="text-[11px] text-fg-3 mt-1 leading-relaxed">
-                            {opt.desc}
-                          </p>
+                          {isTestingKb ? 'Checking...' : 'Test'}
                         </button>
-                      );
-                    })}
-                  </div>
-
-                  <div
-                    aria-live="polite"
-                    className="text-[11px] text-fg-3 px-1"
-                  >
-                    Active scope:{' '}
-                    {(editingAgent.audience || 'campaign_leads') === 'campaign_leads'
-                      ? 'Campaign leads only'
-                      : 'Workspace lead base'}{' '}
-                    ·{' '}
-                    {(editingAgent.reply_only_in_our_threads ?? true)
-                      ? 'only inside threads we started'
-                      : 'including fresh inbound threads'}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-surface-2 border border-white/[0.08]">
-                    <span className="text-xs text-fg min-w-0">
-                      Only reply inside conversations we started
-                    </span>
-                    <Switch
-                      checked={editingAgent.reply_only_in_our_threads ?? true}
-                      onCheckedChange={(checked) =>
-                        setEditingAgent({ ...editingAgent, reply_only_in_our_threads: checked })
-                      }
-                      aria-label="Only reply inside conversations we started"
-                    />
-                  </div>
-
-                  <Collapsible open={audienceAdvancedOpen} onOpenChange={setAudienceAdvancedOpen}>
-                    <CollapsibleTrigger asChild>
-                      <button
-                        type="button"
-                        className="flex items-center justify-between w-full text-[11px] font-medium text-fg-2 hover:text-fg py-1"
-                      >
-                        <span>Advanced audience controls</span>
-                        <ChevronDown
-                          className={`w-3.5 h-3.5 transition-transform ${
-                            audienceAdvancedOpen ? 'rotate-180' : ''
-                          }`}
-                        />
-                      </button>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent className="space-y-3 pt-2">
-                      {/* Excluded domains */}
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-medium text-fg-2">Excluded domains</div>
-                        <div className="flex items-center gap-2">
-                          <Input
-                            value={excludedDomainDraft}
-                            onChange={(e) => setExcludedDomainDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                const clean = excludedDomainDraft.trim().toLowerCase().replace(/^@+/, '');
-                                if (!clean) return;
-                                const existing = editingAgent.excluded_domains || [];
-                                if (!existing.includes(clean)) {
-                                  setEditingAgent({
-                                    ...editingAgent,
-                                    excluded_domains: [...existing, clean],
-                                  });
-                                }
-                                setExcludedDomainDraft('');
-                              }
-                            }}
-                            placeholder="competitor.com"
-                            className="h-8 text-xs bg-surface-2 border-white/[0.08]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const clean = excludedDomainDraft.trim().toLowerCase().replace(/^@+/, '');
-                              if (!clean) return;
-                              const existing = editingAgent.excluded_domains || [];
-                              if (!existing.includes(clean)) {
-                                setEditingAgent({
-                                  ...editingAgent,
-                                  excluded_domains: [...existing, clean],
-                                });
-                              }
-                              setExcludedDomainDraft('');
-                            }}
-                            className="px-2.5 h-8 rounded-md bg-surface-2 border border-white/[0.08] text-xs text-fg hover:border-white/[0.16] shrink-0"
-                          >
-                            Add
-                          </button>
-                        </div>
-                        {(editingAgent.excluded_domains || []).length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {(editingAgent.excluded_domains || []).map((dom) => (
-                              <Badge
-                                key={dom}
-                                variant="secondary"
-                                className="text-[11px] gap-1 pr-1"
-                              >
-                                <span>{dom}</span>
-                                <button
-                                  type="button"
-                                  aria-label={`Remove ${dom}`}
-                                  onClick={() =>
-                                    setEditingAgent({
-                                      ...editingAgent,
-                                      excluded_domains: (editingAgent.excluded_domains || []).filter(
-                                        (d) => d !== dom
-                                      ),
-                                    })
-                                  }
-                                  className="hover:text-fg"
-                                >
-                                  <X className="w-3 h-3" />
-                                </button>
-                              </Badge>
-                            ))}
+                      </div>
+                      {kbTestResult && (
+                        <div className="space-y-1.5" aria-live="polite">
+                          <div className="text-[11px] text-fg-2">
+                            {kbTestResult.mode === 'whole'
+                              ? 'Your knowledge base is small, so the agent reads all of it on every reply.'
+                              : !kbTestResult.sections.some((sec) => sec.score > 0)
+                              ? 'Nothing in your documents matched this question. The agent would only see your company overview, so add this answer to your knowledge base.'
+                              : `The agent would read ${kbTestResult.sections.length} sections (about ${kbTestResult.approx_tokens.toLocaleString()} tokens):`}
                           </div>
-                        )}
-                      </div>
-
-                      {/* Skip CRM statuses */}
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-medium text-fg-2">
-                          Don&apos;t reply when the lead is marked
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {[
-                            { id: 'not_interested', label: 'Not Interested' },
-                            { id: 'unsubscribed', label: 'Unsubscribed' },
-                            { id: 'wrong_person', label: 'Wrong Person' },
-                            { id: 'meeting_booked', label: 'Meeting Booked' },
-                            { id: 'meeting_completed', label: 'Meeting Done' },
-                            { id: 'won', label: 'Won' },
-                          ].map((st) => {
-                            const activeList =
-                              editingAgent.skip_crm_statuses || [
-                                'not_interested',
-                                'unsubscribed',
-                                'wrong_person',
-                              ];
-                            const checked = activeList.includes(st.id);
-                            return (
-                              <div
-                                key={st.id}
-                                className="flex items-center gap-2 p-2 rounded-md bg-surface-2 border border-white/[0.08] text-[11px] text-fg-2"
-                              >
-                                <Checkbox
-                                  id={`skip-crm-${st.id}`}
-                                  checked={checked}
-                                  onCheckedChange={(isChecked) => {
-                                    const next = isChecked
-                                      ? Array.from(new Set([...activeList, st.id]))
-                                      : activeList.filter((x) => x !== st.id);
-                                    setEditingAgent({ ...editingAgent, skip_crm_statuses: next });
-                                  }}
-                                />
-                                <label
-                                  htmlFor={`skip-crm-${st.id}`}
-                                  className="cursor-pointer truncate"
+                          {kbTestResult.mode === 'retrieved' && (
+                            <ul className="flex flex-wrap gap-1.5">
+                              {kbTestResult.sections.map((sec, i) => (
+                                <li
+                                  key={`${sec.filename}-${sec.heading}-${i}`}
+                                  className="px-2 py-0.5 rounded-md bg-surface-2 border border-tint/[0.08] text-[10px] text-fg-2"
+                                  title={sec.filename}
                                 >
-                                  {st.label}
-                                </label>
-                              </div>
-                            );
-                          })}
+                                  {sec.heading}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          <details className="text-[11px]">
+                            <summary className="cursor-pointer text-brand">Show the exact text</summary>
+                            <pre className="mt-1.5 max-h-56 overflow-auto whitespace-pre-wrap p-2 rounded-lg bg-canvas border border-tint/[0.06] text-fg-2 font-sans">
+                              {kbTestResult.text}
+                            </pre>
+                          </details>
                         </div>
-                      </div>
-
-                      {/* Daily AI run cap */}
-                      <div className="space-y-1">
-                        <div className="text-[11px] font-medium text-fg-2">
-                          Daily limit of AI replies
-                        </div>
-                        <Input
-                          type="number"
-                          min={1}
-                          max={10000}
-                          value={editingAgent.daily_ai_run_cap ?? 200}
-                          onChange={(e) =>
-                            setEditingAgent({
-                              ...editingAgent,
-                              daily_ai_run_cap: Math.max(1, Number(e.target.value) || 1),
-                            })
-                          }
-                          className="h-8 text-xs tabular-nums bg-surface-2 border-white/[0.08]"
-                        />
-                        <p className="text-[11px] text-fg-3">
-                          When this limit is reached the agent stops and you get a notification.
-                        </p>
-                      </div>
-                    </CollapsibleContent>
-                  </Collapsible>
-
-                  <p className="text-[11px] text-fg-3 border-t border-white/[0.06] pt-2.5">
-                    Messages outside this audience are never sent to the AI and cost no credits.
-                  </p>
+                      )}
+                    </div>
+                  )}
                 </section>
               </div>
 
@@ -2251,296 +1768,6 @@ export function SupabaseAgentsView() {
                       })}
                     </div>
                   )}
-                </section>
-
-                {/* Audience & Cost Guard */}
-                <section
-                  aria-labelledby="agent-audience-heading"
-                  className="p-4 rounded-xl border border-white/[0.08] bg-surface space-y-3.5 min-w-0"
-                >
-                  <div
-                    id="agent-audience-heading"
-                    className="text-xs font-semibold text-fg flex items-center gap-2"
-                  >
-                    <Users className="w-3.5 h-3.5 text-brand shrink-0" />
-                    <span>Who should this agent reply to?</span>
-                  </div>
-
-                  <div
-                    role="radiogroup"
-                    aria-labelledby="agent-audience-heading"
-                    className="space-y-2"
-                  >
-                    {[
-                      {
-                        value: 'campaign_leads' as const,
-                        title: 'Leads in my campaigns',
-                        badge: 'Recommended',
-                        desc: 'Replies only to people you emailed through a campaign. Newsletters, job alerts and other mail never use AI or credits.',
-                      },
-                      {
-                        value: 'lead_base' as const,
-                        title: 'Anyone in my lead base',
-                        badge: null,
-                        desc: 'Also replies to contacts in your Leads list who write to you, even if they are not in a campaign yet.',
-                      },
-                    ].map((opt, idx, opts) => {
-                      const currentAudience = editingAgent.audience || 'campaign_leads';
-                      const isSelected = currentAudience === opt.value;
-                      const labelId = `agent-audience-label-${opt.value}`;
-                      const descId = `agent-audience-desc-${opt.value}`;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          role="radio"
-                          tabIndex={isSelected ? 0 : -1}
-                          aria-checked={isSelected}
-                          aria-labelledby={labelId}
-                          aria-describedby={descId}
-                          onClick={() =>
-                            setEditingAgent({ ...editingAgent, audience: opt.value })
-                          }
-                          onKeyDown={(e) => {
-                            if (
-                              e.key === 'ArrowDown' ||
-                              e.key === 'ArrowRight' ||
-                              e.key === 'ArrowUp' ||
-                              e.key === 'ArrowLeft'
-                            ) {
-                              e.preventDefault();
-                              const nextIdx =
-                                e.key === 'ArrowDown' || e.key === 'ArrowRight'
-                                  ? (idx + 1) % opts.length
-                                  : (idx - 1 + opts.length) % opts.length;
-                              const nextOpt = opts[nextIdx];
-                              setEditingAgent({ ...editingAgent, audience: nextOpt.value });
-                              const radios =
-                                e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
-                                  '[role="radio"]'
-                                );
-                              radios?.[nextIdx]?.focus();
-                            } else if (e.key === ' ' || e.key === 'Enter') {
-                              e.preventDefault();
-                              setEditingAgent({ ...editingAgent, audience: opt.value });
-                            }
-                          }}
-                          className={`w-full p-3 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                            isSelected
-                              ? 'bg-blue-600/10 border-blue-500/50 text-fg'
-                              : 'bg-surface-2 border-white/[0.08] text-fg-2 hover:border-white/[0.16]'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span id={labelId} className="text-xs font-semibold">
-                              {opt.title}
-                            </span>
-                            {opt.badge && (
-                              <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
-                                {opt.badge}
-                              </Badge>
-                            )}
-                          </div>
-                          <p id={descId} className="text-[11px] text-fg-3 mt-1 leading-relaxed">
-                            {opt.desc}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div
-                    aria-live="polite"
-                    className="text-[11px] text-fg-3 px-1"
-                  >
-                    Active scope:{' '}
-                    {(editingAgent.audience || 'campaign_leads') === 'campaign_leads'
-                      ? 'Campaign leads only'
-                      : 'Workspace lead base'}{' '}
-                    ·{' '}
-                    {(editingAgent.reply_only_in_our_threads ?? true)
-                      ? 'only inside threads we started'
-                      : 'including fresh inbound threads'}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-surface-2 border border-white/[0.08]">
-                    <span className="text-xs text-fg min-w-0">
-                      Only reply inside conversations we started
-                    </span>
-                    <Switch
-                      checked={editingAgent.reply_only_in_our_threads ?? true}
-                      onCheckedChange={(checked) =>
-                        setEditingAgent({ ...editingAgent, reply_only_in_our_threads: checked })
-                      }
-                      aria-label="Only reply inside conversations we started"
-                    />
-                  </div>
-
-                  <Collapsible open={audienceAdvancedOpen} onOpenChange={setAudienceAdvancedOpen}>
-                    <CollapsibleTrigger asChild>
-                      <button
-                        type="button"
-                        className="flex items-center justify-between w-full text-[11px] font-medium text-fg-2 hover:text-fg py-1"
-                      >
-                        <span>Advanced audience controls</span>
-                        <ChevronDown
-                          className={`w-3.5 h-3.5 transition-transform ${
-                            audienceAdvancedOpen ? 'rotate-180' : ''
-                          }`}
-                        />
-                      </button>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent className="space-y-3 pt-2">
-                      {/* Excluded domains */}
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-medium text-fg-2">Excluded domains</div>
-                        <div className="flex items-center gap-2">
-                          <Input
-                            value={excludedDomainDraft}
-                            onChange={(e) => setExcludedDomainDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                const clean = excludedDomainDraft.trim().toLowerCase().replace(/^@+/, '');
-                                if (!clean) return;
-                                const existing = editingAgent.excluded_domains || [];
-                                if (!existing.includes(clean)) {
-                                  setEditingAgent({
-                                    ...editingAgent,
-                                    excluded_domains: [...existing, clean],
-                                  });
-                                }
-                                setExcludedDomainDraft('');
-                              }
-                            }}
-                            placeholder="competitor.com"
-                            className="h-8 text-xs bg-surface-2 border-white/[0.08]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const clean = excludedDomainDraft.trim().toLowerCase().replace(/^@+/, '');
-                              if (!clean) return;
-                              const existing = editingAgent.excluded_domains || [];
-                              if (!existing.includes(clean)) {
-                                setEditingAgent({
-                                  ...editingAgent,
-                                  excluded_domains: [...existing, clean],
-                                });
-                              }
-                              setExcludedDomainDraft('');
-                            }}
-                            className="px-2.5 h-8 rounded-md bg-surface-2 border border-white/[0.08] text-xs text-fg hover:border-white/[0.16] shrink-0"
-                          >
-                            Add
-                          </button>
-                        </div>
-                        {(editingAgent.excluded_domains || []).length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {(editingAgent.excluded_domains || []).map((dom) => (
-                              <Badge
-                                key={dom}
-                                variant="secondary"
-                                className="text-[11px] gap-1 pr-1"
-                              >
-                                <span>{dom}</span>
-                                <button
-                                  type="button"
-                                  aria-label={`Remove ${dom}`}
-                                  onClick={() =>
-                                    setEditingAgent({
-                                      ...editingAgent,
-                                      excluded_domains: (editingAgent.excluded_domains || []).filter(
-                                        (d) => d !== dom
-                                      ),
-                                    })
-                                  }
-                                  className="hover:text-fg"
-                                >
-                                  <X className="w-3 h-3" />
-                                </button>
-                              </Badge>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Skip CRM statuses */}
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-medium text-fg-2">
-                          Don&apos;t reply when the lead is marked
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {[
-                            { id: 'not_interested', label: 'Not Interested' },
-                            { id: 'unsubscribed', label: 'Unsubscribed' },
-                            { id: 'wrong_person', label: 'Wrong Person' },
-                            { id: 'meeting_booked', label: 'Meeting Booked' },
-                            { id: 'meeting_completed', label: 'Meeting Done' },
-                            { id: 'won', label: 'Won' },
-                          ].map((st) => {
-                            const activeList =
-                              editingAgent.skip_crm_statuses || [
-                                'not_interested',
-                                'unsubscribed',
-                                'wrong_person',
-                              ];
-                            const checked = activeList.includes(st.id);
-                            return (
-                              <div
-                                key={st.id}
-                                className="flex items-center gap-2 p-2 rounded-md bg-surface-2 border border-white/[0.08] text-[11px] text-fg-2"
-                              >
-                                <Checkbox
-                                  id={`skip-crm-${st.id}`}
-                                  checked={checked}
-                                  onCheckedChange={(isChecked) => {
-                                    const next = isChecked
-                                      ? Array.from(new Set([...activeList, st.id]))
-                                      : activeList.filter((x) => x !== st.id);
-                                    setEditingAgent({ ...editingAgent, skip_crm_statuses: next });
-                                  }}
-                                />
-                                <label
-                                  htmlFor={`skip-crm-${st.id}`}
-                                  className="cursor-pointer truncate"
-                                >
-                                  {st.label}
-                                </label>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Daily AI run cap */}
-                      <div className="space-y-1">
-                        <div className="text-[11px] font-medium text-fg-2">
-                          Daily limit of AI replies
-                        </div>
-                        <Input
-                          type="number"
-                          min={1}
-                          max={10000}
-                          value={editingAgent.daily_ai_run_cap ?? 200}
-                          onChange={(e) =>
-                            setEditingAgent({
-                              ...editingAgent,
-                              daily_ai_run_cap: Math.max(1, Number(e.target.value) || 1),
-                            })
-                          }
-                          className="h-8 text-xs tabular-nums bg-surface-2 border-white/[0.08]"
-                        />
-                        <p className="text-[11px] text-fg-3">
-                          When this limit is reached the agent stops and you get a notification.
-                        </p>
-                      </div>
-                    </CollapsibleContent>
-                  </Collapsible>
-
-                  <p className="text-[11px] text-fg-3 border-t border-white/[0.06] pt-2.5">
-                    Messages outside this audience are never sent to the AI and cost no credits.
-                  </p>
                 </section>
               </div>
             </div>
