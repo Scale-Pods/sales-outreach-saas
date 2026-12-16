@@ -26,9 +26,11 @@ import {
   Send,
   ShieldAlert,
   SlidersHorizontal,
+  Sparkles,
   Users,
 } from 'lucide-react';
 import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
+import { AdminAiCreditsPanel } from './AdminAiCreditsPanel';
 import type {
   ChannelDiagnosticAccount,
   ChannelErrorEvent,
@@ -45,7 +47,7 @@ const AdminStepUpModal = dynamic(
   { ssr: false }
 );
 
-type InspectorTab = 'errors' | 'dispatch' | 'inboxes' | 'billing' | 'history' | 'leads';
+type InspectorTab = 'errors' | 'dispatch' | 'inboxes' | 'billing' | 'credits' | 'history' | 'leads';
 
 interface InspectorPayload {
   workspace: {
@@ -156,7 +158,7 @@ export function AdminWorkspaceInspector({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const t = new URLSearchParams(window.location.search).get('tab');
-    if (t && ['errors', 'dispatch', 'inboxes', 'billing', 'history', 'leads'].includes(t)) {
+    if (t && ['errors', 'dispatch', 'inboxes', 'billing', 'credits', 'history', 'leads'].includes(t)) {
       setTab(t as InspectorTab);
     }
   }, []);
@@ -437,6 +439,7 @@ export function AdminWorkspaceInspector({
     { id: 'dispatch', label: 'Campaigns & Queue', icon: Send },
     { id: 'inboxes', label: 'Inboxes & OAuth', icon: Inbox },
     { id: 'billing', label: 'Billing', icon: CreditCard },
+    { id: 'credits', label: 'AI & Credits', icon: Sparkles },
     { id: 'history', label: 'Config History', icon: History },
     { id: 'leads', label: 'Leads (PII Masked)', icon: Users },
   ];
@@ -1081,6 +1084,8 @@ export function AdminWorkspaceInspector({
       )}
 
       {/* Tab 4: Config History */}
+      {tab === 'credits' && <AdminAiCreditsPanel workspaceId={workspaceId} />}
+
       {tab === 'history' && (
         <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
           <h2 className="text-xs font-semibold text-fg">
