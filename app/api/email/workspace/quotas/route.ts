@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { safeApiError } from '@/lib/email/security';
+import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { getWorkspaceLeadQuotaStatus, previewNetNewLeads } from '@/lib/email/quotas';
@@ -25,6 +25,8 @@ export async function GET(request: NextRequest) {
   }
 }
 
+const MAX_PREVIEW_EMAILS = 100_000;
+
 export async function POST(request: NextRequest) {
   try {
     const { supabase, user } = await getSessionUser(request);
@@ -33,8 +35,21 @@ export async function POST(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user);
-    const body = await request.json().catch(() => ({}));
-    const emails = Array.isArray(body.emails) ? body.emails.map((e: any) => String(e || '')) : [];
+    // Bounded: ~100k addresses fit in 8 MB; each 200 addresses is one DB query.
+    const parsed = await readBoundedJson(request, { maxBytes: 8 * 1024 * 1024 });
+    if (!parsed.ok) return parsed.response;
+    const body: any = parsed.data && typeof parsed.data === 'object' ? parsed.data : {};
+    const rawEmails: unknown[] = Array.isArray(body.emails) ? body.emails : [];
+    if (rawEmails.length > MAX_PREVIEW_EMAILS) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Too many emails to check at once. The limit is ${MAX_PREVIEW_EMAILS.toLocaleString()} per import.`,
+        },
+        { status: 413 }
+      );
+    }
+    const emails = rawEmails.map((e) => String(e ?? '').slice(0, 320));
 
     const preview = await previewNetNewLeads(workspace.id, emails);
     return NextResponse.json({
