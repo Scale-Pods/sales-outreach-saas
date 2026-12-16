@@ -58,6 +58,9 @@ interface WorkspaceDirectoryRow {
   inboxes_connected: number;
   inboxes_needs_reconnect: number;
   error_count_24h?: number;
+  credits_available?: number | null;
+  credits_allowance?: number | null;
+  credits_used_month?: number;
   last_error_at?: string | null;
 }
 
@@ -514,6 +517,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                 <th className="py-2.5 px-3 whitespace-nowrap">Errors (24h)</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Country</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Inboxes</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Credits used / left</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Razorpay Sub ID</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Created</th>
                 <th className="py-2.5 px-3 whitespace-nowrap text-right">Action</th>
@@ -523,7 +527,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
               {loading ? (
                 Array.from({ length: 5 }).map((_, idx) => (
                   <tr key={idx} className="animate-pulse">
-                    {Array.from({ length: 9 }).map((__, colIdx) => (
+                    {Array.from({ length: 10 }).map((__, colIdx) => (
                       <td key={colIdx} className="py-3 px-3">
                         <div className="h-3.5 w-20 bg-surface-2 rounded" />
                       </td>
@@ -532,7 +536,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                 ))
               ) : filteredWorkspaces.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-fg-3">
+                  <td colSpan={10} className="py-10 text-center text-fg-3">
                     No matching workspaces found.
                   </td>
                 </tr>
@@ -601,6 +605,15 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                           {ws.inboxes_needs_reconnect} reconnect
                         </span>
                       )}
+                    </td>
+                    <td className="py-2.5 px-3 tabular-nums whitespace-nowrap">
+                      <span className="text-fg">{Number(ws.credits_used_month || 0).toLocaleString()}</span>
+                      <span className="text-fg-3">
+                        {' / '}
+                        {ws.credits_available === null || ws.credits_available === undefined
+                          ? '—'
+                          : `${ws.credits_available.toLocaleString()}${ws.credits_allowance ? ` of ${ws.credits_allowance.toLocaleString()}` : ''}`}
+                      </span>
                     </td>
                     <td className="py-2.5 px-3 font-mono text-[11px] text-fg-3 whitespace-nowrap">
                       {ws.razorpay_subscription_id || '—'}

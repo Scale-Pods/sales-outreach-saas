@@ -145,6 +145,33 @@ export async function GET(request: NextRequest) {
           ])
         : [{ data: [] }, { data: [] }, { data: [] }];
 
+      // Credits: balance per workspace and credits used since the 1st (UTC)
+      const creditMonthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString();
+      const [poolRes, usedRes] = wsIds.length
+        ? await Promise.all([
+            publicDb
+              .from('workspace_ai_credits')
+              .select('workspace_id, balance, reserved, monthly_allowance')
+              .in('workspace_id', wsIds),
+            fetchAllRows<any>(
+              () =>
+                publicDb
+                  .from('ai_credit_ledger')
+                  .select('id, workspace_id, credits_delta')
+                  .in('workspace_id', wsIds)
+                  .eq('status', 'settled')
+                  .lt('credits_delta', 0)
+                  .gte('created_at', creditMonthStart),
+              { maxRows: 100_000 }
+            ),
+          ])
+        : [{ data: [] as any[] }, { rows: [] as any[] }];
+      const poolMap = new Map<string, any>(((poolRes as any).data || []).map((r: any) => [r.workspace_id, r]));
+      const creditsUsedMap = new Map<string, number>();
+      for (const r of (usedRes as any).rows || []) {
+        creditsUsedMap.set(r.workspace_id, (creditsUsedMap.get(r.workspace_id) || 0) - Number(r.credits_delta || 0));
+      }
+
       const workspacesRaw = (wsRes.data || []) as any[];
       const ownerIds = workspacesRaw.map((w) => w.owner_id).filter(Boolean);
       const ownerMap = await resolveWorkspaceUsers(ownerIds);
@@ -205,6 +232,11 @@ export async function GET(request: NextRequest) {
             inboxes_total: inboxStats.total,
             inboxes_connected: inboxStats.connected,
             inboxes_needs_reconnect: inboxStats.reconnect,
+            credits_available: poolMap.has(w.id)
+              ? Math.round(Math.max(0, Number(poolMap.get(w.id).balance || 0) - Number(poolMap.get(w.id).reserved || 0)) * 100) / 100
+              : null,
+            credits_allowance: poolMap.has(w.id) ? Number(poolMap.get(w.id).monthly_allowance || 0) : null,
+            credits_used_month: Math.round((creditsUsedMap.get(w.id) || 0) * 100) / 100,
             error_count_24h: errStats.count,
             last_error_at: errStats.latestAt,
           };
