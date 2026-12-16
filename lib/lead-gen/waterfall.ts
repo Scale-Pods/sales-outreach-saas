@@ -14,6 +14,7 @@ import { prospeoLeadGenProvider } from '@/lib/lead-gen/adapters/prospeo';
 import { mapPdlRecordToLead, pdlLeadGenProvider } from '@/lib/lead-gen/adapters/pdl';
 import { sanitizeIcpFilters } from '@/lib/lead-gen/filter-resolver';
 import { postFilterRejection } from '@/lib/lead-gen/post-filters';
+import { mappedVariablesForLead, sanitizeFieldMap } from '@/lib/lead-gen/field-mapping';
 import { resolveLeadGenApiKey } from '@/lib/lead-gen/keys';
 import { buildPreviewLinks } from '@/lib/lead-gen/preview-links';
 import { asCleanString } from '@/lib/lead-gen/taxonomy';
@@ -520,6 +521,8 @@ export async function saveDiscoveredLeads(params: {
   leads: NormalizedLead[];
   campaignId?: string | null;
   listTag?: string | null;
+  /** Campaign {{variable}} name -> Lead Discovery field, added to custom_variables. */
+  fieldMap?: Record<string, string> | null;
 }): Promise<{
   savedCount: number;
   enrolledCount: number;
@@ -529,6 +532,8 @@ export async function saveDiscoveredLeads(params: {
   leadIds: string[];
 }> {
   const { supabase, workspaceId, jobId, leads, campaignId, listTag } = params;
+  const fieldMap = sanitizeFieldMap(params.fieldMap);
+  const hasFieldMap = Object.keys(fieldMap).length > 0;
   if (leads.length === 0) {
     return { savedCount: 0, enrolledCount: 0, skippedPreviewCount: 0, blockedCount: 0, skippedOtherCampaignCount: 0, leadIds: [] };
   }
@@ -542,15 +547,55 @@ export async function saveDiscoveredLeads(params: {
   const allDbEmails = Array.from(new Set(normalizedForDb.map((x) => x.dbEmail)));
   const { data: existing } = await supabase
     .from('leads')
-    .select('id, email')
+    .select(hasFieldMap ? 'id, email, custom_variables' : 'id, email')
     .eq('workspace_id', workspaceId)
     .in('email', allDbEmails);
 
   const existingByEmail = new Map<string, string>();
-  for (const row of existing || []) {
+  const existingVarsById = new Map<string, Record<string, any>>();
+  for (const row of (existing || []) as any[]) {
     if (row?.email && row?.id) {
       existingByEmail.set(String(row.email).toLowerCase(), String(row.id));
+      if (hasFieldMap) {
+        existingVarsById.set(
+          String(row.id),
+          row.custom_variables && typeof row.custom_variables === 'object' ? row.custom_variables : {}
+        );
+      }
     }
+  }
+
+  // Leads already saved: fill the mapped variables they don't have yet (never overwrite).
+  if (hasFieldMap && existingVarsById.size > 0) {
+    const updates: Array<{ id: string; custom_variables: Record<string, any> }> = [];
+    for (const x of normalizedForDb) {
+      const id = existingByEmail.get(x.dbEmail);
+      const current = id ? existingVarsById.get(id) : undefined;
+      if (!id || !current) continue;
+      const additions = Object.fromEntries(
+        Object.entries(mappedVariablesForLead(x.lead, fieldMap)).filter(
+          ([k]) => current[k] === undefined || current[k] === null || String(current[k]).trim() === ''
+        )
+      );
+      if (Object.keys(additions).length > 0) {
+        updates.push({ id, custom_variables: { ...current, ...additions } });
+        existingVarsById.delete(id);
+      }
+    }
+    await queryInChunks(
+      updates,
+      async (chunk) => {
+        for (const u of chunk) {
+          await supabase
+            .from('leads')
+            .update({ custom_variables: u.custom_variables })
+            .eq('id', u.id)
+            .eq('workspace_id', workspaceId);
+        }
+        return [];
+      },
+      { chunkSize: 10, concurrency: 4 }
+    );
   }
 
   const toInsert = normalizedForDb.filter((x) => !existingByEmail.has(x.dbEmail));
@@ -610,6 +655,7 @@ export async function saveDiscoveredLeads(params: {
         source_provider: l.source_provider,
         enriched_by: l.enriched_by || '',
         list_tag: cleanTag || '',
+        ...(hasFieldMap ? mappedVariablesForLead(l, fieldMap) : {}),
       },
     }));
 

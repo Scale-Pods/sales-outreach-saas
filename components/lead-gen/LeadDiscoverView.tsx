@@ -55,6 +55,7 @@ import { MAX_SEARCH_PAGE, PAGEABLE_PROVIDERS } from '@/lib/lead-gen/filter-resol
 import { formatDiscoveredLeadsCsv, formatDiscoveredLeadsJson } from '@/lib/lead-gen/export';
 import { sanitizeIcpFilters } from '@/lib/lead-gen/filter-resolver';
 import { describeProviderCoverage, filtersIgnoredByAll } from '@/lib/lead-gen/provider-coverage';
+import { DISCOVERED_LEAD_FIELDS, findCampaignVariablesNeedingMapping } from '@/lib/lead-gen/field-mapping';
 import { buildPreviewLinks } from '@/lib/lead-gen/preview-links';
 import { asCleanString } from '@/lib/lead-gen/taxonomy';
 import type {
@@ -617,6 +618,24 @@ export function LeadDiscoverView() {
   const [campaigns, setCampaigns] = useState<CampaignOption[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>('');
   const [listTag, setListTag] = useState<string>('');
+  // Campaign {{variables}} that saved leads wouldn't fill, and the field chosen for each.
+  const [campaignVars, setCampaignVars] = useState<string[]>([]);
+  const [fieldMap, setFieldMap] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setCampaignVars([]);
+    setFieldMap({});
+    if (!selectedCampaignId) return;
+    const ctrl = new AbortController();
+    fetch(`/api/email/campaigns/${encodeURIComponent(selectedCampaignId)}`, { cache: 'no-store', signal: ctrl.signal })
+      .then((r) => r.json())
+      .then((json) => {
+        const steps = Array.isArray(json?.campaign?.steps) ? json.campaign.steps : [];
+        setCampaignVars(findCampaignVariablesNeedingMapping(steps));
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [selectedCampaignId]);
 
   // Live-synced Slide-over Drawer by ID
   const [inspectedLeadId, setInspectedLeadId] = useState<string | null>(null);
@@ -1055,6 +1074,7 @@ export function LeadDiscoverView() {
           jobId: result.job_id,
           campaignId: selectedCampaignId || null,
           listTag: listTag.trim() || null,
+          fieldMap: selectedCampaignId && Object.keys(fieldMap).length > 0 ? fieldMap : undefined,
           leads: chosen,
         }),
       });
@@ -1911,6 +1931,39 @@ export function LeadDiscoverView() {
                       <span>{saving ? 'Saving...' : `Save (${selectedIds.size || result.leads.length})`}</span>
                     </button>
                   </div>
+
+                  {selectedCampaignId && campaignVars.length > 0 && (
+                    <div className="rounded-lg bg-canvas border border-tint/[0.08] px-2.5 py-2 space-y-1.5">
+                      <p className="text-[11px] text-fg-3">
+                        This campaign's emails use {campaignVars.length === 1 ? 'a field' : 'fields'} these leads don't have yet.
+                        Choose what to fill {campaignVars.length === 1 ? 'it' : 'each'} with, or leave it empty to use the email's fallback text.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {campaignVars.map((v) => (
+                          <label key={v} className="flex items-center gap-1.5 text-[11px] text-fg-2">
+                            <code className="rounded bg-surface-2 px-1 py-0.5 text-[10.5px]">{`{{${v}}}`}</code>
+                            <DarkSelect
+                              ariaLabel={`Field for ${v}`}
+                              value={fieldMap[v] || ''}
+                              onChange={(val) =>
+                                setFieldMap((prev) => {
+                                  const next = { ...prev };
+                                  if (val) next[v] = val;
+                                  else delete next[v];
+                                  return next;
+                                })
+                              }
+                              className="w-40"
+                              options={[
+                                { value: '', label: 'Leave empty' },
+                                ...DISCOVERED_LEAD_FIELDS.map((f) => ({ value: f.key, label: f.label })),
+                              ]}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Table Filter & Sort Bar */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-tint/[0.06] min-w-0">

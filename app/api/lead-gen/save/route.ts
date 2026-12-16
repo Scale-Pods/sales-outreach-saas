@@ -58,6 +58,7 @@ const SaveLeadsSchema = z.object({
   jobId: z.string().uuid().optional().nullable(),
   campaignId: z.string().uuid().optional().nullable(),
   listTag: z.string().trim().max(120).optional().nullable(),
+  fieldMap: z.record(z.string().max(40), z.string().max(40)).optional().nullable(),
   leads: z.array(NormalizedLeadSchema).min(1).max(200),
 });
 
@@ -85,7 +86,7 @@ export async function POST(request: NextRequest) {
     }
 
     const adminDb = createAdminClient();
-    const { jobId, campaignId, listTag, leads } = parsed.data;
+    const { jobId, campaignId, listTag, leads, fieldMap } = parsed.data;
 
     const saved = await saveDiscoveredLeads({
       supabase: adminDb,
@@ -94,6 +95,7 @@ export async function POST(request: NextRequest) {
       leads,
       campaignId,
       listTag,
+      fieldMap: campaignId ? fieldMap : null,
     });
 
     void recordWorkspaceAuditLog({
