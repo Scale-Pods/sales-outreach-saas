@@ -4,12 +4,12 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import {
-  computeStepOneInitialNextSendAt,
   detectStepWindowConflict,
   inspectExactStepGlobalWindow,
   validateCampaignSettings,
 } from '@/lib/email/schedule-engine';
 import { recordAuditLog } from '@/lib/email/audit-log';
+import { rescheduleStepOnePendingLeads } from '@/lib/email/lead-schedule';
 import { auditCampaignStepCopy } from '@/lib/email/decision-engine';
 import { findActiveSuppressions } from '@/lib/email/suppression';
 
@@ -190,19 +190,12 @@ export async function POST(
       .maybeSingle();
 
     if (step1) {
-      const nextAt = computeStepOneInitialNextSendAt(step1, {
-        timezone: updated.timezone || 'Asia/Kolkata',
-        send_days: updated.send_days || ['mon', 'tue', 'wed', 'thu', 'fri'],
-        send_window_start: updated.send_window_start || '09:00',
-        send_window_end: updated.send_window_end || '17:00',
+      // Lead-timezone campaigns get one time per lead; others one time for all.
+      await rescheduleStepOnePendingLeads(supabase, {
+        campaign: { ...updated, id: params.id },
+        workspaceId: workspace.id,
+        step1,
       });
-      await supabase
-        .from('campaign_leads')
-        .update({ next_send_at: nextAt, updated_at: new Date().toISOString() })
-        .eq('campaign_id', params.id)
-        .eq('workspace_id', workspace.id)
-        .eq('status', 'pending')
-        .eq('current_step_order', 1);
     }
 
     // Pre-launch Copy Readiness Audit via Gemini Decision 1 (non-blocking telemetry persistence)

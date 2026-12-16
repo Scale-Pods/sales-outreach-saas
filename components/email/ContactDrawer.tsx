@@ -30,6 +30,8 @@ import {
   DollarSign,
 } from 'lucide-react';
 import { SkeletonBlock } from '@/components/email/ui';
+import { describeTimezoneSource } from '@/lib/email/lead-timezone';
+import { getAllTimezoneOptions } from '@/lib/email/timezones';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Select,
@@ -38,6 +40,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+
+const CONTACT_TIMEZONE_OPTIONS: string[] = getAllTimezoneOptions().map((o) => o.value);
+
+function pickLocation(c: Record<string, any>) {
+  return {
+    country: c.country ?? null,
+    state: c.state ?? null,
+    city: c.city ?? null,
+    timezone: c.timezone ?? null,
+    timezone_source: c.timezone_source ?? null,
+    effective_timezone: c.effective_timezone ?? null,
+    effective_timezone_source: c.effective_timezone_source ?? null,
+  };
+}
 
 export interface ContactDrawerProps {
   leadId: string | null;
@@ -99,6 +115,10 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
   const [company, setCompany] = useState('');
   const [jobTitle, setJobTitle] = useState('');
   const [linkedinUrl, setLinkedinUrl] = useState('');
+  const [country, setCountry] = useState('');
+  const [region, setRegion] = useState('');
+  const [city, setCity] = useState('');
+  const [leadTimezone, setLeadTimezone] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
 
@@ -129,6 +149,10 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
         setCompany(c.company || '');
         setJobTitle(c.job_title || '');
         setLinkedinUrl(c.linkedin_url || '');
+        setCountry(c.country || '');
+        setRegion(c.state || '');
+        setCity(c.city || '');
+        setLeadTimezone(c.timezone || '');
         setTags(Array.isArray(c.tags) ? c.tags : []);
         setNotes(c.crm_notes || '');
       } else {
@@ -160,8 +184,8 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [leadId, onClose]);
 
-  const autoSavePatch = async (payload: Record<string, any>) => {
-    if (!leadId) return;
+  const autoSavePatch = async (payload: Record<string, any>): Promise<boolean> => {
+    if (!leadId) return false;
     setSavingField('saving');
     try {
       const res = await fetch(`/api/email/crm/leads/${leadId}`, {
@@ -173,6 +197,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
         setSavingField('saved');
         onUpdated?.();
         setTimeout(() => setSavingField((cur) => (cur === 'saved' ? 'idle' : cur)), 1800);
+        return true;
       } else {
         const d = await res.json().catch(() => ({}));
         setSavingField('error');
@@ -182,6 +207,28 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
       }
     } catch {
       setSavingField('error');
+    }
+    return false;
+  };
+
+  // Saves a location field, then reads back the stored and effective timezone
+  // so the drawer shows what the next send will use.
+  const saveLocationField = async (payload: Record<string, any>) => {
+    const ok = await autoSavePatch(payload);
+    if (!ok || !leadId) return;
+    try {
+      const res = await fetch(`/api/email/crm/leads/${leadId}`, { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.contact) {
+        const c = data.contact;
+        setContact((prev: any) => (prev ? { ...prev, ...pickLocation(c) } : prev));
+        setCountry(c.country || '');
+        setRegion(c.state || '');
+        setCity(c.city || '');
+        setLeadTimezone(c.timezone || '');
+      }
+    } catch {
+      // The save itself worked; the read-back is only for display.
     }
   };
 
@@ -792,6 +839,72 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                     </div>
                   </div>
                 </div>
+
+                {/* Location & timezone */}
+                {contact?.location_supported !== false && (
+                  <div className="space-y-2 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                      <div className="min-w-0">
+                        <label className="text-[11px] text-fg-3 block mb-1.5">Country</label>
+                        <input
+                          type="text"
+                          value={country}
+                          onChange={(e) => setCountry(e.target.value)}
+                          onBlur={() => saveLocationField({ country })}
+                          placeholder="e.g. US, Germany"
+                          className="h-9 w-full min-w-0 px-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <label className="text-[11px] text-fg-3 block mb-1.5">State / Region</label>
+                        <input
+                          type="text"
+                          value={region}
+                          onChange={(e) => setRegion(e.target.value)}
+                          onBlur={() => saveLocationField({ state: region })}
+                          placeholder="e.g. California"
+                          className="h-9 w-full min-w-0 px-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <label className="text-[11px] text-fg-3 block mb-1.5">City</label>
+                        <input
+                          type="text"
+                          value={city}
+                          onChange={(e) => setCity(e.target.value)}
+                          onBlur={() => saveLocationField({ city })}
+                          placeholder="e.g. Austin"
+                          className="h-9 w-full min-w-0 px-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
+                        />
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <label className="text-[11px] text-fg-3 block mb-1.5">Timezone</label>
+                      <div className="relative flex items-center">
+                        <Clock className="w-3.5 h-3.5 text-fg-3 absolute left-2.5 pointer-events-none" />
+                        <input
+                          type="text"
+                          list="contact-timezone-options"
+                          value={leadTimezone}
+                          onChange={(e) => setLeadTimezone(e.target.value)}
+                          onBlur={() => saveLocationField({ timezone: leadTimezone })}
+                          placeholder={contact?.effective_timezone || 'Worked out from location'}
+                          className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs font-mono text-fg focus:outline-none focus:border-brand"
+                        />
+                        <datalist id="contact-timezone-options">
+                          {CONTACT_TIMEZONE_OPTIONS.map((tz) => (
+                            <option key={tz} value={tz} />
+                          ))}
+                        </datalist>
+                      </div>
+                      <p className="text-[11px] text-fg-3 mt-1.5">
+                        {contact?.effective_timezone
+                          ? `Campaigns set to send in each lead's local time use ${contact.effective_timezone} (${describeTimezoneSource(contact.effective_timezone_source)}).`
+                          : "No timezone yet. Add a country or timezone, otherwise campaigns use their own timezone."}
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {/* Tags */}
                 <div className="space-y-1.5 pt-1">

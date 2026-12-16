@@ -7,7 +7,8 @@ import { enforceLeadQuotaBeforeInsert, getWorkspaceLeadQuotaStatus } from '@/lib
 import { acquireLeadImportLock, releaseLeadImportLock, leadImportMayProceed, LEAD_IMPORT_BUSY_MESSAGE } from '@/lib/email/lead-import-lock';
 import { findActiveSuppressions } from '@/lib/email/suppression';
 import { MAX_CUSTOM_VARIABLES } from '@/lib/email/lead-importer';
-import { mergeWithStoredLeads } from '@/lib/email/lead-merge';
+import { mergeWithStoredLeads, upsertLeadRows } from '@/lib/email/lead-merge';
+import { withLeadLocationFields } from '@/lib/email/lead-timezone';
 import { fetchAllRows, queryInChunks, writeInChunks } from '@/lib/email/chunked-supabase';
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { BULK_IMPORT_MAX_JSON_BYTES, readBoundedJson, safeApiError } from '@/lib/email/security';
@@ -426,7 +427,7 @@ export async function POST(request: NextRequest) {
         continue;
       }
       if (!validLeadsMap.has(email)) {
-        validLeadsMap.set(email, {
+        validLeadsMap.set(email, withLeadLocationFields({
           workspace_id: workspace.id,
           email,
           first_name: item.first_name?.trim() || null,
@@ -441,7 +442,7 @@ export async function POST(request: NextRequest) {
             typeof item.custom_variables === 'object' && item.custom_variables
               ? item.custom_variables
               : {},
-        });
+        }, item));
       }
     }
 
@@ -512,11 +513,7 @@ export async function POST(request: NextRequest) {
       await writeInChunks(
         rowsToWrite,
         async (chunk) => {
-          const { error: upsertErr } = await supabase.from('leads').upsert(chunk, {
-            onConflict: 'workspace_id,email',
-            ignoreDuplicates: false,
-          });
-          if (upsertErr) throw new Error(upsertErr.message);
+          await upsertLeadRows(supabase, chunk);
         },
         { chunkSize: 500, concurrency: 2 }
       );

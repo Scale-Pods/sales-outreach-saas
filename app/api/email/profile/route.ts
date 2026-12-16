@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isValidIanaTimezone } from '@/lib/email/timezones';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import {
@@ -94,16 +95,21 @@ export async function PATCH(request: NextRequest) {
         typeof body.full_name === 'string'
           ? body.full_name.trim().slice(0, 120)
           : user.user_metadata?.full_name || '';
+      // Default Timezone (used for new campaigns). Left as is when not sent.
       const defaultTimezone =
-        typeof body.default_timezone === 'string' && body.default_timezone.trim()
-          ? body.default_timezone.trim()
-          : 'Asia/Kolkata';
+        typeof body.default_timezone === 'string' ? body.default_timezone.trim() : undefined;
+      if (defaultTimezone !== undefined && !isValidIanaTimezone(defaultTimezone)) {
+        return NextResponse.json(
+          { success: false, error: `Unknown timezone "${defaultTimezone.slice(0, 64)}".` },
+          { status: 400 }
+        );
+      }
 
       const { error: profErr } = await supabase.from('user_profiles').upsert(
         {
           user_id: user.id,
           full_name: fullName,
-          default_timezone: defaultTimezone,
+          ...(defaultTimezone ? { default_timezone: defaultTimezone } : {}),
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'user_id' }
