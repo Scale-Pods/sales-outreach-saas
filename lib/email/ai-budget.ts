@@ -1,7 +1,8 @@
 /**
  * Monthly AI spend cap per workspace for email features that run on ScalePods' own model keys.
  *
- * Set AI_WORKSPACE_MONTHLY_BUDGET_USD (e.g. "25") to turn it on; unset or 0 means no cap.
+ * Credits: every platform-key call is charged to the workspace's plan credits (lib/credits/charge.ts).
+ * Optional extra guard: AI_WORKSPACE_MONTHLY_BUDGET_USD (e.g. "25") caps raw provider spend; unset or 0 means no cap.
  * Spend is read from public.ai_usage_log (platform-key calls only, this calendar month, UTC)
  * and cached for a minute per workspace, so the check adds no query to most calls.
  * When a workspace is over its cap, model calls get a 429 without reaching the provider;
@@ -10,7 +11,9 @@
  */
 import { createAdminClient } from './supabase/admin';
 import { fetchAllRows } from './chunked-supabase';
+import crypto from 'node:crypto';
 import { llmFetch, type LlmMeta } from '@/lib/platform/llm-usage';
+import { chargeWorkspaceCredits, creditsForModelCall, isOutOfCredits, __resetCreditCache } from '@/lib/credits/charge';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CACHE_MS = 60_000;
@@ -101,13 +104,55 @@ export function aiBudgetReachedResponse(): Response {
   );
 }
 
-/** llmFetch for email features: same as llmFetch, plus the workspace's monthly AI cap. */
+export function aiCreditsExhaustedResponse(): Response {
+  return new Response(
+    JSON.stringify({ error: { code: 'ai_credits_exhausted', message: 'This workspace has no credits left this month.' } }),
+    { status: 429, headers: { 'content-type': 'application/json' } }
+  );
+}
+
+/**
+ * llmFetch for email features. On ScalePods' own model keys it:
+ *  - refuses the call when the workspace has no credits left (or is over the optional USD cap),
+ *  - charges the workspace's credits for the tokens the reply reports (provider price x markup).
+ * Calls made with the workspace's own key are never charged or capped.
+ */
 export function emailLlmFetch(meta: LlmMeta) {
-  const inner = llmFetch(meta);
+  const platform = meta.keyOwner !== 'workspace';
+  const wsId = meta.workspaceId || null;
+  const callKey = meta.callId || crypto.randomUUID();
+  let charged = 0;
+  const inner = llmFetch({
+    ...meta,
+    onUsage: platform && wsId
+      ? async (u) => {
+          const { credits, costUsd } = creditsForModelCall(u.model, u.input, u.cached, u.output);
+          if (credits <= 0) return;
+          await chargeWorkspaceCredits({
+            workspaceId: wsId,
+            feature: meta.feature,
+            credits,
+            providerCostUsd: costUsd,
+            model: u.model,
+            inputTokens: u.input + u.cached,
+            outputTokens: u.output,
+            idempotencyKey: `llm:${meta.feature}:${callKey}:${charged++}`,
+            allowPartial: true,
+          });
+          await meta.onUsage?.(u);
+        }
+      : meta.onUsage,
+  });
   return async (url: string, init?: RequestInit): Promise<Response> => {
-    if (meta.keyOwner !== 'workspace' && (await isWorkspaceOverAiBudget(meta.workspaceId))) {
-      console.warn(`[ai-budget] skipped ${meta.feature}: workspace over its monthly AI budget`);
-      return aiBudgetReachedResponse();
+    if (platform && wsId) {
+      if (await isOutOfCredits(wsId)) {
+        console.warn(`[credits] skipped ${meta.feature}: workspace has no credits left`);
+        return aiCreditsExhaustedResponse();
+      }
+      if (await isWorkspaceOverAiBudget(wsId)) {
+        console.warn(`[ai-budget] skipped ${meta.feature}: workspace over its monthly AI budget`);
+        return aiBudgetReachedResponse();
+      }
     }
     return inner(url, init);
   };
@@ -117,4 +162,5 @@ export function emailLlmFetch(meta: LlmMeta) {
 export function __resetAiBudgetCache() {
   spendCache.clear();
   inFlight.clear();
+  __resetCreditCache();
 }

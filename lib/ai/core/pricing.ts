@@ -43,13 +43,17 @@ export interface ModelPricingEntry {
   reasoning?: number;
   imagePerUnitUsd: number;
   priceUnconfirmed?: boolean;
+  /** Prompt size (input + cached tokens) above which every rate is multiplied by longPromptMultiplier. */
+  longPromptThreshold?: number;
+  longPromptMultiplier?: number;
 }
 
 export const MODEL_PRICING_USD_PER_1M: Record<string, ModelPricingEntry> = {
+  // OpenAI list price, checked 16 Dec 2026: $0.10 in / $0.01 cached / $0.50 out per 1M.
   'gpt-6-luna': {
-    input: 0.25,
-    cachedInput: 0.0625,
-    output: 1.5,
+    input: 0.1,
+    cachedInput: 0.01,
+    output: 0.5,
     imagePerUnitUsd: 0.002,
   },
   'gpt-6-sol': {
@@ -95,10 +99,14 @@ export const MODEL_PRICING_USD_PER_1M: Record<string, ModelPricingEntry> = {
     reasoning: 3.5,
     imagePerUnitUsd: 0.001,
   },
+  // Anthropic list price, checked 16 Dec 2026: $0.10 in / $0.01 cache read / $0.50 out per 1M for prompts
+  // up to 100K tokens; a prompt over 100K pays 5x on everything (longPrompt below).
   'claude-haiku-5-5': {
-    input: 1.0,
-    cachedInput: 0.1,
-    output: 5.0,
+    input: 0.1,
+    cachedInput: 0.01,
+    output: 0.5,
+    longPromptThreshold: 100_000,
+    longPromptMultiplier: 5,
     imagePerUnitUsd: 0.004,
   },
   // Gemini Decisions: $0.10 / 1M input, no output tokens billed (AI Studio pricing, checked Nov 2026).
@@ -263,11 +271,15 @@ export function calculateTurnUsage(
     reasoningTokens += stepReason;
 
     const reasoningRate = pricing.reasoning ?? pricing.output;
+    const longPrompt =
+      pricing.longPromptThreshold !== undefined && stepIn + stepCached > pricing.longPromptThreshold;
+    const tierMult = longPrompt ? pricing.longPromptMultiplier ?? 1 : 1;
     const stepCost =
-      (stepIn * pricing.input +
+      ((stepIn * pricing.input +
         stepCached * pricing.cachedInput +
         stepOut * pricing.output +
-        stepReason * reasoningRate) /
+        stepReason * reasoningRate) *
+        tierMult) /
       1_000_000;
     providerCostUsd += stepCost;
   }
