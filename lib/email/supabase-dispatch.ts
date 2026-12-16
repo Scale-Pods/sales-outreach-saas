@@ -56,6 +56,7 @@ import {
   resolveDomainEsp,
   selectBestInboxForLead,
   computeEffectiveDailyLimit,
+  isAccountPastJitterCooldown,
   resolveTouchTrackingFlags,
 } from './esp-matcher';
 import { logger } from './logger';
@@ -934,8 +935,12 @@ export async function runDispatchPass(
 
         // Eligible Account Selection
         let selectedAccount: any = null;
+        // First contact = nothing sent to this lead yet. That includes a lead put on a
+        // subsequence before step 1 went out: it has no mailbox to stay on yet, so it
+        // gets one picked like step 1 (otherwise it would wait for a pinned inbox forever).
+        const isFirstContact = currentStepOrder === 1 || !claimedLead.assigned_account_id;
 
-        if (currentStepOrder === 1) {
+        if (isFirstContact) {
           // Resolve recipient ESP via cached MX lookup when ESP matching is enabled
           let targetEsp: 'google' | 'microsoft' | 'other' = (leadData.esp_type as any) || 'other';
           if (campaign.enable_esp_matching && leadDomain) {
@@ -961,27 +966,43 @@ export async function runDispatchPass(
           // Step 2+: MUST use pinned assigned_account_id to keep email thread consistent
           selectedAccount = assignedAccounts.find((a) => a.id === claimedLead.assigned_account_id);
           const pinnedCap = selectedAccount ? computeEffectiveDailyLimit(selectedAccount, nowTs) : 0;
-          if (
+          const pinnedUnavailable =
             !selectedAccount ||
             !selectedAccount.is_active ||
             (selectedAccount.status && !['connected', 'active'].includes(selectedAccount.status)) ||
             (selectedAccount.connection_status && selectedAccount.connection_status !== 'connected') ||
-            (selectedAccount.emails_sent_today || 0) >= pinnedCap
-          ) {
-            // Account unavailable or capped; revert lead to pending for next tick
+            (selectedAccount.emails_sent_today || 0) >= pinnedCap;
+          // Follow-ups get the same spacing between sends as step 1 (exact-time steps excepted).
+          const pinnedCoolingDown =
+            !pinnedUnavailable &&
+            currentStep.schedule_mode !== 'exact' &&
+            !isAccountPastJitterCooldown(selectedAccount, campaign, nowTs);
+          if (pinnedUnavailable || pinnedCoolingDown) {
+            // Push this lead back a little so the next claim isn't the same lead again,
+            // and keep going: other leads may use other mailboxes.
+            const retryInMs = pinnedCoolingDown ? 2 * 60_000 : 30 * 60_000;
             await admin
               .from('campaign_leads')
-              .update({ status: 'pending', dispatch_lock_until: null, updated_at: nowIso })
+              .update({
+                status: 'pending',
+                dispatch_lock_until: null,
+                next_send_at: new Date(nowTs + retryInMs).toISOString(),
+                updated_at: nowIso,
+              })
               .eq('id', claimedLead.id);
 
+            result.skipped++;
             result.details.push({
               campaignId: campaign.id,
               campaignName: campaign.name,
               leadEmail,
-              action: 'deferred_pinned_account_unavailable',
-              reason: 'Pinned inbox for sequence follow-up is inactive or daily capped',
+              action: pinnedCoolingDown ? 'deferred_pinned_account_cooldown' : 'deferred_pinned_account_unavailable',
+              reason: pinnedCoolingDown
+                ? 'Follow-up waits for the gap between sends on its mailbox'
+                : 'Pinned inbox for sequence follow-up is inactive or daily capped',
             });
-            break;
+            selectedAccount = null;
+            continue;
           }
         }
 
@@ -1123,7 +1144,14 @@ export async function runDispatchPass(
         let references: string | undefined = undefined;
         let threadId: string | undefined = claimedLead.thread_id || undefined;
 
-        if (currentStepOrder > 1) {
+        if (isFirstContact && currentStepOrder > 1 && (!subject || subject.trim() === '')) {
+          // A subsequence email that is the lead's first email: no thread to reply in,
+          // so use step 1's subject as a fresh subject (no "Re:").
+          const step1 = steps.find((s) => s.step_order === 1);
+          subject = renderTemplate(step1?.variants?.[0]?.subject || campaign.name, leadData, selectedAccount);
+        }
+
+        if (currentStepOrder > 1 && !isFirstContact) {
           if (!subject || subject.trim() === '') {
             if (claimedLead.last_subject && String(claimedLead.last_subject).trim() !== '') {
               const prevSub = String(claimedLead.last_subject).trim();
@@ -1522,7 +1550,7 @@ export async function runDispatchPass(
               .update({
                 status: 'pending',
                 dispatch_lock_until: null,
-                assigned_account_id: currentStepOrder === 1 ? null : claimedLead.assigned_account_id,
+                assigned_account_id: isFirstContact ? null : claimedLead.assigned_account_id,
                 last_error: `Paused sender (${selectedAccount.email}): reconnect required`,
                 last_dispatch_error: reason,
                 updated_at: nowIso,
