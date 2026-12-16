@@ -870,7 +870,7 @@ export function SupabaseLeadsCrmView() {
                   className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-[11px] text-fg-2 tabular-nums"
                   title="Unified Workspace Credits: 0.5 cr per new email check; 30-day cached leads are free"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <ShieldCheck className="w-3.5 h-3.5 text-success shrink-0" />
                   <span>0.5 cr / new email · cached free</span>
                   {creditBalance !== null && (
                     <span className="font-mono font-semibold text-fg">
@@ -1032,7 +1032,7 @@ export function SupabaseLeadsCrmView() {
         {creditShortfall && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-2.5 text-xs text-rose-200 tabular-nums"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-2.5 text-xs text-danger tabular-nums"
           >
             <span>
               Insufficient workspace credits: <strong>{creditShortfall.required.toFixed(2)} cr</strong>{' '}

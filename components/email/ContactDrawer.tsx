@@ -437,7 +437,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         className="p-1 rounded text-fg-3 hover:text-fg transition-colors shrink-0"
                         aria-label="Copy email"
                       >
-                        {copiedEmail ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                        {copiedEmail ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
                       </button>
                     </div>
                     {phone && (
@@ -459,7 +459,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 </span>
               )}
               {savingField === 'saved' && (
-                <span className="text-[11px] text-emerald-400 inline-flex items-center gap-1">
+                <span className="text-[11px] text-success inline-flex items-center gap-1">
                   <Check className="w-3 h-3" />
                   Saved
                 </span>
@@ -621,7 +621,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
             </div>
           ) : !contact ? (
             <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-5 text-center space-y-3">
-              <AlertCircle className="w-6 h-6 text-rose-400 mx-auto" />
+              <AlertCircle className="w-6 h-6 text-danger mx-auto" />
               <div className="space-y-1">
                 <p className="text-sm font-medium text-fg">Unable to load contact</p>
                 <p className="text-xs text-fg-3">{loadError || 'This contact could not be found.'}</p>
@@ -802,7 +802,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         key={tag}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface border border-tint/[0.08] text-[11px] text-fg"
                       >
-                        <Tag className="w-2.5 h-2.5 text-blue-400" />
+                        <Tag className="w-2.5 h-2.5 text-brand" />
                         <span>{tag}</span>
                         <button
                           type="button"
@@ -900,8 +900,8 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
               {!hasSalesCrm && deals.length === 0 && tasks.length === 0 && (
                 <div className="rounded-xl bg-blue-500/10 border border-blue-500/25 p-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-0.5 min-w-0">
-                    <p className="text-xs font-semibold text-blue-200 inline-flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-blue-400" />
+                    <p className="text-xs font-semibold text-brand inline-flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-brand" />
                       Sales CRM Pipeline (Deals &amp; Tasks)
                     </p>
                     <p className="text-[11px] text-fg-2">
@@ -1081,7 +1081,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="p-1.5 rounded-lg bg-surface border border-tint/[0.08] text-blue-400 shrink-0">
+                            <span className="p-1.5 rounded-lg bg-surface border border-tint/[0.08] text-brand shrink-0">
                               <ChannelIcon className="w-3.5 h-3.5" />
                             </span>
                             <div className="min-w-0 flex items-center gap-1.5">

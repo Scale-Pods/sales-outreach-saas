@@ -860,9 +860,9 @@ export function LeadImportModal({
                 {parseError && (
                   <div
                     role="alert"
-                    className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-start gap-2"
+                    className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-danger flex items-start gap-2"
                   >
-                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="font-semibold text-danger">Could not load Google Sheet</div>
                       <div className="leading-relaxed">{parseError}</div>
