@@ -70,15 +70,43 @@ export interface AiReplyDraft {
 }
 
 export const DEFAULT_AI_SETTINGS: Omit<WorkspaceAiSettings, 'workspace_id'> = {
-  company_name: 'ScalePods',
-  offer_summary: 'B2B Sales Outreach Automation & Dedicated Lead Generation Engines',
+  // Customer-facing copy must never default to another company's name, pitch
+  // or booking link: unset fields stay null and drafts simply leave them out.
+  company_name: null,
+  offer_summary: null,
   tone_guidelines: 'Concise, helpful, human B2B tone. No fluff.',
-  booking_link: 'https://cal.com/scalepods/demo',
+  booking_link: null,
   auto_classify_enabled: true,
   classify_confidence_threshold: 0.8,
   auto_reply_mode: 'draft_only',
   max_autopilot_replies_per_thread: 1,
 };
+
+/** Legacy rows were seeded with the vendor's own pitch; treat those as unset. */
+const LEGACY_VENDOR_DEFAULTS = new Set([
+  'ScalePods',
+  'B2B Sales Outreach Automation & Dedicated Lead Generation Engines',
+  'https://cal.com/scalepods/demo',
+]);
+
+function cleanSetting(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || LEGACY_VENDOR_DEFAULTS.has(trimmed)) return null;
+  return trimmed;
+}
+
+/** Only an https link may be put in front of a prospect. */
+export function safeBookingLink(value: unknown): string | null {
+  const v = cleanSetting(value);
+  if (!v) return null;
+  try {
+    const u = new URL(v);
+    return u.protocol === 'https:' ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Retrieves AI settings for a workspace, inserting defaults if not yet created.
@@ -100,10 +128,10 @@ export async function getWorkspaceAiSettings(
   if (data) {
     return {
       workspace_id: data.workspace_id,
-      company_name: data.company_name ?? DEFAULT_AI_SETTINGS.company_name,
-      offer_summary: data.offer_summary ?? DEFAULT_AI_SETTINGS.offer_summary,
-      tone_guidelines: data.tone_guidelines ?? DEFAULT_AI_SETTINGS.tone_guidelines,
-      booking_link: data.booking_link ?? DEFAULT_AI_SETTINGS.booking_link,
+      company_name: cleanSetting(data.company_name),
+      offer_summary: cleanSetting(data.offer_summary),
+      tone_guidelines: cleanSetting(data.tone_guidelines) ?? DEFAULT_AI_SETTINGS.tone_guidelines,
+      booking_link: safeBookingLink(data.booking_link),
       auto_classify_enabled: data.auto_classify_enabled ?? true,
       classify_confidence_threshold: Number(data.classify_confidence_threshold ?? 0.8),
       auto_reply_mode: data.auto_reply_mode ?? 'draft_only',
@@ -172,7 +200,7 @@ export async function generateReplyDraft(params: {
   const firstOutbound = (messages || []).find((m) => m.direction === 'outbound');
   const leadEmail = lastInbound?.from_email || messages?.[0]?.to_email || 'prospect@example.com';
   const senderEmail = lastInbound?.to_email || firstOutbound?.from_email || '';
-  const senderDisplayName = senderEmail ? senderEmail.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()) : (settings.company_name || 'ScalePods');
+  const senderDisplayName = senderEmail ? senderEmail.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()) : (settings.company_name || 'the team');
 
   // 3. Fetch lead details if available
   const { data: campaignLead } = lastInbound?.campaign_lead_id
@@ -191,7 +219,8 @@ export async function generateReplyDraft(params: {
   // 4. Generate draft body
   let suggestedBody = '';
   const greeting = prospectFirstName ? `Hi ${prospectFirstName},` : 'Hi there,';
-  const bookingLink = settings.booking_link || 'https://cal.com/scalepods/demo';
+  const bookingLink = safeBookingLink(settings.booking_link);
+  const bookingLine = bookingLink ? `\n\nYou can grab a time directly on my calendar here: ${bookingLink}` : '';
 
   const hasOpenAi = Boolean(process.env.OPENAI_API_KEY);
   const hasGemini = Boolean(process.env.GEMINI_API_KEY);
@@ -201,7 +230,7 @@ export async function generateReplyDraft(params: {
 
   if (process.env.AI_TEST_MOCK === 'true' || (!hasOpenAi && !hasGemini)) {
     if (tone === 'push_for_call') {
-      suggestedBody = `${greeting}\n\nThanks for following up! Would you have 15 minutes this Thursday or Friday to connect?\n\nYou can grab a time directly on my calendar here: ${bookingLink}\n\nLooking forward to speaking!`;
+      suggestedBody = `${greeting}\n\nThanks for following up! Would you have 15 minutes this Thursday or Friday to connect?${bookingLine}\n\nLooking forward to speaking!`;
     } else if (tone === 'handle_objection') {
       suggestedBody = `${greeting}\n\nCompletely understand your perspective. Our system integrates directly into your existing workflow with zero disruption, typically generating qualified pipeline within the first 14 days.\n\nHappy to send over a 2-minute walkthrough video if you prefer to review asynchronously first?`;
     } else {
@@ -217,10 +246,8 @@ export async function generateReplyDraft(params: {
 
       const prompt = `You are an expert B2B sales development representative writing a high-converting email reply.
 Sender Name: ${senderDisplayName}
-Company Name: ${settings.company_name || 'ScalePods'}
-Offer Summary: ${settings.offer_summary}
-Tone Guidelines: ${settings.tone_guidelines}
-Booking Link: ${bookingLink}
+${settings.company_name ? `Company Name: ${settings.company_name}\n` : ''}${settings.offer_summary ? `Offer Summary: ${settings.offer_summary}\n` : ''}Tone Guidelines: ${settings.tone_guidelines || DEFAULT_AI_SETTINGS.tone_guidelines}
+${bookingLink ? `Booking Link: ${bookingLink} (include it only when proposing a call)` : 'Booking Link: none. Do not invent one; suggest replying with times instead.'}
 Prospect Name: ${prospectFirstName || 'there'} (${leadEmail})
 Prospect Company: ${prospectCompany || 'their company'}
 Desired Tone: ${tone}
@@ -303,7 +330,7 @@ RULES:
     } catch (llmErr) {
       console.warn('Draft generation LLM call failed, using template:', llmErr);
       modelUsed = 'fallback-template-v1';
-      suggestedBody = `${greeting}\n\nThanks for reaching out! Do you have 15 minutes later this week to connect?\n\nYou can grab a slot directly on my calendar: ${bookingLink}`;
+      suggestedBody = `${greeting}\n\nThanks for reaching out! Do you have 15 minutes later this week to connect?${bookingLine}`;
     }
   }
 

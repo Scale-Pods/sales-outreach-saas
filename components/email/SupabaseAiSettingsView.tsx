@@ -301,7 +301,7 @@ export default function SupabaseAiSettingsView() {
                   type="url"
                   value={settings.booking_link || ''}
                   onChange={(e) => setSettings({ ...settings, booking_link: e.target.value })}
-                  placeholder="https://cal.com/scalepods/demo"
+                  placeholder="https://cal.com/your-name/intro"
                   className="w-full pl-9 pr-3 py-2 text-xs bg-canvas border border-line rounded-xl text-fg placeholder-fg-4 focus:outline-none focus:border-blue-500 font-mono"
                 />
               </div>
