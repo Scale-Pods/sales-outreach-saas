@@ -1,3 +1,4 @@
+import { htmlToPlainText } from './html-to-text';
 import nodemailer, { SendMailOptions } from 'nodemailer';
 import { ImapFlow } from 'imapflow';
 import { InternalAccountRecord, InboxMessageSummary, ThreadDetail } from './types';
@@ -229,7 +230,7 @@ export async function sendEmailViaSmtp({
     replyTo: replyTo ? replyTo.trim() : undefined,
     subject: subject.trim(),
     html: isHtml ? body : undefined,
-    text: !isHtml ? body : undefined,
+    text: isHtml ? htmlToPlainText(body) : body,
     inReplyTo,
     references,
     headers: Object.keys(headers).length > 0 ? headers : undefined,
