@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { readTextWithLimit } from './read-limited';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { logger } from '@/lib/email/logger';
@@ -80,8 +81,11 @@ export async function readBoundedJson<T = Record<string, any>>(
   }
 
   let rawText = '';
+  let tooLarge = false;
   try {
-    rawText = await request.text();
+    const read = await readTextWithLimit(request, maxBytes);
+    if (read.ok) rawText = read.text;
+    else tooLarge = true;
   } catch {
     return {
       ok: false,
@@ -92,7 +96,7 @@ export async function readBoundedJson<T = Record<string, any>>(
     };
   }
 
-  if (Buffer.byteLength(rawText, 'utf8') > maxBytes) {
+  if (tooLarge || Buffer.byteLength(rawText, 'utf8') > maxBytes) {
     return {
       ok: false,
       response: NextResponse.json(

@@ -15,6 +15,32 @@ import { llmFetch, type LlmMeta } from '@/lib/platform/llm-usage';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CACHE_MS = 60_000;
 const spendCache = new Map<string, { at: number; spent: number }>();
+const inFlight = new Map<string, Promise<number | null>>();
+
+/**
+ * Rows whose model has no list price (cost_usd null) are estimated from their tokens at a
+ * deliberately high rate, so unpriced models (e.g. Gemini decision models) still count.
+ * A row with no tokens at all (e.g. a transcription) counts as a small flat amount.
+ */
+const FALLBACK_USD_PER_M_INPUT = 1;
+const FALLBACK_USD_PER_M_OUTPUT = 4;
+const FALLBACK_USD_PER_UNMETERED_CALL = 0.01;
+
+type UsageRow = {
+  cost_usd: number | string | null;
+  input_tokens?: number | null;
+  cached_input_tokens?: number | null;
+  output_tokens?: number | null;
+};
+
+export function rowSpendUsd(r: UsageRow): number {
+  const cost = r.cost_usd === null || r.cost_usd === undefined ? NaN : Number(r.cost_usd);
+  if (Number.isFinite(cost)) return cost;
+  const input = Number(r.input_tokens || 0) + Number(r.cached_input_tokens || 0);
+  const output = Number(r.output_tokens || 0);
+  if (input + output === 0) return FALLBACK_USD_PER_UNMETERED_CALL;
+  return (input * FALLBACK_USD_PER_M_INPUT + output * FALLBACK_USD_PER_M_OUTPUT) / 1_000_000;
+}
 
 export function getWorkspaceAiBudgetUsd(): number | null {
   const raw = Number(process.env.AI_WORKSPACE_MONTHLY_BUDGET_USD);
@@ -29,20 +55,29 @@ function monthStartIso(now: Date): string {
 export async function getWorkspaceAiSpendThisMonth(workspaceId: string, now = new Date()): Promise<number | null> {
   const hit = spendCache.get(workspaceId);
   if (hit && now.getTime() - hit.at < CACHE_MS) return hit.spent;
+  // Calls made at the same moment share one read instead of each scanning the log.
+  const pending = inFlight.get(workspaceId);
+  if (pending) return pending;
+  const p = readSpend(workspaceId, now).finally(() => inFlight.delete(workspaceId));
+  inFlight.set(workspaceId, p);
+  return p;
+}
+
+async function readSpend(workspaceId: string, now: Date): Promise<number | null> {
   const admin = createAdminClient();
   const since = monthStartIso(now);
-  const { rows, error } = await fetchAllRows<{ cost_usd: number | string | null }>(
+  const { rows, error } = await fetchAllRows<UsageRow>(
     () =>
       admin
         .from('ai_usage_log')
-        .select('id, cost_usd')
+        .select('id, cost_usd, input_tokens, cached_input_tokens, output_tokens')
         .eq('workspace_id', workspaceId)
         .eq('key_owner', 'platform')
         .gte('created_at', since),
     { maxRows: 200_000 }
   );
   if (error) return null;
-  const spent = rows.reduce((sum, r) => sum + (Number(r.cost_usd) || 0), 0);
+  const spent = rows.reduce((sum, r) => sum + rowSpendUsd(r), 0);
   spendCache.set(workspaceId, { at: now.getTime(), spent });
   return spent;
 }
@@ -81,4 +116,5 @@ export function emailLlmFetch(meta: LlmMeta) {
 /** Test hook. */
 export function __resetAiBudgetCache() {
   spendCache.clear();
+  inFlight.clear();
 }

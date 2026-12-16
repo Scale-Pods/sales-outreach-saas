@@ -18,3 +18,30 @@ let passed = 0;
   assert.strictEqual(utf.ok && utf.text, 'naïve,é'); passed++;
   console.log(`${passed}/4 passed`);
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });
+
+// readBoundedJson: a chunked body with no Content-Length is stopped at the cap
+(async () => {
+  const { readBoundedJson } = require(path.join(__dirname, '..', 'lib/email/security.ts'));
+  let pulled = 0;
+  const body = new ReadableStream({
+    pull(c) { pulled += 1000; if (pulled > 200_000) { c.close(); return; } c.enqueue(new Uint8Array(1000).fill(32)); },
+  });
+  const req = new Request('https://a.example.com/x', { method: 'POST', body, duplex: 'half' });
+  const r = await readBoundedJson(req, { maxBytes: 4096 });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.response.status, 413);
+  assert.ok(pulled < 20_000, `stopped early (read ${pulled} bytes)`);
+  const ok = await readBoundedJson(new Request('https://a.example.com/x', { method: 'POST', body: '{"a":1}' }), { maxBytes: 4096 });
+  assert.ok(ok.ok && ok.data.a === 1);
+  console.log('bounded-json 1/1 passed');
+})().catch((e) => { console.error('FAIL', e); process.exit(1); });
+
+// rate-limit IP: platform headers win over a client-supplied x-forwarded-for
+(() => {
+  const { clientIpForRateLimit } = require(path.join(__dirname, '..', 'lib/email/rate-limit.ts'));
+  const h = (o) => new Headers(o);
+  assert.strictEqual(clientIpForRateLimit(h({ 'x-forwarded-for': '6.6.6.6, 1.2.3.4', 'x-vercel-forwarded-for': '1.2.3.4' })), '1.2.3.4');
+  assert.strictEqual(clientIpForRateLimit(h({ 'x-forwarded-for': '6.6.6.6', 'x-real-ip': '1.2.3.4' })), '1.2.3.4');
+  assert.strictEqual(clientIpForRateLimit(h({ 'x-forwarded-for': '9.9.9.9' })), '9.9.9.9');
+  console.log('client-ip 1/1 passed');
+})();

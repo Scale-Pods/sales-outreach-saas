@@ -1,6 +1,9 @@
-/** Reads a response body as text, stopping once it passes maxBytes (the whole sheet is never held past the cap). */
+/**
+ * Reads a request or response body as text, stopping once it passes maxBytes,
+ * so an oversized body (even a chunked one with no Content-Length) is never held in memory.
+ */
 export async function readTextWithLimit(
-  res: Response,
+  res: { headers: Headers; body: ReadableStream<Uint8Array> | null },
   maxBytes: number
 ): Promise<{ ok: true; text: string } | { ok: false }> {
   const declared = Number(res.headers.get('content-length'));

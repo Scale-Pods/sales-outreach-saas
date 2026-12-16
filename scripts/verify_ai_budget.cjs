@@ -73,10 +73,26 @@ let passed = 0;
   assert.strictEqual(await B.isWorkspaceOverAiBudget(WS), true);
   passed++;
 
+  // G. unpriced models still count (token estimate); calls at the same moment share one read
+  B.__resetAiBudgetCache();
+  db = createFakeSupabase({
+    ai_usage_log: [
+      { id: 'g1', workspace_id: WS, key_owner: 'platform', cost_usd: null, input_tokens: 2_000_000, output_tokens: 1_000_000, created_at: thisMonth },
+      { id: 'g2', workspace_id: WS, key_owner: 'platform', cost_usd: null, input_tokens: 0, output_tokens: 0, created_at: thisMonth },
+    ],
+  });
+  let reads = 0;
+  const realFrom = db.from.bind(db);
+  db.from = (t) => { reads++; return realFrom(t); };
+  const spends = await Promise.all([1, 2, 3, 4, 5].map(() => B.getWorkspaceAiSpendThisMonth(WS)));
+  assert.ok(spends.every((x) => Math.abs(x - 6.01) < 1e-9), `spend ${spends[0]}`);
+  assert.strictEqual(reads, 1, 'one shared read');
+  passed++;
+
   // F. a failed read fails open
   B.__resetAiBudgetCache();
   db = { from() { throw new Error('db down'); } };
   assert.strictEqual(await B.isWorkspaceOverAiBudget(WS), false);
   passed++;
-  console.log(`${passed}/6 passed`);
+  console.log(`${passed}/7 passed`);
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });
