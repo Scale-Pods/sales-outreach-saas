@@ -76,11 +76,27 @@ interface CampaignOption {
 type QuickFilter = 'all' | 'enriched' | 'email_ready' | 'phone_ready';
 type SortOption = 'relevance' | 'enriched_first' | 'company_size' | 'name_asc';
 
-const ALL_LIVE_PROVIDERS: Array<{ id: LeadGenProviderId; label: string }> = [
-  { id: 'apollo', label: 'Apollo' },
-  { id: 'hunter', label: 'Hunter' },
-  { id: 'pdl', label: 'PDL' },
-  { id: 'prospeo', label: 'Prospeo' },
+const ALL_LIVE_PROVIDERS: Array<{ id: LeadGenProviderId; label: string; hint: string }> = [
+  {
+    id: 'apollo',
+    label: 'Apollo',
+    hint: 'Large B2B people database. Free preview, then 1 credit per email and 5 per phone.',
+  },
+  {
+    id: 'hunter',
+    label: 'Hunter',
+    hint: 'Finds companies, then work emails at their domains. Free preview, emails only, no phones.',
+  },
+  {
+    id: 'pdl',
+    label: 'PDL',
+    hint: 'People Data Labs: detailed profiles. No free preview, 1 credit per person found.',
+  },
+  {
+    id: 'prospeo',
+    label: 'Prospeo',
+    hint: 'People search with verified emails and mobiles. 1 credit per page of 25, more to reveal contacts.',
+  },
 ];
 
 const SENIORITY_OPTIONS: Array<{ id: SeniorityLevel; label: string }> = [
@@ -1239,10 +1255,10 @@ export function LeadDiscoverView() {
           {mode === 'live' && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[11px] font-medium text-fg-3">Providers (Sequential)</span>
+                <span className="text-[11px] font-medium text-fg-3">Providers, in order</span>
                 <InfoHoverCard
-                  title="Waterfall Failover Order"
-                  description="Queries selected providers sequentially for remaining needed leads and deduplicates across platforms."
+                  title="How providers are used"
+                  description="We ask the first provider you turned on, then the next one only for the leads still needed. People found twice are counted once."
                   side="bottom"
                   align="start"
                 />
@@ -1255,6 +1271,8 @@ export function LeadDiscoverView() {
                       key={p.id}
                       type="button"
                       onClick={() => setEnabledProviders((prev) => ({ ...prev, [p.id]: !prev[p.id] }))}
+                      title={p.hint}
+                      aria-pressed={active}
                       className={`flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
                         active
                           ? 'bg-surface-2 border-blue-500/40 text-fg'
@@ -1267,6 +1285,13 @@ export function LeadDiscoverView() {
                   );
                 })}
               </div>
+              <ul className="space-y-0.5 text-[10.5px] leading-snug text-fg-4">
+                {ALL_LIVE_PROVIDERS.filter((p) => enabledProviders[p.id]).map((p) => (
+                  <li key={p.id}>
+                    <span className="font-medium text-fg-3">{p.label}:</span> {p.hint}
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 
