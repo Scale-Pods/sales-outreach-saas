@@ -277,7 +277,8 @@ export function SupabaseWebhooksView({
             <span>Outbound Webhooks</span>
           </h2>
           <p className="text-xs text-fg-3 mt-1">
-            SSRF-safe real-time webhook events signed with HMAC-SHA256 (`X-Scalepods-Signature-256`).
+            Send events, like a new reply or a bounce, to your own app as they happen. Each event is signed so you can
+            check it came from us (header `X-Scalepods-Signature-256`).
           </p>
         </div>
 
@@ -301,7 +302,7 @@ export function SupabaseWebhooksView({
         <div className="bg-surface border border-line rounded-xl p-8 text-center space-y-2">
           <Webhook className="w-7 h-7 text-fg-3 mx-auto" />
           <p className="text-xs font-semibold text-fg">
-            Webhooks &amp; HMAC Signing Secrets Restricted
+            Only admins can manage webhooks
           </p>
           <p className="text-xs text-fg-3 max-w-md mx-auto">
             Viewing or modifying workspace webhooks requires <strong className="text-fg">Admin</strong> or{' '}

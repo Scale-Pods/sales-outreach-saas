@@ -111,7 +111,7 @@ export function SupabaseBlocklistView({
 
       const data = await res.json();
       if (data.success) {
-        showToast('success', `Added "${cleanVal}" to Global DNC blocklist`);
+        showToast('success', `Added "${cleanVal}" to the blocklist`);
         setFormValue('');
         await fetchItems();
       } else {
@@ -182,11 +182,11 @@ export function SupabaseBlocklistView({
         <div>
           <div className="flex items-center gap-2.5">
             <Ban className="w-5 h-5 text-danger" />
-            <h2 className="text-base font-semibold text-fg tracking-tight">Global Blocklist (DNC)</h2>
+            <h2 className="text-base font-semibold text-fg tracking-tight">Blocklist</h2>
           </div>
           <p className="text-xs text-fg-3 mt-1">
-            Global Do-Not-Contact list. Suppresses emails and domains across all outreach campaigns.
-            Whenever the dispatch engine processes a lead whose email or domain matches, sending is blocked immediately.
+            People and companies you never want to email. Add an email address or a whole domain, and no campaign
+            will send to it, even if it's already in one.
           </p>
         </div>
 

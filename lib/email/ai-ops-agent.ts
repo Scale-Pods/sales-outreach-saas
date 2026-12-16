@@ -103,7 +103,7 @@ export const SCALEPODS_UI_MAP = [
   },
   {
     feature: 'Master Leads CRM, Reusable Lists & DNC Blocklist',
-    path: 'Master Leads sidebar view (or Blocklist / DNC sidebar view)',
+    path: 'Master Leads sidebar view (or Settings > Blocklist)',
     viewTab: 'leads',
   },
   {

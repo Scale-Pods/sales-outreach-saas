@@ -207,10 +207,10 @@ export default function SupabaseAiSettingsView() {
             </span>
           </div>
           <h1 className="text-xl font-bold text-fg">
-            Workspace Copilot Engine
+            AI settings
           </h1>
           <p className="text-xs text-fg-3 mt-1 max-w-xl">
-            Configure prompt-injection-safe intent classification, brand offer context, autonomous reply limits, and smart drafts.
+            Tell the AI about your business, choose how it sorts replies, and set how much it may answer on its own.
           </p>
         </div>
 
@@ -450,7 +450,7 @@ export default function SupabaseAiSettingsView() {
               }`}
             >
               <h3 className="text-xs font-bold text-warning mb-1 flex items-center gap-1.5">
-                <span>Autonomous Autopilot</span>
+                <span>Autopilot</span>
               </h3>
               <p className="text-[11px] text-fg-3 leading-relaxed">
                 Automatically sends replies via pinned inboxes on verified interested replies.

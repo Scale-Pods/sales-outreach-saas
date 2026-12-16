@@ -873,8 +873,8 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
           <div className="flex items-center gap-1.5">
             <h3 className="text-sm font-semibold text-fg">Plans &amp; Upgrades</h3>
             <InfoHoverCard
-              title="Usage-Adjusted Proration"
-              description="Mid-cycle upgrades calculate remaining days and unused send quota automatically, crediting the unused balance toward your next tier with zero double-billing."
+              title="Upgrading mid-month"
+              description="When you upgrade before your month ends, the days and emails you haven't used yet are credited toward the new plan, so you never pay twice."
             />
           </div>
           <p className="text-xs text-fg-3 truncate">
@@ -1093,8 +1093,8 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
               <CreditCard className="w-4 h-4 text-brand shrink-0" />
               <h3 className="text-sm font-semibold text-fg truncate">Payment Methods &amp; Autopay</h3>
               <InfoHoverCard
-                title="Razorpay Mandate & Security"
-                description="Mandates are verified via constant-time HMAC-SHA256 signatures with app-isolated metadata and zero raw card storage."
+                title="Automatic payments"
+                description="Razorpay handles your card and charges it each month. We never see or store your card number."
                 example={[
                   { label: 'Step 1', value: 'Auto-Debit' },
                   { label: 'Step 2', value: '3-Day Smart Retry' },

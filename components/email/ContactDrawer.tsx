@@ -332,12 +332,12 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
       if (res.ok) {
         await autoSavePatch({ crm_status: 'unsubscribe' });
         setCrmStatus('unsubscribe');
-        setFeedback({ type: 'success', message: `${contact.email} added to Global Blocklist (DNC).` });
+        setFeedback({ type: 'success', message: `${contact.email} added to your blocklist.` });
         await loadContact(contact.id);
         onUpdated?.();
       } else {
         const d = await res.json().catch(() => ({}));
-        setFeedback({ type: 'error', message: d.error || 'Failed moving contact to DNC.' });
+        setFeedback({ type: 'error', message: d.error || 'Could not add this contact to your blocklist.' });
       }
     } finally {
       setActionBusy(null);
@@ -412,7 +412,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                   )}
                   {contact?.is_dnc && (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-danger border border-rose-500/30">
-                      DNC
+                      Blocklisted
                     </span>
                   )}
                 </div>
@@ -518,7 +518,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 className="h-9 px-3 rounded-lg bg-surface hover:bg-rose-500/10 border border-tint/[0.08] hover:border-rose-500/40 text-xs font-medium text-danger inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
               >
                 <Ban className="w-3.5 h-3.5" />
-                <span>{contact?.is_dnc ? 'Blocked (DNC)' : 'Move to DNC'}</span>
+                <span>{contact?.is_dnc ? 'On your blocklist' : 'Add to blocklist'}</span>
               </button>
             </div>
           )}

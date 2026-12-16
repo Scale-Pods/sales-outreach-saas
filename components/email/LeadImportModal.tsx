@@ -1209,7 +1209,7 @@ export function LeadImportModal({
                       Skipped Duplicates: {uploadSummary.duplicates.toLocaleString()}
                     </span>
                     <span className="px-2 py-0.5 rounded bg-rose-500/15 text-danger border border-rose-500/30 whitespace-nowrap">
-                      Blocked (DNC): {uploadSummary.blocked_dnc.toLocaleString()}
+                      On your blocklist: {uploadSummary.blocked_dnc.toLocaleString()}
                     </span>
                   </div>
                 </div>

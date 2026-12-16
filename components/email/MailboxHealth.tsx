@@ -50,11 +50,11 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
             <div className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-brand" />
               <h2 className="text-base font-semibold text-fg tracking-tight">
-                Mailbox Health &amp; Deliverability Telemetry
+                Mailbox health
               </h2>
             </div>
             <p className="text-xs text-fg-3 mt-1">
-              Live connection state, daily send quota utilization, and provider authentication across your fleet.
+              Whether each inbox is connected, how much of today's sending it has used, and any sign-in problems.
             </p>
           </div>
 

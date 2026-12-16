@@ -1609,7 +1609,7 @@ export function SupabaseCampaignsView({
       if (res.ok) added++;
     }
     setSelectedLeadIds([]);
-    showToast('success', `Added ${added} lead(s) to Global Blocklist (DNC).`);
+    showToast('success', `Added ${added} lead(s) to your blocklist.`);
   };
 
   // Subsequences handlers
@@ -4491,13 +4491,13 @@ export function SupabaseCampaignsView({
                             auto_blocklist_on_suppress: checked,
                           })
                         }
-                        ariaLabel="Automatically add suppressed leads to Workspace Global DNC Blocklist"
+                        ariaLabel="Add people who opt out to your blocklist"
                       />
                       <span className="text-xs font-medium text-fg truncate">
-                        Automatically add suppressed leads to Global DNC Blocklist
+                        Add people who opt out to your blocklist
                       </span>
                       <InfoTooltip
-                        label="Auto DNC blocklist"
+                        label="Add opt-outs to blocklist"
                         content="Adds this person to your workspace blocklist, so none of your campaigns email them again."
                       />
                     </div>
@@ -5179,7 +5179,7 @@ export function SupabaseCampaignsView({
                         | {analyticsData?.metrics?.total_unsubscribed || 0}
                       </span>
                     </div>
-                    <span className="text-[10px] text-fg-3 mt-1 block">Opt-outs &amp; DNC suppressions</span>
+                    <span className="text-[10px] text-fg-3 mt-1 block">Opt-outs and blocklisted people</span>
                   </div>
                 </div>
 
@@ -6057,7 +6057,7 @@ export function SupabaseCampaignsView({
         <div>
           <h2 className="text-base font-semibold text-fg tracking-tight">Campaigns</h2>
           <p className="text-xs text-fg-3 mt-0.5">
-            Build and automate multi-touch outreach sequences with custom per-step schedules.
+            Write a series of emails, choose who gets them and when, and the app sends them for you.
           </p>
         </div>
 

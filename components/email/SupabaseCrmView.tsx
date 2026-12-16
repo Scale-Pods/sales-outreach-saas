@@ -806,7 +806,7 @@ export function SupabaseCrmView() {
           action === 'create_deals'
             ? `Created ${data.created || 0} deal(s) from selected contacts.`
             : action === 'add_to_blocklist'
-            ? `Added ${data.blocked || 0} contact(s) to Global Blocklist.`
+            ? `Added ${data.blocked || 0} contact(s) to your blocklist.`
             : `Updated ${data.updated || selectedLeadIds.length} contact(s).`
         );
         setSelectedLeadIds([]);
@@ -1357,7 +1357,7 @@ export function SupabaseCrmView() {
                 { id: 'meeting_booked', label: 'Meeting Booked' },
                 { id: 'needs_followup', label: 'Needs Follow-Up' },
                 { id: 'valid', label: 'Verified Valid' },
-                { id: 'unsubscribed', label: 'Unsubscribed / DNC' },
+                { id: 'unsubscribed', label: 'Unsubscribed or blocklisted' },
               ].map((sv) => {
                 const active = leadSmartView === sv.id;
                 return (

@@ -109,7 +109,7 @@ const SETTINGS_NAV: Array<{
   { id: 'billing', label: 'Billing & Plans', icon: CreditCard },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'team', label: 'Workspace & Team', icon: Users },
-  { id: 'blocklist', label: 'Blocklist / DNC', icon: Ban },
+  { id: 'blocklist', label: 'Blocklist', icon: Ban },
   { id: 'webhooks', label: 'Webhooks & API', icon: Webhook },
   { id: 'health', label: 'Mailbox Health', icon: Activity },
   { id: 'activity', label: 'Audit Logs', icon: History },

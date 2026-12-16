@@ -248,7 +248,7 @@ ScalePods inspects \`Auto-Submitted\`, \`X-Autoreply\`, \`Precedence: bulk|auto_
 
 When \`insert_unsubscribe_header\` is enabled in Campaign Settings, ScalePods attaches HMAC-signed \`List-Unsubscribe\` and \`List-Unsubscribe-Post: List-Unsubscribe=One-Click\` headers to outbound messages. When a prospect clicks unsubscribe:
 - The lead is marked \`unsubscribed\` immediately so follow-up steps are halted.
-- Their address is inserted into the workspace **Global Blocklist (DNC)** automatically.
+- Their address is inserted into the workspace **Blocklist** (Settings > Blocklist) automatically.
 
 ## Global DNC Blocklist & Company Suppression
 

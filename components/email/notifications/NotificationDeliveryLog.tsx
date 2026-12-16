@@ -254,7 +254,7 @@ export function NotificationDeliveryLog({ refreshTrigger = 0 }: NotificationDeli
             <h3 className="text-sm font-semibold text-fg">Notification Delivery Log</h3>
           </div>
           <p className="text-xs text-fg-3">
-            Paginated alert outbox with provider telemetry, failure reasons, one-click retry, and thread links.
+            Every alert we sent, whether it arrived, and why it failed if it didn't. Resend a failed one with one click.
           </p>
         </div>
 

@@ -2011,7 +2011,7 @@ export function SupabaseAgentsView() {
           <ScalePodsEmptyEmblem size={48} icon={<Bot className="w-5 h-5 text-brand" />} />
           <h3 className="text-sm font-semibold text-fg">No AI Reply Agents yet</h3>
           <p className="text-xs text-fg-3 max-w-md mx-auto">
-            Build a custom Reply Agent grounded in your own pricing, FAQs, and case studies. Assign it to specific campaigns with OOO/auto-reply safety guards and escalation alerts.
+            A reply agent answers replies to your campaigns using your own pricing, FAQs and case studies. It skips out-of-office and automatic emails, and tells you when a person should step in.
           </p>
           <button
             type="button"

@@ -360,7 +360,7 @@ export function SupabaseLeadsCrmView() {
         body: JSON.stringify({ value: l.email, type: 'email', reason: 'manual' }),
       });
     }
-    showNotice(`Added ${selectedLeads.length} lead(s) to Global Blocklist`);
+    showNotice(`Added ${selectedLeads.length} lead(s) to your blocklist`);
     setSelectedIds([]);
     window.dispatchEvent(
       new CustomEvent('scalepods:data-mutated', {
