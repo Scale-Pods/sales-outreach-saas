@@ -5,6 +5,8 @@ import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { recordWorkspaceAuditLog } from '@/lib/email/workspace-audit';
+import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { MAX_SEARCH_PAGE, PAGEABLE_PROVIDERS } from '@/lib/lead-gen/filter-resolver';
 import {
   buildPreviewLinks,
   createMockLeadGenProvider,
@@ -50,6 +52,7 @@ const SearchSchema = z.object({
   revealMode: z.enum(['preview', 'email_only', 'phone_only', 'email_and_phone']).optional(),
   enrichPreference: z.enum(['preview_only', 'email_only', 'phone_only', 'email_and_phone']).optional(),
   targetCount: z.number().int().min(1).max(200).default(5),
+  page: z.number().int().min(1).max(MAX_SEARCH_PAGE).default(1),
   providerOrder: z.array(z.enum(['mock', 'apollo', 'hunter', 'pdl', 'prospeo'])).min(1).max(5).optional(),
 });
 
@@ -64,6 +67,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
     }
 
+    const limited = enforceRateLimit({
+      namespace: 'lead_gen_search',
+      limit: 10,
+      windowMs: 60_000,
+      userId: user.id,
+      request,
+    });
+    if (limited) return limited;
+
     const workspace = await getActiveWorkspace(supabase, user, request);
     const parsedJson = await readBoundedJson<Record<string, any>>(request, { maxBytes: 64 * 1024 });
     if (!parsedJson.ok) return parsedJson.response;
@@ -76,8 +88,27 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { mode, targetCount, providerOrder, ...rawFilters } = parsed.data;
-    const sanitized = sanitizeIcpFilters({ ...rawFilters, limit: targetCount } as any);
+    const { mode, targetCount, providerOrder, page, ...rawFilters } = parsed.data;
+    const sanitized = sanitizeIcpFilters({ ...rawFilters, limit: targetCount, page } as any);
+    const requestedOrder =
+      (providerOrder as LeadGenProviderId[] | undefined) ??
+      (mode === 'live' ? (['apollo', 'hunter', 'pdl'] as LeadGenProviderId[]) : undefined);
+    // Later batches only go to providers that can skip ahead; the rest would
+    // return (and bill for) the same people again.
+    const skippedForPaging =
+      page > 1 && requestedOrder ? requestedOrder.filter((id) => !PAGEABLE_PROVIDERS.includes(id)) : [];
+    const effectiveOrder =
+      page > 1 && requestedOrder ? requestedOrder.filter((id) => PAGEABLE_PROVIDERS.includes(id)) : requestedOrder;
+    if (effectiveOrder && effectiveOrder.length === 0) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: 'None of the selected providers can load more results. Turn on Apollo or Prospeo to find more.',
+          skippedForPaging,
+        },
+        { status: 400 }
+      );
+    }
     const links = buildPreviewLinks(sanitized, 'all');
 
     const adminDb = createAdminClient();
@@ -97,11 +128,11 @@ export async function POST(request: NextRequest) {
             createMockLeadGenProvider({
               id: 'mock',
               maxReturn: Math.max(1, Math.ceil(targetCount * 0.6)),
-              seedOffset: 0,
+              seedOffset: (page - 1) * targetCount,
             }),
             createMockLeadGenProvider({
               id: 'apollo',
-              seedOffset: 4,
+              seedOffset: 4 + (page - 1) * targetCount,
             }),
           ]
         : undefined;
@@ -111,9 +142,7 @@ export async function POST(request: NextRequest) {
       createdBy: user.id,
       icpFilters: sanitized,
       targetCount,
-      providerOrder:
-        (providerOrder as LeadGenProviderId[] | undefined) ??
-        (mode === 'live' ? ['apollo', 'hunter', 'pdl'] : undefined),
+      providerOrder: effectiveOrder,
       providers: mockProviders,
       store,
     });
@@ -159,6 +188,8 @@ export async function POST(request: NextRequest) {
       sanitized_filters: sanitized,
       preview_links: links,
       enrichErrors,
+      page,
+      skippedForPaging,
     });
   } catch (err) {
     const wsRes = handleWorkspaceError(err);

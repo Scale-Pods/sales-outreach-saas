@@ -197,7 +197,9 @@ export function createProspeoLeadGenProvider(fetchImpl: FetchLike = fetch): Lead
       const leads: NormalizedLead[] = [];
       let retriedBasic = false;
 
-      for (let page = 1; page <= pages && leads.length < wanted; page++) {
+      // Batch N of a "Find more" run starts after the pages earlier batches used.
+      const firstPage = (Math.max(1, canonical.page ?? 1) - 1) * pages + 1;
+      for (let page = firstPage; page < firstPage + pages && leads.length < wanted; page++) {
         let { res, payload } = await prospeoPost(fetchImpl, '/search-person', apiKey, {
           page,
           filters: prospeoFilters,

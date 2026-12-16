@@ -158,6 +158,11 @@ export function normalizeRevealMode(raw?: LeadGenFilters): RevealMode {
 /**
  * Pure deterministic normalizer applied to both manual form inputs and AI-generated filters.
  */
+/** Highest "Find more" batch we allow, to keep spend bounded. */
+export const MAX_SEARCH_PAGE = 50;
+/** Providers whose search can skip ahead to a later batch. */
+export const PAGEABLE_PROVIDERS: readonly string[] = ['apollo', 'prospeo', 'mock'];
+
 export function sanitizeIcpFilters(raw: Partial<LeadGenFilters>): CanonicalIcpFilters {
   const titles = splitAndNormalizeList(raw.titles);
   const excludeTitles = splitAndNormalizeList(raw.excludeTitles);
@@ -189,6 +194,8 @@ export function sanitizeIcpFilters(raw: Partial<LeadGenFilters>): CanonicalIcpFi
 
   const rawLimit = Number(raw.limit ?? 5);
   const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, Math.floor(rawLimit))) : 5;
+  const rawPage = Number(raw.page ?? 1);
+  const page = Number.isFinite(rawPage) ? Math.min(MAX_SEARCH_PAGE, Math.max(1, Math.floor(rawPage))) : 1;
 
   const yearMin =
     typeof raw.yearFoundedMin === 'number' && raw.yearFoundedMin >= 1800 && raw.yearFoundedMin <= 2100
@@ -222,6 +229,7 @@ export function sanitizeIcpFilters(raw: Partial<LeadGenFilters>): CanonicalIcpFi
     hasPhone: raw.hasPhone,
     revealMode,
     limit,
+    ...(page > 1 ? { page } : {}),
   };
 }
 
@@ -241,7 +249,7 @@ export function toApolloSearchPayload(filters: CanonicalIcpFilters): Record<stri
   );
 
   return {
-    page: 1,
+    page: Math.max(1, filters.page ?? 1),
     per_page: Math.min(Math.max(1, filters.limit), 100),
     ...(filters.titles.length > 0 ? { person_titles: filters.titles } : {}),
     ...(filters.excludeTitles?.length ? { person_not_titles: filters.excludeTitles } : {}),
@@ -276,8 +284,10 @@ export function toHunterDiscoverPayload(
   filters: CanonicalIcpFilters,
   taxonomyMap?: Map<string, string>
 ): Record<string, any> {
+  const discoverLimit = Math.min(Math.max(filters.limit, 10), 100);
   const body: Record<string, any> = {
-    limit: Math.min(Math.max(filters.limit, 10), 100),
+    limit: discoverLimit,
+    ...((filters.page ?? 1) > 1 ? { offset: ((filters.page as number) - 1) * discoverLimit } : {}),
   };
 
   const resolvedIndustries = resolveHunterIndustriesSync(filters.industries, taxonomyMap);

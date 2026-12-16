@@ -50,6 +50,8 @@ import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
 import { DarkSelect } from '@/components/lead-gen/DarkSelect';
 import { PROVIDER_PRICING, ProviderBadge, ProviderLogo } from '@/components/lead-gen/ProviderBadge';
 import { estimateRunCredits } from '@/lib/lead-gen/pricing';
+import { mergeLeadBatches } from '@/lib/lead-gen/merge';
+import { MAX_SEARCH_PAGE, PAGEABLE_PROVIDERS } from '@/lib/lead-gen/filter-resolver';
 import { formatDiscoveredLeadsCsv, formatDiscoveredLeadsJson } from '@/lib/lead-gen/export';
 import { sanitizeIcpFilters } from '@/lib/lead-gen/filter-resolver';
 import { buildPreviewLinks } from '@/lib/lead-gen/preview-links';
@@ -589,6 +591,11 @@ export function LeadDiscoverView() {
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
 
   const [result, setResult] = useState<WaterfallDiscoveryResult | null>(null);
+  // "Find more": which batch is on screen, the search it belongs to, and whether the last batch was empty.
+  const [searchPage, setSearchPage] = useState(1);
+  const [lastSearchSig, setLastSearchSig] = useState<string | null>(null);
+  const [noMoreResults, setNoMoreResults] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [campaigns, setCampaigns] = useState<CampaignOption[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>('');
@@ -766,11 +773,20 @@ export function LeadDiscoverView() {
     }
   }
 
-  async function handleSearch() {
-    setSearching(true);
+  const currentSearchSig = useMemo(
+    () => JSON.stringify({ mode, canonicalFilters, providers: mode === 'live' ? selectedProviderOrder : null }),
+    [mode, canonicalFilters, selectedProviderOrder]
+  );
+  const canPage =
+    mode === 'mock' || selectedProviderOrder.some((id) => PAGEABLE_PROVIDERS.includes(id));
+
+  async function handleSearch(nextPage: number = 1) {
+    const isMore = nextPage > 1;
+    if (isMore) setLoadingMore(true);
+    else setSearching(true);
     setErrorMsg(null);
     setBannerMsg(null);
-    setExpansionStats(null);
+    if (!isMore) setExpansionStats(null);
 
     try {
       const res = await fetch('/api/lead-gen/search', {
@@ -781,6 +797,7 @@ export function LeadDiscoverView() {
           ...canonicalFilters,
           targetCount: canonicalFilters.limit,
           providerOrder: mode === 'live' ? selectedProviderOrder : undefined,
+          page: nextPage,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -788,13 +805,36 @@ export function LeadDiscoverView() {
         throw new Error(json.error || `HTTP ${res.status}`);
       }
       const normalizedLeads = assignStableIds(Array.isArray(json.leads) ? json.leads : []);
-      setResult({ ...json, leads: normalizedLeads });
-      setSelectedIds(new Set(normalizedLeads.map((l) => l.id!)));
-      setInspectedLeadId(null);
+      const skipped: string[] = Array.isArray(json.skippedForPaging) ? json.skippedForPaging : [];
+      if (isMore && result) {
+        const merged = mergeLeadBatches(result.leads, normalizedLeads);
+        setResult({ ...json, leads: merged.leads, leads_found: merged.leads.length });
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          for (const l of merged.added) next.add(l.id!);
+          return next;
+        });
+        setNoMoreResults(merged.added.length === 0);
+        setBannerMsg(
+          merged.added.length === 0
+            ? 'No new leads in this batch. Try widening your filters.'
+            : `Added ${merged.added.length} new lead${merged.added.length === 1 ? '' : 's'}` +
+                (merged.duplicates > 0 ? ` (${merged.duplicates} already in your list were skipped)` : '') +
+                (skipped.length > 0 ? `. ${skipped.join(', ')} can't load more, so only the other providers were used.` : '.')
+        );
+      } else {
+        setResult({ ...json, leads: normalizedLeads });
+        setSelectedIds(new Set(normalizedLeads.map((l) => l.id!)));
+        setInspectedLeadId(null);
+        setNoMoreResults(false);
+        setLastSearchSig(currentSearchSig);
+      }
+      setSearchPage(nextPage);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Lead discovery failed');
     } finally {
-      setSearching(false);
+      if (isMore) setLoadingMore(false);
+      else setSearching(false);
     }
   }
 
@@ -1502,7 +1542,7 @@ export function LeadDiscoverView() {
 
           <button
             type="button"
-            onClick={handleSearch}
+            onClick={() => handleSearch(1)}
             disabled={searching}
             className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 px-4 py-2.5 text-xs font-medium text-white transition-colors"
           >
@@ -1655,8 +1695,35 @@ export function LeadDiscoverView() {
                     {expansionStats.companiesFound} companies found · {expansionStats.contactsPulled} contacts pulled from {expansionStats.domainsExpanded} domain{expansionStats.domainsExpanded === 1 ? '' : 's'} · {expansionStats.creditsUsed} cr used
                   </div>
                 ) : (
-                  <div className="text-xs font-mono text-success tabular-nums">
-                    {result.leads_found}/{result.target_count} ({result.status})
+                  <div className="flex items-center gap-2">
+                    <div className="text-xs font-mono text-success tabular-nums">
+                      {result.leads.length} lead{result.leads.length === 1 ? '' : 's'}
+                      {searchPage > 1 ? ` · batch ${searchPage}` : ` · ${result.status}`}
+                    </div>
+                    {canPage && (
+                      <button
+                        type="button"
+                        onClick={() => handleSearch(searchPage + 1)}
+                        disabled={
+                          loadingMore ||
+                          searching ||
+                          noMoreResults ||
+                          searchPage >= MAX_SEARCH_PAGE ||
+                          lastSearchSig !== currentSearchSig
+                        }
+                        title={
+                          lastSearchSig !== currentSearchSig
+                            ? 'Your filters changed. Run the search again first.'
+                            : noMoreResults
+                              ? 'The last batch had no new leads.'
+                              : `Get the next ${canonicalFilters.limit} with the same filters. Leads you already have are skipped.`
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-tint/[0.08] bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-fg hover:border-brand/50 disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {loadingMore ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
+                        <span>{loadingMore ? 'Finding more...' : 'Find more'}</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

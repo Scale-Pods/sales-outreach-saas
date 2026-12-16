@@ -50,6 +50,8 @@ export interface CanonicalIcpFilters {
   hasPhone?: boolean;
   revealMode: RevealMode;
   limit: number;
+  /** 1-based batch number for "Find more"; batch N skips the first (N-1) x limit results. */
+  page?: number;
 }
 
 export interface LeadGenFilters {
@@ -75,6 +77,7 @@ export interface LeadGenFilters {
   hasPhone?: boolean;
   revealMode?: RevealMode;
   limit: number;
+  page?: number;
 
   // Backward-compatible aliases
   locations?: string[] | string;
