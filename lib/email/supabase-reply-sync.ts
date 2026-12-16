@@ -148,6 +148,36 @@ export function parseBackfillCursor(rawCursor: string | null | undefined): Backf
   return null;
 }
 
+/** IMAP sync position: the mailbox's UIDVALIDITY and the last UID already synced. */
+export function parseImapUidCursor(
+  rawCursor: string | null | undefined
+): { uidValidity: string; lastUid: number } | null {
+  if (!rawCursor || typeof rawCursor !== 'string' || !rawCursor.startsWith('imap_uid:')) return null;
+  const [, uidValidity, lastStr] = rawCursor.split(':');
+  const lastUid = Number(lastStr);
+  if (!uidValidity || !Number.isInteger(lastUid) || lastUid < 0) return null;
+  return { uidValidity, lastUid };
+}
+
+/**
+ * Picks the next IMAP messages to sync: the oldest UIDs after the cursor, up to the
+ * limit. The cursor moves to the last UID taken, so the rest come next time.
+ * (A search for "N:*" also returns the newest message even when its UID is below N.)
+ */
+export function planImapUidBatch(params: {
+  uidValidity: string;
+  lastUid: number;
+  pendingUids: number[];
+  limit: number;
+}): { batch: number[]; nextCursor: string; hasMore: boolean } {
+  const fresh = Array.from(new Set(params.pendingUids.filter((u) => Number.isInteger(u) && u > params.lastUid))).sort(
+    (a, b) => a - b
+  );
+  const batch = fresh.slice(0, Math.max(1, params.limit));
+  const last = batch.length ? batch[batch.length - 1] : params.lastUid;
+  return { batch, nextCursor: `imap_uid:${params.uidValidity}:${last}`, hasMore: fresh.length > batch.length };
+}
+
 export function prioritizeInitialBatch<T extends { threadId?: string | null }>(
   items: T[],
   sentThreadIds: Set<string>,
@@ -1605,6 +1635,14 @@ export async function runSupabaseReplySync(options?: {
             const { gmail } = await getFreshGmailClientForAccount(account);
             const messageIdsSet = new Set<string>();
             let activeHistoryId = account.gmail_history_id as string | null;
+            // A cursor left by IMAP sync (the account was reconnected with Google) means
+            // nothing to Gmail: start from the time window instead of stalling on it.
+            if (
+              parseImapUidCursor(activeHistoryId) ||
+              parseBackfillCursor(activeHistoryId)?.kind === 'imap'
+            ) {
+              activeHistoryId = null;
+            }
             const parsedBackfill = parseBackfillCursor(activeHistoryId);
             const gmailBackfill = parsedBackfill?.kind === 'gmail' ? parsedBackfill : null;
             const historyCursorToCheck = gmailBackfill
@@ -1813,15 +1851,59 @@ export async function runSupabaseReplySync(options?: {
                     : Math.floor(lastSyncedTs.getTime() / 1000);
                   const endSeq = imapBackfill ? Math.min(total, imapBackfill.nextEndSeq) : total;
                   const startSeq = Math.max(1, endSeq - limit + 1);
-                  const range = `${startSeq}:${endSeq}`;
+                  let range = `${startSeq}:${endSeq}`;
                   let sawInWindowMessage = false;
 
-                  for await (const msg of client.fetch(range, {
-                    envelope: true,
-                    flags: true,
-                    internalDate: true,
-                    source: true,
-                  })) {
+                  // UID mode: read every message after the last one synced, oldest first,
+                  // a batch at a time. Mail that lands while older mail is still being
+                  // caught up on can't be skipped, unlike the newest-N window below.
+                  const uidValidity =
+                    mailbox.uidValidity !== undefined && mailbox.uidValidity !== null
+                      ? String(mailbox.uidValidity)
+                      : '';
+                  let uidBatch: number[] | null = null;
+                  let uidCursorAfter: string | null = null;
+                  if (uidValidity) {
+                    const uidCursor = parseImapUidCursor(account.gmail_history_id);
+                    let lastUid: number;
+                    if (uidCursor && uidCursor.uidValidity === uidValidity) {
+                      lastUid = uidCursor.lastUid;
+                    } else {
+                      // First run, an older cursor, or the server renumbered the mailbox:
+                      // start from the first message inside the sync window.
+                      const inWindow = await client.search(
+                        { since: new Date(minEpochSec * 1000) },
+                        { uid: true }
+                      );
+                      const uids = Array.isArray(inWindow) ? inWindow : [];
+                      lastUid = uids.length
+                        ? Math.min(...uids) - 1
+                        : Math.max(0, Number(mailbox.uidNext || 1) - 1);
+                    }
+                    const pendingRaw = await client.search({ uid: `${lastUid + 1}:*` }, { uid: true });
+                    const plan = planImapUidBatch({
+                      uidValidity,
+                      lastUid,
+                      pendingUids: Array.isArray(pendingRaw) ? pendingRaw : [],
+                      limit,
+                    });
+                    uidBatch = plan.batch;
+                    uidCursorAfter = plan.nextCursor;
+                    range = plan.batch.join(',');
+                  }
+
+                  const fetchIterable =
+                    uidBatch === null
+                      ? client.fetch(range, { envelope: true, flags: true, internalDate: true, source: true })
+                      : uidBatch.length > 0
+                      ? client.fetch(
+                          range,
+                          { envelope: true, flags: true, internalDate: true, source: true },
+                          { uid: true }
+                        )
+                      : ([] as any[]);
+
+                  for await (const msg of fetchIterable as AsyncIterable<any>) {
                     const envelope = msg.envelope;
                     if (!envelope) continue;
 
@@ -1834,6 +1916,7 @@ export async function runSupabaseReplySync(options?: {
                         ? envelope.date
                         : null;
                     if (
+                      uidBatch === null &&
                       rawMsgDate &&
                       Number.isFinite(rawMsgDate.getTime()) &&
                       rawMsgDate.getTime() < minEpochSec * 1000
@@ -1908,7 +1991,9 @@ export async function runSupabaseReplySync(options?: {
                     }
                   }
 
-                  if (startSeq > 1 && sawInWindowMessage) {
+                  if (uidCursorAfter) {
+                    newHistoryId = uidCursorAfter;
+                  } else if (startSeq > 1 && sawInWindowMessage) {
                     newHistoryId = `imap_backfill:${startSeq - 1}:${minEpochSec}`;
                   } else if (imapBackfill) {
                     newHistoryId = null;
