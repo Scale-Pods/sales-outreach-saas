@@ -61,11 +61,11 @@ const CRM_STAGE_OPTIONS = [
 ];
 
 const VERIFY_BADGE: Record<string, string> = {
-  valid: 'bg-emerald-500/15 text-success border-emerald-500/30',
-  safe: 'bg-emerald-500/15 text-success border-emerald-500/30',
-  risky: 'bg-amber-500/15 text-warning border-amber-500/30',
-  catchall: 'bg-amber-500/15 text-warning border-amber-500/30',
-  invalid: 'bg-rose-500/15 text-danger border-rose-500/30',
+  valid: 'bg-success/15 text-success border-success/30',
+  safe: 'bg-success/15 text-success border-success/30',
+  risky: 'bg-warning/15 text-warning border-warning/30',
+  catchall: 'bg-warning/15 text-warning border-warning/30',
+  invalid: 'bg-danger/15 text-danger border-danger/30',
 };
 
 export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: ContactDrawerProps) {
@@ -375,7 +375,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[80] bg-black/65 backdrop-blur-[2px] flex justify-end"
+      className="fixed inset-0 z-[80] bg-scrim backdrop-blur-[2px] flex justify-end"
       onClick={onClose}
     >
       <aside
@@ -389,7 +389,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
         <div className="px-5 pt-5 pb-3 border-b border-tint/[0.08] bg-surface shrink-0 space-y-3.5">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0">
-              <div className="w-11 h-11 rounded-xl bg-blue-600/15 border border-blue-500/30 text-brand flex items-center justify-center font-semibold text-sm shrink-0">
+              <div className="w-11 h-11 rounded-xl bg-brand/15 border border-brand/30 text-brand flex items-center justify-center font-semibold text-sm shrink-0">
                 {initials || 'C'}
               </div>
               <div className="min-w-0 space-y-1">
@@ -406,12 +406,12 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                     </span>
                   )}
                   {contact?.icp_fit_score !== null && contact?.icp_fit_score !== undefined && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums bg-blue-500/15 text-brand border border-blue-500/30">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums bg-brand/15 text-brand border border-brand/30">
                       ICP {contact.icp_fit_score}
                     </span>
                   )}
                   {contact?.is_dnc && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-danger border border-rose-500/30">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-danger/15 text-danger border border-danger/30">
                       Blocklisted
                     </span>
                   )}
@@ -504,7 +504,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 onClick={() => setShowTaskForm((v) => !v)}
                 className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                   showTaskForm
-                    ? 'bg-blue-500/15 border-blue-500/35 text-brand'
+                    ? 'bg-brand/15 border-brand/35 text-brand'
                     : 'bg-surface hover:bg-surface-3 border-tint/[0.08] text-fg'
                 }`}
               >
@@ -515,7 +515,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 type="button"
                 onClick={handleMoveToDnc}
                 disabled={actionBusy === 'dnc' || contact?.is_dnc}
-                className="h-9 px-3 rounded-lg bg-surface hover:bg-rose-500/10 border border-tint/[0.08] hover:border-rose-500/40 text-xs font-medium text-danger inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                className="h-9 px-3 rounded-lg bg-surface hover:bg-danger/10 border border-tint/[0.08] hover:border-danger/40 text-xs font-medium text-danger inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
               >
                 <Ban className="w-3.5 h-3.5" />
                 <span>{contact?.is_dnc ? 'On your blocklist' : 'Add to blocklist'}</span>
@@ -527,8 +527,8 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
             <div
               className={`px-3 py-2 rounded-lg text-xs border flex items-center justify-between gap-2 ${
                 feedback.type === 'success'
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-success'
-                  : 'bg-rose-500/10 border-rose-500/30 text-danger'
+                  ? 'bg-success/10 border-success/30 text-success'
+                  : 'bg-danger/10 border-danger/30 text-danger'
               }`}
             >
               <span>{feedback.message}</span>
@@ -554,13 +554,13 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 value={taskTitle}
                 onChange={(e) => setTaskTitle(e.target.value)}
                 placeholder="e.g. Send tailored Loom video..."
-                className="flex-1 min-w-[180px] h-9 px-2.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-blue-500"
+                className="flex-1 min-w-[180px] h-9 px-2.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
               />
               <input
                 type="date"
                 value={taskDue}
                 onChange={(e) => setTaskDue(e.target.value)}
-                className="h-9 px-2.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-blue-500"
+                className="h-9 px-2.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
               />
               <button
                 type="submit"
@@ -620,7 +620,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
               <SkeletonBlock className="h-32 w-full" />
             </div>
           ) : !contact ? (
-            <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-5 text-center space-y-3">
+            <div className="rounded-xl border border-danger/25 bg-danger/10 p-5 text-center space-y-3">
               <AlertCircle className="w-6 h-6 text-danger mx-auto" />
               <div className="space-y-1">
                 <p className="text-sm font-medium text-fg">Unable to load contact</p>
@@ -712,7 +712,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                           hasSalesCrm && autoSavePatch({ deal_value_dollars: Number(dealValueDollars || 0) })
                         }
                         title={hasSalesCrm ? 'Estimated deal value in USD' : 'Upgrade plan to track Deal Values'}
-                        className="h-9 w-full min-w-0 pl-7 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs font-mono tabular-nums text-fg focus:outline-none focus:border-blue-500 disabled:opacity-50"
+                        className="h-9 w-full min-w-0 pl-7 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs font-mono tabular-nums text-fg focus:outline-none focus:border-brand disabled:opacity-50"
                       />
                     </div>
                   </div>
@@ -734,7 +734,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         onChange={(e) => setCompany(e.target.value)}
                         onBlur={() => autoSavePatch({ company })}
                         placeholder="Company name"
-                        className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-blue-500"
+                        className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
                       />
                     </div>
                   </div>
@@ -747,7 +747,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                       onChange={(e) => setJobTitle(e.target.value)}
                       onBlur={() => autoSavePatch({ job_title: jobTitle })}
                       placeholder="Role / title"
-                      className="h-9 w-full min-w-0 px-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-blue-500"
+                      className="h-9 w-full min-w-0 px-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
                     />
                   </div>
 
@@ -761,7 +761,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         onChange={(e) => setPhone(e.target.value)}
                         onBlur={() => autoSavePatch({ phone })}
                         placeholder="+1 (555) 000-0000"
-                        className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs font-mono text-fg focus:outline-none focus:border-blue-500"
+                        className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs font-mono text-fg focus:outline-none focus:border-brand"
                       />
                     </div>
                   </div>
@@ -776,7 +776,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         onChange={(e) => setLinkedinUrl(e.target.value)}
                         onBlur={() => autoSavePatch({ linkedin_url: linkedinUrl })}
                         placeholder="https://linkedin.com/in/..."
-                        className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-blue-500"
+                        className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
                       />
                       {linkedinUrl && (
                         <a
@@ -834,7 +834,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         value={tagInput}
                         onChange={(e) => setTagInput(e.target.value)}
                         placeholder="+ Add tag"
-                        className="h-7 w-28 px-2 rounded-md bg-surface border border-tint/[0.08] text-[11px] text-fg placeholder-zinc-500 focus:outline-none focus:border-blue-500"
+                        className="h-7 w-28 px-2 rounded-md bg-surface border border-tint/[0.08] text-[11px] text-fg placeholder-zinc-500 focus:outline-none focus:border-brand"
                       />
                       {tagInput.trim() && (
                         <button
@@ -891,14 +891,14 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                   onChange={(e) => setNotes(e.target.value)}
                   onBlur={() => autoSavePatch({ crm_notes: notes })}
                   placeholder="Capture call notes, objections, budget, or next steps..."
-                  className="w-full px-3 py-2 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg placeholder-zinc-500 focus:outline-none focus:border-blue-500 leading-relaxed"
+                  className="w-full px-3 py-2 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg placeholder-zinc-500 focus:outline-none focus:border-brand leading-relaxed"
                 />
               </section>
             </>
           ) : activeSection === 'crm' ? (
             <div className="space-y-4">
               {!hasSalesCrm && deals.length === 0 && tasks.length === 0 && (
-                <div className="rounded-xl bg-blue-500/10 border border-blue-500/25 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="rounded-xl bg-brand/10 border border-brand/25 p-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-0.5 min-w-0">
                     <p className="text-xs font-semibold text-brand inline-flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-brand" />

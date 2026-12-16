@@ -225,7 +225,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
           <ArrowLeft className="w-3.5 h-3.5" />
           Back to Tickets
         </Link>
-        <div className="bg-red-500/10 border border-red-500/20 text-danger text-xs rounded-lg p-4">
+        <div className="bg-danger/10 border border-danger/20 text-danger text-xs rounded-lg p-4">
           {error || 'Ticket not found'}
         </div>
       </div>
@@ -294,7 +294,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                   key={m.id}
                   className={`max-w-[90%] rounded-xl p-3 space-y-2 border ${
                     isAdmin
-                      ? 'ml-auto bg-brand/15 border-blue-500/30 text-fg'
+                      ? 'ml-auto bg-brand/15 border-brand/30 text-fg'
                       : 'mr-auto bg-surface-2 border-tint/[0.08] text-fg'
                   }`}
                 >
@@ -322,7 +322,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                             key={idx}
                             type="button"
                             onClick={() => setLightboxUrl(att.signed_url || null)}
-                            className="block rounded-lg overflow-hidden border border-tint/[0.08] hover:border-blue-500/50"
+                            className="block rounded-lg overflow-hidden border border-tint/[0.08] hover:border-brand/50"
                           >
                             <img
                               src={att.signed_url}
@@ -406,7 +406,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                 value={replyBody}
                 onChange={(e) => setReplyBody(e.target.value)}
                 placeholder="Reply to customer..."
-                className="flex-1 bg-surface-2 border border-tint/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-xs text-fg outline-none resize-none"
+                className="flex-1 bg-surface-2 border border-tint/[0.08] focus:border-brand rounded-lg px-3 py-2 text-xs text-fg outline-none resize-none"
               />
               <button
                 type="submit"

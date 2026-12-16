@@ -101,8 +101,8 @@ interface MailboxDeliverabilityItem {
 
 const MAILBOX_STATUS_LABEL: Record<MailboxDeliverabilityItem['status'], { label: string; cls: string }> = {
   critical: { label: 'Pause advised', cls: 'text-danger bg-danger/10 border-danger/30' },
-  warning: { label: 'Watch', cls: 'text-warning bg-warning/10 border-amber-500/30' },
-  healthy: { label: 'Healthy', cls: 'text-success bg-success/10 border-emerald-500/30' },
+  warning: { label: 'Watch', cls: 'text-warning bg-warning/10 border-warning/30' },
+  healthy: { label: 'Healthy', cls: 'text-success bg-success/10 border-success/30' },
   paused: { label: 'Paused', cls: 'text-fg-3 bg-surface-3 border-tint/[0.1]' },
   not_enough_data: { label: 'Too early', cls: 'text-fg-3 bg-surface-3 border-tint/[0.1]' },
   idle: { label: 'Not sending', cls: 'text-fg-3 bg-surface-3 border-tint/[0.1]' },
@@ -163,14 +163,14 @@ interface CampaignOption {
 }
 
 const OUTCOME_BADGE: Record<string, string> = {
-  auto_replied: 'bg-emerald-500/15 text-success border-emerald-500/30',
-  drafted: 'bg-blue-500/15 text-brand border-blue-500/30',
-  escalated: 'bg-amber-500/15 text-warning border-amber-500/30',
+  auto_replied: 'bg-success/15 text-success border-success/30',
+  drafted: 'bg-brand/15 text-brand border-brand/30',
+  escalated: 'bg-warning/15 text-warning border-warning/30',
   skipped_ooo: 'bg-surface-3 text-fg-2 border-tint/[0.08]',
   skipped_auto_reply: 'bg-surface-3 text-fg-2 border-tint/[0.08]',
   skipped_negative: 'bg-surface-3 text-fg-2 border-tint/[0.08]',
-  skipped_cap: 'bg-amber-500/15 text-warning border-amber-500/30',
-  error: 'bg-rose-500/15 text-danger border-rose-500/30',
+  skipped_cap: 'bg-warning/15 text-warning border-warning/30',
+  error: 'bg-danger/15 text-danger border-danger/30',
 };
 
 function renderInlineCycleMd(text: string): React.ReactNode[] {
@@ -256,7 +256,7 @@ function ToggleRow({
         onClick={() => onChange(!checked)}
         className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors ${
           checked
-            ? 'bg-blue-600 border-blue-500'
+            ? 'bg-brand-solid border-brand'
             : 'bg-surface-2 border-tint/[0.12]'
         }`}
       >
@@ -717,8 +717,8 @@ export function SupabaseAgentsView() {
           <div
             className={`p-3 rounded-lg border flex items-center gap-2 text-xs font-medium ${
               toast.type === 'success'
-                ? 'bg-success/10 border-emerald-500/30 text-success'
-                : 'bg-danger/10 border-rose-500/30 text-danger'
+                ? 'bg-success/10 border-success/30 text-success'
+                : 'bg-danger/10 border-danger/30 text-danger'
             }`}
           >
             {toast.type === 'success' ? (
@@ -759,7 +759,7 @@ export function SupabaseAgentsView() {
                     type="text"
                     value={editingAgent.name}
                     onChange={(e) => setEditingAgent({ ...editingAgent, name: e.target.value })}
-                    className="bg-transparent text-base font-semibold text-fg focus:outline-none border-b border-transparent focus:border-blue-500 pb-0.5"
+                    className="bg-transparent text-base font-semibold text-fg focus:outline-none border-b border-transparent focus:border-brand pb-0.5"
                     aria-label="Agent Name"
                   />
                   <div className="text-[11px] text-fg-3 mt-0.5">
@@ -838,7 +838,7 @@ export function SupabaseAgentsView() {
                   disabled={isTogglingAgentId === editingAgent.id}
                   className={`px-3 py-2 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 ${
                     editingAgent.status === 'active'
-                      ? 'bg-warning/10 hover:bg-warning/10 border-amber-500/40 text-warning'
+                      ? 'bg-warning/10 hover:bg-warning/10 border-warning/40 text-warning'
                       : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white'
                   }`}
                 >
@@ -880,7 +880,7 @@ export function SupabaseAgentsView() {
                 <button
                   type="button"
                   onClick={handleDeleteAgent}
-                  className="p-2 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-rose-500/40 text-fg-3 hover:text-danger"
+                  className="p-2 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-danger/40 text-fg-3 hover:text-danger"
                   title="Delete Agent"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -890,7 +890,7 @@ export function SupabaseAgentsView() {
 
             {/* DELIVERABILITY AGENT DETAIL OR REPLY AGENT 2-COL GRID */}
             {editingAgent.agent_type === 'reply_agent' && (
-              <div className="p-3.5 rounded-xl border border-blue-500/20 bg-brand/10 flex flex-wrap items-start justify-between gap-3 text-xs text-fg-2">
+              <div className="p-3.5 rounded-xl border border-brand/20 bg-brand/10 flex flex-wrap items-start justify-between gap-3 text-xs text-fg-2">
                 <div className="flex items-start gap-2.5 max-w-3xl">
                   <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />
                   <div className="space-y-1">
@@ -930,7 +930,7 @@ export function SupabaseAgentsView() {
                       onChange={(e) =>
                         setEditingAgent({ ...editingAgent, escalation_email: e.target.value })
                       }
-                      className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500"
+                      className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
                     />
                     <div className="text-[11px] text-fg-3">
                       Runs automatically every 6 hours and alerts this email when critical risks are detected.
@@ -967,8 +967,8 @@ export function SupabaseAgentsView() {
                                     <span
                                       className={`px-1.5 py-0.5 rounded border text-[11.5px] font-medium ${
                                         rec.severity === 'critical'
-                                          ? 'bg-rose-500/15 text-danger border-rose-500/30'
-                                          : 'bg-amber-500/15 text-warning border-amber-500/30'
+                                          ? 'bg-danger/15 text-danger border-danger/30'
+                                          : 'bg-warning/15 text-warning border-warning/30'
                                       }`}
                                     >
                                       {rec.severity}
@@ -1112,7 +1112,7 @@ export function SupabaseAgentsView() {
                       onClick={() => setEditingAgent({ ...editingAgent, mode: 'review' })}
                       className={`p-3 rounded-lg border text-left transition-colors ${
                         editingAgent.mode === 'review'
-                          ? 'bg-blue-600/10 border-blue-500/50 text-fg'
+                          ? 'bg-brand/10 border-brand/50 text-fg'
                           : 'bg-surface-2 border-tint/[0.08] text-fg-2 hover:border-tint/[0.16]'
                       }`}
                     >
@@ -1126,7 +1126,7 @@ export function SupabaseAgentsView() {
                       onClick={() => setEditingAgent({ ...editingAgent, mode: 'autopilot' })}
                       className={`p-3 rounded-lg border text-left transition-colors ${
                         editingAgent.mode === 'autopilot'
-                          ? 'bg-emerald-600/10 border-emerald-500/50 text-fg'
+                          ? 'bg-emerald-600/10 border-success/50 text-fg'
                           : 'bg-surface-2 border-tint/[0.08] text-fg-2 hover:border-tint/[0.16]'
                       }`}
                     >
@@ -1148,7 +1148,7 @@ export function SupabaseAgentsView() {
                         onClick={() => setEditingAgent({ ...editingAgent, campaign_scope: 'all' })}
                         className={`px-2.5 py-1 rounded-md font-medium ${
                           editingAgent.campaign_scope === 'all'
-                            ? 'bg-blue-600 text-white'
+                            ? 'bg-brand-solid text-white'
                             : 'text-fg-3 hover:text-fg'
                         }`}
                       >
@@ -1161,7 +1161,7 @@ export function SupabaseAgentsView() {
                         }
                         className={`px-2.5 py-1 rounded-md font-medium ${
                           editingAgent.campaign_scope === 'selected'
-                            ? 'bg-blue-600 text-white'
+                            ? 'bg-brand-solid text-white'
                             : 'text-fg-3 hover:text-fg'
                         }`}
                       >
@@ -1191,7 +1191,7 @@ export function SupabaseAgentsView() {
                                   type="checkbox"
                                   checked={checked}
                                   onChange={() => toggleCampaignSelection(cmp.id)}
-                                  className="rounded border-tint/[0.16] bg-canvas text-blue-600"
+                                  className="rounded border-tint/[0.16] bg-canvas text-brand"
                                 />
                                 <span className="truncate text-fg">{cmp.name}</span>
                               </span>
@@ -1278,9 +1278,9 @@ export function SupabaseAgentsView() {
                               setEditingAgent({ ...editingAgent, audience: opt.value });
                             }
                           }}
-                          className={`w-full p-3 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                          className={`w-full p-3 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                             isSelected
-                              ? 'bg-blue-600/10 border-blue-500/50 text-fg'
+                              ? 'bg-brand/10 border-brand/50 text-fg'
                               : 'bg-surface-2 border-tint/[0.08] text-fg-2 hover:border-tint/[0.16]'
                           }`}
                         >
@@ -1698,7 +1698,7 @@ export function SupabaseAgentsView() {
                             max_auto_replies_per_lead: Math.max(1, Number(e.target.value) || 1),
                           })
                         }
-                        className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg tabular-nums focus:outline-none focus:border-blue-500"
+                        className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg tabular-nums focus:outline-none focus:border-brand"
                       />
                     </div>
                     <div>
@@ -1713,7 +1713,7 @@ export function SupabaseAgentsView() {
                         onChange={(e) =>
                           setEditingAgent({ ...editingAgent, calendar_link: e.target.value })
                         }
-                        className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500"
+                        className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
                       />
                     </div>
                   </div>
@@ -1729,7 +1729,7 @@ export function SupabaseAgentsView() {
                       onChange={(e) =>
                         setEditingAgent({ ...editingAgent, tone_instructions: e.target.value })
                       }
-                      className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500 resize-none"
+                      className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand resize-none"
                     />
                   </div>
                 </section>
@@ -1752,7 +1752,7 @@ export function SupabaseAgentsView() {
                       onChange={(e) =>
                         setEditingAgent({ ...editingAgent, escalation_email: e.target.value })
                       }
-                      className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500"
+                      className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
                     />
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -1767,7 +1767,7 @@ export function SupabaseAgentsView() {
                           key={tr.id}
                           className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer inline-flex items-center gap-1.5 ${
                             active
-                              ? 'bg-blue-600/15 border-blue-500/40 text-brand'
+                              ? 'bg-brand/15 border-brand/40 text-brand'
                               : 'bg-surface-2 border-tint/[0.08] text-fg-3'
                           }`}
                         >
@@ -1826,14 +1826,14 @@ export function SupabaseAgentsView() {
                                 </span>
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-                                <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-blue-500/25">
+                                <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/25">
                                   Classifier: {classifierLabel}
                                   {confPct ? ` · ${confPct}` : ''}
                                 </span>
                                 <span
                                   className={`px-1.5 py-0.5 rounded border ${
                                     run.draft_model
-                                      ? 'bg-success/10 text-success border-emerald-500/25'
+                                      ? 'bg-success/10 text-success border-success/25'
                                       : 'bg-surface text-fg-3 border-tint/[0.08]'
                                   }`}
                                 >
@@ -1933,8 +1933,8 @@ export function SupabaseAgentsView() {
         <div
           className={`p-3 rounded-lg border flex items-center gap-2 text-xs font-medium ${
             toast.type === 'success'
-              ? 'bg-success/10 border-emerald-500/30 text-success'
-              : 'bg-danger/10 border-rose-500/30 text-danger'
+              ? 'bg-success/10 border-success/30 text-success'
+              : 'bg-danger/10 border-danger/30 text-danger'
           }`}
         >
           {toast.type === 'success' ? (
@@ -1956,7 +1956,7 @@ export function SupabaseAgentsView() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search agents..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500"
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
             />
           </div>
 
@@ -2045,9 +2045,9 @@ export function SupabaseAgentsView() {
                 <span
                   className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-medium capitalize shrink-0 ${
                     agent.status === 'active'
-                      ? 'bg-emerald-500/15 text-success border-emerald-500/30'
+                      ? 'bg-success/15 text-success border-success/30'
                       : agent.status === 'paused'
-                      ? 'bg-amber-500/15 text-warning border-amber-500/30'
+                      ? 'bg-warning/15 text-warning border-warning/30'
                       : 'bg-surface-3 text-fg-2 border-tint/[0.08]'
                   }`}
                 >
@@ -2099,8 +2099,8 @@ export function SupabaseAgentsView() {
                         onClick={(e) => handleQuickToggleAgentStatus(agent, e)}
                         className={`px-2 py-0.5 rounded border text-[10px] font-semibold transition-colors ${
                           agent.status === 'active'
-                            ? 'bg-warning/10 border-amber-500/35 text-warning hover:bg-warning/10'
-                            : 'bg-emerald-600/20 border-emerald-500/40 text-success hover:bg-emerald-600/35'
+                            ? 'bg-warning/10 border-warning/35 text-warning hover:bg-warning/10'
+                            : 'bg-emerald-600/20 border-success/40 text-success hover:bg-emerald-600/35'
                         }`}
                       >
                         {agent.status === 'active' ? 'Deactivate' : 'Activate'}
@@ -2123,8 +2123,8 @@ export function SupabaseAgentsView() {
                       onClick={(e) => handleQuickToggleAgentStatus(agent, e)}
                       className={`px-2 py-0.5 rounded border text-[10px] font-semibold shrink-0 transition-colors ${
                         agent.status === 'active'
-                          ? 'bg-warning/10 border-amber-500/35 text-warning hover:bg-warning/10'
-                          : 'bg-emerald-600/20 border-emerald-500/40 text-success hover:bg-emerald-600/35'
+                          ? 'bg-warning/10 border-warning/35 text-warning hover:bg-warning/10'
+                          : 'bg-emerald-600/20 border-success/40 text-success hover:bg-emerald-600/35'
                       }`}
                     >
                       {agent.status === 'active' ? 'Deactivate' : 'Activate'}

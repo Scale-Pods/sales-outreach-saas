@@ -161,8 +161,8 @@ export function SupabaseBlocklistView({
         <div
           className={`fixed top-5 right-5 z-50 p-3.5 rounded-lg border shadow-xl flex items-center gap-3 text-xs font-medium transition-all ${
             toast.type === 'success'
-              ? 'bg-surface border-emerald-500/40 text-success'
-              : 'bg-surface border-rose-500/40 text-danger'
+              ? 'bg-surface border-success/40 text-success'
+              : 'bg-surface border-danger/40 text-danger'
           }`}
         >
           {toast.type === 'success' ? (
@@ -214,7 +214,7 @@ export function SupabaseBlocklistView({
                 placeholder="e.g. competitor.com or alex@donotemail.com"
                 value={formValue}
                 onChange={(e) => handleValueChange(e.target.value)}
-                className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-blue-500 font-mono"
+                className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand font-mono"
               />
             </div>
 
@@ -270,7 +270,7 @@ export function SupabaseBlocklistView({
             placeholder="Search suppressed values..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-canvas border border-line rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-blue-500 font-mono"
+            className="w-full bg-canvas border border-line rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-brand font-mono"
           />
         </div>
 
@@ -370,9 +370,9 @@ export function SupabaseBlocklistView({
                       <span
                         className={`px-2 py-0.5 rounded text-[11px] font-medium r border ${
                           item.reason === 'hard_bounce'
-                            ? 'bg-danger/10 border-rose-500/30 text-danger'
+                            ? 'bg-danger/10 border-danger/30 text-danger'
                             : item.reason === 'unsubscribed' || item.reason === 'one_click_unsubscribe'
-                            ? 'bg-warning/10 border-amber-500/30 text-warning'
+                            ? 'bg-warning/10 border-warning/30 text-warning'
                             : 'bg-surface border-tint/[0.16] text-fg-3'
                         }`}
                       >
@@ -388,7 +388,7 @@ export function SupabaseBlocklistView({
                       {canDeleteBlocklist ? (
                         <button
                           onClick={() => handleDelete(item.id, item.value)}
-                          className="p-1.5 rounded-lg bg-canvas border border-line text-fg-3 hover:text-danger hover:border-rose-500/30 transition-colors"
+                          className="p-1.5 rounded-lg bg-canvas border border-line text-fg-3 hover:text-danger hover:border-danger/30 transition-colors"
                           title="Delete entry"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

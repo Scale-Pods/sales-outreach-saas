@@ -61,7 +61,7 @@ function StatusBadge({
     return (
       <Badge
         variant="outline"
-        className="gap-1 border-amber-500/35 bg-amber-500/10 text-warning font-medium"
+        className="gap-1 border-warning/35 bg-warning/10 text-warning font-medium"
       >
         <PauseCircle className="w-3 h-3 shrink-0" />
         <span>Stopped alerts</span>
@@ -72,7 +72,7 @@ function StatusBadge({
     return (
       <Badge
         variant="outline"
-        className="gap-1 border-emerald-500/35 bg-emerald-500/10 text-success font-medium"
+        className="gap-1 border-success/35 bg-success/10 text-success font-medium"
       >
         <CheckCircle2 className="w-3 h-3 shrink-0" />
         <span>Verified</span>
@@ -83,7 +83,7 @@ function StatusBadge({
     return (
       <Badge
         variant="outline"
-        className="gap-1 border-amber-500/35 bg-amber-500/10 text-warning font-medium"
+        className="gap-1 border-warning/35 bg-warning/10 text-warning font-medium"
       >
         <Clock className="w-3 h-3 shrink-0" />
         <span>Pending verification</span>
@@ -94,7 +94,7 @@ function StatusBadge({
     return (
       <Badge
         variant="outline"
-        className="gap-1 border-rose-500/40 bg-rose-500/15 text-danger font-medium"
+        className="gap-1 border-danger/40 bg-danger/15 text-danger font-medium"
       >
         <AlertTriangle className="w-3 h-3 shrink-0" />
         <span>Bouncing</span>
@@ -456,7 +456,7 @@ export function NotificationRecipientsCard({
       {errorMessage && (
         <div
           role="alert"
-          className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-danger flex items-center gap-2"
+          className="rounded-lg border border-danger/35 bg-danger/10 px-3.5 py-2.5 text-xs text-danger flex items-center gap-2"
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{errorMessage}</span>
@@ -464,7 +464,7 @@ export function NotificationRecipientsCard({
       )}
 
       {!tableReady && !isLoading ? (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-warning space-y-1">
+        <div className="rounded-xl border border-warning/30 bg-warning/10 p-4 text-xs text-warning space-y-1">
           <p className="font-medium">Database migration pending</p>
           <p className="opacity-90">
             Apply <code className="font-mono">048_notification_recipients_and_deliveries.sql</code> to enable multi-recipient management.
@@ -500,13 +500,13 @@ export function NotificationRecipientsCard({
                 aria-invalid={Boolean(inputError)}
                 aria-describedby={`add-recipient-hint-${scope}`}
                 placeholder="ae@company.com, ops@company.com"
-                className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg placeholder:text-fg-3 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 resize-none disabled:opacity-50"
+                className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg placeholder:text-fg-3 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 resize-none disabled:opacity-50"
               />
               <button
                 type="button"
                 disabled={!canEdit || isAdding || recipients.length >= maxLimit}
                 onClick={() => handleAdd()}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
               >
                 {isAdding ? (
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -562,7 +562,7 @@ export function NotificationRecipientsCard({
                   type="button"
                   disabled={isAdding}
                   onClick={() => handleAdd(ownerEmail)}
-                  className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-2 hover:border-blue-500/40 border border-line text-xs font-medium text-fg transition-colors"
+                  className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-2 hover:border-brand/40 border border-line text-xs font-medium text-fg transition-colors"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5 text-success" />
                   <span>Use my email ({ownerEmail})</span>
@@ -586,7 +586,7 @@ export function NotificationRecipientsCard({
                       <div className="flex items-start gap-3 min-w-0 flex-1">
                         <div
                           aria-hidden="true"
-                          className="w-8 h-8 rounded-full bg-blue-600/15 border border-blue-500/30 flex items-center justify-center text-[11px] font-semibold text-brand shrink-0 mt-0.5"
+                          className="w-8 h-8 rounded-full bg-brand/15 border border-brand/30 flex items-center justify-center text-[11px] font-semibold text-brand shrink-0 mt-0.5"
                         >
                           {getInitials(item.display_name, item.email)}
                         </div>
@@ -645,7 +645,7 @@ export function NotificationRecipientsCard({
                               <button
                                 type="button"
                                 aria-label={`Actions for ${item.email}`}
-                                className="p-1.5 rounded-lg border border-line bg-surface-2 text-fg-2 hover:text-fg hover:border-blue-500/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
+                                className="p-1.5 rounded-lg border border-line bg-surface-2 text-fg-2 hover:text-fg hover:border-brand/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60"
                               >
                                 <MoreHorizontal className="w-4 h-4" />
                               </button>
@@ -737,9 +737,9 @@ export function NotificationRecipientsCard({
                                 aria-pressed={active}
                                 disabled={isBusy}
                                 onClick={() => handleToggleCategory(item, desc.key)}
-                                className={`text-left rounded-lg border px-2.5 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+                                className={`text-left rounded-lg border px-2.5 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
                                   active
-                                    ? 'border-blue-500/45 bg-blue-600/15 text-fg'
+                                    ? 'border-brand/45 bg-brand/15 text-fg'
                                     : 'border-line bg-surface-2 text-fg-3 hover:text-fg'
                                 }`}
                               >
@@ -760,7 +760,7 @@ export function NotificationRecipientsCard({
                       <div
                         role="region"
                         aria-label={`Confirm removal of ${item.email}`}
-                        className="pt-2.5 border-t border-rose-500/25 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        className="pt-2.5 border-t border-danger/25 flex flex-wrap items-center justify-between gap-2 text-xs"
                       >
                         <span className="text-danger">
                           Remove <strong>{item.email}</strong> from alerts?

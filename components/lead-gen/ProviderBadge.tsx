@@ -66,13 +66,13 @@ export function ProviderBadge({ provider }: { provider: string }) {
   const label = key === 'apollo' ? 'Apollo' : key === 'hunter' ? 'Hunter' : key === 'pdl' ? 'PDL' : key === 'prospeo' ? 'Prospeo' : provider;
   const styles =
     key === 'apollo'
-      ? 'bg-amber-500/10 text-warning border-amber-500/25'
+      ? 'bg-warning/10 text-warning border-warning/25'
       : key === 'hunter'
       ? 'bg-orange-500/10 text-warning border-orange-500/25'
       : key === 'pdl'
-      ? 'bg-indigo-500/10 text-brand border-indigo-500/25'
+      ? 'bg-brand/10 text-brand border-brand/25'
       : key === 'prospeo'
-      ? 'bg-emerald-500/10 text-success border-emerald-500/25'
+      ? 'bg-success/10 text-success border-success/25'
       : 'bg-surface-3 text-fg-2 border-tint/[0.08]';
 
   return (

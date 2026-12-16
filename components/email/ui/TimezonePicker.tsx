@@ -46,7 +46,7 @@ export function TimezonePicker({
           aria-expanded={open}
           className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs bg-canvas border transition-colors text-left ${
             open
-              ? 'border-blue-500 text-fg'
+              ? 'border-brand text-fg'
               : 'border-line hover:border-tint/[0.2] text-fg'
           } ${className}`}
         >
@@ -94,7 +94,7 @@ export function TimezonePicker({
                   }}
                   className={`w-full px-2.5 py-1.5 rounded-md text-left text-xs flex items-center justify-between gap-2 transition-colors ${
                     isSelected
-                      ? 'bg-blue-600/20 text-brand font-medium'
+                      ? 'bg-brand/20 text-brand font-medium'
                       : 'text-fg-2 hover:bg-surface-2 hover:text-fg'
                   }`}
                 >

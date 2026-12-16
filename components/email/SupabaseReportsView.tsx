@@ -208,7 +208,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
             <div className="flex items-center gap-2 text-xs text-fg-3">
-              <span className="w-2 h-2 rounded-full bg-blue-500" />
+              <span className="w-2 h-2 rounded-full bg-brand" />
               <span>Total sent</span>
             </div>
             <div className="text-2xl font-semibold text-fg tabular-nums">
@@ -355,7 +355,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
               onClick={() => setBreakdownTab('campaigns')}
               className={`pb-1.5 text-xs font-medium border-b-2 transition-colors ${
                 breakdownTab === 'campaigns'
-                  ? 'border-blue-500 text-fg'
+                  ? 'border-brand text-fg'
                   : 'border-transparent text-fg-3 hover:text-fg'
               }`}
             >
@@ -366,7 +366,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
               onClick={() => setBreakdownTab('accounts')}
               className={`pb-1.5 text-xs font-medium border-b-2 transition-colors ${
                 breakdownTab === 'accounts'
-                  ? 'border-blue-500 text-fg'
+                  ? 'border-brand text-fg'
                   : 'border-transparent text-fg-3 hover:text-fg'
               }`}
             >
@@ -382,7 +382,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
                 value={tableSearch}
                 onChange={(e) => setTableSearch(e.target.value)}
                 placeholder={`Filter ${breakdownTab}...`}
-                className="pl-8 pr-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500 w-44"
+                className="pl-8 pr-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand w-44"
               />
             </div>
             <div className="w-32">
@@ -424,9 +424,9 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
 
             const statusBadgeClass = (s: string) => {
               const st = String(s || '').toLowerCase();
-              if (st === 'active') return 'bg-emerald-500/15 text-success border-emerald-500/30';
-              if (st === 'paused') return 'bg-amber-500/15 text-warning border-amber-500/30';
-              if (st === 'error') return 'bg-rose-500/15 text-danger border-rose-500/30';
+              if (st === 'active') return 'bg-success/15 text-success border-success/30';
+              if (st === 'paused') return 'bg-warning/15 text-warning border-warning/30';
+              if (st === 'error') return 'bg-danger/15 text-danger border-danger/30';
               return 'bg-surface-3 text-fg-2 border-tint/[0.08]';
             };
 

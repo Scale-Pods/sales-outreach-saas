@@ -188,15 +188,15 @@ function getLeadTierMeta(lead: NormalizedLead): {
 function getTierBadgeClasses(tone: 'emerald' | 'amber' | 'orange' | 'violet' | 'indigo') {
   switch (tone) {
     case 'emerald':
-      return 'bg-emerald-500/15 text-success border-emerald-500/30';
+      return 'bg-success/15 text-success border-success/30';
     case 'orange':
       return 'bg-orange-500/15 text-warning border-orange-500/30';
     case 'violet':
-      return 'bg-violet-500/15 text-violet2 border-violet-500/30';
+      return 'bg-violet-500/15 text-violet2 border-brand/30';
     case 'indigo':
-      return 'bg-indigo-500/15 text-brand border-indigo-500/30';
+      return 'bg-brand/15 text-brand border-brand/30';
     default:
-      return 'bg-amber-500/15 text-warning border-amber-500/30';
+      return 'bg-warning/15 text-warning border-warning/30';
   }
 }
 
@@ -264,7 +264,7 @@ const LeadResultRow = memo(function LeadResultRow({
       <td className="py-2.5 px-3 max-w-[230px]">
         <div className="font-medium text-fg truncate flex items-center gap-1.5">
           {isCompanyOnly ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] font-mono text-warning shrink-0">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-warning/15 border border-warning/30 text-[10px] font-mono text-warning shrink-0">
               <Building2 className="w-2.5 h-2.5" />
               <span>Company</span>
             </span>
@@ -360,9 +360,9 @@ const LeadResultRow = memo(function LeadResultRow({
               }
               className={`inline-flex items-center justify-center w-5 h-5 rounded border ${
                 hasRealEmail
-                  ? 'bg-emerald-500/15 border-emerald-500/35 text-success'
+                  ? 'bg-success/15 border-success/35 text-success'
                   : lead.has_email_available
-                  ? 'bg-amber-500/10 border-amber-500/30 text-warning'
+                  ? 'bg-warning/10 border-warning/30 text-warning'
                   : 'bg-surface-2 border-tint/[0.06] text-fg-4'
               }`}
             >
@@ -382,9 +382,9 @@ const LeadResultRow = memo(function LeadResultRow({
               }
               className={`inline-flex items-center justify-center w-5 h-5 rounded border ${
                 lead.phone
-                  ? 'bg-emerald-500/15 border-emerald-500/35 text-success'
+                  ? 'bg-success/15 border-success/35 text-success'
                   : lead.has_phone_available || lead.phone_status === 'pending'
-                  ? 'bg-amber-500/10 border-amber-500/30 text-warning'
+                  ? 'bg-warning/10 border-warning/30 text-warning'
                   : 'bg-surface-2 border-tint/[0.06] text-fg-4'
               }`}
             >
@@ -398,7 +398,7 @@ const LeadResultRow = memo(function LeadResultRow({
                 target="_blank"
                 rel="noreferrer"
                 title="Open LinkedIn Profile"
-                className="inline-flex items-center justify-center w-5 h-5 rounded border bg-blue-500/10 border-blue-500/30 text-brand hover:border-blue-400"
+                className="inline-flex items-center justify-center w-5 h-5 rounded border bg-brand/10 border-brand/30 text-brand hover:border-brand"
               >
                 <Linkedin className="w-3 h-3" />
               </a>
@@ -444,7 +444,7 @@ const LeadResultRow = memo(function LeadResultRow({
             {lead.email_confidence != null && lead.email_confidence >= 80 && (
               <span
                 title={`Verification confidence: ${lead.email_confidence}%`}
-                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-mono text-success"
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-success/10 border border-success/25 text-[10px] font-mono text-success"
               >
                 <ShieldCheck className="w-2.5 h-2.5" />
                 <span>{lead.email_confidence}%</span>
@@ -473,7 +473,7 @@ const LeadResultRow = memo(function LeadResultRow({
             <span
               className={`inline-block w-fit px-1.5 py-0.5 rounded border text-[10px] font-mono ${
                 pdlMasked
-                  ? 'bg-violet-500/10 border-violet-500/25 text-violet2'
+                  ? 'bg-violet-500/10 border-brand/25 text-violet2'
                   : 'bg-surface-2 border-tint/[0.08] text-fg-3'
               }`}
             >
@@ -504,7 +504,7 @@ const LeadResultRow = memo(function LeadResultRow({
               </button>
             </div>
           ) : lead.phone_status === 'pending' ? (
-            <span className="inline-block w-fit px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-[10px] font-mono text-warning">
+            <span className="inline-block w-fit px-1.5 py-0.5 rounded bg-warning/10 border border-warning/25 text-[10px] font-mono text-warning">
               Phone Pending
             </span>
           ) : null}
@@ -516,7 +516,7 @@ const LeadResultRow = memo(function LeadResultRow({
         <div className="flex items-center gap-1.5">
           <ProviderBadge provider={lead.source_provider} />
           {lead.enriched_by && lead.enriched_by !== lead.source_provider && (
-            <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-mono text-success">
+            <span className="px-1.5 py-0.5 rounded bg-success/10 border border-success/25 text-[10px] font-mono text-success">
               +{lead.enriched_by}
             </span>
           )}
@@ -528,7 +528,7 @@ const LeadResultRow = memo(function LeadResultRow({
         <button
           type="button"
           onClick={() => onInspect(rowId)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-blue-500/40 text-[11px] font-mono text-brand transition-colors"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-[11px] font-mono text-brand transition-colors"
         >
           <Code2 className="w-3 h-3" />
           <span>Inspect</span>
@@ -1253,14 +1253,14 @@ export function LeadDiscoverView() {
                 if (e.key === 'Enter') handleGenerateFromNl();
               }}
               placeholder="Describe your ICP in plain English (e.g., Founders & CEOs at private real estate companies in US, 51-200 employees, verified email)..."
-              className="w-full min-w-0 rounded-lg bg-surface-2 border border-tint/[0.08] pl-9 pr-3 py-2 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500/60"
+              className="w-full min-w-0 rounded-lg bg-surface-2 border border-tint/[0.08] pl-9 pr-3 py-2 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand/60"
             />
           </div>
           <button
             type="button"
             onClick={handleGenerateFromNl}
             disabled={parsingNl || nlPrompt.trim().length < 3}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-surface-2 border border-blue-500/40 hover:border-blue-400 disabled:opacity-50 px-3.5 py-2 text-xs font-medium text-brand transition-colors shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-surface-2 border border-brand/40 hover:border-brand disabled:opacity-50 px-3.5 py-2 text-xs font-medium text-brand transition-colors shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${parsingNl ? 'animate-spin' : ''}`} />
             <span>{parsingNl ? 'Filling in...' : 'Fill filters from description'}</span>
@@ -1310,7 +1310,7 @@ export function LeadDiscoverView() {
                       aria-pressed={active}
                       className={`flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
                         active
-                          ? 'bg-surface-2 border-blue-500/40 text-fg'
+                          ? 'bg-surface-2 border-brand/40 text-fg'
                           : 'bg-canvas border-tint/[0.08] text-fg-3 hover:text-fg-2'
                       }`}
                     >
@@ -1338,7 +1338,7 @@ export function LeadDiscoverView() {
                 value={titlesRaw}
                 onChange={(e) => setTitlesRaw(e.target.value)}
                 placeholder="founder, ceo"
-                className="w-full rounded-lg bg-surface-2 border border-tint/[0.08] px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-4 focus:outline-none focus:border-blue-500/60"
+                className="w-full rounded-lg bg-surface-2 border border-tint/[0.08] px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-4 focus:outline-none focus:border-brand/60"
               />
             </div>
             <div className="space-y-1 min-w-0">
@@ -1348,7 +1348,7 @@ export function LeadDiscoverView() {
                 value={excludeTitlesRaw}
                 onChange={(e) => setExcludeTitlesRaw(e.target.value)}
                 placeholder="intern, assistant"
-                className="w-full rounded-lg bg-surface-2 border border-tint/[0.08] px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-4 focus:outline-none focus:border-blue-500/60"
+                className="w-full rounded-lg bg-surface-2 border border-tint/[0.08] px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-4 focus:outline-none focus:border-brand/60"
               />
             </div>
           </div>
@@ -1369,7 +1369,7 @@ export function LeadDiscoverView() {
                     }
                     className={`px-2 py-0.5 rounded text-[11px] border transition-colors ${
                       selected
-                        ? 'bg-brand/20 border-blue-500/50 text-white'
+                        ? 'bg-brand/20 border-brand/50 text-white'
                         : 'bg-surface-2 border-tint/[0.08] text-fg-3 hover:text-fg'
                     }`}
                   >
@@ -1388,7 +1388,7 @@ export function LeadDiscoverView() {
                 value={locationsRaw}
                 onChange={(e) => setLocationsRaw(e.target.value)}
                 placeholder="Toronto, US"
-                className="w-full rounded-lg bg-surface-2 border border-tint/[0.08] px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-4 focus:outline-none focus:border-blue-500/60"
+                className="w-full rounded-lg bg-surface-2 border border-tint/[0.08] px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-4 focus:outline-none focus:border-brand/60"
               />
             </div>
             <div className="space-y-1 min-w-0">
@@ -1398,7 +1398,7 @@ export function LeadDiscoverView() {
                 value={keywordsRaw}
                 onChange={(e) => setKeywordsRaw(e.target.value)}
                 placeholder="real estate, SaaS"
-                className="w-full rounded-lg bg-surface-2 border border-tint/[0.08] px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-4 focus:outline-none focus:border-blue-500/60"
+                className="w-full rounded-lg bg-surface-2 border border-tint/[0.08] px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-4 focus:outline-none focus:border-brand/60"
               />
             </div>
           </div>
@@ -1411,7 +1411,7 @@ export function LeadDiscoverView() {
                 value={industriesRaw}
                 onChange={(e) => setIndustriesRaw(e.target.value)}
                 placeholder="IT, Real Estate"
-                className="w-full rounded-lg bg-surface-2 border border-tint/[0.08] px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-4 focus:outline-none focus:border-blue-500/60"
+                className="w-full rounded-lg bg-surface-2 border border-tint/[0.08] px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-4 focus:outline-none focus:border-brand/60"
               />
             </div>
             <div className="space-y-1 min-w-0">
@@ -1574,7 +1574,7 @@ export function LeadDiscoverView() {
                 max={200}
                 value={targetCount}
                 onChange={(e) => setTargetCount(Math.min(200, Math.max(1, Number(e.target.value) || 5)))}
-                className="w-full rounded-lg bg-surface-2 border border-tint/[0.08] px-2.5 py-1.5 text-xs font-mono text-fg tabular-nums focus:outline-none focus:border-blue-500/60"
+                className="w-full rounded-lg bg-surface-2 border border-tint/[0.08] px-2.5 py-1.5 text-xs font-mono text-fg tabular-nums focus:outline-none focus:border-brand/60"
               />
             </div>
             <div className="col-span-2 space-y-1 min-w-0">
@@ -1617,7 +1617,7 @@ export function LeadDiscoverView() {
           </div>
 
           {coverageNotes.length > 0 && (
-            <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 px-2.5 py-2 text-[11px] text-warning space-y-0.5" aria-live="polite">
+            <div className="rounded-lg bg-warning/10 border border-warning/30 px-2.5 py-2 text-[11px] text-warning space-y-0.5" aria-live="polite">
               {unusedFilters.length > 0 && (
                 <p className="font-medium">
                   None of your chosen providers can filter by {unusedFilters.join(', ')}, so {unusedFilters.length === 1 ? 'it' : 'they'} won't narrow the results.
@@ -1682,7 +1682,7 @@ export function LeadDiscoverView() {
             </div>
 
             {previewToast && (
-              <div className="rounded-lg bg-blue-500/10 border border-blue-500/30 px-3 py-1.5 text-[11px] font-mono text-brand">
+              <div className="rounded-lg bg-brand/10 border border-brand/30 px-3 py-1.5 text-[11px] font-mono text-brand">
                 {previewToast}
               </div>
             )}
@@ -1747,13 +1747,13 @@ export function LeadDiscoverView() {
           </section>
 
           {errorMsg && (
-            <div className="rounded-xl bg-red-500/10 border border-red-500/30 px-4 py-3 text-xs text-danger">
+            <div className="rounded-xl bg-danger/10 border border-danger/30 px-4 py-3 text-xs text-danger">
               {errorMsg}
             </div>
           )}
 
           {bannerMsg && (
-            <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-3 text-xs text-success flex items-center justify-between gap-2">
+            <div className="rounded-xl bg-success/10 border border-success/30 px-4 py-3 text-xs text-success flex items-center justify-between gap-2">
               <span>{bannerMsg}</span>
               <Link href="/dashboard/email?tab=settings&section=activity" className="underline shrink-0">
                 Audit Logs →
@@ -1771,9 +1771,9 @@ export function LeadDiscoverView() {
                       key={`${run.provider_id}-${run.status}`}
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border tabular-nums ${
                         run.status === 'rate_limited' || run.status === 'circuit_open'
-                          ? 'bg-amber-500/10 text-warning border-amber-500/30'
+                          ? 'bg-warning/10 text-warning border-warning/30'
                           : run.status === 'error'
-                          ? 'bg-red-500/10 text-danger border-red-500/30'
+                          ? 'bg-danger/10 text-danger border-danger/30'
                           : run.status === 'skipped'
                           ? 'bg-surface text-fg-3 border-tint/[0.08]'
                           : 'bg-surface-2 text-fg border-tint/[0.08]'
@@ -1791,7 +1791,7 @@ export function LeadDiscoverView() {
                 </div>
 
                 {expansionStats ? (
-                  <div className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-[11px] font-mono text-success tabular-nums">
+                  <div className="px-2.5 py-1 rounded-lg bg-success/10 border border-success/25 text-[11px] font-mono text-success tabular-nums">
                     {expansionStats.companiesFound} companies found · {expansionStats.contactsPulled} contacts pulled from {expansionStats.domainsExpanded} domain{expansionStats.domainsExpanded === 1 ? '' : 's'} · {expansionStats.creditsUsed} cr used
                   </div>
                 ) : (
@@ -1859,7 +1859,7 @@ export function LeadDiscoverView() {
                     {result && visibleLeads.length !== result.leads.length ? ` of ${result.leads.length}` : ''})
                   </span>
                   {enrichedLeadsList.length > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-mono text-success tabular-nums">
+                    <span className="px-2 py-0.5 rounded-full bg-success/15 border border-success/30 text-[11px] font-mono text-success tabular-nums">
                       {enrichedLeadsList.length} Enriched
                     </span>
                   )}
@@ -1879,7 +1879,7 @@ export function LeadDiscoverView() {
                       type="button"
                       disabled={enrichedLeadsList.length === 0}
                       onClick={() => handleExportCsv(true)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-surface-2 border border-emerald-500/30 hover:border-emerald-400/50 disabled:opacity-40 disabled:border-tint/[0.06] px-2.5 py-1.5 text-xs text-success transition-colors tabular-nums"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-surface-2 border border-success/30 hover:border-success/50 disabled:opacity-40 disabled:border-tint/[0.06] px-2.5 py-1.5 text-xs text-success transition-colors tabular-nums"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
                       <span>Export Enriched ({enrichedLeadsList.length})</span>
@@ -1920,7 +1920,7 @@ export function LeadDiscoverView() {
                         )
                       }
                       disabled={enriching || selectedIds.size === 0}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-surface-2 border border-blue-500/40 hover:border-blue-400 disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-brand transition-colors shrink-0"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-surface-2 border border-brand/40 hover:border-brand disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-brand transition-colors shrink-0"
                     >
                       <UserCheck className="w-3.5 h-3.5" />
                       <span className="tabular-nums">{enriching ? 'Enriching...' : `Enrich (${selectedIds.size})`}</span>
@@ -1933,7 +1933,7 @@ export function LeadDiscoverView() {
                         value={listTag}
                         onChange={(e) => setListTag(e.target.value)}
                         placeholder="List tag (optional)"
-                        className="w-full rounded-lg bg-surface-2 border border-tint/[0.08] pl-7 pr-2.5 py-1.5 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500/60"
+                        className="w-full rounded-lg bg-surface-2 border border-tint/[0.08] pl-7 pr-2.5 py-1.5 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand/60"
                       />
                     </div>
 
@@ -1999,7 +1999,7 @@ export function LeadDiscoverView() {
                           value={tableSearch}
                           onChange={(e) => setTableSearch(e.target.value)}
                           placeholder="Filter results..."
-                          className="w-full rounded-lg bg-canvas border border-tint/[0.08] pl-8 pr-2.5 py-1 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500/60"
+                          className="w-full rounded-lg bg-canvas border border-tint/[0.08] pl-8 pr-2.5 py-1 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand/60"
                         />
                       </div>
 
@@ -2105,7 +2105,7 @@ export function LeadDiscoverView() {
       {/* Live-Synced Scrollable 360° Lead Details + Raw API JSON Slide-Over Drawer */}
       {inspectedLead && (
         <div
-          className="fixed inset-0 z-[55] bg-black/70 flex items-center justify-end"
+          className="fixed inset-0 z-[55] bg-scrim flex items-center justify-end"
           onClick={() => setInspectedLeadId(null)}
         >
           <div
@@ -2132,7 +2132,7 @@ export function LeadDiscoverView() {
                           {tier.label}
                         </span>
                         {inspectedLead.decision_maker && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-[11px] font-mono text-warning">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-warning/10 border border-warning/25 text-[11px] font-mono text-warning">
                             <Award className="w-3 h-3" />
                             <span>Decision Maker</span>
                           </span>
@@ -2157,7 +2157,7 @@ export function LeadDiscoverView() {
                             rel="noreferrer"
                             title="Person LinkedIn"
                             aria-label="Person LinkedIn"
-                            className="p-1.5 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-blue-500/40 text-brand transition-colors"
+                            className="p-1.5 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-brand transition-colors"
                           >
                             <Linkedin className="w-3.5 h-3.5" />
                           </a>
@@ -2169,7 +2169,7 @@ export function LeadDiscoverView() {
                             rel="noreferrer"
                             title="Company Website"
                             aria-label="Company Website"
-                            className="p-1.5 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-blue-500/40 text-fg-2 hover:text-fg transition-colors"
+                            className="p-1.5 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-fg-2 hover:text-fg transition-colors"
                           >
                             <Globe className="w-3.5 h-3.5" />
                           </a>
@@ -2181,7 +2181,7 @@ export function LeadDiscoverView() {
                             rel="noreferrer"
                             title="Company LinkedIn"
                             aria-label="Company LinkedIn"
-                            className="p-1.5 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-blue-500/40 text-fg-2 hover:text-brand transition-colors"
+                            className="p-1.5 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-fg-2 hover:text-brand transition-colors"
                           >
                             <Building2 className="w-3.5 h-3.5" />
                           </a>
@@ -2193,7 +2193,7 @@ export function LeadDiscoverView() {
                             rel="noreferrer"
                             title="X / Twitter"
                             aria-label="X / Twitter"
-                            className="px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-blue-500/40 text-[11px] font-mono text-fg-2 hover:text-fg transition-colors"
+                            className="px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-[11px] font-mono text-fg-2 hover:text-fg transition-colors"
                           >
                             𝕏
                           </a>
@@ -2205,7 +2205,7 @@ export function LeadDiscoverView() {
                             rel="noreferrer"
                             title="Facebook"
                             aria-label="Facebook"
-                            className="px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-blue-500/40 text-[11px] font-mono text-fg-2 hover:text-fg transition-colors"
+                            className="px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-[11px] font-mono text-fg-2 hover:text-fg transition-colors"
                           >
                             fb
                           </a>
@@ -2217,7 +2217,7 @@ export function LeadDiscoverView() {
                             rel="noreferrer"
                             title="GitHub"
                             aria-label="GitHub"
-                            className="px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-blue-500/40 text-[11px] font-mono text-fg-2 hover:text-fg transition-colors"
+                            className="px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-[11px] font-mono text-fg-2 hover:text-fg transition-colors"
                           >
                             gh
                           </a>
@@ -2382,7 +2382,7 @@ export function LeadDiscoverView() {
                               {emailsToShow.map((em, idx) => (
                                 <div
                                   key={em.address}
-                                  className="flex items-center justify-between gap-2 w-full rounded-lg bg-emerald-500/10 border border-emerald-500/25 px-3 py-2 min-w-0"
+                                  className="flex items-center justify-between gap-2 w-full rounded-lg bg-success/10 border border-success/25 px-3 py-2 min-w-0"
                                 >
                                   <div className="flex items-center gap-2 min-w-0">
                                     <Mail className="w-4 h-4 text-success shrink-0" />
@@ -2390,17 +2390,17 @@ export function LeadDiscoverView() {
                                   </div>
                                   <div className="flex items-center gap-1.5 shrink-0">
                                     {idx === 0 && inspectedLead.email_confidence != null && (
-                                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-[10px] font-mono text-success">
+                                      <span className="px-1.5 py-0.5 rounded bg-success/20 text-[10px] font-mono text-success">
                                         {inspectedLead.email_confidence}%
                                       </span>
                                     )}
-                                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-[10px] font-mono text-success">
+                                    <span className="px-1.5 py-0.5 rounded bg-success/20 text-[10px] font-mono text-success">
                                       {em.status || inspectedLead.email_status || em.type || 'verified'}
                                     </span>
                                     <button
                                       type="button"
                                       onClick={() => copyValue(`drawer-email-${idx}`, em.address, 'Email copied to clipboard')}
-                                      className="p-1 rounded hover:bg-emerald-500/20 text-success"
+                                      className="p-1 rounded hover:bg-success/20 text-success"
                                       aria-label="Copy Email"
                                     >
                                       {copiedKey === `drawer-email-${idx}` ? (
@@ -2466,20 +2466,20 @@ export function LeadDiscoverView() {
                               {phonesToShow.map((ph, idx) => (
                                 <div
                                   key={ph.number}
-                                  className="flex items-center justify-between gap-2 w-full rounded-lg bg-emerald-500/10 border border-emerald-500/25 px-3 py-2 min-w-0"
+                                  className="flex items-center justify-between gap-2 w-full rounded-lg bg-success/10 border border-success/25 px-3 py-2 min-w-0"
                                 >
                                   <div className="flex items-center gap-2 min-w-0">
                                     <Phone className="w-4 h-4 text-success shrink-0" />
                                     <span className="font-mono text-xs text-success truncate">{ph.number}</span>
                                   </div>
                                   <div className="flex items-center gap-1.5 shrink-0">
-                                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-[10px] font-mono text-success capitalize">
+                                    <span className="px-1.5 py-0.5 rounded bg-success/20 text-[10px] font-mono text-success capitalize">
                                       {ph.type || 'direct'}
                                     </span>
                                     <button
                                       type="button"
                                       onClick={() => copyValue(`drawer-phone-${idx}`, ph.number, 'Phone copied to clipboard')}
-                                      className="p-1 rounded hover:bg-emerald-500/20 text-success"
+                                      className="p-1 rounded hover:bg-success/20 text-success"
                                       aria-label="Copy Phone"
                                     >
                                       {copiedKey === `drawer-phone-${idx}` ? (
@@ -2516,7 +2516,7 @@ export function LeadDiscoverView() {
                                 type="button"
                                 disabled={pollingPhone}
                                 onClick={() => handleCheckPhoneStatus(inspectedLead)}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-500/40 hover:border-amber-400 disabled:opacity-50 text-[11px] font-medium text-warning shrink-0"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-warning/15 border border-warning/40 hover:border-warning disabled:opacity-50 text-[11px] font-medium text-warning shrink-0"
                               >
                                 <RefreshCw className={`w-3 h-3 ${pollingPhone ? 'animate-spin' : ''}`} />
                                 <span>{pollingPhone ? 'Checking...' : 'Phone Pending (Check Status)'}</span>
@@ -2527,7 +2527,7 @@ export function LeadDiscoverView() {
                                   type="button"
                                   disabled={enriching}
                                   onClick={() => enrichLeadsBatch([inspectedLead], 'phone_only')}
-                                  className="px-2.5 py-1 rounded-md bg-surface-2 border border-tint/[0.12] hover:border-blue-500/50 disabled:opacity-50 text-[11px] font-medium text-fg shrink-0"
+                                  className="px-2.5 py-1 rounded-md bg-surface-2 border border-tint/[0.12] hover:border-brand/50 disabled:opacity-50 text-[11px] font-medium text-fg shrink-0"
                                 >
                                   {enriching
                                     ? 'Revealing...'
@@ -2720,7 +2720,7 @@ export function LeadDiscoverView() {
                             <div className="font-medium text-fg truncate">
                               {exp.title || 'Role'}
                               {exp.is_primary && (
-                                <span className="ml-1.5 px-1.5 py-0.2 rounded bg-blue-500/15 text-brand text-[10px] font-mono">
+                                <span className="ml-1.5 px-1.5 py-0.2 rounded bg-brand/15 text-brand text-[10px] font-mono">
                                   Current
                                 </span>
                               )}
@@ -2864,7 +2864,7 @@ export function LeadDiscoverView() {
                         <span>Verification &amp; Data Sources</span>
                       </span>
                       {inspectedLead.email_confidence != null && (
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-mono text-success tabular-nums">
+                        <span className="px-2 py-0.5 rounded bg-success/15 border border-success/30 text-[11px] font-mono text-success tabular-nums">
                           Confidence: {inspectedLead.email_confidence}%
                         </span>
                       )}
@@ -2911,7 +2911,7 @@ export function LeadDiscoverView() {
                           {info.name} Credit Breakdown
                         </span>
                         {inspectedLead.credits_used != null && (
-                          <span className="px-2 py-0.5 rounded bg-blue-500/15 border border-blue-500/30 text-[10px] font-mono text-brand tabular-nums">
+                          <span className="px-2 py-0.5 rounded bg-brand/15 border border-brand/30 text-[10px] font-mono text-brand tabular-nums">
                             Credits Used: {inspectedLead.credits_used}
                           </span>
                         )}

@@ -269,10 +269,10 @@ export function SupabaseProfileView({
             <img
               src={avatarUrl}
               alt={fullName || email || 'Profile avatar'}
-              className="w-12 h-12 rounded-2xl object-cover border border-blue-500/30 shrink-0"
+              className="w-12 h-12 rounded-2xl object-cover border border-brand/30 shrink-0"
             />
           ) : (
-            <div className="w-12 h-12 rounded-2xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-base font-bold text-brand shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-brand/20 border border-brand/30 flex items-center justify-center text-base font-bold text-brand shrink-0">
               {initials}
             </div>
           )}
@@ -294,7 +294,7 @@ export function SupabaseProfileView({
           <button
             type="button"
             onClick={onOpenSecurityModal}
-            className="px-3.5 py-2 rounded-xl bg-surface-2 border border-line hover:border-blue-500/40 text-xs font-medium text-fg inline-flex items-center gap-2 transition-colors"
+            className="px-3.5 py-2 rounded-xl bg-surface-2 border border-line hover:border-brand/40 text-xs font-medium text-fg inline-flex items-center gap-2 transition-colors"
           >
             <Shield className="w-3.5 h-3.5 text-brand" />
             Account Security &amp; 2FA
@@ -302,7 +302,7 @@ export function SupabaseProfileView({
           <button
             type="button"
             onClick={handleLocalSignOut}
-            className="px-3.5 py-2 rounded-xl bg-surface-2 border border-line hover:border-rose-500/40 text-xs font-medium text-danger hover:bg-rose-500/10 inline-flex items-center gap-2 transition-colors"
+            className="px-3.5 py-2 rounded-xl bg-surface-2 border border-line hover:border-danger/40 text-xs font-medium text-danger hover:bg-danger/10 inline-flex items-center gap-2 transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Sign Out</span>
@@ -316,8 +316,8 @@ export function SupabaseProfileView({
           aria-live="polite"
           className={`fixed bottom-5 right-5 z-50 max-w-md p-3.5 rounded-xl border text-xs shadow-2xl flex items-center gap-2.5 ${
             toast.type === 'success'
-              ? 'bg-surface border-emerald-500/40 text-success'
-              : 'bg-surface border-rose-500/40 text-danger'
+              ? 'bg-surface border-success/40 text-success'
+              : 'bg-surface border-danger/40 text-danger'
           }`}
         >
           {toast.type === 'success' ? (
@@ -347,7 +347,7 @@ export function SupabaseProfileView({
                     className="w-11 h-11 rounded-full object-cover border border-tint/[0.14] shrink-0"
                   />
                 ) : (
-                  <div className="w-11 h-11 rounded-full bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-sm font-bold text-brand shrink-0">
+                  <div className="w-11 h-11 rounded-full bg-brand/20 border border-brand/30 flex items-center justify-center text-sm font-bold text-brand shrink-0">
                     {initials}
                   </div>
                 )}
@@ -370,7 +370,7 @@ export function SupabaseProfileView({
                   type="button"
                   disabled={isUploadingAvatar}
                   onClick={() => avatarInputRef.current?.click()}
-                  className="px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-blue-500/40 text-xs font-medium text-fg inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                  className="px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-brand/40 text-xs font-medium text-fg inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
                 >
                   <Camera className="w-3.5 h-3.5 text-brand" />
                   {isUploadingAvatar ? 'Uploading...' : avatarUrl ? 'Change' : 'Upload Photo'}
@@ -381,7 +381,7 @@ export function SupabaseProfileView({
                     disabled={isUploadingAvatar}
                     onClick={handleRemoveAvatar}
                     aria-label="Remove profile picture"
-                    className="px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-rose-500/40 text-xs font-medium text-danger hover:bg-rose-500/10 inline-flex items-center gap-1 transition-colors disabled:opacity-50"
+                    className="px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-danger/40 text-xs font-medium text-danger hover:bg-danger/10 inline-flex items-center gap-1 transition-colors disabled:opacity-50"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Remove
@@ -397,7 +397,7 @@ export function SupabaseProfileView({
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="e.g. Alex Rivera"
-                className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500"
+                className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
               />
             </div>
 
@@ -429,7 +429,7 @@ export function SupabaseProfileView({
                 <Building2 className="w-4 h-4 text-brand" />
                 <h3 className="text-sm font-semibold text-fg">Workspace &amp; Plan Quotas</h3>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-blue-600/15 border border-blue-500/30 text-[10px] font-mono uppercase text-brand">
+              <span className="px-2 py-0.5 rounded-full bg-brand/15 border border-brand/30 text-[10px] font-mono uppercase text-brand">
                 {usage?.plan_tier || 'free'} plan
               </span>
             </div>
@@ -443,7 +443,7 @@ export function SupabaseProfileView({
                 value={workspaceName}
                 onChange={(e) => setWorkspaceName(e.target.value)}
                 disabled={!canEditWorkspace}
-                className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500 disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </div>
 
@@ -458,7 +458,7 @@ export function SupabaseProfileView({
                 onChange={(e) => setPhysicalAddress(e.target.value)}
                 disabled={!canEditWorkspace}
                 placeholder="e.g. ScalePods Inc., 548 Market St #41290, San Francisco, CA 94104"
-                className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500 disabled:opacity-60 disabled:cursor-not-allowed resize-none"
+                className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand disabled:opacity-60 disabled:cursor-not-allowed resize-none"
               />
               <p className="text-[11px] text-fg-3">
                 Available as <code className="text-fg-2">{'{{physical_address}}'}</code> and auto-appended when Physical Address Footer is enabled in Campaign Settings.
@@ -504,11 +504,11 @@ export function SupabaseProfileView({
                   : Shield;
               const badgeCls =
                 planSlug === 'enterprise_monthly'
-                  ? 'bg-amber-500/15 text-warning border-amber-400/35'
+                  ? 'bg-warning/15 text-warning border-warning/35'
                   : planSlug === 'pro_monthly'
-                  ? 'bg-indigo-500/20 text-brand border-indigo-400/35'
+                  ? 'bg-brand/20 text-brand border-indigo-400/35'
                   : planSlug === 'basic_monthly'
-                  ? 'bg-blue-500/15 text-brand border-blue-500/30'
+                  ? 'bg-brand/15 text-brand border-brand/30'
                   : 'bg-surface-3/70 text-fg-2 border-tint/[0.16]';
               const pillText =
                 subStatus === 'halted'
@@ -583,10 +583,10 @@ export function SupabaseProfileView({
             )}
 
             {creditWallet && (
-              <div className="p-3 rounded-xl bg-canvas border border-blue-500/25 space-y-2">
+              <div className="p-3 rounded-xl bg-canvas border border-brand/25 space-y-2">
                 <div className="flex items-center justify-between text-xs tabular-nums">
                   <span className="font-medium text-fg">Credits</span>
-                  <span className="px-2 py-0.5 rounded-full bg-blue-600/15 border border-blue-500/30 text-brand font-semibold">
+                  <span className="px-2 py-0.5 rounded-full bg-brand/15 border border-brand/30 text-brand font-semibold">
                     {creditWallet.balance.toLocaleString()} available
                   </span>
                 </div>

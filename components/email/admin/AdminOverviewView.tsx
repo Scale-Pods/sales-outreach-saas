@@ -242,7 +242,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
       </div>
 
       {error && (
-        <div className="bg-red-500/10 border border-red-500/20 text-danger text-xs rounded-lg px-4 py-3">
+        <div className="bg-danger/10 border border-danger/20 text-danger text-xs rounded-lg px-4 py-3">
           {error}
         </div>
       )}
@@ -386,10 +386,10 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                     <span
                       className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded border shrink-0 ${
                         isHealthy
-                          ? 'bg-emerald-500/10 text-success border-emerald-500/20'
+                          ? 'bg-success/10 text-success border-success/20'
                           : isError
-                          ? 'bg-red-500/10 text-danger border-red-500/20'
-                          : 'bg-amber-500/10 text-warning border-amber-500/20'
+                          ? 'bg-danger/10 text-danger border-danger/20'
+                          : 'bg-warning/10 text-warning border-warning/20'
                       }`}
                     >
                       {hb.health}
@@ -420,7 +420,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                     <div className="flex items-start justify-between gap-2.5 min-w-0">
                       <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-red-500/10 text-danger border border-red-500/20 shrink-0">
+                          <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-danger/10 text-danger border border-danger/20 shrink-0">
                             {ev.source} {ev.status_code ?? ''}
                           </span>
                           <span className="text-xs font-medium text-fg truncate">
@@ -436,7 +436,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                     <Link
                       key={ev.id}
                       href={`/admin/email/workspaces/${ev.workspace_id}?tab=errors`}
-                      className="bg-surface-2 hover:border-red-500/40 border border-tint/[0.08] rounded-lg px-3 py-2.5 transition-colors min-w-0 block"
+                      className="bg-surface-2 hover:border-danger/40 border border-tint/[0.08] rounded-lg px-3 py-2.5 transition-colors min-w-0 block"
                     >
                       {inner}
                     </Link>
@@ -477,7 +477,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                   onClick={() => setStatusFilter(pill.id)}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors tabular-nums ${
                     statusFilter === pill.id
-                      ? 'bg-brand-solid text-white border-blue-500/40'
+                      ? 'bg-brand-solid text-white border-brand/40'
                       : 'bg-surface-2 text-fg-3 border-tint/[0.08] hover:text-fg'
                   }`}
                 >
@@ -495,7 +495,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="Search name, workspace ID, mailbox email or sub_..."
-                className="w-full bg-surface-2 border border-tint/[0.08] focus:border-blue-500 rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg placeholder:text-fg-3 outline-none"
+                className="w-full bg-surface-2 border border-tint/[0.08] focus:border-brand rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg placeholder:text-fg-3 outline-none"
               />
             </div>
             <button
@@ -585,7 +585,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                       {Number(ws.error_count_24h || 0) > 0 ? (
                         <Link
                           href={`/admin/email/workspaces/${ws.id}?tab=errors`}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/10 text-danger border border-red-500/20 font-mono text-[11px] hover:bg-red-500/20 transition-colors"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-danger/10 text-danger border border-danger/20 font-mono text-[11px] hover:bg-danger/20 transition-colors"
                         >
                           {ws.error_count_24h}
                         </Link>
@@ -601,7 +601,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                         {ws.inboxes_connected}/{ws.inboxes_total}
                       </span>
                       {ws.inboxes_needs_reconnect > 0 && (
-                        <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-warning border border-amber-500/20">
+                        <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-warning/10 text-warning border border-warning/20">
                           {ws.inboxes_needs_reconnect} reconnect
                         </span>
                       )}

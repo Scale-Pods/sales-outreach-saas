@@ -3529,7 +3529,7 @@ export function SupabaseUniboxView({
 
       {showShortcutsModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setShowShortcutsModal(false)}
         >
           <div

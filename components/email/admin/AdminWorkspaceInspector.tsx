@@ -415,7 +415,7 @@ export function AdminWorkspaceInspector({
             Back to Overview
           </Link>
         )}
-        <div className="bg-red-500/10 border border-red-500/20 text-danger text-xs rounded-lg p-4">
+        <div className="bg-danger/10 border border-danger/20 text-danger text-xs rounded-lg p-4">
           {error || 'Workspace diagnostics unavailable'}
         </div>
       </div>
@@ -461,7 +461,7 @@ export function AdminWorkspaceInspector({
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               <h1 className="text-base font-semibold text-fg truncate">{ws.name}</h1>
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-brand/15 text-brand border border-blue-500/30">
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-brand/15 text-brand border border-brand/30">
                 {sub?.plan_slug || 'free'} · {sub?.subscription_status || 'free'}
               </span>
               <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-surface-2 text-fg-2 border border-tint/[0.08]">
@@ -512,8 +512,8 @@ export function AdminWorkspaceInspector({
         <div
           className={`text-xs rounded-lg px-3.5 py-2.5 border ${
             actionBanner.type === 'ok'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-success'
-              : 'bg-red-500/10 border-red-500/20 text-danger'
+              ? 'bg-success/10 border-success/20 text-success'
+              : 'bg-danger/10 border-danger/20 text-danger'
           }`}
         >
           {actionBanner.text}
@@ -583,8 +583,8 @@ export function AdminWorkspaceInspector({
                             ev.source === 'client'
                               ? 'bg-purple-500/10 text-violet2 border-purple-500/20'
                               : ev.source === 'worker'
-                              ? 'bg-amber-500/10 text-warning border-amber-500/20'
-                              : 'bg-red-500/10 text-danger border-red-500/20'
+                              ? 'bg-warning/10 text-warning border-warning/20'
+                              : 'bg-danger/10 text-danger border-danger/20'
                           }`}
                         >
                           {ev.source}
@@ -822,8 +822,8 @@ export function AdminWorkspaceInspector({
                           <span
                             className={`text-[11px] font-mono px-2 py-0.5 rounded border ${
                               acc.connectionStatus === 'connected' && acc.isActive
-                                ? 'bg-emerald-500/10 text-success border-emerald-500/20'
-                                : 'bg-amber-500/10 text-warning border-amber-500/20'
+                                ? 'bg-success/10 text-success border-success/20'
+                                : 'bg-warning/10 text-warning border-warning/20'
                             }`}
                           >
                             {acc.connectionStatus}
@@ -876,7 +876,7 @@ export function AdminWorkspaceInspector({
                       )}
 
                       {(acc.pauseReason || acc.lastError) && (
-                        <div className="text-xs text-warning bg-amber-500/10 border border-amber-500/20 rounded px-3 py-1.5">
+                        <div className="text-xs text-warning bg-warning/10 border border-warning/20 rounded px-3 py-1.5">
                           {acc.pauseReason || acc.lastError}
                         </div>
                       )}
@@ -1171,7 +1171,7 @@ export function AdminWorkspaceInspector({
           </div>
 
           {piiRevealedAt && (
-            <div className="flex items-center gap-2 text-xs text-warning bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+            <div className="flex items-center gap-2 text-xs text-warning bg-warning/10 border border-warning/20 rounded-lg px-3 py-2">
               <ShieldAlert className="w-4 h-4 shrink-0" />
               <span className="tabular-nums">
                 PII revealed at {formatTs(piiRevealedAt)} — audited as workspace.reveal_pii.

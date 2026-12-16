@@ -95,7 +95,7 @@ export function DarkSelect({
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
         onKeyDown={handleKeyDown}
-        className="w-full min-w-0 flex items-center justify-between gap-2 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-tint/[0.16] disabled:opacity-50 px-2.5 py-1.5 text-xs text-fg transition-colors focus:outline-none focus:border-blue-500/60"
+        className="w-full min-w-0 flex items-center justify-between gap-2 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-tint/[0.16] disabled:opacity-50 px-2.5 py-1.5 text-xs text-fg transition-colors focus:outline-none focus:border-brand/60"
       >
         <span className="truncate">{selected ? selected.label : placeholder}</span>
         <ChevronDown

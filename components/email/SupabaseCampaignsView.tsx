@@ -3076,7 +3076,7 @@ export function SupabaseCampaignsView({
                       <SlidersHorizontal className="w-3.5 h-3.5" />
                       <span>Filters</span>
                       {activeLeadFilterCount > 0 && (
-                        <span className="px-1.5 py-0.2 rounded-full bg-brand text-white text-[10px] font-mono tabular-nums">
+                        <span className="px-1.5 py-0.2 rounded-full bg-brand-solid text-white text-[10px] font-mono tabular-nums">
                           {activeLeadFilterCount}
                         </span>
                       )}
@@ -3614,7 +3614,7 @@ export function SupabaseCampaignsView({
                                   Google
                                 </span>
                               ) : lead.esp_type === 'microsoft' ? (
-                                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-cyan-500/10 text-brand border border-brand/20">
+                                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-brand/10 text-brand border border-brand/20">
                                   Microsoft
                                 </span>
                               ) : lead.esp_type === 'other' ? (
@@ -5540,7 +5540,7 @@ export function SupabaseCampaignsView({
           ).replace(/__SP_UNSUB_VAR__/g, '{{unsubscribe_url}}');
 
           return (
-          <div className="fixed inset-0 z-50 overflow-y-auto flex items-start sm:items-center justify-center p-4 sm:p-6 bg-black/75 backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 overflow-y-auto flex items-start sm:items-center justify-center p-4 sm:p-6 bg-scrim backdrop-blur-sm">
             <div className="bg-surface border border-tint/[0.12] rounded-2xl w-full max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 shadow-2xl space-y-4 animate-modal-enter min-w-0">
               <div className="flex items-center justify-between gap-3 pb-3 border-b border-tint/[0.08]">
                 <div className="flex items-center gap-2 min-w-0">
@@ -5761,7 +5761,7 @@ export function SupabaseCampaignsView({
         {/* EDIT CUSTOMER / LEAD DETAILS MODAL                                  */}
         {/* =================================================================== */}
         {editingLead && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim backdrop-blur-sm">
             <div className="bg-surface border border-line rounded-2xl w-full max-w-lg p-5 shadow-2xl space-y-4 animate-modal-enter max-h-[90vh] overflow-y-auto">
               <div className="flex items-center justify-between pb-3 border-b border-line">
                 <div>
@@ -6386,7 +6386,7 @@ export function SupabaseCampaignsView({
       {/* CREATE CAMPAIGN MODAL                                               */}
       {/* =================================================================== */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim backdrop-blur-sm">
           <div className="bg-surface border border-line rounded-xl w-full max-w-md p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-line">
               <h3 className="text-xs font-medium text-fg r">

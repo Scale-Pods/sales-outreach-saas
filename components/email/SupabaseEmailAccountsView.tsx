@@ -741,11 +741,11 @@ export function SupabaseEmailAccountsView({
   const formatProvider = (p: SupabaseEmailProvider) => {
     switch (p) {
       case 'google_oauth':
-        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-blue-500/10 text-brand border border-blue-500/20">Google OAuth</span>;
+        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-brand/10 text-brand border border-brand/20">Google OAuth</span>;
       case 'google_app_password':
-        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-amber-500/10 text-warning border border-amber-500/20">App Password</span>;
+        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-warning/10 text-warning border border-warning/20">App Password</span>;
       case 'custom_imap_smtp':
-        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-500/10 text-success border border-emerald-500/20">Custom IMAP/SMTP</span>;
+        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-success/10 text-success border border-success/20">Custom IMAP/SMTP</span>;
       default:
         return <span className="text-xs text-fg-3">{p}</span>;
     }
@@ -757,7 +757,7 @@ export function SupabaseEmailAccountsView({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-line">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold text-fg tracking-tight flex items-center gap-2">
-            <Mail className="w-4 h-4 text-blue-500 shrink-0" />
+            <Mail className="w-4 h-4 text-brand shrink-0" />
             <span>Email Accounts</span>
           </h2>
           <p className="text-xs text-fg-3 mt-0.5">
@@ -804,7 +804,7 @@ export function SupabaseEmailAccountsView({
 
       {/* Notifications */}
       {errorMsg && (
-        <div className="p-3 rounded-lg bg-danger/10 border border-rose-500/30 text-danger text-xs flex items-center justify-between">
+        <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-danger text-xs flex items-center justify-between">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 text-danger" />
             <span>{errorMsg}</span>
@@ -816,7 +816,7 @@ export function SupabaseEmailAccountsView({
       )}
 
       {successMsg && (
-        <div className="p-3 rounded-lg bg-success/10 border border-emerald-500/30 text-success text-xs flex items-center justify-between">
+        <div className="p-3 rounded-lg bg-success/10 border border-success/30 text-success text-xs flex items-center justify-between">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0 text-success" />
             <span>{successMsg}</span>
@@ -829,7 +829,7 @@ export function SupabaseEmailAccountsView({
 
       {/* Over-Limit Plan Inbox Warning */}
       {overLimitInboxes?.is_over_limit && (
-        <div className="p-3.5 rounded-xl bg-warning/10 border border-amber-500/35 text-warning text-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="p-3.5 rounded-xl bg-warning/10 border border-warning/35 text-warning text-xs flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 shrink-0 text-warning mt-0.5" />
             <div>
@@ -859,7 +859,7 @@ export function SupabaseEmailAccountsView({
               <Mail className="w-3.5 h-3.5 text-brand" />
               Connected Inboxes
             </span>
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-blue-500/10 text-brand border border-blue-500/20 font-semibold">
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-brand/10 text-brand border border-brand/20 font-semibold">
               {usage?.plan_tier || 'FREE'}
             </span>
           </div>
@@ -872,7 +872,7 @@ export function SupabaseEmailAccountsView({
             </div>
             <div className="w-full bg-surface-3 h-1.5 rounded-full mt-2 overflow-hidden">
               <div
-                className={`${isUnlimitedQuota(usage?.inboxes.max ?? 5) ? 'bg-tint/10' : 'bg-blue-500'} h-full rounded-full transition-all duration-300`}
+                className={`${isUnlimitedQuota(usage?.inboxes.max ?? 5) ? 'bg-tint/10' : 'bg-brand'} h-full rounded-full transition-all duration-300`}
                 style={{
                   width: isUnlimitedQuota(usage?.inboxes.max ?? 5)
                     ? '12%'
@@ -1155,11 +1155,11 @@ export function SupabaseEmailAccountsView({
                     {/* ESP */}
                     <td className="py-3 px-2 whitespace-nowrap">
                       {acc.esp_type === 'google' ? (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-blue-500/10 text-brand border border-blue-500/20">
+                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-brand/10 text-brand border border-brand/20">
                           Google
                         </span>
                       ) : acc.esp_type === 'microsoft' ? (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-cyan-500/10 text-brand border border-cyan-500/20">
+                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-brand/10 text-brand border border-brand/20">
                           Microsoft
                         </span>
                       ) : (
@@ -1175,9 +1175,9 @@ export function SupabaseEmailAccountsView({
                         <span
                           className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
                             acc.dns_health?.spf
-                              ? 'bg-emerald-500/10 text-success border-emerald-500/30'
+                              ? 'bg-success/10 text-success border-success/30'
                               : acc.dns_health?.spf === false
-                              ? 'bg-rose-500/10 text-danger border-rose-500/30'
+                              ? 'bg-danger/10 text-danger border-danger/30'
                               : 'bg-surface-3 text-fg-3 border-tint/[0.16]'
                           }`}
                           title={acc.dns_health?.spf ? 'SPF record valid' : 'SPF record missing or invalid'}
@@ -1187,9 +1187,9 @@ export function SupabaseEmailAccountsView({
                         <span
                           className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
                             acc.dns_health?.dkim
-                              ? 'bg-emerald-500/10 text-success border-emerald-500/30'
+                              ? 'bg-success/10 text-success border-success/30'
                               : acc.dns_health?.dkim === false
-                              ? 'bg-rose-500/10 text-danger border-rose-500/30'
+                              ? 'bg-danger/10 text-danger border-danger/30'
                               : 'bg-surface-3 text-fg-3 border-tint/[0.16]'
                           }`}
                           title={acc.dns_health?.dkim ? 'DKIM selector valid' : 'DKIM record missing or invalid'}
@@ -1199,9 +1199,9 @@ export function SupabaseEmailAccountsView({
                         <span
                           className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
                             acc.dns_health?.dmarc
-                              ? 'bg-emerald-500/10 text-success border-emerald-500/30'
+                              ? 'bg-success/10 text-success border-success/30'
                               : acc.dns_health?.dmarc === false
-                              ? 'bg-rose-500/10 text-danger border-rose-500/30'
+                              ? 'bg-danger/10 text-danger border-danger/30'
                               : 'bg-surface-3 text-fg-3 border-tint/[0.16]'
                           }`}
                           title={acc.dns_health?.dmarc ? 'DMARC record valid' : 'DMARC record missing or invalid'}
@@ -1232,7 +1232,7 @@ export function SupabaseEmailAccountsView({
                             placeholder="selector1"
                             value={editingDkimVal}
                             onChange={(e) => setEditingDkimVal(e.target.value)}
-                            className="w-20 px-1.5 py-0.5 rounded bg-surface-2 border border-blue-600 text-fg text-xs font-mono focus:outline-none"
+                            className="w-20 px-1.5 py-0.5 rounded bg-surface-2 border border-brand text-fg text-xs font-mono focus:outline-none"
                           />
                           <button
                             onClick={() => handleSaveDkim(acc.id)}
@@ -1272,7 +1272,7 @@ export function SupabaseEmailAccountsView({
                         value={acc.custom_tracking_domain_id || ''}
                         onValueChange={(val) => handleBindTrackingDomain(acc.id, val || null)}
                         className="min-w-[156px] max-w-[200px]"
-                        triggerClassName="w-full min-w-[156px] max-w-[200px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-tint/[0.16] text-xs text-fg whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                        triggerClassName="w-full min-w-[156px] max-w-[200px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-tint/[0.16] text-xs text-fg whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 cursor-pointer"
                         options={[
                           { value: '', label: 'Default (App URL)' },
                           ...trackingDomains.map((d) => ({
@@ -1294,7 +1294,7 @@ export function SupabaseEmailAccountsView({
                             max={2000}
                             value={editingLimitVal}
                             onChange={(e) => setEditingLimitVal(parseInt(e.target.value, 10) || 1)}
-                            className="w-16 px-1.5 py-0.5 rounded bg-surface-2 border border-blue-600 text-fg text-xs text-center focus:outline-none"
+                            className="w-16 px-1.5 py-0.5 rounded bg-surface-2 border border-brand text-fg text-xs text-center focus:outline-none"
                           />
                           <button
                             onClick={() => handleSaveLimit(acc.id)}
@@ -1360,13 +1360,13 @@ export function SupabaseEmailAccountsView({
                                 'OAuth or SMTP authorization expired or revoked. Click Reconnect to re-authorize.'
                               }
                             >
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-warning border border-amber-500/30 cursor-help">
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-warning/10 text-warning border border-warning/30 cursor-help">
                                 Needs Reconnect
                               </span>
                             </ScalePodsTooltip>
                           ) : !acc.is_active && acc.pause_reason ? (
                             <ScalePodsTooltip content={acc.pause_reason}>
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-500/10 text-danger border border-rose-500/30 cursor-help">
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-danger/10 text-danger border border-danger/30 cursor-help">
                                 Auto-Paused
                               </span>
                             </ScalePodsTooltip>
@@ -1416,14 +1416,14 @@ export function SupabaseEmailAccountsView({
                           disabled={syncingAccountId === acc.id || !acc.is_active}
                           title="Sync replies now"
                           aria-label={`Sync ${acc.email} now`}
-                          className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-brand hover:border-blue-500/30 transition-colors disabled:opacity-50"
+                          className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-brand hover:border-brand/30 transition-colors disabled:opacity-50"
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${syncingAccountId === acc.id ? 'animate-spin text-brand' : ''}`} />
                         </button>
                         {acc.connection_status === 'needs_reconnect' || acc.status === 'needs_reconnect' ? (
                           <button
                             onClick={() => handleReconnectAccount(acc)}
-                            className="px-2 py-1 rounded text-[11px] font-semibold bg-amber-500/15 border border-amber-500/40 text-warning hover:bg-amber-500/25 transition-colors"
+                            className="px-2 py-1 rounded text-[11px] font-semibold bg-warning/15 border border-warning/40 text-warning hover:bg-warning/25 transition-colors"
                           >
                             Reconnect
                           </button>
@@ -1433,7 +1433,7 @@ export function SupabaseEmailAccountsView({
                             className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
                               acc.is_active
                                 ? 'bg-surface-2 border-line text-fg-2 hover:text-fg hover:border-tint/[0.16]'
-                                : 'bg-emerald-500/10 border-emerald-500/30 text-success hover:bg-emerald-500/20'
+                                : 'bg-success/10 border-success/30 text-success hover:bg-success/20'
                             }`}
                           >
                             {acc.is_active ? 'Pause' : 'Activate'}
@@ -1442,7 +1442,7 @@ export function SupabaseEmailAccountsView({
 
                         <button
                           onClick={() => setDrawerAccount(acc)}
-                          className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-brand hover:border-blue-500/30 transition-colors"
+                          className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-brand hover:border-brand/30 transition-colors"
                           title="Account Details & Signature"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
@@ -1451,7 +1451,7 @@ export function SupabaseEmailAccountsView({
                         {canDeleteAccount ? (
                           <button
                             onClick={() => handleDeleteAccount(acc.id, acc.email)}
-                            className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-danger hover:border-rose-500/30 transition-colors"
+                            className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-danger hover:border-danger/30 transition-colors"
                             title="Disconnect Account"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1481,7 +1481,7 @@ export function SupabaseEmailAccountsView({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-tint/[0.08]">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-fg flex items-center gap-2">
-              <Globe className="w-4 h-4 text-blue-500 shrink-0" />
+              <Globe className="w-4 h-4 text-brand shrink-0" />
               <span>Custom Tracking Domains (CNAME)</span>
               <InfoHoverCard
                 title="DNS CNAME Setup"
@@ -1522,12 +1522,12 @@ export function SupabaseEmailAccountsView({
             placeholder="e.g. track.outreachdomain.com"
             value={newDomainInput}
             onChange={(e) => setNewDomainInput(e.target.value)}
-            className="flex-1 min-w-0 w-full sm:w-auto max-w-md px-3 py-2 rounded-lg bg-canvas border border-line text-fg text-xs font-mono focus:outline-none focus:border-blue-600"
+            className="flex-1 min-w-0 w-full sm:w-auto max-w-md px-3 py-2 rounded-lg bg-canvas border border-line text-fg text-xs font-mono focus:outline-none focus:border-brand"
           />
           <button
             type="submit"
             disabled={isAddingDomain || !newDomainInput.trim()}
-            className="px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:bg-blue-600/50 text-white font-medium text-xs inline-flex items-center gap-1.5 transition-colors"
+            className="px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:bg-brand/50 text-white font-medium text-xs inline-flex items-center gap-1.5 transition-colors"
           >
             {isAddingDomain ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
             <span>Add Domain</span>
@@ -1551,7 +1551,7 @@ export function SupabaseEmailAccountsView({
               {isLoadingDomains && trackingDomains.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-6 text-center text-xs text-fg-3">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin mx-auto mb-1 text-blue-500" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin mx-auto mb-1 text-brand" />
                     Loading custom tracking domains...
                   </td>
                 </tr>
@@ -1568,17 +1568,17 @@ export function SupabaseEmailAccountsView({
                     <td className="py-2.5 px-3 font-mono text-fg-3">{dom.cname_target}</td>
                     <td className="py-2.5 px-3">
                       {dom.status === 'verified' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-success border border-emerald-500/20">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-success/10 text-success border border-success/20">
                           <CheckCircle2 className="w-3 h-3" />
                           Verified
                         </span>
                       ) : dom.status === 'failed' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-500/10 text-danger border border-rose-500/20">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-danger/10 text-danger border border-danger/20">
                           <AlertCircle className="w-3 h-3" />
                           Failed
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-warning border border-amber-500/20">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-warning/10 text-warning border border-warning/20">
                           <AlertCircle className="w-3 h-3" />
                           Pending DNS
                         </span>
@@ -1606,7 +1606,7 @@ export function SupabaseEmailAccountsView({
                         </button>
                         <button
                           onClick={() => handleDeleteTrackingDomain(dom.id, dom.domain)}
-                          className="p-1 rounded text-fg-3 hover:text-danger hover:bg-rose-500/10 transition-colors"
+                          className="p-1 rounded text-fg-3 hover:text-danger hover:bg-danger/10 transition-colors"
                           title="Delete domain"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1628,7 +1628,7 @@ export function SupabaseEmailAccountsView({
       {isModalOpen && (
         <div
           data-email-modal="true"
-          className="fixed inset-0 z-50 overflow-y-auto p-4 sm:p-6 flex items-start sm:items-center justify-center bg-black/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 overflow-y-auto p-4 sm:p-6 flex items-start sm:items-center justify-center bg-scrim backdrop-blur-xs"
         >
           <div className="w-full max-w-2xl my-auto max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col overflow-hidden rounded-xl border border-line bg-surface text-fg shadow-2xl">
             {/* Modal Header */}
@@ -1654,7 +1654,7 @@ export function SupabaseEmailAccountsView({
                 onClick={() => handleProviderTabChange('google_oauth')}
                 className={`py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border ${
                   selectedProvider === 'google_oauth'
-                    ? 'bg-blue-600/15 border-blue-600 text-brand font-semibold'
+                    ? 'bg-brand/15 border-brand text-brand font-semibold'
                     : 'bg-surface border-line text-fg-3 hover:text-fg'
                 }`}
               >
@@ -1667,7 +1667,7 @@ export function SupabaseEmailAccountsView({
                 onClick={() => handleProviderTabChange('google_app_password')}
                 className={`py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border ${
                   selectedProvider === 'google_app_password'
-                    ? 'bg-blue-600/15 border-blue-600 text-brand font-semibold'
+                    ? 'bg-brand/15 border-brand text-brand font-semibold'
                     : 'bg-surface border-line text-fg-3 hover:text-fg'
                 }`}
               >
@@ -1680,7 +1680,7 @@ export function SupabaseEmailAccountsView({
                 onClick={() => handleProviderTabChange('custom_imap_smtp')}
                 className={`py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border ${
                   selectedProvider === 'custom_imap_smtp'
-                    ? 'bg-blue-600/15 border-blue-600 text-brand font-semibold'
+                    ? 'bg-brand/15 border-brand text-brand font-semibold'
                     : 'bg-surface border-line text-fg-3 hover:text-fg'
                 }`}
               >
@@ -1693,7 +1693,7 @@ export function SupabaseEmailAccountsView({
             <form onSubmit={handleConnectSubmit} className="flex flex-col flex-1 min-h-0 text-xs">
               <div className="flex-1 overflow-y-auto min-h-0 p-4 space-y-4">
               {modalError && (
-                <div className="p-2.5 rounded-lg bg-danger/10 border border-rose-500/30 text-danger flex items-start gap-2">
+                <div className="p-2.5 rounded-lg bg-danger/10 border border-danger/30 text-danger flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 text-danger mt-0.5" />
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <span className="block">{modalError}</span>
@@ -1706,7 +1706,7 @@ export function SupabaseEmailAccountsView({
                             setFormSmtpPort(587);
                             setModalError(null);
                           }}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-500/15 border border-amber-500/30 text-[11px] font-medium text-warning hover:bg-amber-500/25 transition-colors"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-warning/15 border border-warning/30 text-[11px] font-medium text-warning hover:bg-warning/25 transition-colors"
                         >
                           Switch SMTP to Port 587 (STARTTLS)
                         </button>
@@ -1762,7 +1762,7 @@ export function SupabaseEmailAccountsView({
                   </div>
 
                   {/* Security & Privacy Note */}
-                  <div className="p-3 rounded-lg bg-success/10 border border-emerald-500/25 text-[11px] text-fg-3 flex items-start gap-2.5">
+                  <div className="p-3 rounded-lg bg-success/10 border border-success/25 text-[11px] text-fg-3 flex items-start gap-2.5">
                     <ShieldCheck className="w-4 h-4 text-success shrink-0 mt-0.5" />
                     <div className="space-y-0.5 leading-relaxed">
                       <span className="text-success font-semibold block">Security &amp; Privacy Note</span>
@@ -1843,7 +1843,7 @@ export function SupabaseEmailAccountsView({
                       placeholder="Alex Rivera"
                       value={formName}
                       onChange={(e) => setFormName(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-blue-600"
+                      className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-brand"
                     />
                   </div>
 
@@ -1858,7 +1858,7 @@ export function SupabaseEmailAccountsView({
                       placeholder="you@yourdomain.com"
                       value={formEmail}
                       onChange={(e) => setFormEmail(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-blue-600"
+                      className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-brand"
                     />
                   </div>
 
@@ -1874,7 +1874,7 @@ export function SupabaseEmailAccountsView({
                         placeholder="••••••••••••••••"
                         value={formAppPassword}
                         onChange={(e) => setFormAppPassword(e.target.value)}
-                        className="w-full px-3 py-2 pr-9 rounded-lg bg-canvas border border-line text-fg font-mono focus:outline-none focus:border-blue-600"
+                        className="w-full px-3 py-2 pr-9 rounded-lg bg-canvas border border-line text-fg font-mono focus:outline-none focus:border-brand"
                       />
                       <button
                         type="button"
@@ -1898,7 +1898,7 @@ export function SupabaseEmailAccountsView({
                       max={2000}
                       value={formDailyLimit}
                       onChange={(e) => setFormDailyLimit(parseInt(e.target.value, 10) || 30)}
-                      className="w-24 px-3 py-1.5 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-blue-600"
+                      className="w-24 px-3 py-1.5 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-brand"
                     />
                   </div>
                 </div>
@@ -1923,7 +1923,7 @@ export function SupabaseEmailAccountsView({
                             onClick={() => applyProviderPreset(preset)}
                             className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors ${
                               isActive
-                                ? 'bg-blue-600/20 border-blue-500/50 text-brand'
+                                ? 'bg-brand/20 border-brand/50 text-brand'
                                 : 'bg-surface-2 border-tint/[0.08] text-fg-3 hover:text-fg hover:border-tint/[0.16]'
                             }`}
                           >
@@ -1946,7 +1946,7 @@ export function SupabaseEmailAccountsView({
                         placeholder="you@yourdomain.com"
                         value={formEmail}
                         onChange={(e) => setFormEmail(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-blue-600"
+                        className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-brand"
                       />
                     </div>
                     <div className="space-y-1">
@@ -1959,7 +1959,7 @@ export function SupabaseEmailAccountsView({
                         placeholder="Alex Rivera"
                         value={formName}
                         onChange={(e) => setFormName(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-blue-600"
+                        className="w-full px-3 py-2 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-brand"
                       />
                     </div>
                   </div>
@@ -1971,8 +1971,8 @@ export function SupabaseEmailAccountsView({
                       <span
                         className={`px-1.5 py-0.5 rounded text-[10px] font-mono border tabular-nums ${
                           formSmtpPort === 465
-                            ? 'bg-emerald-500/10 border-emerald-500/30 text-success'
-                            : 'bg-blue-500/10 border-blue-500/30 text-brand'
+                            ? 'bg-success/10 border-success/30 text-success'
+                            : 'bg-brand/10 border-brand/30 text-brand'
                         }`}
                       >
                         {resolveSmtpTransportSecurity(formSmtpPort).modeLabel}
@@ -1987,7 +1987,7 @@ export function SupabaseEmailAccountsView({
                           placeholder="smtp.yourprovider.com"
                           value={formSmtpHost}
                           onChange={(e) => setFormSmtpHost(e.target.value)}
-                          className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
+                          className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-brand"
                         />
                       </div>
                       <div className="space-y-1">
@@ -1997,7 +1997,7 @@ export function SupabaseEmailAccountsView({
                           required
                           value={formSmtpPort}
                           onChange={(e) => setFormSmtpPort(parseInt(e.target.value, 10) || 465)}
-                          className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
+                          className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-brand"
                         />
                       </div>
                     </div>
@@ -2012,7 +2012,7 @@ export function SupabaseEmailAccountsView({
                           placeholder="you@yourdomain.com"
                           value={formSmtpUser}
                           onChange={(e) => setFormSmtpUser(e.target.value)}
-                          className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
+                          className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-brand"
                         />
                       </div>
                       <div className="space-y-1">
@@ -2027,7 +2027,7 @@ export function SupabaseEmailAccountsView({
                             placeholder="••••••••••••••••"
                             value={formSmtpPass}
                             onChange={(e) => setFormSmtpPass(e.target.value)}
-                            className="w-full px-2 py-1.5 pr-8 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
+                            className="w-full px-2 py-1.5 pr-8 rounded bg-surface border border-line text-fg focus:outline-none focus:border-brand"
                           />
                           <button
                             type="button"
@@ -2079,8 +2079,8 @@ export function SupabaseEmailAccountsView({
                           <span
                             className={`px-1.5 py-0.5 rounded font-mono border tabular-nums ${
                               formImapPort === 993
-                                ? 'bg-emerald-500/10 border-emerald-500/30 text-success'
-                                : 'bg-blue-500/10 border-blue-500/30 text-brand'
+                                ? 'bg-success/10 border-success/30 text-success'
+                                : 'bg-brand/10 border-brand/30 text-brand'
                             }`}
                           >
                             {resolveImapTransportSecurity(formImapPort).modeLabel}
@@ -2095,7 +2095,7 @@ export function SupabaseEmailAccountsView({
                               placeholder="imap.yourprovider.com"
                               value={formImapHost}
                               onChange={(e) => setFormImapHost(e.target.value)}
-                              className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
+                              className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-brand"
                             />
                           </div>
                           <div className="space-y-1">
@@ -2105,7 +2105,7 @@ export function SupabaseEmailAccountsView({
                               required={formImapEnabled}
                               value={formImapPort}
                               onChange={(e) => setFormImapPort(parseInt(e.target.value, 10) || 993)}
-                              className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
+                              className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-brand"
                             />
                           </div>
                         </div>
@@ -2122,7 +2122,7 @@ export function SupabaseEmailAccountsView({
                                 placeholder="you@yourdomain.com"
                                 value={formImapUser}
                                 onChange={(e) => setFormImapUser(e.target.value)}
-                                className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
+                                className="w-full px-2 py-1.5 rounded bg-surface border border-line text-fg focus:outline-none focus:border-brand"
                               />
                             </div>
                             <div className="space-y-1">
@@ -2137,7 +2137,7 @@ export function SupabaseEmailAccountsView({
                                   placeholder="••••••••••••••••"
                                   value={formImapPass}
                                   onChange={(e) => setFormImapPass(e.target.value)}
-                                  className="w-full px-2 py-1.5 pr-8 rounded bg-surface border border-line text-fg focus:outline-none focus:border-blue-600"
+                                  className="w-full px-2 py-1.5 pr-8 rounded bg-surface border border-line text-fg focus:outline-none focus:border-brand"
                                 />
                                 <button
                                   type="button"
@@ -2153,7 +2153,7 @@ export function SupabaseEmailAccountsView({
                         )}
                       </>
                     ) : (
-                      <div className="p-2 rounded bg-amber-500/10 border border-amber-500/20 text-[11px] text-warning flex items-center gap-2">
+                      <div className="p-2 rounded bg-warning/10 border border-warning/20 text-[11px] text-warning flex items-center gap-2">
                         <AlertCircle className="w-3.5 h-3.5 shrink-0 text-warning" />
                         <span>SMTP-only mode: Unibox &amp; auto-stop-on-reply require IMAP.</span>
                       </div>
@@ -2168,7 +2168,7 @@ export function SupabaseEmailAccountsView({
                       max={2000}
                       value={formDailyLimit}
                       onChange={(e) => setFormDailyLimit(parseInt(e.target.value, 10) || 30)}
-                      className="w-24 px-3 py-1.5 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-blue-600"
+                      className="w-24 px-3 py-1.5 rounded-lg bg-canvas border border-line text-fg focus:outline-none focus:border-brand"
                     />
                   </div>
                 </div>
@@ -2209,7 +2209,7 @@ export function SupabaseEmailAccountsView({
       {/* DEDICATED GOOGLE ADMIN SETUP GUIDE MODAL                 */}
       {/* ======================================================== */}
       {isGoogleAdminModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-4">
           <div className="w-full max-w-xl bg-surface border border-line rounded-xl shadow-2xl overflow-hidden">
             {/* Modal Header */}
             <div className="p-4 border-b border-line flex items-center justify-between">
@@ -2278,7 +2278,7 @@ export function SupabaseEmailAccountsView({
                 </span>
                 <div className="space-y-2 text-fg-3 text-[11px]">
                   <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-brand border border-blue-500/20 font-mono font-bold text-[10px]">1</span>
+                    <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/20 font-mono font-bold text-[10px]">1</span>
                     <div>
                       <span className="text-fg font-medium">Open Google Admin: </span>
                       Log into <a href="https://admin.google.com/ac/owl/list?tab=apps" target="_blank" rel="noopener noreferrer" className="text-brand hover:underline inline-flex items-center gap-0.5">admin.google.com <ExternalLink className="w-2.5 h-2.5" /></a> using a Super Admin account.
@@ -2286,7 +2286,7 @@ export function SupabaseEmailAccountsView({
                   </div>
 
                   <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-brand border border-blue-500/20 font-mono font-bold text-[10px]">2</span>
+                    <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/20 font-mono font-bold text-[10px]">2</span>
                     <div>
                       <span className="text-fg font-medium">Navigate to API Controls: </span>
                       In the left sidebar, click <span className="text-fg">Security</span> &rarr; <span className="text-fg">Access and data control</span> &rarr; <span className="text-fg">API controls</span>.
@@ -2294,7 +2294,7 @@ export function SupabaseEmailAccountsView({
                   </div>
 
                   <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-brand border border-blue-500/20 font-mono font-bold text-[10px]">3</span>
+                    <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/20 font-mono font-bold text-[10px]">3</span>
                     <div>
                       <span className="text-fg font-medium">Manage Third-Party App Access: </span>
                       Under the <span className="text-fg">App access control</span> card, click <span className="text-fg">MANAGE THIRD-PARTY APP ACCESS</span>.
@@ -2302,7 +2302,7 @@ export function SupabaseEmailAccountsView({
                   </div>
 
                   <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-brand border border-blue-500/20 font-mono font-bold text-[10px]">4</span>
+                    <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/20 font-mono font-bold text-[10px]">4</span>
                     <div>
                       <span className="text-fg font-medium">Add App by Client ID: </span>
                       Click <span className="text-fg">Configure new app</span> dropdown &rarr; select <span className="text-fg">OAuth App Name Or Client ID</span>.
@@ -2310,7 +2310,7 @@ export function SupabaseEmailAccountsView({
                   </div>
 
                   <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-brand border border-blue-500/20 font-mono font-bold text-[10px]">5</span>
+                    <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/20 font-mono font-bold text-[10px]">5</span>
                     <div>
                       <span className="text-fg font-medium">Search & Select: </span>
                       Paste the Client ID copied above into the search field, click <span className="text-fg">Search</span>, and click <span className="text-fg">Select</span> on ScalePods.
@@ -2318,7 +2318,7 @@ export function SupabaseEmailAccountsView({
                   </div>
 
                   <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-brand border border-blue-500/20 font-mono font-bold text-[10px]">6</span>
+                    <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/20 font-mono font-bold text-[10px]">6</span>
                     <div>
                       <span className="text-fg font-medium">Set to Trusted: </span>
                       Choose <span className="text-fg">All users</span>, then under Access to Google data, select <span className="text-success font-semibold">Trusted</span> (bypasses restricted scope blocks).
@@ -2326,7 +2326,7 @@ export function SupabaseEmailAccountsView({
                   </div>
 
                   <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-brand border border-blue-500/20 font-mono font-bold text-[10px]">7</span>
+                    <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/20 font-mono font-bold text-[10px]">7</span>
                     <div>
                       <span className="text-fg font-medium">Save & Propagate: </span>
                       Click <span className="text-fg">Configure</span> / <span className="text-fg">Save</span>. Your inboxes can now be connected with 1-click Google OAuth!
@@ -2364,7 +2364,7 @@ export function SupabaseEmailAccountsView({
       {/* EDIT INBOX SIGNATURE & SENDER IDENTITY MODAL             */}
       {/* ======================================================== */}
       {signatureAccount && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
           <div className="w-full max-w-lg rounded-xl border border-line bg-surface shadow-2xl animate-modal-enter">
             <div className="flex items-center justify-between px-5 py-4 border-b border-line">
               <div>
@@ -2391,7 +2391,7 @@ export function SupabaseEmailAccountsView({
                     value={senderFirstNameInput}
                     onChange={(e) => setSenderFirstNameInput(e.target.value)}
                     placeholder="Naveen"
-                    className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div className="space-y-1">
@@ -2403,7 +2403,7 @@ export function SupabaseEmailAccountsView({
                     value={senderLastNameInput}
                     onChange={(e) => setSenderLastNameInput(e.target.value)}
                     placeholder="R"
-                    className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
                   />
                 </div>
               </div>
@@ -2417,7 +2417,7 @@ export function SupabaseEmailAccountsView({
                   value={signatureHtmlInput}
                   onChange={(e) => setSignatureHtmlInput(e.target.value)}
                   placeholder={'Best,<br/>Naveen R<br/>Founder, ScalePods'}
-                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono focus:outline-none focus:border-brand"
                 />
                 <p className="text-[11px] text-fg-3">
                   Automatically substituted whenever <code className="text-fg-2">{`{{signature}}`}</code> is used in campaign steps during multi-inbox rotation.

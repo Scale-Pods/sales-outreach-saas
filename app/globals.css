@@ -10,6 +10,8 @@
 
 :root {
     color-scheme: light;
+    --scrim: 17 24 39;           /* modal backdrop: soft grey in light mode */
+    --scrim-a: 0.38;
     --canvas: 246 247 249;
     --surface: 255 255 255;
     --surface-2: 249 250 251;
@@ -84,6 +86,8 @@
 }
 
 .dark {
+    --scrim: 0 0 0;
+    --scrim-a: 0.7;
     color-scheme: dark;
     --canvas: 11 12 15;
     --surface: 20 22 27;
@@ -1318,3 +1322,8 @@ html:not(.dark) .text-zinc-400,
 html:not(.dark) .text-zinc-500 { color: rgb(var(--fg-3)) !important; }
 html:not(.dark) .border-white\/\[0\.08\] { border-color: var(--line) !important; }
 html:not(.dark) .placeholder-zinc-500::placeholder { color: rgb(var(--fg-4)) !important; }
+
+/* Modal backdrop that suits both themes (light mode no longer goes near-black). */
+.bg-scrim {
+    background-color: rgb(var(--scrim) / var(--scrim-a));
+}

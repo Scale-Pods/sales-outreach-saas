@@ -409,7 +409,7 @@ export function SupabaseLeadsCrmView() {
             value={newListName}
             onChange={(e) => setNewListName(e.target.value)}
             placeholder="New list name..."
-            className="flex-1 px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
+            className="flex-1 px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
           />
           <button
             type="submit"
@@ -426,7 +426,7 @@ export function SupabaseLeadsCrmView() {
             onClick={() => setListFilter('all')}
             className={`w-full px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
               listFilter === 'all'
-                ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                ? 'bg-brand/15 text-brand border border-brand/30'
                 : 'text-fg-3 hover:text-fg hover:bg-surface-2'
             }`}
           >
@@ -441,7 +441,7 @@ export function SupabaseLeadsCrmView() {
               key={lst.id}
               className={`px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
                 listFilter === lst.id
-                  ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                  ? 'bg-brand/15 text-brand border border-brand/30'
                   : 'text-fg-3 hover:text-fg hover:bg-surface-2'
               }`}
             >
@@ -468,7 +468,7 @@ export function SupabaseLeadsCrmView() {
       {/* Main Master Leads Directory */}
       <div className="lg:col-span-9 min-w-0 space-y-4">
         {toast && (
-          <div className="p-3 rounded-lg bg-success/10 border border-emerald-500/30 text-xs text-success">
+          <div className="p-3 rounded-lg bg-success/10 border border-success/30 text-xs text-success">
             {toast}
           </div>
         )}
@@ -540,7 +540,7 @@ export function SupabaseLeadsCrmView() {
                 <div className="h-1.5 w-full rounded-full bg-surface-3 overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${
-                      reachPct >= 100 ? 'bg-emerald-500' : 'bg-blue-500'
+                      reachPct >= 100 ? 'bg-emerald-500' : 'bg-brand'
                     }`}
                     style={{ width: `${reachPct}%` }}
                   />
@@ -570,7 +570,7 @@ export function SupabaseLeadsCrmView() {
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search email, name, or company..."
-                    className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
                   />
                 </div>
 
@@ -581,14 +581,14 @@ export function SupabaseLeadsCrmView() {
                       type="button"
                       className={`px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                         activeCount > 0
-                          ? 'bg-blue-600/15 border-blue-500/40 text-brand'
+                          ? 'bg-brand/15 border-brand/40 text-brand'
                           : 'bg-surface-2 border-line hover:border-tint/[0.16] text-fg'
                       }`}
                     >
                       <SlidersHorizontal className="w-3.5 h-3.5" />
                       <span>Filters</span>
                       {activeCount > 0 && (
-                        <span className="px-1.5 py-0.2 rounded-full bg-blue-500 text-white text-[10px] font-mono tabular-nums">
+                        <span className="px-1.5 py-0.2 rounded-full bg-brand-solid text-white text-[10px] font-mono tabular-nums">
                           {activeCount}
                         </span>
                       )}
@@ -620,7 +620,7 @@ export function SupabaseLeadsCrmView() {
                                 <span className="truncate">{cat.label}</span>
                               </span>
                               <span className="flex items-center gap-1 shrink-0">
-                                {cat.active && <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />}
+                                {cat.active && <span className="w-1.5 h-1.5 rounded-full bg-brand" />}
                                 <ChevronRight className="w-3 h-3 text-fg-4" />
                               </span>
                             </button>
@@ -649,7 +649,7 @@ export function SupabaseLeadsCrmView() {
                                 type="button"
                                 onClick={() => setCrmFilter(opt.value)}
                                 className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
-                                  selected ? 'bg-blue-600/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
+                                  selected ? 'bg-brand/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
                                 }`}
                               >
                                 <span className="flex items-center gap-2">
@@ -679,7 +679,7 @@ export function SupabaseLeadsCrmView() {
                               type="button"
                               onClick={() => setVerificationFilter(opt.value)}
                               className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
-                                verificationFilter === opt.value ? 'bg-blue-600/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
+                                verificationFilter === opt.value ? 'bg-brand/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
                               }`}
                             >
                               <span className="flex items-center gap-2">
@@ -702,7 +702,7 @@ export function SupabaseLeadsCrmView() {
                               type="button"
                               onClick={() => setEspFilter(opt.value)}
                               className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
-                                espFilter === opt.value ? 'bg-blue-600/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
+                                espFilter === opt.value ? 'bg-brand/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
                               }`}
                             >
                               <span className="flex items-center gap-2">
@@ -727,7 +727,7 @@ export function SupabaseLeadsCrmView() {
                                   type="button"
                                   onClick={item.toggle}
                                   className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
-                                    item.checked ? 'bg-blue-600/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
+                                    item.checked ? 'bg-brand/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
                                   }`}
                                 >
                                   <span className="flex items-center gap-2">
@@ -820,7 +820,7 @@ export function SupabaseLeadsCrmView() {
                           }}
                           className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
                             sortField === sortHoverField && sortDir === 'asc'
-                              ? 'bg-blue-600/15 text-brand font-medium'
+                              ? 'bg-brand/15 text-brand font-medium'
                               : 'text-fg-2 hover:bg-surface-2'
                           }`}
                         >
@@ -839,7 +839,7 @@ export function SupabaseLeadsCrmView() {
                           }}
                           className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
                             sortField === sortHoverField && sortDir === 'desc'
-                              ? 'bg-blue-600/15 text-brand font-medium'
+                              ? 'bg-brand/15 text-brand font-medium'
                               : 'text-fg-2 hover:bg-surface-2'
                           }`}
                         >
@@ -884,7 +884,7 @@ export function SupabaseLeadsCrmView() {
                   type="button"
                   onClick={handleScoreLeads}
                   disabled={isScoringLeads}
-                  className="px-3 py-1.5 rounded-lg bg-blue-600/15 border border-blue-500/30 hover:bg-blue-600/25 text-xs text-brand inline-flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-3 py-1.5 rounded-lg bg-brand/15 border border-brand/30 hover:bg-brand/25 text-xs text-brand inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <Zap className={`w-3.5 h-3.5 ${isScoringLeads ? 'animate-pulse' : ''}`} />
                   {isScoringLeads ? 'Scoring...' : 'Score Leads'}
@@ -924,7 +924,7 @@ export function SupabaseLeadsCrmView() {
 
         {/* Bulk Action Bar */}
         {selectedIds.length > 0 && (
-          <div className="rounded-xl border border-blue-500/30 bg-surface p-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="rounded-xl border border-brand/30 bg-surface p-3 flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs font-medium text-fg">{selectedIds.length} lead(s) selected</span>
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5">
@@ -1005,7 +1005,7 @@ export function SupabaseLeadsCrmView() {
                   setSelectedIds([]);
                   fetchAll();
                 }}
-                className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 text-xs text-success inline-flex items-center gap-1 tabular-nums"
+                className="px-2.5 py-1.5 rounded-lg bg-success/15 border border-success/30 hover:bg-success/25 text-xs text-success inline-flex items-center gap-1 tabular-nums"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>
@@ -1021,7 +1021,7 @@ export function SupabaseLeadsCrmView() {
               <button
                 type="button"
                 onClick={handleBulkBlocklist}
-                className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-danger inline-flex items-center gap-1"
+                className="px-2.5 py-1.5 rounded-lg bg-danger/10 border border-danger/30 text-xs text-danger inline-flex items-center gap-1"
               >
                 <Ban className="w-3.5 h-3.5" />
                 Blocklist
@@ -1033,7 +1033,7 @@ export function SupabaseLeadsCrmView() {
         {creditShortfall && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-2.5 text-xs text-danger tabular-nums"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-danger/10 border border-danger/30 px-4 py-2.5 text-xs text-danger tabular-nums"
           >
             <span>
               Insufficient workspace credits: <strong>{creditShortfall.required.toFixed(2)} cr</strong>{' '}
@@ -1180,7 +1180,7 @@ export function SupabaseLeadsCrmView() {
                       <td className="px-2.5 py-2.5 whitespace-nowrap">
                         {lead.buyer_role ? (
                           <div className="flex items-center gap-1">
-                            <span className="px-1.5 py-0.5 rounded bg-brand/10 border border-blue-500/25 text-[10px] font-medium text-brand capitalize">
+                            <span className="px-1.5 py-0.5 rounded bg-brand/10 border border-brand/25 text-[10px] font-medium text-brand capitalize">
                               {String(lead.buyer_role).replace('_', ' ')}
                             </span>
                             {typeof lead.icp_fit_score === 'number' && (
@@ -1202,7 +1202,7 @@ export function SupabaseLeadsCrmView() {
                                 : ''
                             }`}
                           >
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-warning/10 border border-amber-500/30 text-[10px] font-medium text-warning cursor-help">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-warning/10 border border-warning/30 text-[10px] font-medium text-warning cursor-help">
                               <Ban className="w-2.5 h-2.5" />
                               Unsubscribed
                             </span>
@@ -1243,7 +1243,7 @@ export function SupabaseLeadsCrmView() {
                   aria-label="Rows per page"
                   value={pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value) || 50)}
-                  className="bg-surface-2 border border-line rounded-lg px-2 py-1 text-xs text-fg focus:outline-none focus:border-blue-500"
+                  className="bg-surface-2 border border-line rounded-lg px-2 py-1 text-xs text-fg focus:outline-none focus:border-brand"
                 >
                   <option value={25}>25 / page</option>
                   <option value={50}>50 / page</option>

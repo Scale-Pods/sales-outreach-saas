@@ -90,7 +90,7 @@ export function Slider({
         />
       </div>
       <div
-        className="absolute w-3.5 h-3.5 rounded-full bg-white border-2 border-brand shadow-sm -translate-x-1/2 transition-transform group-focus-visible:ring-2 group-focus-visible:ring-blue-500/60 group-hover:scale-110"
+        className="absolute w-3.5 h-3.5 rounded-full bg-white border-2 border-brand shadow-sm -translate-x-1/2 transition-transform group-focus-visible:ring-2 group-focus-visible:ring-brand/60 group-hover:scale-110"
         style={{ left: `${percent}%` }}
       />
     </div>

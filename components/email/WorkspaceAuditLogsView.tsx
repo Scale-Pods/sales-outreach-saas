@@ -102,7 +102,7 @@ export function WorkspaceAuditLogsView() {
             aria-label="Filter by activity type"
             value={activityType}
             onChange={(e) => setActivityType(e.target.value)}
-            className="rounded-lg bg-surface-2 border border-tint/[0.08] px-3 py-1.5 text-xs text-fg truncate pr-8 focus:outline-none focus:border-blue-500/60"
+            className="rounded-lg bg-surface-2 border border-tint/[0.08] px-3 py-1.5 text-xs text-fg truncate pr-8 focus:outline-none focus:border-brand/60"
           >
             {ACTIVITY_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -118,7 +118,7 @@ export function WorkspaceAuditLogsView() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search user, IP, ID..."
-              className="w-full rounded-lg bg-surface border border-tint/[0.08] pl-8 pr-3 py-1.5 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500/60"
+              className="w-full rounded-lg bg-surface border border-tint/[0.08] pl-8 pr-3 py-1.5 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand/60"
             />
           </div>
         </div>
@@ -145,13 +145,13 @@ export function WorkspaceAuditLogsView() {
       </div>
 
       {!tableReady && (
-        <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 px-3.5 py-2.5 text-xs text-warning">
+        <div className="rounded-lg bg-warning/10 border border-warning/20 px-3.5 py-2.5 text-xs text-warning">
           Workspace audit log table (migration 045) is pending application; new events will appear once applied.
         </div>
       )}
 
       {error && (
-        <div className="rounded-lg bg-red-500/10 border border-red-500/20 px-3.5 py-2.5 text-xs text-danger">
+        <div className="rounded-lg bg-danger/10 border border-danger/20 px-3.5 py-2.5 text-xs text-danger">
           {error}
         </div>
       )}
@@ -249,7 +249,7 @@ export function WorkspaceAuditLogsView() {
 
       {/* Details Drawer / Modal */}
       {selectedRow && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-4">
           <div className="w-full max-w-lg rounded-xl bg-surface border border-tint/[0.08] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2 border-b border-tint/[0.08] pb-2.5">
               <div className="text-xs font-semibold text-fg font-mono">{selectedRow.activity_type}</div>

@@ -304,7 +304,7 @@ export function SupportTicketDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-[320] bg-black/65 backdrop-blur-xs flex justify-end">
+    <div className="fixed inset-0 z-[320] bg-scrim backdrop-blur-xs flex justify-end">
       <div className="w-full max-w-lg bg-canvas border-l border-tint/[0.1] h-full flex flex-col">
         <header className="px-4 py-3.5 bg-surface border-b border-tint/[0.08] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -321,7 +321,7 @@ export function SupportTicketDrawer({
                 <ArrowLeft className="w-3.5 h-3.5" />
               </button>
             )}
-            <div className="w-7 h-7 rounded-lg bg-brand/15 border border-blue-500/30 flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center shrink-0">
               <LifeBuoy className="w-4 h-4 text-brand" />
             </div>
             <div className="min-w-0">
@@ -360,7 +360,7 @@ export function SupportTicketDrawer({
         </header>
 
         {error && (
-          <div className="mx-4 mt-3 text-xs text-danger bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
+          <div className="mx-4 mt-3 text-xs text-danger bg-danger/10 border border-danger/20 rounded-lg px-3 py-2">
             {error}
           </div>
         )}
@@ -433,7 +433,7 @@ export function SupportTicketDrawer({
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 placeholder="Brief summary of the issue"
-                className="w-full bg-surface-2 border border-tint/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-xs text-fg outline-none"
+                className="w-full bg-surface-2 border border-tint/[0.08] focus:border-brand rounded-lg px-3 py-2 text-xs text-fg outline-none"
               />
             </div>
 
@@ -476,7 +476,7 @@ export function SupportTicketDrawer({
                 value={initialMessage}
                 onChange={(e) => setInitialMessage(e.target.value)}
                 placeholder="Describe steps to reproduce or what blocked your workflow..."
-                className="w-full bg-surface-2 border border-tint/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-xs text-fg outline-none resize-y"
+                className="w-full bg-surface-2 border border-tint/[0.08] focus:border-brand rounded-lg px-3 py-2 text-xs text-fg outline-none resize-y"
               />
             </div>
 
@@ -552,7 +552,7 @@ export function SupportTicketDrawer({
                     key={m.id}
                     className={`max-w-[88%] rounded-xl p-3 space-y-2 border ${
                       isCust
-                        ? 'ml-auto bg-brand/15 border-blue-500/30 text-fg'
+                        ? 'ml-auto bg-brand/15 border-brand/30 text-fg'
                         : 'mr-auto bg-surface border-tint/[0.08] text-fg'
                     }`}
                   >
@@ -580,7 +580,7 @@ export function SupportTicketDrawer({
                               key={idx}
                               type="button"
                               onClick={() => setLightboxUrl(att.signed_url || null)}
-                              className="block rounded-lg overflow-hidden border border-tint/[0.08] hover:border-blue-500/50 transition-colors"
+                              className="block rounded-lg overflow-hidden border border-tint/[0.08] hover:border-brand/50 transition-colors"
                             >
                               <img
                                 src={att.signed_url}
@@ -656,7 +656,7 @@ export function SupportTicketDrawer({
                   value={replyBody}
                   onChange={(e) => setReplyBody(e.target.value)}
                   placeholder="Write a reply to engineering..."
-                  className="flex-1 bg-surface-2 border border-tint/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-xs text-fg outline-none resize-none"
+                  className="flex-1 bg-surface-2 border border-tint/[0.08] focus:border-brand rounded-lg px-3 py-2 text-xs text-fg outline-none resize-none"
                 />
                 <button
                   type="submit"

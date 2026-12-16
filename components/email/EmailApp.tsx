@@ -786,7 +786,7 @@ function DashboardContent() {
             {process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === 'true' && (
               <Link
                 href="/dashboard/leads/discover"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand/15 border border-blue-500/30 hover:border-blue-400 text-xs font-medium text-brand transition-colors shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand/15 border border-brand/30 hover:border-brand text-xs font-medium text-brand transition-colors shrink-0"
               >
                 <Search className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Discover Leads</span>
@@ -797,7 +797,7 @@ function DashboardContent() {
               onClick={() => navigateToTab('settings', 'profile')}
               className={`hidden sm:flex items-center gap-2 px-2 sm:px-2.5 py-1 rounded-lg border text-xs transition-colors ${
                 activeTab === 'settings'
-                  ? 'bg-blue-600/15 border-blue-500/40 text-brand'
+                  ? 'bg-brand/15 border-brand/40 text-brand'
                   : 'bg-surface border-line hover:border-tint/[0.16] text-fg-3 hover:text-fg'
               }`}
               aria-label="Open Account Profile & Settings"
@@ -827,7 +827,7 @@ function DashboardContent() {
             <div
               role="alert"
               data-testid="session-expired-banner"
-              className="pointer-events-auto max-w-4xl mx-auto p-3 rounded-xl border bg-warning/10 backdrop-blur-md border-amber-500/50 text-warning shadow-2xl flex flex-wrap items-center justify-between gap-3 text-xs font-medium"
+              className="pointer-events-auto max-w-4xl mx-auto p-3 rounded-xl border bg-warning/10 backdrop-blur-md border-warning/50 text-warning shadow-2xl flex flex-wrap items-center justify-between gap-3 text-xs font-medium"
             >
               <div className="flex items-center gap-2.5">
                 <AlertCircle className="h-4 w-4 text-warning shrink-0" />
@@ -867,8 +867,8 @@ function DashboardContent() {
               aria-live="polite"
               className={`p-3 rounded-lg border flex items-center justify-between gap-3 text-xs font-medium transition-all ${
                 notification.type === 'success'
-                  ? 'bg-success/10 border-emerald-500/30 text-success'
-                  : 'bg-danger/10 border-rose-500/30 text-danger'
+                  ? 'bg-success/10 border-success/30 text-success'
+                  : 'bg-danger/10 border-danger/30 text-danger'
               }`}
             >
               <div className="flex items-center gap-2.5">
@@ -1021,7 +1021,7 @@ function DashboardContent() {
             <div
               role="status"
               aria-live="polite"
-              className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-surface border border-blue-500/40 shadow-2xl flex items-center gap-2.5 text-xs text-fg tabular-nums"
+              className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-surface border border-brand/40 shadow-2xl flex items-center gap-2.5 text-xs text-fg tabular-nums"
             >
               <ScalePodsVerificationSweep active size={22} className="shrink-0" />
               <span>
@@ -1036,7 +1036,7 @@ function DashboardContent() {
             <button
               type="button"
               onClick={() => setReviewJob(readyJob)}
-              className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-success/10 hover:bg-success/10 border border-emerald-500/40 shadow-2xl flex items-center gap-2 text-xs font-medium text-success transition-colors cursor-pointer"
+              className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-success/10 hover:bg-success/10 border border-success/40 shadow-2xl flex items-center gap-2 text-xs font-medium text-success transition-colors cursor-pointer"
             >
               <ScalePodsVerificationSweep
                 size={20}

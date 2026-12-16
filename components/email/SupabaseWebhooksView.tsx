@@ -251,8 +251,8 @@ export function SupabaseWebhooksView({
         <div
           className={`p-3 rounded-lg border text-xs flex items-center justify-between ${
             toast.type === 'success'
-              ? 'bg-success/10 border-emerald-500/30 text-success'
-              : 'bg-danger/10 border-rose-500/30 text-danger'
+              ? 'bg-success/10 border-success/30 text-success'
+              : 'bg-danger/10 border-danger/30 text-danger'
           }`}
         >
           <div className="flex items-center gap-2">
@@ -331,7 +331,7 @@ export function SupabaseWebhooksView({
                   <h3 className="text-xs font-semibold text-fg">{w.name}</h3>
                   <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono border ${
                     w.is_active
-                      ? 'bg-success/10 text-success border-emerald-500/30'
+                      ? 'bg-success/10 text-success border-success/30'
                       : 'bg-surface-3 text-fg-3 border-tint/[0.16]'
                   }`}>
                     {w.is_active ? 'Active' : 'Disabled'}
@@ -377,7 +377,7 @@ export function SupabaseWebhooksView({
                 <button
                   onClick={() => handleTestWebhook(w.id)}
                   disabled={testingId === w.id}
-                  className="px-2.5 py-1.5 rounded-lg bg-canvas hover:bg-blue-600/10 border border-line hover:border-blue-500/30 text-xs text-brand flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                  className="px-2.5 py-1.5 rounded-lg bg-canvas hover:bg-brand/10 border border-line hover:border-brand/30 text-xs text-brand flex items-center gap-1.5 transition-colors disabled:opacity-50"
                 >
                   <Play className={`w-3 h-3 ${testingId === w.id ? 'animate-spin' : ''}`} />
                   <span>{testingId === w.id ? 'Pinging...' : 'Test'}</span>
@@ -386,7 +386,7 @@ export function SupabaseWebhooksView({
                 <button
                   onClick={() => handleDeleteWebhook(w.id)}
                   title="Delete Webhook"
-                  className="p-1.5 rounded-lg bg-canvas hover:bg-danger/10 border border-line hover:border-rose-500/30 text-fg-3 hover:text-danger transition-colors"
+                  className="p-1.5 rounded-lg bg-canvas hover:bg-danger/10 border border-line hover:border-danger/30 text-fg-3 hover:text-danger transition-colors"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -442,7 +442,7 @@ export function SupabaseWebhooksView({
                         onClick={() => setDeliveryFilter(f)}
                         className={`px-2.5 py-1 rounded-md font-medium ${
                           deliveryFilter === f
-                            ? 'bg-blue-600 text-white'
+                            ? 'bg-brand-solid text-white'
                             : 'text-fg-3 hover:text-fg'
                         }`}
                       >
@@ -494,10 +494,10 @@ export function SupabaseWebhooksView({
                           <span
                             className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
                               isOk
-                                ? 'bg-success/10 text-success border-emerald-500/30'
+                                ? 'bg-success/10 text-success border-success/30'
                                 : isSsrf
-                                ? 'bg-danger/10 text-danger border-rose-500/30 font-semibold'
-                                : 'bg-warning/10 text-warning border-amber-500/30'
+                                ? 'bg-danger/10 text-danger border-danger/30 font-semibold'
+                                : 'bg-warning/10 text-warning border-warning/30'
                             }`}
                           >
                             {isSsrf ? 'SSRF BLOCKED' : d.status_code ? `HTTP ${d.status_code}` : 'TIMEOUT'}
@@ -554,7 +554,7 @@ export function SupabaseWebhooksView({
 
       {/* Add Webhook Modal */}
       {addModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim backdrop-blur-sm">
           <div className="bg-surface border border-line rounded-xl w-full max-w-lg overflow-hidden shadow-2xl">
             <div className="p-4 border-b border-line flex items-center justify-between">
               <h3 className="text-xs font-medium r text-fg flex items-center gap-2">
@@ -571,7 +571,7 @@ export function SupabaseWebhooksView({
 
             <form onSubmit={handleCreateWebhook} className="p-5 space-y-4">
               {formError && (
-                <div className="p-3 rounded-lg bg-danger/10 border border-rose-500/30 text-danger text-xs flex items-center gap-2">
+                <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-danger text-xs flex items-center gap-2">
                   <ShieldAlert className="w-4 h-4 shrink-0 text-danger" />
                   <span>{formError}</span>
                 </div>
@@ -587,7 +587,7 @@ export function SupabaseWebhooksView({
                   placeholder="e.g. Production n8n CRM Sync"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-canvas border border-line rounded-lg text-fg placeholder-fg-4 focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 text-xs bg-canvas border border-line rounded-lg text-fg placeholder-fg-4 focus:outline-none focus:border-brand"
                 />
               </div>
 
@@ -601,7 +601,7 @@ export function SupabaseWebhooksView({
                   placeholder="https://n8n.yourdomain.com/webhook/..."
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-canvas border border-line rounded-lg text-fg placeholder-fg-4 focus:outline-none focus:border-blue-500 font-mono"
+                  className="w-full px-3 py-2 text-xs bg-canvas border border-line rounded-lg text-fg placeholder-fg-4 focus:outline-none focus:border-brand font-mono"
                 />
                 <span className="text-[10px] text-fg-3 mt-1 block">
                   Loopback, private RFC 1918 subnets, and cloud metadata hostnames are strictly blocked.
@@ -617,7 +617,7 @@ export function SupabaseWebhooksView({
                   placeholder="Leave empty to auto-generate a 48-char hex secret"
                   value={secret}
                   onChange={(e) => setSecret(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-canvas border border-line rounded-lg text-fg placeholder-fg-4 focus:outline-none focus:border-blue-500 font-mono"
+                  className="w-full px-3 py-2 text-xs bg-canvas border border-line rounded-lg text-fg placeholder-fg-4 focus:outline-none focus:border-brand font-mono"
                 />
               </div>
 

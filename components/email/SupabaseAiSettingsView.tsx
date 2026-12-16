@@ -218,7 +218,7 @@ export default function SupabaseAiSettingsView() {
           <span
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium ${
               isCopilotActive
-                ? 'bg-emerald-500/15 text-success border-emerald-500/30'
+                ? 'bg-success/15 text-success border-success/30'
                 : 'bg-surface-3/80 text-fg-3 border-tint/[0.08]'
             }`}
           >
@@ -232,7 +232,7 @@ export default function SupabaseAiSettingsView() {
             disabled={isSaving}
             className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap border transition-colors disabled:opacity-50 ${
               isCopilotActive
-                ? 'bg-warning/10 hover:bg-warning/10 border-amber-500/40 text-warning'
+                ? 'bg-warning/10 hover:bg-warning/10 border-warning/40 text-warning'
                 : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white'
             }`}
           >
@@ -256,8 +256,8 @@ export default function SupabaseAiSettingsView() {
         <div
           className={`p-3 rounded-xl border text-xs flex items-center justify-between ${
             toast.type === 'success'
-              ? 'bg-success/10 border-emerald-500/30 text-success'
-              : 'bg-danger/10 border-rose-500/30 text-danger'
+              ? 'bg-success/10 border-success/30 text-success'
+              : 'bg-danger/10 border-danger/30 text-danger'
           }`}
         >
           <div className="flex items-center gap-2">
@@ -287,7 +287,7 @@ export default function SupabaseAiSettingsView() {
                 value={settings.company_name || ''}
                 onChange={(e) => setSettings({ ...settings, company_name: e.target.value })}
                 placeholder="ScalePods"
-                className="w-full bg-canvas border border-line rounded-xl px-3 py-2 text-xs text-fg placeholder-fg-4 focus:outline-none focus:border-blue-500"
+                className="w-full bg-canvas border border-line rounded-xl px-3 py-2 text-xs text-fg placeholder-fg-4 focus:outline-none focus:border-brand"
               />
             </div>
 
@@ -302,7 +302,7 @@ export default function SupabaseAiSettingsView() {
                   value={settings.booking_link || ''}
                   onChange={(e) => setSettings({ ...settings, booking_link: e.target.value })}
                   placeholder="https://cal.com/your-name/intro"
-                  className="w-full pl-9 pr-3 py-2 text-xs bg-canvas border border-line rounded-xl text-fg placeholder-fg-4 focus:outline-none focus:border-blue-500 font-mono"
+                  className="w-full pl-9 pr-3 py-2 text-xs bg-canvas border border-line rounded-xl text-fg placeholder-fg-4 focus:outline-none focus:border-brand font-mono"
                 />
               </div>
             </div>
@@ -316,7 +316,7 @@ export default function SupabaseAiSettingsView() {
                 value={settings.offer_summary || ''}
                 onChange={(e) => setSettings({ ...settings, offer_summary: e.target.value })}
                 placeholder="Dedicated B2B sales automation engines that warm inboxes, rotate domains, and book qualified demos on autopilot."
-                className="w-full bg-canvas border border-line rounded-xl p-3 text-xs text-fg placeholder-fg-4 focus:outline-none focus:border-blue-500 leading-relaxed font-sans"
+                className="w-full bg-canvas border border-line rounded-xl p-3 text-xs text-fg placeholder-fg-4 focus:outline-none focus:border-brand leading-relaxed font-sans"
               />
             </div>
 
@@ -329,7 +329,7 @@ export default function SupabaseAiSettingsView() {
                 value={settings.tone_guidelines || ''}
                 onChange={(e) => setSettings({ ...settings, tone_guidelines: e.target.value })}
                 placeholder="Concise, helpful, human B2B tone. No fluff."
-                className="w-full bg-canvas border border-line rounded-xl px-3 py-2 text-xs text-fg placeholder-fg-4 focus:outline-none focus:border-blue-500 font-sans"
+                className="w-full bg-canvas border border-line rounded-xl px-3 py-2 text-xs text-fg placeholder-fg-4 focus:outline-none focus:border-brand font-sans"
               />
             </div>
           </div>
@@ -353,7 +353,7 @@ export default function SupabaseAiSettingsView() {
                 }
                 className="sr-only peer"
               />
-              <div className="w-9 h-5 bg-surface-3 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+              <div className="w-9 h-5 bg-surface-3 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-brand-solid"></div>
               <span className="ml-2 text-xs font-medium text-fg-2">
                 {settings.auto_classify_enabled ? 'Active' : 'Disabled'}
               </span>
@@ -412,7 +412,7 @@ export default function SupabaseAiSettingsView() {
               onClick={() => setSettings({ ...settings, auto_reply_mode: 'off' })}
               className={`p-4 rounded-xl border cursor-pointer transition-all ${
                 settings.auto_reply_mode === 'off'
-                  ? 'bg-blue-600/10 border-blue-500 text-fg'
+                  ? 'bg-brand/10 border-brand text-fg'
                   : 'bg-canvas border-line text-fg-3 hover:border-tint/[0.16]'
               }`}
             >
@@ -426,13 +426,13 @@ export default function SupabaseAiSettingsView() {
               onClick={() => setSettings({ ...settings, auto_reply_mode: 'draft_only' })}
               className={`p-4 rounded-xl border cursor-pointer transition-all ${
                 settings.auto_reply_mode === 'draft_only'
-                  ? 'bg-blue-600/10 border-blue-500 text-fg'
+                  ? 'bg-brand/10 border-brand text-fg'
                   : 'bg-canvas border-line text-fg-3 hover:border-tint/[0.16]'
               }`}
             >
               <div className="flex items-center justify-between mb-1">
                 <h3 className="text-xs font-bold text-fg">Draft Only</h3>
-                <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-blue-600/20 text-brand border border-blue-500/30">
+                <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-brand/20 text-brand border border-brand/30">
                   Recommended
                 </span>
               </div>
@@ -460,7 +460,7 @@ export default function SupabaseAiSettingsView() {
 
           {/* Autopilot Safety Warning & Limits */}
           {settings.auto_reply_mode === 'autopilot' && (
-            <div className="p-4 rounded-xl bg-warning/10 border border-amber-500/30 space-y-3">
+            <div className="p-4 rounded-xl bg-warning/10 border border-warning/30 space-y-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-warning">
                 <ShieldAlert className="w-4 h-4" />
                 <span>Autopilot Safety Invariants Enforced</span>
@@ -471,7 +471,7 @@ export default function SupabaseAiSettingsView() {
                 <li>All outgoing emails preserve RFC 2822 <code className="text-warning">In-Reply-To</code> and <code className="text-warning">References</code> headers.</li>
               </ul>
 
-              <div className="pt-2 border-t border-amber-500/20 flex items-center justify-between gap-4">
+              <div className="pt-2 border-t border-warning/20 flex items-center justify-between gap-4">
                 <span className="text-xs font-medium text-fg-2">
                   Max Autopilot Replies Per Thread:
                 </span>
@@ -513,7 +513,7 @@ export default function SupabaseAiSettingsView() {
       <div className="bg-surface border border-line rounded-2xl p-6 space-y-5 mt-6">
         <div className="flex items-center justify-between border-b border-line pb-4">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-blue-500/10 text-brand">
+            <div className="p-2 rounded-lg bg-brand/10 text-brand">
               <Building2 className="w-4 h-4" />
             </div>
             <div>
@@ -542,7 +542,7 @@ export default function SupabaseAiSettingsView() {
               value={memoryForm.business_description}
               onChange={(e) => setMemoryForm({ ...memoryForm, business_description: e.target.value })}
               placeholder="What ScalePods builds, core value proposition, and target market..."
-              className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
+              className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
             />
           </div>
           <div className="space-y-1.5">
@@ -552,7 +552,7 @@ export default function SupabaseAiSettingsView() {
               value={memoryForm.guidance_rules}
               onChange={(e) => setMemoryForm({ ...memoryForm, guidance_rules: e.target.value })}
               placeholder="E.g. Keep cold emails under 90 words, plaintext preferred, soft CTA..."
-              className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
+              className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
             />
           </div>
           <div className="space-y-1.5">
@@ -562,7 +562,7 @@ export default function SupabaseAiSettingsView() {
               value={memoryForm.icpsText}
               onChange={(e) => setMemoryForm({ ...memoryForm, icpsText: e.target.value })}
               placeholder="B2B SaaS Founders (10-100 employees)&#10;VP of Sales at DevTools companies"
-              className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
+              className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
             />
           </div>
           <div className="space-y-1.5">
@@ -572,7 +572,7 @@ export default function SupabaseAiSettingsView() {
               value={memoryForm.caseStudiesText}
               onChange={(e) => setMemoryForm({ ...memoryForm, caseStudiesText: e.target.value })}
               placeholder="Booked 18 enterprise demos in 30 days for SaaS Co."
-              className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
+              className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
             />
           </div>
         </div>
