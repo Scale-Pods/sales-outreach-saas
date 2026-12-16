@@ -61,12 +61,20 @@ export async function POST(request: NextRequest) {
   }
 
   if (!verifyWebhookSignature(rawBody, signature, webhookSecret)) {
+    // Unsigned bodies are untrusted: never reuse the sender's event id (it could overwrite
+    // the record of a real event) and never store their payload. Keep only a small summary.
+    const bodyHash = crypto.createHash('sha256').update(rawBody).digest('hex').slice(0, 24);
     await recordBillingWebhookEvent({
-      razorpayEventId: headerEventId || null,
+      razorpayEventId: `invalid_sig_${bodyHash}`,
       rawBody,
-      eventType: String(parsedForTelemetry?.event || 'invalid_signature'),
+      eventType: 'invalid_signature',
       workspaceId: null,
-      rawPayload: parsedForTelemetry,
+      rawPayload: {
+        claimed_event: String(parsedForTelemetry?.event || '').slice(0, 60) || null,
+        claimed_event_id: headerEventId ? headerEventId.slice(0, 60) : null,
+        body_bytes: Buffer.byteLength(rawBody, 'utf8'),
+        has_signature_header: Boolean(signature),
+      },
       signatureValid: false,
       errorMessage: 'Invalid webhook signature',
     });
