@@ -136,6 +136,10 @@ begin
   for update;
 
   if v_row.monthly_allowance = v_allow then
+    update public.workspace_ai_credits
+    set plan_tier = coalesce(nullif(left(p_plan_key, 32), ''), plan_tier), updated_at = now()
+    where workspace_id = p_workspace_id
+      and plan_tier is distinct from coalesce(nullif(left(p_plan_key, 32), ''), plan_tier);
     return jsonb_build_object('ok', true, 'changed', false, 'monthly_allowance', v_allow, 'balance', v_row.balance);
   end if;
 
