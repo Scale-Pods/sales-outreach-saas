@@ -25,6 +25,7 @@ import {
   Info,
   ChevronDown,
   Users,
+  Mail,
 } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
 import { InfoTooltip } from '@/components/email/ui/Tooltip';
@@ -86,6 +87,26 @@ interface AgentSummary {
   sparkline: Array<{ day: string; runs: number }>;
   updated_at: string;
 }
+
+interface MailboxDeliverabilityItem {
+  account_id: string;
+  email: string;
+  is_active: boolean;
+  sent: number;
+  bounced: number;
+  bounce_rate: number | null;
+  status: 'healthy' | 'warning' | 'critical' | 'paused' | 'not_enough_data' | 'idle';
+  note: string;
+}
+
+const MAILBOX_STATUS_LABEL: Record<MailboxDeliverabilityItem['status'], { label: string; cls: string }> = {
+  critical: { label: 'Pause advised', cls: 'text-danger bg-danger/10 border-danger/30' },
+  warning: { label: 'Watch', cls: 'text-warning bg-warning/10 border-amber-500/30' },
+  healthy: { label: 'Healthy', cls: 'text-success bg-success/10 border-emerald-500/30' },
+  paused: { label: 'Paused', cls: 'text-fg-3 bg-surface-3 border-tint/[0.1]' },
+  not_enough_data: { label: 'Too early', cls: 'text-fg-3 bg-surface-3 border-tint/[0.1]' },
+  idle: { label: 'Not sending', cls: 'text-fg-3 bg-surface-3 border-tint/[0.1]' },
+};
 
 interface DeliverabilityCycleItem {
   id: string;
@@ -269,6 +290,8 @@ export function SupabaseAgentsView() {
   const [kbFiles, setKbFiles] = useState<KbFileItem[]>([]);
   const [runs, setRuns] = useState<AgentRunItem[]>([]);
   const [delivCycles, setDelivCycles] = useState<DeliverabilityCycleItem[]>([]);
+  const [delivMailboxes, setDelivMailboxes] = useState<MailboxDeliverabilityItem[]>([]);
+  const [delivTrend, setDelivTrend] = useState<{ direction: 'up' | 'down' | 'flat'; text: string } | null>(null);
   const [delivRecs, setDelivRecs] = useState<DeliverabilityRecItem[]>([]);
   const [isRunningDelivCheck, setIsRunningDelivCheck] = useState(false);
   const [resolvingRecId, setResolvingRecId] = useState<string | null>(null);
@@ -349,6 +372,8 @@ export function SupabaseAgentsView() {
         setRuns(data.runs || []);
         setDelivCycles(data.deliverability_cycles || []);
         setDelivRecs(data.deliverability_recommendations || []);
+        setDelivMailboxes(Array.isArray(data.deliverability_mailboxes) ? data.deliverability_mailboxes : []);
+        setDelivTrend(data.deliverability_trend || null);
       } else {
         showToast('error', data.error || 'Failed loading agent details');
       }
@@ -764,6 +789,17 @@ export function SupabaseAgentsView() {
                           {delivCycles[0]?.health_score ?? 100}/100
                         </strong>
                       </span>
+                      {delivTrend && (
+                        <span
+                          className={`text-[11px] ${
+                            delivTrend.direction === 'up' ? 'text-success' : delivTrend.direction === 'down' ? 'text-danger' : 'text-fg-3'
+                          }`}
+                          title={delivTrend.text}
+                        >
+                          <span aria-hidden="true">{delivTrend.direction === 'up' ? '▲' : delivTrend.direction === 'down' ? '▼' : '='} </span>
+                          {delivTrend.text}
+                        </span>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -973,6 +1009,56 @@ export function SupabaseAgentsView() {
                               </div>
                             </div>
                           ))}
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Per-mailbox bounce view (last 30 days, worst first) */}
+                  <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                    <div className="text-xs font-semibold text-fg flex items-center gap-2">
+                      <Mail className="w-3.5 h-3.5 text-brand" />
+                      Mailboxes, last 30 days
+                      <InfoTooltip content="Emails sent and bounced per inbox. Under 3% bounced is healthy; over 5% can hurt your domain. An inbox needs at least 10 sends before it's judged." />
+                    </div>
+                    {delivMailboxes.length === 0 ? (
+                      <div className="p-4 rounded-lg bg-surface-2 border border-tint/[0.06] text-xs text-fg-3 text-center">
+                        No sending inboxes connected yet.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto max-h-[360px] overflow-y-auto">
+                        <table className="w-full text-xs">
+                          <thead className="text-[11px] text-fg-3 text-left">
+                            <tr>
+                              <th className="py-1.5 pr-2 font-medium">Inbox</th>
+                              <th className="py-1.5 px-2 font-medium text-right">Sent</th>
+                              <th className="py-1.5 px-2 font-medium text-right">Bounced</th>
+                              <th className="py-1.5 pl-2 font-medium">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {delivMailboxes.map((m) => {
+                              const st = MAILBOX_STATUS_LABEL[m.status] || MAILBOX_STATUS_LABEL.idle;
+                              return (
+                                <tr key={m.account_id} className="border-t border-tint/[0.06] align-top">
+                                  <td className="py-2 pr-2">
+                                    <div className="text-fg truncate max-w-[220px]" title={m.email}>{m.email}</div>
+                                    <div className="text-[11px] text-fg-3 mt-0.5">{m.note}</div>
+                                  </td>
+                                  <td className="py-2 px-2 text-right tabular-nums">{m.sent}</td>
+                                  <td className="py-2 px-2 text-right tabular-nums">
+                                    {m.bounced}
+                                    {m.bounce_rate !== null && m.sent > 0 && (
+                                      <span className="text-fg-3"> ({(m.bounce_rate * 100).toFixed(1)}%)</span>
+                                    )}
+                                  </td>
+                                  <td className="py-2 pl-2">
+                                    <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] whitespace-nowrap ${st.cls}`}>{st.label}</span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
                       </div>
                     )}
                   </section>
