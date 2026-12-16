@@ -2339,7 +2339,6 @@ export function SupabaseCampaignsView({
                         const tier =
                           copyAuditMeta?.readiness_tier ??
                           (score >= 75 ? 'Primary Ready' : score >= 50 ? 'Needs Review' : 'At Risk');
-                        const modelLabel = copyAuditMeta?.model || 'gemini-decision-1';
                         const badgeClass =
                           score >= 75
                             ? 'bg-success/10 border-emerald-500/30 text-success'
@@ -2348,7 +2347,7 @@ export function SupabaseCampaignsView({
                             : 'bg-danger/10 border-rose-500/30 text-danger';
                         return (
                           <span className={`px-2 py-0.5 rounded text-[10px] font-mono border ${badgeClass}`}>
-                            {score}/100 {tier} · {modelLabel}
+                            {score}/100 {tier} · AI check
                           </span>
                         );
                       })()}
@@ -4213,7 +4212,7 @@ export function SupabaseCampaignsView({
                         <span>Min Gap (sec)</span>
                         <InfoTooltip
                           label="Minimum sending gap"
-                          content="Minimum cooldown seconds between sends from the same inbox."
+                          content="The shortest wait, in seconds, between two emails sent from the same mailbox. Longer gaps look more like a real person typing."
                         />
                       </label>
                       <input
@@ -4236,7 +4235,7 @@ export function SupabaseCampaignsView({
                         <span>Max Gap (sec)</span>
                         <InfoTooltip
                           label="Maximum delay between sends"
-                          content="Upper spacing cap used alongside min delay when pacing sends."
+                          content="The longest wait, in seconds, between two emails from the same mailbox. Each gap is picked somewhere between the minimum and this."
                         />
                       </label>
                       <input
@@ -4259,7 +4258,7 @@ export function SupabaseCampaignsView({
                         <span>Random Jitter (sec)</span>
                         <InfoTooltip
                           label="Random jitter seconds"
-                          content="Extra randomized cooldown added to prevent robotic burst sending patterns."
+                          content="Adds a little random extra wait so emails don't go out on a fixed rhythm, which spam filters notice."
                         />
                       </label>
                       <input
@@ -4285,7 +4284,7 @@ export function SupabaseCampaignsView({
                         <span>Campaign Daily Limit</span>
                         <InfoTooltip
                           label="Campaign daily send cap"
-                          content="Optional max emails per calendar day across all inboxes for this campaign (evaluated in campaign timezone)."
+                          content="Optional cap on how many emails this campaign sends per day, across all its mailboxes. The day follows the campaign's time zone."
                         />
                       </label>
                       <input
@@ -4310,7 +4309,7 @@ export function SupabaseCampaignsView({
                         <span>Start Date (Optional)</span>
                         <InfoTooltip
                           label="Campaign start date"
-                          content="Earliest local calendar date (in campaign timezone) that this campaign may dispatch."
+                          content="The campaign won't send anything before this date (in the campaign's time zone)."
                         />
                       </label>
                       <input
@@ -4331,7 +4330,7 @@ export function SupabaseCampaignsView({
                         <span>End Date (Optional)</span>
                         <InfoTooltip
                           label="Campaign end date"
-                          content="Last local calendar date (in campaign timezone) that this campaign may dispatch."
+                          content="The campaign stops sending after this date (in the campaign's time zone)."
                         />
                       </label>
                       <input
@@ -4414,7 +4413,7 @@ export function SupabaseCampaignsView({
                 </div>
               </details>
 
-              {/* 3. Auto-Suppression & Reply Rules (gemini-decision-1) (Collapsed) */}
+              {/* 3. Auto-Suppression & Reply Rules (AI reply sorting) (Collapsed) */}
               <details className="sp-accordion rounded-xl border border-tint/[0.08] bg-surface overflow-hidden">
                 <summary className="px-4 sm:px-5 py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -4423,12 +4422,12 @@ export function SupabaseCampaignsView({
                     <span className="text-xs font-medium text-fg r truncate">
                       Auto-Suppression &amp; Reply Rules
                     </span>
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 border border-emerald-500/25 text-success hidden sm:inline">
-                      gemini-decision-1
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-500/10 border border-emerald-500/25 text-success hidden sm:inline">
+                      AI sorted
                     </span>
                   </div>
                   <span className="text-[11px] font-mono text-fg-2 px-2.5 py-0.5 rounded-md bg-surface-2 border border-tint/[0.08] whitespace-nowrap shrink-0 tabular-nums">
-                    {autoSuppressList.length} trigger{autoSuppressList.length === 1 ? '' : 's'} · DNC{' '}
+                    {autoSuppressList.length} trigger{autoSuppressList.length === 1 ? '' : 's'} · Blocklist{' '}
                     {currentCampaign.auto_blocklist_on_suppress !== false ? 'On' : 'Off'}
                   </span>
                 </summary>
@@ -4441,7 +4440,7 @@ export function SupabaseCampaignsView({
                       </span>
                       <InfoTooltip
                         label="Auto-suppress CRM statuses"
-                        content="Whenever an incoming reply in this campaign is classified under any checked status, future scheduled steps are cancelled immediately."
+                        content="When someone's reply is sorted into one of the ticked types, their remaining follow-ups are cancelled straight away."
                       />
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -4499,7 +4498,7 @@ export function SupabaseCampaignsView({
                       </span>
                       <InfoTooltip
                         label="Auto DNC blocklist"
-                        content="Upserts the lead's email into global_blocklist with reason auto_suppressed_by_gemini_decision_1 so all workspace campaigns block future sends."
+                        content="Adds this person to your workspace blocklist, so none of your campaigns email them again."
                       />
                     </div>
                   </div>
@@ -4529,7 +4528,7 @@ export function SupabaseCampaignsView({
                       </span>
                       <InfoTooltip
                         label="Stop on auto-reply"
-                        content="Cancels remaining cold touches when an Out of Office or automated mailbox responder is detected by gemini-decision-1."
+                        content="Stops the remaining follow-ups when the AI spots an out-of-office or other automatic reply."
                       />
                     </div>
                   </div>
@@ -4559,7 +4558,7 @@ export function SupabaseCampaignsView({
                       </span>
                       <InfoTooltip
                         label="Stop company on reply"
-                        content="Pauses sibling prospects sharing the same corporate domain in this campaign when one contact replies (free webmail domains like gmail.com are ignored)."
+                        content="When one person at a company replies, pauses emails to their colleagues at the same company in this campaign. Personal addresses like gmail.com are not grouped."
                       />
                     </div>
                   </div>
@@ -4733,7 +4732,7 @@ export function SupabaseCampaignsView({
                     </span>
                     <InfoTooltip
                       label="Stop on reply"
-                      content="Immediately removes a lead from further scheduled follow-ups the moment their reply is detected."
+                      content="As soon as someone replies, they get no more follow-ups from this campaign."
                     />
                   </div>
 
@@ -4761,7 +4760,7 @@ export function SupabaseCampaignsView({
                     </span>
                     <InfoTooltip
                       label="Physical address footer"
-                      content="Appends your Workspace Legal Mailing Address (configured in Settings -> Account & Profile) and unsubscribe link to outbound messages."
+                      content="Adds your business postal address (set in Settings, Account & Profile) and an unsubscribe link to every email. Many countries' anti-spam laws require both."
                     />
                   </div>
 
@@ -4789,7 +4788,7 @@ export function SupabaseCampaignsView({
                     </span>
                     <InfoTooltip
                       label="Open tracking"
-                      content="Inserts an invisible 1x1 tracking pixel into HTML messages to record open telemetry."
+                      content="Adds a tiny invisible image so you can see who opened. It can slightly hurt inbox placement, and open counts are only a rough guide."
                     />
                   </div>
 
@@ -4817,7 +4816,7 @@ export function SupabaseCampaignsView({
                     </span>
                     <InfoTooltip
                       label="Click tracking"
-                      content="Rewrites URLs through your tracking domain to capture clicks. Turning this off maximizes cold Primary Inbox placement."
+                      content="Routes links through your tracking domain so you can see who clicked. Leaving it off helps first emails reach the main inbox."
                     />
                   </div>
 
@@ -4845,7 +4844,7 @@ export function SupabaseCampaignsView({
                     </span>
                     <InfoTooltip
                       label="First touch plaintext"
-                      content="Strips HTML, pixels, and link tracking from Step 1 so your initial email lands in Primary Inbox like a 1-to-1 message."
+                      content="Sends your first email as plain text with no tracking, so it looks like a normal one-to-one email and is more likely to reach the main inbox."
                     />
                   </div>
 
@@ -4874,7 +4873,7 @@ export function SupabaseCampaignsView({
                       </span>
                       <InfoTooltip
                         label="High bounce guard"
-                        content="Automatically pauses the campaign and logs a safeguard alert if hard bounces exceed your percentage threshold."
+                        content="Pauses the campaign and warns you if too many emails bounce (go to addresses that don't exist). This protects your sending reputation."
                       />
                     </div>
 
@@ -4971,7 +4970,7 @@ export function SupabaseCampaignsView({
                     </span>
                     <InfoTooltip
                       label="ESP Matching"
-                      content="Prefers matching sender mailboxes to recipient MX providers for higher Primary Inbox placement, falling back gracefully if needed."
+                      content="Sends Gmail users from a Google mailbox and Outlook users from a Microsoft mailbox where possible, which tends to land better. Falls back to any mailbox if needed."
                     />
                   </div>
 
@@ -4999,7 +4998,7 @@ export function SupabaseCampaignsView({
                     </span>
                     <InfoTooltip
                       label="Skip invalid leads"
-                      content="Automatically skips addresses verified invalid (missing MX) or disposable domains before Step 1 dispatch."
+                      content="Skips addresses that checked as invalid or as throwaway emails before the first email goes out, to keep bounces low."
                     />
                   </div>
 
@@ -5027,7 +5026,7 @@ export function SupabaseCampaignsView({
                     </span>
                     <InfoTooltip
                       label="Cross-campaign deduplication"
-                      content="Prevents double-emailing the same contact across active campaigns inside this workspace."
+                      content="Stops the same person being emailed by two of your active campaigns at once."
                     />
                   </div>
                 </div>
