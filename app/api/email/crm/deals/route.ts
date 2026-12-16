@@ -29,13 +29,30 @@ export async function GET(request: NextRequest) {
     const sort = request.nextUrl.searchParams.get('sort')?.trim() || 'newest';
     const includeExtras = request.nextUrl.searchParams.get('include') === 'all';
 
+    // Owner: 'me', 'unassigned' or a teammate's user id. Campaign: a campaign id;
+    // deals link to a campaign through the campaign lead they came from.
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const ownerParam = request.nextUrl.searchParams.get('owner')?.trim() || 'all';
+    const campaignParam = request.nextUrl.searchParams.get('campaign')?.trim() || 'all';
+    const campaignFilter = UUID_RE.test(campaignParam) ? campaignParam : null;
+
     let dealsQuery = admin
       .from('crm_deals')
-      .select('*')
+      .select(campaignFilter ? '*, campaign_leads!inner(campaign_id)' : '*')
       .eq('workspace_id', workspace.id);
 
     if (stage !== 'all' && CRM_DEAL_STAGES.includes(stage as CrmDealStage)) {
       dealsQuery = dealsQuery.eq('stage', stage);
+    }
+    if (ownerParam === 'me') {
+      dealsQuery = dealsQuery.eq('owner_user_id', user.id);
+    } else if (ownerParam === 'unassigned') {
+      dealsQuery = dealsQuery.is('owner_user_id', null);
+    } else if (UUID_RE.test(ownerParam)) {
+      dealsQuery = dealsQuery.eq('owner_user_id', ownerParam);
+    }
+    if (campaignFilter) {
+      dealsQuery = dealsQuery.eq('campaign_leads.campaign_id', campaignFilter);
     }
 
     if (sort === 'oldest') {
@@ -56,7 +73,7 @@ export async function GET(request: NextRequest) {
 
     dealsQuery = dealsQuery.limit(500);
 
-    const [dealsRes, allTasksRes, leadsRes] = await Promise.all([
+    const [dealsRes, allTasksRes, leadsRes, campaignsRes] = await Promise.all([
       dealsQuery,
       admin
         .from('crm_tasks')
@@ -78,6 +95,14 @@ export async function GET(request: NextRequest) {
             .order('created_at', { ascending: false })
             .limit(200)
         : Promise.resolve({ data: [] as any[] }),
+      includeExtras
+        ? admin
+            .from('campaigns')
+            .select('id, name')
+            .eq('workspace_id', workspace.id)
+            .order('created_at', { ascending: false })
+            .limit(200)
+        : Promise.resolve({ data: [] as any[] }),
     ]);
 
     if (dealsRes.error) {
@@ -90,7 +115,7 @@ export async function GET(request: NextRequest) {
       openTaskCountByDeal.set(t.deal_id, (openTaskCountByDeal.get(t.deal_id) || 0) + 1);
     }
 
-    let deals = (dealsRes.data || []).map((d: any) => ({
+    let deals = (dealsRes.data || []).map(({ campaign_leads: _joined, ...d }: any) => ({
       ...d,
       value_cents: Number(d.value_cents || 0),
       open_tasks_count: openTaskCountByDeal.get(d.id) || 0,
@@ -162,6 +187,7 @@ export async function GET(request: NextRequest) {
       deals,
       tasks,
       crm_leads: crmLeads,
+      campaign_options: (campaignsRes.data || []).map((c: any) => ({ id: c.id, name: c.name || 'Untitled campaign' })),
       summary: {
         ...pipeline,
         open_tasks: openTasks.length,

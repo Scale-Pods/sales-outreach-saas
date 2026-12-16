@@ -30,6 +30,7 @@ import {
   AlertCircle,
   Download,
   Ban,
+  Megaphone,
 } from 'lucide-react';
 
 import { ConfirmDialog, CardGridSkeleton, TableSkeleton, PlanFeatureGateCard, Checkbox, InfoHoverCard } from '@/components/email/ui';
@@ -258,6 +259,9 @@ export function SupabaseCrmView() {
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'highest_value' | 'lowest_value'>('newest');
+  const [ownerFilter, setOwnerFilter] = useState<string>('all');
+  const [dealCampaignFilter, setDealCampaignFilter] = useState<string>('all');
+  const [campaignOptions, setCampaignOptions] = useState<Array<{ id: string; name: string }>>([]);
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
   const [draggedDealId, setDraggedDealId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -348,6 +352,8 @@ export function SupabaseCrmView() {
       if (search.trim()) params.set('search', search.trim());
       if (stageFilter !== 'all') params.set('stage', stageFilter);
       if (sortBy !== 'newest') params.set('sort', sortBy);
+      if (ownerFilter !== 'all') params.set('owner', ownerFilter);
+      if (dealCampaignFilter !== 'all') params.set('campaign', dealCampaignFilter);
 
       const url = `/api/email/crm/deals?${params.toString()}`;
       if (force) {
@@ -363,6 +369,7 @@ export function SupabaseCrmView() {
         setDeals(data.deals || []);
         setAllTasks(data.tasks || []);
         setCrmLeads(data.crm_leads || []);
+        if (Array.isArray(data.campaign_options)) setCampaignOptions(data.campaign_options);
         if (data.summary) setSummary((cur) => ({ ...cur, ...data.summary }));
       }
     } catch (err: any) {
@@ -371,7 +378,7 @@ export function SupabaseCrmView() {
     } finally {
       setLoading(false);
     }
-  }, [search, stageFilter, sortBy]);
+  }, [search, stageFilter, sortBy, ownerFilter, dealCampaignFilter]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -986,6 +993,44 @@ export function SupabaseCrmView() {
 
           {crmSubTab === 'opportunities' && (
             <>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg-2 max-w-[175px] min-w-0">
+                <User className="w-3.5 h-3.5 text-fg-3 shrink-0" />
+                <select
+                  value={ownerFilter}
+                  onChange={(e) => setOwnerFilter(e.target.value)}
+                  aria-label="Filter deals by owner"
+                  title="Show deals owned by you, a teammate, or no one"
+                  className="min-w-0 flex-1 bg-transparent text-xs text-fg focus:outline-none cursor-pointer truncate pr-4"
+                >
+                  <option value="all" className="bg-surface">All owners</option>
+                  <option value="me" className="bg-surface">My deals</option>
+                  <option value="unassigned" className="bg-surface">No owner</option>
+                  {teamMembers.map((m) => (
+                    <option key={m.user_id} value={m.user_id} className="bg-surface">
+                      {m.email}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {campaignOptions.length > 0 && (
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg-2 max-w-[200px] min-w-0">
+                  <Megaphone className="w-3.5 h-3.5 text-fg-3 shrink-0" />
+                  <select
+                    value={dealCampaignFilter}
+                    onChange={(e) => setDealCampaignFilter(e.target.value)}
+                    aria-label="Filter deals by campaign"
+                    title="Show deals that came from one campaign"
+                    className="min-w-0 flex-1 bg-transparent text-xs text-fg focus:outline-none cursor-pointer truncate pr-4"
+                  >
+                    <option value="all" className="bg-surface">All campaigns</option>
+                    {campaignOptions.map((c) => (
+                      <option key={c.id} value={c.id} className="bg-surface">
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg-2 max-w-[175px] min-w-0">
                 <ArrowUpDown className="w-3.5 h-3.5 text-fg-3 shrink-0" />
                 <select

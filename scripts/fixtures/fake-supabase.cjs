@@ -26,7 +26,9 @@ function createFakeSupabase(seed = {}, rpcHandlers = {}) {
     return a < b ? -1 : a > b ? 1 : 0;
   };
   const test = (row, col, op, val) => {
-    const v = row[col];
+    const v = String(col).includes('.')
+      ? String(col).split('.').reduce((o, k) => (o == null ? undefined : o[k]), row)
+      : row[col];
     switch (op) {
       case 'eq': return v === val || (v != null && val != null && String(v) === String(val));
       case 'neq': return !(v === val || String(v) === String(val));
@@ -46,7 +48,8 @@ function createFakeSupabase(seed = {}, rpcHandlers = {}) {
     const b = {
       select(cols, opts = {}) {
         if (st.mode !== 'select') st.returning = true;
-        st.embeds = [...String(cols || '').matchAll(/(\w+)\(\*\)/g)].map((m) => m[1]);
+        // Embeds like rel(*), rel(a, b) or rel!inner(a); joined by <rel minus s>_id.
+        st.embeds = [...String(cols || '').matchAll(/(\w+)(!inner)?\(([^()]*)\)/g)].map((m) => ({ rel: m[1], inner: !!m[2] }));
         st.count = opts.count || null; st.head = !!opts.head; return b;
       },
       eq(c, v) { st.filters.push((r) => test(r, c, 'eq', v)); return b; },
@@ -82,20 +85,23 @@ function createFakeSupabase(seed = {}, rpcHandlers = {}) {
       delete() { st.mode = 'delete'; return b; },
       then(resolve, reject) { try { resolve(run()); } catch (e) { reject ? reject(e) : resolve({ data: null, error: { message: e.message } }); } },
     };
-    function matches() { return table(name).filter((r) => st.filters.every((f) => f(r))); }
-    function embed(rows) {
-      if (!st.embeds || st.embeds.length === 0) return rows;
-      return rows.map((r) => {
-        const out = { ...r };
-        for (const rel of st.embeds) {
-          const fk = rel.replace(/s$/, '') + '_id';
-          out[rel] = (tables[rel] || []).find((x) => String(x.id) === String(r[fk])) || null;
-        }
-        return out;
-      });
+    function embedRow(r) {
+      if (!st.embeds || st.embeds.length === 0) return r;
+      const out = { ...r };
+      for (const { rel } of st.embeds) {
+        const fk = rel.replace(/s$/, '') + '_id';
+        out[rel] = (tables[rel] || []).find((x) => String(x.id) === String(r[fk])) || null;
+      }
+      return out;
+    }
+    function matches() {
+      if (st.mode !== 'select') return table(name).filter((r) => st.filters.every((f) => f(r)));
+      return table(name)
+        .map(embedRow)
+        .filter((r) => (st.embeds || []).every((e) => !e.inner || r[e.rel]))
+        .filter((r) => st.filters.every((f) => f(r)));
     }
     function shape(rows) {
-      rows = embed(rows);
       if (st.single) {
         if (rows.length === 0) return st.single === 'single' ? { data: null, error: { message: 'no rows', code: 'PGRST116' } } : { data: null, error: null };
         return { data: { ...rows[0] }, error: null };
