@@ -372,6 +372,42 @@ async function findContactedCampaignLeadByEmail(
   return pickContactedCandidate(candidates || [], opts);
 }
 
+export const GMAIL_HISTORY_MAX_PAGES = 5;
+
+export interface GmailHistoryRecord {
+  id: string;
+  messageIds: string[];
+}
+
+/**
+ * Picks which new Gmail messages to process this sync and where the next sync
+ * should start. Whole history records are taken in order until the cap; when
+ * anything is left (more records here or more pages on the server) the cursor
+ * stops at the last record taken, so nothing is skipped.
+ */
+export function selectGmailHistoryBatch(
+  records: GmailHistoryRecord[],
+  opts: { maxMessages: number; moreOnServer: boolean; mailboxHistoryId?: string | null }
+): { messageIds: string[]; resumeHistoryId: string | null; truncated: boolean } {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  let lastTaken: string | null = null;
+  let taken = 0;
+  for (const rec of records) {
+    const fresh = rec.messageIds.filter((id) => !seen.has(id));
+    if (ids.length > 0 && ids.length + fresh.length > opts.maxMessages) break;
+    for (const id of fresh) {
+      seen.add(id);
+      ids.push(id);
+    }
+    lastTaken = rec.id;
+    taken++;
+  }
+  const truncated = opts.moreOnServer || taken < records.length;
+  if (truncated) return { messageIds: ids, resumeHistoryId: lastTaken, truncated };
+  return { messageIds: ids, resumeHistoryId: opts.mailboxHistoryId || lastTaken, truncated };
+}
+
 /**
  * Finds a matching campaign_lead row in the workspace for incoming message headers.
  * Priority: 1) In-Reply-To / References Message-ID, 2) Thread-ID, 3) Normalized Subject + Prospect Email, 4) Bounce snippet email.
@@ -1582,6 +1618,8 @@ export async function runSupabaseReplySync(options?: {
               try {
                 let pageToken: string | undefined = undefined;
                 let pagesFetched = 0;
+                let mailboxHistoryId: string | undefined = undefined;
+                const records: GmailHistoryRecord[] = [];
                 do {
                   const histRes: any = await gmail.users.history.list({
                     userId: 'me',
@@ -1590,22 +1628,27 @@ export async function runSupabaseReplySync(options?: {
                     maxResults: 100,
                     pageToken,
                   });
-                  if (histRes.data.historyId) {
-                    latestHistoryIdFromHistory = histRes.data.historyId;
-                    if (!gmailBackfill) newHistoryId = histRes.data.historyId;
-                  }
-                  if (histRes.data.history) {
-                    for (const h of histRes.data.history) {
-                      if (h.messagesAdded) {
-                        for (const ma of h.messagesAdded) {
-                          if (ma.message?.id) messageIdsSet.add(ma.message.id);
-                        }
-                      }
-                    }
+                  if (histRes.data.historyId) mailboxHistoryId = histRes.data.historyId;
+                  for (const h of histRes.data.history || []) {
+                    const ids = (h.messagesAdded || [])
+                      .map((ma: any) => ma.message?.id)
+                      .filter(Boolean) as string[];
+                    if (h.id) records.push({ id: String(h.id), messageIds: ids });
                   }
                   pageToken = histRes.data.nextPageToken || undefined;
                   pagesFetched++;
-                } while (pageToken && pagesFetched < 5);
+                } while (pageToken && pagesFetched < GMAIL_HISTORY_MAX_PAGES);
+
+                // Busy inboxes: take a bounded batch and remember where it stopped, so
+                // the next sync picks up the rest instead of jumping past it.
+                const batch = selectGmailHistoryBatch(records, {
+                  maxMessages: Math.max(limit * 4, 100),
+                  moreOnServer: Boolean(pageToken),
+                  mailboxHistoryId,
+                });
+                for (const id of batch.messageIds) messageIdsSet.add(id);
+                latestHistoryIdFromHistory = batch.resumeHistoryId || undefined;
+                if (!gmailBackfill && batch.resumeHistoryId) newHistoryId = batch.resumeHistoryId;
               } catch (histErr: any) {
                 if (classifyTransportError(histErr) === 'oauth_unauthorized_401') {
                   throw histErr;
