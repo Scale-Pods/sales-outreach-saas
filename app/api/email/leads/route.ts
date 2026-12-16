@@ -133,11 +133,7 @@ export async function GET(request: NextRequest) {
           sent_at,
           replied_at,
           bounced_at,
-          unsubscribed_at,
-          email_tracking_events (
-            event_type,
-            is_bot
-          )
+          unsubscribed_at
         )
       `;
 
@@ -159,9 +155,10 @@ export async function GET(request: NextRequest) {
         queryInChunks(
           filterLeadIds,
           async (chunk) => {
+            // Only the sort keys here; full rows are loaded for the visible page below.
             let q = supabase
               .from('leads')
-              .select(selectCols)
+              .select('id, created_at')
               .eq('workspace_id', workspace.id)
               .in('id', chunk);
             if (espType !== 'all') q = q.eq('esp_type', espType);
@@ -184,7 +181,21 @@ export async function GET(request: NextRequest) {
         return tDiff !== 0 ? tDiff : String(b.id).localeCompare(String(a.id));
       });
       totalCount = allMatching.length;
-      rows = allMatching.slice(offset, offset + limit);
+      const pageIds = allMatching.slice(offset, offset + limit).map((r: any) => r.id);
+      if (pageIds.length > 0) {
+        const { data: pageRows, error: pageErr } = await supabase
+          .from('leads')
+          .select(selectCols)
+          .eq('workspace_id', workspace.id)
+          .in('id', pageIds);
+        if (pageErr) {
+          return safeApiError(pageErr, { service: 'leads', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+        }
+        const byId = new Map(((pageRows as any[]) || []).map((r: any) => [r.id, r]));
+        rows = pageIds.map((id) => byId.get(id)).filter(Boolean);
+      } else {
+        rows = [];
+      }
     } else {
       const hasFilters =
         dated ||
@@ -226,19 +237,13 @@ export async function GET(request: NextRequest) {
       totalCount = hasFilters ? (leadsRes.count ?? rows.length) : (quota?.current_leads ?? rows.length);
     }
 
-    const openedClIds = new Set<string>();
-    const clickedClIds = new Set<string>();
+    // Opened/clicked flags for this page only, computed in Postgres (migration 054).
+    const pageClIds: string[] = [];
     for (const l of rows || []) {
       const clList = Array.isArray((l as any).campaign_leads) ? (l as any).campaign_leads : [];
-      for (const cl of clList) {
-        const evs = Array.isArray(cl.email_tracking_events) ? cl.email_tracking_events : [];
-        for (const ev of evs) {
-          if (ev.is_bot) continue;
-          if (ev.event_type === 'open') openedClIds.add(cl.id);
-          if (ev.event_type === 'click') clickedClIds.add(cl.id);
-        }
-      }
+      for (const cl of clList) if (cl?.id) pageClIds.push(cl.id);
     }
+    const { openedClIds, clickedClIds } = await loadCampaignLeadEngagement(supabase, pageClIds);
 
     const pageLookupKeys = Array.from(
       new Set(
@@ -536,4 +541,43 @@ export async function POST(request: NextRequest) {
     if (wsErr) return wsErr;
     return safeApiError(err, { service: 'leads', action: 'handler_error', fallbackMessage: 'Failed to import leads', request });
   }
+}
+
+async function loadCampaignLeadEngagement(
+  supabase: any,
+  campaignLeadIds: string[]
+): Promise<{ openedClIds: Set<string>; clickedClIds: Set<string> }> {
+  const openedClIds = new Set<string>();
+  const clickedClIds = new Set<string>();
+  if (campaignLeadIds.length === 0) return { openedClIds, clickedClIds };
+
+  const rpc = await supabase.rpc('campaign_lead_engagement', { p_campaign_lead_ids: campaignLeadIds });
+  if (!rpc.error) {
+    for (const r of (rpc.data || []) as any[]) {
+      if (r.opened) openedClIds.add(r.campaign_lead_id);
+      if (r.clicked) clickedClIds.add(r.campaign_lead_id);
+    }
+    return { openedClIds, clickedClIds };
+  }
+
+  // Migration 054 not applied yet: read the events (bounded per chunk).
+  await queryInChunks(
+    campaignLeadIds,
+    async (chunk) => {
+      const { data } = await supabase
+        .from('email_tracking_events')
+        .select('campaign_lead_id, event_type')
+        .in('campaign_lead_id', chunk)
+        .eq('is_bot', false)
+        .in('event_type', ['open', 'click'])
+        .limit(1000);
+      for (const ev of (data || []) as any[]) {
+        if (ev.event_type === 'open') openedClIds.add(ev.campaign_lead_id);
+        if (ev.event_type === 'click') clickedClIds.add(ev.campaign_lead_id);
+      }
+      return [];
+    },
+    { chunkSize: 100, concurrency: 4 }
+  );
+  return { openedClIds, clickedClIds };
 }

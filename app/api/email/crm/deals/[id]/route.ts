@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { ilikeExact } from '@/lib/email/postgrest-filter';
+import { escapeLikePattern, ilikeExact } from '@/lib/email/postgrest-filter';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
@@ -90,7 +90,7 @@ export async function GET(
             .from('leads')
             .select('id, email, first_name, last_name, job_title')
             .eq('workspace_id', workspace.id)
-            .ilike('email', `%@${emailDomain}`)
+            .ilike('email', `%@${escapeLikePattern(emailDomain)}`)
             .limit(12)
         : Promise.resolve({ data: [] as any[] }),
     ]);
