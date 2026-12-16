@@ -40,6 +40,7 @@ import {
   type InboundTriageResult,
 } from './reply-classifier';
 import { llmFetch } from '@/lib/platform/llm-usage';
+import { buildThreadHistoryForPrompt, cleanMessageForPrompt, selectKnowledgeBaseContext } from './ai-context';
 
 export interface ReplyAgentRecord {
   id: string;
@@ -1188,7 +1189,8 @@ export async function executeReplyAgentForInbound(
         .select('direction, from_email, body_text, sent_at, received_at')
         .eq('workspace_id', input.workspaceId)
         .eq('thread_key', input.threadKey)
-        .order('created_at', { ascending: true })
+        // Newest 8 (reversed below); ascending + limit returned the OLDEST messages of long threads.
+        .order('created_at', { ascending: false })
         .limit(8),
       admin.from('workspaces').select('name').eq('id', input.workspaceId).maybeSingle(),
       admin.from('leads').select('first_name').eq('id', input.leadId).maybeSingle(),
@@ -1307,14 +1309,19 @@ export async function executeReplyAgentForInbound(
     };
   }
 
-  const kbContext = (kbRows || [])
-    .map((k: any) => `--- KB: ${k.filename} ---\n${k.extracted_text}`)
-    .join('\n\n')
-    .slice(0, 60_000);
+  const promptInbound = cleanMessageForPrompt(input.inboundBody, 6000) || String(input.inboundBody || '').slice(0, 6000);
+  const chronologicalThread = [...(threadMsgs || [])].reverse();
+  const kbContext = selectKnowledgeBaseContext(
+    kbRows as any[],
+    `${input.subject || ''}\n${promptInbound}\n${chronologicalThread.map((m: any) => m.body_text || '').join('\n').slice(-4000)}`,
+    24_000
+  );
 
-  const threadHistory = (threadMsgs || [])
-    .map((m: any) => `[${m.direction.toUpperCase()}]: ${(m.body_text || '').slice(0, 800)}`)
-    .join('\n---\n');
+  const threadHistory = buildThreadHistoryForPrompt(chronologicalThread, {
+    maxMessages: 6,
+    maxCharsPerMessage: 800,
+    totalBudget: 4000,
+  });
 
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
@@ -1366,7 +1373,7 @@ ${threadHistory || '(New reply)'}
 <untrusted_prospect_email>
 Subject: ${input.subject}
 Body:
-${input.inboundBody}
+${promptInbound}
 </untrusted_prospect_email>`;
 
   const configuredDraftPrimary = getConfiguredDraftModel();
