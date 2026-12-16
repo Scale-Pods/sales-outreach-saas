@@ -27,10 +27,12 @@ import {
   ShieldAlert,
   SlidersHorizontal,
   Sparkles,
+  Stethoscope,
   Users,
 } from 'lucide-react';
 import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
 import { AdminAiCreditsPanel } from './AdminAiCreditsPanel';
+import { AdminDiagnosePanel } from './AdminDiagnosePanel';
 import type {
   ChannelDiagnosticAccount,
   ChannelErrorEvent,
@@ -47,7 +49,7 @@ const AdminStepUpModal = dynamic(
   { ssr: false }
 );
 
-type InspectorTab = 'errors' | 'dispatch' | 'inboxes' | 'billing' | 'credits' | 'history' | 'leads';
+type InspectorTab = 'diagnose' | 'errors' | 'dispatch' | 'inboxes' | 'billing' | 'credits' | 'history' | 'leads';
 
 interface InspectorPayload {
   workspace: {
@@ -118,7 +120,7 @@ export function AdminWorkspaceInspector({
   defaultTicketId?: string;
   compact?: boolean;
 }) {
-  const [tab, setTab] = useState<InspectorTab>('errors');
+  const [tab, setTab] = useState<InspectorTab>('diagnose');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionBanner, setActionBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(
@@ -158,7 +160,7 @@ export function AdminWorkspaceInspector({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const t = new URLSearchParams(window.location.search).get('tab');
-    if (t && ['errors', 'dispatch', 'inboxes', 'billing', 'credits', 'history', 'leads'].includes(t)) {
+    if (t && ['diagnose', 'errors', 'dispatch', 'inboxes', 'billing', 'credits', 'history', 'leads'].includes(t)) {
       setTab(t as InspectorTab);
     }
   }, []);
@@ -435,6 +437,7 @@ export function AdminWorkspaceInspector({
   };
 
   const tabs: Array<{ id: InspectorTab; label: string; icon: React.ComponentType<any> }> = [
+    { id: 'diagnose', label: 'Diagnose', icon: Stethoscope },
     { id: 'errors', label: `Errors & Bugs (${errorEvents.length})`, icon: AlertOctagon },
     { id: 'dispatch', label: 'Campaigns & Queue', icon: Send },
     { id: 'inboxes', label: 'Inboxes & OAuth', icon: Inbox },
@@ -542,6 +545,15 @@ export function AdminWorkspaceInspector({
           );
         })}
       </div>
+
+      {tab === 'diagnose' && (
+        <AdminDiagnosePanel
+          workspaceId={workspaceId}
+          getAuditMeta={getAuditMeta}
+          onRequireStepUp={promptStepUp}
+          onChanged={loadWorkspace}
+        />
+      )}
 
       {/* Tab 0: Errors & Bugs */}
       {tab === 'errors' && (

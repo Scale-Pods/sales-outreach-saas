@@ -1,0 +1,141 @@
+/**
+ * The short list of changes a support admin may make in a customer's workspace from the Diagnose tab.
+ *
+ * Rules every fix follows:
+ * - It only touches rows that belong to the given workspace (every query filters on workspace_id).
+ * - It never starts sending: nothing here activates a campaign, turns an inbox or webhook back on,
+ *   or moves leads back into the send queue. Turning things back on is the customer's call.
+ * - It returns the row before and after, so the audit log shows exactly what changed.
+ */
+import type { AdminFixAction } from './diagnose';
+
+type Db = { from: (table: string) => any };
+
+export const ADMIN_FIX_ACTIONS: readonly AdminFixAction[] = [
+  'inbox.pause',
+  'inbox.clear_error',
+  'webhook.pause',
+  'verification.retry',
+] as const;
+
+export function isAdminFixAction(value: unknown): value is AdminFixAction {
+  return typeof value === 'string' && (ADMIN_FIX_ACTIONS as readonly string[]).includes(value);
+}
+
+export class AdminFixError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+    message: string
+  ) {
+    super(message);
+  }
+}
+
+export interface AdminFixResult {
+  action: AdminFixAction;
+  targetId: string;
+  changed: boolean;
+  message: string;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+}
+
+export interface AdminFixDeps {
+  /** Advances one verification job (lib/email/verification-jobs processVerificationJob). */
+  advanceVerificationJob?: (jobId: string) => Promise<any>;
+  now?: Date;
+}
+
+const INBOX_COLS = 'id, workspace_id, email, is_active, status, connection_status, pause_reason, last_error, last_sync_error';
+const WEBHOOK_COLS = 'id, workspace_id, name, is_active';
+const VJOB_COLS = 'id, workspace_id, status, processed_emails, total_emails, error_message';
+
+async function loadOne(db: Db, table: string, cols: string, workspaceId: string, id: string) {
+  const { data, error } = await db.from(table).select(cols).eq('id', id).eq('workspace_id', workspaceId).maybeSingle();
+  if (error) throw new AdminFixError(500, 'LOOKUP_FAILED', error.message || 'Lookup failed');
+  if (!data) throw new AdminFixError(404, 'NOT_FOUND', 'That item does not exist in this workspace');
+  return data as Record<string, any>;
+}
+
+async function updateOne(db: Db, table: string, cols: string, workspaceId: string, id: string, patch: Record<string, unknown>) {
+  const { data, error } = await db.from(table).update(patch).eq('id', id).eq('workspace_id', workspaceId).select(cols);
+  if (error) throw new AdminFixError(500, 'UPDATE_FAILED', error.message || 'Update failed');
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new AdminFixError(409, 'NOT_UPDATED', 'Nothing was changed; the item may have moved on');
+  return row as Record<string, any>;
+}
+
+export async function runAdminFix(
+  db: Db,
+  workspaceId: string,
+  action: AdminFixAction,
+  targetId: string,
+  deps: AdminFixDeps = {}
+): Promise<AdminFixResult> {
+  const nowIso = (deps.now ?? new Date()).toISOString();
+
+  switch (action) {
+    case 'inbox.pause': {
+      const before = await loadOne(db, 'email_accounts', INBOX_COLS, workspaceId, targetId);
+      if (!before.is_active) {
+        return { action, targetId, changed: false, message: `${before.email} was already paused`, before, after: before };
+      }
+      const after = await updateOne(db, 'email_accounts', INBOX_COLS, workspaceId, targetId, {
+        is_active: false,
+        pause_reason: 'Paused by ScalePods support',
+        updated_at: nowIso,
+      });
+      return { action, targetId, changed: true, message: `Paused ${before.email}. The customer can turn it back on in Inboxes.`, before, after };
+    }
+
+    case 'inbox.clear_error': {
+      const before = await loadOne(db, 'email_accounts', INBOX_COLS, workspaceId, targetId);
+      if (before.connection_status === 'needs_reconnect' || before.status === 'needs_reconnect') {
+        throw new AdminFixError(409, 'NEEDS_RECONNECT', 'This inbox needs the customer to reconnect it; clearing the error would hide that.');
+      }
+      if (!before.last_error && !before.last_sync_error) {
+        return { action, targetId, changed: false, message: `${before.email} had no error to clear`, before, after: before };
+      }
+      const after = await updateOne(db, 'email_accounts', INBOX_COLS, workspaceId, targetId, {
+        last_error: null,
+        last_sync_error: null,
+        updated_at: nowIso,
+      });
+      return { action, targetId, changed: true, message: `Cleared the error on ${before.email}. It shows again if the problem comes back.`, before, after };
+    }
+
+    case 'webhook.pause': {
+      const before = await loadOne(db, 'webhooks', WEBHOOK_COLS, workspaceId, targetId);
+      if (!before.is_active) {
+        return { action, targetId, changed: false, message: 'The webhook was already paused', before, after: before };
+      }
+      const after = await updateOne(db, 'webhooks', WEBHOOK_COLS, workspaceId, targetId, { is_active: false });
+      return { action, targetId, changed: true, message: `Paused webhook "${before.name || targetId}". The customer can turn it back on in Integrations.`, before, after };
+    }
+
+    case 'verification.retry': {
+      const before = await loadOne(db, 'verification_jobs', VJOB_COLS, workspaceId, targetId);
+      if (['completed', 'resolved', 'failed', 'cancelled'].includes(String(before.status))) {
+        return { action, targetId, changed: false, message: `The verification job is already ${before.status}`, before, after: before };
+      }
+      if (!deps.advanceVerificationJob) {
+        throw new AdminFixError(500, 'NOT_CONFIGURED', 'Verification runner is not available');
+      }
+      // The runner holds a per-job lock, so this cannot run alongside the engine or charge twice.
+      await deps.advanceVerificationJob(targetId);
+      const after = await loadOne(db, 'verification_jobs', VJOB_COLS, workspaceId, targetId);
+      return {
+        action,
+        targetId,
+        changed: after.status !== before.status || after.processed_emails !== before.processed_emails,
+        message: `Verification job is now ${after.status} (${after.processed_emails ?? 0} of ${after.total_emails ?? 0} checked).`,
+        before,
+        after,
+      };
+    }
+
+    default:
+      throw new AdminFixError(400, 'UNKNOWN_FIX', 'That fix is not on the allowed list');
+  }
+}

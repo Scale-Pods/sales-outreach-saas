@@ -14,6 +14,7 @@ export type AdminPermission =
   | 'queue.requeue'
   | 'inbox.test'
   | 'data.restore'
+  | 'support.fix'
   | 'billing.sync'
   | 'billing.override'
   | '*';
@@ -27,6 +28,7 @@ export const ADMIN_ROLE_PERMISSIONS: Record<PlatformAdminRole, readonly AdminPer
     'queue.requeue',
     'inbox.test',
     'data.restore',
+    'support.fix',
   ],
   billing_ops: ['workspace.inspect', 'billing.sync', 'billing.override'],
   super_admin: ['*'],
