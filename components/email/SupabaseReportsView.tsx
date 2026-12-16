@@ -12,6 +12,8 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { Select } from '@/components/email/ui';
+import { InfoTooltip } from '@/components/email/ui/Tooltip';
+import { EMAIL_HELP } from '@/lib/email/help-glossary';
 import { RefreshCw, ArrowUpRight, ArrowDownRight, Search, ArrowUpDown } from 'lucide-react';
 import { ScalePodsOrbitalLoader, ScalePodsSignalRadar } from '@/components/email/ui/animations';
 
@@ -219,6 +221,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-fg-4" />
               <span>Sequence started</span>
+              <InfoTooltip label="What is sequence started?" content={EMAIL_HELP.sequenceStarted} />
             </div>
             <div className="text-2xl font-semibold text-fg tabular-nums">
               {(kpis?.sequenceStarted?.value ?? 0).toLocaleString()}
@@ -230,6 +233,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
               <span>Reply rate</span>
+              <InfoTooltip label="What is reply rate?" content={EMAIL_HELP.replyRate} />
             </div>
             <div className="text-2xl font-semibold text-fg tabular-nums">
               {kpis?.replyRate?.value ?? 0}%{' '}
@@ -242,6 +246,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-amber-400" />
               <span>Open rate</span>
+              <InfoTooltip label="What is open rate?" content={EMAIL_HELP.openRate} />
             </div>
             <div className="text-2xl font-semibold text-fg tabular-nums">
               {kpis?.openRate?.value ?? 0}%{' '}
@@ -254,6 +259,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-cyan-400" />
               <span>Click rate</span>
+              <InfoTooltip label="What is click rate?" content={EMAIL_HELP.clickRate} />
             </div>
             <div className="text-2xl font-semibold text-fg tabular-nums">
               {kpis?.clickRate?.value ?? 0}%{' '}
@@ -266,6 +272,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-violet-400" />
               <span>Positive reply rate</span>
+              <InfoTooltip label="What is positive reply rate?" content={EMAIL_HELP.positiveReplyRate} />
             </div>
             <div className="text-2xl font-semibold text-fg tabular-nums">
               {kpis?.positiveReplyRate?.value ?? 0}%{' '}
@@ -278,6 +285,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-blue-400" />
               <span>Opportunities</span>
+              <InfoTooltip label="What is opportunities?" content={EMAIL_HELP.opportunities} />
             </div>
             <div className="text-2xl font-semibold text-fg tabular-nums">
               {(kpis?.opportunities?.value ?? 0).toLocaleString()}
@@ -289,6 +297,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-emerald-400" />
               <span>Conversions</span>
+              <InfoTooltip label="What is conversions?" content={EMAIL_HELP.conversions} />
             </div>
             <div className="text-2xl font-semibold text-fg tabular-nums">
               {(kpis?.conversions?.value ?? 0).toLocaleString()}
@@ -438,6 +447,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
                         Sent
                         <ArrowUpDown className="w-3 h-3" />
                       </button>
+                      <InfoTooltip label="What is sent?" content={EMAIL_HELP.sent} side="bottom" />
                     </th>
                     <th className="px-4 py-3 font-medium text-right">
                       <button
@@ -448,8 +458,14 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
                         Open Rate
                         <ArrowUpDown className="w-3 h-3" />
                       </button>
+                      <InfoTooltip label="What is open rate?" content={EMAIL_HELP.openRate} side="bottom" />
                     </th>
-                    <th className="px-4 py-3 font-medium text-right">Click Rate</th>
+                    <th className="px-4 py-3 font-medium text-right">
+                      <span className="inline-flex items-center gap-1">
+                        Click Rate
+                        <InfoTooltip label="What is click rate?" content={EMAIL_HELP.clickRate} side="bottom" />
+                      </span>
+                    </th>
                     <th className="px-4 py-3 font-medium text-right">
                       <button
                         type="button"
@@ -459,8 +475,14 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
                         Reply Rate
                         <ArrowUpDown className="w-3 h-3" />
                       </button>
+                      <InfoTooltip label="What is reply rate?" content={EMAIL_HELP.replyRate} side="bottom" />
                     </th>
-                    <th className="px-4 py-3 font-medium text-right">Opportunities</th>
+                    <th className="px-4 py-3 font-medium text-right">
+                      <span className="inline-flex items-center gap-1">
+                        Opportunities
+                        <InfoTooltip label="What is opportunities?" content={EMAIL_HELP.opportunities} side="bottom" />
+                      </span>
+                    </th>
                     <th className="px-4 py-3 font-medium text-right">
                       <button
                         type="button"
@@ -470,6 +492,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
                         Won
                         <ArrowUpDown className="w-3 h-3" />
                       </button>
+                      <InfoTooltip label="What counts as won?" content={EMAIL_HELP.won} side="bottom" />
                     </th>
                   </tr>
                 </thead>
