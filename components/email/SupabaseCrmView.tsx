@@ -35,6 +35,7 @@ import {
 import { ConfirmDialog, CardGridSkeleton, TableSkeleton, PlanFeatureGateCard, Checkbox, InfoHoverCard } from '@/components/email/ui';
 import { ContactDrawer } from '@/components/email/ContactDrawer';
 import { cachedFetchJson, invalidateClientCache } from '@/lib/email/client-cache';
+import { weightedForecastExplanation, MAX_DEAL_VALUE_CENTS } from '@/lib/email/crm-pipeline';
 
 interface CrmDeal {
   id: string;
@@ -131,6 +132,87 @@ function formatCurrency(cents: number): string {
   return `$${Math.round((cents || 0) / 100).toLocaleString()}`;
 }
 
+/** Click the value on a deal card to type a new one. Enter saves, Escape cancels. */
+function QuickDealValue({
+  valueCents,
+  onSave,
+}: {
+  valueCents: number;
+  onSave: (cents: number) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const start = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setDraft(valueCents > 0 ? String(Math.round(valueCents / 100)) : '');
+    setError(null);
+    setEditing(true);
+  };
+
+  const commit = async () => {
+    const cleaned = draft.replace(/[$,\s]/g, '');
+    if (cleaned === '') {
+      setEditing(false);
+      return;
+    }
+    const dollars = Number(cleaned);
+    const cents = Math.round(dollars * 100);
+    if (!Number.isFinite(dollars) || cents < 0 || cents > MAX_DEAL_VALUE_CENTS) {
+      setError('Enter an amount like 5000');
+      return;
+    }
+    if (cents === valueCents) {
+      setEditing(false);
+      return;
+    }
+    setSaving(true);
+    const ok = await onSave(cents);
+    setSaving(false);
+    if (ok) setEditing(false);
+  };
+
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        onClick={start}
+        title={valueCents > 0 ? 'Click to change the deal value' : 'Click to add what this deal is worth'}
+        className={`font-mono font-semibold tabular-nums rounded px-1 -mx-1 hover:bg-tint/[0.06] ${
+          valueCents > 0 ? 'text-success' : 'text-fg-3 underline decoration-dotted underline-offset-2'
+        }`}
+      >
+        {valueCents > 0 ? formatCurrency(valueCents) : '+ Add value'}
+      </button>
+    );
+  }
+
+  return (
+    <span className="inline-flex flex-col" onClick={(e) => e.stopPropagation()}>
+      <span className="inline-flex items-center gap-1">
+        <span className="text-fg-3">$</span>
+        <input
+          autoFocus
+          inputMode="decimal"
+          aria-label="Deal value in dollars"
+          value={draft}
+          disabled={saving}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit();
+            if (e.key === 'Escape') setEditing(false);
+          }}
+          onBlur={commit}
+          className="w-20 px-1 py-0.5 rounded bg-surface border border-blue-500/50 text-[11px] font-mono text-fg focus:outline-none"
+        />
+      </span>
+      {error && <span className="text-[10px] text-danger">{error}</span>}
+    </span>
+  );
+}
+
 export function SupabaseCrmView() {
   const [crmSubTab, setCrmSubTab] = useState<'opportunities' | 'tasks' | 'leads'>('opportunities');
   const [deals, setDeals] = useState<CrmDeal[]>([]);
@@ -142,7 +224,10 @@ export function SupabaseCrmView() {
     open_pipeline_cents: 0,
     weighted_forecast_cents: 0,
     won_value_cents: 0,
-    win_rate: 0,
+    won_deals: 0,
+    lost_deals: 0,
+    win_rate: null as number | null,
+    open_deals_without_value: 0,
     open_tasks: 0,
     overdue_tasks: 0,
   });
@@ -278,7 +363,7 @@ export function SupabaseCrmView() {
         setDeals(data.deals || []);
         setAllTasks(data.tasks || []);
         setCrmLeads(data.crm_leads || []);
-        if (data.summary) setSummary(data.summary);
+        if (data.summary) setSummary((cur) => ({ ...cur, ...data.summary }));
       }
     } catch (err: any) {
       if (err?.name === 'AbortError') return;
@@ -364,6 +449,31 @@ export function SupabaseCrmView() {
       }
     } catch {
       showToast('error', 'Failed opening lead record');
+    }
+  };
+
+  const handleQuickValue = async (dealId: string, cents: number): Promise<boolean> => {
+    const prevDeals = deals;
+    setDeals((cur) => cur.map((d) => (d.id === dealId ? { ...d, value_cents: cents } : d)));
+    try {
+      const res = await fetch(`/api/email/crm/deals/${dealId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value_cents: cents }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        setDeals(prevDeals);
+        showToast('error', data.error || 'Could not save the deal value');
+        return false;
+      }
+      invalidateClientCache('/api/email/crm/deals');
+      fetchDeals(undefined, true);
+      return true;
+    } catch {
+      setDeals(prevDeals);
+      showToast('error', 'Network error saving the deal value');
+      return false;
     }
   };
 
@@ -788,19 +898,43 @@ export function SupabaseCrmView() {
           <div className="flex items-center gap-1.5 text-fg-3">
             <TrendingUp className="w-3.5 h-3.5 text-brand shrink-0" />
             <span>Weighted:</span>
-            <span className="font-mono font-semibold text-brand">{formatCurrency(summary.weighted_forecast_cents || summary.open_pipeline_cents)}</span>
+            <span className="font-mono font-semibold text-brand">{formatCurrency(summary.weighted_forecast_cents)}</span>
             <InfoHoverCard
-              ariaLabel="Weighted forecast formula"
-              title="Stage-Weighted Forecast"
-              description="Expected value weighted by pipeline stage close probability (Interested 15%, Meeting Booked 35%, Done 55%, Proposal 75%)."
+              ariaLabel="What the weighted forecast means"
+              title="Weighted forecast"
+              description={weightedForecastExplanation()}
             />
           </div>
           <div className="flex items-center gap-1.5 text-fg-3">
             <Trophy className="w-3.5 h-3.5 text-success shrink-0" />
             <span>Win Rate:</span>
-            <span className="font-mono font-semibold text-success">{summary.win_rate}%</span>
+            {summary.win_rate === null ? (
+              <span className="font-mono text-fg-3">-</span>
+            ) : (
+              <span className="font-mono font-semibold text-success">{summary.win_rate}%</span>
+            )}
             <span className="text-fg-3">({formatCurrency(summary.won_value_cents)})</span>
+            <InfoHoverCard
+              ariaLabel="How win rate is worked out"
+              title="Win rate"
+              description={
+                summary.win_rate === null
+                  ? 'Shows once you mark a deal Won or Lost. It is won deals divided by all closed deals.'
+                  : `Won deals divided by all closed deals: ${summary.won_deals} won, ${summary.lost_deals} lost. Open deals are not counted.`
+              }
+            />
           </div>
+          {summary.open_deals_without_value > 0 && (
+            <span
+              className="flex items-center gap-1.5 px-2 py-0.5 rounded-md border bg-warning/10 border-amber-500/30 text-warning text-[11px] font-medium"
+              title="These open deals have no value, so Pipeline and Weighted are lower than they should be. Click a deal's value on the board to add one."
+            >
+              <DollarSign className="w-3 h-3 shrink-0" />
+              <span>
+                {summary.open_deals_without_value} deal{summary.open_deals_without_value === 1 ? '' : 's'} without a value
+              </span>
+            </span>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -985,9 +1119,10 @@ export function SupabaseCrmView() {
                             </div>
                           )}
                           <div className="flex items-center justify-between pt-1 border-t border-tint/[0.05] text-[11px]">
-                            <span className="font-mono font-semibold text-success tabular-nums">
-                              {formatCurrency(deal.value_cents)}
-                            </span>
+                            <QuickDealValue
+                              valueCents={Number(deal.value_cents || 0)}
+                              onSave={(cents) => handleQuickValue(deal.id, cents)}
+                            />
                             <div className="flex items-center gap-2 tabular-nums">
                               {(deal.open_tasks_count || 0) > 0 && (
                                 <span className="inline-flex items-center gap-1 text-warning text-[10px]">
@@ -1053,8 +1188,11 @@ export function SupabaseCrmView() {
                         ))}
                       </select>
                     </td>
-                    <td className="py-3 px-4 font-mono text-success tabular-nums">
-                      {formatCurrency(deal.value_cents)}
+                    <td className="py-3 px-4 text-[11px]">
+                      <QuickDealValue
+                        valueCents={Number(deal.value_cents || 0)}
+                        onSave={(cents) => handleQuickValue(deal.id, cents)}
+                      />
                     </td>
                     <td className="py-3 px-4 text-fg-3 tabular-nums">{deal.open_tasks_count || 0} open</td>
                     <td className="py-3 px-4 text-fg-3 tabular-nums">

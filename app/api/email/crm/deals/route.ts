@@ -7,19 +7,10 @@ import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { orIlikeContains } from '@/lib/email/postgrest-filter';
 import { fetchAllRows } from '@/lib/email/chunked-supabase';
 
+import { CRM_DEAL_STAGES, type CrmDealStage, MAX_DEAL_VALUE_CENTS, summarizePipeline } from '@/lib/email/crm-pipeline';
+
 export const dynamic = 'force-dynamic';
 
-export const CRM_DEAL_STAGES = [
-  'lead',
-  'interested',
-  'meeting_booked',
-  'meeting_completed',
-  'proposal_sent',
-  'won',
-  'lost',
-] as const;
-
-export type CrmDealStage = (typeof CRM_DEAL_STAGES)[number];
 
 export async function GET(request: NextRequest) {
   try {
@@ -160,27 +151,7 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    const STAGE_WEIGHTS: Record<string, number> = {
-      lead: 0.1,
-      interested: 0.25,
-      meeting_booked: 0.5,
-      meeting_completed: 0.65,
-      proposal_sent: 0.8,
-      won: 1,
-      lost: 0,
-    };
-    const openStages = new Set(['lead', 'interested', 'meeting_booked', 'meeting_completed', 'proposal_sent']);
-    const openPipelineCents = deals
-      .filter((d: any) => openStages.has(d.stage))
-      .reduce((sum: number, d: any) => sum + Number(d.value_cents || 0), 0);
-    const weightedForecastCents = deals
-      .filter((d: any) => openStages.has(d.stage) || d.stage === 'won')
-      .reduce((sum: number, d: any) => sum + Math.round(Number(d.value_cents || 0) * (STAGE_WEIGHTS[d.stage] ?? 0.2)), 0);
-    const wonValueCents = deals
-      .filter((d: any) => d.stage === 'won')
-      .reduce((sum: number, d: any) => sum + Number(d.value_cents || 0), 0);
-    const closedCount = deals.filter((d: any) => d.stage === 'won' || d.stage === 'lost').length;
-    const wonCount = deals.filter((d: any) => d.stage === 'won').length;
+    const pipeline = summarizePipeline(deals as any[]);
     const nowMs = Date.now();
     const overdueTasksCount = openTasks.filter(
       (t: any) => t.due_at && new Date(t.due_at).getTime() < nowMs
@@ -192,12 +163,7 @@ export async function GET(request: NextRequest) {
       tasks,
       crm_leads: crmLeads,
       summary: {
-        total_deals: deals.length,
-        open_deals: deals.filter((d: any) => openStages.has(d.stage)).length,
-        open_pipeline_cents: openPipelineCents,
-        weighted_forecast_cents: weightedForecastCents,
-        won_value_cents: wonValueCents,
-        win_rate: closedCount > 0 ? Math.round((wonCount / closedCount) * 100) : 0,
+        ...pipeline,
         open_tasks: openTasks.length,
         overdue_tasks: overdueTasksCount,
       },
@@ -348,6 +314,12 @@ export async function POST(request: NextRequest) {
       : Number.isFinite(rawValueDollars)
       ? Math.max(0, Math.round(rawValueDollars * 100))
       : 0;
+    if (valueCents > MAX_DEAL_VALUE_CENTS) {
+      return NextResponse.json(
+        { success: false, error: 'Deal value must be 10,000,000,000 or less' },
+        { status: 400 }
+      );
+    }
 
     const normalizedTitle = title.slice(0, 180);
     const contactEmailNormalized = body.contact_email
