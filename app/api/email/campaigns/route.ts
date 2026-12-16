@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { fetchAllRows } from '@/lib/email/chunked-supabase';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import {readBoundedJson, safeApiError } from '@/lib/email/security';
@@ -44,14 +45,21 @@ export async function GET(request: NextRequest) {
     const campaignIds = campaigns.map((c) => c.id);
 
     const [stepsRes, accountsRes, metricsRpc] = await Promise.all([
-      supabase
-        .from('campaign_steps')
-        .select('id, campaign_id, step_order')
-        .in('campaign_id', campaignIds),
-      supabase
-        .from('campaign_accounts')
-        .select('campaign_id, email_account_id')
-        .in('campaign_id', campaignIds),
+      // All rows: many campaigns x steps can pass the 1,000-row default.
+      fetchAllRows<any>(
+        () => supabase.from('campaign_steps').select('id, campaign_id, step_order').in('campaign_id', campaignIds),
+        { maxRows: 50_000 }
+      ).then((r) => ({ data: r.rows, error: r.error })),
+      fetchAllRows<any>(
+        () =>
+          supabase
+            .from('campaign_accounts')
+            .select('campaign_id, email_account_id')
+            .in('campaign_id', campaignIds)
+            .order('campaign_id', { ascending: true })
+            .order('email_account_id', { ascending: true }),
+        { maxRows: 50_000, orderColumn: null }
+      ).then((r) => ({ data: r.rows, error: r.error })),
       // Counted in Postgres (migration 053). Fetching rows hit PostgREST's
       // 1,000-row cap, so big workspaces saw wrong counts and rates.
       supabase.rpc('campaign_list_metrics', {
@@ -323,18 +331,28 @@ async function computeMetricsFromRows(
   workspaceId: string,
   campaignIds: string[]
 ): Promise<Map<string, { totalLeads: number; completedLeads: number; sentCount: number; repliedCount: number; opportunitiesCount: number; openLeads: number; clickLeads: number }>> {
+  // Used only when migration 053 is missing. Reads every row (not the first
+  // 1,000), up to a ceiling, so the list still shows real numbers.
   const [campLeadsRes, trackingRes] = await Promise.all([
-    supabase
-      .from('campaign_leads')
-      .select('id, campaign_id, status, crm_status, sent_at, replied_at, bounced_at, unsubscribed_at')
-      .eq('workspace_id', workspaceId)
-      .in('campaign_id', campaignIds),
-    supabase
-      .from('email_tracking_events')
-      .select('campaign_id, campaign_lead_id, event_type')
-      .eq('workspace_id', workspaceId)
-      .eq('is_bot', false)
-      .in('campaign_id', campaignIds),
+    fetchAllRows<any>(
+      () =>
+        supabase
+          .from('campaign_leads')
+          .select('id, campaign_id, status, crm_status, sent_at, replied_at, unsubscribed_at')
+          .eq('workspace_id', workspaceId)
+          .in('campaign_id', campaignIds),
+      { maxRows: 250_000 }
+    ).then((r) => ({ data: r.rows })),
+    fetchAllRows<any>(
+      () =>
+        supabase
+          .from('email_tracking_events')
+          .select('id, campaign_id, campaign_lead_id, event_type')
+          .eq('workspace_id', workspaceId)
+          .eq('is_bot', false)
+          .in('campaign_id', campaignIds),
+      { maxRows: 250_000 }
+    ).then((r) => ({ data: r.rows })),
   ]);
   const acc = new Map<string, { totalLeads: number; completedLeads: number; sentCount: number; repliedCount: number; opportunitiesCount: number; opens: Set<string>; clicks: Set<string> }>();
   const bucket = (cid: string) => {
