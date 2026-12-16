@@ -843,7 +843,7 @@ export function LeadImportModal({
                     type="button"
                     disabled={isFetchingSheet || !sheetUrl.trim()}
                     onClick={handleLoadGoogleSheet}
-                    className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                    className="px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white inline-flex items-center gap-1.5 disabled:opacity-50"
                   >
                     {isFetchingSheet ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -1234,7 +1234,7 @@ export function LeadImportModal({
                 setUploadProgress(null);
                 setUploadSummary(null);
               }}
-              className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors"
+              className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium transition-colors"
             >
               Add More Leads
             </button>
@@ -1259,7 +1259,7 @@ export function LeadImportModal({
                 candidateLeads.length === 0 ||
                 (tab !== 'manual' && !Object.values(csvColumnMap).includes('email'))
               }
-              className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isImporting && <ScalePodsMicroLoader variant="thinking" size={14} />}
               <span>

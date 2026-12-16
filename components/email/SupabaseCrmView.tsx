@@ -1086,7 +1086,7 @@ export function SupabaseCrmView() {
           <button
             type="button"
             onClick={() => setNewModalOpen(true)}
-            className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+            className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>New Deal</span>
@@ -1548,7 +1548,7 @@ export function SupabaseCrmView() {
                 type="button"
                 disabled={bulkBusy}
                 onClick={() => runBulkLeadAction('create_deals')}
-                className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-[11px] font-medium text-white disabled:opacity-50"
+                className="px-2.5 py-1 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-[11px] font-medium text-white disabled:opacity-50"
               >
                 Create Deals
               </button>
@@ -1699,7 +1699,7 @@ export function SupabaseCrmView() {
               <button
                 type="submit"
                 disabled={isCreating}
-                className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white disabled:opacity-50"
+                className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white disabled:opacity-50"
               >
                 {isCreating ? 'Creating...' : 'Create Deal'}
               </button>
@@ -1841,7 +1841,7 @@ export function SupabaseCrmView() {
                         <button
                           type="submit"
                           disabled={savingDetail || !newTaskTitle.trim()}
-                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white disabled:opacity-40"
+                          className="px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white disabled:opacity-40"
                         >
                           Add
                         </button>
@@ -2026,7 +2026,7 @@ export function SupabaseCrmView() {
                         type="button"
                         onClick={handleSaveDealDetails}
                         disabled={savingDetail}
-                        className="w-full px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white disabled:opacity-50"
+                        className="w-full px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white disabled:opacity-50"
                       >
                         {savingDetail ? 'Saving...' : 'Save Deal Details'}
                       </button>

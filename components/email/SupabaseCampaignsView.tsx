@@ -2401,7 +2401,7 @@ export function SupabaseCampaignsView({
                         onClick={handleSaveStep}
                         disabled={isSavingStep}
                         title="Save step (Ctrl+S / Cmd+S)"
-                        className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                        className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
                       >
                         {isSavingStep ? (
                           <ScalePodsMicroLoader variant="orbit" size={14} />
@@ -3374,7 +3374,7 @@ export function SupabaseCampaignsView({
                 <button
                   type="button"
                   onClick={() => setIsAddLeadsModalOpen(true)}
-                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1.5 transition-colors shadow-sm"
+                  className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1.5 transition-colors shadow-sm"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Add Leads</span>
@@ -3401,7 +3401,7 @@ export function SupabaseCampaignsView({
                     <button
                       type="button"
                       onClick={() => setIsAddLeadsModalOpen(true)}
-                      className="mt-2 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+                      className="mt-2 px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Add Leads</span>
@@ -3847,7 +3847,7 @@ export function SupabaseCampaignsView({
               <button
                 type="submit"
                 disabled={isCreatingSubseq}
-                className="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white disabled:opacity-50"
+                className="w-full py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white disabled:opacity-50"
               >
                 {isCreatingSubseq
                   ? editingSubseqId
@@ -5038,7 +5038,7 @@ export function SupabaseCampaignsView({
                   type="button"
                   onClick={handleSaveSettings}
                   disabled={isSavingSettings}
-                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-2 transition-colors disabled:opacity-50"
+                  className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-2 transition-colors disabled:opacity-50"
                 >
                   {isSavingSettings ? (
                     <ScalePodsMicroLoader variant="orbit" size={14} />
@@ -6073,7 +6073,7 @@ export function SupabaseCampaignsView({
           <button
             data-guide="email-create-campaign"
             onClick={() => setIsCreateModalOpen(true)}
-            className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1.5 shadow-sm transition-colors"
+            className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Create Campaign</span>
@@ -6243,7 +6243,7 @@ export function SupabaseCampaignsView({
             {!searchQuery && statusFilter === 'all' && (
               <button
                 onClick={() => setIsCreateModalOpen(true)}
-                className="mt-2 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+                className="mt-2 px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Create Campaign</span>
@@ -6482,7 +6482,7 @@ export function SupabaseCampaignsView({
                 <button
                   type="submit"
                   disabled={isCreatingCampaign}
-                  className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                  className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
                 >
                   {isCreatingCampaign && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
                   <span>Create & Configure</span>

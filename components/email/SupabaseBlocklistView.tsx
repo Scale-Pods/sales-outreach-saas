@@ -247,7 +247,7 @@ export function SupabaseBlocklistView({
               <button
                 type="submit"
                 disabled={isSubmitting || !formValue.trim()}
-                className="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                className="w-full py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
               >
                 {isSubmitting ? (
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />

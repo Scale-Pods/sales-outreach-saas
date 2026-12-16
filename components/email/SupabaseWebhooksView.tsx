@@ -284,7 +284,7 @@ export function SupabaseWebhooksView({
         {canManageWebhooks ? (
           <button
             onClick={() => setAddModalOpen(true)}
-            className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-2 transition-colors self-start sm:self-auto shadow-sm"
+            className="px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-semibold flex items-center gap-2 transition-colors self-start sm:self-auto shadow-sm"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Webhook</span>
@@ -672,7 +672,7 @@ export function SupabaseWebhooksView({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors disabled:opacity-50"
+                  className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-semibold transition-colors disabled:opacity-50"
                 >
                   {isSubmitting ? 'Registering...' : 'Register Webhook'}
                 </button>

@@ -794,7 +794,7 @@ export function SupabaseEmailAccountsView({
               resetForm();
               setIsModalOpen(true);
             }}
-            className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+            className="px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white font-medium text-xs flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add New</span>
@@ -1111,7 +1111,7 @@ export function SupabaseEmailAccountsView({
                           resetForm();
                           setIsModalOpen(true);
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs inline-flex items-center gap-1.5"
+                        className="px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white font-medium text-xs inline-flex items-center gap-1.5"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Connect First Inbox</span>
@@ -1236,7 +1236,7 @@ export function SupabaseEmailAccountsView({
                           />
                           <button
                             onClick={() => handleSaveDkim(acc.id)}
-                            className="p-1 rounded bg-blue-600 hover:bg-blue-500 text-white"
+                            className="p-1 rounded bg-brand-solid hover:bg-brand-solid-hover text-white"
                             title="Save Selector"
                           >
                             <Check className="w-3 h-3" />
@@ -1298,7 +1298,7 @@ export function SupabaseEmailAccountsView({
                           />
                           <button
                             onClick={() => handleSaveLimit(acc.id)}
-                            className="p-1 rounded bg-blue-600 hover:bg-blue-500 text-white"
+                            className="p-1 rounded bg-brand-solid hover:bg-brand-solid-hover text-white"
                             title="Save"
                           >
                             <Check className="w-3 h-3" />
@@ -1527,7 +1527,7 @@ export function SupabaseEmailAccountsView({
           <button
             type="submit"
             disabled={isAddingDomain || !newDomainInput.trim()}
-            className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:bg-blue-600/50 text-white font-medium text-xs inline-flex items-center gap-1.5 transition-colors"
+            className="px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:bg-blue-600/50 text-white font-medium text-xs inline-flex items-center gap-1.5 transition-colors"
           >
             {isAddingDomain ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
             <span>Add Domain</span>
@@ -2188,7 +2188,7 @@ export function SupabaseEmailAccountsView({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-semibold flex items-center gap-1.5 shadow-sm"
+                  className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-white font-semibold flex items-center gap-1.5 shadow-sm"
                 >
                   {isSubmitting ? (
                     <>
@@ -2351,7 +2351,7 @@ export function SupabaseEmailAccountsView({
               <button
                 type="button"
                 onClick={() => setIsGoogleAdminModalOpen(false)}
-                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs transition-colors"
+                className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white font-medium text-xs transition-colors"
               >
                 Done
               </button>
@@ -2435,7 +2435,7 @@ export function SupabaseEmailAccountsView({
                 <button
                   type="submit"
                   disabled={isSavingSignature}
-                  className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white disabled:opacity-50 inline-flex items-center gap-1.5"
+                  className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white disabled:opacity-50 inline-flex items-center gap-1.5"
                 >
                   {isSavingSignature && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   Save Signature

@@ -831,7 +831,7 @@ export function SupabaseAgentsView() {
                   type="button"
                   onClick={handleSaveAgent}
                   disabled={isSaving}
-                  className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
                   {isSaving ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -954,7 +954,7 @@ export function SupabaseAgentsView() {
                                   type="button"
                                   disabled={resolvingRecId === rec.id}
                                   onClick={() => handleResolveRecommendation(rec.id, 'approve')}
-                                  className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-[11px] font-medium text-white disabled:opacity-50"
+                                  className="px-2.5 py-1 rounded-md bg-brand-solid hover:bg-brand-solid-hover text-[11px] font-medium text-white disabled:opacity-50"
                                 >
                                   {rec.action_type === 'pause_inbox'
                                     ? 'Approve: Pause Inbox'
@@ -1827,7 +1827,7 @@ export function SupabaseAgentsView() {
                 type="button"
                 disabled={isUploadingKb || !pasteContent.trim()}
                 onClick={handlePasteKbSubmit}
-                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white disabled:opacity-50"
+                className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white disabled:opacity-50"
               >
                 {isUploadingKb ? 'Saving...' : 'Save KB Document'}
               </button>
@@ -1904,7 +1904,7 @@ export function SupabaseAgentsView() {
           type="button"
           onClick={handleCreateReplyAgent}
           disabled={isCreating}
-          className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+          className="px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
         >
           {isCreating ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1930,7 +1930,7 @@ export function SupabaseAgentsView() {
           <button
             type="button"
             onClick={handleCreateReplyAgent}
-            className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+            className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white inline-flex items-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5" />
             Create Reply Agent

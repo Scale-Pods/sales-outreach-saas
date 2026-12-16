@@ -1263,7 +1263,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
               <button
                 type="submit"
                 disabled={savingProfile}
-                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white disabled:opacity-50"
+                className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white disabled:opacity-50"
               >
                 {savingProfile ? 'Saving...' : 'Save Billing Details'}
               </button>
@@ -1470,7 +1470,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
               <button
                 type="button"
                 onClick={() => startRazorpayCheckout(upgradePreview.target_plan.slug)}
-                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white"
+                className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white"
               >
                 Authorize Upgrade
               </button>

@@ -300,7 +300,7 @@ export function AccountSecurityModal({
                   <button
                     type="submit"
                     disabled={loading || verifyCode.trim().length < 6}
-                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white disabled:opacity-50"
+                    className="px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white disabled:opacity-50"
                   >
                     {loading ? 'Verifying...' : 'Verify & Enable'}
                   </button>
@@ -311,7 +311,7 @@ export function AccountSecurityModal({
                 <button
                   onClick={handleStartEnroll}
                   disabled={loading}
-                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white transition-colors disabled:opacity-50 inline-flex items-center gap-1.5"
+                  className="px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white transition-colors disabled:opacity-50 inline-flex items-center gap-1.5"
                 >
                   {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   Enable Authenticator App (2FA)

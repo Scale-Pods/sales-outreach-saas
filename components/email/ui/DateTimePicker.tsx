@@ -523,7 +523,7 @@ export function DateTimePicker({
                   onValueChange(wallToInstant(draftWall).toISOString());
                   setOpen(false);
                 }}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-brand-solid hover:bg-brand-solid-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Apply
               </button>

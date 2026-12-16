@@ -189,7 +189,7 @@ export function SupabaseTeamView({
           <button
             type="submit"
             disabled={!canManageTeam}
-            className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white disabled:opacity-45 disabled:cursor-not-allowed"
+            className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white disabled:opacity-45 disabled:cursor-not-allowed"
           >
             Send Invite
           </button>

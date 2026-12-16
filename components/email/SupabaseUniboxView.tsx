@@ -2575,7 +2575,7 @@ export function SupabaseUniboxView({
                     <button
                       onClick={handleSaveNotes}
                       disabled={isSavingCrm}
-                      className="px-2 py-0.5 text-[11px] rounded bg-blue-600 hover:bg-blue-500 text-white font-medium disabled:opacity-50"
+                      className="px-2 py-0.5 text-[11px] rounded bg-brand-solid hover:bg-brand-solid-hover text-white font-medium disabled:opacity-50"
                     >
                       {isSavingCrm ? 'Saving...' : 'Save Notes'}
                     </button>
@@ -2855,7 +2855,7 @@ export function SupabaseUniboxView({
                       <div className="flex items-center gap-1.5">
                         <button
                           onClick={handleInsertDraft}
-                          className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-medium flex items-center gap-1 transition-colors shadow-sm"
+                          className="px-2.5 py-1 rounded bg-brand-solid hover:bg-brand-solid-hover text-white text-[11px] font-medium flex items-center gap-1 transition-colors shadow-sm"
                         >
                           <CornerDownLeft className="w-3 h-3" />
                           <span>Insert Draft</span>
@@ -3379,7 +3379,7 @@ export function SupabaseUniboxView({
                       <div className="flex items-center gap-2">
                         <button
                           onClick={handleInsertDraft}
-                          className="flex-1 py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-sm"
+                          className="flex-1 py-1.5 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-sm"
                         >
                           <CornerDownLeft className="w-3.5 h-3.5" />
                           <span>Insert &amp; Edit</span>
@@ -3495,7 +3495,7 @@ export function SupabaseUniboxView({
                 <button
                   type="submit"
                   disabled={!aiPromptInput.trim() || isGeneratingDraft}
-                  className="absolute right-1.5 p-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-40 transition-colors"
+                  className="absolute right-1.5 p-1 rounded-md bg-brand-solid hover:bg-brand-solid-hover text-white disabled:opacity-40 transition-colors"
                   title="Submit instruction"
                 >
                   <Send className="w-3.5 h-3.5" />

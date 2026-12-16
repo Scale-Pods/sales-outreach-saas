@@ -413,7 +413,7 @@ export function SupabaseLeadsCrmView() {
           />
           <button
             type="submit"
-            className="p-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white"
+            className="p-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white"
             title="Create List"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -861,7 +861,7 @@ export function SupabaseLeadsCrmView() {
                   type="button"
                   data-guide="email-add-leads"
                   onClick={() => setIsAddLeadsModalOpen(true)}
-                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors shadow-sm"
+                  className="px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors shadow-sm"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Add Leads</span>
@@ -964,7 +964,7 @@ export function SupabaseLeadsCrmView() {
                   type="button"
                   onClick={handleBulkEnrollCampaign}
                   disabled={!targetCampaignId}
-                  className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs text-white disabled:opacity-50 inline-flex items-center gap-1"
+                  className="px-2.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs text-white disabled:opacity-50 inline-flex items-center gap-1"
                 >
                   <Send className="w-3.5 h-3.5" />
                   Enroll
