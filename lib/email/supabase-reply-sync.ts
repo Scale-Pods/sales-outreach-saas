@@ -35,8 +35,9 @@ import {
   getWorkspaceAiSettings,
   classifyInboundReply,
   generateReplyDraft,
+  workspaceAutopilotBlocker,
+  workspaceAutopilotSendAt,
 } from './supabase-ai-copilot';
-import { sendUniboxReply } from './supabase-unibox';
 import { evaluateAndEnrollSubsequences } from './subsequences';
 import { evaluateAndNotifyInboundReply } from './reply-notifications';
 import { executeReplyAgentForInbound, findMatchingReplyAgent } from './reply-agent-engine';
@@ -1344,19 +1345,21 @@ export async function processIncomingSupabaseMessage(params: {
             triage: classification,
           });
         } else if (!customAgentRes.handled && isActionableForDraft && aiSettings.auto_reply_mode === 'autopilot') {
+          // Scheduled sends count toward the per-thread cap too, so two quick replies
+          // from the prospect can't queue two automatic answers.
           const { count: autoSentCount } = await admin
             .from('ai_reply_drafts')
             .select('id', { count: 'exact', head: true })
             .eq('workspace_id', account.workspace_id)
             .eq('thread_key', threadKey)
-            .eq('status', 'auto_sent');
+            .in('status', ['auto_sent', 'scheduled']);
 
           const canAutopilot =
             classification.detected_intent === 'interested' &&
             classification.confidence >= 0.8 &&
             (autoSentCount || 0) < aiSettings.max_autopilot_replies_per_thread;
 
-          if (canAutopilot) {
+          if (canAutopilot || ['interested', 'meeting_booked', 'question', 'objection'].includes(classification.crm_intent)) {
             const draft = await generateReplyDraft({
               workspaceId: account.workspace_id,
               threadKey,
@@ -1365,27 +1368,31 @@ export async function processIncomingSupabaseMessage(params: {
               triage: classification,
             });
 
-            const replyRes = await sendUniboxReply({
-              workspaceId: account.workspace_id,
-              threadKey,
-              bodyText: draft.suggested_body,
-            });
+            const blocker = canAutopilot
+              ? workspaceAutopilotBlocker({
+                  inboundBody: bodyText || snippet || '',
+                  draftBody: draft.suggested_body,
+                  draftModel: (draft as any).draft_model || draft.model_used,
+                  bookingLink: aiSettings.booking_link,
+                  leadEmail: matchedLead.leads?.email || fromEmail,
+                  senderEmail: account.email,
+                })
+              : 'not_eligible';
 
-            if (replyRes.success) {
-              await admin
+            if (!blocker) {
+              // Never send instantly: queue it. The scheduled-reply worker re-checks for a
+              // human reply, a newer message, an opt-out or the blocklist before it sends.
+              const { error: schedErr } = await admin
                 .from('ai_reply_drafts')
-                .update({ status: 'auto_sent' })
-                .eq('id', draft.id);
+                .update({ status: 'scheduled', scheduled_send_at: workspaceAutopilotSendAt() })
+                .eq('id', draft.id)
+                .eq('status', 'pending');
+              if (schedErr) {
+                console.warn('[autopilot] could not schedule draft, leaving it for review:', schedErr.message);
+              }
+            } else if (blocker !== 'not_eligible') {
+              console.info(`[autopilot] kept draft ${draft.id} for review: ${blocker}`);
             }
-          } else if (['interested', 'meeting_booked', 'question', 'objection'].includes(classification.crm_intent)) {
-            // Downgrade low-confidence (< 0.80) or capped replies to pending review draft
-            await generateReplyDraft({
-              workspaceId: account.workspace_id,
-              threadKey,
-              tone: 'concise',
-              triggerMessageId: insertedMsgId || undefined,
-              triage: classification,
-            });
           }
         }
       } else if (

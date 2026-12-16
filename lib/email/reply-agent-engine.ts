@@ -1662,6 +1662,22 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
       continue;
     }
 
+    // Safety check 1b: did the prospect write again after this draft was made? The
+    // draft answers an older message; the newer one gets its own handling.
+    const { count: newerInboundCount } = await admin
+      .from('messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('workspace_id', draft.workspace_id)
+      .eq('thread_key', draft.thread_key)
+      .eq('direction', 'inbound')
+      .gt('received_at', draft.created_at);
+
+    if ((newerInboundCount || 0) > 0) {
+      await admin.from('ai_reply_drafts').update({ status: 'pending' }).eq('id', draft.id);
+      stats.cancelled++;
+      continue;
+    }
+
     // Safety check 2: Lead unsubscribed/bounced or added to Global DNC blocklist?
     let blocked = false;
     if (draft.campaign_lead_id) {

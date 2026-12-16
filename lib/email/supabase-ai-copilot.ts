@@ -19,6 +19,7 @@ import {
 } from './reply-classifier';
 import { llmFetch } from '@/lib/platform/llm-usage';
 import { buildThreadHistoryForPrompt } from './ai-context';
+import { detectPromptInjectionAttempt } from './reply-agent-guards';
 
 export {
   classifyInboundReply,
@@ -230,11 +231,11 @@ export async function generateReplyDraft(params: {
 
   if (process.env.AI_TEST_MOCK === 'true' || (!hasOpenAi && !hasGemini)) {
     if (tone === 'push_for_call') {
-      suggestedBody = `${greeting}\n\nThanks for following up! Would you have 15 minutes this Thursday or Friday to connect?${bookingLine}\n\nLooking forward to speaking!`;
+      suggestedBody = `${greeting}\n\nThanks for getting back to me. Would you have 15 minutes this week to talk it through?${bookingLine}`;
     } else if (tone === 'handle_objection') {
-      suggestedBody = `${greeting}\n\nCompletely understand your perspective. Our system integrates directly into your existing workflow with zero disruption, typically generating qualified pipeline within the first 14 days.\n\nHappy to send over a 2-minute walkthrough video if you prefer to review asynchronously first?`;
+      suggestedBody = `${greeting}\n\nThat makes sense, thanks for being direct. If it helps, I'm happy to answer any questions by email first, with no call needed.`;
     } else {
-      suggestedBody = `${greeting}\n\nThanks for reaching out! Happy to share more details on how we can streamline outreach for ${prospectCompany || 'your team'}.\n\nDo you have 15 minutes later this week—say Thursday at 3 PM or Friday morning?`;
+      suggestedBody = `${greeting}\n\nThanks for getting back to me. Happy to share more details${prospectCompany ? ` for ${prospectCompany}` : ''}. Would you have 15 minutes this week to talk?${bookingLine}`;
     }
   } else {
     // LLM-generated draft
@@ -325,12 +326,13 @@ RULES:
       }
 
       if (!suggestedBody) {
-        suggestedBody = `${greeting}\n\nThanks for reaching out! Do you have time for a quick 15-minute call this Thursday at 3 PM?`;
+        modelUsed = 'fallback-template-v1';
+        suggestedBody = `${greeting}\n\nThanks for getting back to me. Would you have 15 minutes this week to talk?${bookingLine}`;
       }
     } catch (llmErr) {
       console.warn('Draft generation LLM call failed, using template:', llmErr);
       modelUsed = 'fallback-template-v1';
-      suggestedBody = `${greeting}\n\nThanks for reaching out! Do you have 15 minutes later this week to connect?${bookingLine}`;
+      suggestedBody = `${greeting}\n\nThanks for getting back to me. Would you have 15 minutes this week to talk?${bookingLine}`;
     }
   }
 
@@ -380,4 +382,52 @@ RULES:
   }
 
   return newDraft as AiReplyDraft;
+}
+
+
+/** Models whose drafts are canned text, never sent without a person reading them. */
+const TEMPLATE_MODELS = new Set(['mock-engine-v1', 'fallback-template-v1']);
+
+const URL_RE = /\bhttps?:\/\/[^\s<>"')]+|\bwww\.[^\s<>"')]+/gi;
+const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+
+/**
+ * Returns why the workspace autopilot must NOT send a draft on its own (it stays a
+ * pending draft in the Unibox), or null when every check passes.
+ */
+export function workspaceAutopilotBlocker(params: {
+  inboundBody: string | null | undefined;
+  draftBody: string | null | undefined;
+  draftModel: string | null | undefined;
+  bookingLink?: string | null;
+  leadEmail?: string | null;
+  senderEmail?: string | null;
+}): string | null {
+  const body = String(params.draftBody || '').trim();
+  if (!body) return 'empty_draft';
+  if (!params.draftModel || TEMPLATE_MODELS.has(params.draftModel)) return 'template_draft';
+  const injection = detectPromptInjectionAttempt(params.inboundBody);
+  if (injection.detected) return `prompt_injection:${injection.matchedRule}`;
+
+  const booking = safeBookingLink(params.bookingLink);
+  const bookingNorm = booking ? booking.replace(/\/+$/, '').toLowerCase() : null;
+  for (const raw of body.match(URL_RE) || []) {
+    const url = raw.replace(/[.,;:!?]+$/, '').replace(/\/+$/, '').toLowerCase();
+    if (!bookingNorm || url !== bookingNorm) return 'unexpected_link';
+  }
+  const allowedEmails = new Set(
+    [params.leadEmail, params.senderEmail].filter(Boolean).map((e) => String(e).toLowerCase())
+  );
+  for (const e of body.match(EMAIL_RE) || []) {
+    if (!allowedEmails.has(e.toLowerCase())) return 'unexpected_email_address';
+  }
+  if (/\[[^\]]{2,40}\]|\{\{[^}]*\}\}/.test(body)) return 'placeholder_left_in_draft';
+  if (body.length > 1500) return 'draft_too_long';
+  return null;
+}
+
+/** Random 4 to 9 minute pause so an automatic reply doesn't land seconds after theirs. */
+export function workspaceAutopilotSendAt(now: number = Date.now(), rand: () => number = Math.random): string {
+  const minutes = 4 + Math.floor(rand() * 6);
+  return new Date(now + minutes * 60_000).toISOString();
 }
