@@ -11,7 +11,7 @@
 import crypto from 'node:crypto';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getModelPricing } from '@/lib/ai/core/pricing';
-import { creditsForProviderCost } from './pricing';
+import { creditsForProviderCost, monthlyCreditsForPlan } from './pricing';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const AVAIL_CACHE_MS = 30_000;
@@ -139,4 +139,26 @@ export function creditsForModelCall(model: string, input: number, cached: number
 export function __resetCreditCache() {
   availCache.clear();
   warnedMissing = false;
+}
+
+/**
+ * Sets the workspace's monthly credit allowance from its plan (set_workspace_ai_allowance, migration 056).
+ * On an upgrade the extra credits are added once per month; a downgrade keeps the current balance.
+ * Never throws: plan changes must not fail because of the credit pool.
+ */
+export async function syncWorkspaceAiCreditAllowance(workspaceId: string, planSlug: string, admin?: Admin): Promise<void> {
+  if (!workspaceId || !UUID.test(workspaceId)) return;
+  const allowance = monthlyCreditsForPlan(planSlug);
+  try {
+    const client = admin || createAdminClient();
+    const { error } = await client.rpc('set_workspace_ai_allowance', {
+      p_workspace_id: workspaceId,
+      p_allowance: allowance,
+      p_plan_key: planSlug || 'free',
+    });
+    if (error) console.warn('[credits] allowance not synced:', String(error.message).slice(0, 160));
+    availCache.delete(workspaceId);
+  } catch (e: any) {
+    console.warn('[credits] allowance sync error:', String(e?.message || e).slice(0, 160));
+  }
 }

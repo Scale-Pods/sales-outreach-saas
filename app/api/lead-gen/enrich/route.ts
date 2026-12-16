@@ -5,6 +5,7 @@ import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace'
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { recordWorkspaceAuditLog } from '@/lib/email/workspace-audit';
 import { enrichPreviewLeads } from '@/lib/lead-gen';
+import { chargeLeadGenCredits, leadGenOutOfCredits } from '@/lib/lead-gen/credit-charge';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -120,11 +121,29 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (await leadGenOutOfCredits(workspace.id)) {
+      return NextResponse.json(
+        { ok: false, code: 'credits_exhausted', error: 'This workspace has no credits left this month. Top up or upgrade to reveal more contacts.' },
+        { status: 402 }
+      );
+    }
+
     const result = await enrichPreviewLeads({
       leads: parsed.data.leads,
       preference: parsed.data.preference,
       domainContactLimit: parsed.data.domainContactLimit,
       icpFilterContext: parsed.data.icpFilterContext,
+    });
+
+    // Match each returned lead to what was submitted, so only new reveals are charged.
+    const keyOf = (l: any) => String(l?.id || l?.provider_person_id || l?.linkedin_url || `${l?.full_name}|${l?.domain}`);
+    const submitted = new Map(parsed.data.leads.map((l) => [keyOf(l), l]));
+    const creditCharge = await chargeLeadGenCredits({
+      workspaceId: workspace.id,
+      userId: user.id,
+      feature: 'leads.enrich',
+      afters: result.leads || [],
+      befores: (result.leads || []).map((l) => submitted.get(keyOf(l)) || null),
     });
 
     void recordWorkspaceAuditLog({
@@ -137,11 +156,12 @@ export async function POST(request: NextRequest) {
         preference: parsed.data.preference,
         submitted: parsed.data.leads.length,
         enriched: result.enrichedCount,
+        credits_charged: creditCharge.charged,
       },
       affectedCount: result.enrichedCount,
     });
 
-    return NextResponse.json({ ok: true, ...result });
+    return NextResponse.json({ ok: true, ...result, creditsCharged: creditCharge.charged });
   } catch (err) {
     const wsRes = handleWorkspaceError(err);
     if (wsRes) return wsRes;

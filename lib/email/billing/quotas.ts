@@ -1,3 +1,4 @@
+import { syncWorkspaceAiCreditAllowance } from '@/lib/credits/charge';
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { BILLING_PLANS, BillingPlanConfig, BillingPlanSlug } from './plans';
@@ -120,6 +121,9 @@ export async function syncWorkspaceQuotasRow(
       },
       { onConflict: 'workspace_id' }
     );
+
+  // Plan credits (AI, lead generation, email checks) follow the plan too.
+  await syncWorkspaceAiCreditAllowance(workspaceId, plan.slug, admin);
 }
 
 export async function getWorkspaceEntitlements(

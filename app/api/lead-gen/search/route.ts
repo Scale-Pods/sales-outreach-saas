@@ -7,6 +7,7 @@ import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { recordWorkspaceAuditLog } from '@/lib/email/workspace-audit';
 import { enforceRateLimit } from '@/lib/email/rate-limit';
 import { MAX_SEARCH_PAGE, PAGEABLE_PROVIDERS } from '@/lib/lead-gen/filter-resolver';
+import { chargeLeadGenCredits, leadGenOutOfCredits } from '@/lib/lead-gen/credit-charge';
 import {
   buildPreviewLinks,
   createMockLeadGenProvider,
@@ -109,6 +110,12 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    if (mode === 'live' && (await leadGenOutOfCredits(workspace.id))) {
+      return NextResponse.json(
+        { ok: false, code: 'credits_exhausted', error: 'This workspace has no credits left this month. Top up or upgrade to find more leads.' },
+        { status: 402 }
+      );
+    }
     const links = buildPreviewLinks(sanitized, 'all');
 
     const adminDb = createAdminClient();
@@ -160,6 +167,17 @@ export async function POST(request: NextRequest) {
       enrichErrors = enriched.errors;
     }
 
+    const creditCharge =
+      mode === 'live'
+        ? await chargeLeadGenCredits({
+            workspaceId: workspace.id,
+            userId: user.id,
+            feature: 'leads.search',
+            afters: finalLeads,
+            jobKey: result.job_id ? `${result.job_id}:${page}` : null,
+          })
+        : { credits: 0, charged: 0, leads: 0, insufficient: false };
+
     void recordWorkspaceAuditLog({
       workspaceId: workspace.id,
       actorUserId: user.id,
@@ -171,6 +189,7 @@ export async function POST(request: NextRequest) {
         mode,
         target_count: targetCount,
         reveal_mode: sanitized.revealMode,
+        credits_charged: creditCharge.charged,
         duplicates_skipped: result.duplicates_skipped,
         provider_runs: result.provider_runs.map((r) => ({
           provider: r.provider_id,
@@ -191,6 +210,7 @@ export async function POST(request: NextRequest) {
       enrichErrors,
       page,
       skippedForPaging,
+      creditsCharged: creditCharge.charged,
     });
   } catch (err) {
     const wsRes = handleWorkspaceError(err);
