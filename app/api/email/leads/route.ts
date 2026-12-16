@@ -1,11 +1,12 @@
 import { readRange } from "@/lib/date-range";
+import { orIlikeContains } from '@/lib/email/postgrest-filter';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { enforceLeadQuotaBeforeInsert, getWorkspaceLeadQuotaStatus } from '@/lib/email/quotas';
 import { findActiveSuppressions } from '@/lib/email/suppression';
 import { MAX_CUSTOM_VARIABLES } from '@/lib/email/lead-importer';
-import { queryInChunks, writeInChunks } from '@/lib/email/chunked-supabase';
+import { fetchAllRows, queryInChunks, writeInChunks } from '@/lib/email/chunked-supabase';
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { BULK_IMPORT_MAX_JSON_BYTES, readBoundedJson, safeApiError } from '@/lib/email/security';
 
@@ -50,10 +51,12 @@ export async function GET(request: NextRequest) {
 
     let filterLeadIds: string[] | null = null;
     if (listId !== 'all') {
-      const { data: members } = await supabase
-        .from('lead_list_members')
-        .select('lead_id')
-        .eq('list_id', listId);
+      // Paged: a single select stops at PostgREST's 1,000-row cap, so big lists
+      // only ever showed their first 1,000 members.
+      const { rows: members } = await fetchAllRows(
+        () => supabase.from('lead_list_members').select('lead_id').eq('list_id', listId),
+        { orderColumn: 'lead_id', maxRows: 200_000 }
+      );
       filterLeadIds = (members || []).map((m: any) => m.lead_id).filter(Boolean);
       if (filterLeadIds.length === 0) {
         const quota = await getWorkspaceLeadQuotaStatus(workspace.id);
@@ -68,18 +71,26 @@ export async function GET(request: NextRequest) {
     }
 
     if (crmStatus !== 'all') {
-      const { data: clRows } = await supabase
-        .from('campaign_leads')
-        .select('lead_id')
-        .eq('workspace_id', workspace.id)
-        .eq('crm_status', crmStatus);
+      const { rows: clRows } = await fetchAllRows(
+        () =>
+          supabase
+            .from('campaign_leads')
+            .select('id, lead_id')
+            .eq('workspace_id', workspace.id)
+            .eq('crm_status', crmStatus),
+        { maxRows: 200_000 }
+      );
       const crmIds = new Set((clRows || []).map((r: any) => r.lead_id).filter(Boolean));
       if (crmStatus === 'unsubscribe') {
-        const { data: unsubLeads } = await supabase
-          .from('campaign_leads')
-          .select('lead_id')
-          .eq('workspace_id', workspace.id)
-          .eq('status', 'unsubscribed');
+        const { rows: unsubLeads } = await fetchAllRows(
+          () =>
+            supabase
+              .from('campaign_leads')
+              .select('id, lead_id')
+              .eq('workspace_id', workspace.id)
+              .eq('status', 'unsubscribed'),
+          { maxRows: 200_000 }
+        );
         (unsubLeads || []).forEach((r: any) => r.lead_id && crmIds.add(r.lead_id));
       }
       filterLeadIds =
@@ -156,9 +167,7 @@ export async function GET(request: NextRequest) {
             if (espType !== 'all') q = q.eq('esp_type', espType);
             if (verificationStatus !== 'all') q = q.eq('verification_status', verificationStatus);
             if (search) {
-              q = q.or(
-                `email.ilike.%${search}%,first_name.ilike.%${search}%,last_name.ilike.%${search}%,company.ilike.%${search}%`
-              );
+              q = q.or(orIlikeContains(['email', 'first_name', 'last_name', 'company'], search));
             }
             const { data } = await inRange(q as any);
             return ((data as any[]) || []) as any[];
@@ -202,9 +211,7 @@ export async function GET(request: NextRequest) {
         query = query.eq('verification_status', verificationStatus);
       }
       if (search) {
-        query = query.or(
-          `email.ilike.%${search}%,first_name.ilike.%${search}%,last_name.ilike.%${search}%,company.ilike.%${search}%`
-        );
+        query = query.or(orIlikeContains(['email', 'first_name', 'last_name', 'company'], search));
       }
 
       query = inRange(query as any);

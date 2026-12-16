@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/email/supabase/admin';
+import { orIlikeContains } from './postgrest-filter';
 import { getWorkerHeartbeats } from '@/lib/email/worker-heartbeats';
 import { getWorkspaceQuota } from '@/lib/email/quotas';
 import { recordAuditLog } from '@/lib/email/audit-log';
@@ -287,9 +288,7 @@ export async function executeCrossChannelReadTool(params: {
       q = q.eq('crm_status', String(args.crm_status));
     }
     if (term) {
-      q = q.or(
-        `email.ilike.%${term}%,first_name.ilike.%${term}%,last_name.ilike.%${term}%,company.ilike.%${term}%,phone.ilike.%${term}%`
-      );
+      q = q.or(orIlikeContains(['email', 'first_name', 'last_name', 'company', 'phone'], term));
     }
 
     const { data: leads, error } = await q;

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { ilikeExact } from '@/lib/email/postgrest-filter';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
@@ -80,7 +81,7 @@ export async function GET(
             .from('messages')
             .select('id, direction, from_email, to_email, subject, body_text, received_at, detected_intent')
             .eq('workspace_id', workspace.id)
-            .or(`from_email.ilike.${deal.contact_email},to_email.ilike.${deal.contact_email}`)
+            .or(`from_email.ilike.${ilikeExact(deal.contact_email)},to_email.ilike.${ilikeExact(deal.contact_email)}`)
             .order('received_at', { ascending: false })
             .limit(20)
         : Promise.resolve({ data: [] as any[] }),

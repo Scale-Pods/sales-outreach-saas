@@ -8,6 +8,7 @@
  */
 
 import { simpleParser } from 'mailparser';
+import { quotePostgrestValue } from './postgrest-filter';
 import { createAdminClient } from './supabase/admin';
 import { createSafeImapClient } from './smtp-imap';
 import { buildInternalAccountRecord } from './supabase-dispatch';
@@ -63,13 +64,8 @@ import { recordConnectionEvent, recordJobEvent } from './ops-telemetry';
 const GLOBAL_SYNC_LOCK_KEY = '__scalepods_supabase_sync_lock__';
 
 
-/**
- * Message-ID headers come from external senders. Quote them for PostgREST filter
- * strings so characters like `,` `(` `)` cannot add extra filter conditions.
- */
-function quotePostgrestValue(value: string): string {
-  return `"${String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
-}
+// Message-ID headers come from external senders: quotePostgrestValue keeps
+// `,` `(` `)` in them from adding extra filter conditions.
 
 export interface SyncPipelineStats {
   messages_seen: number;

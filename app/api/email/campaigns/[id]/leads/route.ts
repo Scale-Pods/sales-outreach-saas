@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { orIlikeContains } from '@/lib/email/postgrest-filter';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { enforceLeadQuotaBeforeInsert, getWorkspaceLeadQuotaStatus } from '@/lib/email/quotas';
@@ -146,7 +147,7 @@ export async function GET(
 
           if (search) {
             query = query.or(
-              `leads.email.ilike.%${search}%,leads.first_name.ilike.%${search}%,leads.last_name.ilike.%${search}%,leads.company.ilike.%${search}%`
+              orIlikeContains(['leads.email', 'leads.first_name', 'leads.last_name', 'leads.company'], search)
             );
           }
 
