@@ -235,6 +235,9 @@ export function SupabaseUniboxView({
   onActiveThreadChange?: (threadKey: string | null) => void;
 } = {}) {
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
+  // Latest thread list for the background poll, so marking a thread read doesn't restart its timer.
+  const threadsRef = useRef<ThreadSummary[]>([]);
+  threadsRef.current = threads;
   const [isLoadingThreads, setIsLoadingThreads] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMoreThreads, setHasMoreThreads] = useState(false);
@@ -938,15 +941,19 @@ export function SupabaseUniboxView({
   // 3b. Visibility-aware background poll (35s) that surfaces an "N new replies" pill instead of jumping the list
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | null = null;
+    let inFlight = false;
+    let cancelled = false;
     const pollOnce = async () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (inFlight) return;
+      inFlight = true;
       try {
         const params = buildThreadParams(null);
         const res = await fetch(`/api/email/unibox/threads?${params.toString()}`, { cache: 'no-store' });
         const data = await res.json().catch(() => null);
-        if (!data?.success || !Array.isArray(data.threads)) return;
+        if (cancelled || !data?.success || !Array.isArray(data.threads)) return;
         const incoming: ThreadSummary[] = data.threads;
-        const existingMap = new Map(threads.map((t) => [t.thread_key, t.latest_message?.id]));
+        const existingMap = new Map(threadsRef.current.map((t) => [t.thread_key, t.latest_message?.id]));
         let newCount = 0;
         for (const t of incoming) {
           const prevMsgId = existingMap.get(t.thread_key);
@@ -959,6 +966,8 @@ export function SupabaseUniboxView({
         }
       } catch {
         // ignore background poll errors
+      } finally {
+        inFlight = false;
       }
     };
     const startPolling = () => {
@@ -977,10 +986,12 @@ export function SupabaseUniboxView({
     startPolling();
     document.addEventListener('visibilitychange', onVisChange);
     return () => {
+      cancelled = true;
       if (timer) clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisChange);
     };
-  }, [threads, selectedFolder, scopeFilter, selectedCampaignId, selectedAccountId, searchQuery]);
+    // Restarts only when the filters change (buildThreadParams); threads come from threadsRef.
+  }, [buildThreadParams]);
 
   // 4. Update CRM status (optimistic update with clean rollback)
   const handleCrmStatusChange = async (newStatus: string) => {
@@ -1147,6 +1158,18 @@ export function SupabaseUniboxView({
       return;
     }
     replySendLockRef.current = true;
+    const sendKey = selectedThreadKey;
+    // The undo flow empties the composer before sending; put the text back if the
+    // send doesn't go through, so nothing the user wrote is lost.
+    const restoreDraft = () => {
+      if (selectedThreadKeyRef.current !== sendKey) {
+        try {
+          sessionStorage.setItem(`scalepods_unibox_draft_${sendKey}`, bodyToSend);
+        } catch {}
+        return;
+      }
+      setReplyBody((current) => (current.trim() ? current : bodyToSend));
+    };
 
     try {
       setIsSendingReply(true);
@@ -1168,7 +1191,7 @@ export function SupabaseUniboxView({
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.status === 409 && data?.code === 'THREAD_CONFLICT') {
         // Preserve user's unsent draft text while refreshing thread inline
         setReplyCollision({
@@ -1176,6 +1199,7 @@ export function SupabaseUniboxView({
             'A teammate (or new inbound message) updated this thread just now. Review the latest message above before sending.',
           latestMessage: data.latest_message || null,
         });
+        restoreDraft();
         await fetchThreadDetail(selectedThreadKey);
         await fetchThreads(undefined, true);
         return;
@@ -1183,10 +1207,12 @@ export function SupabaseUniboxView({
 
       if (data.success) {
         try {
-          sessionStorage.removeItem(`scalepods_unibox_draft_${selectedThreadKey}`);
+          sessionStorage.removeItem(`scalepods_unibox_draft_${sendKey}`);
         } catch {}
-        setReplyBody('');
-        setOriginalUserDraft(null);
+        if (selectedThreadKeyRef.current === sendKey) {
+          setReplyBody((current) => (current.trim() === bodyToSend ? '' : current));
+          setOriginalUserDraft(null);
+        }
         setReplyCollision(null);
         setReplyNotification({ type: 'success', message: 'Reply sent successfully' });
         await fetchThreadDetail(selectedThreadKey);
@@ -1198,10 +1224,12 @@ export function SupabaseUniboxView({
         );
         setTimeout(() => setReplyNotification(null), 4000);
       } else {
-        setReplyNotification({ type: 'error', message: data.error || 'Failed to dispatch reply' });
+        restoreDraft();
+        setReplyNotification({ type: 'error', message: data.error || "Your reply wasn't sent. Your text is still in the box." });
       }
     } catch (err: any) {
-      setReplyNotification({ type: 'error', message: err.message || 'Error dispatching reply' });
+      restoreDraft();
+      setReplyNotification({ type: 'error', message: err.message || "Your reply wasn't sent. Your text is still in the box." });
     } finally {
       replySendLockRef.current = false;
       setIsSendingReply(false);
