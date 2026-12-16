@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
-import { getActiveWorkspace } from '@/lib/email/workspace';
+import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
 import { verifyImapCredentials, verifySmtpCredentials } from '@/lib/email/smtp-imap';
 import { encryptCredentialVault, getCurrentKeyVersion } from '@/lib/email/crypto';
 import { classifyDomainMx } from '@/lib/email/deliverability';
@@ -21,6 +21,10 @@ export async function POST(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user);
+
+    const roleGuard = await requireWorkspaceRole(supabase, workspace, user.id, ['owner', 'admin'], 'Connecting a sending inbox');
+
+    if (!roleGuard.authorized) return roleGuard.response;
     const parsedBody = await readBoundedJson<Record<string, any>>(request);
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;

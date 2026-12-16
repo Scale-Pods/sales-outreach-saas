@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
-import { getActiveWorkspace } from '@/lib/email/workspace';
+import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
 import { deleteTrackingDomain } from '@/lib/email/tracking-domains';
 
 export const dynamic = 'force-dynamic';
@@ -18,6 +18,10 @@ export async function DELETE(
     }
 
     const workspace = await getActiveWorkspace(supabase, user);
+
+    const roleGuard = await requireWorkspaceRole(supabase, workspace, user.id, ['owner', 'admin'], 'Removing a tracking domain');
+
+    if (!roleGuard.authorized) return roleGuard.response;
     await deleteTrackingDomain(workspace.id, params.id);
 
     return NextResponse.json({ success: true, message: 'Tracking domain deleted' });

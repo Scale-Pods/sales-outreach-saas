@@ -28,6 +28,32 @@ export async function PATCH(
       updated_at: new Date().toISOString(),
     };
 
+    // Sending configuration (limits, pacing, status, DNS/tracking) is owner/admin only.
+    // Members may still edit sender name, signature, reply-to, tags and pause/resume.
+    const ADMIN_ONLY_FIELDS = [
+      'daily_send_limit',
+      'status',
+      'dkim_selector',
+      'custom_tracking_domain_id',
+      'min_wait_minutes',
+      'slow_ramp_enabled',
+      'slow_ramp_increment',
+      'slow_ramp_start_limit',
+      'slow_ramp_started_at',
+    ];
+    if (ADMIN_ONLY_FIELDS.some((field) => body[field] !== undefined)) {
+      const configGuard = await requireWorkspaceRole(
+        supabase,
+        workspace,
+        user.id,
+        ['owner', 'admin'],
+        'Changing inbox sending settings'
+      );
+      if (!configGuard.authorized) {
+        return configGuard.response;
+      }
+    }
+
     if (body.daily_send_limit !== undefined) {
       const parsedLimit = parseInt(String(body.daily_send_limit), 10);
       if (!Number.isFinite(parsedLimit)) {

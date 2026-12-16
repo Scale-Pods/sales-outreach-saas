@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { generateAuthUrl } from '@/lib/email/google';
 import { getSessionUser } from '@/lib/email/supabase/server';
-import { getActiveWorkspace } from '@/lib/email/workspace';
+import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
 import {
   OAUTH_BIND_COOKIE,
   isValidOAuthBindValue,
@@ -29,6 +29,17 @@ export async function GET(request: NextRequest) {
       const { supabase, user } = await getSessionUser(request);
       if (user) {
         const workspace = await getActiveWorkspace(supabase, user);
+        const roleGuard = await requireWorkspaceRole(
+          supabase,
+          workspace,
+          user.id,
+          ['owner', 'admin'],
+          'Connecting a sending inbox'
+        );
+        if (!roleGuard.authorized) {
+          const body = await roleGuard.response.json();
+          return NextResponse.json({ ...body, url: null, clientId }, { status: 403 });
+        }
         state = signOAuthState(user.id, workspace.id, 900, bind);
       }
     } catch (stateErr) {
