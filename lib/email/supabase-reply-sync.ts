@@ -61,6 +61,15 @@ import { recordConnectionEvent, recordJobEvent } from './ops-telemetry';
 
 const GLOBAL_SYNC_LOCK_KEY = '__scalepods_supabase_sync_lock__';
 
+
+/**
+ * Message-ID headers come from external senders. Quote them for PostgREST filter
+ * strings so characters like `,` `(` `)` cannot add extra filter conditions.
+ */
+function quotePostgrestValue(value: string): string {
+  return `"${String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
 export interface SyncPipelineStats {
   messages_seen: number;
   ingested: number;
@@ -320,24 +329,27 @@ export async function findMatchingSupabaseLead(
 
   // 1. Match by RFC Message-ID headers
   if (inReplyTo) {
+    const q = quotePostgrestValue(inReplyTo);
     const { data: matched } = await admin
       .from('campaign_leads')
       .select('*, leads(*), campaigns(*)')
       .eq('workspace_id', workspaceId)
-      .or(`root_message_id.eq.${inReplyTo},last_message_id.eq.${inReplyTo}`)
+      .or(`root_message_id.eq.${q},last_message_id.eq.${q}`)
       .limit(1);
 
     if (matched && matched.length > 0) return matched[0];
   }
 
   if (references) {
-    const tokens = references.split(/\s+/).filter(Boolean);
+    // Newest references are at the end; cap the number of lookups per inbound message.
+    const tokens = references.split(/\s+/).filter(Boolean).slice(-20).reverse();
     for (const token of tokens) {
+      const q = quotePostgrestValue(token);
       const { data: matched } = await admin
         .from('campaign_leads')
         .select('*, leads(*), campaigns(*)')
         .eq('workspace_id', workspaceId)
-        .or(`root_message_id.eq.${token},last_message_id.eq.${token}`)
+        .or(`root_message_id.eq.${q},last_message_id.eq.${q}`)
         .limit(1);
 
       if (matched && matched.length > 0) return matched[0];
