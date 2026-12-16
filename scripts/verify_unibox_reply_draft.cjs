@@ -48,7 +48,7 @@ const { SupabaseUniboxView } = require(path.join(root, 'components/email/Supabas
 const { ScalePodsTooltipProvider } = require(path.join(root, 'components/email/ui/Tooltip.tsx'));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const findComposer = () => document.querySelector('textarea[placeholder^="Reply to"]');
+const findComposer = () => document.querySelector('textarea[aria-label="Reply"]');
 const setValue = (el, v) => {
   const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set;
   setter.call(el, v);
