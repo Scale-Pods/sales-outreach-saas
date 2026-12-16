@@ -38,6 +38,14 @@ export const EMAIL_HELP = {
   sentToday: 'Emails this mailbox has sent today, out of its daily limit.',
   mailboxStatus:
     'Whether the mailbox is connected and sending. If it says it needs reconnecting, sign in to it again so campaigns can keep using it.',
+  leadIcpRole: "The person's job title or role, used to check they fit your ideal customer.",
+  leadCrmStage:
+    'Where this person is in your sales process, from new lead through Interested and Meeting booked to Won or Lost. Replies update it automatically.',
+  leadEsp:
+    "The email service this person's address uses, such as Google or Microsoft. Used to send from a matching mailbox.",
+  leadVerified:
+    'Result of checking the address before sending. Valid is safe to email, Catch-all means the company accepts any address so it may still bounce, Invalid will bounce.',
+  leadCampaigns: 'How many campaigns this person is in.',
 } as const;
 
 export type EmailHelpKey = keyof typeof EMAIL_HELP;

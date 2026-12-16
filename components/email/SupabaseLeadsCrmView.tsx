@@ -8,7 +8,8 @@ import {
   REOON_CACHE_WINDOW_DAYS,
   REOON_CONCLUSIVE_STATUSES,
 } from '@/lib/credits/pricing';
-import { Checkbox, Select, Popover, PopoverTrigger, PopoverContent, SkeletonBlock } from '@/components/email/ui';
+import { Checkbox, Select, Popover, PopoverTrigger, PopoverContent, SkeletonBlock, InfoTooltip } from '@/components/email/ui';
+import { EMAIL_HELP } from '@/lib/email/help-glossary';
 import { ContactDrawer } from '@/components/email/ContactDrawer';
 import { ScalePodsOrbitalLoader, ScalePodsEmptyEmblem } from '@/components/email/ui/animations';
 import { LeadImportModal } from './LeadImportModal';
@@ -1074,11 +1075,36 @@ export function SupabaseLeadsCrmView() {
                   <th className="px-2.5 py-2.5 font-medium sticky left-9 z-10 bg-surface-2 border-r border-line">Email</th>
                   <th className="px-2.5 py-2.5 font-medium">Name</th>
                   <th className="px-2.5 py-2.5 font-medium">Company</th>
-                  <th className="px-2.5 py-2.5 font-medium whitespace-nowrap">ICP / Role</th>
-                  <th className="px-2.5 py-2.5 font-medium">CRM</th>
-                  <th className="px-2.5 py-2.5 font-medium">ESP</th>
-                  <th className="px-2.5 py-2.5 font-medium">Verified</th>
-                  <th className="px-2.5 py-2.5 font-medium text-right whitespace-nowrap">Camps</th>
+                  <th className="px-2.5 py-2.5 font-medium whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1">
+                      Role
+                      <InfoTooltip label="About role" content={EMAIL_HELP.leadIcpRole} side="bottom" />
+                    </span>
+                  </th>
+                  <th className="px-2.5 py-2.5 font-medium">
+                    <span className="inline-flex items-center gap-1">
+                      Stage
+                      <InfoTooltip label="About stage" content={EMAIL_HELP.leadCrmStage} side="bottom" />
+                    </span>
+                  </th>
+                  <th className="px-2.5 py-2.5 font-medium">
+                    <span className="inline-flex items-center gap-1">
+                      ESP
+                      <InfoTooltip label="About esp" content={EMAIL_HELP.leadEsp} side="bottom" />
+                    </span>
+                  </th>
+                  <th className="px-2.5 py-2.5 font-medium">
+                    <span className="inline-flex items-center gap-1">
+                      Verified
+                      <InfoTooltip label="About verified" content={EMAIL_HELP.leadVerified} side="bottom" />
+                    </span>
+                  </th>
+                  <th className="px-2.5 py-2.5 font-medium text-right whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1">
+                      Campaigns
+                      <InfoTooltip label="About campaigns" content={EMAIL_HELP.leadCampaigns} side="bottom" />
+                    </span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
