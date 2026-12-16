@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { runDeliverabilityCycle } from '@/lib/email/deliverability-agent';
@@ -16,6 +17,15 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
     const workspace = await getActiveWorkspace(supabase, user);
+    // Each run does DNS checks, an AI call and saves a new check: shared by the whole workspace, held in the database across server instances.
+    const limited = await enforcePersistentRateLimit({
+      namespace: 'agent_run_deliverability',
+      limit: 10,
+      windowMs: 3_600_000,
+      userId: `ws:${workspace.id}`,
+      request,
+    });
+    if (limited) return limited;
     const agentId = (await context.params).id;
 
     const { data: agent } = await supabase
