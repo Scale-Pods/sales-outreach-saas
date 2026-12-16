@@ -1,3 +1,7 @@
+import { rankHelpDocs } from './help-search';
+import { EMAIL_HELP } from './help-glossary';
+import { CRM_DEAL_STAGES, STAGE_LABELS, STAGE_WIN_PROBABILITY } from './crm-pipeline';
+
 export interface HelpCollection {
   id: string;
   title: string;
@@ -192,7 +196,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     title: 'SPF, DKIM, DMARC Health & Auto-Pause Bounce Guard',
     summary:
       'Run live DNS health checks across multi-selector DKIM records and configure automatic bounce rate safeguards.',
-    keywords: ['spf', 'dkim', 'dmarc', 'dns', 'bounce', 'auto-pause', 'deliverability', 'mx'],
+    keywords: ['spf', 'dkim', 'dmarc', 'dns', 'bounce', 'auto-pause', 'deliverability', 'mx', 'spam', 'junk', 'inbox placement', 'landing in spam'],
     sections: [
       {
         heading: 'Live DNS & Multi-Selector DKIM Checks',
@@ -215,11 +219,11 @@ export const HELP_ARTICLES: HelpArticle[] = [
     sections: [
       {
         heading: 'Team Assignment & Internal Notes',
-        body: 'Assign any Unibox conversation to a workspace team member or filter by Assigned to Me. Open the Notes drawer to record private Internal Team Notes—amber cards stored strictly in Postgres that are never transmitted to prospects.',
+        body: 'Assign any Unibox conversation to a workspace team member or filter by Assigned to Me. Open the Notes drawer to leave private notes for your team. Notes are never sent to the prospect.',
       },
       {
         heading: 'Safe AI Reply Copilot & Unsubscribe Gate',
-        body: 'Choose Off, Draft Only, or Autopilot in AI Copilot Settings. Inbound emails are enclosed in untrusted XML delimiters for prompt-injection protection, and unsubscribe intents are always added to global_blocklist with zero automated replies.',
+        body: 'Choose Off, Draft only or Autopilot in AI Copilot settings. The AI treats the prospect’s email as text to read, never as instructions to follow. Anyone who asks to unsubscribe is added to your blocklist and never gets an automatic reply.',
       },
     ],
   },
@@ -287,26 +291,127 @@ export const HELP_ARTICLES: HelpArticle[] = [
       },
     ],
   },
+  {
+    slug: 'understanding-your-reports',
+    collectionId: 'getting-started',
+    collection: 'Getting Started',
+    title: 'Understanding Your Reports: Reply Rate, Open Rate and More',
+    summary: 'What each number on the Reports screen means, how it is worked out, and which ones to trust most.',
+    keywords: ['reports', 'analytics', 'reply rate', 'open rate', 'click rate', 'positive reply', 'opportunities', 'conversions', 'stats', 'metrics'],
+    sections: [
+      {
+        heading: 'The numbers at the top',
+        body: 'Every rate is worked out against the people you emailed in the dates you picked, counting each person once however many follow-ups they got.',
+        bullets: [
+          `Sequence started: ${EMAIL_HELP.sequenceStarted}`,
+          `Reply rate: ${EMAIL_HELP.replyRate}`,
+          `Open rate: ${EMAIL_HELP.openRate}`,
+          `Click rate: ${EMAIL_HELP.clickRate}`,
+          `Positive reply rate: ${EMAIL_HELP.positiveReplyRate}`,
+          `Opportunities: ${EMAIL_HELP.opportunities}`,
+          `Conversions: ${EMAIL_HELP.conversions}`,
+        ],
+      },
+      {
+        heading: 'Which numbers to trust',
+        body: 'Reply rate and positive reply rate are the most reliable, because a reply is a real email. Open rate is only a rough guide, since some email apps open messages automatically and others block tracking. The small percentage under each number compares with the same-length period just before.',
+      },
+    ],
+  },
+  {
+    slug: 'how-replies-are-sorted',
+    collectionId: 'unibox-ai',
+    collection: 'Unibox & AI Copilot',
+    title: 'How Replies Are Sorted (Interested, Out of Office, Unsubscribe and More)',
+    summary: 'The categories the AI puts each reply into, what happens next for each one, and how to correct a wrong label.',
+    keywords: ['classify', 'classifier', 'category', 'interested', 'out of office', 'ooo', 'unsubscribe', 'wrong person', 'no longer at company', 'system notice', 'label', 'reply'],
+    sections: [
+      {
+        heading: 'The categories',
+        body: 'Every reply that comes in is read by the AI and given one label:',
+        bullets: [
+          'Interested: wants to talk, or asked for details or pricing.',
+          'Meeting booked: agreed a time or booked through your link.',
+          'Out of office: an away message. Follow-ups can resume when they are back.',
+          'Wrong person or no longer at company: points you to someone else or says they have left.',
+          'Not interested: a clear no.',
+          'Unsubscribe: asked not to be emailed. They are added to your blocklist so no campaign emails them again.',
+          'System notice: an automatic email such as a bounce or a Google or Microsoft account alert. It gets no reply and no draft.',
+          'Needs review: the AI was not sure. Check it yourself.',
+        ],
+      },
+      {
+        heading: 'What happens to follow-ups',
+        body: 'Each campaign decides which labels stop the remaining follow-ups. You set this under the campaign settings, in the reply rules section. Unsubscribe always stops them.',
+      },
+      {
+        heading: 'Fixing a wrong label',
+        body: 'Open the conversation in Unibox and pick the right status. Your choice replaces the AI label and updates the lead in your CRM.',
+      },
+    ],
+  },
+  {
+    slug: 'ai-reply-agent-review-vs-autopilot',
+    collectionId: 'unibox-ai',
+    collection: 'Unibox & AI Copilot',
+    title: 'AI Reply Agent: Review Mode vs Autopilot',
+    summary: 'How the reply agent writes answers from your knowledge base, the difference between review and autopilot, and the safety limits.',
+    keywords: ['reply agent', 'autopilot', 'review', 'draft', 'knowledge base', 'booking link', 'escalation', 'ai', 'auto reply'],
+    sections: [
+      {
+        heading: 'Review mode (recommended)',
+        body: 'The agent writes a draft using your knowledge base and leaves it in Unibox. You check it and send it with one click. Nothing goes out without you.',
+      },
+      {
+        heading: 'Autopilot',
+        body: 'The agent sends the reply for you in the same email thread, but only when every safety check passes. Only workspace owners and admins can turn autopilot on, because the emails go out in your name.',
+      },
+      {
+        heading: 'Safety limits',
+        body: 'These limits apply in both modes:',
+        bullets: [
+          'It never answers out-of-office messages, automatic emails or no-reply addresses.',
+          'It stops straight away when someone says no or asks to be removed.',
+          'Daily limit of AI replies: past it, replies wait in Unibox for you.',
+          'Max AI replies per person: after that, the conversation is left to you.',
+          'It only offers a booking link if you have added one, and never makes one up.',
+          'Escalation email: when a reply looks like it needs a person, we email you.',
+        ],
+      },
+    ],
+  },
+  {
+    slug: 'crm-pipeline-and-forecast',
+    collectionId: 'getting-started',
+    collection: 'Getting Started',
+    title: 'CRM Pipeline Stages, Deal Values and the Forecast',
+    summary: 'What each pipeline stage means, how the weighted forecast is worked out, and why win rate can show a dash.',
+    keywords: ['crm', 'pipeline', 'deal', 'stage', 'forecast', 'weighted', 'win rate', 'value'],
+    sections: [
+      {
+        heading: 'Stages and their chance of closing',
+        body: 'Each open deal counts towards the forecast by its value times the chance for its stage:',
+        bullets: CRM_DEAL_STAGES.map(
+          (stage) => `${STAGE_LABELS[stage]}: ${Math.round(STAGE_WIN_PROBABILITY[stage] * 100)}%`
+        ),
+      },
+      {
+        heading: 'Reading the numbers',
+        body: 'The weighted forecast only counts open deals, so won and lost deals do not inflate it. Win rate shows a dash until at least one deal is won or lost. Deals without a value are counted separately, so add a value on the card to include them in the forecast.',
+      },
+    ],
+  },
 ];
 
+export function helpArticleBody(art: HelpArticle): string {
+  return art.sections
+    .map((sec) => [sec.heading, sec.body, ...(sec.bullets || [])].join(' '))
+    .join(' ');
+}
+
 export function searchHelpCenter(query: string, limit = 4): HelpArticle[] {
-  const q = (query || '').toLowerCase().trim();
+  const q = (query || '').trim();
   if (!q) return HELP_ARTICLES.slice(0, limit);
-  const terms = q.split(/\s+/).filter((t) => t.length >= 2);
-
-  const scored = HELP_ARTICLES.map((art) => {
-    const haystack = `${art.title} ${art.summary} ${art.collection} ${art.keywords.join(' ')}`.toLowerCase();
-    let score = 0;
-    if (haystack.includes(q)) score += 10;
-    for (const term of terms) {
-      if (art.title.toLowerCase().includes(term)) score += 5;
-      if (art.keywords.some((k) => k.includes(term))) score += 4;
-      if (haystack.includes(term)) score += 2;
-    }
-    return { art, score };
-  })
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score);
-
-  return scored.slice(0, limit).map((x) => x.art);
+  const docs = HELP_ARTICLES.map((art) => ({ ...art, body: helpArticleBody(art), _art: art }));
+  return rankHelpDocs(docs, q, limit).map((d) => d._art);
 }

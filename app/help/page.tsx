@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { HELP_COLLECTIONS as EMAIL_COLLECTIONS, HELP_ARTICLES as EMAIL_ARTICLES } from '@/lib/email/help-center';
+import { HELP_COLLECTIONS as EMAIL_COLLECTIONS, HELP_ARTICLES as EMAIL_ARTICLES, helpArticleBody } from '@/lib/email/help-center';
+import { rankHelpDocs } from '@/lib/email/help-search';
 import { VOICE_HELP_ARTICLES } from '@/lib/ai/kb/voice-articles';
 import { Search, BookOpen, ChevronRight, ArrowLeft, Shield } from 'lucide-react';
 
@@ -24,21 +25,14 @@ const HELP_ARTICLES = [
     collection: 'Voice agents',
     collectionId: 'voice_agents',
   })),
-  ...EMAIL_ARTICLES,
+  ...EMAIL_ARTICLES.map((a) => ({ ...a, body: helpArticleBody(a) })),
 ];
 
 export default function HelpCenterPage() {
   const [query, setQuery] = useState('');
 
   const q = query.trim().toLowerCase();
-  const filteredArticles = q
-    ? HELP_ARTICLES.filter(
-        (a) =>
-          a.title.toLowerCase().includes(q) ||
-          a.summary.toLowerCase().includes(q) ||
-          a.keywords.some((k) => k.includes(q))
-      )
-    : HELP_ARTICLES;
+  const filteredArticles = q ? rankHelpDocs(HELP_ARTICLES, q) : HELP_ARTICLES;
 
   return (
     <div className="min-h-screen bg-canvas text-fg">
@@ -68,7 +62,7 @@ export default function HelpCenterPage() {
 
         <div className="max-w-3xl mx-auto px-6 py-8 space-y-4">
           <h1 className="text-xl font-semibold text-fg tracking-tight">
-            Documentation, Troubleshooting & Outbound Playbooks
+            How can we help?
           </h1>
           <div className="relative">
             <Search className="w-4 h-4 text-fg-3 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -76,7 +70,7 @@ export default function HelpCenterPage() {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search for articles (e.g. Google Admin whitelist, 11-point diagnostics, CNAME, Spintax)..."
+              placeholder="Search help, e.g. emails going to spam, connect Gmail, campaign not sending"
               className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-surface-2 border border-line text-sm text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500"
             />
           </div>
@@ -91,7 +85,7 @@ export default function HelpCenterPage() {
             </div>
             {filteredArticles.length === 0 ? (
               <div className="p-8 rounded-xl border border-line bg-surface text-center text-xs text-fg-3">
-                No matching help articles found.
+                Nothing matched. Try fewer or simpler words, for example &quot;spam&quot;, &quot;Gmail&quot; or &quot;replies&quot;.
               </div>
             ) : (
               <div className="divide-y divide-line rounded-xl border border-line bg-surface">
