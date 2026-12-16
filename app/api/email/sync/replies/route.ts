@@ -5,12 +5,14 @@ import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { runSupabaseReplySync } from '@/lib/email/supabase-reply-sync';
 import { isAuthorizedCronRequest } from '@/lib/email/cron-auth';
+import { acquireWorkerLock, releaseWorkerLock, type WorkerLock } from '@/lib/email/worker-lock';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
 export async function POST(request: NextRequest) {
   let acquiredLockKey: string | null = null;
+  let flightLock: WorkerLock = { acquired: false, token: null };
   const admin = createAdminClient();
 
   try {
@@ -51,11 +53,8 @@ export async function POST(request: NextRequest) {
       }
 
       const wsLockKey = `manual_sync_flight:${workspaceId}`;
-      const { data: flightAcquired } = await admin.rpc('try_acquire_worker_lock', {
-        p_lock_key: wsLockKey,
-        p_ttl_seconds: 60,
-      });
-      if (!flightAcquired) {
+      const flight = await acquireWorkerLock(admin, wsLockKey, 60);
+      if (!flight.acquired) {
         return NextResponse.json({
           success: true,
           status: 'already_running',
@@ -66,6 +65,7 @@ export async function POST(request: NextRequest) {
         });
       }
       acquiredLockKey = wsLockKey;
+      flightLock = flight;
     }
 
     const result = await runSupabaseReplySync({
@@ -90,7 +90,7 @@ export async function POST(request: NextRequest) {
     });
   } finally {
     if (acquiredLockKey) {
-      await admin.rpc('release_worker_lock', { p_lock_key: acquiredLockKey }).then(() => {}, () => {});
+      await releaseWorkerLock(admin, acquiredLockKey, flightLock).then(() => {}, () => {});
     }
   }
 }

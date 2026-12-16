@@ -3,6 +3,7 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { fetchAllRows } from '@/lib/email/chunked-supabase';
+import { computeVariantStats } from '@/lib/email/variant-stats';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export async function GET(
     // Fetch every row, not the first 1,000 the API returns by default, so large
     // campaigns show real numbers. Only the columns the maths needs are read.
     const MAX_ANALYTICS_ROWS = 250_000;
-    const [leadsRes, stepsRes, messagesCountRes, trackingRes, bounceEventsRes] = await Promise.all([
+    const [leadsRes, stepsRes, messagesCountRes, trackingRes, bounceEventsRes, variantSendsRes] = await Promise.all([
       fetchAllRows<any>(
         () =>
           supabase
@@ -72,6 +73,19 @@ export async function GET(
             .select('id, occurred_at, lead_email, sender_email, step_order, bounce_type, bounce_reason, smtp_code, detail')
             .eq('campaign_id', campaign.id)
             .eq('workspace_id', workspace.id),
+        { maxRows: MAX_ANALYTICS_ROWS }
+      ),
+      // Which A/B variant each lead got per step (#13b). Errors before migration 059 adds the
+      // columns; then the page just shows step totals.
+      fetchAllRows<any>(
+        () =>
+          supabase
+            .from('messages')
+            .select('campaign_lead_id, step_order, variant_id')
+            .eq('campaign_id', campaign.id)
+            .eq('workspace_id', workspace.id)
+            .eq('direction', 'outbound')
+            .not('variant_id', 'is', null),
         { maxRows: MAX_ANALYTICS_ROWS }
       ),
     ]);
@@ -226,6 +240,10 @@ export async function GET(
     const openRate = totalSent > 0 ? Math.min(100, (totalUniqueOpens / totalSent) * 100).toFixed(1) : '0.0';
     const clickRate = totalSent > 0 ? Math.min(100, (totalUniqueClicks / totalSent) * 100).toFixed(1) : '0.0';
 
+    const variantStats = variantSendsRes.error
+      ? new Map<number, null>()
+      : computeVariantStats(steps, leads, variantSendsRes.rows, uniqueOpenLeads);
+
     // Per-step breakdown
     const stepBreakdown = steps.map((s) => {
       // A lead has sent step s.step_order only if it advanced beyond s.step_order,
@@ -266,6 +284,7 @@ export async function GET(
         reply_rate: `${stepRate}%`,
         positive_replies: stepPositive,
         opportunities: stepOpps,
+        variants: variantStats.get(s.step_order) ?? null,
       };
     });
 

@@ -6,6 +6,7 @@ import { runSupabaseReplySync } from '@/lib/email/supabase-reply-sync';
 import { dispatchDueScheduledAutopilotReplies } from '@/lib/email/reply-agent-engine';
 import { retryDueNotificationDeliveries } from '@/lib/email/reply-notifications';
 import { runStoragePruning } from '@/lib/email/data-pruning';
+import { pollPendingVerificationJobs } from '@/lib/email/verification-jobs';
 import {
   computeTickBudgetMs,
   computeTickLockTtlSeconds,
@@ -14,6 +15,7 @@ import {
 } from '@/lib/email/health';
 import { logger } from '@/lib/email/logger';
 import { recordJobEvent, recordOpsWorkerHeartbeat } from '@/lib/email/ops-telemetry';
+import { acquireWorkerLock, releaseWorkerLock, type WorkerLock } from '@/lib/email/worker-lock';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -64,6 +66,7 @@ async function handleCronTick(request: NextRequest) {
   const syncSoftBudgetMs = Math.min(20_000, Math.floor(softBudgetMs * 0.5));
   const admin = createAdminClient();
   let lockAcquired = false;
+  let tickLock: WorkerLock = { acquired: false, token: null };
   let aborted = Boolean(request.signal?.aborted);
   const onAbort = () => {
     aborted = true;
@@ -75,6 +78,7 @@ async function handleCronTick(request: NextRequest) {
   let dispatchResult: any = null;
   let autopilotResult: any = null;
   let notificationRetryResult: any = null;
+  let verificationResult: any = null;
   let pruned: any = null;
   let endHeartbeatWritten = false;
 
@@ -82,10 +86,8 @@ async function handleCronTick(request: NextRequest) {
   await getEmailEngineHealth({ includeDetails: false, triggerDeadMansSwitch: true }).catch(() => {});
 
   try {
-    const { data: acquired, error: lockErr } = await admin.rpc('try_acquire_worker_lock', {
-      p_lock_key: GLOBAL_TICK_LOCK_KEY,
-      p_ttl_seconds: computeTickLockTtlSeconds(maxDuration),
-    });
+    tickLock = await acquireWorkerLock(admin, GLOBAL_TICK_LOCK_KEY, computeTickLockTtlSeconds(maxDuration));
+    const lockErr = tickLock.error;
 
     if (lockErr) {
       logger.error({
@@ -101,7 +103,7 @@ async function handleCronTick(request: NextRequest) {
       );
     }
 
-    lockAcquired = Boolean(acquired);
+    lockAcquired = tickLock.acquired;
     if (!lockAcquired) {
       logger.info({
         service: 'cron_tick',
@@ -212,6 +214,20 @@ async function handleCronTick(request: NextRequest) {
       }
     }
 
+    // 2d. Move email verification jobs forward even when nobody has the page open (#27)
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 10_000) {
+      try {
+        const advanced = await pollPendingVerificationJobs(undefined, {
+          deadlineMs: startedAt + softBudgetMs - 5_000,
+          limit: 10,
+          maxSmallJobs: 2,
+        });
+        verificationResult = { advanced };
+      } catch (vErr: any) {
+        verificationResult = { error: vErr?.message || 'verification_poll_error' };
+      }
+    }
+
     // 3. Storage pruning at most once per 24 hours (if time budget permits)
     if (!aborted && Date.now() - startedAt < softBudgetMs - 5_000) {
       try {
@@ -290,6 +306,7 @@ async function handleCronTick(request: NextRequest) {
         dispatch: dispatchResult,
         autopilot: autopilotResult,
         notifications_retry: notificationRetryResult,
+        verification: verificationResult,
         sync: syncResult,
         pruned,
       },
@@ -312,7 +329,8 @@ async function handleCronTick(request: NextRequest) {
     }
     if (lockAcquired) {
       try {
-        await admin.rpc('release_worker_lock', { p_lock_key: GLOBAL_TICK_LOCK_KEY });
+        // Only frees the lock while this run still holds it (a newer run may have taken it).
+        await releaseWorkerLock(admin, GLOBAL_TICK_LOCK_KEY, tickLock);
       } catch {
         // Ignore lock release failure (TTL expires automatically)
       }

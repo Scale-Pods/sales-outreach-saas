@@ -196,6 +196,7 @@ export function sanitizeIcpFilters(raw: Partial<LeadGenFilters>): CanonicalIcpFi
   const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, Math.floor(rawLimit))) : 5;
   const rawPage = Number(raw.page ?? 1);
   const page = Number.isFinite(rawPage) ? Math.min(MAX_SEARCH_PAGE, Math.max(1, Math.floor(rawPage))) : 1;
+  const pdlScrollToken = page > 1 ? cleanPdlScrollToken(raw.pdlScrollToken) : undefined;
 
   const yearMin =
     typeof raw.yearFoundedMin === 'number' && raw.yearFoundedMin >= 1800 && raw.yearFoundedMin <= 2100
@@ -230,7 +231,15 @@ export function sanitizeIcpFilters(raw: Partial<LeadGenFilters>): CanonicalIcpFi
     revealMode,
     limit,
     ...(page > 1 ? { page } : {}),
+    ...(pdlScrollToken ? { pdlScrollToken } : {}),
   };
+}
+
+/** PDL's next-batch bookmark: an opaque token; kept only when it looks like one. */
+export function cleanPdlScrollToken(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const t = raw.trim();
+  return t && t.length <= 2000 && /^[A-Za-z0-9_\-=+/.:]+$/.test(t) ? t : undefined;
 }
 
 export function mapCompanySizeToApolloRange(size?: string): string[] | undefined {

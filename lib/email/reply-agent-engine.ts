@@ -1,7 +1,7 @@
 import { escapeLikePattern } from './postgrest-filter';
 import { createAdminClient } from './supabase/admin';
 import { getAppUrl } from './config';
-import { sendUniboxReply } from './supabase-unibox';
+import { sendUniboxReply, ThreadConflictError } from './supabase-unibox';
 import {
   defaultSupabasePipelineDeps,
   runNotificationDeliveryPipeline,
@@ -586,6 +586,32 @@ async function sendEscalationAlert(params: {
   return delivered;
 }
 
+/**
+ * The newest message in a thread, read the same way the send step reads it. Autopilot passes
+ * this to the send step so a reply is held back if anything new landed in the thread while
+ * the AI was writing (a teammate answered by hand, or the prospect wrote again) (#22).
+ */
+export async function readThreadLatestMessageId(
+  admin: ReturnType<typeof createAdminClient>,
+  workspaceId: string,
+  threadKey: string
+): Promise<string | null> {
+  try {
+    const { data } = await admin
+      .from('messages')
+      .select('id')
+      .eq('workspace_id', workspaceId)
+      .eq('thread_key', threadKey)
+      .order('received_at', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return (data as any)?.id ? String((data as any).id) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function executeReplyAgentForInbound(
   input: ReplyAgentInboundInput
 ): Promise<ReplyAgentExecutionResult> {
@@ -627,6 +653,9 @@ export async function executeReplyAgentForInbound(
       };
     }
   }
+
+  // Remember where the thread stands before the AI starts writing (#22).
+  const threadLatestAtStart = await readThreadLatestMessageId(admin, input.workspaceId, input.threadKey);
 
   // 0b. Single canonical audience gate BEFORE any LLM call ($0 when blocked)
   const matchedLeadForGate = input.campaignLeadId
@@ -1518,11 +1547,19 @@ ${promptInbound}
 
   let outcome: 'drafted' | 'auto_replied' = 'drafted';
   if (canAutoSend && !shouldScheduleLater) {
-    const sendRes = await sendUniboxReply({
-      workspaceId: input.workspaceId,
-      threadKey: input.threadKey,
-      bodyText: replyBody,
-    });
+    let sendRes: Awaited<ReturnType<typeof sendUniboxReply>> | { success: false } = { success: false };
+    try {
+      sendRes = await sendUniboxReply({
+        workspaceId: input.workspaceId,
+        threadKey: input.threadKey,
+        bodyText: replyBody,
+        expectedLastMessageId: threadLatestAtStart,
+      });
+    } catch (sendErr) {
+      // Something new landed in the thread while the AI was writing: keep the draft for a
+      // person to review instead of sending an answer to a conversation that moved on.
+      if (!(sendErr instanceof ThreadConflictError)) throw sendErr;
+    }
     if (sendRes.success) {
       outcome = 'auto_replied';
       if (savedDraft?.id) {
@@ -1646,6 +1683,7 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
 
     if (!claimed) continue;
     stats.processed++;
+    const threadLatestAtCheck = await readThreadLatestMessageId(admin, draft.workspace_id, draft.thread_key);
 
     // Safety check 1: Has a human already sent a manual outbound reply in this thread since draft creation?
     const { count: manualOutboundCount } = await admin
@@ -1795,8 +1833,15 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
         workspaceId: draft.workspace_id,
         threadKey: draft.thread_key,
         bodyText: draft.suggested_body,
+        expectedLastMessageId: threadLatestAtCheck,
       });
     } catch (sendErr: any) {
+      if (sendErr instanceof ThreadConflictError) {
+        // The thread moved on during the checks above: hand the draft back for review.
+        await admin.from('ai_reply_drafts').update({ status: 'pending' }).eq('id', draft.id);
+        stats.cancelled++;
+        continue;
+      }
       console.warn(
         `[scheduled-replies] send failed for draft ${draft.id}:`,
         sendErr?.message || sendErr

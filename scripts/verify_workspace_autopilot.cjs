@@ -15,9 +15,11 @@ const mock = (rel, exports) => {
 };
 mock('lib/email/supabase/admin.ts', { createAdminClient: () => db });
 const sent = [];
+class FakeConflict extends Error {}
+let conflictOnSend = false;
 mock('lib/email/supabase-unibox.ts', {
-  sendUniboxReply: async (p) => { sent.push(p); return { success: true }; },
-  ThreadConflictError: class extends Error {},
+  sendUniboxReply: async (p) => { if (conflictOnSend) throw new FakeConflict('moved on'); sent.push(p); return { success: true }; },
+  ThreadConflictError: FakeConflict,
   ThreadNotFoundError: class extends Error {},
 });
 
@@ -95,5 +97,18 @@ const base = {
     assert.strictEqual(db.tables.ai_reply_drafts[0].status, 'pending');
   });
 
-  console.log(`${ok}/10 workspace autopilot checks passed`);
+  await t('a scheduled send names the newest message it checked (#22)', async () => {
+    sent.length = 0; db = schedDb([]);
+    await dispatchDueScheduledAutopilotReplies();
+    assert.strictEqual(sent[0].expectedLastMessageId, 'm1');
+  });
+  await t('a thread that moves on during the send goes back to review, not failed (#22)', async () => {
+    sent.length = 0; db = schedDb([]); conflictOnSend = true;
+    const r = await dispatchDueScheduledAutopilotReplies();
+    conflictOnSend = false;
+    assert.strictEqual(sent.length, 0); assert.strictEqual(r.failed, 0);
+    assert.strictEqual(db.tables.ai_reply_drafts[0].status, 'pending');
+  });
+
+  console.log(`${ok}/12 workspace autopilot checks passed`);
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

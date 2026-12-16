@@ -1415,27 +1415,38 @@ export async function runDispatchPass(
             // Log the outbound message first: it is the record that this step went out,
             // which the duplicate-send guard reads if the lead update below fails.
             try {
-              await admin.from('messages').upsert(
-                {
-                  workspace_id: campaign.workspace_id,
-                  email_account_id: selectedAccount.id,
-                  campaign_id: campaign.id,
-                  campaign_lead_id: claimedLead.id,
-                  lead_id: claimedLead.lead_id,
-                  thread_key: threadKey,
-                  direction: 'outbound',
-                  from_email: selectedAccount.email,
-                  to_email: leadEmail,
-                  subject,
-                  body_html: body,
-                  body_text: body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
-                  message_id: messageId,
-                  in_reply_to: inReplyTo || null,
-                  is_read: true,
-                  received_at: sendTimestamp,
-                },
-                { onConflict: 'email_account_id,message_id' }
-              );
+              const outboundRow: Record<string, unknown> = {
+                workspace_id: campaign.workspace_id,
+                email_account_id: selectedAccount.id,
+                campaign_id: campaign.id,
+                campaign_lead_id: claimedLead.id,
+                lead_id: claimedLead.lead_id,
+                thread_key: threadKey,
+                direction: 'outbound',
+                from_email: selectedAccount.email,
+                to_email: leadEmail,
+                subject,
+                body_html: body,
+                body_text: body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+                message_id: messageId,
+                in_reply_to: inReplyTo || null,
+                is_read: true,
+                received_at: sendTimestamp,
+              };
+              // Which step and A/B variant this email was (#13b, migration 059).
+              const withVariant = {
+                ...outboundRow,
+                step_order: isSubsequenceDispatch ? null : currentStepOrder,
+                variant_id: isSubsequenceDispatch ? null : (variant?.id ? String(variant.id) : null),
+              };
+              const first = await admin.from('messages').upsert(withVariant, { onConflict: 'email_account_id,message_id' });
+              if (first?.error && isMissingColumnError(first.error, ['step_order', 'variant_id'])) {
+                // Before migration 059 the columns don't exist: log the email without them.
+                const retry = await admin.from('messages').upsert(outboundRow, { onConflict: 'email_account_id,message_id' });
+                if (retry?.error) console.error('Failed to log outbound message in messages table:', retry.error.message);
+              } else if (first?.error) {
+                console.error('Failed to log outbound message in messages table:', first.error.message);
+              }
             } catch (msgErr) {
               console.error('Failed to log outbound message in messages table:', msgErr);
             }
@@ -1981,4 +1992,12 @@ export async function updateCampaignLeadAfterSend(
     if (i < attempts) await new Promise((r) => setTimeout(r, 200 * i));
   }
   return false;
+}
+
+/** True when PostgREST/Postgres says one of these columns doesn't exist (migration not applied yet). */
+export function isMissingColumnError(err: { code?: string; message?: string } | null | undefined, columns: string[]): boolean {
+  if (!err) return false;
+  const msg = String(err.message || '');
+  if (err.code !== 'PGRST204' && err.code !== '42703' && !/column/i.test(msg)) return false;
+  return columns.some((c) => msg.includes(c));
 }

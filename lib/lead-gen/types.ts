@@ -52,6 +52,8 @@ export interface CanonicalIcpFilters {
   limit: number;
   /** 1-based batch number for "Find more"; batch N skips the first (N-1) x limit results. */
   page?: number;
+  /** People Data Labs pages with a bookmark from the previous batch, not a page number. */
+  pdlScrollToken?: string;
 }
 
 export interface LeadGenFilters {
@@ -78,6 +80,7 @@ export interface LeadGenFilters {
   revealMode?: RevealMode;
   limit: number;
   page?: number;
+  pdlScrollToken?: string;
 
   // Backward-compatible aliases
   locations?: string[] | string;
@@ -228,6 +231,8 @@ export interface ProviderSearchResult {
   quotaExceeded?: boolean;
   error?: string;
   adaptationNote?: string;
+  /** Bookmark for the next batch, for providers that page that way (PDL). */
+  nextCursor?: string | null;
 }
 
 export interface LeadGenProvider {
@@ -273,4 +278,6 @@ export interface WaterfallDiscoveryResult {
   provider_runs: ProviderRunTelemetry[];
   sanitized_filters?: CanonicalIcpFilters;
   preview_links?: PreviewLinksBundle;
+  /** Bookmarks for "Find more", by provider (only PDL uses one). */
+  next_cursors?: { pdl?: string | null };
 }
