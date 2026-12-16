@@ -23,6 +23,7 @@ let db;
 mock('lib/email/supabase/admin.ts', { createAdminClient: () => db });
 mock('lib/email/worker-heartbeats.ts', { recordWorkerStart: async () => {}, recordWorkerFinish: async () => {} });
 mock('lib/email/billing/quotas.ts', {
+  getWorkspaceEntitlements: async () => ({}),
   canDispatchForWorkspace: async () => ({ allowed: true }),
   getDispatchInboxPolicyForWorkspace: async () => ({ allowedAccountIds: null }),
 });

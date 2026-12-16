@@ -43,7 +43,12 @@ import { sendEmailViaSmtp } from './smtp-imap';
 import { InternalAccountRecord, StepVariant } from './types';
 import crypto from 'crypto';
 import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
-import { canDispatchForWorkspace, getDispatchInboxPolicyForWorkspace } from './billing/quotas';
+import {
+  canDispatchForWorkspace,
+  getDispatchInboxPolicyForWorkspace,
+  getWorkspaceEntitlements,
+  type WorkspaceEntitlements,
+} from './billing/quotas';
 import { checkCanSendEmails, incrementMonthlySends } from './quotas';
 import { evaluateAndEnforceCampaignBounceGuard } from './bounce-guard';
 import {
@@ -392,6 +397,19 @@ export async function runDispatchPass(
     // Looked up once per pass, not once per email.
     const workspaceAddressCache = new Map<string, Promise<string>>();
     const trackingDomainCache = new Map<string, Promise<string | null>>();
+    // Plan/entitlements per workspace, read once per pass instead of twice per campaign.
+    // Safe to reuse within a pass: the monthly send quota is re-checked before every send.
+    const entitlementsCache = new Map<string, Promise<WorkspaceEntitlements>>();
+    const entitlementsFor = (workspaceId: string) => {
+      let p = entitlementsCache.get(workspaceId);
+      if (!p) {
+        p = getWorkspaceEntitlements(workspaceId);
+        // Don't keep a failed read; the next campaign retries.
+        p.catch(() => entitlementsCache.delete(workspaceId));
+        entitlementsCache.set(workspaceId, p);
+      }
+      return p;
+    };
 
     // 1. Quota Reset: Reset daily counts for email_accounts whose quota has expired
     let resetQuery = admin
@@ -479,7 +497,7 @@ export async function runDispatchPass(
 
       // Billing / Plan Quota & Halted Subscription Guard
       try {
-        const billingGate = await canDispatchForWorkspace(campaign.workspace_id);
+        const billingGate = await canDispatchForWorkspace(campaign.workspace_id, entitlementsFor(campaign.workspace_id));
         if (!billingGate.allowed) {
           result.details.push({
             campaignId: campaign.id,
@@ -605,7 +623,10 @@ export async function runDispatchPass(
       // Runtime Over-Limit Inbox Cap: only oldest N inboxes within current plan limit may dispatch
       let assignedAccounts = rawAssignedAccounts;
       try {
-        const inboxPolicy = await getDispatchInboxPolicyForWorkspace(campaign.workspace_id);
+        const inboxPolicy = await getDispatchInboxPolicyForWorkspace(
+          campaign.workspace_id,
+          entitlementsFor(campaign.workspace_id)
+        );
         if (inboxPolicy.allowedAccountIds) {
           assignedAccounts = rawAssignedAccounts.filter((a: any) =>
             inboxPolicy.allowedAccountIds!.has(a.id)
