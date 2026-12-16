@@ -62,6 +62,13 @@ export async function POST(request: NextRequest) {
     const featureGate = await requirePlanFeature(workspace.id, 'ai_reply_copilot');
     if (featureGate) return featureGate;
 
+    if (draftText.length > 8000) {
+      return NextResponse.json(
+        { success: false, error: 'Draft is too long to polish (8,000 characters max).' },
+        { status: 413 }
+      );
+    }
+
     if (!draftText) {
       return NextResponse.json(
         { success: false, error: 'draftText is required to polish a reply.' },

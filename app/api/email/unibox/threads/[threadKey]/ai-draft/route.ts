@@ -112,8 +112,14 @@ export async function POST(
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
 
-    const tone = body.tone || 'concise';
-    const customInstruction = body.customInstruction;
+    const allowedTones = ['concise', 'push_for_call', 'handle_objection'] as const;
+    const tone: (typeof allowedTones)[number] = allowedTones.includes(body.tone) ? body.tone : 'concise';
+    // Free-text instruction goes straight into the LLM prompt: accept strings only
+    // and cap the length so one request cannot inflate token spend.
+    const customInstruction =
+      typeof body.customInstruction === 'string' && body.customInstruction.trim()
+        ? body.customInstruction.trim().slice(0, 500)
+        : undefined;
 
     const draft = await generateReplyDraft({
       workspaceId: workspace.id,

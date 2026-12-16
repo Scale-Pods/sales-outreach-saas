@@ -18,6 +18,7 @@ import {
   type TriageIntent,
 } from './reply-classifier';
 import { llmFetch } from '@/lib/platform/llm-usage';
+import { buildThreadHistoryForPrompt } from './ai-context';
 
 export {
   classifyInboundReply,
@@ -155,14 +156,17 @@ export async function generateReplyDraft(params: {
   // 1. Fetch Workspace AI Settings
   const settings = await getWorkspaceAiSettings(workspaceId);
 
-  // 2. Fetch thread messages context (up to last 5 messages)
-  const { data: messages } = await admin
+  // 2. Fetch thread messages context: the NEWEST messages (ordered desc + limit,
+  // then reversed to chronological). Ordering ascending with a limit returned
+  // the oldest messages, so long threads lost the prospect's latest reply.
+  const { data: newestFirst } = await admin
     .from('messages')
-    .select('*')
+    .select('id, direction, from_email, to_email, subject, body_text, campaign_lead_id, received_at')
     .eq('workspace_id', workspaceId)
     .eq('thread_key', threadKey)
-    .order('received_at', { ascending: true })
-    .limit(5);
+    .order('received_at', { ascending: false })
+    .limit(8);
+  const messages = [...(newestFirst || [])].reverse();
 
   const lastInbound = [...(messages || [])].reverse().find((m) => m.direction === 'inbound');
   const firstOutbound = (messages || []).find((m) => m.direction === 'outbound');
@@ -171,12 +175,14 @@ export async function generateReplyDraft(params: {
   const senderDisplayName = senderEmail ? senderEmail.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()) : (settings.company_name || 'ScalePods');
 
   // 3. Fetch lead details if available
-  const { data: campaignLead } = await admin
-    .from('campaign_leads')
-    .select('id, lead_id, crm_status, leads(first_name, last_name, company, job_title)')
-    .eq('workspace_id', workspaceId)
-    .eq('id', lastInbound?.campaign_lead_id || '')
-    .maybeSingle();
+  const { data: campaignLead } = lastInbound?.campaign_lead_id
+    ? await admin
+        .from('campaign_leads')
+        .select('id, lead_id, crm_status, leads(first_name, last_name, company, job_title)')
+        .eq('workspace_id', workspaceId)
+        .eq('id', lastInbound.campaign_lead_id)
+        .maybeSingle()
+    : { data: null as any };
 
   const rawLead = (campaignLead?.leads as any) || {};
   const prospectFirstName = rawLead.first_name || '';
@@ -204,9 +210,10 @@ export async function generateReplyDraft(params: {
   } else {
     // LLM-generated draft
     try {
-      const threadHistoryText = (messages || [])
-        .map((m) => `[${m.direction.toUpperCase()} from ${m.from_email}]: ${m.body_text || m.subject}`)
-        .join('\n\n');
+      const threadHistoryText = buildThreadHistoryForPrompt(
+        (messages || []).map((m) => ({ direction: m.direction, body_text: m.body_text || m.subject || '' })),
+        { maxMessages: 6, maxCharsPerMessage: 800, totalBudget: 4000 }
+      );
 
       const prompt = `You are an expert B2B sales development representative writing a high-converting email reply.
 Sender Name: ${senderDisplayName}
