@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isValidIanaTimezone } from '@/lib/email/timezones';
 import { fetchAllRows } from '@/lib/email/chunked-supabase';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
@@ -182,7 +183,6 @@ export async function POST(request: NextRequest) {
       name,
       subject_template,
       body_template,
-      timezone = 'Asia/Kolkata',
       send_days = [...DEFAULT_BUSINESS_DAYS],
       send_window_start = DEFAULT_WINDOW_START,
       send_window_end = DEFAULT_WINDOW_END,
@@ -202,6 +202,19 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+
+    // No timezone sent: use the creator's Default Timezone from Settings > Account,
+    // and only fall back to India time when that isn't set.
+    let timezone: string = typeof body.timezone === 'string' && body.timezone.trim() ? body.timezone.trim() : '';
+    if (!timezone) {
+      const { data: profileRow } = await supabase
+        .from('user_profiles')
+        .select('default_timezone')
+        .eq('user_id', user.id)
+        .maybeSingle();
+      timezone = isValidIanaTimezone(profileRow?.default_timezone) ? profileRow!.default_timezone : 'Asia/Kolkata';
+    }
+    const sendInLeadTimezone = body.send_in_lead_timezone === true;
 
     const normalizedDays = normalizeWeekdayList(send_days);
     const minDelayNum =
@@ -259,6 +272,8 @@ export async function POST(request: NextRequest) {
         bounce_rate_threshold: effectiveBounceRate,
         insert_unsubscribe_header: Boolean(insert_unsubscribe_header),
         append_unsubscribe_footer: Boolean(append_unsubscribe_footer),
+        // Only sent when switched on, so creating campaigns still works before migration 064.
+        ...(sendInLeadTimezone ? { send_in_lead_timezone: true } : {}),
       })
       .select('*')
       .single();

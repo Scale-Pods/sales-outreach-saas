@@ -16,6 +16,8 @@ import {
   normalizeWeekdayList,
   validateCampaignSettings,
 } from '@/lib/email/schedule-engine';
+import { scheduleForLead } from '@/lib/email/lead-timezone';
+import { rescheduleStepOnePendingLeads, stepOneNextSendAtForLead } from '@/lib/email/lead-schedule';
 
 export const dynamic = 'force-dynamic';
 
@@ -138,6 +140,7 @@ export async function PATCH(
       'min_sends_before_bounce_check',
       'pause_reason',
       'enable_esp_matching',
+      'send_in_lead_timezone',
       'skip_invalid_leads',
       'skip_if_in_other_campaign',
       'track_opens',
@@ -223,6 +226,7 @@ export async function PATCH(
 
     const touchesScheduleFields = [
       'timezone',
+      'send_in_lead_timezone',
       'send_days',
       'send_window_start',
       'send_window_end',
@@ -317,7 +321,11 @@ export async function PATCH(
           () =>
             supabase
               .from('campaign_leads')
-              .select('id, current_step_order, next_send_at, sent_at')
+              .select(
+                updatedCampaign.send_in_lead_timezone === true
+                  ? 'id, current_step_order, next_send_at, sent_at, leads(*)'
+                  : 'id, current_step_order, next_send_at, sent_at'
+              )
               .eq('campaign_id', params.id)
               .eq('workspace_id', workspace.id)
               .eq('status', 'pending'),
@@ -338,9 +346,20 @@ export async function PATCH(
         for (const lead of pendingLeads) {
           const step = stepsByOrder.get(lead.current_step_order || 1) || step1;
           let recomputedIso: string | null = null;
+          // Lead-timezone campaigns use the lead's own clock when it is known.
+          const leadRow = Array.isArray(lead.leads) ? lead.leads[0] : lead.leads;
+          const leadSchedule =
+            updatedCampaign.send_in_lead_timezone === true
+              ? scheduleForLead({ ...updatedCampaign, ...updatedSchedule }, leadRow)
+              : updatedSchedule;
 
           if ((lead.current_step_order || 1) === 1 && !lead.sent_at) {
-            recomputedIso = computeStepOneInitialNextSendAt(step, updatedSchedule);
+            recomputedIso = stepOneNextSendAtForLead(
+              step,
+              { ...updatedCampaign, ...updatedSchedule },
+              leadRow,
+              nowRef
+            );
           } else {
             const baseCandidate = lead.next_send_at ? new Date(lead.next_send_at) : nowRef;
             const effectiveCandidate =
@@ -357,11 +376,11 @@ export async function PATCH(
                   exact_send_at: step.exact_send_at,
                   respect_global_window: step.respect_global_window !== false,
                 },
-                campaign: updatedSchedule,
+                campaign: leadSchedule,
                 referenceTime: nowRef,
               }).toISOString();
             } else if (step.schedule_mode === 'window') {
-              recomputedIso = isWithinStepWindow(step, updatedSchedule, effectiveCandidate)
+              recomputedIso = isWithinStepWindow(step, leadSchedule, effectiveCandidate)
                 ? effectiveCandidate.toISOString()
                 : computeNextSendAt({
                     step: {
@@ -374,13 +393,13 @@ export async function PATCH(
                       window_start: step.window_start,
                       window_end: step.window_end,
                     },
-                    campaign: updatedSchedule,
+                    campaign: leadSchedule,
                     referenceTime: effectiveCandidate,
                   }).toISOString();
             } else {
-              recomputedIso = isWithinCampaignWindow(updatedSchedule, effectiveCandidate)
+              recomputedIso = isWithinCampaignWindow(leadSchedule, effectiveCandidate)
                 ? effectiveCandidate.toISOString()
-                : nextValidGlobalWindowStart(effectiveCandidate, updatedSchedule).toISOString();
+                : nextValidGlobalWindowStart(effectiveCandidate, leadSchedule).toISOString();
             }
           }
 
@@ -416,6 +435,17 @@ export async function PATCH(
           },
           { chunkSize: 1, concurrency: 4 }
         );
+      }
+
+      // Turning lead-timezone sending off: Step 1 leads waiting for their own
+      // local window go back to the campaign-wide time (which may be "now").
+      if (existingCamp.send_in_lead_timezone === true && updatedCampaign.send_in_lead_timezone !== true && step1) {
+        await rescheduleStepOnePendingLeads(supabase, {
+          campaign: { ...updatedCampaign, id: params.id },
+          workspaceId: workspace.id,
+          step1,
+          now: new Date(),
+        });
       }
     }
 

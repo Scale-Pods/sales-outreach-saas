@@ -1,4 +1,5 @@
 import { queryInChunks } from './chunked-supabase';
+import { isMissingColumnError, LEAD_LOCATION_COLUMNS, stripLeadLocationColumns } from './lead-timezone';
 
 /** Lead columns an import may set. */
 export const IMPORT_SCALAR_FIELDS = [
@@ -31,8 +32,13 @@ export function mergeImportedLead<T extends Record<string, any>>(
 ): T {
   if (!existing) return incoming;
   const merged: Record<string, any> = { ...incoming };
-  for (const field of IMPORT_SCALAR_FIELDS) {
+  for (const field of [...IMPORT_SCALAR_FIELDS, ...LEAD_LOCATION_COLUMNS]) {
     if (isBlank(incoming[field]) && !isBlank(existing[field])) merged[field] = existing[field];
+  }
+  // A timezone someone set by hand stays unless the import gives one explicitly.
+  if (existing.timezone_source === 'manual' && !isBlank(existing.timezone) && incoming.timezone_source !== 'explicit') {
+    merged.timezone = existing.timezone;
+    merged.timezone_source = 'manual';
   }
   for (const field of IMPORT_JSON_FIELDS) {
     const kept = { ...plainObject(existing[field]) };
@@ -54,20 +60,51 @@ export async function mergeWithStoredLeads<T extends { email: string } & Record<
   rows: T[]
 ): Promise<T[]> {
   if (rows.length === 0) return rows;
-  const columns = ['email', ...IMPORT_SCALAR_FIELDS, ...IMPORT_JSON_FIELDS].join(', ');
-  const stored = await queryInChunks(
-    rows.map((r) => r.email),
-    async (chunk) => {
-      const { data, error } = await supabase
-        .from('leads')
-        .select(columns)
-        .eq('workspace_id', workspaceId)
-        .in('email', chunk);
-      if (error) throw new Error(error.message);
-      return (data || []) as Array<Record<string, any>>;
-    },
-    { chunkSize: 200, concurrency: 4 }
-  );
+  const baseColumns = ['email', ...IMPORT_SCALAR_FIELDS, ...IMPORT_JSON_FIELDS];
+  let withLocation = true;
+  const load = (columns: string) =>
+    queryInChunks(
+      rows.map((r) => r.email),
+      async (chunk) => {
+        const { data, error } = await supabase
+          .from('leads')
+          .select(columns)
+          .eq('workspace_id', workspaceId)
+          .in('email', chunk);
+        if (error) throw Object.assign(new Error(error.message), { code: error.code });
+        return (data || []) as Array<Record<string, any>>;
+      },
+      { chunkSize: 200, concurrency: 4 }
+    );
+  let stored: Array<Record<string, any>>;
+  try {
+    stored = await load([...baseColumns, ...LEAD_LOCATION_COLUMNS].join(', '));
+  } catch (err) {
+    // Database without migration 064 yet: merge on the old columns only.
+    if (!isMissingColumnError(err)) throw err;
+    withLocation = false;
+    stored = await load(baseColumns.join(', '));
+  }
+  if (!withLocation) rows = stripLeadLocationColumns(rows);
   const byEmail = new Map(stored.map((r) => [String(r.email).toLowerCase(), r]));
   return rows.map((r) => mergeImportedLead(byEmail.get(r.email.toLowerCase()), r));
+}
+
+/**
+ * Upserts lead rows on (workspace_id, email). If the database doesn't have the
+ * 064 location columns yet, writes the rows again without them.
+ */
+export async function upsertLeadRows(supabase: any, rows: Array<Record<string, any>>): Promise<void> {
+  if (rows.length === 0) return;
+  let { error } = await supabase.from('leads').upsert(rows, {
+    onConflict: 'workspace_id,email',
+    ignoreDuplicates: false,
+  });
+  if (error && isMissingColumnError(error)) {
+    ({ error } = await supabase.from('leads').upsert(stripLeadLocationColumns(rows), {
+      onConflict: 'workspace_id,email',
+      ignoreDuplicates: false,
+    }));
+  }
+  if (error) throw new Error(error.message);
 }
