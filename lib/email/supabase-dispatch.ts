@@ -1027,6 +1027,7 @@ export async function runDispatchPass(
               .from('custom_tracking_domains')
               .select('domain, status')
               .eq('id', selectedAccount.custom_tracking_domain_id)
+              .eq('workspace_id', campaign.workspace_id)
               .maybeSingle();
 
             if (ctd && ctd.status === 'verified') {

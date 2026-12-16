@@ -29,7 +29,14 @@ export async function PATCH(
     };
 
     if (body.daily_send_limit !== undefined) {
-      updatePayload.daily_send_limit = Math.max(1, parseInt(String(body.daily_send_limit), 10));
+      const parsedLimit = parseInt(String(body.daily_send_limit), 10);
+      if (!Number.isFinite(parsedLimit)) {
+        return NextResponse.json(
+          { success: false, error: 'daily_send_limit must be a number.' },
+          { status: 400 }
+        );
+      }
+      updatePayload.daily_send_limit = Math.max(1, parsedLimit);
     }
     if (body.is_active !== undefined) {
       const active = Boolean(body.is_active);
@@ -49,7 +56,24 @@ export async function PATCH(
       updatePayload.dkim_selector = body.dkim_selector ? String(body.dkim_selector).trim() : null;
     }
     if (body.custom_tracking_domain_id !== undefined) {
-      updatePayload.custom_tracking_domain_id = body.custom_tracking_domain_id || null;
+      const trackingDomainId = body.custom_tracking_domain_id ? String(body.custom_tracking_domain_id) : null;
+      if (trackingDomainId) {
+        // The domain must belong to this workspace; otherwise links would be rewritten
+        // through another tenant's tracking domain.
+        const { data: ownedDomain } = await supabase
+          .from('custom_tracking_domains')
+          .select('id')
+          .eq('id', trackingDomainId)
+          .eq('workspace_id', workspace.id)
+          .maybeSingle();
+        if (!ownedDomain) {
+          return NextResponse.json(
+            { success: false, error: 'Tracking domain not found in this workspace.' },
+            { status: 400 }
+          );
+        }
+      }
+      updatePayload.custom_tracking_domain_id = trackingDomainId;
     }
     if (body.signature_html !== undefined) {
       updatePayload.signature_html = body.signature_html !== null ? String(body.signature_html) : null;
