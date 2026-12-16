@@ -31,6 +31,7 @@ import {
 import { renderSafeEmailTemplate } from './body-composer';
 import { isEmailSuppressed } from './suppression';
 import { getAppUrl } from './config';
+import { getPublicLinkBase, isProductionRuntime } from './app-url';
 import { sendEmailViaGmail } from './google';
 import {
   ensureFreshGoogleAccessToken,
@@ -336,6 +337,27 @@ export async function runDispatchPass(
     failed: 0,
     details: [],
   };
+
+  // Every email carries an unsubscribe link (and usually tracking links). If they would
+  // point at localhost, recipients can't unsubscribe, so in production we send nothing.
+  const linkBase = getPublicLinkBase();
+  if (!linkBase.reachable) {
+    if (isProductionRuntime()) {
+      console.error(`[dispatch] Not sending: ${linkBase.problem}`);
+      result.success = false;
+      result.details.push({
+        campaignId: 'system',
+        campaignName: 'system',
+        action: 'skipped',
+        reason: linkBase.problem || 'Public app address is not reachable',
+      });
+      return result;
+    }
+    if (!(globalThis as any).__scalepodsLinkBaseWarned) {
+      (globalThis as any).__scalepodsLinkBaseWarned = true;
+      console.warn(`[dispatch] ${linkBase.problem} (allowed outside production for local testing)`);
+    }
+  }
 
   // Mutex lock
   if ((globalThis as any)[GLOBAL_DISPATCH_LOCK_KEY]) {

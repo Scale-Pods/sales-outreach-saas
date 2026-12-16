@@ -1,3 +1,4 @@
+import { getPublicLinkBase, isProductionRuntime } from './app-url';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { sendMail } from '@/lib/platform/mailer';
 import { EMAIL_ERROR_EMAILS } from '@/lib/platform/recipients';
@@ -86,6 +87,16 @@ export function getProductionEnvAudit(): {
     } else if (val.includes('trycloudflare.com')) {
       urlWarnings.push({ name, issue: 'contains trycloudflare.com' });
     }
+  }
+
+  const linkBase = getPublicLinkBase();
+  if (!linkBase.reachable) {
+    urlWarnings.push({
+      name: 'APP_PUBLIC_URL',
+      issue: isProductionRuntime()
+        ? `${linkBase.problem} Sending is stopped until this is fixed.`
+        : linkBase.problem || 'not a public address',
+    });
   }
 
   return { missing_required: missing, url_warnings: urlWarnings };
