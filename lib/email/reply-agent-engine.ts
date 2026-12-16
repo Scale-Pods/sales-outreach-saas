@@ -1,3 +1,4 @@
+import { escapeLikePattern } from './postgrest-filter';
 import { createAdminClient } from './supabase/admin';
 import { getAppUrl } from './config';
 import { sendUniboxReply } from './supabase-unibox';
@@ -426,7 +427,7 @@ async function resolveVerifiedEscalationTarget(
     .select('id, email, status, unsubscribed_at')
     .eq('workspace_id', workspaceId)
     .eq('scope', 'workspace')
-    .ilike('email', cleanRequested)
+    .ilike('email', escapeLikePattern(cleanRequested))
     .limit(1);
 
   const rec = recRows?.[0] as

@@ -8,7 +8,7 @@
  */
 
 import { simpleParser } from 'mailparser';
-import { quotePostgrestValue } from './postgrest-filter';
+import { escapeLikePattern, quotePostgrestValue } from './postgrest-filter';
 import { createAdminClient } from './supabase/admin';
 import { createSafeImapClient } from './smtp-imap';
 import { buildInternalAccountRecord } from './supabase-dispatch';
@@ -699,7 +699,7 @@ export async function processIncomingSupabaseMessage(params: {
           .from('leads')
           .select('id, email, first_name, last_name, company')
           .eq('workspace_id', account.workspace_id)
-          .ilike('email', fromEmail)
+          .ilike('email', escapeLikePattern(fromEmail))
           .limit(1)
           .maybeSingle()
       : { data: null };

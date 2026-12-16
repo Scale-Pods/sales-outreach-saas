@@ -1,3 +1,4 @@
+import { escapeLikePattern } from './postgrest-filter';
 import { after } from 'next/server';
 import { createAdminClient } from './supabase/admin';
 import { buildInternalAccountRecord } from './supabase-dispatch';
@@ -998,7 +999,7 @@ export async function evaluateAndNotifyInboundReply(params: {
         .from('leads')
         .select('first_name, last_name, company, job_title')
         .eq('workspace_id', params.workspaceId)
-        .ilike('email', params.prospectEmail.trim())
+        .ilike('email', escapeLikePattern(params.prospectEmail.trim()))
         .limit(1)
         .maybeSingle(),
     ]);

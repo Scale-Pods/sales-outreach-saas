@@ -7,6 +7,7 @@
  * and next-touch scheduling via computeNextSendAt.
  */
 
+import { fetchAllRows } from './chunked-supabase';
 import { createAdminClient } from './supabase/admin';
 import { decryptCredential } from './crypto';
 import {
@@ -370,19 +371,25 @@ export async function runDispatchPass(
     await resetQuery;
 
     // 2. Fetch Active Campaigns
-    let campQuery = admin
-      .from('campaigns')
-      .select('*')
-      .eq('status', 'active');
+    // Paged: one select returns at most 1,000 rows (PostgREST max-rows) in a
+    // stable order, so past 1,000 active campaigns platform-wide the rest never sent.
+    const buildCampQuery = () => {
+      let campQuery = admin
+        .from('campaigns')
+        .select('*')
+        .eq('status', 'active');
+      if (targetWorkspaceId) {
+        campQuery = campQuery.eq('workspace_id', targetWorkspaceId);
+      }
+      if (options?.targetCampaignId) {
+        campQuery = campQuery.eq('id', options.targetCampaignId);
+      }
+      return campQuery;
+    };
 
-    if (targetWorkspaceId) {
-      campQuery = campQuery.eq('workspace_id', targetWorkspaceId);
-    }
-    if (options?.targetCampaignId) {
-      campQuery = campQuery.eq('id', options.targetCampaignId);
-    }
-
-    const { data: campaigns, error: campErr } = await campQuery;
+    const campRead = await fetchAllRows<any>(buildCampQuery, { maxRows: 50_000 });
+    const campaigns = campRead.rows;
+    const campErr = campRead.error;
     if (campErr) {
       throw new Error(`Failed to query active campaigns: ${campErr.message}`);
     }
