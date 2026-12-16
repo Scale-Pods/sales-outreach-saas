@@ -2056,7 +2056,7 @@ export async function runAiOpsTurn(params: {
     activeStepsRes,
     activeSubseqRes,
   ] = await Promise.all([
-    routeCopilotIntent(params.message, tabHint).catch(() => ({
+    routeCopilotIntent(params.message, tabHint, params.workspaceId).catch(() => ({
       intent_domain: 'campaign_ops' as CopilotIntentDomain,
       confidence: 0.7,
       model: 'heuristic' as DecisionModelUsed,

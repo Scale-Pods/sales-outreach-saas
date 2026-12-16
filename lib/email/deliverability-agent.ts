@@ -2,7 +2,7 @@ import dns from 'node:dns';
 import { createAdminClient } from './supabase/admin';
 import { getAppUrl } from './config';
 import { sendViaWorkspaceInbox } from './reply-notifications';
-import { llmFetch } from '@/lib/platform/llm-usage';
+import { emailLlmFetch } from '@/lib/email/ai-budget';
 import { fetchAllRows } from './chunked-supabase';
 
 export interface DeliverabilityFinding {
@@ -460,7 +460,7 @@ ${JSON.stringify(findings.slice(0, 12))}`;
       }
 
       try {
-        const res = await llmFetch({ feature: 'email.deliverability', workspaceId })('https://api.openai.com/v1/chat/completions', {
+        const res = await emailLlmFetch({ feature: 'email.deliverability', workspaceId })('https://api.openai.com/v1/chat/completions', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

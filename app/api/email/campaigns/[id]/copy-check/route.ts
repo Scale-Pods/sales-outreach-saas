@@ -46,6 +46,7 @@ export async function POST(
     }
 
     const audit = await auditCampaignStepCopy({
+      workspaceId: workspace.id,
       campaignName: campaign.name,
       steps: steps || [],
     });

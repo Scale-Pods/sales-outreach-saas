@@ -68,6 +68,7 @@ export async function POST(request: NextRequest) {
 
     const scoredResults = await mapWithConcurrency(targetLeads, 5, async (lead) => {
       const score = await scoreLeadProfile({
+        workspaceId: workspace.id,
         email: lead.email,
         firstName: lead.first_name,
         lastName: lead.last_name,

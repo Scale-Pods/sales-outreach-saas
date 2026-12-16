@@ -215,6 +215,7 @@ export async function POST(
         .order('step_order', { ascending: true });
       if (allSteps && allSteps.length > 0) {
         copyAudit = await auditCampaignStepCopy({
+          workspaceId: workspace.id,
           campaignName: updated.name,
           steps: allSteps,
         });

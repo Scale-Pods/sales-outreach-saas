@@ -17,7 +17,7 @@ import {
   type LegacyCrmIntent,
   type TriageIntent,
 } from './reply-classifier';
-import { llmFetch } from '@/lib/platform/llm-usage';
+import { emailLlmFetch } from '@/lib/email/ai-budget';
 import { buildThreadHistoryForPrompt } from './ai-context';
 import { detectPromptInjectionAttempt } from './reply-agent-guards';
 
@@ -284,7 +284,7 @@ RULES:
             payload.temperature = 0.3;
             payload.max_tokens = 220;
           }
-          const response = await llmFetch({ feature: 'email.reply_draft', workspaceId })('https://api.openai.com/v1/chat/completions', {
+          const response = await emailLlmFetch({ feature: 'email.reply_draft', workspaceId })('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -309,7 +309,7 @@ RULES:
         promptTokens = data?.usage?.prompt_tokens ?? null;
         completionTokens = data?.usage?.completion_tokens ?? null;
       } else {
-        const gem = await generateGeminiDraft(prompt, llmFetch({ feature: 'email.reply_draft', workspaceId }));
+        const gem = await generateGeminiDraft(prompt, emailLlmFetch({ feature: 'email.reply_draft', workspaceId }));
         suggestedBody = gem.text;
         modelUsed = gem.model;
         promptTokens = gem.promptTokens;

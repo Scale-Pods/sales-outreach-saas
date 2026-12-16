@@ -906,6 +906,7 @@ export async function processIncomingSupabaseMessage(params: {
   if (!isBounce && !isSystemMail && insertedMsgId && !existingTriagedAt && matchedLead.campaign_id) {
     try {
       preSyncTriage = await classifyUniboxMessage({
+        workspaceId: account.workspace_id,
         fromEmail,
         prospectEmail: matchedLead.leads?.email || fromEmail,
         subject,

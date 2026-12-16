@@ -4,7 +4,7 @@ import { getActiveWorkspace } from '@/lib/email/workspace';
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { requirePlanFeature } from '@/lib/email/billing/quotas';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
-import { llmFetch } from '@/lib/platform/llm-usage';
+import { emailLlmFetch } from '@/lib/email/ai-budget';
 
 export const dynamic = 'force-dynamic';
 
@@ -113,7 +113,7 @@ Rules:
         payload.max_tokens = 500;
       }
 
-      const res = await llmFetch({ feature: 'email.polish', workspaceId: workspace.id })('https://api.openai.com/v1/chat/completions', {
+      const res = await emailLlmFetch({ feature: 'email.polish', workspaceId: workspace.id })('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -142,6 +142,12 @@ Rules:
       }
 
       lastErr = await res.text();
+      if (res.status === 429 && lastErr.includes('ai_budget_reached')) {
+        return NextResponse.json(
+          { success: false, error: 'This workspace has used its AI budget for this month.' },
+          { status: 429 }
+        );
+      }
       const isModelMissing =
         res.status === 404 || /model_not_found|does not exist|not found/i.test(lastErr);
       if (!isModelMissing || i === candidates.length - 1) {

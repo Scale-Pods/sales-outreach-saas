@@ -622,6 +622,7 @@ export async function POST(
                   if (unscored && unscored.length > 0) {
                     await mapWithConcurrency(unscored, 5, async (lead) => {
                       const res = await scoreLeadProfile({
+                        workspaceId: workspace.id,
                         email: lead.email,
                         firstName: lead.first_name,
                         lastName: lead.last_name,

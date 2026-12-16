@@ -5,7 +5,7 @@ import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace'
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { buildPreviewLinks, sanitizeIcpFilters } from '@/lib/lead-gen';
-import { llmFetch } from '@/lib/platform/llm-usage';
+import { emailLlmFetch } from '@/lib/email/ai-budget';
 import { heuristicParseNl } from '@/lib/lead-gen/heuristic-nl';
 
 export const dynamic = 'force-dynamic';
@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
     });
     if (rateRes) return rateRes;
 
-    await getActiveWorkspace(supabase, user, request);
+    const workspace = await getActiveWorkspace(supabase, user, request);
 
     const parsedJson = await readBoundedJson<Record<string, any>>(request, { maxBytes: 16 * 1024 });
     if (!parsedJson.ok) return parsedJson.response;
@@ -90,7 +90,7 @@ export async function POST(request: NextRequest) {
 
     if (openAiKey) {
       try {
-        const res = await llmFetch({ feature: 'leads.search' })('https://api.openai.com/v1/chat/completions', {
+        const res = await emailLlmFetch({ feature: 'leads.search', workspaceId: workspace.id })('https://api.openai.com/v1/chat/completions', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
