@@ -55,7 +55,8 @@ export async function recordWorkerStart(workerName: string): Promise<void> {
 export async function recordWorkerFinish(
   workerName: string,
   itemsProcessed: number = 0,
-  error?: string | null
+  error?: string | null,
+  extraMetadata?: Record<string, any>
 ): Promise<void> {
   try {
     const admin = createAdminClient();
@@ -75,7 +76,7 @@ export async function recordWorkerFinish(
       status: error ? 'degraded' : 'ok',
       last_seen_at: nowIso,
       updated_at: nowIso,
-      metadata: { items_processed: itemsProcessed },
+      metadata: { items_processed: itemsProcessed, ...(extraMetadata || {}) },
     });
 
     await recordOpsWorkerHeartbeat({
@@ -83,6 +84,7 @@ export async function recordWorkerFinish(
       status: error ? 'error' : 'ok',
       metadata: {
         items_processed: itemsProcessed,
+        ...(extraMetadata || {}),
         last_error: error || null,
         last_finished_at: nowIso,
       },

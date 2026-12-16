@@ -72,6 +72,18 @@ export function stripQuotedHistoryAndSignature(rawText: string | null | undefine
 
     // Stop at explicit signature delimiter "-- " or "--"
     if (/^--\s*$/.test(line)) break;
+    // Stop at appended unsubscribe footers (plain text or markdown)
+    if (
+      /^\s*(?:to\s+unsubscribe(?:\s*,?\s*click\s+here)?|unsubscribe(?:\s+from\s+this\s+list)?|click\s+here\s+to\s+unsubscribe|\[(?:click\s+here\s+to\s+)?unsubscribe[^\]]*\]\([^)]*\)|opt[\s-]?out(?:\s+here)?|manage\s+(?:email\s+)?preferences)\s*(?::|-|—)?\s*(?:https?:\/\/\S+|<https?:\/\/[^>]+>)?\s*$/i.test(
+        trimmed
+      )
+    ) {
+      // Also drop a preceding horizontal rule "---" if present
+      if (kept.length > 0 && /^-{3,}$/.test(kept[kept.length - 1].trim())) {
+        kept.pop();
+      }
+      break;
+    }
     // Mobile signature footers
     if (/^Sent from my (iPhone|iPad|Android|Galaxy|BlackBerry|Pixel)/i.test(trimmed)) break;
     if (/^Get Outlook for (iOS|Android)/i.test(trimmed)) break;

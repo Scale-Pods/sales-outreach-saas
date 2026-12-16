@@ -45,6 +45,7 @@ export interface ModelPricingEntry {
   output: number;
   reasoning?: number;
   imagePerUnitUsd: number;
+  priceUnconfirmed?: boolean;
 }
 
 export const MODEL_PRICING_USD_PER_1M: Record<string, ModelPricingEntry> = {
@@ -102,6 +103,22 @@ export const MODEL_PRICING_USD_PER_1M: Record<string, ModelPricingEntry> = {
     cachedInput: 0.1,
     output: 5.0,
     imagePerUnitUsd: 0.004,
+  },
+  // PRICE_UNCONFIRMED: conservative fallback rates until official Google Decisions API pricing is published
+  'gemini-decision-1': {
+    input: 0.3,
+    cachedInput: 0.075,
+    output: 1.2,
+    imagePerUnitUsd: 0.001,
+    priceUnconfirmed: true,
+  },
+  // PRICE_UNCONFIRMED: OpenRouter alias for gemini-decision-1
+  'google/gemini-decision-1': {
+    input: 0.3,
+    cachedInput: 0.075,
+    output: 1.2,
+    imagePerUnitUsd: 0.001,
+    priceUnconfirmed: true,
   },
 };
 
@@ -169,9 +186,25 @@ function roundTo(val: number, decimals: number): number {
   return Math.round((val + Number.EPSILON) * factor) / factor;
 }
 
+const warnedUnconfirmedModels = new Set<string>();
+
 export function getModelPricing(model: string): ModelPricingEntry {
   const clean = String(model || '').trim().toLowerCase();
-  return MODEL_PRICING_USD_PER_1M[clean] || FALLBACK_MODEL_PRICING_USD_PER_1M;
+  const entry = MODEL_PRICING_USD_PER_1M[clean];
+  if (entry) {
+    if (entry.priceUnconfirmed && !warnedUnconfirmedModels.has(clean)) {
+      warnedUnconfirmedModels.add(clean);
+      console.warn(
+        `[pricing] PRICE_UNCONFIRMED: using conservative fallback rates for "${clean}" ($${entry.input}/1M input, $${entry.output}/1M output)`
+      );
+    }
+    return entry;
+  }
+  if (clean && !warnedUnconfirmedModels.has(clean)) {
+    warnedUnconfirmedModels.add(clean);
+    console.warn(`[pricing] Unknown model "${clean}"; using FALLBACK_MODEL_PRICING_USD_PER_1M`);
+  }
+  return FALLBACK_MODEL_PRICING_USD_PER_1M;
 }
 
 export function getToolWeight(toolName: string): number {

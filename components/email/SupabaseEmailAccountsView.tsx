@@ -72,6 +72,8 @@ export function SupabaseEmailAccountsView({
 }: SupabaseEmailAccountsViewProps) {
   const canDeleteAccount = workspaceRole === 'owner' || workspaceRole === 'admin';
   const [accounts, setAccounts] = useState<SupabaseEmailAccount[]>([]);
+  const [syncScopeSupported, setSyncScopeSupported] = useState(true);
+  const [effectiveRole, setEffectiveRole] = useState<WorkspaceRole>(workspaceRole);
   const [isLoading, setIsLoading] = useState(true);
   const [confirmState, setConfirmState] = useState<{
     title: string;
@@ -234,6 +236,10 @@ export function SupabaseEmailAccountsView({
       if (data.success) {
         const nextAccounts = data.accounts || [];
         setAccounts(nextAccounts);
+        setSyncScopeSupported(data.sync_scope_supported !== false);
+        if (data.workspace?.role) {
+          setEffectiveRole(data.workspace.role);
+        }
         setUsage((prev) =>
           prev
             ? {
@@ -1333,6 +1339,11 @@ export function SupabaseEmailAccountsView({
                             SMTP-only
                           </span>
                         )}
+                        {syncScopeSupported && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface-2 border border-line text-fg-2">
+                            {(acc as any).sync_scope === 'campaign_only' ? 'Campaign only' : 'All mail'}
+                          </span>
+                        )}
                         <span className="text-[10px] text-fg-3 tabular-nums">
                           {(acc as any).last_synced_at
                             ? `Synced ${(() => {
@@ -2395,6 +2406,8 @@ export function SupabaseEmailAccountsView({
       <AccountDetailsDrawer
         account={drawerAccount}
         trackingDomains={trackingDomains}
+        syncScopeSupported={syncScopeSupported}
+        workspaceRole={effectiveRole}
         onClose={() => setDrawerAccount(null)}
         onSaved={() => {
           setSuccessMsg('Account settings saved');

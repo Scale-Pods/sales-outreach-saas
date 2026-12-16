@@ -82,13 +82,27 @@ export async function PATCH(
     if (body.reply_to_email !== undefined) {
       updatePayload.reply_to_email = body.reply_to_email ? String(body.reply_to_email).trim() : null;
     }
+    if (body.sync_scope !== undefined) {
+      if (body.sync_scope !== 'campaign_only' && body.sync_scope !== 'all') {
+        return NextResponse.json(
+          { success: false, error: 'Invalid sync_scope; must be "campaign_only" or "all".' },
+          { status: 400 }
+        );
+      }
+      const roleCheck = await requireWorkspaceRole(
+        supabase,
+        workspace,
+        user.id,
+        ['owner', 'admin'],
+        'Updating inbox sync scope'
+      );
+      if (!roleCheck.authorized) {
+        return roleCheck.response;
+      }
+      updatePayload.sync_scope = body.sync_scope;
+    }
 
-    const { data: updated, error: dbErr } = await supabase
-      .from('email_accounts')
-      .update(updatePayload)
-      .eq('id', params.id)
-      .eq('workspace_id', workspace.id)
-      .select(`
+    const baseSelectCols = `
         id,
         workspace_id,
         user_id,
@@ -125,8 +139,40 @@ export async function PATCH(
         last_error,
         created_at,
         updated_at
-      `)
+      `;
+
+    let { data: updated, error: dbErr } = await supabase
+      .from('email_accounts')
+      .update(updatePayload)
+      .eq('id', params.id)
+      .eq('workspace_id', workspace.id)
+      .select(`${baseSelectCols}, sync_scope`)
       .single();
+
+    if (
+      dbErr &&
+      (dbErr.code === '42703' || dbErr.code === 'PGRST204' || /sync_scope/i.test(dbErr.message || ''))
+    ) {
+      if (body.sync_scope !== undefined) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'SYNC_SCOPE_MIGRATION_PENDING',
+            error: 'Inbox sync scope setting is not available yet until database migration 052 is applied.',
+          },
+          { status: 400 }
+        );
+      }
+      const retry = await supabase
+        .from('email_accounts')
+        .update(updatePayload)
+        .eq('id', params.id)
+        .eq('workspace_id', workspace.id)
+        .select(baseSelectCols)
+        .single();
+      updated = retry.data as any;
+      dbErr = retry.error;
+    }
 
     if (dbErr) {
       console.error('Failed to update email account in Supabase:', dbErr);

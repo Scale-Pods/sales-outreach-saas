@@ -6,8 +6,9 @@ import { encryptCredentialVault, getCurrentKeyVersion } from '@/lib/email/crypto
 import { classifyDomainMx } from '@/lib/email/deliverability';
 import { checkCanAddEmailAccount } from '@/lib/email/quotas';
 import { resolveProviderConnectionConfig } from '@/lib/email/email-connect-helpers';
-import {readBoundedJson, safeApiError } from '@/lib/email/security';
+import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { recordConnectionEvent } from '@/lib/email/ops-telemetry';
+import { getNewAccountSyncScopeDefault } from '@/lib/email/agent-audience';
 
 export const dynamic = 'force-dynamic';
 
@@ -140,35 +141,37 @@ export async function POST(request: NextRequest) {
       espType = domainInfo.esp_type || 'other';
     }
 
-    // 5. Upsert into Supabase email_accounts (return ONLY safe non-secret columns)
-    const { data: savedAccount, error: dbErr } = await supabase
+    const { data: existingAccount } = await supabase
       .from('email_accounts')
-      .upsert(
-        {
-          workspace_id: workspace.id,
-          user_id: user.id,
-          email: config.email,
-          display_name: config.displayName,
-          provider: config.provider,
-          esp_type: espType,
-          smtp_host: config.smtpHost,
-          smtp_port: config.smtpPort,
-          imap_host: config.imapEnabled ? config.imapHost : null,
-          imap_port: config.imapEnabled ? config.imapPort : null,
-          imap_enabled: config.imapEnabled,
-          credentials_encrypted: credentialsEncrypted,
-          key_version: keyVersion,
-          daily_send_limit: config.dailySendLimit,
-          emails_sent_today: 0,
-          is_active: true,
-          status: 'connected',
-          connection_status: 'connected',
-          last_error: null,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'workspace_id,email' }
-      )
-      .select(`
+      .select('id')
+      .eq('workspace_id', workspace.id)
+      .eq('email', config.email)
+      .maybeSingle();
+
+    const baseAccountPayload = {
+      workspace_id: workspace.id,
+      user_id: user.id,
+      email: config.email,
+      display_name: config.displayName,
+      provider: config.provider,
+      esp_type: espType,
+      smtp_host: config.smtpHost,
+      smtp_port: config.smtpPort,
+      imap_host: config.imapEnabled ? config.imapHost : null,
+      imap_port: config.imapEnabled ? config.imapPort : null,
+      imap_enabled: config.imapEnabled,
+      credentials_encrypted: credentialsEncrypted,
+      key_version: keyVersion,
+      daily_send_limit: config.dailySendLimit,
+      emails_sent_today: 0,
+      is_active: true,
+      status: 'connected',
+      connection_status: 'connected',
+      last_error: null,
+      updated_at: new Date().toISOString(),
+    };
+
+    const accountSelectCols = `
         id,
         workspace_id,
         user_id,
@@ -190,8 +193,32 @@ export async function POST(request: NextRequest) {
         last_error,
         created_at,
         updated_at
-      `)
+      `;
+
+    // 5. Upsert into Supabase email_accounts (return ONLY safe non-secret columns)
+    let { data: savedAccount, error: dbErr } = await supabase
+      .from('email_accounts')
+      .upsert(
+        existingAccount
+          ? baseAccountPayload
+          : ({ ...baseAccountPayload, sync_scope: getNewAccountSyncScopeDefault() } as any),
+        { onConflict: 'workspace_id,email' }
+      )
+      .select(accountSelectCols)
       .single();
+
+    if (
+      dbErr &&
+      (dbErr.code === '42703' || dbErr.code === 'PGRST204' || /sync_scope/i.test(dbErr.message || ''))
+    ) {
+      const retry = await supabase
+        .from('email_accounts')
+        .upsert(baseAccountPayload, { onConflict: 'workspace_id,email' })
+        .select(accountSelectCols)
+        .single();
+      savedAccount = retry.data;
+      dbErr = retry.error;
+    }
 
     if (dbErr) {
       console.error('Failed to save email account to Supabase:', dbErr);
