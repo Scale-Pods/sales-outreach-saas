@@ -13,6 +13,7 @@ import { mockLeadGenProvider } from '@/lib/lead-gen/adapters/mock';
 import { prospeoLeadGenProvider } from '@/lib/lead-gen/adapters/prospeo';
 import { mapPdlRecordToLead, pdlLeadGenProvider } from '@/lib/lead-gen/adapters/pdl';
 import { sanitizeIcpFilters } from '@/lib/lead-gen/filter-resolver';
+import { postFilterRejection } from '@/lib/lead-gen/post-filters';
 import { resolveLeadGenApiKey } from '@/lib/lead-gen/keys';
 import { buildPreviewLinks } from '@/lib/lead-gen/preview-links';
 import { asCleanString } from '@/lib/lead-gen/taxonomy';
@@ -395,6 +396,7 @@ export async function runLeadGenWaterfall(
       breaker.recordSuccess(provider.id);
       let accepted = 0;
       let dupes = 0;
+      let filteredOut = 0;
 
       if (store.checkCandidates && res.leads.length > 0) {
         const batchEmails: string[] = [];
@@ -414,6 +416,12 @@ export async function runLeadGenWaterfall(
         if (uniqueLeads.length >= targetCount) break;
         const normalized = normalizeLead(rawLead, provider.id);
         if (!normalized) continue;
+
+        // Filters no provider applies in its request (excluded keywords, has phone).
+        if (postFilterRejection(normalized, canonicalFilters)) {
+          filteredOut += 1;
+          continue;
+        }
 
         const liKey = normalizeLinkedIn(normalized.linkedin_url);
         const ndKey = normalizeNameDomainKey(normalized.full_name, normalized.domain);
@@ -450,7 +458,10 @@ export async function runLeadGenWaterfall(
         latency_ms: latencyMs,
         status: runStatus,
         error_message: res.error || null,
-        adaptation_note: res.adaptationNote || null,
+        adaptation_note:
+          [res.adaptationNote, filteredOut > 0 ? `${filteredOut} left out by your excluded keywords or phone filter` : null]
+            .filter(Boolean)
+            .join(' · ') || null,
       };
       providerRuns.push(run);
       await store.recordProviderRun(jobId, run);

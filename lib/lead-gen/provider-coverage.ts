@@ -31,35 +31,35 @@ export type CoverageFilterKey = keyof typeof FILTER_LABELS;
  * payload builders in filter-resolver.ts by scripts/verify_provider_coverage.cjs,
  * which sets each filter alone and checks whether the request changes.
  * Prospeo gets locations through resolved location options, so they count as used.
+ * Filters in POST_FILTERED_KEYS are applied to returned leads (post-filters.ts), so
+ * they count as used for every provider.
  */
+export const POST_FILTERED_KEYS: CoverageFilterKey[] = ['excludeKeywords', 'hasPhone'];
+
 export const PROVIDER_IGNORED_FILTERS: Record<
   Exclude<LeadGenProviderId, 'mock'>,
   CoverageFilterKey[]
 > = {
   apollo: [
     'departments',
-    'excludeKeywords',
     'companyType',
     'technologies',
     'revenueRange',
     'fundingStage',
     'yearFoundedMin',
     'yearFoundedMax',
-    'hasPhone',
   ],
-  hunter: ['excludeTitles', 'excludeKeywords', 'revenueRange', 'fundingStage', 'hasPhone'],
+  hunter: ['excludeTitles', 'revenueRange', 'fundingStage'],
   pdl: [
     'departments',
-    'excludeKeywords',
     'technologies',
     'revenueRange',
     'fundingStage',
     'yearFoundedMin',
     'yearFoundedMax',
     'emailStatus',
-    'hasPhone',
   ],
-  prospeo: ['departments', 'revenueRange', 'fundingStage', 'emailStatus', 'hasPhone'],
+  prospeo: ['departments', 'revenueRange', 'fundingStage', 'emailStatus'],
 };
 
 const PROVIDER_NAMES: Record<string, string> = {

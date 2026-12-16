@@ -20,7 +20,7 @@ for (const [p, fn] of Object.entries(fns)) {
   const b = fn(base);
   const ignored = Object.entries(samples)
     .filter(([k, v]) => fn(fr.sanitizeIcpFilters({ titles: [], [k]: v })) === b)
-    .map(([k]) => k).sort();
+    .map(([k]) => k).filter((k) => !cov.POST_FILTERED_KEYS.includes(k)).sort();
   assert.deepStrictEqual(ignored, [...cov.PROVIDER_IGNORED_FILTERS[p]].sort(), `${p} table out of date`);
   pass++;
 }
