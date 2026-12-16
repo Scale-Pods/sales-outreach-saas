@@ -50,6 +50,7 @@ import {
   detectRfcAutoReply,
   enforceCampaignAutoSuppression,
   extractMinimalHeadersSubset,
+  hasExplicitOptOutPhrase,
   isMachineGeneratedInbound,
   isPlatformSystemMailer,
 } from './reply-suppression';
@@ -1310,6 +1311,25 @@ export async function processIncomingSupabaseMessage(params: {
             });
           }
         }
+      } else if (
+        !isHeaderAutoReply &&
+        !isOooText &&
+        hasExplicitOptOutPhrase(bodyText || snippet || '').matched
+      ) {
+        // AI triage is off for this workspace, but an explicit "unsubscribe / remove me"
+        // reply must still be honoured: suppress the lead and add them to the blocklist.
+        await enforceCampaignAutoSuppression({
+          workspaceId: account.workspace_id,
+          campaignId: matchedLead.campaign_id,
+          campaignLeadId: matchedLead.id,
+          prospectEmail: matchedLead.leads?.email || fromEmail,
+          crmIntent: 'unsubscribe',
+          isUnsubscribeIntent: true,
+          confidence: 1,
+          inboundBody: bodyText || snippet || '',
+          isHeaderAutoReply: false,
+          nowIso,
+        });
       }
     } catch (aiErr) {
       console.error('Error during AI auto-triage in reply sync:', aiErr);
