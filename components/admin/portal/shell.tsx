@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import type { ComponentType, ReactNode } from "react";
-import { Building2, LogOut, ClipboardList, Eye, Inbox, LayoutDashboard, LifeBuoy, Lock, Mail, Menu, Phone, Receipt, ShieldCheck, Users, X } from "lucide-react";
+import { Activity, Building2, LogOut, ClipboardList, Eye, Inbox, LayoutDashboard, LifeBuoy, Lock, Mail, Menu, Phone, Receipt, ShieldCheck, Users, X } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
 import { cx } from "@/components/saas/ui";
 import { ACCENT } from "./kit";
@@ -28,6 +28,7 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
                 { href: "/admin/users", label: "Logins", icon: Users },
                 { href: "/admin/audit", label: "Audit log", icon: ClipboardList },
                 { href: "/admin/costs", label: "API costs", icon: Receipt },
+                { href: "/admin/analytics", label: "Website insights", icon: Activity },
             ],
         },
         { label: "Voice", color: "#8B5CF6", items: [{ href: "/admin/voice", label: "Voice operations", icon: Phone }] },

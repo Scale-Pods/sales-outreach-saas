@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import {
+import { Cookie,
     Activity, AlertCircle, Briefcase, Sparkles, Lock, BarChart2, Bell, Bot, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, CreditCard, Inbox, KeyRound, LayoutDashboard, LifeBuoy, LogOut, Menu,
     Mail, MessageSquare, Phone, Rocket, Search, Send, Settings, Settings2, ShieldCheck, UserMinus, Users, Wallet, X as XIcon,
 } from "lucide-react";
@@ -17,6 +17,7 @@ import { resolveEmailTabKey, resolveEmailTabLabel } from "@/lib/email/tab-labels
 import { useWorkspacePlan } from "@/lib/platform/use-workspace-plan";
 import { usePersistentState } from "@/lib/saas/store";
 import { logout } from "@/app/actions/auth";
+import { openCookieSettings } from "@/components/legal/cookie-consent";
 import { ThemeToggle } from "@/components/platform/theme";
 import { GlobalAiCopilotShell } from "@/components/ai/GlobalAiCopilotShell";
 import { UpgradeModalHost } from "@/components/platform/upgrade-modal";
@@ -398,6 +399,15 @@ function Shell({ children }: { children: ReactNode }) {
                                 <p className="truncate text-[11px] text-fg-3">{userEmail ?? "Signed in"}</p>
                             </div>
                         )}
+                        <button
+                            type="button"
+                            onClick={openCookieSettings}
+                            title="Manage cookies"
+                            aria-label="Manage cookies"
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-fg-3 transition-colors hover:bg-tint/[0.06] hover:text-fg"
+                        >
+                            <Cookie size={15} />
+                        </button>
                         <button
                             onClick={async () => {
                                 // plain API route: works even when the page's server actions can't (stale deploy, proxy redirect)

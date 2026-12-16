@@ -47,7 +47,31 @@ function toLogin(request: NextRequest, nextPath?: string) {
     return applySecurityHeaders(response, request.nextUrl.pathname);
 }
 
+/** The developer portal's heatmap shows a page in a frame; only a signed-in developer asking for that gets it. */
+async function isHeatmapPreview(request: NextRequest) {
+    if (request.nextUrl.searchParams.get('sp_heatmap') !== '1') return false;
+    const token = request.cookies.get('auth_token')?.value;
+    if (!token) return false;
+    try {
+        return isDeveloper((await jwtVerify(token, secret)).payload.email);
+    } catch {
+        return false;
+    }
+}
+
 export async function proxy(request: NextRequest) {
+    const preview = await isHeatmapPreview(request);
+    const response = await route(request, preview);
+    if (preview) {
+        // same site only: other sites still cannot frame anything
+        response.headers.set('X-Frame-Options', 'SAMEORIGIN');
+        const csp = response.headers.get('Content-Security-Policy');
+        if (csp) response.headers.set('Content-Security-Policy', csp.replace("frame-ancestors 'none'", "frame-ancestors 'self'"));
+    }
+    return response;
+}
+
+async function route(request: NextRequest, preview: boolean) {
     const { pathname } = request.nextUrl;
 
     if (isEmailPath(pathname)) return emailProxy(request);
@@ -117,7 +141,7 @@ export async function proxy(request: NextRequest) {
     }
 
     // If on landing page and already logged in, honor safe ?next= / ?returnTo= (fallback /dashboard)
-    if (pathname === '/' && token) {
+    if (pathname === '/' && token && !preview) {
         try {
             const { payload } = await jwtVerify(token, secret);
             const home = isDeveloper(payload.email) && typeof payload.viewingAs !== 'string' ? '/admin' : '/dashboard';

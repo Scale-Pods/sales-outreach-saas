@@ -221,7 +221,7 @@ export const LEGAL_DOCS: LegalDoc[] = [
                                 ["Restriction and objection", "Limit or stop certain processing", "Email"],
                                 ["Opt out of outreach", "Stop being contacted", "Unsubscribe link or Privacy Center"],
                                 ["Portability", "Your data in a common format", "Email"],
-                                ["Withdraw consent", "Change a choice you made", "Settings, cookie settings or email"],
+                                ["Withdraw consent", "Change a choice you made", "Settings, Manage cookies or email"],
                                 ["Automated decisions", "Ask for human review of a decision made only by software", "Email"],
                             ],
                         },
@@ -256,7 +256,7 @@ export const LEGAL_DOCS: LegalDoc[] = [
             {
                 title: "Where things stand",
                 blocks: [
-                    "We currently set only cookies that the service needs to work, plus a few display preferences kept on your device. We do not use analytics, advertising or cross-site tracking cookies. If we add optional ones, they stay off unless you allow them.",
+                    "Some cookies are needed for the service to work. Our own analytics cookies are optional and stay off unless you choose “Accept all” or switch Analytics on. We do not use advertising or cross-site tracking cookies, and no outside analytics company receives this data.",
                 ],
             },
             {
@@ -277,6 +277,21 @@ export const LEGAL_DOCS: LegalDoc[] = [
                 ],
             },
             {
+                title: "Analytics cookies (optional)",
+                blocks: [
+                    {
+                        table: {
+                            head: ["Name", "Purpose", "Lasts"],
+                            rows: [
+                                ["sp_vid", "A random number that tells one browser from another", "6 months"],
+                                ["sp_sid", "A random number that groups the pages of one visit", "30 minutes after your last action"],
+                            ],
+                        },
+                    },
+                    "If you allow them, we record the pages you open, the position of your clicks and the name of the button or link clicked, how far you scroll, how long a page is visible, your screen size and the site you came from. When you are signed in this is linked to your account. We do not record what you type, take screen recordings or store your IP address with this data. It is deleted after 180 days, and only our own team can see it.",
+                ],
+            },
+            {
                 title: "On-device preferences",
                 blocks: [
                     "Browser storage keeps your light or dark theme, panel sizes and positions, starred conversations and unsent drafts. It stays on your device and can be cleared in your browser.",
@@ -291,7 +306,7 @@ export const LEGAL_DOCS: LegalDoc[] = [
             {
                 title: "Changing your choice",
                 blocks: [
-                    "Use “Cookie settings” in the footer of any public page. You can also block or delete cookies in your browser; if you block necessary cookies you will not be able to sign in.",
+                    "Use “Manage cookies” in the footer of any public page, or the cookie button beside your name inside the app. Choosing “Accept necessary” stops the analytics and removes its cookies. You can also block or delete cookies in your browser; if you block necessary cookies you will not be able to sign in.",
                 ],
             },
             contact("cookies"),
@@ -317,7 +332,7 @@ export const LEGAL_DOCS: LegalDoc[] = [
                                 ["Support requests", "Messages and account data", "Contract and legitimate interests"],
                                 ["Service notices (security, billing, changes)", "Email address", "Contract"],
                                 ["Product news and offers", "Email address", "Consent"],
-                                ["Optional cookies, if introduced", "Usage data", "Consent"],
+                                ["Optional analytics cookies", "Page visits and clicks", "Consent"],
                                 ["Respond to authorities and defend claims", "Relevant records", "Legal obligation and legitimate interests"],
                             ],
                         },
