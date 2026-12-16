@@ -240,6 +240,51 @@ export interface KbQuery {
   history?: string;
 }
 
+/**
+ * Words prospects use interchangeably with what a knowledge base calls them.
+ * Only the query is expanded (at 0.6 of the original weight), so a document
+ * that uses the prospect's own word still ranks first.
+ */
+const SYNONYM_GROUPS: string[][] = [
+  ['price', 'pricing', 'cost', 'costs', 'fee', 'fees', 'charge', 'quote', 'expensive', 'budget', 'rate', 'rates'],
+  ['refund', 'refunds', 'reimburse', 'reimbursement', 'guarantee', 'chargeback'],
+  ['cancel', 'cancellation', 'terminate', 'termination', 'churn'],
+  ['contract', 'agreement', 'commitment', 'term', 'lock'],
+  ['trial', 'pilot', 'demo', 'test'],
+  ['integration', 'integrate', 'integrations', 'connect', 'connector', 'api', 'plugin', 'compatible', 'sync'],
+  ['security', 'secure', 'gdpr', 'compliance', 'compliant', 'soc2', 'privacy', 'encryption', 'hipaa'],
+  ['onboarding', 'onboard', 'setup', 'implementation', 'install', 'installation', 'migration'],
+  ['discount', 'promotion', 'coupon', 'offer', 'deal'],
+  ['support', 'help', 'helpdesk', 'assistance'],
+  ['meeting', 'call', 'demo', 'chat'],
+  ['customer', 'customers', 'client', 'clients', 'case', 'reference', 'testimonial'],
+  ['invoice', 'billing', 'payment', 'pay'],
+  ['shipping', 'delivery', 'ship', 'deliver'],
+];
+const SYNONYM_WEIGHT = 0.6;
+const SYNONYMS: Map<string, Set<string>> = (() => {
+  const map = new Map<string, Set<string>>();
+  for (const group of SYNONYM_GROUPS) {
+    const stems = Array.from(new Set(group.flatMap((g) => tokenize(g))));
+    for (const s of stems) {
+      const set = map.get(s) || new Set<string>();
+      for (const o of stems) if (o !== s) set.add(o);
+      map.set(s, set);
+    }
+  }
+  return map;
+})();
+
+function expandSynonyms(weights: Map<string, number>): Map<string, number> {
+  const out = new Map(weights);
+  for (const [t, w] of weights) {
+    for (const syn of SYNONYMS.get(t) || []) {
+      if (!weights.has(syn)) out.set(syn, Math.max(out.get(syn) || 0, w * SYNONYM_WEIGHT));
+    }
+  }
+  return out;
+}
+
 function queryWeights(q: KbQuery | string): Map<string, number> {
   const parts: Array<[string, number]> =
     typeof q === 'string' ? [[q, 1]] : [[q.latest || '', 1], [q.subject || '', 0.6], [q.history || '', 0.25]];
@@ -252,7 +297,7 @@ function queryWeights(q: KbQuery | string): Map<string, number> {
       w.set(t, Math.max(w.get(t) || 0, weight));
     }
   }
-  return w;
+  return expandSynonyms(w);
 }
 
 const OVERVIEW_HEADING = /\b(overview|about|company|summary|introduction|who we are|what we do|offer|services?)\b/i;
