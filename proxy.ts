@@ -2,9 +2,8 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
 import { applySecurityHeaders, emailProxy } from '@/lib/email/proxy';
+import { getJwtSecretKey } from '@/lib/auth/jwt-secret';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-fallback-secret-change-this';
-const secret = new TextEncoder().encode(JWT_SECRET);
 
 /** Pages and APIs of the email channel: guarded by lib/email/proxy.ts (Supabase session, CSRF, size caps). */
 const EMAIL_PUBLIC_PAGES = [
@@ -86,7 +85,7 @@ export async function proxy(request: NextRequest) {
 
         try {
             // Verify JWT
-            const { payload } = await jwtVerify(token, secret);
+            const { payload } = await jwtVerify(token, getJwtSecretKey());
             if (isDeveloper(payload.email) && typeof payload.viewingAs !== 'string') {
                 return applySecurityHeaders(NextResponse.redirect(new URL('/admin', request.url)), pathname);
             }
@@ -119,7 +118,7 @@ export async function proxy(request: NextRequest) {
     // If on landing page and already logged in, honor safe ?next= / ?returnTo= (fallback /dashboard)
     if (pathname === '/' && token) {
         try {
-            const { payload } = await jwtVerify(token, secret);
+            const { payload } = await jwtVerify(token, getJwtSecretKey());
             const home = isDeveloper(payload.email) && typeof payload.viewingAs !== 'string' ? '/admin' : '/dashboard';
             const rawNext =
                 request.nextUrl.searchParams.get('next') ||

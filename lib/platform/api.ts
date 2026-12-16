@@ -7,8 +7,8 @@ import { jwtVerify } from "jose";
 import { createHmac } from "crypto";
 import { NextResponse } from "next/server";
 import { SupabaseError, ensureWorkspace, supabaseConfigured } from "@/lib/supabase/admin";
+import { getJwtSecretKey, getJwtSecretString } from '@/lib/auth/jwt-secret';
 
-const JWT_SECRET = process.env.JWT_SECRET || "your-fallback-secret-change-this";
 
 export class HttpError extends Error {
     constructor(public status: number, message: string) {
@@ -21,7 +21,7 @@ export async function requireSession(): Promise<string> {
     const token = (await cookies()).get("auth_token")?.value;
     if (!token) throw new HttpError(401, "Not signed in");
     try {
-        const { payload } = await jwtVerify(token, new TextEncoder().encode(JWT_SECRET));
+        const { payload } = await jwtVerify(token, getJwtSecretKey());
         return String(payload.email || payload.sub || "unknown");
     } catch {
         throw new HttpError(401, "Session expired — sign in again");
@@ -30,7 +30,7 @@ export async function requireSession(): Promise<string> {
 
 /** Legacy tenant id for demo mode without Supabase (HMAC of the login). */
 export function workspaceIdFor(email: string) {
-    return "ws_" + createHmac("sha256", JWT_SECRET).update(email.trim().toLowerCase()).digest("hex").slice(0, 24);
+    return "ws_" + createHmac("sha256", getJwtSecretString()).update(email.trim().toLowerCase()).digest("hex").slice(0, 24);
 }
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -46,7 +46,7 @@ export async function requireWorkspace(): Promise<SessionWorkspace> {
     if (!token) throw new HttpError(401, "Not signed in");
     let payload: Record<string, unknown>;
     try {
-        payload = (await jwtVerify(token, new TextEncoder().encode(JWT_SECRET))).payload as Record<string, unknown>;
+        payload = (await jwtVerify(token, getJwtSecretKey())).payload as Record<string, unknown>;
     } catch {
         throw new HttpError(401, "Session expired — sign in again");
     }

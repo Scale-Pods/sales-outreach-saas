@@ -6,7 +6,7 @@
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import { HttpError } from "@/lib/platform/api";
-import { authSecret } from "@/lib/demo-auth";
+import { getAuthSecret } from "@/lib/demo-auth";
 import { supabaseConfigured } from "@/lib/supabase/admin";
 
 export const adminEmails = () =>
@@ -31,7 +31,7 @@ export async function payload(): Promise<Record<string, unknown> | null> {
     const token = (await cookies()).get("auth_token")?.value;
     if (!token) return null;
     try {
-        return (await jwtVerify(token, authSecret)).payload as Record<string, unknown>;
+        return (await jwtVerify(token, getAuthSecret())).payload as Record<string, unknown>;
     } catch {
         return null;
     }
@@ -75,7 +75,7 @@ export async function setAdminSession(s: AdminSession, target: { workspaceId: st
     } else if (home) {
         claims.workspaceId = home;
     }
-    const token = await new SignJWT(claims).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("8h").sign(authSecret);
+    const token = await new SignJWT(claims).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("8h").sign(getAuthSecret());
     (await cookies()).set("auth_token", token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", maxAge: 8 * 60 * 60, path: "/" });
 }
 
