@@ -4,6 +4,7 @@ import { getActiveWorkspace } from '@/lib/email/workspace';
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { requirePlanFeature } from '@/lib/email/billing/quotas';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
+import { llmFetch } from '@/lib/platform/llm-usage';
 
 export const dynamic = 'force-dynamic';
 
@@ -105,7 +106,7 @@ Rules:
         payload.max_tokens = 500;
       }
 
-      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      const res = await llmFetch({ feature: 'email.polish', workspaceId: workspace.id })('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

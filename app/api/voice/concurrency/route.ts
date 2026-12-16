@@ -18,7 +18,7 @@ export const GET = handle(async () => {
 });
 
 /**
- * PUT { lines, confirmed: true } — use more (or fewer) lines after buying them in Vapi.
+ * PUT { lines, confirmed } — use more lines after buying them in Vapi (confirmed: true), or fewer at any time.
  * The engine checks Vapi's own limit on every call and lowers this again if the lines were not bought.
  */
 export const PUT = handle(async (req) => {
@@ -26,10 +26,11 @@ export const PUT = handle(async (req) => {
     const b = (await req.json().catch(() => ({}))) as { lines?: number; confirmed?: boolean };
     const lines = Math.round(Number(b.lines));
     if (!Number.isFinite(lines) || lines < 1 || lines > MAX_LINES) throw new HttpError(400, `Choose between 1 and ${MAX_LINES} lines.`);
-    if (b.confirmed !== true) throw new HttpError(400, "Confirm that your Vapi account has these lines.");
     const { limits } = await planFor(s.workspaceId);
     if (lines > limits.linesAtOnce) throw new HttpError(402, `The ${limits.name} plan runs ${limits.linesAtOnce} call(s) at the same time. Upgrade your plan in Billing to get more.`);
     await db.insert("workspace_voice_settings", { workspace_id: s.workspaceId }, { upsert: "workspace_id", ignoreDuplicates: true });
+    const now = (await db.get<{ max_concurrent: number }[]>(`workspace_voice_settings?workspace_id=${eq(s.workspaceId)}&select=max_concurrent`))[0]?.max_concurrent ?? 4;
+    if (lines > now && b.confirmed !== true) throw new HttpError(400, "Confirm that your Vapi account has these lines.");
     await db.update(`workspace_voice_settings?workspace_id=${eq(s.workspaceId)}`, { max_concurrent: lines });
     await logRun({
         workspace_id: s.workspaceId,

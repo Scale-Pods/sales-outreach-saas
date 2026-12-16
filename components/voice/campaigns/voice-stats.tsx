@@ -2,6 +2,7 @@
 
 import { Pager, usePaged } from "@/components/ui/pager";
 import { useEffect, useState } from "react";
+import { CostPanel } from "@/components/voice/costs/cost-panel";
 import { BarChart3, Bot, CheckCircle2, Clock, DollarSign, Phone, PhoneMissed, Rocket, Sparkles, Voicemail } from "lucide-react";
 import { Button, Card, EmptyState, StatCard } from "@/components/saas/ui";
 import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
@@ -116,6 +117,12 @@ export function VoiceStats({ detailed = false }: { detailed?: boolean }) {
                         </>
                     )}
                 </div>
+            )}
+            {detailed && (
+                <>
+                    <h2 className="pt-2 text-[15px] font-semibold text-fg">What calling cost you</h2>
+                    <CostPanel url={`/api/voice/costs?${query}`} />
+                </>
             )}
         </div>
     );

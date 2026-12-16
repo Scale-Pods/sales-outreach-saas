@@ -90,6 +90,37 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
             .catch(() => undefined);
     }, [assistantId]);
 
+    // a connected Google Sheet is a second place the leads can come from
+    const [sheet, setSheet] = useState<{ title: string; tab: string | null; url: string } | null>(null);
+    const [sheetKnown, setSheetKnown] = useState(false); // the answer has arrived (and Google Sheets is available)
+    const [sheetBusy, setSheetBusy] = useState(false);
+    useEffect(() => {
+        fetch(`/api/voice/campaigns/${campaignId}/sheet?light=1`, { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+                setSheet(d?.connected ? { title: d.connected.title, tab: d.connected.tab, url: d.connected.url } : null);
+                setSheetKnown(!!d?.configured && !!d?.ready);
+            })
+            .catch(() => undefined);
+    }, [campaignId]);
+    const [auto, setAuto] = useState(false);
+    const importFromSheet = async () => {
+        setSheetBusy(true);
+        try {
+            const r = await fetch(`/api/voice/campaigns/${campaignId}/sheet/rows`, { cache: "no-store" });
+            const d = (await r.json().catch(() => ({}))) as { csv?: string; rows?: number; error?: string };
+            if (!r.ok || !d.csv) throw new Error(d.error || `Could not read the sheet (${r.status})`);
+            setText(d.csv);
+            setFileName(`Google Sheet: ${sheet?.title ?? ""}`);
+            setResult(null);
+            setAuto(true); // the sheet's columns are matched by name and the leads are added straight away
+        } catch (e) {
+            toast("Could not read the Google Sheet", { description: (e as Error).message, tone: "error" });
+        } finally {
+            setSheetBusy(false);
+        }
+    };
+
     const agentVars = leadVariables(agent?.variables ?? []).filter((v) => v !== "call_no");
     const customVars = agentVars.filter((v) => !isStandardLeadVar(v));
     const fields = [...BASE_FIELDS, ...customVars.map((v) => ({ key: v, label: `{{${v}}} (agent variable)`, required: false }))];
@@ -157,7 +188,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
         setResult(null);
     };
 
-    /** Excel template: the phone column is formatted as Text, so +919373329763 stays exactly as typed. */
+    /** Excel template: the phone column is formatted as Text, so +919876543210 stays exactly as typed. */
     const [, patchFlags] = useSetupFlags();
     const [downloading, setDownloading] = useState(false);
     const downloadTemplate = async () => {
@@ -190,7 +221,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
     const phoneSample = map.phone ? body[0]?.[Number(map.phone)] ?? "" : "";
     const excelBroke = body.some((r) => map.phone && SCIENTIFIC.test(r[Number(map.phone)] ?? ""));
 
-    const upload = async () => {
+    const upload = async (): Promise<void> => {
         if (!map.phone) return toast("Choose which column has the phone number", { tone: "error" });
         setBusy(true);
         try {
@@ -215,13 +246,32 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
         }
     };
 
+    // one click from the sheet: once its columns are matched, add the leads without another step
+    useEffect(() => {
+        if (!auto || !header.length) return;
+        setAuto(false);
+        if (map.phone && body.length && !busy) void upload();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [auto, map, text]);
+    // the "Add leads from the sheet" button in the Google Sheet card
+    useEffect(() => {
+        const go = () => {
+            if (sheet) void importFromSheet();
+        };
+        window.addEventListener("sp:import-sheet", go);
+        return () => window.removeEventListener("sp:import-sheet", go);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [sheet, campaignId]);
+
     return (
         <div className="space-y-4">
-            <div data-guide="leads-template leads-fill leads-upload" className="glass-inset flex flex-col gap-3 rounded-xl p-4 md:flex-row md:items-center md:justify-between">
+            <div data-guide="leads-template leads-fill" className="space-y-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-3)" }}>Option A · Excel or CSV file</p>
+            <div className="glass-inset flex flex-col gap-3 rounded-xl p-4 md:flex-row md:items-center md:justify-between">
                 <div>
                     <p className="text-[13px] font-semibold text-fg">1 · Download the template for {agent ? `“${agent.name}”` : "this campaign"}</p>
                     <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-3)" }}>
-                        An Excel file with a column for every variable the agent uses; its phone column keeps numbers exactly as you type them (e.g. +919373329763)
+                        An Excel file with a column for every variable the agent uses; its phone column keeps numbers exactly as you type them (e.g. +919876543210)
                         {agentVars.length ? `: ${agentVars.map((v) => `{{${v}}}`).join(", ")}` : ""}. Using your own sheet? Fine — you map its columns in step 2.
                     </p>
                 </div>
@@ -250,6 +300,39 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
                     <Select value={cc} onChange={(e) => setCc(e.target.value)} options={COUNTRIES} />
                 </Field>
             </div>
+            </div>
+
+            {!text && sheet && (
+                <div data-guide="leads-template leads-upload sheet-fill sheet-import" className="glass-inset flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
+                    <div className="min-w-0">
+                        <p className="text-[13px] font-semibold text-fg">Option B · Use your Google Sheet</p>
+                        <p className="truncate text-[12px]" style={{ color: "var(--text-3)" }}>
+                            {sheet.title}{sheet.tab ? ` · tab “${sheet.tab}”` : ""}. Step 1: add your leads in the sheet. Step 2: press “Add leads from the sheet”. Leads already added are skipped. Call results are written back to the same sheet.
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        <a href={sheet.url} target="_blank" rel="noreferrer" className="sp-btn sp-btn-ghost">
+                            Open the sheet
+                        </a>
+                        <Button variant="secondary" icon={FileSpreadsheet} loading={sheetBusy} onClick={importFromSheet}>
+                            Add leads from the sheet
+                        </Button>
+                    </div>
+                </div>
+            )}
+            {!text && !sheet && sheetKnown && (
+                <div data-guide="leads-template leads-upload" className="glass-inset flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
+                    <div className="min-w-0">
+                        <p className="text-[13px] font-semibold text-fg">Option B · Work in a Google Sheet</p>
+                        <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
+                            We create a ready-made sheet with the right columns and share it with you. Add your leads there, and every call&apos;s result (status, sentiment, notes) shows up in it.
+                        </p>
+                    </div>
+                    <Button variant="secondary" icon={FileSpreadsheet} onClick={() => document.getElementById("sheet-card")?.scrollIntoView({ behavior: "smooth", block: "center" })}>
+                        Create my Google Sheet
+                    </Button>
+                </div>
+            )}
 
             {!text && (
                 <Field label="…or paste rows (first line = column names)">

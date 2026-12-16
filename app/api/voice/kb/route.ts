@@ -57,7 +57,7 @@ export const POST = handle(async (req) => {
     const base = { workspace_id: s.workspaceId, agent_id: agent?.id ?? null };
     const count = await db.get<any[]>(`voice_kb_sources?workspace_id=${eq(s.workspaceId)}&select=id&limit=201`).catch(missingTable);
     if (count.length >= 200) throw new HttpError(400, "Knowledge base limit reached (200 sources). Delete some first.");
-    await assertCanAddKnowledge(s.workspaceId);
+    await assertCanAddKnowledge(s.workspaceId, String(b.kind));
 
     if (b.kind === "website") {
         let url: URL;

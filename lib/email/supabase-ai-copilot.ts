@@ -17,6 +17,7 @@ import {
   type LegacyCrmIntent,
   type TriageIntent,
 } from './reply-classifier';
+import { llmFetch } from '@/lib/platform/llm-usage';
 
 export {
   classifyInboundReply,
@@ -248,7 +249,7 @@ RULES:
             payload.temperature = 0.3;
             payload.max_tokens = 220;
           }
-          const response = await fetch('https://api.openai.com/v1/chat/completions', {
+          const response = await llmFetch({ feature: 'email.reply_draft', workspaceId })('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -274,8 +275,7 @@ RULES:
         completionTokens = data?.usage?.completion_tokens ?? null;
       } else {
         modelUsed = 'gemini-1.5-flash';
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
+        const response = await llmFetch({ feature: 'email.reply_draft', workspaceId })(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

@@ -9,6 +9,8 @@ import { useCredentials } from "@/lib/saas/integrations";
 import { ScheduleEditor, scheduleSummary } from "./schedule-editor";
 import type { CallSchedule } from "./schedule-editor";
 import { LeadUpload } from "./lead-upload";
+import { InboundCard, type InboundChoice } from "./inbound-agent";
+import { SheetSync } from "./sheet-sync";
 import { CampaignLeads, EMPTY_FILTERS, STATUS_TONE, type LeadFilters, type LeadRow } from "./campaign-leads";
 import { useDateRange } from "@/components/ui/date-range-picker";
 
@@ -17,7 +19,7 @@ export { STATUS_TONE };
 const ACCENT = "#8B5CF6";
 
 type Detail = {
-    campaign: { id: string; name: string; status: string; assistantId: string; phoneNumberId: string; createdAt: string; schedule: CallSchedule };
+    campaign: { id: string; name: string; status: string; assistantId: string; phoneNumberId: string; inbound: InboundChoice | null; createdAt: string; schedule: CallSchedule };
     stats: Record<string, number> | null;
     leads: LeadRow[];
     /** leads that match the filters / every lead in the campaign */
@@ -26,13 +28,25 @@ type Detail = {
     live: { id: string; call_no: number; status: string }[];
 };
 
-export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { max_calls_per_lead: number; max_cadence_days: number }; onBack: () => void }) {
+export function CampaignDetail({ id, limits, inboundAgents, onBack }: { id: string; inboundAgents: { id: string; name: string }[]; limits: { max_calls_per_lead: number; max_cadence_days: number }; onBack: () => void }) {
     const [data, setData] = useState<Detail | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
     const { records: aiCreds, loaded: credsLoaded } = useCredentials();
     const hasAiKey = !!(aiCreds.anthropic || aiCreds.openai);
     const [showUpload, setShowUpload] = useState(false);
+    // "Add leads from the sheet" in the Google Sheet card: make sure the upload area is there, then run it
+    useEffect(() => {
+        const on = (e: Event) => {
+            if ((e as CustomEvent).detail?.again) return;
+            if (!document.getElementById("sp-lead-upload")) {
+                setShowUpload(true);
+                setTimeout(() => window.dispatchEvent(new CustomEvent("sp:import-sheet", { detail: { again: true } })), 1000);
+            }
+        };
+        window.addEventListener("sp:import-sheet", on);
+        return () => window.removeEventListener("sp:import-sheet", on);
+    }, []);
     const [editing, setEditing] = useState<CallSchedule | null>(null);
     const [filters, setFilters] = useState<LeadFilters>(EMPTY_FILTERS);
     const [search, setSearch] = useState("");
@@ -113,8 +127,8 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={onBack}>All campaigns</Button>
-                    <div className="mt-2 flex items-center gap-3">
-                        <h1 className="text-[22px] font-bold tracking-[-0.02em] text-fg">{c.name}</h1>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <h1 className="min-w-0 break-words text-[22px] font-bold tracking-[-0.02em] text-fg">{c.name}</h1>
                         <Badge tone={active ? "green" : c.status === "paused" ? "amber" : "slate"} dot>{active ? "Calling" : c.status}</Badge>
                     </div>
                     <p className="mt-1 text-[12.5px]" style={{ color: "var(--text-3)" }}>{scheduleSummary(c.schedule)}</p>
@@ -167,7 +181,7 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
             </div>
 
             {(showUpload || !total) && (
-                <div data-guide="leads-upload">
+                <div id="sp-lead-upload">
                 <Card title="Upload leads" description="Each lead gets its call_1…call_N scheduled the moment it is added." icon={Upload} accent={ACCENT}>
                     <LeadUpload
                         campaignId={c.id}
@@ -176,6 +190,8 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
                         onDone={() => {
                             setShowUpload(false);
                             load();
+                            // the new leads are in the list further down: bring it into view once the page has settled
+                            setTimeout(() => document.getElementById("sp-leads-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 700);
                             window.dispatchEvent(new Event("sp:server-creds")); // the setup guide re-checks now
                         }}
                     />
@@ -190,7 +206,11 @@ export function CampaignDetail({ id, limits, onBack }: { id: string; limits: { m
                 </div>
             )}
 
-            <div data-guide="watch">
+            <SheetSync campaignId={c.id} />
+
+            <InboundCard campaignId={c.id} saved={c.inbound} agents={inboundAgents} onSaved={load} />
+
+            <div id="sp-leads-list" className="scroll-mt-20" data-guide="watch">
                 <CampaignLeads leads={leads} matching={data.matching} total={total} active={active} filters={filters} onFilters={setFilters} loading={stale} />
             </div>
 

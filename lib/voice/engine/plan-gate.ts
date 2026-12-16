@@ -32,6 +32,11 @@ async function gate<T extends Claimed>(workspaceId: string, calls: T[]): Promise
     const { limits } = await planFor(workspaceId);
     const ws = `workspace_id=${eq(workspaceId)}`;
     let left = limits.calls < 0 ? Infinity : limits.calls - (await callsUsed(workspaceId, limits));
+    if (left !== Infinity) {
+        // other passes running at the same moment have claimed calls that aren't recorded yet: count them as used
+        const claimedElsewhere = (await db.count(`voice_call_attempts?${ws}&status=eq.dialing`)) - calls.length;
+        left -= Math.max(0, claimedElsewhere);
+    }
     // calls already in progress, not counting the ones just claimed
     const busy = (await db.count(`voice_call_attempts?${ws}&status=in.(dialing,ringing,in_progress)&slot_released=is.false`)) - calls.length;
     let lines = Math.max(0, limits.linesAtOnce - Math.max(0, busy));

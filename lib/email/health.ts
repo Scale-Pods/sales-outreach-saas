@@ -1,5 +1,6 @@
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { sendMail } from '@/lib/platform/mailer';
+import { EMAIL_ERROR_EMAILS } from '@/lib/platform/recipients';
 import { logger } from '@/lib/email/logger';
 
 export type EngineHealthStatus = 'ok' | 'degraded' | 'down';
@@ -56,7 +57,6 @@ export function getProductionEnvAudit(): {
   if (!hasAny('UNSUBSCRIBE_TOKEN_SECRET', 'UNSUBSCRIBE_SECRET', 'NEXTAUTH_SECRET')) {
     missing.push('UNSUBSCRIBE_TOKEN_SECRET');
   }
-  if (!hasAny('OPS_ALERT_EMAIL', 'ENGINE_ALERT_EMAIL')) missing.push('OPS_ALERT_EMAIL');
 
   const urlVars = [
     'APP_PUBLIC_URL',
@@ -135,7 +135,7 @@ export async function maybeSendDeadMansSwitchAlert(
     return { alerted: false, reason: 'not_down' };
   }
 
-  const alertTo = (deps?.alertTo ?? process.env.OPS_ALERT_EMAIL ?? process.env.ENGINE_ALERT_EMAIL ?? '').trim();
+  const alertTo = (deps?.alertTo ?? EMAIL_ERROR_EMAILS.join(',')).trim();
   if (!alertTo) {
     return { alerted: false, reason: 'no_ops_alert_email' };
   }

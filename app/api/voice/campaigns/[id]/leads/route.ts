@@ -1,7 +1,7 @@
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { getCampaign } from "@/lib/voice/campaigns/campaigns";
-import { assertLeadRoom, recordUsage } from "@/lib/platform/plan";
+import { reserveLeads } from "@/lib/platform/plan";
 
 type Ctx = { params: Promise<{ id: string }> };
 type InLead = Record<string, unknown>;
@@ -14,8 +14,8 @@ const SCIENTIFIC = /^\s*\d+(\.\d+)?e\+?\d+\s*$/i;
 
 /**
  * "+1 (415) 555-0123" → "+14155550123". Numbers without "+" get the default country code,
- * unless they already start with it and a full national number follows (919373329763 with
- * default 91 stays +919373329763 instead of becoming +91919373329763).
+ * unless they already start with it and a full national number follows (919876543210 with
+ * default 91 stays +919876543210 instead of becoming +91919876543210).
  */
 function normalizePhone(raw: unknown, cc: string) {
     let s = String(raw ?? "").trim();
@@ -81,11 +81,13 @@ export const POST = handle(async (req, ctx: Ctx) => {
         });
     });
     const leads = [...byEmail.values()];
-    if (leads.length) await assertLeadRoom(s.workspaceId, leads.length);
+    // room is claimed first, so two uploads at once cannot both slip under the plan's lead allowance
+    const claim = leads.length ? await reserveLeads(s.workspaceId, leads.length, s, { campaign_id: c.id }) : null;
 
     let added = 0;
     let alreadyInCampaign = 0;
     let replyTracked = 0;
+    try {
     for (let i = 0; i < leads.length; i += 500) {
         const chunk = leads.slice(i, i + 500);
         // New leads are inserted; existing ones (same email) keep their data, only a missing phone is filled in.
@@ -116,7 +118,11 @@ export const POST = handle(async (req, ctx: Ctx) => {
         added += inserted.length;
         alreadyInCampaign += saved.length - inserted.length;
     }
-    if (added) await recordUsage(s.workspaceId, "voice.leads_added", s, { count: added, campaign_id: c.id });
+    } catch (e) {
+        await claim?.commit(added); // keep what was really added, give back the rest
+        throw e;
+    }
+    await claim?.commit(added);
     const scheduled = await db.get<any[]>(`voice_call_attempts?campaign_id=${eq(c.id)}&status=eq.scheduled&select=id`);
 
     // Variables the campaign's agent uses that some uploaded leads have no value for.

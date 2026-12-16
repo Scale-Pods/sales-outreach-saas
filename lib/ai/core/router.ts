@@ -135,6 +135,7 @@ export type ModelRunnerFn = (params: {
   messages: RoutedChatMessage[];
   tools: RoutedToolDefinition[];
   signal?: AbortSignal;
+  workspaceId?: string;
 }) => Promise<RoutedTurnResult>;
 
 export interface UnifiedAiTurnInput {
@@ -490,6 +491,7 @@ export async function runUnifiedAiTurn(input: UnifiedAiTurnInput): Promise<Unifi
         messages,
         tools: routedToolDefs,
         signal: input.signal,
+        workspaceId: input.workspaceId,
       });
 
       if (input.signal?.aborted) {

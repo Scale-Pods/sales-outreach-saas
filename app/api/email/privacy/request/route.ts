@@ -5,7 +5,7 @@ import { createAdminClient } from '@/lib/email/supabase/admin';
 import { extractRequestNetworkInfo } from '@/lib/email/audit-log';
 import { enforceRateLimit } from '@/lib/email/rate-limit';
 import { sendMail } from '@/lib/platform/mailer';
-import { COMPANY } from '@/lib/legal/company';
+import { SUPPORT_TICKET_EMAILS } from '@/lib/platform/recipients';
 
 export const dynamic = 'force-dynamic';
 
@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
     if (requestType !== 'opt_out') {
       const safe = rawEmail.replace(/[&<>"']/g, (c: string) => `&#${c.charCodeAt(0)};`);
       const sent = await sendMail({
-        to: process.env.SUPPORT_EMAIL || COMPANY.email,
+        to: SUPPORT_TICKET_EMAILS,
         subject: `Privacy request to action: ${requestType}`,
         html: `<p>${requestType} request from <b>${safe}</b>.</p><p>Reference ${requestId}, received ${nowIso}. Verify the requester, then complete it within 30 days.</p>`,
       });

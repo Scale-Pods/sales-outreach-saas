@@ -2333,6 +2333,8 @@ ${memoryBlock}`;
       messages: routedMessages,
       tools: prunedTools,
       signal: params.signal,
+      workspaceId: params.workspaceId,
+      feature: 'email.ops_agent',
     });
     llmMs += Date.now() - llmT0;
 

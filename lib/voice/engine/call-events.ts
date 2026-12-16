@@ -1,6 +1,7 @@
 import { db, eq } from "@/lib/supabase/admin";
 import { analyseCall } from "./call-analysis";
 import { archiveRecording } from "./recording-archive";
+import { enforceInboundAllowance } from "@/lib/voice/campaigns/inbound";
 import { reportEngineError } from "./shared";
 
 /**
@@ -144,6 +145,7 @@ export async function processEndedCall(n: NormalizedCall): Promise<void> {
     }
     const ws = stored?.workspace_id;
     if (!ws) return;
+    if (n.direction === "inboundPhoneCall") await enforceInboundAllowance(ws, n.store.phone_number_id ?? null);
     try {
         const rt = await getRuntime(ws, n.store.assistant_id);
         let row = await getCallRow(n.call_id);

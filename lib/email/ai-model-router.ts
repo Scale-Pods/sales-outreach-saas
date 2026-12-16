@@ -1,3 +1,4 @@
+import { recordLlm } from '@/lib/platform/llm-usage';
 /**
  * Multi-Provider AI Operations Model Router (Slice 25C)
  *
@@ -500,7 +501,25 @@ async function callOpenAiOnce(params: {
   throw new Error(`OpenAI request failed: ${lastErrorText.slice(0, 220)}`);
 }
 
-export async function runRoutedAgentTurn(params: {
+/** One model turn on the platform's keys; what it used is recorded in ai_usage_log. */
+export async function runRoutedAgentTurn(
+  params: Parameters<typeof routeAgentTurn>[0] & { workspaceId?: string; feature?: string }
+): Promise<RoutedTurnResult> {
+  const turn = await routeAgentTurn(params);
+  const u = turn.usage;
+  await recordLlm({
+    feature: params.feature ?? 'assistant.chat',
+    workspaceId: params.workspaceId,
+    provider: turn.provider,
+    model: turn.modelUsed,
+    input: turn.provider === 'anthropic' ? u.prompt : Math.max(0, u.prompt - (u.cachedInput || 0)),
+    cached: u.cachedInput,
+    output: u.completion,
+  });
+  return turn;
+}
+
+async function routeAgentTurn(params: {
   selection: ModelSelectionDecision;
   messages: RoutedChatMessage[];
   tools: RoutedToolDefinition[];

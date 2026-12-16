@@ -70,6 +70,13 @@ export const POST = handle(async (req) => {
         };
     }
 
+    if (action === "capacity") {
+        // Twilio has no API for its limits; this is what is happening on the account right now
+        const count = async (status: string) => (await twilio<{ calls?: unknown[] }>(sid, token, `/Calls.json?Status=${status}&PageSize=200`)).calls?.length ?? 0;
+        const [inProgress, ringing, queued] = await Promise.all([count("in-progress"), count("ringing"), count("queued")]);
+        return { inProgress, ringing, queued };
+    }
+
     if (action === "usage") {
         const { number, inVapi, activeCampaigns, agents } = await numberUsage(workspaceId, sid, token, String(extra.numberSid || ""));
         return { number, inVapi, activeCampaigns, agents };

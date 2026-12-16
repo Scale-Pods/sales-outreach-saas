@@ -26,9 +26,10 @@ export default function BillingPage() {
             ? [
                   [l.period === "total" ? "Campaigns" : "Campaigns running", u.campaigns, l.campaigns],
                   [l.period === "total" ? "Leads uploaded" : "Leads this month", u.leads, l.leads],
-                  [l.period === "total" ? "Calls made" : "Calls this month", u.calls, l.calls],
+                  [l.period === "total" ? "Outgoing calls" : "Outgoing calls this month", u.calls, l.calls],
+                  [l.period === "total" ? "Incoming calls" : "Incoming calls this month", u.inboundCalls, l.inboundCalls],
                   ["Voice agents", u.agents, l.agents],
-                  ["Knowledge sources", u.knowledge, l.knowledgeSources],
+                  ["Knowledge sources", u.knowledge, l.knowledgeSources < 0 ? -1 : l.knowledgeSources * 4],
                   ...(l.testCalls >= 0 ? ([["Test calls", u.testCalls, l.testCalls]] as [string, number, number][]) : ([["Ask AI this month", u.aiRewrites, l.aiRewrites]] as [string, number, number][])),
               ]
             : [];
@@ -52,7 +53,7 @@ export default function BillingPage() {
                 <section className="space-y-3">
                     <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-fg">Your usage · {l.name} plan</h2>
                     <p className="text-[12.5px] text-fg-3">
-                        Up to {l.callsPerLead} call{l.callsPerLead === 1 ? "" : "s"} per lead and {l.linesAtOnce} at the same time. Call minutes are billed by your own Vapi and Twilio accounts.
+                        Call minutes are billed by your own Vapi and Twilio accounts.
                     </p>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                         {usage.map(([label, used, max]) => {

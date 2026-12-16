@@ -56,6 +56,10 @@ type Step = {
     confirms?: { label: string; flag: keyof SetupFlags; auto?: (l: Live) => boolean }[];
     /** "Skip this step" allowed */
     optional?: boolean;
+    /** Skip goes to this step instead of the next one */
+    skipTo?: string;
+    /** Next goes to this step (instead of the next one) once the step is done */
+    nextWhenDone?: string;
     modal?: boolean;
     /** do not move on by itself when the check passes */
     manualNext?: boolean;
@@ -298,48 +302,99 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         phase: "Launch",
         href: "/dashboard/voice/campaigns",
         nav: "/dashboard/voice/campaigns",
-        title: "11. Download the leads template",
+        title: "11. Choose how to add your leads",
         lines: [
-            "Inside your campaign, press “Download template”. It's an Excel file made for your agent: one column per detail the agent uses (name, company…).",
-            "Not inside the campaign? Click it in the Campaigns list first.",
+            "Inside your campaign there are two ways to add leads, both highlighted now. Pick whichever you prefer:",
+            "Option A: download the Excel template, fill it in and upload it. Option B: get a ready-made Google Sheet, add your leads there and import them. With the sheet, every call's result (status, sentiment, notes) is also written back into it.",
+            "Not inside the campaign? Click it in the Campaigns list first. The next two steps cover each option; do one of them and skip the other.",
         ],
-        confirms: [{ label: "I downloaded the template", flag: "leadsTemplateDownloaded", auto: (l) => l.hasLeads }],
     },
     {
         id: "leads-fill",
         phase: "Launch",
         href: "/dashboard/voice/campaigns",
         nav: "/dashboard/voice/campaigns",
-        title: "12. Fill in your leads",
+        title: "12. Option A: upload an Excel or CSV file",
         lines: [
-            "Open the file in Excel or Google Sheets and add one lead per row. Replace the example row.",
-            "Fill in at least the phone number and first name. The other columns make the call more personal: the agent says them out loud.",
+            "Press “Download template”, open it in Excel or Google Sheets and add one lead per row. Replace the example row. At least the phone number and first name; the other columns make the call more personal.",
+            "Drop the saved file onto “Drop your Excel (.xlsx) or CSV file here” (or click it), check that each column is matched, pick the country for numbers without +, then press Upload. We show how many leads were added and why any row was skipped.",
+            "Prefer the Google Sheet? Press “Skip this step” and use the next one.",
         ],
         callout: {
             title: "Phone numbers: always + and the country code",
-            body: "Type numbers like +919373329763 or +14155550123. The template's phone column is set to Text so Excel keeps every digit; if you paste from another sheet and see 9.19E+11, paste again into the template. Google Sheets: File → Download → Excel (.xlsx).",
+            body: "Type numbers like +919876543210 or +14155550123. The template's phone column is set to Text so Excel keeps every digit; if you paste from another sheet and see 9.19E+11, paste again into the template. Google Sheets: File → Download → Excel (.xlsx).",
         },
-        confirms: [{ label: "My leads are filled in and saved", flag: "leadsFilled", auto: (l) => l.hasLeads }],
+        check: (l) => l.hasLeads,
+        checkLabel: "Leads uploaded",
+        optional: true,
+        manualNext: true,
+        nextWhenDone: "launch",
     },
     {
         id: "leads-upload",
         phase: "Launch",
         href: "/dashboard/voice/campaigns",
         nav: "/dashboard/voice/campaigns",
-        title: "13. Upload your leads",
+        title: "13. Option B: create your Google Sheet",
         lines: [
-            "Drop the saved file onto “Drop your Excel (.xlsx) or CSV file here” (or click it to choose the file).",
-            "Check that each column is matched (phone, first name…), pick the country for numbers without +, then press Upload. We show how many leads were added and if any row was skipped (and why).",
+            "In the “Google Sheet” card, check your Google e-mail (it's filled in for you) and press “Create my Google Sheet”. We build a sheet with the right columns and share it with you as an editor. It appears in “Shared with me” in your Google Drive and opens from the card.",
+            "Already have your own sheet? Choose “Use your own sheet” in the same card: share it with the e-mail shown, type back the confirmation code we write into it, then pick the tab and the phone column.",
+            "Using Excel or CSV instead? Press “Skip this step”.",
+        ],
+        optional: true,
+        skipTo: "launch",
+    },
+    {
+        id: "sheet-fill",
+        phase: "Launch",
+        href: "/dashboard/voice/campaigns",
+        nav: "/dashboard/voice/campaigns",
+        title: "14. Add your leads in the sheet",
+        lines: [
+            "Press “Open the sheet”. Add one lead per row in the blue columns: at least the phone number and first name. Row 2 is only an example (it's never added), so overwrite or delete it.",
+            "Don't rename the header row, because we find the columns by their names. You can add your own columns to the right.",
+        ],
+        callout: {
+            title: "Phone numbers: always + and the country code",
+            body: "Type numbers like +919876543210 or +14155550123. The phone column is plain text so the + stays. If a number shows as =919876543210, we fix it when adding the leads.",
+        },
+        optional: true,
+        skipTo: "launch",
+    },
+    {
+        id: "sheet-import",
+        phase: "Launch",
+        href: "/dashboard/voice/campaigns",
+        nav: "/dashboard/voice/campaigns",
+        title: "15. Add the leads from the sheet",
+        lines: [
+            "Press “Add leads from the sheet” (in the Google Sheet card, or in Upload leads). We read the sheet, match the columns by name and add every lead in one go. Leads already added are skipped, so you can press it again after adding more rows.",
+            "We show how many were added and why any row was skipped. Up to 2,000 rows at a time.",
         ],
         check: (l) => l.hasLeads,
-        checkLabel: "Leads uploaded",
+        checkLabel: "Leads added",
+        optional: true,
+        manualNext: true,
+        skipTo: "launch",
+    },
+    {
+        id: "sheet-results",
+        phase: "Launch",
+        href: "/dashboard/voice/campaigns",
+        nav: "/dashboard/voice/campaigns",
+        title: "16. Choose what is written back to the sheet",
+        lines: [
+            "After every call the result is written into the lead's row. In the Google Sheet card, tick “Write call results” and choose which results go in and in which column: status, sentiment, notes, next action, interest, outcome, duration, call time, call number, appointment and recording link. Missing columns are added for you. Press Save.",
+            "“Update sheet with past calls” fills in calls made before. “Delete sheet” moves a ready-made sheet to the trash; “Disconnect” only unlinks it. Deleting the campaign also deletes its ready-made sheet.",
+        ],
+        optional: true,
     },
     {
         id: "launch",
         phase: "Launch",
         href: "/dashboard/voice/campaigns",
         nav: "/dashboard/voice/campaigns",
-        title: "14. Launch the campaign",
+        title: "17. Launch the campaign",
         lines: [
             "Press the green “Launch” button at the top of your campaign.",
             "Calls start within a minute when you're inside your calling days and hours, up to 4 at the same time. Outside those hours they wait and start by themselves.",
@@ -352,7 +407,7 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         phase: "Launch",
         href: "/dashboard/voice/campaigns",
         nav: "/dashboard/voice/campaigns",
-        title: "15. See how it works",
+        title: "18. See how it works",
         lines: [
             "The cards at the top update live: Live now (calls ringing or talking), Dialed, Connected, and Positive (leads the AI marked interested).",
             "Click any lead below to see each call: status, length, the AI's note and lead stage, and the recording. Real conversations are never called again; leads who didn't answer are retried on your schedule.",
@@ -363,7 +418,7 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         phase: "Launch",
         href: "/dashboard/voice/logs",
         nav: "/dashboard/voice/logs",
-        title: "16. Watch the results in Call logs",
+        title: "19. Watch the results in Call logs",
         lines: [
             "Every call from every campaign lands here with the recording, transcript, AI summary and lead stage. Positive leads are flagged so you can follow up fast.",
             "Below the list, “Automation runs” shows each step the system took (call placed, analysed, alert sent), so you can always see what happened.",
@@ -817,15 +872,15 @@ function Coach({
                                         </button>
                                     )}
                                     <div className="flex-1" />
-                                    {step.optional && !canNext && (
-                                        <button type="button" onClick={() => go(idx + 1)} className="text-[12px] font-medium text-fg-3 hover:text-fg">
+                                    {step.optional && (!canNext || (!!step.skipTo && !done)) && (
+                                        <button type="button" onClick={() => go(step.skipTo ? Math.max(idx + 1, VOICE_GUIDE_STEPS.findIndex((x) => x.id === step.skipTo)) : idx + 1)} className="text-[12px] font-medium text-fg-3 hover:text-fg">
                                             Skip this step
                                         </button>
                                     )}
                                     <button
                                         type="button"
                                         disabled={!canNext}
-                                        onClick={() => go(idx + 1)}
+                                        onClick={() => go(step.nextWhenDone && done ? Math.max(idx + 1, VOICE_GUIDE_STEPS.findIndex((x) => x.id === step.nextWhenDone)) : idx + 1)}
                                         title={canNext ? undefined : "Finish this step first"}
                                         className="sp-btn sp-btn-primary sp-btn-sm disabled:cursor-not-allowed disabled:opacity-40"
                                     >
@@ -1041,7 +1096,10 @@ function Spotlight({ id, tour, nav, onRects }: { id: string; tour?: boolean; nav
             raf = requestAnimationFrame(tick);
         };
         tick();
-        const allowed = `${sel}, [data-guide-allow], [role="dialog"], [role="listbox"], [role="menu"], [data-radix-popper-content-wrapper]`;
+        const base = `[data-guide-allow], [role="dialog"], [role="listbox"], [role="menu"], [data-radix-popper-content-wrapper]`;
+        // Tour steps only show things: nothing on the page or in the sidebar can be pressed, so the tour
+        // can't be pulled off course. Setup steps keep their highlighted area usable.
+        const allowed = tour ? base : `${sel}, ${base}`;
         const OPEN_POPUP = '[data-radix-popper-content-wrapper], [role="listbox"], [role="menu"]';
         let dismissing = false;
         const block = (e: Event) => {
@@ -1049,6 +1107,14 @@ function Spotlight({ id, tour, nav, onRects }: { id: string; tour?: boolean; nav
             if (!e.isTrusted) return;
             const t = e.target;
             if (!(t instanceof Element) || !document.querySelector(sel) || t.closest(allowed)) return;
+            // keyboard: Enter / Space on a link or button outside the allowed area does nothing
+            if (e instanceof KeyboardEvent) {
+                if ((e.key === "Enter" || e.key === " ") && t.closest("a, button, [role='button'], [role='tab'], summary")) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+                return;
+            }
             // a dropdown is open: let this press reach it so it closes, then swallow the click quietly
             if (e.type === "pointerdown" && document.querySelector(OPEN_POPUP)) {
                 dismissing = true;
@@ -1065,13 +1131,13 @@ function Spotlight({ id, tour, nav, onRects }: { id: string; tour?: boolean; nav
             e.stopPropagation();
             if (e.type === "click" && Date.now() - lastToast > 4000) {
                 lastToast = Date.now();
-                toast(tour ? "Take a look around this page" : "Finish this step first", {
-                    description: tour ? "Press Next in the guide to go on. Minimise the guide (the arrow at its top) to click anywhere." : "Use the highlighted area. Minimise the guide (the arrow at its top) to use the rest of the page.",
+                toast(tour ? "Just look around for now" : "Finish this step first", {
+                    description: tour ? "This page is view-only during the tour. Press Next in the guide to go on." :"Use the highlighted area. Minimise the guide (the arrow at its top) to use the rest of the page.",
                     tone: "info",
                 });
             }
         };
-        const evts = ["pointerdown", "mousedown", "click"];
+        const evts = ["pointerdown", "mousedown", "click", "keydown"];
         evts.forEach((ev) => document.addEventListener(ev, block, true));
         return () => {
             cancelAnimationFrame(raf);

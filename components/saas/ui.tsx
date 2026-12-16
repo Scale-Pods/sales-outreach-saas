@@ -805,6 +805,18 @@ export function Toaster() {
                         <div className="min-w-0 flex-1">
                             <p className="text-[13px] font-semibold text-fg">{t.title}</p>
                             {t.description && <p className="mt-0.5 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>{t.description}</p>}
+                            {t.tone !== "success" && /upgrade|plan allows|plan includes|plan and above|plan or higher|on the (basic|growth|enterprise)/i.test(`${t.title} ${t.description ?? ""}`) && (
+                                <button
+                                    type="button"
+                                    className="mt-1.5 text-[12px] font-semibold text-brand hover:underline"
+                                    onClick={() => {
+                                        window.dispatchEvent(new CustomEvent("sp:open-upgrade"));
+                                        setItems((prev) => prev.filter((x) => x.id !== t.id));
+                                    }}
+                                >
+                                    See plans
+                                </button>
+                            )}
                         </div>
                         <button type="button" aria-label="Dismiss" onClick={() => setItems((prev) => prev.filter((x) => x.id !== t.id))} className="-mr-1 shrink-0 rounded-md p-1 text-fg-3 hover:bg-tint/10 hover:text-fg">
                             <X size={13} />

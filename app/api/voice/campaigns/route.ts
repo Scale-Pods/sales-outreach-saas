@@ -1,6 +1,6 @@
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
-import { assertCanCreateCampaign } from "@/lib/platform/plan";
+import { assertCanCreateCampaign, recordUsage } from "@/lib/platform/plan";
 import { parseSchedule, planLimits, toScheduleView } from "@/lib/voice/campaigns/campaigns";
 
 /** Voice campaigns of the workspace, with their schedule and live numbers. */
@@ -57,6 +57,8 @@ export const POST = handle(async (req) => {
         await db.remove(`campaigns?id=${eq(row.id)}`);
         throw e;
     }
+
+    await recordUsage(s.workspaceId, "voice.campaign_created", s, { campaign_id: row.id });
 
     // First campaign: make its agent + number the workspace defaults (used for any call without its own).
     await db.update(`workspace_voice_settings?workspace_id=${eq(s.workspaceId)}&default_assistant_id=is.null`, { default_assistant_id: assistantId });

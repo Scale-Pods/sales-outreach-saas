@@ -17,7 +17,7 @@ export type ScheduleInput = {
 
 export async function planLimits(workspaceId: string) {
     const { tier, limits: l } = await planFor(workspaceId);
-    return { plan: tier, limits: { max_calls_per_lead: l.callsPerLead, max_cadence_days: l.followUpDays, max_concurrent_calls: l.linesAtOnce, max_daily_calls: l.dailyCalls } };
+    return { plan: tier, limits: { max_calls_per_lead: l.callsPerLead, max_cadence_days: l.followUpDays, max_concurrent_calls: l.linesAtOnce } };
 }
 
 export function validTimezone(tz: string) {

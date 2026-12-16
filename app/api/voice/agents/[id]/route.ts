@@ -62,6 +62,11 @@ export const DELETE = handle(async (req, ctx: Ctx) => {
     if (agent.config.inboundAssistantId && new URL(req.url).searchParams.get("vapi") === "1") {
         await vapi(await resolveVapiKey(req, s), `/assistant/${agent.config.inboundAssistantId}`, { method: "DELETE" }).catch(() => undefined);
     }
+    // a campaign must not keep pointing incoming calls at a deleted agent
+    const gone = [agent.vapi_assistant_id, agent.config.inboundAssistantId].filter(Boolean);
+    if (gone.length) {
+        await db.update(`campaigns?workspace_id=${eq(s.workspaceId)}&voice_inbound_assistant_id=in.(${gone.join(",")})`, { voice_inbound_assistant_id: null, voice_inbound_hours: null }).catch(() => undefined);
+    }
     await db.remove(`voice_agents?id=${eq(agent.id)}&workspace_id=${eq(s.workspaceId)}`);
     return { ok: true };
 });

@@ -21,6 +21,7 @@ import { AskAiPrompt } from "./ask-ai-prompt";
 import { CustomPresetModal, PresetDetailsModal } from "./preset-details";
 import { PlanLock } from "./plan-lock";
 import { StepGuide } from "./step-guide";
+import { AgentCost } from "@/components/voice/costs/agent-cost";
 import { AskAiAnalysis } from "./ask-ai-analysis";
 import { useVoicePlan } from "@/lib/platform/use-voice-plan";
 import { useSetupFlags } from "@/lib/voice/setup/guide-bus";
@@ -43,7 +44,9 @@ type Row = AgentRow;
  */
 export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { initial: Row; onClose: () => void; onOpenSetup: () => void; onChanged: () => void }) {
     const [row, setRow] = useState<Row>(initial);
-    const locked = useVoicePlan()?.limits.advancedSettings === false;
+    const plan = useVoicePlan();
+    const locked = plan?.limits.advancedSettings === false;
+    const transferLocked = plan?.limits.callTransfer === false;
     const [step, setStep] = useState(Math.min(initial.step ?? 0, WIZARD_STEPS.length - 1));
     const [saving, setSaving] = useState<"idle" | "saving" | "saved" | "error">("idle");
     // ready knowledge sources (null until the panel has loaded); the step needs at least one
@@ -356,7 +359,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                             <Field label="Hang up after silence" hint="Ends the call when nobody speaks for this long.">
                                 <Slider value={c.silenceTimeoutSeconds} min={10} max={60} onChange={(v) => up({ silenceTimeoutSeconds: v })} format={(v) => `${v}s`} />
                             </Field>
-                            {locked && <PlanLock>Interruption, background sound and call transfer are on paid plans.</PlanLock>}
+                            {locked && <PlanLock>Interruption and background sound are on paid plans.</PlanLock>}
                             <fieldset disabled={locked} className="space-y-5 disabled:opacity-60">
                             <Field label="Interruption sensitivity" hint="Higher = the agent stops talking sooner when the lead speaks.">
                                 <Slider value={c.interruption} min={0} max={1} step={0.1} onChange={(v) => up({ interruption: v })} format={(v) => v.toFixed(1)} />
@@ -383,7 +386,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                         <div className="space-y-2.5">
                             {[
                                 { k: "endCall" as const, icon: PhoneOff, t: "End call", d: "Vapi endCall tool — the agent hangs up when the conversation is done." },
-                                { k: "transfer" as const, icon: PhoneForwarded, t: locked ? "Transfer to a human · Basic plan" : "Transfer to a human", d: "Vapi transferCall tool — forwards the live call to your number." },
+                                { k: "transfer" as const, icon: PhoneForwarded, t: transferLocked ? "Transfer to a human · Basic plan and above" : "Transfer to a human", d: "Vapi transferCall tool — forwards the live call to your number." },
                                 { k: "knowledgeBase" as const, icon: Search, t: "Search knowledge base", d: "Always on: the agent looks up your website, FAQs and documents during the call." },
                                 { k: "bookMeeting" as const, icon: CalendarCheck, t: "Offer a booking link", d: "The agent offers two slots and says it will send your booking link." },
                             ].map((tool) => (
@@ -395,10 +398,10 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                                         <p className="text-[13px] font-medium text-fg">{tool.t}</p>
                                         <p className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{tool.d}</p>
                                     </div>
-                                    <Toggle size="sm" checked={tool.k === "knowledgeBase" ? true : !!c.tools[tool.k]} onChange={(v) => (tool.k === "knowledgeBase" ? toast("The knowledge base search is always on", { tone: "info" }) : tool.k === "transfer" && locked ? toast("Call transfer is on paid plans", { tone: "info" }) : upTools({ [tool.k]: v }))} label={tool.t} />
+                                    <Toggle size="sm" checked={tool.k === "knowledgeBase" ? true : tool.k === "transfer" && transferLocked ? false : !!c.tools[tool.k]} onChange={(v) => (tool.k === "knowledgeBase" ? toast("The knowledge base search is always on", { tone: "info" }) : tool.k === "transfer" && transferLocked ? toast("Transfer to a human is on the Basic plan and above", { description: "Upgrade in Billing to let the agent hand live calls to your team.", tone: "info" }) : upTools({ [tool.k]: v }))} label={tool.t} />
                                 </div>
                             ))}
-                            {c.tools.transfer && (
+                            {c.tools.transfer && !transferLocked && (
                                 <div className="grid gap-2 pt-1 md:grid-cols-2">
                                     <Field label="Transfer to (with country code)">
                                         <Input mono value={c.tools.transferNumber} placeholder="+14155550123" onChange={(e) => upTools({ transferNumber: e.target.value })} />
@@ -643,14 +646,6 @@ function AnalysisStep({ row, upAnalysis, flush }: { row: Row; upAnalysis: (p: Pa
                                 </p>
                             </div>
                         </fieldset>
-                        <fieldset disabled={!webhooks} className="space-y-4 disabled:opacity-60">
-                        <Field label="Positive-call alert webhook" hint="Fires right after a positive call.">
-                            <Input defaultValue={a.alert_webhook_url ?? ""} placeholder="https://hooks.zapier.com/…" onBlur={(e) => upAnalysis({ alert_webhook_url: e.target.value || null })} />
-                        </Field>
-                        <Field label="CRM webhook (every analysed call)">
-                            <Input defaultValue={a.crm_webhook_url ?? ""} placeholder="https://…" onBlur={(e) => upAnalysis({ crm_webhook_url: e.target.value || null })} />
-                        </Field>
-                        </fieldset>
                         <NotPickedSection a={a} upAnalysis={upAnalysis} />
                         <Callout tone="slate">
                             Each analysed call gets: <b>sentiment</b>, <b>lead status</b>, a <b>5–6 line note</b>, next action, interest score, voicemail / AI-screener / gatekeeper flags. A real conversation (picked up by the lead and longer than your set time) marks the lead as <b>contacted</b>, so it is never called again.
@@ -803,6 +798,8 @@ function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row;
                 </div>
                 {row.vapi_assistant_id && <p className="sp-hint mt-2">Changed something later? Edit any step, then press “Update in Vapi”.</p>}
             </Card>
+
+            <AgentCost agentId={row.id} />
 
             <Card title="Test call" description="Your phone rings from the agent's number — exactly like a campaign call." icon={PhoneCall} accent={ACCENT}>
                 {!row.vapi_assistant_id ? (

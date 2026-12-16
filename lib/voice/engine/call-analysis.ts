@@ -3,6 +3,8 @@ import { db, eq } from "@/lib/supabase/admin";
 import type { NormalizedCall, Runtime } from "./call-events";
 import { sendCallAlerts } from "./call-alerts";
 import { logRun } from "./shared";
+import { recordLlm } from "@/lib/platform/llm-usage";
+import { syncCallToSheet } from "@/lib/voice/sheets/sync";
 
 /**
  * AI call analysis (was the second half of the n8n "Voice Call Sentiment" workflow).
@@ -352,6 +354,10 @@ export async function analyseCall(src: Source, rt: Runtime, row: Record<string, 
     if (req.has_transcript) {
         const c = await classifyCall(req, rt.llm);
         ai = c.ai;
+        // the workspace's own AI key paid for this, so it counts in that workspace's call cost
+        if (ai.input_tokens || ai.output_tokens) {
+            await recordLlm({ keyOwner: "workspace", feature: "voice.call_analysis", workspaceId: req.workspace_id, callId: req.call_id, provider: ai.provider, model: ai.model, input: ai.input_tokens, output: ai.output_tokens });
+        }
         result = parseAnalysis(req, c.output, c.error);
     } else {
         result = noContactResult(req);
@@ -383,4 +389,6 @@ export async function analyseCall(src: Source, rt: Runtime, row: Record<string, 
         }),
     ]);
     await db.update(`voice_calls?call_id=${eq(req.call_id)}`, { analysis_lease_until: null }).catch(() => undefined);
+    // the customer's Google Sheet (if connected) gets this lead's result; never affects the call
+    if (result.analysis_status !== "failed") await syncCallToSheet(req.call_id);
 }

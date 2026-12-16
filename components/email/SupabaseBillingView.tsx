@@ -245,7 +245,7 @@ function formatInr(paise: number): string {
   return `₹${(Number(paise || 0) / 100).toFixed(2)}`;
 }
 
-export function SupabaseBillingView() {
+export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansOnly?: boolean; onActivated?: () => void } = {}) {
   const [entitlements, setEntitlements] = useState<EntitlementsData | null>(null);
   const [plans, setPlans] = useState<BillingPlan[]>([]);
   const [isOwner, setIsOwner] = useState(false);
@@ -422,6 +422,7 @@ export function SupabaseBillingView() {
               );
               showToast('success', `Plan activated (${verifyData.subscription_status}).`);
               await fetchBillingData(undefined, true);
+              onActivated?.();
             } else {
               showToast('error', verifyData.error || 'Subscription verification failed');
             }
@@ -846,7 +847,7 @@ export function SupabaseBillingView() {
       </div>
 
       {/* Usage Meters */}
-      {entitlements && (
+      {!plansOnly && entitlements && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <UsageBar
             label="Connected Inboxes"
@@ -1082,6 +1083,7 @@ export function SupabaseBillingView() {
         })}
       </div>
 
+      {!plansOnly && (<>
       {/* Payment Method & Autopay Card + Billing Details / GSTIN */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Payment Method & Autopay */}
@@ -1398,9 +1400,11 @@ export function SupabaseBillingView() {
         </div>
       )}
 
+      </>)}
+
       {/* Upgrade Breakdown Modal */}
       {upgradePreview && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-2xl bg-surface border border-tint/[0.12] p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -1546,6 +1550,7 @@ export function SupabaseBillingView() {
       )}
 
       {/* Compact Legal & Compliance Footer */}
+      {!plansOnly && (
       <div className="pt-2 border-t border-tint/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-3">
         <span>ScalePods AI Infrastructure · Razorpay Recurring Billing</span>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -1566,6 +1571,7 @@ export function SupabaseBillingView() {
           </a>
         </div>
       </div>
+      )}
     </div>
   );
 }

@@ -11,8 +11,10 @@ import { ScheduleEditor, defaultSchedule, scheduleSummary } from "@/components/v
 import type { CallSchedule } from "@/components/voice/campaigns/schedule-editor";
 import { PlanLock } from "@/components/voice/studio/plan-lock";
 import { useVoicePlan } from "@/lib/platform/use-voice-plan";
+import { PlanUsage } from "@/components/voice/campaigns/plan-usage";
 import { CallLines } from "@/components/voice/campaigns/call-lines";
 import { CampaignDetail, STATUS_TONE } from "@/components/voice/campaigns/campaign-detail";
+import { InboundFields, newInboundChoice, saveInbound } from "@/components/voice/campaigns/inbound-agent";
 import { useVoiceApi } from "@/lib/voice/vapi/client";
 import type { VapiNumber } from "@/lib/voice/vapi/client";
 
@@ -23,7 +25,7 @@ type Workspace = {
     signedInWithWorkspace: boolean;
     email?: string;
     workspace?: { id: string; name: string; plan: string };
-    limits?: { max_calls_per_lead: number; max_cadence_days: number; max_concurrent_calls: number; max_daily_calls: number };
+    limits?: { max_calls_per_lead: number; max_cadence_days: number; max_concurrent_calls: number };
     settings?: Record<string, any> | null;
     counters?: { active_calls: number; dialed_today: number; due_now: number };
     campaigns?: { total: number; active: number };
@@ -39,9 +41,12 @@ type CampaignItem = {
     schedule: CallSchedule;
     stats: Record<string, number> | null;
 };
-type Assistant = { id: string; name: string; numberId: string | null; variables: string[] };
+type Assistant = { id: string; name: string; numberId: string | null; variables: string[]; direction: string; inboundId: string | null };
+
+/** Agents that can answer incoming calls, with the Vapi assistant that does it. */
+const inboundAgentsOf = (list: Assistant[] | null) => (list ?? []).flatMap((a) => (a.inboundId ? [{ id: a.inboundId, name: a.name }] : []));
 type Live = {
-    counters: { active_calls: number; dialed_today: number; due_now: number; max_concurrent: number; daily_cap: number } | null;
+    counters: { active_calls: number; dialed_today: number; due_now: number; max_concurrent: number } | null;
     live: { id: string; call_no: number; status: string; claimed_at: string; leads: { first_name: string | null; last_name: string | null; phone: string } | null }[];
     next: { id: string; call_no: number; scheduled_for: string; error: string | null; leads: { first_name: string | null; last_name: string | null; phone: string } | null }[];
     recent: { call_id: string; call_no: number | null; customer_name: string | null; customer_phone: string | null; started_at: string | null; duration_seconds: number | null; outcome_status: string | null; sentiment: string | null; note: string | null; call_reply_track: boolean }[];
@@ -82,8 +87,8 @@ export default function VoiceCampaignsPage() {
     const loadVapi = useCallback(async () => {
         try {
             // Agents built in Agent studio (voice_agents) that are deployed to Vapi
-            const [a, n] = await Promise.all([getJson<{ agents: { name: string; vapi_assistant_id: string | null; phone_number_id: string | null; variables: string[] }[] }>("/api/voice/agents"), api.listNumbers()]);
-            setAssistants(a.agents.filter((x) => x.vapi_assistant_id).map((x) => ({ id: x.vapi_assistant_id!, name: x.name, numberId: x.phone_number_id, variables: x.variables })));
+            const [a, n] = await Promise.all([getJson<{ agents: { name: string; vapi_assistant_id: string | null; phone_number_id: string | null; variables: string[]; config?: { direction?: string; inboundAssistantId?: string | null } }[] }>("/api/voice/agents"), api.listNumbers()]);
+            setAssistants(a.agents.filter((x) => x.vapi_assistant_id).map((x) => ({ id: x.vapi_assistant_id!, name: x.name, numberId: x.phone_number_id, variables: x.variables, direction: x.config?.direction ?? "outbound", inboundId: x.config?.direction === "inbound" ? x.vapi_assistant_id : x.config?.direction === "both" ? (x.config.inboundAssistantId ?? null) : null })));
             setNumbers(n.numbers);
             setVapiError(null);
         } catch (e) {
@@ -120,7 +125,7 @@ export default function VoiceCampaignsPage() {
     const found = (campaigns ?? []).filter((c) => (!state || (state === "draft" ? c.status !== "active" && c.status !== "paused" : c.status === state)) && c.name.toLowerCase().includes(find.trim().toLowerCase()));
     const { rows: shownCampaigns, pager } = usePaged(found, 8, `${find}|${state}`);
 
-    const limits = ws?.limits ?? { max_calls_per_lead: 3, max_cadence_days: 30, max_concurrent_calls: 4, max_daily_calls: 100 };
+    const limits = ws?.limits ?? { max_calls_per_lead: 3, max_cadence_days: 30, max_concurrent_calls: 4 };
     const plan = useVoicePlan(campaigns?.length);
     // only Free caps how many campaigns exist; paid plans cap how many run at once (checked at launch)
     const full = !!plan && plan.limits.period === "total" && (campaigns?.length ?? 0) >= plan.limits.campaigns;
@@ -132,6 +137,7 @@ export default function VoiceCampaignsPage() {
                 <CampaignDetail
                     id={openId}
                     limits={limits}
+                    inboundAgents={inboundAgentsOf(assistants)}
                     onBack={() => {
                         openCampaign(null);
                         loadCampaigns();
@@ -166,6 +172,8 @@ export default function VoiceCampaignsPage() {
                     The {plan!.limits.name} plan includes {plan!.limits.campaigns} campaign{plan!.limits.campaigns === 1 ? "" : "s"}. Keep using this one, or upgrade to create more.
                 </PlanLock>
             )}
+
+            {plan && <PlanUsage plan={plan} />}
 
             {ready && live && <LivePanel live={live} />}
 
@@ -346,7 +354,7 @@ function LivePanel({ live }: { live: Live }) {
                 c && (
                     <div className="flex flex-wrap gap-2">
                         <Badge tone="teal" dot={c.active_calls > 0}>{c.active_calls}/{c.max_concurrent} lines busy</Badge>
-                        <Badge tone="slate">{c.dialed_today}/{c.daily_cap} today</Badge>
+                        <Badge tone="slate">{c.dialed_today} called today</Badge>
                         <Badge tone={c.due_now ? "blue" : "slate"}>{c.due_now} due now</Badge>
                     </div>
                 )
@@ -411,7 +419,6 @@ function LivePanel({ live }: { live: Live }) {
 function SettingsCard({ settings, limits, onSaved }: { settings: Record<string, any>; limits: NonNullable<Workspace["limits"]>; onSaved: () => void }) {
     const pick = (s: Record<string, any>) => ({
         max_concurrent: s.max_concurrent,
-        daily_cap: s.daily_cap,
         ring_timeout_seconds: s.ring_timeout_seconds,
         max_call_seconds: s.max_call_seconds,
         reply_track_seconds: s.reply_track_seconds ?? 18,
@@ -464,9 +471,11 @@ function SettingsCard({ settings, limits, onSaved }: { settings: Record<string, 
                         </span>
                     }
                     hint={
-                        locked
+                        settings.max_concurrent > 4
+                            ? `4 come with Vapi, ${settings.max_concurrent - 4} added from your Vapi account. The next call starts when one ends.`
+                            : locked
                             ? "The next call starts when one ends. To run more at once, get more call lines."
-                            : `Up to ${limits.max_concurrent_calls} on your plan. The next call starts when one ends.`
+                            : "The next call starts when one ends. Extra lines are bought from Vapi."
                     }
                 >
                     <NumberStepper min={1} max={Math.max(limits.max_concurrent_calls, d.max_concurrent)} value={d.max_concurrent} onChange={(v) => setD({ ...d, max_concurrent: v })} disabled={locked} />
@@ -480,9 +489,6 @@ function SettingsCard({ settings, limits, onSaved }: { settings: Record<string, 
                 </Field>
                 <Field label="Max call length (s)">
                     <NumberStepper min={30} max={3600} step={30} suffix="s" value={d.max_call_seconds} onChange={(v) => setD({ ...d, max_call_seconds: v })} />
-                </Field>
-                <Field label="Calls per day" hint={`Plan max ${limits.max_daily_calls}`}>
-                    <NumberStepper min={0} max={limits.max_daily_calls} step={10} value={d.daily_cap} onChange={(v) => setD({ ...d, daily_cap: v })} />
                 </Field>
             </div>
             <div className="mt-2 grid gap-x-8 md:grid-cols-2">
@@ -514,16 +520,20 @@ function CreateCampaign({
     const [numberId, setNumberId] = useState("");
     const [schedule, setSchedule] = useState<CallSchedule>(() => defaultSchedule(limits.max_calls_per_lead));
     const [saving, setSaving] = useState(false);
+    const [inbound, setInbound] = useState(newInboundChoice);
+    // an incoming-only agent cannot make the outbound calls
+    const callers = (assistants ?? []).filter((a) => a.direction !== "inbound");
 
     useEffect(() => {
         if (!open) return;
+        setInbound(newInboundChoice());
         setStep(0);
         setName("");
         setSchedule(defaultSchedule(limits.max_calls_per_lead));
     }, [open, limits.max_calls_per_lead]);
     useEffect(() => {
-        if (!assistantId && assistants?.length) setAssistantId(assistants[0].id);
-    }, [assistants, assistantId]);
+        if (!assistantId && callers.length) setAssistantId(callers[0].id);
+    }, [callers, assistantId]);
     // the agent's own number is the default "call from"
     useEffect(() => {
         const n = assistants?.find((a) => a.id === assistantId)?.numberId;
@@ -540,6 +550,7 @@ function CreateCampaign({
         try {
             const r = await getJson<{ id: string }>("/api/voice/campaigns", { method: "POST", body: JSON.stringify({ name, assistantId, phoneNumberId: numberId, schedule }) });
             toast("Campaign created", { description: "Now upload your leads." });
+            if (inbound.assistantId) await saveInbound(r.id, inbound).catch((e) => toast("Incoming calls not saved", { description: `${e.message} Set it on the campaign page.`, tone: "error" }));
             onCreated(r.id);
         } catch (e) {
             toast("Could not create the campaign", { description: (e as Error).message, tone: "error" });
@@ -578,20 +589,21 @@ function CreateCampaign({
                             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Dubai realtors — Q4" autoFocus />
                         </Field>
                         {vapiError && <Callout tone="amber" title="Could not read your Vapi account">{vapiError}</Callout>}
-                        <Field label="Voice agent" hint="Agents you built and deployed in Agent studio.">
-                            {assistants && assistants.length ? (
-                                <Select value={assistantId} onChange={(e) => setAssistantId(e.target.value)} options={assistants.map((a) => ({ value: a.id, label: a.name }))} />
+                        <Field label="Outbound agent" hint="Calls your leads. Agents you built and deployed in Agent studio.">
+                            {callers.length ? (
+                                <Select value={assistantId} onChange={(e) => setAssistantId(e.target.value)} options={callers.map((a) => ({ value: a.id, label: a.name }))} />
                             ) : (
                                 <Callout tone="amber" icon={AlertTriangle}>No deployed agent yet — build one in Agent studio → Agents and press “Deploy to Vapi” on the last step.</Callout>
                             )}
                         </Field>
-                        <Field label="Call from" hint="Numbers in your Vapi account (Agent studio → Phone numbers).">
+                        <Field label="Call from" hint="One number per campaign. Numbers come from your Vapi account (Agent studio → Phone numbers).">
                             {numbers && numbers.length ? (
                                 <Select value={numberId} onChange={(e) => setNumberId(e.target.value)} options={numbers.map((n) => ({ value: n.id, label: `${n.number}${n.name ? ` · ${n.name}` : ""}` }))} />
                             ) : (
                                 <Callout tone="amber" icon={AlertTriangle}>No phone number yet — connect one in Agent studio → Setup → step 4.</Callout>
                             )}
                         </Field>
+                        <InboundFields value={inbound} onChange={setInbound} agents={inboundAgentsOf(assistants)} />
                     </div>
                 )}
                 {step === 1 && (

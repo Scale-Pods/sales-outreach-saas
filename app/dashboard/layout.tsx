@@ -19,6 +19,7 @@ import { usePersistentState } from "@/lib/saas/store";
 import { logout } from "@/app/actions/auth";
 import { ThemeToggle } from "@/components/platform/theme";
 import { GlobalAiCopilotShell } from "@/components/ai/GlobalAiCopilotShell";
+import { UpgradeModalHost } from "@/components/platform/upgrade-modal";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type NavItem = { title: string; href: string; icon: ComponentType<any> };
@@ -95,6 +96,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
             <Suspense fallback={null}>
                 <Shell>{children}</Shell>
             </Suspense>
+            <UpgradeModalHost />
         </VoiceGuideProvider>
     );
 }
@@ -290,7 +292,7 @@ function Shell({ children }: { children: ReactNode }) {
                     )}
                 </div>
 
-                <nav className="sp-scroll flex-1 overflow-y-auto overflow-x-hidden px-3 pb-4">
+                <nav data-no-modal className="sp-scroll flex-1 overflow-y-auto overflow-x-hidden px-3 pb-4">
                     {sectionLabel("Overview")}
                     <div className="space-y-0.5">
                         {OVERVIEW.map((i) => renderLink(i))}
@@ -369,7 +371,7 @@ function Shell({ children }: { children: ReactNode }) {
                 {/* Plan card + account */}
                 <div className="shrink-0 space-y-2 border-t p-3" style={{ borderColor: "var(--line)" }}>
                     {!narrow ? (
-                        <Link href="/dashboard/billing" className="glass glass-hover block rounded-xl p-3">
+                        <Link href="/dashboard/billing" data-no-modal={plan.paid ? "" : undefined} className="glass glass-hover block rounded-xl p-3">
                             <div className="flex items-center justify-between gap-2">
                                 <span className="text-[12.5px] font-semibold text-fg">{plan.name} plan</span>
                                 <span className={cx("rounded px-1.5 py-0.5 text-[10.5px] font-medium", !plan.paid ? "bg-warning/10 text-warning" : "bg-success/10 text-success")}>
@@ -381,7 +383,7 @@ function Shell({ children }: { children: ReactNode }) {
                             </span>
                         </Link>
                     ) : (
-                        <Link href="/dashboard/billing" title="Upgrade" className="sp-btn sp-btn-secondary w-full !px-0">
+                        <Link href="/dashboard/billing" title="Upgrade" data-no-modal={plan.paid ? "" : undefined} className="sp-btn sp-btn-secondary w-full !px-0">
                             <Rocket size={15} />
                         </Link>
                     )}
@@ -440,7 +442,7 @@ function Shell({ children }: { children: ReactNode }) {
                     </div>
                     <div className="flex items-center gap-2">
                         <ThemeToggle />
-                        <Link href="/dashboard/billing" className="sp-btn sp-btn-primary sp-btn-sm">
+                        <Link href="/dashboard/billing" data-no-modal={plan.paid ? "" : undefined} className="sp-btn sp-btn-primary sp-btn-sm">
                             <Rocket /> {plan.paid ? plan.name : "Upgrade"}
                         </Link>
                     </div>

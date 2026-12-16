@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { llmFetch } from '@/lib/platform/llm-usage';
 
 export async function POST(req: Request) {
     try {
@@ -87,7 +88,7 @@ Respond using a JSON object containing a "results" key mapping each ID to its in
 Summaries:
 ${enrichedList.filter(s => s.text || s.evalPassed).map((s) => `ID: ${s.id}\nSummary: ${s.text || "N/A"}\n`).join('---\n')}`;
 
-        const response = await fetch("https://api.openai.com/v1/chat/completions", {
+        const response = await llmFetch({ feature: 'voice.llm_eval' })("https://api.openai.com/v1/chat/completions", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",

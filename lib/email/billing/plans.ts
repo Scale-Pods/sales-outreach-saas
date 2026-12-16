@@ -1,5 +1,5 @@
 import Razorpay from 'razorpay';
-import { getPlan as getSaasPlan, type Plan as SaasPlan } from '@/lib/saas/plans';
+import { getPlan as getSaasPlan, TEST_PRICES, type Plan as SaasPlan } from '@/lib/saas/plans';
 import { EMAIL_PLAN_LIMITS } from '@/lib/platform/email-plan-limits';
 
 export type BillingPlanSlug =
@@ -114,13 +114,21 @@ export function isPaidPlanSlug(val: unknown): val is PaidBillingPlanSlug {
   return typeof val === 'string' && PAID_PLAN_SLUGS.includes(val as PaidBillingPlanSlug);
 }
 
+const REAL_PLAN_IDS = (): Record<PaidBillingPlanSlug, string | undefined> => ({
+  basic_monthly: process.env.RAZORPAY_PLAN_BASIC_MONTHLY,
+  pro_monthly: process.env.RAZORPAY_PLAN_PRO_MONTHLY,
+  enterprise_monthly: process.env.RAZORPAY_PLAN_ENTERPRISE_MONTHLY,
+});
+
+const TEST_PLAN_IDS = (): Record<PaidBillingPlanSlug, string | undefined> => ({
+  basic_monthly: process.env.RAZORPAY_TEST_PLAN_BASIC_MONTHLY,
+  pro_monthly: process.env.RAZORPAY_TEST_PLAN_PRO_MONTHLY,
+  enterprise_monthly: process.env.RAZORPAY_TEST_PLAN_ENTERPRISE_MONTHLY,
+});
+
 export function getRazorpayPlanId(slug: PaidBillingPlanSlug): string {
-  const envMap: Record<PaidBillingPlanSlug, string | undefined> = {
-    basic_monthly: process.env.RAZORPAY_PLAN_BASIC_MONTHLY,
-    pro_monthly: process.env.RAZORPAY_PLAN_PRO_MONTHLY,
-    enterprise_monthly: process.env.RAZORPAY_PLAN_ENTERPRISE_MONTHLY,
-  };
-  const planId = (envMap[slug] || '').trim();
+  // With test prices on there is no fallback to the real plan: it would charge the full amount.
+  const planId = ((TEST_PRICES ? TEST_PLAN_IDS() : REAL_PLAN_IDS())[slug] || '').trim();
   if (!planId) {
     throw new Error(`Missing Razorpay plan ID env var for ${slug}`);
   }
@@ -130,16 +138,10 @@ export function getRazorpayPlanId(slug: PaidBillingPlanSlug): string {
 export function getPlanSlugByRazorpayPlanId(razorpayPlanId: string | null | undefined): BillingPlanSlug {
   if (!razorpayPlanId) return 'free';
   const target = razorpayPlanId.trim();
-  for (const slug of PAID_PLAN_SLUGS) {
-    const candidate =
-      slug === 'basic_monthly'
-        ? process.env.RAZORPAY_PLAN_BASIC_MONTHLY
-        : slug === 'pro_monthly'
-        ? process.env.RAZORPAY_PLAN_PRO_MONTHLY
-        : process.env.RAZORPAY_PLAN_ENTERPRISE_MONTHLY;
-    if (candidate && candidate.trim() === target) {
-      return slug;
-    }
+  // Both sets are recognised, so a subscription keeps its tier after the test switch is flipped.
+  for (const ids of [REAL_PLAN_IDS(), TEST_PLAN_IDS()]) {
+    const slug = PAID_PLAN_SLUGS.find((s) => ids[s]?.trim() === target);
+    if (slug) return slug;
   }
   return 'free';
 }
