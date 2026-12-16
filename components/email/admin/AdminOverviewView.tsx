@@ -491,7 +491,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search workspace, UUID, email, sub_..."
+                placeholder="Search name, workspace ID, mailbox email or sub_..."
                 className="w-full bg-surface-2 border border-tint/[0.08] focus:border-blue-500 rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg placeholder:text-fg-3 outline-none"
               />
             </div>
