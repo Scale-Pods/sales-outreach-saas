@@ -33,6 +33,8 @@ g.fetch = async (url) => {
   const json = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
   if (/\/api\/email\/campaigns\/c1$/.test(u)) return json({ success: true, campaign });
   if (u.endsWith('/api/email/campaigns')) return json({ success: true, campaigns: [campaign] });
+  if (u.includes('/analytics')) return json({ success: true, metrics: { total_enrolled: 120, total_sent: 300, open_rate: '40.0%', total_opened: 120, reply_rate: '5.0%', total_replied: 15, positive_reply_rate: '33.3%', total_positive_replies: 5, opportunities_count: 2, bounce_rate: '4.0%', total_bounced: 12 },
+    daily_series: [], step_analytics: [{ step_order: 1, variants_count: 2, sent: 200, opened: 90, replied: 10, reply_rate: '5.0%', positive_replies: 4, opportunities: 2 }], bounce_reasons: [], bounce_events: [] });
   if (u.includes('/leads')) return json({ success: true, leads: [], total: 0, summary: { total: 0 } });
   return json({ success: true });
 };
@@ -57,6 +59,15 @@ const text = () => document.body.textContent || '';
   assert.ok(!text().includes('Relative Gap'), 'timing controls hidden');
   await act(async () => { toggle.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); });
   assert.ok(text().includes('Relative Gap'), 'timing controls open'); console.log('ok timing collapsed then opens'); pass++;
-  console.log(`${pass}/5`);
+  const tab = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Analytics');
+  await act(async () => { tab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); });
+  for (let i = 0; i < 60 && !text().includes('Step analytics'); i++) await act(async () => { await sleep(50); });
+  assert.ok(text().includes('Sequence started') && text().includes('Positive replies'), 'kpi tiles');
+  const row = [...document.querySelectorAll('tbody tr')].find((tr) => tr.textContent.includes('Step 1'));
+  const cells = [...row.querySelectorAll('td')].map((c) => c.textContent.trim());
+  assert.strictEqual(cells[4], '4', 'positive replies per step shown (was hard-coded 0)');
+  assert.strictEqual(cells[5], '2', 'opportunities per step shown (was hard-coded 0)');
+  console.log('ok analytics tiles + real per-step positive/opportunities'); pass++;
+  console.log(`${pass}/6`);
   process.exit(0);
 })().catch((e) => { console.error('FAIL', e.message); process.exit(1); });

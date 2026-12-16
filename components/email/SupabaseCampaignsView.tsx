@@ -5116,248 +5116,153 @@ export function SupabaseCampaignsView({
               <div className="p-12 text-center text-xs text-fg-3">Loading campaign analytics...</div>
             ) : (
               <>
-                {/* Instantly 8-Grid KPI Cards Row */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 gap-3">
-                  {/* 1. Sequence Started */}
-                  <div className="bg-surface border border-line rounded-xl p-4">
-                    <span className="text-[11.5px] font-medium text-fg-3 r">Sequence Started</span>
-                    <div className="text-2xl font-bold text-fg mt-1 font-mono">
-                      {analyticsData?.metrics?.total_enrolled || 0}
+                {/* Headline metrics: one calm row of tiles, like Instantly's analytics header */}
+                {(() => {
+                  const m = analyticsData?.metrics || {};
+                  const n = (v: any) => Number(v || 0).toLocaleString();
+                  const tiles: Array<{ label: string; value: string; sub?: string; tone?: string; help: string }> = [
+                    { label: 'Sequence started', value: n(m.total_enrolled), help: 'Leads who received the first email' },
+                    { label: 'Sent', value: n(m.total_sent), help: 'Emails sent across all steps' },
+                    { label: 'Open rate', value: m.open_rate || '0.0%', sub: n(m.total_opened), help: 'Unique opens divided by sent' },
+                    {
+                      label: 'Click rate',
+                      value: currentCampaign.track_clicks ? m.click_rate || '0.0%' : 'Off',
+                      sub: currentCampaign.track_clicks ? n(m.total_clicked) : undefined,
+                      help: currentCampaign.track_clicks ? 'Unique link clicks divided by sent' : 'Click tracking is turned off',
+                    },
+                    { label: 'Reply rate', value: m.reply_rate || '0.0%', sub: n(m.total_replied), help: 'Unique replies divided by sent' },
+                    { label: 'Positive replies', value: m.positive_reply_rate || '0.0%', sub: n(m.total_positive_replies), help: 'Replies marked Interested or Meeting booked, as a share of replies' },
+                    { label: 'Opportunities', value: n(m.opportunities_count), help: 'Leads moved into the pipeline' },
+                    {
+                      label: 'Bounce rate',
+                      value: m.bounce_rate || '0.0%',
+                      sub: n(m.total_bounced),
+                      tone: parseFloat(String(m.bounce_rate || '0')) >= 3 ? 'text-danger' : undefined,
+                      help: 'Bounced emails divided by sent. Above 3% hurts your sending reputation.',
+                    },
+                  ];
+                  return (
+                    <div className="border border-line rounded-xl overflow-hidden grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-px bg-line">
+                      {tiles.map((tile) => (
+                        <ScalePodsTooltip key={tile.label} content={tile.help} side="bottom">
+                          <div className="bg-surface px-4 py-3.5 min-w-0">
+                            <div className="text-[11.5px] text-fg-3 truncate">{tile.label}</div>
+                            <div className="mt-1 flex items-baseline gap-1.5 min-w-0">
+                              <span className={`text-xl font-semibold tabular-nums ${tile.tone || 'text-fg'}`}>{tile.value}</span>
+                              {tile.sub !== undefined && (
+                                <span className="text-[11px] text-fg-3 tabular-nums truncate">{tile.sub}</span>
+                              )}
+                            </div>
+                          </div>
+                        </ScalePodsTooltip>
+                      ))}
                     </div>
-                    <span className="text-[10px] text-fg-3 font-mono mt-1 block">Total enrolled leads</span>
-                  </div>
+                  );
+                })()}
 
-                  {/* 2. Total Sent */}
-                  <div className="bg-surface border border-line rounded-xl p-4">
-                    <span className="text-[11.5px] font-medium text-fg-3 r">Total Sent</span>
-                    <div className="text-2xl font-bold text-fg mt-1 font-mono">
-                      {analyticsData?.metrics?.total_sent || 0}
+                {/* Performance over the last 14 days: one chart, four series */}
+                <div className="bg-surface border border-line rounded-xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-fg">Last 14 days</span>
+                    <div className="flex items-center gap-3 text-[11px] text-fg-3">
+                      {[
+                        { k: 'Sent', c: 'rgb(var(--brand))' },
+                        { k: 'Opens', c: 'rgb(var(--warning))' },
+                        { k: 'Replies', c: 'rgb(var(--success))' },
+                        ...(currentCampaign.track_clicks ? [{ k: 'Clicks', c: 'rgb(var(--violet))' }] : []),
+                      ].map((s) => (
+                        <span key={s.k} className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-sm" style={{ background: s.c }} />
+                          {s.k}
+                        </span>
+                      ))}
                     </div>
-                    <span className="text-[10px] text-fg-3 font-mono mt-1 block">Delivered outbound steps</span>
                   </div>
-
-                  {/* 3. Open Rate */}
-                  <div className="bg-surface border border-line rounded-xl p-4">
-                    <span className="text-[11.5px] font-medium text-fg-3 r">Open Rate</span>
-                    <div className="text-2xl font-bold text-fg mt-1 font-mono">
-                      {analyticsData?.metrics?.open_rate || '0.0%'}
-                      <span className="text-xs text-fg-3 font-normal ml-2">
-                        | {analyticsData?.metrics?.total_opened || 0}
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-fg-3 font-mono mt-1 block">Pixel & client read events</span>
-                  </div>
-
-                  {/* 4. Click Rate */}
-                  <div className="bg-surface border border-line rounded-xl p-4">
-                    <span className="text-[11.5px] font-medium text-fg-3 r">Click Rate</span>
-                    <div className="text-2xl font-bold text-fg mt-1 font-mono">
-                      {currentCampaign.track_clicks ? (
-                        <>
-                          {analyticsData?.metrics?.click_rate || '0.0%'}
-                          <span className="text-xs text-fg-3 font-normal ml-2">
-                            | {analyticsData?.metrics?.total_clicked || 0}
-                          </span>
-                        </>
-                      ) : (
-                        <span className="text-fg-3 font-sans">Disabled</span>
-                      )}
-                    </div>
-                    <span className="text-[10px] text-fg-3 font-mono mt-1 block">
-                      {currentCampaign.track_clicks ? 'Unique link clicks' : 'Tracking turned off'}
-                    </span>
-                  </div>
-
-                  {/* 5. Unique Replies */}
-                  <div className="bg-surface border border-line rounded-xl p-4">
-                    <span className="text-[11.5px] font-medium text-fg-3 r">Unique Replies</span>
-                    <div className="text-2xl font-bold text-success mt-1 font-mono">
-                      {analyticsData?.metrics?.total_replied || 0}
-                    </div>
-                    <span className="text-[10px] text-fg-3 font-mono mt-1 block">Direct prospect replies</span>
-                  </div>
-
-                  {/* 6. Reply Rate */}
-                  <div className="bg-surface border border-line rounded-xl p-4">
-                    <span className="text-[11.5px] font-medium text-fg-3 r">Reply Rate</span>
-                    <div className="text-2xl font-bold text-success mt-1 font-mono">
-                      {analyticsData?.metrics?.reply_rate || '0.0%'}
-                      <span className="text-xs text-fg-3 font-normal ml-2">
-                        | {analyticsData?.metrics?.total_replied || 0}
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-fg-3 font-mono mt-1 block">Total replies / sent</span>
-                  </div>
-
-                  {/* 7. Positive Reply Rate */}
-                  <div className="bg-surface border border-line rounded-xl p-4">
-                    <span className="text-[11.5px] font-medium text-fg-3 r">Positive Reply Rate</span>
-                    <div className="text-2xl font-bold text-fg mt-1 font-mono">
-                      {analyticsData?.metrics?.positive_reply_rate || '0.0%'}
-                      <span className="text-xs text-fg-3 font-normal ml-2">
-                        | {analyticsData?.metrics?.total_positive_replies || 0}
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-fg-3 font-mono mt-1 block">Interested & meeting leads</span>
-                  </div>
-
-                  {/* 8. Opportunities */}
-                  <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 min-w-0">
-                    <span className="text-[11.5px] font-medium text-fg-3 r">Opportunities</span>
-                    <div className="text-2xl font-bold text-fg mt-1 tabular-nums">
-                      {analyticsData?.metrics?.opportunities_count || 0}{' '}
-                      <span className="text-xs text-fg-3 font-normal">
-                        | ${analyticsData?.metrics?.opportunities_value || 0}
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-fg-3 mt-1 block">Pipeline deal value</span>
-                  </div>
-
-                  {/* 9. Bounce Rate */}
-                  <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 min-w-0">
-                    <span className="text-[11.5px] font-medium text-fg-3 r">Bounce Rate</span>
-                    <div className="text-2xl font-bold text-danger mt-1 font-mono tabular-nums">
-                      {analyticsData?.metrics?.bounce_rate || '0.0%'}
-                      <span className="text-xs text-fg-3 font-normal ml-2">
-                        | {analyticsData?.metrics?.total_bounced || 0}
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-fg-3 mt-1 block tabular-nums">
-                      Hard {analyticsData?.metrics?.hard_bounces || 0} · Soft {analyticsData?.metrics?.soft_bounces || 0}
-                    </span>
-                  </div>
-
-                  {/* 10. Unsubscribe Rate */}
-                  <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 min-w-0">
-                    <span className="text-[11.5px] font-medium text-fg-3 r">Unsubscribe Rate</span>
-                    <div className="text-2xl font-bold text-warning mt-1 font-mono tabular-nums">
-                      {analyticsData?.metrics?.unsubscribe_rate || '0.0%'}
-                      <span className="text-xs text-fg-3 font-normal ml-2">
-                        | {analyticsData?.metrics?.total_unsubscribed || 0}
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-fg-3 mt-1 block">Opt-outs and blocklisted people</span>
+                  <div className="h-56 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={analyticsData?.daily_series || []} margin={{ top: 4, right: 4, left: -18, bottom: 0 }}>
+                        <CartesianGrid vertical={false} stroke="rgb(var(--tint) / 0.08)" />
+                        <XAxis dataKey="day" stroke="rgb(var(--fg-3))" fontSize={10} tickLine={false} axisLine={false} />
+                        <YAxis stroke="rgb(var(--fg-3))" fontSize={10} tickLine={false} axisLine={false} allowDecimals={false} />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: 'rgb(var(--surface))',
+                            borderColor: 'rgb(var(--tint) / 0.12)',
+                            borderRadius: '8px',
+                            fontSize: '11px',
+                            color: 'rgb(var(--fg))',
+                          }}
+                        />
+                        <Area type="monotone" dataKey="sent" name="Sent" stroke="rgb(var(--brand))" fill="rgb(var(--brand))" fillOpacity={0.1} strokeWidth={2} isAnimationActive={false} />
+                        <Area type="monotone" dataKey="opened" name="Opens" stroke="rgb(var(--warning))" fill="rgb(var(--warning))" fillOpacity={0.06} strokeWidth={1.5} isAnimationActive={false} />
+                        <Area type="monotone" dataKey="replied" name="Replies" stroke="rgb(var(--success))" fill="rgb(var(--success))" fillOpacity={0.1} strokeWidth={2} isAnimationActive={false} />
+                        {currentCampaign.track_clicks && (
+                          <Area type="monotone" dataKey="clicked" name="Clicks" stroke="rgb(var(--violet))" fill="rgb(var(--violet))" fillOpacity={0.06} strokeWidth={1.5} isAnimationActive={false} />
+                        )}
+                      </AreaChart>
+                    </ResponsiveContainer>
                   </div>
                 </div>
 
-                {/* 14-Day Campaign Performance Graphs */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-fg">Sent &amp; Replies (14 Days)</span>
-                      <span className="text-[11px] text-fg-3 tabular-nums">
-                        {analyticsData?.metrics?.total_sent || 0} sent · {analyticsData?.metrics?.total_replied || 0} replies
-                      </span>
-                    </div>
-                    <div className="h-44 w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={analyticsData?.daily_series || []}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--tint) / 0.06)" />
-                          <XAxis dataKey="day" stroke="#71717a" fontSize={10} tickLine={false} />
-                          <YAxis stroke="#71717a" fontSize={10} tickLine={false} allowDecimals={false} />
-                          <Tooltip
-                            contentStyle={{
-                              backgroundColor: 'rgb(var(--surface-2))',
-                              borderColor: 'rgb(var(--tint) / 0.1)',
-                              borderRadius: '8px',
-                              fontSize: '11px',
-                            }}
-                          />
-                          <Area type="monotone" dataKey="sent" name="Sent" stroke="#3b82f6" fill="#2563eb" fillOpacity={0.18} strokeWidth={2} isAnimationActive={false} />
-                          <Area type="monotone" dataKey="replied" name="Replies" stroke="#10b981" fill="#10b981" fillOpacity={0.18} strokeWidth={2} isAnimationActive={false} />
-                        </AreaChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-
-                  <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-fg">Opens &amp; Clicks (14 Days)</span>
-                      <span className="text-[11px] text-fg-3 tabular-nums">
-                        {analyticsData?.metrics?.total_opened || 0} opens · {analyticsData?.metrics?.total_clicked || 0} clicks
-                      </span>
-                    </div>
-                    <div className="h-44 w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={analyticsData?.daily_series || []}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--tint) / 0.06)" />
-                          <XAxis dataKey="day" stroke="#71717a" fontSize={10} tickLine={false} />
-                          <YAxis stroke="#71717a" fontSize={10} tickLine={false} allowDecimals={false} />
-                          <Tooltip
-                            contentStyle={{
-                              backgroundColor: 'rgb(var(--surface-2))',
-                              borderColor: 'rgb(var(--tint) / 0.1)',
-                              borderRadius: '8px',
-                              fontSize: '11px',
-                            }}
-                          />
-                          <Area type="monotone" dataKey="opened" name="Opens" stroke="#f59e0b" fill="#f59e0b" fillOpacity={0.16} strokeWidth={2} isAnimationActive={false} />
-                          <Area type="monotone" dataKey="clicked" name="Clicks" stroke="#06b6d4" fill="#06b6d4" fillOpacity={0.16} strokeWidth={2} isAnimationActive={false} />
-                        </AreaChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Step Analytics Table */}
+                {/* Step analytics */}
                 <div className="bg-surface border border-line rounded-xl overflow-hidden">
-                  <div className="p-4 border-b border-line flex items-center justify-between">
-                    <h3 className="text-xs font-medium text-fg r flex items-center gap-2">
-                      <BarChart3 className="w-4 h-4 text-success" />
-                      <span>Step-by-Step Funnel Analytics</span>
-                    </h3>
+                  <div className="px-4 py-3 border-b border-line flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-fg">Step analytics</h3>
                     <button
                       onClick={() => currentCampaign && fetchAnalytics(currentCampaign.id)}
+                      aria-label="Refresh analytics"
                       className="p-1 rounded text-fg-3 hover:text-fg"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${isLoadingAnalytics ? 'animate-spin text-brand' : ''}`} />
                     </button>
                   </div>
-
+                  <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-surface text-fg-3 text-[11.5px] r border-b border-line">
+                    <thead className="text-fg-3 text-[11.5px] border-b border-line">
                       <tr>
-                        <th className="p-3">Step</th>
-                        <th className="p-3">Schedule Mode</th>
-                        <th className="p-3">Variants</th>
-                        <th className="p-3">Sent</th>
-                        <th className="p-3">Opened</th>
-                        <th className="p-3">Open Rate</th>
-                        <th className="p-3">Replied</th>
-                        <th className="p-3">Reply Rate</th>
-                        <th className="p-3">Positive Replies</th>
-                        <th className="p-3">Opportunities</th>
+                        <th className="px-4 py-2.5 font-medium">Step</th>
+                        <th className="px-4 py-2.5 font-medium text-right">Sent</th>
+                        <th className="px-4 py-2.5 font-medium text-right">Opened</th>
+                        <th className="px-4 py-2.5 font-medium text-right">Replied</th>
+                        <th className="px-4 py-2.5 font-medium text-right">Positive</th>
+                        <th className="px-4 py-2.5 font-medium text-right">Opportunities</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-line/50">
+                    <tbody className="divide-y divide-line">
                       {(!analyticsData?.step_analytics || analyticsData.step_analytics.length === 0) ? (
                         <tr>
-                          <td colSpan={10} className="p-6 text-center text-fg-3">
-                            No steps configured for this campaign
+                          <td colSpan={6} className="p-6 text-center text-fg-3">
+                            No steps yet
                           </td>
                         </tr>
                       ) : (
-                        analyticsData.step_analytics.map((s: any) => (
-                          <tr key={s.step_order} className="hover:bg-surface-2 transition-colors">
-                            <td className="p-3 font-semibold text-fg">Step {s.step_order}</td>
-                            <td className="p-3 font-mono text-fg-3 uppercase text-[10px]">{s.schedule_mode}</td>
-                            <td className="p-3 text-fg-2 font-mono">{s.variants_count}</td>
-                            <td className="p-3 font-mono text-fg">{s.sent}</td>
-                            <td className="p-3 font-mono text-fg-3">{s.opened}</td>
-                            <td className="p-3 font-mono text-fg-3">
-                              {s.sent > 0 ? `${((s.opened / s.sent) * 100).toFixed(1)}%` : '0.0%'}
-                            </td>
-                            <td className="p-3 font-mono text-success font-semibold">{s.replied}</td>
-                            <td className="p-3 font-mono text-success font-bold">{s.reply_rate}</td>
-                            <td className="p-3 font-mono text-fg-3">0</td>
-                            <td className="p-3 font-mono text-fg-3">0</td>
-                          </tr>
-                        ))
+                        analyticsData.step_analytics.map((s: any) => {
+                          const pct = (a: number) => (s.sent > 0 ? `${((a / s.sent) * 100).toFixed(1)}%` : '0%');
+                          return (
+                            <tr key={s.step_order} className="hover:bg-surface-2 transition-colors">
+                              <td className="px-4 py-2.5 text-fg font-medium">
+                                Step {s.step_order}
+                                {s.variants_count > 1 && (
+                                  <span className="ml-1.5 text-[11px] text-fg-3 font-normal">{s.variants_count} variants</span>
+                                )}
+                              </td>
+                              <td className="px-4 py-2.5 text-right tabular-nums text-fg">{Number(s.sent || 0).toLocaleString()}</td>
+                              <td className="px-4 py-2.5 text-right tabular-nums text-fg-2">
+                                {Number(s.opened || 0).toLocaleString()} <span className="text-fg-3">· {pct(s.opened || 0)}</span>
+                              </td>
+                              <td className="px-4 py-2.5 text-right tabular-nums text-fg-2">
+                                {Number(s.replied || 0).toLocaleString()} <span className="text-fg-3">· {s.reply_rate || pct(s.replied || 0)}</span>
+                              </td>
+                              <td className="px-4 py-2.5 text-right tabular-nums text-fg-2">{Number(s.positive_replies || 0).toLocaleString()}</td>
+                              <td className="px-4 py-2.5 text-right tabular-nums text-fg-2">{Number(s.opportunities || 0).toLocaleString()}</td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
+                  </div>
                 </div>
-
                 {/* Collapsible Bounce & Deliverability Breakdown */}
                 {(() => {
                   const reasonLabels: Record<string, string> = {
@@ -5420,19 +5325,16 @@ export function SupabaseCampaignsView({
                   };
 
                   return (
-                    <div className="bg-surface border border-tint/[0.08] rounded-xl overflow-hidden min-w-0">
+                    <div className="bg-surface border border-line rounded-xl overflow-hidden min-w-0">
                       <button
                         type="button"
                         onClick={() => setBouncePanelOpen((v) => !v)}
-                        className="w-full p-4 border-b border-tint/[0.08] flex items-center justify-between gap-3 text-left hover:bg-surface-2/60 transition-colors"
+                        className="w-full p-4 border-b border-line flex items-center justify-between gap-3 text-left hover:bg-surface-2/60 transition-colors"
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <Shield className="w-4 h-4 text-danger shrink-0" />
-                          <span className="text-xs font-medium text-fg r truncate">
-                            Bounce &amp; Deliverability Breakdown
-                          </span>
-                          <span className="px-2 py-0.5 rounded bg-surface-2 border border-tint/[0.08] text-[10px] font-mono text-fg-2 tabular-nums">
-                            {analyticsData?.metrics?.total_bounced || 0} total
+                          <span className="text-sm font-semibold text-fg truncate">Bounces</span>
+                          <span className="text-xs text-fg-3 tabular-nums">
+                            {Number(analyticsData?.metrics?.total_bounced || 0).toLocaleString()}
                           </span>
                         </div>
                         <ChevronDown
@@ -5446,27 +5348,27 @@ export function SupabaseCampaignsView({
                         <div className="p-4 space-y-4 min-w-0">
                           {/* Hard / Soft / Unknown Summary Strip */}
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                            <div className="rounded-lg bg-canvas border border-tint/[0.08] p-3 min-w-0">
-                              <div className="text-[11.5px] r text-fg-3">Total Bounces</div>
-                              <div className="text-lg font-bold text-fg font-mono tabular-nums mt-0.5">
+                            <div className="rounded-lg bg-canvas border border-line p-3 min-w-0">
+                              <div className="text-[11.5px] text-fg-3">Total</div>
+                              <div className="text-lg font-semibold text-fg tabular-nums mt-0.5">
                                 {allBounceEvents.length || analyticsData?.metrics?.total_bounced || 0}
                               </div>
                             </div>
-                            <div className="rounded-lg bg-canvas border border-tint/[0.08] p-3 min-w-0">
-                              <div className="text-[11.5px] r text-fg-3">Hard Bounces</div>
-                              <div className="text-lg font-bold text-danger font-mono tabular-nums mt-0.5">
+                            <div className="rounded-lg bg-canvas border border-line p-3 min-w-0">
+                              <div className="text-[11.5px] text-fg-3">Hard</div>
+                              <div className="text-lg font-semibold text-danger tabular-nums mt-0.5">
                                 {analyticsData?.metrics?.hard_bounces || 0}
                               </div>
                             </div>
-                            <div className="rounded-lg bg-canvas border border-tint/[0.08] p-3 min-w-0">
-                              <div className="text-[11.5px] r text-fg-3">Soft Bounces</div>
-                              <div className="text-lg font-bold text-warning font-mono tabular-nums mt-0.5">
+                            <div className="rounded-lg bg-canvas border border-line p-3 min-w-0">
+                              <div className="text-[11.5px] text-fg-3">Soft</div>
+                              <div className="text-lg font-semibold text-warning tabular-nums mt-0.5">
                                 {analyticsData?.metrics?.soft_bounces || 0}
                               </div>
                             </div>
-                            <div className="rounded-lg bg-canvas border border-tint/[0.08] p-3 min-w-0">
-                              <div className="text-[11.5px] r text-fg-3">Unknown</div>
-                              <div className="text-lg font-bold text-fg-2 font-mono tabular-nums mt-0.5">
+                            <div className="rounded-lg bg-canvas border border-line p-3 min-w-0">
+                              <div className="text-[11.5px] text-fg-3">Unknown</div>
+                              <div className="text-lg font-semibold text-fg-2 tabular-nums mt-0.5">
                                 {analyticsData?.metrics?.unknown_bounces || 0}
                               </div>
                             </div>
@@ -5477,12 +5379,12 @@ export function SupabaseCampaignsView({
                             {bounceReasonsList.map((r) => (
                               <div
                                 key={r.reason}
-                                className="rounded-lg bg-canvas border border-tint/[0.08] p-2.5 min-w-0"
+                                className="rounded-lg bg-canvas border border-line p-2.5 min-w-0"
                               >
                                 <div className="text-[10px] text-fg-3 truncate">
                                   {reasonLabels[r.reason] || r.reason}
                                 </div>
-                                <div className="mt-1 flex items-baseline justify-between gap-1 font-mono tabular-nums">
+                                <div className="mt-1 flex items-baseline justify-between gap-1 tabular-nums">
                                   <span className="text-sm font-semibold text-fg">{r.count}</span>
                                   <span className="text-[10px] text-fg-3">{r.percentage}%</span>
                                 </div>
@@ -5500,14 +5402,14 @@ export function SupabaseCampaignsView({
                                   value={bounceSearch}
                                   onChange={(e) => setBounceSearch(e.target.value)}
                                   placeholder="Search lead, inbox, SMTP code..."
-                                  className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-canvas border border-tint/[0.08] text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-brand"
+                                  className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-canvas border border-line text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-brand"
                                 />
                               </div>
                               <select
                                 value={bounceTypeFilter}
                                 onChange={(e) => setBounceTypeFilter(e.target.value as any)}
                                 aria-label="Filter bounce type"
-                                className="min-w-0 truncate pr-8 pl-3 py-1.5 rounded-lg bg-canvas border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
+                                className="min-w-0 truncate pr-8 pl-3 py-1.5 rounded-lg bg-canvas border border-line text-xs text-fg focus:outline-none focus:border-brand"
                               >
                                 <option value="all">All bounce types</option>
                                 <option value="hard">Hard only</option>
@@ -5519,7 +5421,7 @@ export function SupabaseCampaignsView({
                               type="button"
                               onClick={exportBounceCsv}
                               disabled={filteredBounces.length === 0}
-                              className="px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-tint/[0.06] border border-tint/[0.08] text-xs font-medium text-fg inline-flex items-center gap-1.5 disabled:opacity-40"
+                              className="px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-tint/[0.06] border border-line text-xs font-medium text-fg inline-flex items-center gap-1.5 disabled:opacity-40"
                             >
                               <FileSpreadsheet className="w-3.5 h-3.5 text-fg-3" />
                               <span>Export CSV</span>
@@ -5527,9 +5429,9 @@ export function SupabaseCampaignsView({
                           </div>
 
                           {/* Bounce Event Table */}
-                          <div className="w-full max-w-full overflow-x-auto rounded-lg border border-tint/[0.08] bg-canvas">
+                          <div className="w-full max-w-full overflow-x-auto rounded-lg border border-line bg-canvas">
                             <table className="w-full text-left text-xs">
-                              <thead className="bg-surface-2 text-fg-3 text-[11.5px] r border-b border-tint/[0.08]">
+                              <thead className="bg-surface-2 text-fg-3 text-[11.5px] r border-b border-line">
                                 <tr>
                                   <th className="p-2.5 whitespace-nowrap">Date</th>
                                   <th className="p-2.5 whitespace-nowrap">Lead</th>
@@ -5564,7 +5466,7 @@ export function SupabaseCampaignsView({
                                               ? 'bg-danger/10 text-danger border border-danger/30'
                                               : ev.bounce_type === 'soft'
                                               ? 'bg-warning/10 text-warning border border-warning/30'
-                                              : 'bg-surface-3 text-fg-2 border border-tint/[0.08]'
+                                              : 'bg-surface-3 text-fg-2 border border-line'
                                           }`}
                                         >
                                           {ev.bounce_type}
