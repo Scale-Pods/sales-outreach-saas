@@ -438,6 +438,28 @@ export function selectGmailHistoryBatch(
   return { messageIds: ids, resumeHistoryId: opts.mailboxHistoryId || lastTaken, truncated };
 }
 
+// The workspace's own sender addresses, reused for 30 seconds so a sync of many
+// messages reads them once rather than once per message.
+const SENDER_ADDRESS_TTL_MS = 30_000;
+const senderAddressCache = new Map<string, { at: number; rows: Array<{ email: string | null; reply_to_email: string | null }> }>();
+
+async function loadWorkspaceSenderAddresses(admin: any, workspaceId: string) {
+  const hit = senderAddressCache.get(workspaceId);
+  if (hit && Date.now() - hit.at < SENDER_ADDRESS_TTL_MS) return hit.rows;
+  const { data, error } = await admin
+    .from('email_accounts')
+    .select('email, reply_to_email')
+    .eq('workspace_id', workspaceId);
+  const rows = data || [];
+  if (!error) senderAddressCache.set(workspaceId, { at: Date.now(), rows });
+  return rows;
+}
+
+/** Test hook: forget cached sender addresses. */
+export function __resetSenderAddressCacheForTests() {
+  senderAddressCache.clear();
+}
+
 /**
  * Finds a matching campaign_lead row in the workspace for incoming message headers.
  * Priority: 1) In-Reply-To / References Message-ID, 2) Thread-ID, 3) Normalized Subject + Prospect Email, 4) Bounce snippet email.
@@ -461,32 +483,31 @@ export async function findMatchingSupabaseLead(
 ) {
   const { fromEmail, subject, inReplyTo, references, threadId, snippet, recipientHint, bodyText } = options;
 
-  // 1. Match by RFC Message-ID headers
-  if (inReplyTo) {
-    const q = quotePostgrestValue(inReplyTo);
-    const { data: matched } = await admin
+  // 1. Match by RFC Message-ID headers: In-Reply-To first, then References newest
+  // first (capped at 20). One query for all of them instead of one per header.
+  const headerIds: string[] = [];
+  const pushId = (v: string) => {
+    const t = v.trim();
+    if (t && !headerIds.includes(t)) headerIds.push(t);
+  };
+  if (inReplyTo) pushId(inReplyTo);
+  if (references) {
+    for (const token of references.split(/\s+/).filter(Boolean).slice(-20).reverse()) pushId(token);
+  }
+  if (headerIds.length > 0) {
+    const list = headerIds.map(quotePostgrestValue).join(',');
+    const { data: matchedRows } = await admin
       .from('campaign_leads')
       .select('*, leads(*), campaigns(*)')
       .eq('workspace_id', workspaceId)
-      .or(`root_message_id.eq.${q},last_message_id.eq.${q}`)
-      .limit(1);
-
-    if (matched && matched.length > 0) return matched[0];
-  }
-
-  if (references) {
-    // Newest references are at the end; cap the number of lookups per inbound message.
-    const tokens = references.split(/\s+/).filter(Boolean).slice(-20).reverse();
-    for (const token of tokens) {
-      const q = quotePostgrestValue(token);
-      const { data: matched } = await admin
-        .from('campaign_leads')
-        .select('*, leads(*), campaigns(*)')
-        .eq('workspace_id', workspaceId)
-        .or(`root_message_id.eq.${q},last_message_id.eq.${q}`)
-        .limit(1);
-
-      if (matched && matched.length > 0) return matched[0];
+      .or(`root_message_id.in.(${list}),last_message_id.in.(${list})`)
+      .limit(50);
+    if (matchedRows && matchedRows.length > 0) {
+      for (const id of headerIds) {
+        const hit = matchedRows.find((r: any) => r.root_message_id === id || r.last_message_id === id);
+        if (hit) return hit;
+      }
+      return matchedRows[0];
     }
   }
 
@@ -523,8 +544,9 @@ export async function findMatchingSupabaseLead(
   if (bounceScanText) {
     const emailMatches = bounceScanText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g);
     if (emailMatches && emailMatches.length > 0) {
-      for (const email of emailMatches) {
-        const clean = email.toLowerCase().trim();
+      // A bounce notice can quote many addresses; check each distinct one once, at most 10.
+      const distinct = Array.from(new Set(emailMatches.map((e) => e.toLowerCase().trim()))).slice(0, 10);
+      for (const clean of distinct) {
         const matched = await findContactedCampaignLeadByEmail(admin, workspaceId, clean, {
           receivingAccountId: options.receivingAccountId,
         });
@@ -616,10 +638,7 @@ export async function processIncomingSupabaseMessage(params: {
   const fromEmail = extractCleanEmail(from);
 
   // Ignore self-sent messages & internal echoes from ANY connected sending account / alias in this workspace
-  const { data: wsAccounts } = await admin
-    .from('email_accounts')
-    .select('email, reply_to_email')
-    .eq('workspace_id', account.workspace_id);
+  const wsAccounts = await loadWorkspaceSenderAddresses(admin, account.workspace_id);
 
   const internalEmails = new Set<string>([account.email.toLowerCase().trim()]);
   if (account.reply_to_email) internalEmails.add(String(account.reply_to_email).toLowerCase().trim());

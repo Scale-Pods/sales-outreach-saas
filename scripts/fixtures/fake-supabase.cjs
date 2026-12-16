@@ -66,8 +66,15 @@ function createFakeSupabase(seed = {}, rpcHandlers = {}, options = {}) {
       not(c, op, v) { const val = parseVal(String(v)); st.filters.push((r) => !test(r, c, op, val)); return b; },
       or(expr) {
         // Split on commas outside double quotes; PostgREST quotes values like "<id@host>".
-        const raw = String(expr).match(/(?:[^,"]|"(?:[^"\\]|\\.)*")+/g) || [];
+        // Also keeps in.(a,"b") lists whole: commas inside parentheses don't split.
+        const raw = String(expr).match(/(?:[^,"(]|"(?:[^"\\]|\\.)*"|\((?:[^)"]|"(?:[^"\\]|\\.)*")*\))+/g) || [];
+        const unq = (x) => (/^".*"$/.test(x) ? x.slice(1, -1).replace(/\\(.)/g, '$1') : parseVal(x));
         const parts = raw.map((p) => {
+          const inM = p.match(/^([\w]+)\.in\.\((.*)\)$/);
+          if (inM) {
+            const items = inM[2].match(/"(?:[^"\\]|\\.)*"|[^,]+/g) || [];
+            return [inM[1], 'in', items.map(unq)];
+          }
           const m = p.match(/^([\w]+)\.(eq|neq|is|lt|lte|gt|gte)\.(.*)$/);
           if (!m) throw new Error('fake-supabase: unsupported or() part ' + p);
           const v = /^".*"$/.test(m[3]) ? m[3].slice(1, -1).replace(/\\(.)/g, '$1') : parseVal(m[3]);
