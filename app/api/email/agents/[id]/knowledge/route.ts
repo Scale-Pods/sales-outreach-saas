@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import zlib from 'node:zlib';
+import { extractDocxText } from '@/lib/email/docx-text';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 
@@ -143,9 +144,9 @@ export async function POST(
       sizeBytes = file.size;
 
       const ext = filename.split('.').pop()?.toLowerCase() || '';
-      if (!['txt', 'md', 'csv', 'pdf'].includes(ext)) {
+      if (!['txt', 'md', 'csv', 'pdf', 'docx'].includes(ext)) {
         return NextResponse.json(
-          { success: false, error: 'Only .txt, .md, .csv, and .pdf files are supported.' },
+          { success: false, error: 'Only .txt, .md, .csv, .pdf and .docx (Word) files are supported. For an older .doc file, save it as .docx first.' },
           { status: 400 }
         );
       }
@@ -153,6 +154,14 @@ export async function POST(
       const buf = Buffer.from(await file.arrayBuffer());
       if (ext === 'pdf' || mimeType === 'application/pdf') {
         extractedText = await extractPdfText(buf);
+      } else if (ext === 'docx') {
+        extractedText = extractDocxText(buf);
+        if (!extractedText) {
+          return NextResponse.json(
+            { success: false, error: "We couldn't read text from this Word file. Try saving it again as .docx, or upload it as PDF." },
+            { status: 400 }
+          );
+        }
       } else {
         extractedText = buf.toString('utf8');
       }

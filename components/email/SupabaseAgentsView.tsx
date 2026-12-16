@@ -1442,7 +1442,7 @@ export function SupabaseAgentsView() {
                     <input
                       ref={kbFileInputRef}
                       type="file"
-                      accept=".txt,.md,.csv,.pdf"
+                      accept=".txt,.md,.csv,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                       className="hidden"
                       onChange={async (e) => {
                         const f = e.target.files?.[0];
@@ -1452,7 +1452,7 @@ export function SupabaseAgentsView() {
                     />
                     <UploadCloud className="w-5 h-5 text-brand mx-auto" />
                     <div className="text-xs text-fg-2">
-                      Drag &amp; drop <span className="text-fg font-medium">.txt, .md, .csv, or .pdf</span>
+                      Drag &amp; drop <span className="text-fg font-medium">.txt, .md, .csv, .pdf or Word (.docx)</span>
                     </div>
                     <button
                       type="button"
