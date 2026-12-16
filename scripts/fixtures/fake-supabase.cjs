@@ -60,10 +60,13 @@ function createFakeSupabase(seed = {}, rpcHandlers = {}) {
       ilike(c, v) { st.filters.push((r) => test(r, c, 'ilike', v)); return b; },
       not(c, op, v) { const val = parseVal(String(v)); st.filters.push((r) => !test(r, c, op, val)); return b; },
       or(expr) {
-        const parts = String(expr).split(',').map((p) => {
+        // Split on commas outside double quotes; PostgREST quotes values like "<id@host>".
+        const raw = String(expr).match(/(?:[^,"]|"(?:[^"\\]|\\.)*")+/g) || [];
+        const parts = raw.map((p) => {
           const m = p.match(/^([\w]+)\.(eq|neq|is|lt|lte|gt|gte)\.(.*)$/);
           if (!m) throw new Error('fake-supabase: unsupported or() part ' + p);
-          return [m[1], m[2], parseVal(m[3])];
+          const v = /^".*"$/.test(m[3]) ? m[3].slice(1, -1).replace(/\\(.)/g, '$1') : parseVal(m[3]);
+          return [m[1], m[2], v];
         });
         st.filters.push((r) => parts.some(([c, op, v]) => test(r, c, op, v)));
         return b;

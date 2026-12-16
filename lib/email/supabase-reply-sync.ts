@@ -304,6 +304,73 @@ function normalizeReplySubject(subject: string | undefined | null): string {
   return s.replace(/\s+/g, ' ');
 }
 
+function wasContacted(row: any): boolean {
+  return Boolean(row?.root_message_id || row?.last_message_id || row?.sent_at);
+}
+
+function sentTime(row: any): number {
+  const t = Date.parse(row?.sent_at || '');
+  return Number.isFinite(t) ? t : 0;
+}
+
+/**
+ * Picks the campaign_lead a message from this address most likely answers.
+ * Ignores campaigns that never sent to the lead.
+ */
+export function pickContactedCandidate(
+  candidates: any[],
+  opts: { subject?: string | null; receivingAccountId?: string | null } = {}
+): any | null {
+  const contacted = (candidates || []).filter(wasContacted);
+  if (contacted.length === 0) return null;
+  const byRecent = [...contacted].sort((a, b) => sentTime(b) - sentTime(a));
+
+  const normSub = normalizeReplySubject(opts.subject);
+  if (normSub) {
+    const subjectMatches = byRecent.filter((c) => normalizeReplySubject(c.last_subject) === normSub);
+    if (subjectMatches.length > 0) {
+      return (
+        subjectMatches.find((c) => opts.receivingAccountId && c.assigned_account_id === opts.receivingAccountId) ||
+        subjectMatches[0]
+      );
+    }
+  }
+  if (opts.receivingAccountId) {
+    const sameInbox = byRecent.find((c) => c.assigned_account_id === opts.receivingAccountId);
+    if (sameInbox) return sameInbox;
+  }
+  return byRecent[0];
+}
+
+async function findContactedCampaignLeadByEmail(
+  admin: any,
+  workspaceId: string,
+  email: string,
+  opts: { subject?: string | null; receivingAccountId?: string | null }
+): Promise<any | null> {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!clean) return null;
+  // Lead emails may be stored with capitals, so match case-insensitively.
+  const { data: leadRows } = await admin
+    .from('leads')
+    .select('id, email')
+    .eq('workspace_id', workspaceId)
+    .ilike('email', escapeLikePattern(clean))
+    .limit(5);
+  const leadIds = (leadRows || []).map((r: any) => r.id).filter(Boolean);
+  if (leadIds.length === 0) return null;
+
+  const { data: candidates } = await admin
+    .from('campaign_leads')
+    .select('*, leads(*), campaigns(*)')
+    .eq('workspace_id', workspaceId)
+    .in('lead_id', leadIds)
+    .order('created_at', { ascending: false })
+    .limit(25);
+
+  return pickContactedCandidate(candidates || [], opts);
+}
+
 /**
  * Finds a matching campaign_lead row in the workspace for incoming message headers.
  * Priority: 1) In-Reply-To / References Message-ID, 2) Thread-ID, 3) Normalized Subject + Prospect Email, 4) Bounce snippet email.
@@ -321,6 +388,8 @@ export async function findMatchingSupabaseLead(
     recipientHint?: string | null;
     bodyText?: string | null;
     isBounce?: boolean;
+    /** Inbox that received the message; a campaign that emailed the lead from it is preferred. */
+    receivingAccountId?: string | null;
   }
 ) {
   const { fromEmail, subject, inReplyTo, references, threadId, snippet, recipientHint, bodyText } = options;
@@ -366,36 +435,16 @@ export async function findMatchingSupabaseLead(
     if (matched && matched.length > 0) return matched[0];
   }
 
-  // 3. Match by sender email in leads directory (prioritizing normalized subject match across campaigns)
+  // 3. Match by sender email. Only campaigns that have actually emailed this lead
+  // count, so a reply can't stop a campaign that never reached them (it stays
+  // unassigned in the Unibox instead). Prefers the same subject, then the inbox
+  // that received it, then the most recent send.
   if (fromEmail) {
-    const { data: matchedLeadRecords } = await admin
-      .from('leads')
-      .select('id, email')
-      .eq('workspace_id', workspaceId)
-      .eq('email', fromEmail)
-      .limit(1);
-
-    if (matchedLeadRecords && matchedLeadRecords.length > 0) {
-      const leadId = matchedLeadRecords[0].id;
-      const { data: candidates } = await admin
-        .from('campaign_leads')
-        .select('*, leads(*), campaigns(*)')
-        .eq('workspace_id', workspaceId)
-        .eq('lead_id', leadId)
-        .order('created_at', { ascending: false })
-        .limit(10);
-
-      if (candidates && candidates.length > 0) {
-        const normSub = normalizeReplySubject(subject);
-        if (normSub) {
-          const subjectMatch = candidates.find(
-            (c: any) => normalizeReplySubject(c.last_subject) === normSub
-          );
-          if (subjectMatch) return subjectMatch;
-        }
-        return candidates[0];
-      }
-    }
+    const matched = await findContactedCampaignLeadByEmail(admin, workspaceId, fromEmail, {
+      subject,
+      receivingAccountId: options.receivingAccountId,
+    });
+    if (matched) return matched;
   }
 
   // 4. ONLY for DSN bounce notices, extract recipient from DSN Recipient hint, bodyText, or snippet.
@@ -409,25 +458,10 @@ export async function findMatchingSupabaseLead(
     if (emailMatches && emailMatches.length > 0) {
       for (const email of emailMatches) {
         const clean = email.toLowerCase().trim();
-        const { data: matchedLeadRecords } = await admin
-          .from('leads')
-          .select('id, email')
-          .eq('workspace_id', workspaceId)
-          .eq('email', clean)
-          .limit(1);
-
-        if (matchedLeadRecords && matchedLeadRecords.length > 0) {
-          const leadId = matchedLeadRecords[0].id;
-          const { data: matched } = await admin
-            .from('campaign_leads')
-            .select('*, leads(*), campaigns(*)')
-            .eq('workspace_id', workspaceId)
-            .eq('lead_id', leadId)
-            .order('created_at', { ascending: false })
-            .limit(1);
-
-          if (matched && matched.length > 0) return matched[0];
-        }
+        const matched = await findContactedCampaignLeadByEmail(admin, workspaceId, clean, {
+          receivingAccountId: options.receivingAccountId,
+        });
+        if (matched) return matched;
       }
     }
   }
@@ -564,6 +598,7 @@ export async function processIncomingSupabaseMessage(params: {
     bodyText,
     recipientHint: bounceInfo.recipientEmail,
     isBounce,
+    receivingAccountId: account.id,
   });
 
   const nowIso = receivedAt || new Date().toISOString();
