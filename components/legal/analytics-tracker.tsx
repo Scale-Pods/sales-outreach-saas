@@ -9,13 +9,17 @@ import { pageScroller } from "@/lib/analytics/scroller";
 type Event_ = Record<string, unknown> & { at: number };
 
 const queue: Event_[] = [];
+/** Names this tab's visit when no cookie is allowed. Held in memory only. */
+let tab = "";
+let referred = false;
 
 function flush() {
     while (queue.length) {
         const now = Date.now();
         const events = queue.splice(0, 40).map(({ at, ...e }) => ({ ...e, ago: now - at }));
         const device = window.innerWidth < 640 ? "mobile" : window.innerWidth < 1024 ? "tablet" : "desktop";
-        const body = JSON.stringify({ device, vw: window.innerWidth, vh: window.innerHeight, events });
+        tab ||= crypto.randomUUID?.() ?? "";
+        const body = JSON.stringify({ tab, device, vw: window.innerWidth, vh: window.innerHeight, events });
         if (!navigator.sendBeacon?.("/api/analytics/collect", body)) {
             void fetch("/api/analytics/collect", { method: "POST", body, keepalive: true }).catch(() => undefined);
         }
@@ -47,18 +51,14 @@ function describe(target: Element) {
     return { element: name ? `${tag}: ${name}` : tag, interactive: true };
 }
 
-/** Records page views, clicks and scroll depth, only while analytics cookies are allowed. */
+/** Records page views, clicks and scroll depth once the banner is answered; the server decides what may identify. */
 export function AnalyticsTracker() {
     const path = usePathname();
     const [allowed, setAllowed] = useState(false);
     const active = allowed && !path.startsWith("/admin");
 
     useEffect(() => {
-        const read = () => {
-            const ok = !!cookieChoice()?.analytics;
-            if (!ok) queue.length = 0;
-            setAllowed(ok);
-        };
+        const read = () => setAllowed(!!cookieChoice());
         if (window.self === window.top) read();
         window.addEventListener(CONSENT_CHANGED, read);
         return () => window.removeEventListener(CONSENT_CHANGED, read);
@@ -74,12 +74,12 @@ export function AnalyticsTracker() {
         let referrer: string | undefined;
         try {
             const host = document.referrer ? new URL(document.referrer).hostname : "";
-            if (host && host !== location.hostname && !sessionStorage.getItem("sp_ref")) {
+            if (host && host !== location.hostname && !referred) {
                 referrer = host;
-                sessionStorage.setItem("sp_ref", "1");
+                referred = true;
             }
         } catch {
-            /* storage blocked */
+            /* unreadable address */
         }
         push({ type: "pageview", path, referrer });
         const first = window.setTimeout(flush, 800);
@@ -134,7 +134,7 @@ export function AnalyticsTracker() {
             document.removeEventListener("visibilitychange", onVisibility);
             window.removeEventListener("pagehide", onHide);
             leave();
-            if (cookieChoice()?.analytics) flush();
+            flush();
         };
     }, [active, path]);
 

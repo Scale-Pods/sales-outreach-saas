@@ -9,7 +9,7 @@ import { Heatmap } from "./heatmap";
 
 type Person = { userId: string | null; visitorId: string | null; email: string | null; workspace: string | null; sessions: number; views: number; clicks: number; ms: number; firstSeen: string; lastSeen: string };
 type Report = {
-    totals: { visitors: number; users: number; sessions: number; pageviews: number; clicks: number; rageClicks: number; deadClicks: number; avgSessionMs: number; bounced: number; newVisitors: number };
+    totals: { visitors: number; users: number; sessions: number; pageviews: number; clicks: number; rageClicks: number; deadClicks: number; anonymousSessions: number; avgSessionMs: number; bounced: number; newVisitors: number };
     days: { day: string; visitors: number; views: number; clicks: number }[];
     pages: { path: string; views: number; visitors: number; clicks: number; rage: number; avgMs: number; scroll: number }[];
     clicks: { path: string; element: string; interactive: boolean; clicks: number; visitors: number }[];
@@ -106,7 +106,7 @@ export function Insights() {
                 icon={Activity}
                 accent={ACCENT}
                 title="Website insights"
-                description="What people do on the site and in the app. Only visitors who allowed analytics cookies are counted, and your own developer logins are left out."
+                description="What people do on the site and in the app. Visitors and users are those who chose Accept all; “necessary only” visits are counted without a name. Your developer logins are left out."
                 actions={
                     <div className="flex flex-wrap gap-2">
                         <DateRangePicker />
@@ -124,7 +124,7 @@ export function Insights() {
                 <>
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                         <StatCard label="Visitors" value={t.visitors} icon={Eye} hint={`${t.newVisitors} new in this period`} />
-                        <StatCard label="Signed-in users" value={t.users} icon={Users} hint={`${t.sessions} visits`} />
+                        <StatCard label="Signed-in users" value={t.users} icon={Users} hint={`${t.sessions} visits, ${t.anonymousSessions} anonymous`} />
                         <StatCard label="Page views" value={t.pageviews} icon={FileText} hint={`${share(t.bounced, t.sessions)} of visits saw one page`} />
                         <StatCard label="Clicks" value={t.clicks} icon={MousePointerClick} hint={`${t.deadClicks} on nothing, ${t.rageClicks} repeated`} />
                         <StatCard label="Time per visit" value={duration(t.avgSessionMs)} icon={Clock} hint="Average, page visible" />

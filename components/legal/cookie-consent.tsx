@@ -26,7 +26,7 @@ export function CookieConsent() {
     const portal = path.startsWith("/admin");
     const [open, setOpen] = useState(false);
     const [manage, setManage] = useState(false);
-    const [analytics, setAnalytics] = useState(false);
+    const [analytics, setAnalytics] = useState(true); // preselected; nothing is recorded until a choice is saved
 
     useEffect(() => {
         if (window.self !== window.top) return; // inside the portal's heatmap preview
@@ -34,7 +34,7 @@ export function CookieConsent() {
         if (saved) setAnalytics(saved.analytics);
         else if (!portal) setOpen(true);
         const reopen = () => {
-            setAnalytics(cookieChoice()?.analytics ?? false);
+            setAnalytics(cookieChoice()?.analytics ?? true);
             setManage(true);
             setOpen(true);
         };
@@ -60,7 +60,7 @@ export function CookieConsent() {
         <div role="dialog" aria-label="Cookie choices" data-no-track className="fixed inset-x-3 bottom-3 z-[260] max-h-[80dvh] overflow-y-auto rounded-2xl border border-line bg-surface p-4 shadow-2xl sm:left-4 sm:right-auto sm:w-[420px]">
             <p className="text-[13px] font-semibold text-fg">Cookies</p>
             <p className="mt-1 text-[12.5px] leading-relaxed text-fg-2">
-                Necessary cookies keep you signed in. With your permission we also record page visits and clicks to improve ScalePods.{" "}
+                Necessary cookies keep you signed in, and we count page visits and clicks without identifying you. “Accept all” also lets us recognise your browser and link activity to your account.{" "}
                 <Link href="/legal/cookies" className="text-brand underline">Details</Link>
             </p>
             {manage && (
@@ -75,7 +75,7 @@ export function CookieConsent() {
                     <div className="flex items-start justify-between gap-3">
                         <div>
                             <p className="text-[12.5px] font-medium text-fg">Analytics</p>
-                            <p className="text-[11.5px] text-fg-3">Pages you open, where you click and how far you scroll. What you type is never recorded.</p>
+                            <p className="text-[11.5px] text-fg-3">Recognises you on later visits and links activity to your account. What you type is never recorded.</p>
                         </div>
                         <Switch checked={analytics} onCheckedChange={setAnalytics} aria-label="Analytics cookies" />
                     </div>

@@ -14,7 +14,7 @@ export async function POST(req: Request) {
         const who = await visitorIdentity();
         if (!who.developer) {
             await db
-                .insert("cookie_consent_log", { analytics, visitor_id: analytics && vid && UUID.test(vid) ? vid : null, user_id: who.userId })
+                .insert("cookie_consent_log", { analytics, visitor_id: analytics && vid && UUID.test(vid) ? vid : null, user_id: analytics ? who.userId : null })
                 .catch(() => undefined);
         }
     }

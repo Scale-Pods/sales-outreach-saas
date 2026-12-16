@@ -256,7 +256,7 @@ export const LEGAL_DOCS: LegalDoc[] = [
             {
                 title: "Where things stand",
                 blocks: [
-                    "Some cookies are needed for the service to work. Our own analytics cookies are optional and stay off unless you choose “Accept all” or switch Analytics on. We do not use advertising or cross-site tracking cookies, and no outside analytics company receives this data.",
+                    "Some cookies are needed for the service to work. Our own analytics cookies are optional. After you answer the cookie banner we count page visits and clicks; unless Analytics is on, this is not linked to you and sets no cookie. The Analytics switch under “Manage cookies” is on when you first open it. We do not use advertising or cross-site tracking cookies, and no outside analytics company receives this data.",
                 ],
             },
             {
@@ -277,7 +277,7 @@ export const LEGAL_DOCS: LegalDoc[] = [
                 ],
             },
             {
-                title: "Analytics cookies (optional)",
+                title: "Analytics",
                 blocks: [
                     {
                         table: {
@@ -288,7 +288,7 @@ export const LEGAL_DOCS: LegalDoc[] = [
                             ],
                         },
                     },
-                    "If you allow them, we record the pages you open, the position of your clicks and the name of the button or link clicked, how far you scroll, how long a page is visible, your screen size and the site you came from. When you are signed in this is linked to your account. We do not record what you type, take screen recordings or store your IP address with this data. It is deleted after 180 days, and only our own team can see it.",
+                    "Once you have answered the banner we record the pages opened, the position of clicks and the name of the button or link clicked, how far a page is scrolled, how long it is visible, the screen size and the site you came from. With “Accept necessary” none of this is tied to a cookie, a browser or an account. With Analytics on, the two cookies above link your visits together and, when you are signed in, to your account. We do not record what you type, take screen recordings or store your IP address with this data. It is deleted after 180 days, and only our own team can see it.",
                 ],
             },
             {
@@ -306,7 +306,7 @@ export const LEGAL_DOCS: LegalDoc[] = [
             {
                 title: "Changing your choice",
                 blocks: [
-                    "Use “Manage cookies” in the footer of any public page, or the cookie button beside your name inside the app. Choosing “Accept necessary” stops the analytics and removes its cookies. You can also block or delete cookies in your browser; if you block necessary cookies you will not be able to sign in.",
+                    "Use “Manage cookies” in the footer of any public page, or the cookie button beside your name inside the app. Choosing “Accept necessary” removes the analytics cookies and stops linking activity to you. You can also block or delete cookies in your browser; if you block necessary cookies you will not be able to sign in.",
                 ],
             },
             contact("cookies"),
@@ -332,7 +332,8 @@ export const LEGAL_DOCS: LegalDoc[] = [
                                 ["Support requests", "Messages and account data", "Contract and legitimate interests"],
                                 ["Service notices (security, billing, changes)", "Email address", "Contract"],
                                 ["Product news and offers", "Email address", "Consent"],
-                                ["Optional analytics cookies", "Page visits and clicks", "Consent"],
+                                ["Optional analytics cookies", "Page visits and clicks linked to a browser or account", "Consent"],
+                                ["Count visits without identifying anyone", "Page visits and clicks", "Legitimate interests"],
                                 ["Respond to authorities and defend claims", "Relevant records", "Legal obligation and legitimate interests"],
                             ],
                         },

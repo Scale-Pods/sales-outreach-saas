@@ -1,11 +1,12 @@
--- First-party product analytics: page views, clicks, scroll depth and flows, recorded only after
--- the visitor allows analytics cookies. Read only by the developer portal (service role).
+-- First-party product analytics: page views, clicks, scroll depth and flows, recorded after the
+-- visitor answers the cookie banner. "Accept necessary" rows carry no visitor or account id.
+-- Read only by the developer portal (service role).
 -- No IP address, no typed values and no screen recording are stored.
 
 create table if not exists public.analytics_events (
     id           bigint generated always as identity primary key,
     created_at   timestamptz not null default now(),
-    visitor_id   uuid not null,
+    visitor_id   uuid,            -- empty when the visitor chose "necessary only"
     session_id   uuid not null,
     user_id      uuid,            -- set when signed in
     workspace_id uuid,
@@ -23,6 +24,7 @@ create table if not exists public.analytics_events (
     duration_ms  int,             -- leave: visible time on the page
     scroll_pct   int              -- leave: furthest point reached, 0..100
 );
+alter table public.analytics_events alter column visitor_id drop not null; -- for an earlier copy of this table
 create index if not exists idx_analytics_events_created on public.analytics_events (created_at desc);
 create index if not exists idx_analytics_events_path on public.analytics_events (path, created_at desc);
 create index if not exists idx_analytics_events_user on public.analytics_events (user_id, created_at desc);
@@ -66,6 +68,7 @@ select jsonb_build_object(
         'visitors', (select count(distinct visitor_id) from ev),
         'users', (select count(distinct user_id) from ev),
         'sessions', (select count(*) from sess),
+        'anonymousSessions', (select count(distinct session_id) from ev where visitor_id is null),
         'pageviews', (select count(*) from ev where type = 'pageview'),
         'clicks', (select count(*) from ev where type = 'click'),
         'rageClicks', (select count(*) from ev where type = 'rage'),
@@ -115,7 +118,8 @@ select jsonb_build_object(
                coalesce(sum(duration_ms) filter (where type = 'leave'), 0) as ms,
                min(created_at) as "firstSeen",
                max(created_at) as "lastSeen"
-        from ev group by 1, 2 order by max(created_at) desc limit 500) u),
+        from ev where user_id is not null or visitor_id is not null
+        group by 1, 2 order by max(created_at) desc limit 500) u),
     'consent', (select jsonb_build_object(
         'all', count(*) filter (where analytics),
         'necessary', count(*) filter (where not analytics))
