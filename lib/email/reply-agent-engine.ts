@@ -13,6 +13,7 @@ import {
   isLowInformationReply,
   resolveAgentSignOff,
   resolveLeadGreeting,
+  crmStatusesProtectedFrom,
 } from './reply-agent-guards';
 import {
   evaluateAgentAudience,
@@ -1109,13 +1110,21 @@ export async function executeReplyAgentForInbound(
         })
         .eq('id', input.campaignLeadId);
     } else if (triage.confidence >= 0.65 || isAutoReplyBranch) {
-      await admin
+      let crmUpdate = admin
         .from('campaign_leads')
         .update({
           crm_status: mappedCrm,
           updated_at: nowIso,
         })
         .eq('id', input.campaignLeadId);
+      // Never move a lead backwards from a later pipeline stage (e.g. meeting booked → out of office).
+      const protectedStatuses = crmStatusesProtectedFrom(mappedCrm);
+      if (protectedStatuses.length > 0) {
+        crmUpdate = crmUpdate.or(
+          `crm_status.is.null,crm_status.not.in.(${protectedStatuses.join(',')})`
+        );
+      }
+      await crmUpdate;
     }
 
     let escalated = false;
@@ -1742,13 +1751,24 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
       continue;
     }
 
-    const sendRes = await sendUniboxReply({
-      workspaceId: draft.workspace_id,
-      threadKey: draft.thread_key,
-      bodyText: draft.suggested_body,
-    });
+    // One failing send (expired token, provider outage) must not abort the whole loop
+    // or leave this draft stuck as "approved" forever.
+    let sendRes: Awaited<ReturnType<typeof sendUniboxReply>> | null = null;
+    try {
+      sendRes = await sendUniboxReply({
+        workspaceId: draft.workspace_id,
+        threadKey: draft.thread_key,
+        bodyText: draft.suggested_body,
+      });
+    } catch (sendErr: any) {
+      console.warn(
+        `[scheduled-replies] send failed for draft ${draft.id}:`,
+        sendErr?.message || sendErr
+      );
+      sendRes = null;
+    }
 
-    if (sendRes.success) {
+    if (sendRes?.success) {
       await admin.from('ai_reply_drafts').update({ status: 'auto_sent' }).eq('id', draft.id);
       stats.sent++;
     } else {

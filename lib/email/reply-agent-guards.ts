@@ -165,3 +165,35 @@ export function detectPromptInjectionAttempt(rawInboundBody: string | null | und
 
   return { detected: false, matchedRule: null };
 }
+
+/**
+ * Pipeline stages an automated reply must never move a lead backwards from.
+ * Higher rank = further along. A human who marked a lead "meeting booked" or
+ * "won" should not see it reset to "interested" or "out of office" because the
+ * prospect sent a later auto-reply or a short follow-up.
+ */
+const CRM_PIPELINE_RANK: Record<string, number> = {
+  lead: 0,
+  out_of_office: 0,
+  wrong_person: 0,
+  interested: 1,
+  meeting_booked: 2,
+  meeting_completed: 3,
+  won: 4,
+};
+const PROTECTED_CRM_STATUSES = ['meeting_booked', 'meeting_completed', 'won'];
+
+/**
+ * Returns the current CRM statuses that an automated update to `nextStatus`
+ * must leave alone. Opt-outs ("unsubscribe") always apply, so they protect nothing.
+ */
+export function crmStatusesProtectedFrom(nextStatus: string | null | undefined): string[] {
+  const next = String(nextStatus || '').trim().toLowerCase();
+  if (!next || next === 'unsubscribe' || next === 'unsubscribed') return [];
+  const nextRank = CRM_PIPELINE_RANK[next];
+  if (nextRank === undefined) {
+    // Negative outcomes (not_interested, lost, …) never overwrite a human-confirmed stage.
+    return [...PROTECTED_CRM_STATUSES];
+  }
+  return PROTECTED_CRM_STATUSES.filter((status) => (CRM_PIPELINE_RANK[status] ?? 0) > nextRank);
+}
