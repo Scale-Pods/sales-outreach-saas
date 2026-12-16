@@ -1,4 +1,6 @@
 import { createAdminClient } from '@/lib/email/supabase/admin';
+import { findActiveSuppressions } from './suppression';
+import { queryInChunks } from './chunked-supabase';
 import { orIlikeContains } from './postgrest-filter';
 import { getWorkerHeartbeats } from '@/lib/email/worker-heartbeats';
 import { getWorkspaceQuota } from '@/lib/email/quotas';
@@ -454,17 +456,44 @@ export async function executeCrossChannelPendingAction(params: {
 
     const { data: ownedLeads } = await admin
       .from('leads')
-      .select('id')
+      .select('id, email')
       .eq('workspace_id', workspaceId)
       .in('id', action.lead_ids);
-    const ownedIds = (ownedLeads || []).map((l: any) => l.id);
-    if (ownedIds.length === 0) throw new Error('No matching leads owned by workspace.');
+    const owned = (ownedLeads || []) as Array<{ id: string; email: string | null }>;
+    if (owned.length === 0) throw new Error('No matching leads owned by workspace.');
 
+    // Never enroll a blocklisted or unsubscribed contact (by address or domain).
+    const keys = Array.from(
+      new Set(
+        owned.flatMap((l) => {
+          const e = String(l.email || '').toLowerCase().trim();
+          const d = e.split('@')[1] || '';
+          return e ? (d ? [e, d] : [e]) : [];
+        })
+      )
+    );
+    const suppressed = await queryInChunks(keys, (chunk) => findActiveSuppressions(admin, workspaceId, chunk), {
+      chunkSize: 200,
+      concurrency: 4,
+    });
+    const blocked = new Set(suppressed.map((b: any) => String(b.value || '').toLowerCase().trim()));
+    const ownedIds = owned
+      .filter((l) => {
+        const e = String(l.email || '').toLowerCase().trim();
+        return e && !blocked.has(e) && !blocked.has(e.split('@')[1] || '');
+      })
+      .map((l) => l.id);
+    if (ownedIds.length === 0) throw new Error('All selected leads are on the blocklist or unsubscribed.');
+
+    // 'pending' with a due time is what the sender picks up; 'queued' means "claimed by a sender".
+    const nowIso = new Date().toISOString();
     const rows = ownedIds.map((leadId: string) => ({
       workspace_id: workspaceId,
       campaign_id: targetCamp.id,
       lead_id: leadId,
-      status: 'queued',
+      status: 'pending',
+      current_step_order: 1,
+      next_send_at: nowIso,
     }));
 
     const { error: upsertErr } = await admin
