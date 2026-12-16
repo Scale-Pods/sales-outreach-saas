@@ -36,6 +36,10 @@ let passed = 0;
       msg('m-old-htmlonly', 120, { body_text: null }),
       msg('m-ancient-stray', 400),
       msg('m-ancient-lead', 400, { lead_id: 'l2' }),
+      msg('m-empty-text', 120, { lead_id: 'l3', body_text: '' }),
+      msg('m-space-text', 120, { lead_id: 'l3', body_text: '   ' }),
+      msg('m-html-as-text', 120, { lead_id: 'l3', body_text: '<!DOCTYPE html><html><body>x</body></html>' }),
+      msg('m-cut-text', 120, { lead_id: 'l3', body_text: 'long...\n\n[Truncated — message exceeded 150 KB]' }),
     ],
     reply_notification_logs: [{ id: 'r1', created_at: daysAgo(100) }, { id: 'r2', created_at: daysAgo(10) }],
     system_mailer_events: [{ id: 's1', created_at: daysAgo(40) }, { id: 's2', created_at: daysAgo(5) }],
@@ -54,6 +58,10 @@ let passed = 0;
   // B. recent mail and HTML-only mail untouched (no readable text to fall back to)
   assert.strictEqual(byId('m-recent').body_html, '<p>hi</p>');
   assert.strictEqual(byId('m-old-htmlonly').body_html, '<p>hi</p>');
+  // B2. HTML kept when the text copy is empty, blank, HTML itself, or cut short
+  for (const id of ['m-empty-text', 'm-space-text', 'm-html-as-text', 'm-cut-text']) {
+    assert.strictEqual(byId(id).body_html, '<p>hi</p>', id);
+  }
   passed++;
   // C. only stray inbox mail older than a year is deleted
   assert.ok(!byId('m-ancient-stray'));

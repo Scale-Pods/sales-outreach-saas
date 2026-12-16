@@ -29,15 +29,6 @@ export async function POST(
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
-    // Each run can make up to 25 AI calls and send replies on autopilot: shared by the whole workspace, held in the database across server instances.
-    const limited = await enforcePersistentRateLimit({
-      namespace: 'agent_run_replies',
-      limit: 5,
-      windowMs: 600_000,
-      userId: `ws:${workspace.id}`,
-      request,
-    });
-    if (limited) return limited;
     const agentId = (await context.params).id;
     const body = await request.json().catch(() => ({}));
     const limit = Math.min(Math.max(1, Number(body.limit || 20)), 25);
@@ -60,6 +51,16 @@ export async function POST(
         { status: 400 }
       );
     }
+
+    // Each run can make up to 25 AI calls and send replies on autopilot: shared by the whole workspace, held in the database across server instances.
+    const limited = await enforcePersistentRateLimit({
+      namespace: 'agent_run_replies',
+      limit: 5,
+      windowMs: 600_000,
+      userId: `ws:${workspace.id}`,
+      request,
+    });
+    if (limited) return limited;
 
     if (agent.status !== 'active') {
       return NextResponse.json(

@@ -67,20 +67,39 @@ async function scrubNotificationPayloadsInBatch(
  * `cutoffIso` that still have a plain-text body, drops the (much larger) HTML body. The unibox
  * falls back to body_text, so threads, reply matching and lead history all stay intact.
  */
+export function isReadableTextCopy(text: unknown): boolean {
+  if (typeof text !== 'string') return false;
+  const t = text.trim();
+  if (t.length < 2) return false;
+  if (/^<!doctype\s+html/i.test(t) || /^<html[\s>]/i.test(t) || t.startsWith('<')) return false;
+  if (/\[Truncated[^\]]*message exceeded/i.test(t)) return false;
+  return true;
+}
+
 async function compactOldMessagesInBatch(
   admin: ReturnType<typeof createAdminClient>,
   cutoffIso: string
 ): Promise<number> {
   const { data: rows, error: selErr } = await admin
     .from('messages')
-    .select('id')
+    .select('id, body_text')
     .lt('received_at', cutoffIso)
     .not('body_html', 'is', null)
     .not('body_text', 'is', null)
+    // Keep the HTML when the text copy is empty, cut short, or is itself HTML:
+    // then the HTML is the only full readable copy.
+    .neq('body_text', '')
+    .not('body_text', 'ilike', '<%')
+    .not('body_text', 'ilike', '%<html%')
+    .not('body_text', 'ilike', '%<!doctype%')
+    .not('body_text', 'ilike', '%message exceeded 150 KB]%')
     .limit(BATCH_LIMIT);
 
   if (selErr || !rows || rows.length === 0) return 0;
-  const ids = rows.map((r: any) => r.id).filter(Boolean);
+  const ids = rows
+    .filter((r: any) => isReadableTextCopy(r.body_text))
+    .map((r: any) => r.id)
+    .filter(Boolean);
   if (ids.length === 0) return 0;
 
   const { data: updated, error: updErr } = await admin

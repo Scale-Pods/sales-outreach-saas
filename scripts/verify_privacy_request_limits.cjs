@@ -38,7 +38,6 @@ let passed = 0;
   const r1 = await POST(req({ email: 'a@x.com', request_type: 'opt_out' }));
   assert.strictEqual(r1.status, 200);
   assert.ok([...buckets.keys()].some((k) => k.startsWith('privacy_request:')), 'per-minute bucket in DB');
-  assert.ok([...buckets.keys()].some((k) => k.startsWith('privacy_request_email:')), 'per-address bucket in DB');
   passed++;
 
   // B. same address from different networks: 4th request in a day is refused
@@ -48,6 +47,11 @@ let passed = 0;
   const r4 = await POST(req({ email: 'b@x.com', request_type: 'data_deletion' }, '5.5.5.5'));
   assert.strictEqual(r4.status, 429);
   assert.strictEqual(mails, 3, 'support team mailed at most 3 times for one address');
+  assert.ok([...buckets.keys()].some((k) => k.startsWith('privacy_request_email_data_deletion:')), 'per-address bucket in DB');
+  // a stranger using up the quota does not block the owner's own opt-out
+  for (const ip of ['8.8.8.1', '8.8.8.2', '8.8.8.3']) await POST(req({ email: 'v@x.com', request_type: 'data_access' }, ip));
+  const optOut = await POST(req({ email: 'v@x.com', request_type: 'opt_out' }, '8.8.8.4'));
+  assert.strictEqual(optOut.status, 200, 'opt-out still accepted');
   passed++;
 
   // C. per-IP minute limit across addresses

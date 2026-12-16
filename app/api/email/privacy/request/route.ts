@@ -56,14 +56,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // The same address can be submitted a few times a day at most, from any network.
-    const perAddress = await enforcePersistentRateLimit({
-      namespace: 'privacy_request_email',
-      limit: 3,
-      windowMs: 86_400_000,
-      userId: crypto.createHash('sha256').update(rawEmail).digest('hex').slice(0, 32),
-    });
-    if (perAddress) return perAddress;
+    // Deletion and access requests email the team, so one address can file a few a day at most.
+    // Opt-outs are never limited per address: they only stop outreach, and a stranger must not
+    // be able to use up someone's quota and block their own opt-out.
+    if (requestType !== 'opt_out') {
+      const perAddress = await enforcePersistentRateLimit({
+        namespace: `privacy_request_email_${requestType}`,
+        limit: 3,
+        windowMs: 86_400_000,
+        userId: crypto.createHash('sha256').update(rawEmail).digest('hex').slice(0, 32),
+      });
+      if (perAddress) return perAddress;
+    }
 
     const admin = createAdminClient();
     const requestId = crypto.randomUUID();

@@ -39,6 +39,11 @@ const deliv = require(path.join(root, 'app/api/email/agents/[id]/run-deliverabil
 const req = (u) => new NextRequest(`https://app.example.com${u}`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } });
 let passed = 0;
 (async () => {
+  // A0. requests for an unknown agent don't use up the workspace's runs
+  for (let i = 0; i < 8; i++) {
+    const r = await replies.POST(req('/r'), { params: Promise.resolve({ id: '99999999-9999-4999-8999-999999999999' }) });
+    assert.strictEqual(r.status, 404);
+  }
   // A. reply runs: 5 per window per workspace, 6th refused
   const codes = [];
   for (let i = 0; i < 6; i++) codes.push((await replies.POST(req('/r'), { params: Promise.resolve({ id: AG }) })).status);

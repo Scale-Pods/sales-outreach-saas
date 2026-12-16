@@ -17,15 +17,6 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
     const workspace = await getActiveWorkspace(supabase, user);
-    // Each run does DNS checks, an AI call and saves a new check: shared by the whole workspace, held in the database across server instances.
-    const limited = await enforcePersistentRateLimit({
-      namespace: 'agent_run_deliverability',
-      limit: 10,
-      windowMs: 3_600_000,
-      userId: `ws:${workspace.id}`,
-      request,
-    });
-    if (limited) return limited;
     const agentId = (await context.params).id;
 
     const { data: agent } = await supabase
@@ -41,6 +32,16 @@ export async function POST(
         { status: 404 }
       );
     }
+
+    // Each run does DNS checks, an AI call and saves a new check: shared by the whole workspace, held in the database across server instances.
+    const limited = await enforcePersistentRateLimit({
+      namespace: 'agent_run_deliverability',
+      limit: 10,
+      windowMs: 3_600_000,
+      userId: `ws:${workspace.id}`,
+      request,
+    });
+    if (limited) return limited;
 
     const result = await runDeliverabilityCycle(workspace.id, agentId);
     return NextResponse.json({
