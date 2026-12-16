@@ -1281,6 +1281,10 @@ export async function runDispatchPass(
           continue;
         }
 
+        // Duplicate-send guard: if an earlier run already sent this step (the email went out
+        // and was logged) but failed to move the lead on, do not send it a second time.
+        const priorSend = await findPriorDispatchSend(admin, claimedLead, inReplyTo || null);
+
         // Build account adapter and dispatch email
         const internalAccount = buildInternalAccountRecord(selectedAccount);
         const sendAttemptStartedAt = Date.now();
@@ -1290,7 +1294,10 @@ export async function runDispatchPass(
           let messageId: string | null = null;
           let returnedThreadId: string | null = null;
 
-          if (options?.dryRunTransport) {
+          if (priorSend) {
+            messageId = priorSend.message_id || null;
+            returnedThreadId = claimedLead.thread_id || threadId || null;
+          } else if (options?.dryRunTransport) {
             if (internalAccount.auth_type === 'oauth' && options?.oauthClientOverride) {
               const freshTokens = await ensureFreshGoogleAccessToken(selectedAccount, {
                 oauthClientOverride: options.oauthClientOverride,
@@ -1388,18 +1395,53 @@ export async function runDispatchPass(
             returnedThreadId = smtpRes.threadId || threadId || null;
           }
 
-          // Advance state on send success & reset consecutive_hard_bounces
-          const sendTimestamp = nowIso;
+          // From here the email has gone out (or had already gone out). Nothing below may
+          // throw into the send-failure handler, because that would schedule a resend.
+          const sendTimestamp = priorSend?.received_at || nowIso;
+          const threadKey = claimedLead.root_message_id || messageId || returnedThreadId;
 
-          // Increment account counter atomically (two sends at once must count as two),
-          // reset consecutive_hard_bounces, and update timestamps
-          const sentToday = await recordAccountSend(admin, selectedAccount.id, selectedAccount.emails_sent_today || 0, sendTimestamp);
+          if (!priorSend) {
+            // Increment account counter atomically (two sends at once must count as two),
+            // reset consecutive_hard_bounces, and update timestamps
+            try {
+              const sentToday = await recordAccountSend(admin, selectedAccount.id, selectedAccount.emails_sent_today || 0, sendTimestamp);
+              // the database count also includes sends made by other runs at the same moment
+              selectedAccount.emails_sent_today = sentToday;
+            } catch (countErr) {
+              console.error('Failed to record mailbox send count after a successful send:', countErr);
+              selectedAccount.emails_sent_today = (selectedAccount.emails_sent_today || 0) + 1;
+            }
+
+            // Log the outbound message first: it is the record that this step went out,
+            // which the duplicate-send guard reads if the lead update below fails.
+            try {
+              await admin.from('messages').upsert(
+                {
+                  workspace_id: campaign.workspace_id,
+                  email_account_id: selectedAccount.id,
+                  campaign_id: campaign.id,
+                  campaign_lead_id: claimedLead.id,
+                  lead_id: claimedLead.lead_id,
+                  thread_key: threadKey,
+                  direction: 'outbound',
+                  from_email: selectedAccount.email,
+                  to_email: leadEmail,
+                  subject,
+                  body_html: body,
+                  body_text: body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+                  message_id: messageId,
+                  in_reply_to: inReplyTo || null,
+                  is_read: true,
+                  received_at: sendTimestamp,
+                },
+                { onConflict: 'email_account_id,message_id' }
+              );
+            } catch (msgErr) {
+              console.error('Failed to log outbound message in messages table:', msgErr);
+            }
+          }
 
           selectedAccount.consecutive_hard_bounces = 0;
-
-          // Update local memory cache for rotation candidates
-          // the database count also includes sends made by other runs at the same moment
-          selectedAccount.emails_sent_today = sentToday;
           selectedAccount.last_sent_at = sendTimestamp;
           selectedAccount.last_dispatched_at = sendTimestamp;
 
@@ -1436,100 +1478,83 @@ export async function runDispatchPass(
               referenceTime: now,
             });
 
-            await admin
-              .from('campaign_leads')
-              .update({
-                status: 'pending',
-                dispatch_lock_until: null,
-                current_step_order: nextStep.step_order,
-                next_send_at: nextSendAtDate.toISOString(),
-                assigned_account_id: selectedAccount.id,
-                root_message_id: claimedLead.root_message_id || messageId,
-                last_message_id: messageId,
-                thread_id: returnedThreadId,
-                last_subject: subject,
-                sent_at: sendTimestamp,
-                subsequence_id: null,
-                last_error: null,
-                retry_count: 0,
-                last_dispatch_error: null,
-                updated_at: sendTimestamp,
-              })
-              .eq('id', claimedLead.id);
+            await updateCampaignLeadAfterSend(admin, claimedLead.id, {
+              status: 'pending',
+              dispatch_lock_until: null,
+              current_step_order: nextStep.step_order,
+              next_send_at: nextSendAtDate.toISOString(),
+              assigned_account_id: selectedAccount.id,
+              root_message_id: claimedLead.root_message_id || messageId,
+              last_message_id: messageId,
+              thread_id: returnedThreadId,
+              last_subject: subject,
+              sent_at: sendTimestamp,
+              subsequence_id: null,
+              last_error: null,
+              retry_count: 0,
+              last_dispatch_error: null,
+              updated_at: sendTimestamp,
+            });
           } else {
             // Sequence completed
-            await admin
-              .from('campaign_leads')
-              .update({
-                status: 'sent',
-                dispatch_lock_until: null,
-                next_send_at: null,
-                assigned_account_id: selectedAccount.id,
-                root_message_id: claimedLead.root_message_id || messageId,
-                last_message_id: messageId,
-                thread_id: returnedThreadId,
-                last_subject: subject,
-                sent_at: sendTimestamp,
-                subsequence_id: null,
-                last_error: null,
-                retry_count: 0,
-                last_dispatch_error: null,
-                updated_at: sendTimestamp,
-              })
-              .eq('id', claimedLead.id);
+            await updateCampaignLeadAfterSend(admin, claimedLead.id, {
+              status: 'sent',
+              dispatch_lock_until: null,
+              next_send_at: null,
+              assigned_account_id: selectedAccount.id,
+              root_message_id: claimedLead.root_message_id || messageId,
+              last_message_id: messageId,
+              thread_id: returnedThreadId,
+              last_subject: subject,
+              sent_at: sendTimestamp,
+              subsequence_id: null,
+              last_error: null,
+              retry_count: 0,
+              last_dispatch_error: null,
+              updated_at: sendTimestamp,
+            });
           }
 
-          // Log outbound message into unified messages store for Unibox
-          const threadKey = claimedLead.root_message_id || messageId || returnedThreadId;
-          try {
-            await admin.from('messages').upsert(
-              {
-                workspace_id: campaign.workspace_id,
-                email_account_id: selectedAccount.id,
-                campaign_id: campaign.id,
-                campaign_lead_id: claimedLead.id,
-                lead_id: claimedLead.lead_id,
-                thread_key: threadKey,
-                direction: 'outbound',
-                from_email: selectedAccount.email,
-                to_email: leadEmail,
-                subject,
-                body_html: body,
-                body_text: body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
-                message_id: messageId,
-                in_reply_to: inReplyTo || null,
-                is_read: true,
-                received_at: sendTimestamp,
-              },
-              { onConflict: 'email_account_id,message_id' }
-            );
-          } catch (msgErr) {
-            console.error('Failed to log outbound message in messages table:', msgErr);
+          if (priorSend) {
+            result.skipped++;
+            result.details.push({
+              campaignId: campaign.id,
+              campaignName: campaign.name,
+              leadEmail,
+              action: 'skipped_already_sent',
+              reason: 'this step was already sent; moved the lead on without sending again',
+            });
+            continue;
           }
 
           result.sent++;
           campaignSentToday++;
-          await incrementMonthlySends(campaign.workspace_id, 1);
-          await recordSendAttempt({
-            workspaceId: campaign.workspace_id,
-            campaignId: campaign.id,
-            inboxId: selectedAccount.id,
-            messageId,
-            status: 'sent',
-            providerCode: '250 OK',
-            latencyMs: Date.now() - sendAttemptStartedAt,
-            scheduledAt: scheduledAtIso,
-            sentAt: sendTimestamp,
-            correlationId,
-          });
-          await recordJobEvent({
-            workspaceId: campaign.workspace_id,
-            queue: 'dispatch_worker',
-            jobId: claimedLead.id,
-            state: 'sent',
-            workerId: 'dispatch_worker',
-            correlationId,
-          });
+          try {
+            await incrementMonthlySends(campaign.workspace_id, 1);
+            await recordSendAttempt({
+              workspaceId: campaign.workspace_id,
+              campaignId: campaign.id,
+              inboxId: selectedAccount.id,
+              messageId,
+              status: 'sent',
+              providerCode: '250 OK',
+              latencyMs: Date.now() - sendAttemptStartedAt,
+              scheduledAt: scheduledAtIso,
+              sentAt: sendTimestamp,
+              correlationId,
+            });
+            await recordJobEvent({
+              workspaceId: campaign.workspace_id,
+              queue: 'dispatch_worker',
+              jobId: claimedLead.id,
+              state: 'sent',
+              workerId: 'dispatch_worker',
+              correlationId,
+            });
+          } catch (bookkeepingErr) {
+            // The email went out; a usage or log write failing must not mark it as failed.
+            console.error('[dispatch] bookkeeping after send failed:', bookkeepingErr);
+          }
           logger.info({
             service: 'dispatch',
             action: 'email_sent',
@@ -1901,4 +1926,59 @@ export async function recordAccountSend(
     })
     .eq('id', accountId);
   return knownCount + 1;
+}
+
+type DispatchDb = { from: (t: string) => any };
+
+/**
+ * Finds an outbound email that an earlier dispatch run already sent for this lead's
+ * current step but never recorded on the lead (the lead update failed after the send).
+ * A dispatch email for this step was logged after the lead's last recorded send, by no
+ * teammate, and replies to the same message this step would reply to.
+ * Returns null when nothing was found or the lookup itself failed (send as normal).
+ */
+export async function findPriorDispatchSend(
+  admin: DispatchDb,
+  claimedLead: { id: string; sent_at?: string | null; created_at?: string | null },
+  expectedInReplyTo: string | null
+): Promise<{ message_id: string | null; received_at: string } | null> {
+  const since = claimedLead.sent_at || claimedLead.created_at || null;
+  try {
+    let q = admin
+      .from('messages')
+      .select('message_id, received_at, in_reply_to, sent_by_user_id')
+      .eq('campaign_lead_id', claimedLead.id)
+      .eq('direction', 'outbound')
+      .is('sent_by_user_id', null);
+    if (since) q = q.gt('received_at', since);
+    const { data, error } = await q.order('received_at', { ascending: false }).limit(5);
+    if (error || !Array.isArray(data)) return null;
+    const hit = data.find((m: any) => (m?.in_reply_to || null) === (expectedInReplyTo || null) && m?.received_at);
+    return hit ? { message_id: hit.message_id || null, received_at: hit.received_at } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Moves a lead on after its email went out. Checks the result and retries, because a
+ * silent failure here leaves the lead due again and it would get the same email twice.
+ */
+export async function updateCampaignLeadAfterSend(
+  admin: DispatchDb,
+  campaignLeadId: string,
+  patch: Record<string, unknown>,
+  attempts = 3
+): Promise<boolean> {
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      const res = await admin.from('campaign_leads').update(patch).eq('id', campaignLeadId);
+      if (!res?.error) return true;
+      console.error(`[dispatch] lead update after send failed (try ${i}/${attempts}):`, res.error?.message);
+    } catch (err: any) {
+      console.error(`[dispatch] lead update after send threw (try ${i}/${attempts}):`, err?.message || err);
+    }
+    if (i < attempts) await new Promise((r) => setTimeout(r, 200 * i));
+  }
+  return false;
 }
