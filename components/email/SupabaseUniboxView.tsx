@@ -1648,7 +1648,7 @@ export function SupabaseUniboxView({
                     </div>
                   </PopoverContent>
                 </Popover>
-                <ScalePodsTooltip content="Sync replies now (max 1 per 20s)" side="right">
+                <ScalePodsTooltip content="Check for new replies now (you can do this every 20 seconds)" side="right">
                   <button
                     type="button"
                     onClick={handleSyncNow}
@@ -1820,14 +1820,14 @@ export function SupabaseUniboxView({
           <div className="grid grid-cols-4 gap-1 px-2.5 py-2 border-b border-line bg-canvas/50">
             {(
               [
-                { id: 'needs_attention', label: 'Attention', count: viewCounts.needs_attention },
-                { id: 'replies', label: 'Replies', count: viewCounts.replies },
-                { id: 'all', label: 'All mail', count: viewCounts.all },
-                { id: 'sent_no_reply', label: 'Sent', count: viewCounts.sent_no_reply },
+                { id: 'needs_attention', label: 'Attention', count: viewCounts.needs_attention, help: 'Conversations worth your time now: unread replies, replies with an AI draft waiting, and people marked Interested or Meeting booked.' },
+                { id: 'replies', label: 'Replies', count: viewCounts.replies, help: 'Every conversation where the person has written back at least once.' },
+                { id: 'all', label: 'All mail', count: viewCounts.all, help: 'Every conversation, including ones with no reply yet.' },
+                { id: 'sent_no_reply', label: 'Sent', count: viewCounts.sent_no_reply, help: 'Emails you sent that have not had a reply yet.' },
               ] as const
             ).map((v) => (
+              <ScalePodsTooltip key={v.id} content={v.help} side="bottom">
               <button
-                key={v.id}
                 type="button"
                 onClick={() => setPrimaryView(v.id)}
                 className={`px-1.5 py-1 rounded-md text-[10.5px] font-medium transition-colors flex items-center justify-center gap-1 truncate ${
@@ -1839,6 +1839,7 @@ export function SupabaseUniboxView({
                 <span className="truncate">{v.label}</span>
                 <span className="text-[9.5px] font-mono opacity-80 tabular-nums">{v.count}</span>
               </button>
+              </ScalePodsTooltip>
             ))}
           </div>
           {/* Channel Tab + Quick Filter/Sort Controls */}
@@ -1951,7 +1952,7 @@ export function SupabaseUniboxView({
                   <div className="space-y-1.5 pt-1 border-t border-tint/[0.08]">
                     {[
                       { label: 'Unread only', checked: unreadOnlyToggle, toggle: () => setUnreadOnlyToggle((v) => !v) },
-                      { label: 'Has AI Copilot Draft', checked: hasAiDraftOnly, toggle: () => setHasAiDraftOnly((v) => !v) },
+                      { label: 'Has an AI draft ready', checked: hasAiDraftOnly, toggle: () => setHasAiDraftOnly((v) => !v) },
                       { label: 'Starred only', checked: starredOnly, toggle: () => setStarredOnly((v) => !v) },
                     ].map((t) => (
                       <button
@@ -1985,7 +1986,7 @@ export function SupabaseUniboxView({
                   {[
                     { value: 'newest', label: 'Newest first' },
                     { value: 'oldest', label: 'Oldest first' },
-                    { value: 'highest_confidence', label: 'Highest AI Confidence' },
+                    { value: 'highest_confidence', label: 'Most confident AI sort first' },
                     { value: 'unread_first', label: 'Unread first' },
                   ].map((opt) => (
                     <button
