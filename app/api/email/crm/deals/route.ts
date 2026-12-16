@@ -4,6 +4,8 @@ import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { requirePlanFeature } from '@/lib/email/billing/quotas';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
+import { orIlikeContains } from '@/lib/email/postgrest-filter';
+import { fetchAllRows } from '@/lib/email/chunked-supabase';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,6 +55,12 @@ export async function GET(request: NextRequest) {
       dealsQuery = dealsQuery.order('value_cents', { ascending: true }).order('updated_at', { ascending: false });
     } else {
       dealsQuery = dealsQuery.order('updated_at', { ascending: false });
+    }
+
+    // Search in the database: filtering after .limit(500) only ever searched the
+    // 500 most recent deals.
+    if (search) {
+      dealsQuery = dealsQuery.or(orIlikeContains(['title', 'company', 'contact_name', 'contact_email'], search));
     }
 
     dealsQuery = dealsQuery.limit(500);
@@ -228,10 +236,12 @@ export async function POST(request: NextRequest) {
           .in('crm_status', qualifiedStatuses)
           .order('updated_at', { ascending: false })
           .limit(200),
-        admin
-          .from('crm_deals')
-          .select('lead_id, campaign_lead_id, contact_email')
-          .eq('workspace_id', workspace.id),
+        // Paged: with more than 1,000 deals a single select missed some, and the
+        // import created duplicate deals for them.
+        fetchAllRows(
+          () => admin.from('crm_deals').select('id, lead_id, campaign_lead_id, contact_email').eq('workspace_id', workspace.id),
+          { maxRows: 200_000 }
+        ).then((r) => ({ data: r.rows })),
       ]);
 
       if (clErr) {

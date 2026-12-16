@@ -58,15 +58,17 @@ export async function writeInChunks<TRow, TOut = void>(
  */
 export async function fetchAllRows<TRow = any>(
   makeQuery: () => any,
-  options: { pageSize?: number; maxRows?: number; orderColumn?: string } = {}
+  options: { pageSize?: number; maxRows?: number; orderColumn?: string | null } = {}
 ): Promise<{ rows: TRow[]; truncated: boolean; error: any | null }> {
   const pageSize = Math.max(1, options.pageSize ?? 1000);
   const maxRows = Math.max(pageSize, options.maxRows ?? 100_000);
-  const orderColumn = options.orderColumn ?? 'id';
+  // null: the caller's builder already sets a stable order (it must end in a unique column).
+  const orderColumn = options.orderColumn === undefined ? 'id' : options.orderColumn;
   const rows: TRow[] = [];
   for (let from = 0; from < maxRows; from += pageSize) {
     const to = Math.min(from + pageSize, maxRows) - 1;
-    const { data, error } = await makeQuery().order(orderColumn, { ascending: true }).range(from, to);
+    const base = orderColumn ? makeQuery().order(orderColumn, { ascending: true }) : makeQuery();
+    const { data, error } = await base.range(from, to);
     if (error) return { rows, truncated: false, error };
     const page = (data || []) as TRow[];
     rows.push(...page);
