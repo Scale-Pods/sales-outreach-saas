@@ -10,6 +10,16 @@ export const HEALTH_DEGRADED_MAX_AGE_SECONDS = 15 * 60;
 const DEAD_MANS_SWITCH_LOCK_KEY = 'scalepods_dead_mans_switch_alert';
 const DEAD_MANS_SWITCH_COOLDOWN_SEC = 3600;
 
+/**
+ * Lock TTL for the global send tick. It must outlive the longest possible run
+ * (the platform kills the function at maxDuration), otherwise a slow tick's lock
+ * expires mid-run and a second tick starts dispatching the same leads.
+ */
+export function computeTickLockTtlSeconds(maxDurationSec: number = 300): number {
+  const safeMax = Number.isFinite(maxDurationSec) && maxDurationSec > 0 ? Math.ceil(maxDurationSec) : 300;
+  return safeMax + 15;
+}
+
 export function computeTickBudgetMs(
   rawEnvBudget: string | undefined = process.env.EMAIL_TICK_BUDGET_MS,
   maxDurationSec: number = 300
