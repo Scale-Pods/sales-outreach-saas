@@ -867,8 +867,8 @@ export function SupabaseCrmView() {
       )}
 
       {/* CRM Sub-Navigation + Revenue KPI Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-tint/[0.08] pb-3 min-w-0">
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line min-w-0">
+        <div className="flex flex-wrap items-end gap-5 min-w-0">
           {[
             { id: 'opportunities', label: 'Opportunities', icon: Briefcase, count: summary.total_deals },
             { id: 'tasks', label: 'Tasks', icon: CheckSquare, count: summary.open_tasks },
@@ -881,15 +881,15 @@ export function SupabaseCrmView() {
                 key={tab.id}
                 type="button"
                 onClick={() => setCrmSubTab(tab.id as any)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors tabular-nums ${
+                className={`-mb-px pb-2.5 pt-1 border-b-2 text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors tabular-nums ${
                   active
-                    ? 'bg-brand/20 text-brand border border-brand/40'
-                    : 'text-fg-3 hover:text-fg hover:bg-tint/[0.04] border border-transparent'
+                    ? 'border-brand text-fg'
+                    : 'border-transparent text-fg-3 hover:text-fg'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className={`w-3.5 h-3.5 ${active ? 'text-brand' : ''}`} />
                 <span>{tab.label}</span>
-                <span className="px-1.5 py-0.2 rounded-full bg-tint/[0.07] text-[10px] font-mono tabular-nums">
+                <span className="text-[11px] text-fg-3 tabular-nums">
                   {tab.count}
                 </span>
               </button>
@@ -897,16 +897,16 @@ export function SupabaseCrmView() {
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pb-2.5 text-xs tabular-nums">
           <div className="flex items-center gap-1.5 text-fg-3">
             <DollarSign className="w-3.5 h-3.5 text-brand shrink-0" />
-            <span>Pipeline:</span>
-            <span className="font-mono font-semibold text-fg">{formatCurrency(summary.open_pipeline_cents)}</span>
+            <span>Pipeline</span>
+            <span className="font-semibold text-fg">{formatCurrency(summary.open_pipeline_cents)}</span>
           </div>
           <div className="flex items-center gap-1.5 text-fg-3">
             <TrendingUp className="w-3.5 h-3.5 text-brand shrink-0" />
-            <span>Weighted:</span>
-            <span className="font-mono font-semibold text-brand">{formatCurrency(summary.weighted_forecast_cents)}</span>
+            <span>Weighted</span>
+            <span className="font-semibold text-brand">{formatCurrency(summary.weighted_forecast_cents)}</span>
             <InfoHoverCard
               ariaLabel="What the weighted forecast means"
               title="Weighted forecast"
@@ -915,11 +915,11 @@ export function SupabaseCrmView() {
           </div>
           <div className="flex items-center gap-1.5 text-fg-3">
             <Trophy className="w-3.5 h-3.5 text-success shrink-0" />
-            <span>Win Rate:</span>
+            <span>Win rate</span>
             {summary.win_rate === null ? (
-              <span className="font-mono text-fg-3">-</span>
+              <span className="text-fg-3">-</span>
             ) : (
-              <span className="font-mono font-semibold text-success">{summary.win_rate}%</span>
+              <span className="font-semibold text-success">{summary.win_rate}%</span>
             )}
             <span className="text-fg-3">({formatCurrency(summary.won_value_cents)})</span>
             <InfoHoverCard
@@ -1122,13 +1122,13 @@ export function SupabaseCrmView() {
                       <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold border ${stage.accent}`}>
                         {stage.label}
                       </span>
-                      <div className="mt-1 text-[11px] font-mono text-fg-3 tabular-nums">
+                      <div className="mt-1 text-[11px] text-fg-3 tabular-nums">
                         {formatCurrency(stageTotal)}
                       </div>
                     </div>
                     <div className="text-right tabular-nums">
-                      <div className="text-[11px] font-mono text-fg-2">{stageDeals.length}</div>
-                      <div className="text-[10px] font-mono text-fg-3">{stagePct}%</div>
+                      <div className="text-[11px] font-medium text-fg-2 tabular-nums">{stageDeals.length}</div>
+                      <div className="text-[10px] text-fg-3 tabular-nums">{stagePct}%</div>
                     </div>
                   </div>
 
@@ -1150,7 +1150,7 @@ export function SupabaseCrmView() {
                             {isRotting && (
                               <span
                                 title={staleExplanation(daysInStage)}
-                                className="shrink-0 px-1.5 py-0.5 rounded bg-warning/10 border border-warning/30 text-[9px] font-mono text-warning tabular-nums"
+                                className="shrink-0 px-1.5 py-0.5 rounded bg-warning/10 border border-warning/30 text-[10px] font-medium text-warning tabular-nums"
                               >
                                 {daysInStage}d stale
                               </span>
@@ -1173,7 +1173,7 @@ export function SupabaseCrmView() {
                                   {deal.open_tasks_count}
                                 </span>
                               )}
-                              <span className="text-[10px] font-mono text-fg-3" title={`${daysInStage} days since anything happened on this deal`}>{daysInStage}d</span>
+                              <span className="text-[10px] text-fg-3 tabular-nums" title={`${daysInStage} days since anything happened on this deal`}>{daysInStage}d</span>
                             </div>
                           </div>
                         </div>
@@ -1495,7 +1495,7 @@ export function SupabaseCrmView() {
 
           {/* Floating Multi-Select Bulk Action Bar */}
           {selectedLeadIds.length > 0 && (
-            <div className="sticky bottom-3 z-30 w-fit max-w-full mx-auto px-3.5 py-2.5 rounded-xl bg-surface-2/95 backdrop-blur border border-tint/[0.14] shadow-2xl flex flex-wrap items-center gap-2 text-xs">
+            <div className="sticky bottom-3 z-30 w-fit max-w-full mx-auto px-3.5 py-2.5 rounded-xl bg-surface-2/95 backdrop-blur border border-line shadow-xl flex flex-wrap items-center gap-2 text-xs">
               <span className="font-semibold text-fg tabular-nums pr-1">
                 {selectedLeadIds.length} selected
               </span>
@@ -1587,7 +1587,7 @@ export function SupabaseCrmView() {
         <div className="fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleCreateDeal}
-            className="w-full max-w-md rounded-2xl bg-surface border border-tint/[0.12] p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md rounded-xl bg-surface border border-line p-5 space-y-4 shadow-xl"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-fg">Create New CRM Deal</h3>
@@ -1712,7 +1712,7 @@ export function SupabaseCrmView() {
       {/* 360° Lead & Opportunity Modal (Portal to document.body) */}
       {activeDealId && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
-          <div className="w-full max-w-5xl max-h-[90vh] rounded-2xl bg-surface border border-tint/[0.12] flex flex-col overflow-hidden shadow-2xl">
+          <div className="w-full max-w-5xl max-h-[90vh] rounded-xl bg-surface border border-line flex flex-col overflow-hidden shadow-xl">
             {/* Modal Header */}
             <div className="px-5 py-3.5 border-b border-tint/[0.08] flex items-center justify-between gap-3 bg-surface">
               <div className="min-w-0">

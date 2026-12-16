@@ -49,10 +49,10 @@ export interface ContactDrawerProps {
 const UNASSIGNED_SENTINEL = '__unassigned__';
 
 const CRM_STAGE_OPTIONS = [
-  { value: 'lead', label: 'Lead', dot: 'bg-zinc-400' },
+  { value: 'lead', label: 'Lead', dot: 'bg-fg-3' },
   { value: 'interested', label: 'Interested', dot: 'bg-emerald-400' },
-  { value: 'meeting_booked', label: 'Meeting Booked', dot: 'bg-blue-400' },
-  { value: 'meeting_completed', label: 'Meeting Completed', dot: 'bg-indigo-400' },
+  { value: 'meeting_booked', label: 'Meeting Booked', dot: 'bg-brand' },
+  { value: 'meeting_completed', label: 'Meeting Completed', dot: 'bg-violet2' },
   { value: 'proposal_sent', label: 'Proposal Sent', dot: 'bg-violet-400' },
   { value: 'won', label: 'Won', dot: 'bg-emerald-500' },
   { value: 'lost', label: 'Lost', dot: 'bg-rose-400' },
@@ -383,7 +383,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
         aria-modal="true"
         aria-label="Contact 360 Drawer"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl h-full bg-surface border-l border-tint/[0.08] shadow-2xl flex flex-col overflow-hidden animate-drawer-in"
+        className="w-full max-w-2xl h-full bg-surface border-l border-line shadow-xl flex flex-col overflow-hidden animate-drawer-in"
       >
         {/* Top Sticky CRM Header */}
         <div className="px-5 pt-5 pb-3 border-b border-tint/[0.08] bg-surface shrink-0 space-y-3.5">
@@ -406,7 +406,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                     </span>
                   )}
                   {contact?.icp_fit_score !== null && contact?.icp_fit_score !== undefined && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums bg-brand/15 text-brand border border-brand/30">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-medium tabular-nums bg-brand/10 text-brand">
                       ICP {contact.icp_fit_score}
                     </span>
                   )}
@@ -426,7 +426,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 {contact?.email && (
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <div className="inline-flex items-center gap-1 min-w-0">
-                      <span className="text-xs font-mono text-fg-2 truncate">{contact.email}</span>
+                      <span className="text-xs text-fg-2 truncate">{contact.email}</span>
                       <button
                         type="button"
                         onClick={() => {
@@ -441,7 +441,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                       </button>
                     </div>
                     {phone && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-mono text-fg-3">
+                      <span className="inline-flex items-center gap-1 text-[11px] text-fg-3 tabular-nums">
                         <Phone className="w-3 h-3 text-fg-3" />
                         {phone}
                       </span>
@@ -601,7 +601,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 >
                   <span>{tab.label}</span>
                   {typeof tab.count === 'number' && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-tint/[0.06] text-[10px] font-mono tabular-nums text-fg-2">
+                    <span className="px-1.5 py-0.2 rounded-full bg-tint/[0.06] text-[10px] tabular-nums text-fg-2">
                       {tab.count}
                     </span>
                   )}
@@ -660,7 +660,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                       <SelectTrigger className="h-9 w-full min-w-0 truncate bg-surface border-tint/[0.08] text-xs text-fg">
                         <SelectValue placeholder="Select stage" />
                       </SelectTrigger>
-                      <SelectContent className="z-[95] bg-surface text-fg border border-tint/[0.08] shadow-2xl">
+                      <SelectContent className="z-[95] bg-surface text-fg border border-line shadow-xl">
                         {CRM_STAGE_OPTIONS.map((opt) => (
                           <SelectItem key={opt.value} value={opt.value}>
                             <span className="inline-flex items-center gap-2">
@@ -687,7 +687,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         <User className="w-3.5 h-3.5 text-fg-3 mr-1.5 shrink-0" />
                         <SelectValue placeholder="Unassigned" />
                       </SelectTrigger>
-                      <SelectContent className="z-[95] bg-surface text-fg border border-tint/[0.08] shadow-2xl">
+                      <SelectContent className="z-[95] bg-surface text-fg border border-line shadow-xl">
                         <SelectItem value={UNASSIGNED_SENTINEL}>Unassigned</SelectItem>
                         {teamMembers.map((m) => (
                           <SelectItem key={m.user_id} value={m.user_id}>
@@ -1016,7 +1016,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                           </span>
                         </label>
                         {task.due_at && (
-                          <span className="text-[11px] font-mono tabular-nums text-fg-3 shrink-0">
+                          <span className="text-[11px] tabular-nums text-fg-3 shrink-0">
                             {new Date(task.due_at).toLocaleDateString()}
                           </span>
                         )}
@@ -1093,7 +1093,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                               </span>
                             </div>
                           </div>
-                          <span className="text-[10px] text-fg-3 font-mono tabular-nums shrink-0 inline-flex items-center gap-1">
+                          <span className="text-[10px] text-fg-3 tabular-nums shrink-0 inline-flex items-center gap-1">
                             <Clock className="w-2.5 h-2.5" />
                             {new Date(item.timestamp).toLocaleDateString()}
                           </span>
