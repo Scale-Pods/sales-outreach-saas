@@ -1,3 +1,4 @@
+import { parseDueAt } from '@/lib/email/crm-staleness';
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
@@ -45,8 +46,12 @@ export async function PATCH(
     if (typeof body.title === 'string' && body.title.trim()) {
       updatePayload.title = body.title.trim().slice(0, 240);
     }
-    if (body.due_at !== undefined) {
-      updatePayload.due_at = body.due_at || null;
+    const dueAt = parseDueAt(body.due_at);
+    if (dueAt === 'invalid') {
+      return NextResponse.json({ success: false, error: 'Due date is not a valid date' }, { status: 400 });
+    }
+    if (dueAt !== undefined) {
+      updatePayload.due_at = dueAt;
     }
 
     const { data: task, error: updErr } = await admin
@@ -71,6 +76,14 @@ export async function PATCH(
           ? `Completed task: "${task.title}"`
           : `Reopened task: "${task.title}"`,
       });
+      if (existing.deal_id) {
+        // Finishing or reopening a task counts as activity on the deal.
+        await admin
+          .from('crm_deals')
+          .update({ updated_at: nowIso })
+          .eq('id', existing.deal_id)
+          .eq('workspace_id', workspace.id);
+      }
     }
 
     return NextResponse.json({ success: true, task });

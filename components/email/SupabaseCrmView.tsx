@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { dealIdleDays, isDealStale, staleExplanation } from '@/lib/email/crm-staleness';
 import { createPortal } from 'react-dom';
 import {
   Briefcase,
@@ -1133,11 +1134,8 @@ export function SupabaseCrmView() {
 
                   <div className="space-y-2 flex-1">
                     {stageDeals.map((deal) => {
-                      const daysInStage = Math.max(
-                        0,
-                        Math.floor((Date.now() - new Date(deal.updated_at || deal.created_at).getTime()) / 86400_000)
-                      );
-                      const isRotting = !['won', 'lost'].includes(deal.stage) && daysInStage >= 7;
+                      const daysInStage = dealIdleDays(deal);
+                      const isRotting = isDealStale(deal);
                       return (
                         <div
                           key={deal.id}
@@ -1151,7 +1149,7 @@ export function SupabaseCrmView() {
                             <div className="text-xs font-semibold text-fg line-clamp-2">{deal.title}</div>
                             {isRotting && (
                               <span
-                                title={`No activity for ${daysInStage} days`}
+                                title={staleExplanation(daysInStage)}
                                 className="shrink-0 px-1.5 py-0.5 rounded bg-warning/10 border border-amber-500/30 text-[9px] font-mono text-warning tabular-nums"
                               >
                                 {daysInStage}d stale
@@ -1175,7 +1173,7 @@ export function SupabaseCrmView() {
                                   {deal.open_tasks_count}
                                 </span>
                               )}
-                              <span className="text-[10px] font-mono text-fg-3">{daysInStage}d</span>
+                              <span className="text-[10px] font-mono text-fg-3" title={`${daysInStage} days since anything happened on this deal`}>{daysInStage}d</span>
                             </div>
                           </div>
                         </div>
