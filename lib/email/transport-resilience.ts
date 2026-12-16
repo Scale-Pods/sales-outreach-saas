@@ -86,6 +86,7 @@ export function classifyTransportError(err: any): TransportErrorCategory {
 
   // 1. Permanent OAuth / SMTP / IMAP auth failures (must reconnect)
   if (
+    err?.code === 'MAIL_HOST_BLOCKED' ||
     err?.name === 'GoogleReconnectRequiredError' ||
     err?.code === 'needs_reconnect' ||
     dataErr === 'invalid_grant' ||

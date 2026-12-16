@@ -6,6 +6,7 @@ import {
   resolveImapTransportSecurity,
   resolveSmtpTransportSecurity,
 } from './provider-presets';
+import { assertSafeMailServerHost, mailTlsRejectUnauthorized, validateMailServerHost } from './ssrf';
 
 export {
   formatTransportError,
@@ -38,7 +39,7 @@ export function createSafeImapClient(opts: {
       pass: opts.pass.trim(),
     },
     tls: {
-      rejectUnauthorized: false,
+      rejectUnauthorized: mailTlsRejectUnauthorized(),
     },
     clientInfo: {
       name: 'ScalePods-Outreach',
@@ -72,6 +73,11 @@ export async function verifySmtpCredentials({
   const cleanHost = host.trim();
   const { secure, requireTLS } = resolveSmtpTransportSecurity(port);
 
+  const hostCheck = await validateMailServerHost(cleanHost, port);
+  if (!hostCheck.safe) {
+    return { valid: false, error: hostCheck.error };
+  }
+
   const transporter = nodemailer.createTransport({
     host: cleanHost,
     port,
@@ -82,7 +88,7 @@ export async function verifySmtpCredentials({
       pass: cleanPassword,
     },
     tls: {
-      rejectUnauthorized: false, // Permit self-signed internal corporate test certs if needed
+      rejectUnauthorized: mailTlsRejectUnauthorized(),
     },
     connectionTimeout: 10_000,
     greetingTimeout: 12_000,
@@ -118,6 +124,11 @@ export async function verifyImapCredentials({
   const cleanHost = host.trim();
   const resolvedSecure =
     secure !== undefined ? secure : resolveImapTransportSecurity(port).secure;
+
+  const hostCheck = await validateMailServerHost(cleanHost, port);
+  if (!hostCheck.safe) {
+    return { valid: false, error: hostCheck.error };
+  }
 
   const client = createSafeImapClient({
     host: cleanHost,
@@ -176,6 +187,7 @@ export async function sendEmailViaSmtp({
   const pass = (account.smtp_password || account.app_password || '').trim();
   const host = account.smtp_host || 'smtp.gmail.com';
   const port = account.smtp_port || 465;
+  await assertSafeMailServerHost(host, port);
 
   if (!pass) {
     throw new Error('No SMTP password configured for this account.');
@@ -192,7 +204,7 @@ export async function sendEmailViaSmtp({
       pass,
     },
     tls: {
-      rejectUnauthorized: false,
+      rejectUnauthorized: mailTlsRejectUnauthorized(),
     },
     connectionTimeout: 10_000,
     greetingTimeout: 12_000,
@@ -247,6 +259,7 @@ export async function listInboxViaImap({
   if (!pass) {
     throw new Error('No IMAP password configured for this account.');
   }
+  await assertSafeMailServerHost(host, port);
 
   const client = createSafeImapClient({
     host,
@@ -330,6 +343,7 @@ export async function getMessageDetailsViaImap({
   const port = account.imap_port || 993;
 
   if (!pass) return null;
+  await assertSafeMailServerHost(host, port);
 
   const client = createSafeImapClient({
     host,

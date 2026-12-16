@@ -55,6 +55,7 @@ import {
   isPlatformSystemMailer,
 } from './reply-suppression';
 import { classifyUniboxMessage } from './decision-engine';
+import { assertSafeMailServerHost } from './ssrf';
 import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
 import { logger } from './logger';
 import { recordConnectionEvent, recordJobEvent } from './ops-telemetry';
@@ -1674,6 +1675,7 @@ export async function runSupabaseReplySync(options?: {
           const imapPass = internalAccount.imap_password || internalAccount.app_password;
 
           if (imapUser && imapPass) {
+            await assertSafeMailServerHost(imapHost, imapPort);
             const client = createSafeImapClient({
               host: imapHost,
               port: imapPort,
