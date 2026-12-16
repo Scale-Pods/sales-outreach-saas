@@ -867,13 +867,13 @@ export function SupabaseLeadsCrmView() {
                 </button>
 
                 <span
-                  className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#141821] border border-white/[0.08] text-[11px] text-zinc-300 tabular-nums"
+                  className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-[11px] text-fg-2 tabular-nums"
                   title="Unified Workspace Credits: 0.5 cr per new email check; 30-day cached leads are free"
                 >
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span>0.5 cr / new email · cached free</span>
                   {creditBalance !== null && (
-                    <span className="font-mono font-semibold text-white">
+                    <span className="font-mono font-semibold text-fg">
                       · {creditBalance.toFixed(2)} cr
                     </span>
                   )}
@@ -1048,7 +1048,7 @@ export function SupabaseLeadsCrmView() {
               <button
                 type="button"
                 onClick={() => setCreditShortfall(null)}
-                className="text-rose-300 hover:text-white px-1.5 py-1"
+                className="text-danger hover:text-fg px-1.5 py-1"
                 aria-label="Dismiss credit warning"
               >
                 Dismiss

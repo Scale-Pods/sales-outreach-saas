@@ -662,7 +662,7 @@ export function AccountDetailsDrawer({
                             className={`w-full p-2.5 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-60 disabled:cursor-not-allowed ${
                               isSelected
                                 ? 'bg-blue-600/10 border-blue-500/50 text-fg'
-                                : 'bg-surface-2 border-line text-fg-2 hover:border-white/[0.16]'
+                                : 'bg-surface-2 border-line text-fg-2 hover:border-tint/[0.16]'
                             }`}
                           >
                             <div id={labelId} className="text-xs font-semibold">

@@ -853,7 +853,7 @@ export function LeadImportModal({
                     Load Sheet
                   </button>
                 </div>
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-[11px] text-fg-3">
                   In Google Sheets: Share &rarr; General access &rarr; Anyone with the link (Viewer)
                 </p>
 
@@ -864,7 +864,7 @@ export function LeadImportModal({
                   >
                     <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                     <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="font-semibold text-rose-300">Could not load Google Sheet</div>
+                      <div className="font-semibold text-danger">Could not load Google Sheet</div>
                       <div className="leading-relaxed">{parseError}</div>
                     </div>
                   </div>

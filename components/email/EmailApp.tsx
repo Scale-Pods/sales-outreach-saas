@@ -892,13 +892,13 @@ function DashboardContent() {
         {/* View Content Renderer with Tab Error Boundary & Smooth Page Transition */}
         <main className="flex-1 p-4 sm:p-6 pb-24 overflow-y-auto overflow-x-hidden min-w-0">
           {deepLinkWorkspaceState === 'switching' ? (
-            <div className="max-w-lg mx-auto my-12 rounded-xl border border-white/[0.08] bg-[#141821] p-6 text-center space-y-3">
+            <div className="max-w-lg mx-auto my-12 rounded-xl border border-tint/[0.08] bg-surface p-6 text-center space-y-3">
               <Loader2 className="h-6 w-6 animate-spin text-primary mx-auto" />
               <p className="text-sm font-medium text-fg">Switching to workspace...</p>
               <p className="text-xs text-fg-3">Aligning your active workspace before opening this conversation.</p>
             </div>
           ) : deepLinkWorkspaceState === 'no_access' ? (
-            <div className="max-w-lg mx-auto my-12 rounded-xl border border-white/[0.08] bg-[#141821] p-6 text-center space-y-3">
+            <div className="max-w-lg mx-auto my-12 rounded-xl border border-tint/[0.08] bg-surface p-6 text-center space-y-3">
               <Shield className="h-6 w-6 text-danger mx-auto" />
               <p className="text-sm font-semibold text-fg">No access to workspace</p>
               <p className="text-xs text-fg-3">
@@ -912,7 +912,7 @@ function DashboardContent() {
                   setDeepLinkWorkspaceState('ready');
                   setDeepLinkBlockedWorkspaceId('');
                 }}
-                className="mt-2 inline-flex items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-fg hover:bg-white/[0.1] transition-colors"
+                className="mt-2 inline-flex items-center justify-center rounded-lg border border-tint/[0.08] bg-tint/[0.06] px-3.5 py-2 text-xs font-medium text-fg hover:bg-tint/[0.1] transition-colors"
               >
                 Return to active workspace
               </button>

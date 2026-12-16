@@ -1867,7 +1867,7 @@ export function SupabaseEmailAccountsView({
                 <div className="space-y-3">
                   {/* One-click Provider Presets */}
                   <div className="space-y-1.5">
-                    <span className="block text-[10px] font-medium uppercase tracking-wider text-[#9ca3af]">
+                    <span className="block text-[10px] font-medium uppercase tracking-wider text-fg-3">
                       Quick Provider Presets
                     </span>
                     <div className="flex flex-wrap gap-1.5">
@@ -1882,8 +1882,8 @@ export function SupabaseEmailAccountsView({
                             onClick={() => applyProviderPreset(preset)}
                             className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors ${
                               isActive
-                                ? 'bg-blue-600/20 border-blue-500/50 text-blue-300'
-                                : 'bg-[#0a0b0d] border-[#1e222b] text-[#9ca3af] hover:text-white hover:border-[#2c313a]'
+                                ? 'bg-blue-600/20 border-blue-500/50 text-brand'
+                                : 'bg-surface-2 border-tint/[0.08] text-fg-3 hover:text-fg hover:border-tint/[0.16]'
                             }`}
                           >
                             {preset.label}
@@ -2033,13 +2033,13 @@ export function SupabaseEmailAccountsView({
 
                     {formImapEnabled ? (
                       <>
-                        <div className="flex items-center justify-between text-[10px] text-[#9ca3af]">
+                        <div className="flex items-center justify-between text-[10px] text-fg-3">
                           <span>Incoming sync security</span>
                           <span
                             className={`px-1.5 py-0.5 rounded font-mono border tabular-nums ${
                               formImapPort === 993
-                                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                                : 'bg-blue-500/10 border-blue-500/30 text-blue-300'
+                                ? 'bg-emerald-500/10 border-emerald-500/30 text-success'
+                                : 'bg-blue-500/10 border-blue-500/30 text-brand'
                             }`}
                           >
                             {resolveImapTransportSecurity(formImapPort).modeLabel}

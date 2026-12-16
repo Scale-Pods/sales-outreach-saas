@@ -287,7 +287,7 @@ export function WorkspaceNotificationsSection({
       return {
         state: 'failing' as const,
         label: 'Failing',
-        cls: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+        cls: 'border-rose-500/40 bg-rose-500/15 text-danger',
         tooltip: `Active provider: ${mailerHealth.active_provider}. Failures (24h): ${mailerHealth.failures_24h}.`,
       };
     }
@@ -295,14 +295,14 @@ export function WorkspaceNotificationsSection({
       return {
         state: 'backup' as const,
         label: 'Using backup provider',
-        cls: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
+        cls: 'border-amber-500/40 bg-amber-500/10 text-warning',
         tooltip: `Primary transport failed over recently (active: ${mailerHealth.active_provider}, failures 24h: ${mailerHealth.failures_24h}).`,
       };
     }
     return {
       state: 'healthy' as const,
       label: 'Healthy',
-      cls: 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300',
+      cls: 'border-emerald-500/35 bg-emerald-500/10 text-success',
       tooltip: `Primary mailer active (${mailerHealth.active_provider}). 0 failures in last 24h.`,
     };
   }, [mailerHealth]);

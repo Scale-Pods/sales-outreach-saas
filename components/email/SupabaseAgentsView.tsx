@@ -1122,7 +1122,7 @@ export function SupabaseAgentsView() {
                 {/* Audience & Cost Guard */}
                 <section
                   aria-labelledby="agent-audience-heading"
-                  className="p-4 rounded-xl border border-white/[0.08] bg-surface space-y-3.5 min-w-0"
+                  className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3.5 min-w-0"
                 >
                   <div
                     id="agent-audience-heading"
@@ -1194,7 +1194,7 @@ export function SupabaseAgentsView() {
                           className={`w-full p-3 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                             isSelected
                               ? 'bg-blue-600/10 border-blue-500/50 text-fg'
-                              : 'bg-surface-2 border-white/[0.08] text-fg-2 hover:border-white/[0.16]'
+                              : 'bg-surface-2 border-tint/[0.08] text-fg-2 hover:border-tint/[0.16]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -1229,7 +1229,7 @@ export function SupabaseAgentsView() {
                       : 'including fresh inbound threads'}
                   </div>
 
-                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-surface-2 border border-white/[0.08]">
+                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-surface-2 border border-tint/[0.08]">
                     <span className="text-xs text-fg min-w-0">
                       Only reply inside conversations we started
                     </span>
@@ -1280,7 +1280,7 @@ export function SupabaseAgentsView() {
                               }
                             }}
                             placeholder="competitor.com"
-                            className="h-8 text-xs bg-surface-2 border-white/[0.08]"
+                            className="h-8 text-xs bg-surface-2 border-tint/[0.08]"
                           />
                           <button
                             type="button"
@@ -1296,7 +1296,7 @@ export function SupabaseAgentsView() {
                               }
                               setExcludedDomainDraft('');
                             }}
-                            className="px-2.5 h-8 rounded-md bg-surface-2 border border-white/[0.08] text-xs text-fg hover:border-white/[0.16] shrink-0"
+                            className="px-2.5 h-8 rounded-md bg-surface-2 border border-tint/[0.08] text-xs text-fg hover:border-tint/[0.16] shrink-0"
                           >
                             Add
                           </button>
@@ -1355,7 +1355,7 @@ export function SupabaseAgentsView() {
                             return (
                               <div
                                 key={st.id}
-                                className="flex items-center gap-2 p-2 rounded-md bg-surface-2 border border-white/[0.08] text-[11px] text-fg-2"
+                                className="flex items-center gap-2 p-2 rounded-md bg-surface-2 border border-tint/[0.08] text-[11px] text-fg-2"
                               >
                                 <Checkbox
                                   id={`skip-crm-${st.id}`}
@@ -1395,7 +1395,7 @@ export function SupabaseAgentsView() {
                               daily_ai_run_cap: Math.max(1, Number(e.target.value) || 1),
                             })
                           }
-                          className="h-8 text-xs tabular-nums bg-surface-2 border-white/[0.08]"
+                          className="h-8 text-xs tabular-nums bg-surface-2 border-tint/[0.08]"
                         />
                         <p className="text-[11px] text-fg-3">
                           When this limit is reached the agent stops and you get a notification.
@@ -1404,7 +1404,7 @@ export function SupabaseAgentsView() {
                     </CollapsibleContent>
                   </Collapsible>
 
-                  <p className="text-[11px] text-fg-3 border-t border-white/[0.06] pt-2.5">
+                  <p className="text-[11px] text-fg-3 border-t border-tint/[0.06] pt-2.5">
                     Messages outside this audience are never sent to the AI and cost no credits.
                   </p>
                 </section>
