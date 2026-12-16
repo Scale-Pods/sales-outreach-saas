@@ -2,31 +2,9 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { HELP_COLLECTIONS as EMAIL_COLLECTIONS, HELP_ARTICLES as EMAIL_ARTICLES, helpArticleBody } from '@/lib/email/help-center';
+import { HELP_CATALOG_COLLECTIONS as HELP_COLLECTIONS, HELP_CATALOG_ARTICLES as HELP_ARTICLES } from '@/lib/help/catalog';
 import { rankHelpDocs } from '@/lib/email/help-search';
-import { VOICE_HELP_ARTICLES } from '@/lib/ai/kb/voice-articles';
 import { Search, BookOpen, ChevronRight, ArrowLeft, Shield } from 'lucide-react';
-
-const HELP_COLLECTIONS = [
-  {
-    id: 'voice_agents',
-    title: 'Voice agents',
-    description: 'Setting up Vapi and Twilio, building agents, calling campaigns and fixing call problems.',
-  },
-  ...EMAIL_COLLECTIONS,
-];
-
-const HELP_ARTICLES = [
-  ...VOICE_HELP_ARTICLES.map((a) => ({
-    slug: a.slug,
-    title: a.title,
-    summary: a.summary,
-    keywords: a.tags,
-    collection: 'Voice agents',
-    collectionId: 'voice_agents',
-  })),
-  ...EMAIL_ARTICLES.map((a) => ({ ...a, body: helpArticleBody(a) })),
-];
 
 export default function HelpCenterPage() {
   const [query, setQuery] = useState('');
@@ -51,11 +29,11 @@ export default function HelpCenterPage() {
               Trust Center
             </Link>
             <Link
-              href="/dashboard/email"
+              href="/dashboard/support"
               className="px-3 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-fg inline-flex items-center gap-1.5"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              Back to App
+              Back to the app
             </Link>
           </div>
         </div>
@@ -71,7 +49,7 @@ export default function HelpCenterPage() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search help, e.g. emails going to spam, connect Gmail, campaign not sending"
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-surface-2 border border-line text-sm text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500"
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-surface-2 border border-line text-sm text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
             />
           </div>
         </div>
@@ -113,10 +91,11 @@ export default function HelpCenterPage() {
               return (
                 <section
                   key={col.id}
-                  className="rounded-xl border border-line bg-surface overflow-hidden"
+                  id={col.id}
+                  className="scroll-mt-6 rounded-xl border border-line bg-surface overflow-hidden"
                 >
                   <div className="p-5 border-b border-line flex items-start gap-3">
-                    <div className="p-2 rounded-lg bg-blue-500/10 border border-blue-500/20 text-brand shrink-0">
+                    <div className="p-2 rounded-lg bg-brand/10 border border-brand/20 text-brand shrink-0">
                       <BookOpen className="w-4 h-4" />
                     </div>
                     <div>

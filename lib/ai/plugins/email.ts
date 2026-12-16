@@ -117,7 +117,7 @@ export const emailPlugin: AgentDomainPlugin = {
     {
       route: '/dashboard/email?tab=settings',
       label: 'Email Settings Hub',
-      description: 'Profile, notifications, team, blocklist, webhooks, health, and audit logs',
+      description: 'Email-only settings: blocklist, mailbox health and audit logs (account, team, notifications and webhooks are in Workspace Settings)',
     },
     {
       route: '/dashboard/email?tab=settings&section=blocklist',

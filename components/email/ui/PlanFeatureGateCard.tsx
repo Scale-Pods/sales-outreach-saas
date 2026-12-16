@@ -23,7 +23,7 @@ export function PlanFeatureGateCard({
         capability.
       </p>
       <a
-        href="/dashboard/email?tab=settings&section=billing"
+        href="/dashboard/billing"
         className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white"
       >
         <Rocket className="w-3.5 h-3.5" />
