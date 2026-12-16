@@ -606,6 +606,8 @@ export function LeadDiscoverView() {
   const [lastSearchSig, setLastSearchSig] = useState<string | null>(null);
   const [noMoreResults, setNoMoreResults] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  // People Data Labs loads the next batch from a bookmark it sent with the last one.
+  const [pdlCursor, setPdlCursor] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [campaigns, setCampaigns] = useState<CampaignOption[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>('');
@@ -818,7 +820,8 @@ export function LeadDiscoverView() {
     [mode, canonicalFilters, selectedProviderOrder]
   );
   const canPage =
-    mode === 'mock' || selectedProviderOrder.some((id) => PAGEABLE_PROVIDERS.includes(id));
+    mode === 'mock' ||
+    selectedProviderOrder.some((id) => PAGEABLE_PROVIDERS.includes(id) || (id === 'pdl' && Boolean(pdlCursor)));
 
   // Lets a free preview search be stopped partway. Paid searches can't be stopped,
   // because leads already paid for would be lost before they are shown.
@@ -848,6 +851,7 @@ export function LeadDiscoverView() {
           targetCount: canonicalFilters.limit,
           providerOrder: mode === 'live' ? selectedProviderOrder : undefined,
           page: nextPage,
+          ...(isMore && pdlCursor ? { pdlScrollToken: pdlCursor } : {}),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -879,6 +883,10 @@ export function LeadDiscoverView() {
         setNoMoreResults(false);
         setLastSearchSig(currentSearchSig);
       }
+      // Keep the old bookmark when this batch never reached PDL; it still marks where PDL left off.
+      const pdlRan = json.next_cursors && Object.prototype.hasOwnProperty.call(json.next_cursors, 'pdl');
+      if (pdlRan) setPdlCursor(typeof json.next_cursors.pdl === 'string' ? json.next_cursors.pdl : null);
+      else if (!isMore) setPdlCursor(null);
       setSearchPage(nextPage);
     } catch (err: any) {
       if (err?.name === 'AbortError') {

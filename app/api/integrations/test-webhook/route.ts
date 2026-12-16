@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { getJwtSecretKey } from '@/lib/auth/jwt-secret';
+import { validateWebhookUrl } from '@/lib/email/ssrf';
 
 
 /**
@@ -28,8 +29,10 @@ export async function POST(req: Request) {
     if (!["http:", "https:"].includes(target.protocol)) {
         return NextResponse.json({ ok: false, error: "Only http(s) URLs are allowed" }, { status: 400 });
     }
-    const host = target.hostname.toLowerCase();
-    if (host === "localhost" || host.endsWith(".internal") || /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.)/.test(host) || host === "[::1]") {
+    // Same check as real webhook deliveries: it also looks up the name, so a public-looking
+    // name that points at a private or cloud-metadata address is refused.
+    const safety = await validateWebhookUrl(target.toString());
+    if (!safety.safe) {
         return NextResponse.json({ ok: false, error: "Private network addresses are not allowed" }, { status: 400 });
     }
 

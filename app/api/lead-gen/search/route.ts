@@ -54,6 +54,7 @@ const SearchSchema = z.object({
   enrichPreference: z.enum(['preview_only', 'email_only', 'phone_only', 'email_and_phone']).optional(),
   targetCount: z.number().int().min(1).max(200).default(5),
   page: z.number().int().min(1).max(MAX_SEARCH_PAGE).default(1),
+  pdlScrollToken: z.string().max(2000).optional(),
   providerOrder: z.array(z.enum(['mock', 'apollo', 'hunter', 'pdl', 'prospeo'])).min(1).max(5).optional(),
 });
 
@@ -89,22 +90,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { mode, targetCount, providerOrder, page, ...rawFilters } = parsed.data;
-    const sanitized = sanitizeIcpFilters({ ...rawFilters, limit: targetCount, page } as any);
+    const { mode, targetCount, providerOrder, page, pdlScrollToken, ...rawFilters } = parsed.data;
+    const sanitized = sanitizeIcpFilters({ ...rawFilters, limit: targetCount, page, pdlScrollToken } as any);
+    // PDL can load more only with the bookmark from the batch before; without one it would
+    // return (and bill for) the same people again.
+    const canPageProvider = (id: LeadGenProviderId) =>
+      PAGEABLE_PROVIDERS.includes(id) || (id === 'pdl' && Boolean(sanitized.pdlScrollToken));
     const requestedOrder =
       (providerOrder as LeadGenProviderId[] | undefined) ??
       (mode === 'live' ? (['apollo', 'hunter', 'pdl'] as LeadGenProviderId[]) : undefined);
     // Later batches only go to providers that can skip ahead; the rest would
     // return (and bill for) the same people again.
     const skippedForPaging =
-      page > 1 && requestedOrder ? requestedOrder.filter((id) => !PAGEABLE_PROVIDERS.includes(id)) : [];
+      page > 1 && requestedOrder ? requestedOrder.filter((id) => !canPageProvider(id)) : [];
     const effectiveOrder =
-      page > 1 && requestedOrder ? requestedOrder.filter((id) => PAGEABLE_PROVIDERS.includes(id)) : requestedOrder;
+      page > 1 && requestedOrder ? requestedOrder.filter((id) => canPageProvider(id)) : requestedOrder;
     if (effectiveOrder && effectiveOrder.length === 0) {
       return NextResponse.json(
         {
           ok: false,
-          error: 'None of the selected providers can load more results. Turn on Apollo or Prospeo to find more.',
+          error: 'None of the selected providers can load more results. Turn on Apollo or Prospeo, or run a new search with People Data Labs, to find more.',
           skippedForPaging,
         },
         { status: 400 }

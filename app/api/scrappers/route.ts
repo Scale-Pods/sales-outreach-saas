@@ -29,13 +29,14 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        console.log("Forwarding scrapper payload to webhook:", webhookUrl);
+        // The webhook address can hold a secret, so it is not written to the logs.
         const response = await fetch(webhookUrl, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify(body),
+            signal: AbortSignal.timeout(30_000),
         });
 
         if (!response.ok) {

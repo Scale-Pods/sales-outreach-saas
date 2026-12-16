@@ -34,7 +34,10 @@ export async function POST(req: NextRequest) {
             let text = item.text || "";
             let evalPassed = false;
             
-            if (!text && item.source === 'vapi' && vapiKey) {
+            // Only a plain call id may go into the provider's address, so a crafted id can't
+            // reach other provider endpoints with the platform key.
+            const callIdOk = typeof item.id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(item.id);
+            if (!text && item.source === 'vapi' && vapiKey && callIdOk) {
                 try {
                     const r = await fetch(`https://api.vapi.ai/call/${item.id}`, {
                         headers: { "Authorization": `Bearer ${vapiKey}` }

@@ -20,6 +20,7 @@ import {
   getReoonBulkTaskResult,
   ReoonSingleResult,
 } from './reoon';
+import { acquireWorkerLock, releaseWorkerLock, type WorkerLock } from './worker-lock';
 
 export { UnifiedInsufficientCreditsError as InsufficientCreditsError };
 
@@ -284,6 +285,14 @@ async function finalizeJobWithResults(
   return updatedJob;
 }
 
+const VERIFY_JOB_LOCK_TTL_SECONDS = 300;
+
+/**
+ * Advances one verification job. The open tab, the job's own page and the background tick
+ * can all call this at the same moment, so each job is worked on by one caller at a time
+ * (a per-job worker lock). Without it, two callers could both send the same emails to Reoon,
+ * paying the provider twice. A caller that finds the job busy just returns its current state.
+ */
 export async function processVerificationJob(jobId: string) {
   const admin = createAdminClient();
   const { data: job } = await admin
@@ -296,6 +305,24 @@ export async function processVerificationJob(jobId: string) {
     return job;
   }
 
+  const lockKey = `verify_job:${job.id}`;
+  let lock: WorkerLock;
+  try {
+    lock = await acquireWorkerLock(admin as any, lockKey, VERIFY_JOB_LOCK_TTL_SECONDS);
+  } catch (err: any) {
+    lock = { acquired: false, token: null, error: { message: err?.message || 'lock call failed' } };
+  }
+  // Busy elsewhere: report where it stands. If the lock table can't be read, carry on as before.
+  if (!lock.acquired && !lock.error) return job;
+
+  try {
+    return await advanceVerificationJob(admin, job);
+  } finally {
+    await releaseWorkerLock(admin as any, lockKey, lock).catch(() => {});
+  }
+}
+
+async function advanceVerificationJob(admin: ReturnType<typeof createAdminClient>, job: any) {
   try {
     // If bulk task already submitted, poll it
     if (job.external_task_id) {
@@ -418,22 +445,37 @@ export async function processVerificationJob(jobId: string) {
   }
 }
 
-export async function pollPendingVerificationJobs(workspaceId?: string) {
+export async function pollPendingVerificationJobs(
+  workspaceId?: string,
+  opts: { deadlineMs?: number; limit?: number; maxSmallJobs?: number } = {}
+) {
   const admin = createAdminClient();
   let query = admin
     .from('verification_jobs')
-    .select('id')
+    .select('id, external_task_id, total_emails')
     .in('status', ['queued', 'processing'])
     .order('created_at', { ascending: true })
-    .limit(10);
+    .limit(opts.limit ?? 10);
 
   if (workspaceId) {
     query = query.eq('workspace_id', workspaceId);
   }
 
   const { data: pendingJobs } = await query;
+  let processed = 0;
+  let smallJobsStarted = 0;
   for (const j of pendingJobs || []) {
+    const remaining = opts.deadlineMs ? opts.deadlineMs - Date.now() : Infinity;
+    if (remaining <= 0) break;
+    // A small job checks each email one by one, which can take a while; the background
+    // pass only starts one when there is time left, and only a few per run.
+    const isSmallUnsubmitted = !j.external_task_id && Number(j.total_emails || 0) <= 10;
+    if (isSmallUnsubmitted && opts.maxSmallJobs !== undefined) {
+      if (smallJobsStarted >= opts.maxSmallJobs || remaining < 30_000) continue;
+      smallJobsStarted++;
+    }
     await processVerificationJob(j.id).catch(() => {});
+    processed++;
   }
-  return (pendingJobs || []).length;
+  return processed;
 }

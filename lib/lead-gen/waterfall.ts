@@ -19,6 +19,7 @@ import { resolveLeadGenApiKey } from '@/lib/lead-gen/keys';
 import { buildPreviewLinks } from '@/lib/lead-gen/preview-links';
 import { asCleanString } from '@/lib/lead-gen/taxonomy';
 import type {
+  CanonicalIcpFilters,
   LeadGenFilters,
   LeadGenProvider,
   LeadGenProviderId,
@@ -306,7 +307,7 @@ export async function runLeadGenWaterfall(
 
   const jobId = await store.createJob({
     createdBy: options.createdBy,
-    icpFilters: canonicalFilters,
+    icpFilters: (({ pdlScrollToken: _bookmark, ...rest }) => rest)(canonicalFilters) as CanonicalIcpFilters,
     providerOrder: providers.map((p) => p.id),
     targetCount,
   });
@@ -318,6 +319,7 @@ export async function runLeadGenWaterfall(
   const uniqueLeads: NormalizedLead[] = [];
   const providerRuns: ProviderRunTelemetry[] = [];
   let totalDuplicatesSkipped = 0;
+  const nextCursors: { pdl?: string | null } = {};
 
   try {
     for (const provider of providers) {
@@ -398,6 +400,7 @@ export async function runLeadGenWaterfall(
       }
 
       breaker.recordSuccess(provider.id);
+      if (provider.id === 'pdl') nextCursors.pdl = res.nextCursor ?? null;
       let accepted = 0;
       let dupes = 0;
       let filteredOut = 0;
@@ -497,6 +500,7 @@ export async function runLeadGenWaterfall(
       provider_runs: providerRuns,
       sanitized_filters: canonicalFilters,
       preview_links: previewLinks,
+      next_cursors: nextCursors,
     };
   } catch (err) {
     await store

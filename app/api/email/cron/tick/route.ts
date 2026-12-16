@@ -6,6 +6,7 @@ import { runSupabaseReplySync } from '@/lib/email/supabase-reply-sync';
 import { dispatchDueScheduledAutopilotReplies } from '@/lib/email/reply-agent-engine';
 import { retryDueNotificationDeliveries } from '@/lib/email/reply-notifications';
 import { runStoragePruning } from '@/lib/email/data-pruning';
+import { pollPendingVerificationJobs } from '@/lib/email/verification-jobs';
 import {
   computeTickBudgetMs,
   computeTickLockTtlSeconds,
@@ -77,6 +78,7 @@ async function handleCronTick(request: NextRequest) {
   let dispatchResult: any = null;
   let autopilotResult: any = null;
   let notificationRetryResult: any = null;
+  let verificationResult: any = null;
   let pruned: any = null;
   let endHeartbeatWritten = false;
 
@@ -212,6 +214,20 @@ async function handleCronTick(request: NextRequest) {
       }
     }
 
+    // 2d. Move email verification jobs forward even when nobody has the page open (#27)
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 10_000) {
+      try {
+        const advanced = await pollPendingVerificationJobs(undefined, {
+          deadlineMs: startedAt + softBudgetMs - 5_000,
+          limit: 10,
+          maxSmallJobs: 2,
+        });
+        verificationResult = { advanced };
+      } catch (vErr: any) {
+        verificationResult = { error: vErr?.message || 'verification_poll_error' };
+      }
+    }
+
     // 3. Storage pruning at most once per 24 hours (if time budget permits)
     if (!aborted && Date.now() - startedAt < softBudgetMs - 5_000) {
       try {
@@ -290,6 +306,7 @@ async function handleCronTick(request: NextRequest) {
         dispatch: dispatchResult,
         autopilot: autopilotResult,
         notifications_retry: notificationRetryResult,
+        verification: verificationResult,
         sync: syncResult,
         pruned,
       },
