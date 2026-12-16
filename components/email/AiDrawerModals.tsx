@@ -155,7 +155,7 @@ export function SourcesAndArticleModal({
 
   return (
     <div
-      className="fixed inset-0 z-[270] flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-[270] flex items-center justify-center bg-scrim p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -202,7 +202,7 @@ export function SourcesAndArticleModal({
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {loadError && (
-            <div className="p-2.5 rounded-lg border border-rose-500/30 bg-danger/10 text-xs text-danger">
+            <div className="p-2.5 rounded-lg border border-danger/30 bg-danger/10 text-xs text-danger">
               {loadError}
             </div>
           )}
@@ -220,7 +220,7 @@ export function SourcesAndArticleModal({
                       onNavigateRoute(validAppRoute);
                       onClose();
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-medium text-white"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white"
                   >
                     <span>Open in ScalePods</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -254,7 +254,7 @@ export function SourcesAndArticleModal({
                           key={`${src.title}-${idx}`}
                           type="button"
                           onClick={() => handleOpenHelpArticle(src)}
-                          className="w-full flex items-center justify-between gap-3 p-3 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-blue-500/40 text-left text-xs transition-colors"
+                          className="w-full flex items-center justify-between gap-3 p-3 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-left text-xs transition-colors"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <BookOpen className="w-4 h-4 text-brand shrink-0" />
@@ -388,7 +388,7 @@ export function SupportConsentModal({
 
   return (
     <div
-      className="fixed inset-0 z-[275] flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-[275] flex items-center justify-center bg-scrim p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -434,7 +434,7 @@ export function SupportConsentModal({
               onChange={(e) => setSubject(e.target.value)}
               maxLength={200}
               required
-              className="w-full px-3 py-2 rounded-lg bg-canvas border border-tint/[0.08] text-fg focus:outline-none focus:border-blue-500"
+              className="w-full px-3 py-2 rounded-lg bg-canvas border border-tint/[0.08] text-fg focus:outline-none focus:border-brand"
             />
           </div>
 
@@ -446,7 +446,7 @@ export function SupportConsentModal({
               onChange={(e) => setMessage(e.target.value)}
               maxLength={8000}
               required
-              className="w-full px-3 py-2 rounded-lg bg-canvas border border-tint/[0.08] text-fg font-mono text-[11px] focus:outline-none focus:border-blue-500 resize-y"
+              className="w-full px-3 py-2 rounded-lg bg-canvas border border-tint/[0.08] text-fg font-mono text-[11px] focus:outline-none focus:border-brand resize-y"
             />
           </div>
 
@@ -455,13 +455,13 @@ export function SupportConsentModal({
               type="checkbox"
               checked={approved}
               onChange={(e) => setApproved(e.target.checked)}
-              className="mt-0.5 rounded border-tint/20 bg-canvas text-[#2563EB] focus:ring-[#2563EB]"
+              className="mt-0.5 rounded border-tint/20 bg-canvas text-brand focus:ring-brand"
             />
             <span>I approve sharing this redacted excerpt with ScalePods Support</span>
           </label>
 
           {error && (
-            <div className="p-2.5 rounded-lg border border-rose-500/30 bg-danger/10 text-danger">
+            <div className="p-2.5 rounded-lg border border-danger/30 bg-danger/10 text-danger">
               {error}
             </div>
           )}
@@ -477,7 +477,7 @@ export function SupportConsentModal({
             <button
               type="submit"
               disabled={!approved || !subject.trim() || !message.trim() || submitting}
-              className="px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-white font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
+              className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               {submitting ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />

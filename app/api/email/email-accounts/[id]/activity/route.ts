@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
+import { fetchAllRows } from '@/lib/email/chunked-supabase';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,32 +33,43 @@ export async function GET(
     sinceDate.setUTCHours(0, 0, 0, 0);
     const sinceIso = sinceDate.toISOString();
 
-    const [{ data: msgs }, { data: leads }] = await Promise.all([
+    // Every row in the 7-day window (the API stops at 1,000 by default), and only
+    // bounces from that window rather than every lead this inbox has ever had.
+    const [msgsRes, bouncedRes, opensRes] = await Promise.all([
+      fetchAllRows<any>(
+        () =>
+          supabase
+            .from('messages')
+            .select('id, direction, received_at, created_at')
+            .eq('workspace_id', workspace.id)
+            .eq('email_account_id', accountId)
+            .gte('created_at', sinceIso),
+        { maxRows: 100_000 }
+      ),
+      fetchAllRows<any>(
+        () =>
+          supabase
+            .from('campaign_leads')
+            .select('id, bounced_at')
+            .eq('workspace_id', workspace.id)
+            .eq('assigned_account_id', accountId)
+            .eq('status', 'bounced')
+            .gte('bounced_at', sinceIso),
+        { maxRows: 100_000 }
+      ),
+      // Human opens of mail this inbox sent, counted in the database.
       supabase
-        .from('messages')
-        .select('id, direction, received_at, created_at')
-        .eq('workspace_id', workspace.id)
-        .eq('email_account_id', accountId)
-        .gte('created_at', sinceIso),
-      supabase
-        .from('campaign_leads')
-        .select('id, status, bounced_at, sent_at')
-        .eq('workspace_id', workspace.id)
-        .eq('assigned_account_id', accountId),
-    ]);
-
-    const leadIds = (leads || []).map((l: any) => l.id).filter(Boolean);
-    let opensCount = 0;
-    if (leadIds.length > 0) {
-      const { count } = await supabase
         .from('email_tracking_events')
-        .select('id', { count: 'exact', head: true })
+        .select('id, campaign_leads!inner(assigned_account_id)', { count: 'exact', head: true })
         .eq('workspace_id', workspace.id)
         .eq('event_type', 'open')
-        .in('campaign_lead_id', leadIds.slice(0, 500))
-        .gte('occurred_at', sinceIso);
-      opensCount = count || 0;
-    }
+        .eq('is_bot', false)
+        .eq('campaign_leads.assigned_account_id', accountId)
+        .gte('occurred_at', sinceIso),
+    ]);
+    const msgs = msgsRes.rows;
+    const bouncedLeads = bouncedRes.rows;
+    const opensCount = opensRes.count || 0;
 
     const days: Array<{ iso: string; label: string; sent: number; bounced: number }> = [];
     const dayMap = new Map<string, { iso: string; label: string; sent: number; bounced: number }>();
@@ -85,8 +97,8 @@ export async function GET(
       }
     }
 
-    for (const l of leads || []) {
-      if (l.status === 'bounced' && l.bounced_at) {
+    for (const l of bouncedLeads) {
+      if (l.bounced_at) {
         const key = String(l.bounced_at).slice(0, 10);
         if (dayMap.has(key)) {
           dayMap.get(key)!.bounced++;

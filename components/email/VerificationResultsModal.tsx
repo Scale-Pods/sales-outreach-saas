@@ -52,13 +52,13 @@ const STATUS_META: Array<{
   barColor: string;
   defaultDiscard: boolean;
 }> = [
-  { key: 'safe', label: 'Deliverable / Safe', color: 'text-success border-emerald-500/30 bg-emerald-500/10', barColor: 'bg-emerald-500', defaultDiscard: false },
-  { key: 'catch_all', label: 'Catch-All', color: 'text-warning border-amber-500/30 bg-amber-500/10', barColor: 'bg-amber-500', defaultDiscard: false },
-  { key: 'role_account', label: 'Role Account', color: 'text-brand border-blue-500/30 bg-blue-500/10', barColor: 'bg-blue-500', defaultDiscard: false },
-  { key: 'invalid', label: 'Invalid', color: 'text-danger border-rose-500/30 bg-rose-500/10', barColor: 'bg-rose-500', defaultDiscard: true },
-  { key: 'disposable', label: 'Disposable', color: 'text-danger border-rose-500/30 bg-rose-500/10', barColor: 'bg-rose-600', defaultDiscard: true },
-  { key: 'spamtrap', label: 'Spamtrap', color: 'text-danger border-rose-500/40 bg-rose-500/15', barColor: 'bg-rose-700', defaultDiscard: true },
-  { key: 'disabled', label: 'Disabled', color: 'text-danger border-rose-500/30 bg-rose-500/10', barColor: 'bg-rose-400', defaultDiscard: true },
+  { key: 'safe', label: 'Deliverable / Safe', color: 'text-success border-success/30 bg-success/10', barColor: 'bg-emerald-500', defaultDiscard: false },
+  { key: 'catch_all', label: 'Catch-All', color: 'text-warning border-warning/30 bg-warning/10', barColor: 'bg-amber-500', defaultDiscard: false },
+  { key: 'role_account', label: 'Role Account', color: 'text-brand border-brand/30 bg-brand/10', barColor: 'bg-brand', defaultDiscard: false },
+  { key: 'invalid', label: 'Invalid', color: 'text-danger border-danger/30 bg-danger/10', barColor: 'bg-rose-500', defaultDiscard: true },
+  { key: 'disposable', label: 'Disposable', color: 'text-danger border-danger/30 bg-danger/10', barColor: 'bg-rose-600', defaultDiscard: true },
+  { key: 'spamtrap', label: 'Spamtrap', color: 'text-danger border-danger/40 bg-danger/15', barColor: 'bg-rose-700', defaultDiscard: true },
+  { key: 'disabled', label: 'Disabled', color: 'text-danger border-danger/30 bg-danger/10', barColor: 'bg-rose-400', defaultDiscard: true },
   { key: 'inbox_full', label: 'Inbox Full', color: 'text-warning border-orange-500/30 bg-orange-500/10', barColor: 'bg-orange-500', defaultDiscard: false },
   { key: 'unknown', label: 'Unknown (Refunded)', color: 'text-fg-2 border-tint/[0.1] bg-surface-3/60', barColor: 'bg-fg-4', defaultDiscard: false },
 ];
@@ -136,7 +136,7 @@ export function VerificationResultsModal({
 
         <div className="space-y-4 py-2 overflow-y-auto max-h-[60vh] pr-1">
           {errorMsg && (
-            <div className="p-3 rounded-lg bg-danger/10 border border-rose-500/30 text-xs text-danger">
+            <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-xs text-danger">
               {errorMsg}
             </div>
           )}
@@ -176,7 +176,7 @@ export function VerificationResultsModal({
                     Credits used: <strong className="text-fg">{job.credits_deducted}</strong>
                   </span>
                   {job.credits_refunded > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-success text-[11px] font-medium">
+                    <span className="px-2 py-0.5 rounded-full bg-success/15 border border-success/30 text-success text-[11px] font-medium">
                       +{job.credits_refunded} Credits Refunded (Unknown)
                     </span>
                   )}
@@ -213,7 +213,7 @@ export function VerificationResultsModal({
                   key={m.key}
                   className={`p-3 rounded-lg border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                     isChecked
-                      ? 'bg-surface-2 border-rose-500/40'
+                      ? 'bg-surface-2 border-danger/40'
                       : 'bg-surface border-tint/[0.08] hover:border-tint/[0.16]'
                   }`}
                 >
@@ -256,7 +256,7 @@ export function VerificationResultsModal({
               type="button"
               disabled={isSubmitting || selectedStatuses.length === 0}
               onClick={() => handleResolve('discard_from_campaign')}
-              className="px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 hover:bg-amber-500/25 text-xs font-medium text-warning disabled:opacity-40 inline-flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded-lg bg-warning/15 border border-warning/30 hover:bg-warning/25 text-xs font-medium text-warning disabled:opacity-40 inline-flex items-center gap-1.5"
             >
               {isSubmitting ? (
                 <ScalePodsMicroLoader variant="orbit" size={14} />

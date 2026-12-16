@@ -14,7 +14,6 @@ import {
   Send,
   Mail,
   User,
-  Building2,
   Calendar,
   CheckCircle2,
   Clock,
@@ -66,11 +65,11 @@ import {
 function getAvatarColor(name: string): { bg: string; text: string; border: string } {
   const colors = [
     { bg: 'bg-warning/10', text: 'text-warning', border: 'border-orange-500/30' },
-    { bg: 'bg-brand/10', text: 'text-brand', border: 'border-blue-500/30' },
-    { bg: 'bg-success/10', text: 'text-success', border: 'border-emerald-500/30' },
+    { bg: 'bg-brand/10', text: 'text-brand', border: 'border-brand/30' },
+    { bg: 'bg-success/10', text: 'text-success', border: 'border-success/30' },
     { bg: 'bg-violet2/10', text: 'text-violet2', border: 'border-purple-500/30' },
-    { bg: 'bg-warning/10', text: 'text-warning', border: 'border-amber-500/30' },
-    { bg: 'bg-danger/10', text: 'text-danger', border: 'border-rose-500/30' },
+    { bg: 'bg-warning/10', text: 'text-warning', border: 'border-warning/30' },
+    { bg: 'bg-danger/10', text: 'text-danger', border: 'border-danger/30' },
   ];
   let hash = 0;
   for (let i = 0; i < (name || '').length; i++) {
@@ -165,16 +164,35 @@ const CRM_STATUS_CONFIG: Record<
   { label: string; color: string; bg: string; border: string; icon: React.ElementType }
 > = {
   lead: { label: 'Lead', color: 'text-fg-2', bg: 'bg-surface-3/60', border: 'border-tint/[0.08]', icon: User },
-  interested: { label: 'Interested', color: 'text-success', bg: 'bg-success/10', border: 'border-emerald-500/30', icon: ThumbsUp },
-  meeting_booked: { label: 'Meeting Booked', color: 'text-brand', bg: 'bg-brand/10', border: 'border-blue-500/30', icon: CalendarCheck },
-  meeting_completed: { label: 'Meeting Completed', color: 'text-brand', bg: 'bg-brand/10', border: 'border-cyan-500/30', icon: CalendarCheck2 },
-  won: { label: 'Won', color: 'text-warning', bg: 'bg-warning/10', border: 'border-amber-500/30', icon: Trophy },
+  interested: { label: 'Interested', color: 'text-success', bg: 'bg-success/10', border: 'border-success/30', icon: ThumbsUp },
+  meeting_booked: { label: 'Meeting Booked', color: 'text-brand', bg: 'bg-brand/10', border: 'border-brand/30', icon: CalendarCheck },
+  meeting_completed: { label: 'Meeting Completed', color: 'text-brand', bg: 'bg-brand/10', border: 'border-brand/30', icon: CalendarCheck2 },
+  won: { label: 'Won', color: 'text-warning', bg: 'bg-warning/10', border: 'border-warning/30', icon: Trophy },
   out_of_office: { label: 'Out of Office', color: 'text-brand', bg: 'bg-brand/10', border: 'border-sky-500/30', icon: Plane },
   wrong_person: { label: 'Wrong Person', color: 'text-warning', bg: 'bg-warning/10', border: 'border-orange-500/30', icon: UserX },
-  not_interested: { label: 'Not Interested', color: 'text-danger', bg: 'bg-danger/10', border: 'border-rose-500/30', icon: ThumbsDown },
-  unsubscribe: { label: 'Unsubscribe', color: 'text-danger', bg: 'bg-danger/10', border: 'border-rose-500/40', icon: MailMinus },
+  not_interested: { label: 'Not Interested', color: 'text-danger', bg: 'bg-danger/10', border: 'border-danger/30', icon: ThumbsDown },
+  unsubscribe: { label: 'Unsubscribe', color: 'text-danger', bg: 'bg-danger/10', border: 'border-danger/40', icon: MailMinus },
   lost: { label: 'Lost', color: 'text-fg-3', bg: 'bg-surface/60', border: 'border-tint/[0.16]', icon: XCircle },
 };
+
+const INTENT_LABELS: Record<string, string> = {
+  interested: 'Interested',
+  meeting_booked: 'Meeting booked',
+  question: 'Question',
+  objection: 'Objection',
+  out_of_office: 'Out of office',
+  not_interested: 'Not interested',
+  unsubscribe: 'Unsubscribe',
+  wrong_person: 'Wrong person',
+  no_longer_at_company: 'No longer at company',
+  newsletter_or_system: 'System notice',
+  lead: 'Needs review',
+};
+
+function intentLabel(value: string | null | undefined): string {
+  if (!value) return '';
+  return INTENT_LABELS[value] || String(value).replace(/_/g, ' ');
+}
 
 function formatRelativeTime(dateString: string): string {
   try {
@@ -204,7 +222,7 @@ function highlightMatch(text: string, query: string): React.ReactNode {
   return (
     <>
       {text.slice(0, idx)}
-      <mark className="bg-blue-500/25 text-fg rounded px-0.5">{text.slice(idx, idx + q.length)}</mark>
+      <mark className="bg-brand/25 text-fg rounded px-0.5">{text.slice(idx, idx + q.length)}</mark>
       {text.slice(idx + q.length)}
     </>
   );
@@ -216,6 +234,9 @@ export function SupabaseUniboxView({
   onActiveThreadChange?: (threadKey: string | null) => void;
 } = {}) {
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
+  // Latest thread list for the background poll, so marking a thread read doesn't restart its timer.
+  const threadsRef = useRef<ThreadSummary[]>([]);
+  threadsRef.current = threads;
   const [isLoadingThreads, setIsLoadingThreads] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMoreThreads, setHasMoreThreads] = useState(false);
@@ -466,9 +487,7 @@ export function SupabaseUniboxView({
   }, [selectedThreadKey]);
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.innerWidth >= 1600) {
-      setAiPanelOpen(true);
-    }
+    // AI panel stays closed until asked for: the reading pane gets the full width.
     fetch('/api/email/workspace/team')
       .then((r) => r.json())
       .then((d) => {
@@ -919,15 +938,19 @@ export function SupabaseUniboxView({
   // 3b. Visibility-aware background poll (35s) that surfaces an "N new replies" pill instead of jumping the list
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | null = null;
+    let inFlight = false;
+    let cancelled = false;
     const pollOnce = async () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (inFlight) return;
+      inFlight = true;
       try {
         const params = buildThreadParams(null);
         const res = await fetch(`/api/email/unibox/threads?${params.toString()}`, { cache: 'no-store' });
         const data = await res.json().catch(() => null);
-        if (!data?.success || !Array.isArray(data.threads)) return;
+        if (cancelled || !data?.success || !Array.isArray(data.threads)) return;
         const incoming: ThreadSummary[] = data.threads;
-        const existingMap = new Map(threads.map((t) => [t.thread_key, t.latest_message?.id]));
+        const existingMap = new Map(threadsRef.current.map((t) => [t.thread_key, t.latest_message?.id]));
         let newCount = 0;
         for (const t of incoming) {
           const prevMsgId = existingMap.get(t.thread_key);
@@ -940,6 +963,8 @@ export function SupabaseUniboxView({
         }
       } catch {
         // ignore background poll errors
+      } finally {
+        inFlight = false;
       }
     };
     const startPolling = () => {
@@ -958,10 +983,12 @@ export function SupabaseUniboxView({
     startPolling();
     document.addEventListener('visibilitychange', onVisChange);
     return () => {
+      cancelled = true;
       if (timer) clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisChange);
     };
-  }, [threads, selectedFolder, scopeFilter, selectedCampaignId, selectedAccountId, searchQuery]);
+    // Restarts only when the filters change (buildThreadParams); threads come from threadsRef.
+  }, [buildThreadParams]);
 
   // 4. Update CRM status (optimistic update with clean rollback)
   const handleCrmStatusChange = async (newStatus: string) => {
@@ -1128,6 +1155,18 @@ export function SupabaseUniboxView({
       return;
     }
     replySendLockRef.current = true;
+    const sendKey = selectedThreadKey;
+    // The undo flow empties the composer before sending; put the text back if the
+    // send doesn't go through, so nothing the user wrote is lost.
+    const restoreDraft = () => {
+      if (selectedThreadKeyRef.current !== sendKey) {
+        try {
+          sessionStorage.setItem(`scalepods_unibox_draft_${sendKey}`, bodyToSend);
+        } catch {}
+        return;
+      }
+      setReplyBody((current) => (current.trim() ? current : bodyToSend));
+    };
 
     try {
       setIsSendingReply(true);
@@ -1149,7 +1188,7 @@ export function SupabaseUniboxView({
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.status === 409 && data?.code === 'THREAD_CONFLICT') {
         // Preserve user's unsent draft text while refreshing thread inline
         setReplyCollision({
@@ -1157,6 +1196,7 @@ export function SupabaseUniboxView({
             'A teammate (or new inbound message) updated this thread just now. Review the latest message above before sending.',
           latestMessage: data.latest_message || null,
         });
+        restoreDraft();
         await fetchThreadDetail(selectedThreadKey);
         await fetchThreads(undefined, true);
         return;
@@ -1164,10 +1204,12 @@ export function SupabaseUniboxView({
 
       if (data.success) {
         try {
-          sessionStorage.removeItem(`scalepods_unibox_draft_${selectedThreadKey}`);
+          sessionStorage.removeItem(`scalepods_unibox_draft_${sendKey}`);
         } catch {}
-        setReplyBody('');
-        setOriginalUserDraft(null);
+        if (selectedThreadKeyRef.current === sendKey) {
+          setReplyBody((current) => (current.trim() === bodyToSend ? '' : current));
+          setOriginalUserDraft(null);
+        }
         setReplyCollision(null);
         setReplyNotification({ type: 'success', message: 'Reply sent successfully' });
         await fetchThreadDetail(selectedThreadKey);
@@ -1179,10 +1221,12 @@ export function SupabaseUniboxView({
         );
         setTimeout(() => setReplyNotification(null), 4000);
       } else {
-        setReplyNotification({ type: 'error', message: data.error || 'Failed to dispatch reply' });
+        restoreDraft();
+        setReplyNotification({ type: 'error', message: data.error || "Your reply wasn't sent. Your text is still in the box." });
       }
     } catch (err: any) {
-      setReplyNotification({ type: 'error', message: err.message || 'Error dispatching reply' });
+      restoreDraft();
+      setReplyNotification({ type: 'error', message: err.message || "Your reply wasn't sent. Your text is still in the box." });
     } finally {
       replySendLockRef.current = false;
       setIsSendingReply(false);
@@ -1415,7 +1459,7 @@ export function SupabaseUniboxView({
           type: 'success',
           message:
             data.triaged > 0
-              ? `Triaged ${data.triaged} campaign thread(s) with gemini-decision-1.`
+              ? `Sorted ${data.triaged} campaign repl${data.triaged === 1 ? 'y' : 'ies'} with AI.`
               : data.message || 'All campaign replies are already triaged.',
         });
         fetchThreads(undefined, true);
@@ -1451,6 +1495,9 @@ export function SupabaseUniboxView({
     (unreadOnlyToggle ? 1 : 0) +
     (hasAiDraftOnly ? 1 : 0) +
     (starredOnly ? 1 : 0);
+  // Badge on the Filter button also counts time and scope, which live in the same menu.
+  const filterBadgeCount =
+    activeFilterCount + (dateRangeChoice !== '30d' ? 1 : 0) + (scopeFilter !== 'campaign' ? 1 : 0);
 
   const displayedThreads = useMemo(() => {
     const filtered = threads.filter((t) => {
@@ -1555,7 +1602,7 @@ export function SupabaseUniboxView({
         {pendingPolledThreads ? `${pendingPolledThreads.count} new replies available` : syncNotice || ''}
       </div>
       {engineDownSince !== null && (
-        <div className="px-4 py-2 bg-rose-500/10 border-b border-rose-500/30 text-xs text-danger flex items-center justify-between gap-2">
+        <div className="px-4 py-2 bg-danger/10 border-b border-danger/30 text-xs text-danger flex items-center justify-between gap-2">
           <span>
             Automatic reply sync hasn&apos;t run since{' '}
             {engineDownSince === 'unknown' ? 'unknown time' : new Date(engineDownSince).toLocaleString()}.
@@ -1564,7 +1611,7 @@ export function SupabaseUniboxView({
             type="button"
             onClick={handleSyncNow}
             disabled={isSyncing}
-            className="px-2.5 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-[11px] font-semibold transition-colors"
+            className="px-2.5 py-1 rounded bg-danger/20 hover:bg-danger/30 text-[11px] font-semibold transition-colors"
           >
             {isSyncing ? 'Syncing...' : 'Sync now'}
           </button>
@@ -1629,7 +1676,7 @@ export function SupabaseUniboxView({
                     </div>
                   </PopoverContent>
                 </Popover>
-                <ScalePodsTooltip content="Sync replies now (max 1 per 20s)" side="right">
+                <ScalePodsTooltip content="Check for new replies now (you can do this every 20 seconds)" side="right">
                   <button
                     type="button"
                     onClick={handleSyncNow}
@@ -1663,13 +1710,13 @@ export function SupabaseUniboxView({
               onClick={() => setSelectedFolder('all')}
               className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 selectedFolder === 'all'
-                  ? 'bg-blue-600/10 text-brand border border-blue-500/20'
-                  : 'text-fg-3 hover:text-fg hover:bg-surface'
+                  ? 'bg-brand/10 text-brand'
+                  : 'text-fg-2 hover:text-fg hover:bg-surface-2'
               }`}
             >
               <div className="flex items-center gap-2">
                 <Inbox className="w-3.5 h-3.5" />
-                <span>All Inboxes</span>
+                <span>All conversations</span>
               </div>
               <span className="text-[10px] font-mono opacity-80">{folderCounts.all || 0}</span>
             </button>
@@ -1678,12 +1725,12 @@ export function SupabaseUniboxView({
               onClick={() => setSelectedFolder('unread')}
               className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 selectedFolder === 'unread'
-                  ? 'bg-blue-600/10 text-brand border border-blue-500/20'
-                  : 'text-fg-3 hover:text-fg hover:bg-surface'
+                  ? 'bg-brand/10 text-brand'
+                  : 'text-fg-2 hover:text-fg hover:bg-surface-2'
               }`}
             >
               <div className="flex items-center gap-2">
-                <div className="w-2 h-2 rounded-full bg-blue-500" />
+                <div className="w-2 h-2 rounded-full bg-brand" />
                 <span>Unread</span>
               </div>
               <span className="text-[10px] font-mono text-brand">{folderCounts.unread || 0}</span>
@@ -1693,18 +1740,18 @@ export function SupabaseUniboxView({
               onClick={() => setSelectedFolder('assigned_to_me')}
               className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 selectedFolder === 'assigned_to_me'
-                  ? 'bg-blue-600/10 text-brand border border-blue-500/20'
-                  : 'text-fg-3 hover:text-fg hover:bg-surface'
+                  ? 'bg-brand/10 text-brand'
+                  : 'text-fg-2 hover:text-fg hover:bg-surface-2'
               }`}
             >
               <div className="flex items-center gap-2">
                 <User className="w-3.5 h-3.5 text-success" />
-                <span>Assigned to Me</span>
+                <span>Assigned to me</span>
               </div>
             </button>
 
-            <div className="pt-2 pb-1 px-2.5 text-[11.5px] font-medium text-fg-3 r">
-              Lead CRM Status
+            <div className="pt-3 pb-1 px-2.5 text-[11px] font-medium text-fg-3">
+              Status
             </div>
 
             {Object.entries(CRM_STATUS_CONFIG).map(([statusKey, config]) => {
@@ -1718,8 +1765,8 @@ export function SupabaseUniboxView({
                   onClick={() => setSelectedFolder(statusKey)}
                   className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                     isSelected
-                      ? 'bg-blue-600/10 text-brand border border-blue-500/20'
-                      : 'text-fg-3 hover:text-fg hover:bg-surface'
+                      ? 'bg-brand/10 text-brand'
+                      : 'text-fg-2 hover:text-fg hover:bg-surface-2'
                   }`}
                 >
                   <div className="flex items-center gap-2">
@@ -1744,133 +1791,61 @@ export function SupabaseUniboxView({
           style={{ ['--list-w' as any]: `${listPaneWidth}px` }}
           className={`${selectedThreadKey ? 'hidden md:flex' : 'flex'} w-full md:w-[var(--list-w)] min-w-0 bg-surface border-r border-line flex-col shrink-0 relative`}
         >
-          {/* Mobile/Tablet Sync + View Header */}
-          <div className="border-b border-line px-3 py-2 flex items-center justify-between gap-2 bg-surface">
+          {/* List header: search + one Filter menu + Sort + More (Instantly-style, one row) */}
+          <div className="px-3 pt-3 pb-2 space-y-2.5 border-b border-line bg-surface">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setMobileRailOpen((v) => !v)}
-                className="lg:hidden px-2 py-1 rounded-md border border-line bg-surface-2 text-[11px] text-fg-2"
+                aria-label="Show folders"
+                className="lg:hidden p-1.5 rounded-md border border-line bg-surface-2 text-fg-2 shrink-0"
               >
-                Folders
+                <Inbox className="w-3.5 h-3.5" />
               </button>
-              <div className="inline-flex rounded-md border border-line bg-canvas p-0.5">
-                {(
-                  [
-                    { id: '30d', label: '30d' },
-                    { id: '7d', label: '7d' },
-                    { id: 'all', label: 'All time' },
-                  ] as const
-                ).map((d) => (
-                  <button
-                    key={d.id}
-                    type="button"
-                    onClick={() => setDateRangeChoice(d.id)}
-                    className={`px-2 py-0.5 rounded text-[10.5px] font-medium transition-colors ${
-                      dateRangeChoice === d.id
-                        ? 'bg-blue-600/20 text-brand'
-                        : 'text-fg-3 hover:text-fg'
-                    }`}
-                  >
-                    {d.label}
-                  </button>
-                ))}
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-3.5 h-3.5 text-fg-3 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  placeholder="Search mail"
+                  aria-label="Search conversations (press / to focus)"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-8 pr-8 py-1.5 text-xs bg-canvas border border-line rounded-lg text-fg placeholder-fg-3 focus:outline-none focus:border-brand"
+                />
+                <kbd className="hidden xl:block absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-fg-3 border border-line rounded px-1 leading-4">/</kbd>
               </div>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setDensity((d) => (d === 'compact' ? 'comfortable' : 'compact'))}
-                title={`Switch to ${density === 'compact' ? 'comfortable' : 'compact'} density`}
-                className="px-2 py-1 rounded-md border border-line bg-surface-2 text-[10.5px] text-fg-3 hover:text-fg"
-              >
-                {density === 'compact' ? 'Compact' : 'Comfort'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowShortcutsModal(true)}
-                title="Keyboard shortcuts (?)"
-                className="px-1.5 py-1 rounded-md border border-line bg-surface-2 text-[10.5px] font-mono text-fg-3 hover:text-fg"
-              >
-                ?
-              </button>
-            </div>
-          </div>
 
-          {/* Primary Segmented View Control */}
-          <div className="grid grid-cols-4 gap-1 px-2.5 py-2 border-b border-line bg-canvas/50">
-            {(
-              [
-                { id: 'needs_attention', label: 'Attention', count: viewCounts.needs_attention },
-                { id: 'replies', label: 'Replies', count: viewCounts.replies },
-                { id: 'all', label: 'All mail', count: viewCounts.all },
-                { id: 'sent_no_reply', label: 'Sent', count: viewCounts.sent_no_reply },
-              ] as const
-            ).map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => setPrimaryView(v.id)}
-                className={`px-1.5 py-1 rounded-md text-[10.5px] font-medium transition-colors flex items-center justify-center gap-1 truncate ${
-                  primaryView === v.id
-                    ? 'bg-blue-600/20 text-brand border border-blue-500/40'
-                    : 'text-fg-3 hover:text-fg hover:bg-surface-2 border border-transparent'
-                }`}
-              >
-                <span className="truncate">{v.label}</span>
-                <span className="text-[9.5px] font-mono opacity-80 tabular-nums">{v.count}</span>
-              </button>
-            ))}
-          </div>
-          {/* Channel Tab + Quick Filter/Sort Controls */}
-          <div className="flex items-center justify-between border-b border-line bg-surface px-3 pt-2 pb-1.5 gap-2">
-            <button className="flex items-center gap-1.5 pb-1 text-xs font-semibold text-fg border-b-2 border-blue-500">
-              <Mail className="w-3.5 h-3.5 text-brand" />
-              <span>Email</span>
-            </button>
-            <div className="flex items-center gap-1.5">
-              {/* Batch Triage Campaign Untriaged Replies */}
-              <button
-                type="button"
-                onClick={handleBatchTriageUntriaged}
-                disabled={isBatchTriaging}
-                title="Triage untriaged campaign replies via Gemini Decision 1"
-                className="px-2 py-1 rounded-md border border-emerald-500/30 bg-success/10 hover:bg-success/10 text-success text-[10px] font-medium inline-flex items-center gap-1 transition-colors disabled:opacity-50"
-              >
-                {isBatchTriaging ? (
-                  <ScalePodsMicroLoader variant="pulse" size={11} className="text-success" />
-                ) : (
-                  <Sparkles className="w-2.5 h-2.5 text-success" />
-                )}
-                <span className="hidden xl:inline">Triage</span>
-              </button>
-              {/* Filter Popover */}
+              {/* Filter: everything that narrows the list lives here */}
               <Popover open={filterPopoverOpen} onOpenChange={setFilterPopoverOpen}>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className={`px-2 py-1 rounded-md border text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
-                      activeFilterCount > 0
-                        ? 'bg-blue-600/15 border-blue-500/40 text-brand'
-                        : 'bg-surface-2 border-line hover:border-tint/[0.16] text-fg-2'
+                    aria-label="Filter conversations"
+                    title="Filter"
+                    className={`relative p-1.5 rounded-lg border transition-colors shrink-0 ${
+                      filterBadgeCount > 0
+                        ? 'bg-brand/10 border-brand/40 text-brand'
+                        : 'bg-surface-2 border-line text-fg-2 hover:text-fg'
                     }`}
                   >
-                    <SlidersHorizontal className="w-3 h-3" />
-                    <span>Filter</span>
-                    {activeFilterCount > 0 && (
-                      <span className="px-1 rounded-full bg-blue-500 text-white text-[9px] font-mono tabular-nums">
-                        {activeFilterCount}
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    {filterBadgeCount > 0 && (
+                      <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-brand-solid text-white text-[9px] font-semibold tabular-nums flex items-center justify-center">
+                        {filterBadgeCount}
                       </span>
                     )}
                   </button>
                 </PopoverTrigger>
-                <PopoverContent align="end" sideOffset={6} className="w-72 p-3 space-y-3">
-                  <div className="flex items-center justify-between border-b border-tint/[0.08] pb-2">
-                    <span className="text-xs font-semibold text-fg">Filter Conversations</span>
-                    {activeFilterCount > 0 && (
+                <PopoverContent align="end" sideOffset={6} className="w-80 p-0">
+                  <div className="flex items-center justify-between px-3 py-2.5 border-b border-line">
+                    <span className="text-xs font-semibold text-fg">Filter</span>
+                    {filterBadgeCount > 0 && (
                       <button
                         type="button"
                         onClick={() => {
+                          setDateRangeChoice('30d');
+                          setScopeFilter('campaign');
                           setSelectedCampaignId('all');
                           setSelectedAccountId('all');
                           setEspFilter('all');
@@ -1878,96 +1853,144 @@ export function SupabaseUniboxView({
                           setHasAiDraftOnly(false);
                           setStarredOnly(false);
                         }}
-                        className="text-[11px] text-brand hover:text-brand font-medium"
+                        className="text-[11px] text-brand hover:underline font-medium"
                       >
                         Reset
                       </button>
                     )}
                   </div>
+                  <div className="p-3 space-y-3 max-h-[70vh] overflow-y-auto">
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-medium text-fg-3">Time</div>
+                      <div className="grid grid-cols-3 gap-1 rounded-lg bg-canvas border border-line p-0.5">
+                        {(
+                          [
+                            { id: '7d', label: '7 days' },
+                            { id: '30d', label: '30 days' },
+                            { id: 'all', label: 'All time' },
+                          ] as const
+                        ).map((d) => (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => setDateRangeChoice(d.id)}
+                            className={`py-1 rounded-md text-[11px] font-medium transition-colors ${
+                              dateRangeChoice === d.id ? 'bg-surface text-fg shadow-sm' : 'text-fg-3 hover:text-fg'
+                            }`}
+                          >
+                            {d.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
 
-                  <div className="space-y-1">
-                    <label className="text-[11.5px] font-medium r text-fg-3">
-                      Campaign
-                    </label>
-                    <Select
-                      value={selectedCampaignId}
-                      onValueChange={setSelectedCampaignId}
-                      options={[
-                        { value: 'all', label: 'All Campaigns' },
-                        ...campaignOptions.map((c) => ({ value: c.id, label: c.name })),
-                      ]}
-                    />
-                  </div>
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-medium text-fg-3">Who</div>
+                      <div className="grid grid-cols-3 gap-1 rounded-lg bg-canvas border border-line p-0.5">
+                        {[
+                          { value: 'campaign', label: 'Campaign leads' },
+                          { value: 'organic', label: 'Other mail' },
+                          { value: 'all', label: 'Everyone' },
+                        ].map((sc) => (
+                          <button
+                            key={sc.value}
+                            type="button"
+                            onClick={() => setScopeFilter(sc.value as 'all' | 'campaign' | 'organic')}
+                            className={`py-1 rounded-md text-[11px] font-medium transition-colors truncate ${
+                              scopeFilter === sc.value ? 'bg-surface text-fg shadow-sm' : 'text-fg-3 hover:text-fg'
+                            }`}
+                          >
+                            {sc.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
 
-                  <div className="space-y-1">
-                    <label className="text-[11.5px] font-medium r text-fg-3">
-                      Sending Inbox
-                    </label>
-                    <Select
-                      value={selectedAccountId}
-                      onValueChange={setSelectedAccountId}
-                      options={[
-                        { value: 'all', label: 'All Sending Inboxes' },
-                        ...accountOptions.map((a) => ({ value: a.id, label: a.email })),
-                      ]}
-                    />
-                  </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-fg-3">Campaign</label>
+                      <Select
+                        value={selectedCampaignId}
+                        onValueChange={setSelectedCampaignId}
+                        options={[
+                          { value: 'all', label: 'All campaigns' },
+                          ...campaignOptions.map((c) => ({ value: c.id, label: c.name })),
+                        ]}
+                      />
+                    </div>
 
-                  <div className="space-y-1">
-                    <label className="text-[11.5px] font-medium r text-fg-3">
-                      Lead ESP
-                    </label>
-                    <Select
-                      value={espFilter}
-                      onValueChange={(v) => setEspFilter(v as any)}
-                      options={[
-                        { value: 'all', label: 'All Providers' },
-                        { value: 'google', label: 'Google Workspace' },
-                        { value: 'microsoft', label: 'Microsoft 365' },
-                        { value: 'other', label: 'Other / Custom SMTP' },
-                      ]}
-                    />
-                  </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-fg-3">Sending inbox</label>
+                      <Select
+                        value={selectedAccountId}
+                        onValueChange={setSelectedAccountId}
+                        options={[
+                          { value: 'all', label: 'All inboxes' },
+                          ...accountOptions.map((a) => ({ value: a.id, label: a.email })),
+                        ]}
+                      />
+                    </div>
 
-                  <div className="space-y-1.5 pt-1 border-t border-tint/[0.08]">
-                    {[
-                      { label: 'Unread only', checked: unreadOnlyToggle, toggle: () => setUnreadOnlyToggle((v) => !v) },
-                      { label: 'Has AI Copilot Draft', checked: hasAiDraftOnly, toggle: () => setHasAiDraftOnly((v) => !v) },
-                      { label: 'Starred only', checked: starredOnly, toggle: () => setStarredOnly((v) => !v) },
-                    ].map((t) => (
-                      <button
-                        key={t.label}
-                        type="button"
-                        onClick={t.toggle}
-                        className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
-                          t.checked ? 'bg-blue-600/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
-                        }`}
-                      >
-                        <span>{t.label}</span>
-                        {t.checked && <Check className="w-3.5 h-3.5 text-brand" />}
-                      </button>
-                    ))}
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-fg-3">Lead&apos;s email provider</label>
+                      <Select
+                        value={espFilter}
+                        onValueChange={(v) => setEspFilter(v as any)}
+                        options={[
+                          { value: 'all', label: 'Any provider' },
+                          { value: 'google', label: 'Google Workspace' },
+                          { value: 'microsoft', label: 'Microsoft 365' },
+                          { value: 'other', label: 'Other' },
+                        ]}
+                      />
+                    </div>
+
+                    <div className="space-y-0.5 pt-2 border-t border-line">
+                      {[
+                        { label: 'Unread only', checked: unreadOnlyToggle, toggle: () => setUnreadOnlyToggle((v) => !v) },
+                        { label: 'Has an AI draft ready', checked: hasAiDraftOnly, toggle: () => setHasAiDraftOnly((v) => !v) },
+                        { label: 'Starred only', checked: starredOnly, toggle: () => setStarredOnly((v) => !v) },
+                      ].map((t) => (
+                        <button
+                          key={t.label}
+                          type="button"
+                          role="checkbox"
+                          aria-checked={t.checked}
+                          onClick={t.toggle}
+                          className="w-full px-2 py-1.5 rounded-md text-xs flex items-center gap-2 text-fg-2 hover:bg-surface-2 transition-colors"
+                        >
+                          <span
+                            className={`w-3.5 h-3.5 rounded border flex items-center justify-center ${
+                              t.checked ? 'bg-brand-solid border-transparent' : 'border-line bg-canvas'
+                            }`}
+                          >
+                            {t.checked && <Check className="w-2.5 h-2.5 text-white" />}
+                          </span>
+                          <span>{t.label}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </PopoverContent>
               </Popover>
 
-              {/* Sort Popover */}
+              {/* Sort */}
               <Popover open={sortPopoverOpen} onOpenChange={setSortPopoverOpen}>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className="px-2 py-1 rounded-md bg-surface-2 border border-line hover:border-tint/[0.16] text-[11px] font-medium text-fg-2 inline-flex items-center gap-1 transition-colors"
+                    aria-label="Sort conversations"
+                    title="Sort"
+                    className="p-1.5 rounded-lg bg-surface-2 border border-line text-fg-2 hover:text-fg transition-colors shrink-0"
                   >
-                    <ArrowUpDown className="w-3 h-3 text-fg-3" />
-                    <span>Sort</span>
+                    <ArrowUpDown className="w-3.5 h-3.5" />
                   </button>
                 </PopoverTrigger>
                 <PopoverContent align="end" sideOffset={6} className="w-52 p-1.5 space-y-0.5">
                   {[
                     { value: 'newest', label: 'Newest first' },
                     { value: 'oldest', label: 'Oldest first' },
-                    { value: 'highest_confidence', label: 'Highest AI Confidence' },
                     { value: 'unread_first', label: 'Unread first' },
+                    { value: 'highest_confidence', label: 'Most confident AI label first' },
                   ].map((opt) => (
                     <button
                       key={opt.value}
@@ -1976,10 +1999,8 @@ export function SupabaseUniboxView({
                         setSortBy(opt.value as any);
                         setSortPopoverOpen(false);
                       }}
-                      className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
-                        sortBy === opt.value
-                          ? 'bg-blue-600/15 text-fg font-medium'
-                          : 'text-fg-2 hover:bg-surface-2'
+                      className={`w-full px-2.5 py-1.5 rounded-md text-xs flex items-center justify-between transition-colors ${
+                        sortBy === opt.value ? 'bg-surface-2 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
                       }`}
                     >
                       <span>{opt.label}</span>
@@ -1988,71 +2009,105 @@ export function SupabaseUniboxView({
                   ))}
                 </PopoverContent>
               </Popover>
+
+              {/* More: AI sort, density, shortcuts */}
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="More options"
+                    title="More"
+                    className="p-1.5 rounded-lg bg-surface-2 border border-line text-fg-2 hover:text-fg transition-colors shrink-0"
+                  >
+                    <MoreHorizontal className="w-3.5 h-3.5" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="end" sideOffset={6} className="w-60 p-1.5 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={handleBatchTriageUntriaged}
+                    disabled={isBatchTriaging}
+                    className="w-full px-2.5 py-1.5 rounded-md text-xs flex items-center gap-2 text-fg-2 hover:bg-surface-2 disabled:opacity-50"
+                  >
+                    {isBatchTriaging ? (
+                      <ScalePodsMicroLoader variant="pulse" size={12} className="text-brand" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5 text-brand" />
+                    )}
+                    <span>Label new replies with AI</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDensity((d) => (d === 'compact' ? 'comfortable' : 'compact'))}
+                    className="w-full px-2.5 py-1.5 rounded-md text-xs flex items-center gap-2 text-fg-2 hover:bg-surface-2"
+                  >
+                    <ArrowUpDown className="w-3.5 h-3.5 text-fg-3" />
+                    <span>{density === 'compact' ? 'Roomier rows' : 'Tighter rows'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowShortcutsModal(true)}
+                    className="w-full px-2.5 py-1.5 rounded-md text-xs flex items-center gap-2 text-fg-2 hover:bg-surface-2"
+                  >
+                    <span className="w-3.5 text-center font-mono text-[11px] text-fg-3">?</span>
+                    <span>Keyboard shortcuts</span>
+                  </button>
+                </PopoverContent>
+              </Popover>
+            </div>
+
+            {/* Views as underlined tabs */}
+            <div role="tablist" aria-label="Conversation views" className="flex items-center gap-4 -mb-2">
+              {(
+                [
+                  { id: 'needs_attention', label: 'For you', count: viewCounts.needs_attention, help: 'Unread replies, replies with an AI draft waiting, and people marked Interested or Meeting booked.' },
+                  { id: 'replies', label: 'Replies', count: viewCounts.replies, help: 'Every conversation where the person has written back.' },
+                  { id: 'sent_no_reply', label: 'Sent', count: viewCounts.sent_no_reply, help: 'Emails you sent that have no reply yet.' },
+                  { id: 'all', label: 'All', count: viewCounts.all, help: 'Every conversation, including ones with no reply yet.' },
+                ] as const
+              ).map((v) => (
+                <ScalePodsTooltip key={v.id} content={v.help} side="bottom">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={primaryView === v.id}
+                    onClick={() => setPrimaryView(v.id)}
+                    className={`pb-2 text-xs font-medium border-b-2 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                      primaryView === v.id
+                        ? 'border-brand text-fg'
+                        : 'border-transparent text-fg-3 hover:text-fg'
+                    }`}
+                  >
+                    <span>{v.label}</span>
+                    {v.count > 0 && (
+                      <span
+                        className={`text-[10px] tabular-nums px-1.5 rounded-full ${
+                          primaryView === v.id ? 'bg-brand/10 text-brand' : 'bg-surface-2 text-fg-3'
+                        }`}
+                      >
+                        {v.count > 999 ? '999+' : v.count}
+                      </span>
+                    )}
+                  </button>
+                </ScalePodsTooltip>
+              ))}
             </div>
           </div>
 
-          {/* Scope Pill Bar (All / Campaign Leads / Other) */}
-          <div className="flex items-center gap-1 px-3 py-1.5 border-b border-line bg-surface">
-            {[
-              { value: 'all', label: 'All' },
-              { value: 'campaign', label: 'Campaign leads' },
-              { value: 'organic', label: 'Other' },
-            ].map((sc) => (
-              <button
-                key={sc.value}
-                type="button"
-                onClick={() => setScopeFilter(sc.value as 'all' | 'campaign' | 'organic')}
-                className={`px-2 py-1 rounded-md text-[10px] font-medium transition-colors whitespace-nowrap ${
-                  scopeFilter === sc.value
-                    ? 'bg-blue-600/20 text-brand border border-blue-500/40'
-                    : 'text-fg-3 hover:text-fg hover:bg-surface-2 border border-transparent'
-                }`}
-              >
-                {sc.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Search Bar + Active Filters Summary */}
-          <div className="p-3 border-b border-line space-y-2">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-fg-3 absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                placeholder="Search prospect, subject, campaign, body... (/)"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-canvas border border-line rounded-lg text-fg placeholder-fg-3 focus:outline-none focus:border-blue-500"
-              />
-            </div>
-            <div className="flex items-center justify-between text-[11px] text-fg-3 tabular-nums gap-2">
+          {/* Only shown when something narrows the list */}
+          {(filterBadgeCount > 0 || searchQuery || selectedFolder !== 'all') && (
+            <div className="px-3 py-1.5 border-b border-line flex items-center justify-between text-[11px] text-fg-3 tabular-nums gap-2 bg-canvas/50">
               <span className="truncate">
-                {primaryView === 'needs_attention'
-                  ? 'Needs attention'
-                  : primaryView === 'replies'
-                  ? 'Replies'
-                  : primaryView === 'sent_no_reply'
-                  ? 'Sent, no reply'
-                  : 'All mail'}{' '}
-                · {dateRangeChoice === '30d' ? 'Last 30 days' : dateRangeChoice === '7d' ? 'Last 7 days' : 'All time'} ·{' '}
-                {displayedThreads.length} thread{displayedThreads.length === 1 ? '' : 's'}
+                {displayedThreads.length} conversation{displayedThreads.length === 1 ? '' : 's'} match
               </span>
-              {(activeFilterCount > 0 || searchQuery || selectedFolder !== 'all' || primaryView !== 'replies' || dateRangeChoice !== '30d') && (
-                <button
-                  type="button"
-                  onClick={clearAllFilters}
-                  className="text-brand hover:underline font-medium shrink-0"
-                >
-                  Clear filters
-                </button>
-              )}
+              <button type="button" onClick={clearAllFilters} className="text-brand hover:underline font-medium shrink-0">
+                Clear filters
+              </button>
             </div>
-          </div>
-
+          )}
           {/* Bulk Actions Bar */}
           {selectedThreadKeys.length > 0 && (
-            <div className="px-3 py-2 bg-blue-600/10 border-b border-blue-500/30 flex items-center justify-between gap-2 text-[11px]">
+            <div className="px-3 py-2 bg-brand/10 border-b border-brand/30 flex items-center justify-between gap-2 text-[11px]">
               <span className="font-semibold text-brand tabular-nums">
                 {selectedThreadKeys.length} selected
               </span>
@@ -2091,7 +2146,7 @@ export function SupabaseUniboxView({
           )}
 
           {/* Thread Cards List */}
-          <div className="flex-1 overflow-y-auto divide-y divide-line/50">
+          <div className="flex-1 overflow-y-auto divide-y divide-line/60">
             {pendingPolledThreads && pendingPolledThreads.count > 0 && (
               <div className="sticky top-0 z-10 p-2 bg-surface/95 backdrop-blur-xs border-b border-line flex justify-center">
                 <button
@@ -2100,7 +2155,7 @@ export function SupabaseUniboxView({
                     setThreads(pendingPolledThreads.threads);
                     setPendingPolledThreads(null);
                   }}
-                  className="px-3 py-1 rounded-full bg-blue-600/20 border border-blue-500/40 text-[11px] font-semibold text-brand hover:bg-blue-600/30 transition-colors tabular-nums"
+                  className="px-3 py-1 rounded-full bg-brand/20 border border-brand/40 text-[11px] font-semibold text-brand hover:bg-brand/30 transition-colors tabular-nums"
                 >
                   {pendingPolledThreads.count} new repl{pendingPolledThreads.count === 1 ? 'y' : 'ies'}
                 </button>
@@ -2149,7 +2204,7 @@ export function SupabaseUniboxView({
                     type="button"
                     onClick={handleSyncNow}
                     disabled={isSyncing}
-                    className="px-2.5 py-1 rounded-md bg-blue-600/20 border border-blue-500/30 text-[11px] font-medium text-brand hover:bg-blue-600/30"
+                    className="px-2.5 py-1 rounded-md bg-brand/20 border border-brand/30 text-[11px] font-medium text-brand hover:bg-brand/30"
                   >
                     {isSyncing ? 'Syncing...' : 'Sync now'}
                   </button>
@@ -2183,9 +2238,9 @@ export function SupabaseUniboxView({
                   <div
                     key={t.thread_key}
                     onClick={() => setSelectedThreadKey(t.thread_key)}
-                    className={`${density === 'compact' ? 'px-3 py-2' : 'p-3'} cursor-pointer transition-colors relative flex items-start gap-2.5 ${
+                    className={`group ${density === 'compact' ? 'px-3 py-2' : 'px-3 py-3'} cursor-pointer transition-colors relative flex items-start gap-2.5 ${
                       isSelected
-                        ? 'bg-surface-2 border-l-2 border-l-blue-500'
+                        ? 'bg-brand/[0.06] before:absolute before:left-0 before:top-0 before:bottom-0 before:w-[3px] before:bg-brand'
                         : 'hover:bg-surface-2'
                     }`}
                   >
@@ -2201,17 +2256,19 @@ export function SupabaseUniboxView({
                             : [...prev, t.thread_key]
                         );
                       }}
-                      className={`mt-1 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                      className={`mt-2 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-all ${
                         isChecked
-                          ? 'bg-blue-600 border-blue-500 text-white'
-                          : 'border-line bg-canvas hover:border-fg-3'
+                          ? 'bg-brand-solid border-transparent text-white'
+                          : `border-line bg-canvas hover:border-fg-3 ${
+                              selectedThreadKeys.length > 0 ? '' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 -ml-6 group-hover:ml-0 focus-visible:ml-0'
+                            }`
                       }`}
                     >
                       {isChecked && <Check className="w-2.5 h-2.5" />}
                     </button>
 
                     {/* Initial Avatar */}
-                    <div className={`${density === 'compact' ? 'w-7 h-7' : 'w-8 h-8'} rounded-full flex items-center justify-center font-bold text-xs shrink-0 border ${avatarStyle.bg} ${avatarStyle.text} ${avatarStyle.border}`}>
+                    <div className={`${density === 'compact' ? 'w-7 h-7' : 'w-8 h-8'} rounded-full flex items-center justify-center font-semibold text-xs shrink-0 ${avatarStyle.bg} ${avatarStyle.text}`}>
                       {leadName.charAt(0).toUpperCase()}
                     </div>
 
@@ -2219,9 +2276,9 @@ export function SupabaseUniboxView({
                       <div className="flex items-start justify-between gap-1.5 mb-0.5">
                         <div className="flex items-center gap-1.5 min-w-0">
                           {t.unread_count > 0 && (
-                            <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-brand shrink-0" aria-label="Unread" />
                           )}
-                          <span className={`text-xs truncate ${t.unread_count > 0 ? 'font-bold text-fg' : 'font-medium text-fg-2'}`}>
+                          <span className={`text-[13px] truncate ${t.unread_count > 0 ? 'font-semibold text-fg' : 'font-medium text-fg-2'}`}>
                             {highlightMatch(leadName, searchQuery)}
                           </span>
                           {t.lead.company && density !== 'compact' && (
@@ -2241,42 +2298,44 @@ export function SupabaseUniboxView({
                         </span>
                       </div>
 
-                      <p className={`text-xs truncate mb-0.5 ${t.unread_count > 0 ? 'text-fg font-semibold' : 'text-fg-3'}`}>
+                      <p className={`text-xs truncate mb-0.5 ${t.unread_count > 0 ? 'text-fg font-medium' : 'text-fg-2'}`}>
                         {highlightMatch(t.latest_message.subject || 'No Subject', searchQuery)}
                       </p>
 
-                      <p className="text-[11px] text-fg-3 line-clamp-1 mb-1">
+                      <p className="text-[11.5px] text-fg-3 line-clamp-1">
                         {highlightMatch(displaySnippet, searchQuery)}
                       </p>
 
                       {(showMeaningfulStatus || t.has_ai_draft || t.assigned_to_user_id || isUnsubscribed || t.account_needs_reconnect) && (
-                        <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
-                          <div className="flex flex-wrap items-center gap-1 min-w-0">
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] mt-1.5">
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
                             {showMeaningfulStatus && (
-                              <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${statusConfig.bg} ${statusConfig.color} ${statusConfig.border}`}>
+                              <span className={`inline-flex items-center gap-1 font-medium ${statusConfig.color}`}>
                                 {React.createElement(statusConfig.icon, { className: 'w-3 h-3 shrink-0' })}
                                 <span>{statusConfig.label}</span>
                               </span>
                             )}
                             {isUnsubscribed && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-danger/10 text-danger border border-rose-500/35">
+                              <span className="inline-flex items-center gap-1 font-medium text-danger">
+                                <span className="w-1.5 h-1.5 rounded-full bg-danger" />
                                 Unsubscribed
                               </span>
                             )}
                             {t.has_ai_draft && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-brand/10 text-brand border border-blue-500/30">
-                                <Sparkles className="w-2.5 h-2.5" />
+                              <span className="inline-flex items-center gap-1 font-medium text-brand">
+                                <Sparkles className="w-3 h-3" />
                                 AI draft ready
                               </span>
                             )}
                             {t.account_needs_reconnect && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-warning/10 text-warning border border-amber-500/35">
-                                Needs reconnect
+                              <span className="inline-flex items-center gap-1 font-medium text-warning">
+                                <AlertCircle className="w-3 h-3" />
+                                Inbox needs reconnect
                               </span>
                             )}
                             {t.assigned_to_user_id && (
                               <span
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-surface-2 border border-tint/[0.08] text-fg-2 max-w-[120px] truncate"
+                                className="inline-flex items-center gap-1 text-fg-3 max-w-[140px] truncate"
                                 title={`Assigned to ${t.assigned_to_name || t.assigned_to_email || 'Teammate'}`}
                               >
                                 <span className="truncate">Assigned to {t.assigned_to_name || t.assigned_to_email}</span>
@@ -2326,7 +2385,7 @@ export function SupabaseUniboxView({
               window.addEventListener('mousemove', onMove);
               window.addEventListener('mouseup', onUp);
             }}
-            className="hidden md:block absolute right-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-blue-500/40 transition-colors z-20"
+            className="hidden md:block absolute right-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-brand/40 transition-colors z-20"
           />
         </section>
 
@@ -2336,189 +2395,193 @@ export function SupabaseUniboxView({
         <main className={`${selectedThreadKey ? 'flex' : 'hidden md:flex'} flex-1 min-w-0 bg-canvas flex-col overflow-hidden`}>
           {selectedThreadKey && threadContext ? (
             <>
-              {/* Sticky Conversation Header */}
-              <header className="px-3.5 py-3 bg-surface border-b border-line flex flex-wrap items-center justify-between gap-2.5 shrink-0 min-w-0">
-                <div className="flex items-center gap-2.5 min-w-0 flex-1 basis-[220px]">
+              {/* Conversation header: who, where from, status, actions */}
+              <header className="px-4 py-3 bg-surface border-b border-line flex items-center justify-between gap-3 shrink-0 min-w-0">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   <button
                     type="button"
                     onClick={() => setSelectedThreadKey(null)}
-                    aria-label="Back to Threads"
-                    className="lg:hidden px-2.5 py-1 rounded-lg bg-surface-2 border border-line text-xs text-fg hover:text-fg shrink-0"
+                    aria-label="Back to conversations"
+                    className="md:hidden p-1.5 rounded-lg border border-line text-fg-2 hover:text-fg shrink-0"
                   >
-                    &larr; Back to Threads
+                    <ChevronDown className="w-4 h-4 rotate-90" />
                   </button>
                   {(() => {
                     const leadDisplayName = threadContext.lead?.name || threadContext.lead?.email || 'Prospect';
                     const avatarStyle = getAvatarColor(leadDisplayName);
                     return (
-                      <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 border ${avatarStyle.bg} ${avatarStyle.text} ${avatarStyle.border}`}>
+                      <div className={`w-9 h-9 rounded-full flex items-center justify-center font-semibold text-sm shrink-0 ${avatarStyle.bg} ${avatarStyle.text}`}>
                         {leadDisplayName.charAt(0).toUpperCase()}
                       </div>
                     );
                   })()}
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                      <h3 className="text-sm font-semibold text-fg truncate max-w-[240px]">
-                        {threadContext.lead?.name || threadContext.lead?.email}
-                      </h3>
-                      <button title="View lead details" aria-label="View lead details" className="text-fg-3 hover:text-fg-2 shrink-0">
-                        <Info className="w-3.5 h-3.5" />
-                      </button>
+                    <h3 className="text-sm font-semibold text-fg truncate">
+                      {threadContext.lead?.name || threadContext.lead?.email}
+                    </h3>
+                    <div className="flex items-center gap-1.5 text-[11.5px] text-fg-3 min-w-0">
+                      {threadContext.lead?.name && threadContext.lead?.email && (
+                        <span className="truncate">{threadContext.lead.email}</span>
+                      )}
                       {threadContext.lead?.company && (
-                        <span className="text-xs text-fg-3 flex items-center gap-1 truncate max-w-[160px]">
-                          <Building2 className="w-3 h-3 text-fg-3 shrink-0" />
+                        <>
+                          <span aria-hidden="true">·</span>
                           <span className="truncate">{threadContext.lead.company}</span>
-                        </span>
+                        </>
+                      )}
+                      {threadContext.campaign?.name && (
+                        <>
+                          <span aria-hidden="true" className="hidden lg:inline">·</span>
+                          <span className="hidden lg:inline truncate" title="Campaign">
+                            {threadContext.campaign.name}
+                          </span>
+                        </>
                       )}
                     </div>
                   </div>
                 </div>
 
-                {/* Right Header Actions: Assignee, CRM Status Select, Notes */}
-                <div className="flex flex-wrap items-center gap-1.5 min-w-0 shrink-0">
-                  <div className="w-36 min-w-0 hidden sm:block">
-                    <Select
-                      value={threadContext.campaign_lead?.assigned_to_user_id || ''}
-                      onValueChange={async (val) => {
-                        if (!selectedThreadKey) return;
-                        const res = await fetch(
-                          `/api/email/unibox/threads/${encodeURIComponent(selectedThreadKey)}/assign`,
-                          {
-                            method: 'PATCH',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ assigned_to_user_id: val || null }),
-                          }
-                        );
-                        if (res.ok) {
-                          setThreadContext((prev: any) =>
-                            prev
-                              ? {
-                                  ...prev,
-                                  campaign_lead: {
-                                    ...prev.campaign_lead,
-                                    assigned_to_user_id: val || null,
-                                  },
-                                }
-                              : prev
-                          );
-                          fetchThreads(undefined, true);
-                        }
-                      }}
-                      options={[
-                        { value: '', label: 'Unassigned' },
-                        ...teamMembers.map((m) => ({ value: m.user_id, label: m.email })),
-                      ]}
-                    />
-                  </div>
-                  <div className="relative flex items-center">
-                    {(() => {
-                      const activeCrmStatus =
-                        threadContext.crm_status || threadContext.campaign_lead?.crm_status || 'lead';
-                      const curCfg = CRM_STATUS_CONFIG[activeCrmStatus] || CRM_STATUS_CONFIG.lead;
-                      return (
-                        <Select
-                          value={activeCrmStatus}
-                          disabled={isSavingCrm}
-                          onValueChange={(val) => handleCrmStatusChange(val)}
-                          align="right"
-                          triggerClassName={`px-3 py-1 text-xs font-semibold rounded-full border cursor-pointer disabled:opacity-50 transition-colors flex items-center gap-1.5 whitespace-nowrap ${curCfg.bg} ${curCfg.color} ${curCfg.border}`}
-                          options={Object.entries(CRM_STATUS_CONFIG).map(([k, cfg]) => ({
-                            value: k,
-                            label: cfg.label,
-                          }))}
-                        />
-                      );
-                    })()}
-                  </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {(() => {
+                    const activeCrmStatus =
+                      threadContext.crm_status || threadContext.campaign_lead?.crm_status || 'lead';
+                    const curCfg = CRM_STATUS_CONFIG[activeCrmStatus] || CRM_STATUS_CONFIG.lead;
+                    return (
+                      <Select
+                        value={activeCrmStatus}
+                        disabled={isSavingCrm}
+                        onValueChange={(val) => handleCrmStatusChange(val)}
+                        align="right"
+                        triggerClassName={`px-2.5 py-1 text-xs font-medium rounded-lg border border-line bg-canvas cursor-pointer disabled:opacity-50 transition-colors flex items-center gap-1.5 whitespace-nowrap ${curCfg.color}`}
+                        options={Object.entries(CRM_STATUS_CONFIG).map(([k, cfg]) => ({
+                          value: k,
+                          label: cfg.label,
+                        }))}
+                      />
+                    );
+                  })()}
 
-                  <ScalePodsTooltip content="Mark as Unread" side="bottom">
+                  <span className="w-px h-5 bg-line mx-1" aria-hidden="true" />
+
+                  <ScalePodsTooltip content="Mark as unread" side="bottom">
                     <button
                       type="button"
                       onClick={handleMarkThreadUnread}
-                      aria-label="Mark as Unread"
-                      title="Mark as Unread"
-                      className="p-1.5 rounded-lg border border-line text-fg-3 hover:text-brand hover:border-blue-500/40 transition-colors bg-canvas"
+                      aria-label="Mark as unread"
+                      className="p-1.5 rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors"
                     >
-                      <Mail className="w-3.5 h-3.5" />
+                      <Mail className="w-4 h-4" />
                     </button>
                   </ScalePodsTooltip>
 
-                  <button
-                    type="button"
-                    onClick={() => selectedThreadKey && toggleStarThread(selectedThreadKey)}
-                    aria-label={selectedThreadKey && starredKeys.includes(selectedThreadKey) ? 'Unstar thread' : 'Star thread'}
-                    title={selectedThreadKey && starredKeys.includes(selectedThreadKey) ? 'Unstar thread' : 'Star thread'}
-                    className={`p-1.5 rounded-lg border transition-all duration-150 active:scale-95 bg-canvas ${
-                      selectedThreadKey && starredKeys.includes(selectedThreadKey)
-                        ? 'border-amber-500/40 text-warning'
-                        : 'border-line text-fg-3 hover:text-warning hover:border-amber-500/40'
-                    }`}
-                  >
-                    <Star
-                      className={`w-3.5 h-3.5 transition-transform duration-150 ${
-                        selectedThreadKey && starredKeys.includes(selectedThreadKey)
-                          ? 'fill-warning sp-star-pop'
-                          : 'hover:scale-110'
-                      }`}
-                    />
-                  </button>
-
-                  <button
-                    title="More options"
-                    className="p-1.5 rounded-lg border border-line text-fg-3 hover:text-fg transition-colors bg-canvas"
-                  >
-                    <MoreHorizontal className="w-3.5 h-3.5" />
-                  </button>
-
-                  <button
-                    onClick={() => setNotesDrawerOpen(!notesDrawerOpen)}
-                    className={`px-2 py-1 text-xs font-medium rounded-lg border transition-colors flex items-center gap-1 whitespace-nowrap ${
-                      notesDrawerOpen || threadContext.campaign_lead?.crm_notes
-                        ? 'bg-blue-600/10 border-blue-500/30 text-brand'
-                        : 'bg-surface-2 border-line text-fg-3 hover:text-fg'
-                    }`}
-                  >
-                    <FileText className="w-3.5 h-3.5 shrink-0" />
-                    <span>Notes</span>
-                    {notesDrawerOpen ? <ChevronUp className="w-3 h-3 shrink-0" /> : <ChevronDown className="w-3 h-3 shrink-0" />}
-                  </button>
-
-                  <ScalePodsTooltip content="Toggle Reply Agent drafting & prospect intelligence panel" side="bottom">
+                  <ScalePodsTooltip content={selectedThreadKey && starredKeys.includes(selectedThreadKey) ? 'Unstar' : 'Star'} side="bottom">
                     <button
-                      onClick={() => setAiPanelOpen(!aiPanelOpen)}
-                      className={`px-2 py-1 text-xs font-medium rounded-lg border transition-colors flex items-center gap-1 whitespace-nowrap ${
-                        aiPanelOpen
-                          ? 'bg-blue-600/15 border-blue-500/40 text-brand'
-                          : 'bg-surface-2 border-line text-fg-3 hover:text-fg'
+                      type="button"
+                      onClick={() => selectedThreadKey && toggleStarThread(selectedThreadKey)}
+                      aria-label={selectedThreadKey && starredKeys.includes(selectedThreadKey) ? 'Unstar conversation' : 'Star conversation'}
+                      className={`p-1.5 rounded-lg hover:bg-surface-2 transition-colors ${
+                        selectedThreadKey && starredKeys.includes(selectedThreadKey) ? 'text-warning' : 'text-fg-3 hover:text-fg'
                       }`}
                     >
-                      <Sparkles className="w-3.5 h-3.5 text-brand shrink-0" />
-                      <span>AI Copilot</span>
+                      <Star
+                        className={`w-4 h-4 ${
+                          selectedThreadKey && starredKeys.includes(selectedThreadKey) ? 'fill-warning sp-star-pop' : ''
+                        }`}
+                      />
+                    </button>
+                  </ScalePodsTooltip>
+
+                  <ScalePodsTooltip content="Notes" side="bottom">
+                    <button
+                      type="button"
+                      onClick={() => setNotesDrawerOpen(!notesDrawerOpen)}
+                      aria-label="Notes"
+                      aria-expanded={notesDrawerOpen}
+                      className={`relative p-1.5 rounded-lg hover:bg-surface-2 transition-colors ${
+                        notesDrawerOpen ? 'text-brand bg-brand/10' : 'text-fg-3 hover:text-fg'
+                      }`}
+                    >
+                      <FileText className="w-4 h-4" />
+                      {(threadContext.campaign_lead?.crm_notes || internalNotes.length > 0) && !notesDrawerOpen && (
+                        <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-brand" />
+                      )}
+                    </button>
+                  </ScalePodsTooltip>
+
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label="More actions"
+                        className="p-1.5 rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors"
+                      >
+                        <MoreHorizontal className="w-4 h-4" />
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="end" sideOffset={6} className="w-64 p-3 space-y-3">
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-medium text-fg-3">Assigned to</div>
+                        <Select
+                          value={threadContext.campaign_lead?.assigned_to_user_id || ''}
+                          onValueChange={async (val) => {
+                            if (!selectedThreadKey) return;
+                            const res = await fetch(
+                              `/api/email/unibox/threads/${encodeURIComponent(selectedThreadKey)}/assign`,
+                              {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ assigned_to_user_id: val || null }),
+                              }
+                            );
+                            if (res.ok) {
+                              setThreadContext((prev: any) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      campaign_lead: {
+                                        ...prev.campaign_lead,
+                                        assigned_to_user_id: val || null,
+                                      },
+                                    }
+                                  : prev
+                              );
+                              fetchThreads(undefined, true);
+                            }
+                          }}
+                          options={[
+                            { value: '', label: 'Nobody' },
+                            ...teamMembers.map((m) => ({ value: m.user_id, label: m.email })),
+                          ]}
+                        />
+                      </div>
+                      <div className="pt-2 border-t border-line text-[11px] text-fg-3 space-y-0.5">
+                        <div className="truncate">
+                          Sent from <span className="text-fg-2">{threadContext.account?.email || 'assigned inbox'}</span>
+                        </div>
+                        {threadContext.campaign?.name && (
+                          <div className="truncate">
+                            Campaign <span className="text-fg-2">{threadContext.campaign.name}</span>
+                          </div>
+                        )}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+
+                  <ScalePodsTooltip content="AI assistant: reply drafts and lead insight" side="bottom">
+                    <button
+                      type="button"
+                      onClick={() => setAiPanelOpen(!aiPanelOpen)}
+                      aria-pressed={aiPanelOpen}
+                      className={`ml-1 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+                        aiPanelOpen ? 'bg-brand/10 text-brand' : 'text-fg-2 hover:text-fg hover:bg-surface-2'
+                      }`}
+                    >
+                      <Sparkles className="w-4 h-4 text-brand shrink-0" />
+                      <span className="hidden sm:inline">AI</span>
                     </button>
                   </ScalePodsTooltip>
                 </div>
               </header>
-
-              {/* Sub-Header Metadata Bar: From, To, Campaign */}
-              <div className="px-4 py-2 bg-surface border-b border-tint/[0.08] text-[11px] text-fg-3 flex flex-wrap items-center justify-between gap-2 min-w-0">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 min-w-0">
-                  <div className="min-w-0 truncate max-w-xs">
-                    <span className="text-fg-3">From: </span>
-                    <span className="text-fg">{threadContext.lead?.email}</span>
-                  </div>
-                  <div className="min-w-0 truncate max-w-xs">
-                    <span className="text-fg-3">To: </span>
-                    <span className="text-brand">{threadContext.account?.email || 'Assigned Inbox'}</span>
-                  </div>
-                </div>
-                {threadContext.campaign?.name && (
-                  <div className="text-xs text-fg-3 whitespace-nowrap">
-                    <span>Campaign: </span>
-                    <span className="text-fg-2 font-medium">{threadContext.campaign.name}</span>
-                  </div>
-                )}
-              </div>
-
               {/* Collapsible CRM Notes & Internal Team Notes Drawer */}
               {notesDrawerOpen && (
                 <div className="p-3 bg-surface border-b border-line flex flex-col gap-3">
@@ -2527,7 +2590,7 @@ export function SupabaseUniboxView({
                     <button
                       onClick={handleSaveNotes}
                       disabled={isSavingCrm}
-                      className="px-2 py-0.5 text-[11px] rounded bg-blue-600 hover:bg-blue-500 text-white font-medium disabled:opacity-50"
+                      className="px-2 py-0.5 text-[11px] rounded bg-brand-solid hover:bg-brand-solid-hover text-white font-medium disabled:opacity-50"
                     >
                       {isSavingCrm ? 'Saving...' : 'Save Notes'}
                     </button>
@@ -2537,7 +2600,7 @@ export function SupabaseUniboxView({
                     value={notesDraft}
                     onChange={(e) => setNotesDraft(e.target.value)}
                     placeholder="Add qualitative notes, objection info, or deal context..."
-                    className="w-full p-2 text-xs bg-canvas border border-line rounded-lg text-fg placeholder-fg-4 focus:outline-none focus:border-blue-500"
+                    className="w-full p-2 text-xs bg-canvas border border-line rounded-lg text-fg placeholder-fg-4 focus:outline-none focus:border-brand"
                   />
 
                   <div className="pt-2 border-t border-line space-y-2">
@@ -2549,7 +2612,7 @@ export function SupabaseUniboxView({
                         {internalNotes.map((n) => (
                           <div
                             key={n.id}
-                            className="p-2 rounded-lg bg-warning/10 border border-amber-500/30 text-xs text-warning"
+                            className="p-2 rounded-lg bg-warning/10 border border-warning/30 text-xs text-warning"
                           >
                             <div className="text-[10px] text-warning/80 font-mono mb-0.5">
                               {n.author_email} · {new Date(n.created_at).toLocaleString()}
@@ -2565,7 +2628,7 @@ export function SupabaseUniboxView({
                         value={internalNoteInput}
                         onChange={(e) => setInternalNoteInput(e.target.value)}
                         placeholder="Leave an internal note for teammates..."
-                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-canvas border border-amber-500/30 text-xs text-fg focus:outline-none focus:border-amber-400"
+                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-canvas border border-warning/30 text-xs text-fg focus:outline-none focus:border-warning"
                       />
                       <button
                         type="button"
@@ -2601,22 +2664,22 @@ export function SupabaseUniboxView({
               )}
 
               {/* Message Thread History */}
-              <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4 min-w-0">
+              <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-8 space-y-3 min-w-0">
                 {threadContext.is_suppressed && (
-                  <div className="p-3 rounded-xl border border-rose-500/35 bg-danger/10 text-xs text-danger flex items-center justify-between gap-2">
+                  <div className="p-3 rounded-xl border border-danger/35 bg-danger/10 text-xs text-danger flex items-center justify-between gap-2">
                     <span>This lead unsubscribed{threadContext.suppression_reason ? ` (${threadContext.suppression_reason})` : ''}. Sending replies is blocked unless explicitly confirmed.</span>
                   </div>
                 )}
                 {!threadContext.is_suppressed &&
                   (threadContext.latest_triage?.detected_intent === 'unsubscribe' ||
                     threadContext.latest_triage?.detected_intent === 'not_interested') && (
-                    <div className="p-3 rounded-xl border border-amber-500/35 bg-warning/10 text-xs text-warning flex flex-wrap items-center justify-between gap-2">
+                    <div className="p-3 rounded-xl border border-warning/35 bg-warning/10 text-xs text-warning flex flex-wrap items-center justify-between gap-2">
                       <span>AI classified this reply as an opt-out ({threadContext.latest_triage.detected_intent}).</span>
                       <button
                         type="button"
                         disabled={suppressionBusy}
                         onClick={handleAddToSuppressionList}
-                        className="px-2.5 py-1 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[11px] font-semibold text-warning transition-colors"
+                        className="px-2.5 py-1 rounded-md bg-warning/20 hover:bg-warning/30 border border-warning/40 text-[11px] font-semibold text-warning transition-colors"
                       >
                         {suppressionBusy ? 'Adding...' : 'Add to suppression list'}
                       </button>
@@ -2658,32 +2721,35 @@ export function SupabaseUniboxView({
                         <div
                           key={msg.id}
                           data-message-id={msg.id}
-                          className={`w-full rounded-xl p-4 border transition-all overflow-hidden ${
+                          className={`w-full max-w-3xl mx-auto rounded-xl px-5 py-4 border transition-all overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${
                             isHighlighted
-                              ? 'ring-2 ring-[#2563EB]/60 border-[#2563EB] bg-[#2563EB]/[0.05]'
+                              ? 'ring-2 ring-brand/60 border-brand bg-brand/[0.05]'
                               : isInbound
-                              ? 'bg-surface border-tint/[0.08]'
-                              : 'bg-surface-2/60 border-tint/[0.08]'
+                              ? 'bg-surface border-line'
+                              : 'bg-surface border-line border-l-[3px] border-l-brand/50'
                           }`}
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-3 border-b border-tint/[0.06] min-w-0">
-                            <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
-                              <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium shrink-0 ${
-                                isInbound ? 'bg-success/10 text-success border border-emerald-500/20' : 'bg-brand/10 text-brand border border-blue-500/20'
-                              }`}>
-                                {isInbound ? 'Prospect' : 'You'}
-                              </span>
-                              <span className="font-medium text-fg truncate max-w-[240px] sm:max-w-none">
-                                {msg.from_email}
-                              </span>
-                              <span className="text-[11px] text-fg-3 truncate">
-                                to {msg.to_email}
-                              </span>
-                              {!isInbound && (
-                                <span className="px-1.5 py-0.5 rounded text-[10px] bg-surface border border-line text-fg-3">
-                                  {(msg as any).delivery_status || 'sent'}
-                                </span>
-                              )}
+                          <div className="flex items-start justify-between gap-3 mb-3 min-w-0">
+                            <div className="flex items-start gap-2.5 min-w-0">
+                              <div
+                                className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${
+                                  isInbound ? 'bg-surface-2 text-fg-2' : 'bg-brand/10 text-brand'
+                                }`}
+                                aria-hidden="true"
+                              >
+                                {isInbound ? (msg.from_email || '?').charAt(0).toUpperCase() : 'Me'}
+                              </div>
+                              <div className="min-w-0 text-xs">
+                                <div className="font-medium text-fg truncate">
+                                  {isInbound ? msg.from_email : `You · ${msg.from_email}`}
+                                </div>
+                                <div className="text-[11px] text-fg-3 truncate">
+                                  to {msg.to_email}
+                                  {!isInbound && (msg as any).delivery_status && (msg as any).delivery_status !== 'sent' && (
+                                    <span className="ml-1.5">· {(msg as any).delivery_status}</span>
+                                  )}
+                                </div>
+                              </div>
                             </div>
                             <span
                               title={new Date(msg.received_at).toLocaleString()}
@@ -2699,7 +2765,7 @@ export function SupabaseUniboxView({
                           </div>
 
                           {msg.subject && (
-                            <div className="text-xs font-semibold text-fg-2 mb-2">
+                            <div className="text-[13px] font-semibold text-fg mb-2">
                               {msg.subject}
                             </div>
                           )}
@@ -2717,11 +2783,11 @@ export function SupabaseUniboxView({
               </div>
 
               {/* Bottom Reply Composer */}
-              <div className="p-4 bg-surface border-t border-line shrink-0 space-y-3">
+              <div className="px-4 pt-3 sm:px-8 bg-canvas shrink-0 space-y-3">
                 {replyCollision && (
                   <div
                     role="alert"
-                    className="p-3 rounded-xl border border-amber-500/40 bg-warning/10 text-warning space-y-2"
+                    className="p-3 rounded-xl border border-warning/40 bg-warning/10 text-warning space-y-2"
                   >
                     <div className="flex items-start gap-2">
                       <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
@@ -2733,7 +2799,7 @@ export function SupabaseUniboxView({
                           {replyCollision.message}
                         </p>
                         {replyCollision.latestMessage?.body_preview && (
-                          <p className="text-[11px] text-fg bg-canvas/70 border border-amber-500/20 rounded-lg px-2.5 py-1.5 truncate">
+                          <p className="text-[11px] text-fg bg-canvas/70 border border-warning/20 rounded-lg px-2.5 py-1.5 truncate">
                             <span className="font-semibold text-warning mr-1.5">
                               {replyCollision.latestMessage.sent_by_name ||
                                 replyCollision.latestMessage.from_email}:
@@ -2767,8 +2833,8 @@ export function SupabaseUniboxView({
                   <div
                     className={`p-2.5 rounded-lg border text-xs flex items-center justify-between ${
                       replyNotification.type === 'success'
-                        ? 'bg-success/10 border-emerald-500/30 text-success'
-                        : 'bg-danger/10 border-rose-500/30 text-danger'
+                        ? 'bg-success/10 border-success/30 text-success'
+                        : 'bg-danger/10 border-danger/30 text-danger'
                     }`}
                   >
                     <span>{replyNotification.message}</span>
@@ -2777,23 +2843,23 @@ export function SupabaseUniboxView({
 
                 {/* AI Draft Banner in Composer */}
                 {pendingDraft && (
-                  <div className="p-3 rounded-lg border border-blue-500/30 bg-surface flex flex-col gap-2">
+                  <div className="p-3 rounded-lg border border-brand/30 bg-surface flex flex-col gap-2">
                     <div className="flex items-center justify-between">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="p-1 rounded bg-blue-500/20 text-brand">
+                        <span className="p-1 rounded bg-brand/20 text-brand">
                           <Sparkles className="w-3.5 h-3.5" />
                         </span>
                         <span className="text-xs font-semibold text-fg">AI Copilot Draft Ready</span>
                         {pendingDraft.detected_intent && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-success/10 text-success border border-emerald-500/30">
-                            {pendingDraft.detected_intent}
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-success/10 text-success border border-success/30">
+                            {intentLabel(pendingDraft.detected_intent)}
                             {typeof pendingDraft.confidence_score === 'number'
                               ? ` · ${(pendingDraft.confidence_score * 100).toFixed(0)}% confidence`
                               : ''}
                           </span>
                         )}
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-brand/10 text-brand border border-blue-500/25">
-                          {pendingDraft.classifier_model || 'gemini-decision-1'}
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-brand/10 text-brand border border-brand/25">
+                          {pendingDraft.classifier_model || 'AI'}
                         </span>
                         {pendingDraft.draft_model && (
                           <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-surface text-fg-2 border border-tint/[0.08]">
@@ -2807,7 +2873,7 @@ export function SupabaseUniboxView({
                       <div className="flex items-center gap-1.5">
                         <button
                           onClick={handleInsertDraft}
-                          className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-medium flex items-center gap-1 transition-colors shadow-sm"
+                          className="px-2.5 py-1 rounded bg-brand-solid hover:bg-brand-solid-hover text-white text-[11px] font-medium flex items-center gap-1 transition-colors shadow-sm"
                         >
                           <CornerDownLeft className="w-3 h-3" />
                           <span>Insert Draft</span>
@@ -2842,13 +2908,13 @@ export function SupabaseUniboxView({
                 )}
 
                 {threadContext.account_needs_reconnect && (
-                  <div className="p-2.5 rounded-lg border border-amber-500/35 bg-warning/10 text-xs text-warning">
+                  <div className="p-2.5 rounded-lg border border-warning/35 bg-warning/10 text-xs text-warning">
                     Sending inbox {threadContext.account?.email} needs reconnect before replies can be delivered.
                   </div>
                 )}
 
                 {confirmSuppressedSend && (
-                  <div className="p-2.5 rounded-lg border border-rose-500/35 bg-danger/10 text-xs text-danger flex flex-wrap items-center justify-between gap-2">
+                  <div className="p-2.5 rounded-lg border border-danger/35 bg-danger/10 text-xs text-danger flex flex-wrap items-center justify-between gap-2">
                     <span>This lead unsubscribed. Send anyway?</span>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -2861,7 +2927,7 @@ export function SupabaseUniboxView({
                       <button
                         type="button"
                         onClick={() => scheduleSendWithUndo(true)}
-                        className="px-2 py-1 rounded bg-danger/20 border border-rose-500/40 text-danger text-[11px] font-semibold"
+                        className="px-2 py-1 rounded bg-danger/20 border border-danger/40 text-danger text-[11px] font-semibold"
                       >
                         Confirm Send
                       </button>
@@ -2870,7 +2936,7 @@ export function SupabaseUniboxView({
                 )}
 
                 {pendingUndoSend && (
-                  <div className="p-2.5 rounded-lg border border-blue-500/35 bg-blue-600/10 text-xs text-fg flex items-center justify-between gap-2">
+                  <div className="p-2.5 rounded-lg border border-brand/35 bg-brand/10 text-xs text-fg flex items-center justify-between gap-2">
                     <span className="tabular-nums">Sending in {pendingUndoSend.secondsLeft}s...</span>
                     <button
                       type="button"
@@ -2882,13 +2948,17 @@ export function SupabaseUniboxView({
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg-3">
+                <div className={`max-w-3xl mx-auto w-full ${aiPanelOpen ? 'pb-20 xl:pb-0' : 'pb-20'}`}>
+                <div className="rounded-xl border border-line bg-canvas focus-within:border-brand/60 focus-within:ring-2 focus-within:ring-brand/10 transition-colors">
+                <div className="flex items-center justify-between gap-2 px-3 pt-2.5 text-[11.5px] text-fg-3 min-w-0">
                   <span className="flex items-center gap-1.5 min-w-0">
-                    <Mail className="w-3.5 h-3.5 text-brand shrink-0" />
-                    <span className="whitespace-nowrap">Replying via:</span>
-                    <strong className="text-fg font-mono truncate">{threadContext.account?.email || 'Assigned Inbox'}</strong>
+                    <CornerUpLeft className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      Reply to <span className="text-fg-2">{threadContext.lead?.email}</span> from{' '}
+                      <span className="text-fg-2">{threadContext.account?.email || 'assigned inbox'}</span>
+                    </span>
                   </span>
-                  <span className="text-[11px] text-fg-3 whitespace-nowrap">Press Ctrl+Enter to send</span>
+                  <span className="hidden sm:inline text-[10.5px] text-fg-3 whitespace-nowrap">Ctrl+Enter to send</span>
                 </div>
 
                 <div className="relative">
@@ -2907,16 +2977,13 @@ export function SupabaseUniboxView({
                         scheduleSendWithUndo();
                       }
                     }}
-                    placeholder={`Reply to ${threadContext.lead?.email}...`}
-                    className="w-full p-3 text-xs bg-surface-2 border border-line rounded-lg text-fg placeholder-fg-3 focus:outline-none focus:border-blue-500 resize-none font-sans"
+                    placeholder="Write your reply..."
+                    aria-label="Reply"
+                    className="w-full px-3 py-2.5 text-[13px] leading-relaxed bg-transparent border-0 text-fg placeholder-fg-3 focus:outline-none resize-none font-sans"
                   />
                 </div>
 
-                <div
-                  className={`flex items-center justify-between gap-2 flex-wrap ${
-                    aiPanelOpen ? 'pb-20 xl:pb-0' : 'pb-20'
-                  }`}
-                >
+                <div className="flex items-center justify-between gap-2 flex-wrap px-2.5 py-2 border-t border-line">
                   <div className="flex items-center gap-2 flex-wrap">
                     {/* AI Quick Draft Selector */}
                     <div className="relative shrink-0">
@@ -2927,7 +2994,7 @@ export function SupabaseUniboxView({
                           setIsToneMenuOpen(!isToneMenuOpen);
                         }}
                         disabled={isGeneratingDraft}
-                        className="px-2.5 py-1.5 rounded-lg border border-blue-500/30 bg-blue-600/10 hover:bg-blue-600/20 text-brand text-xs font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-50"
+                        className="px-2.5 py-1.5 rounded-lg border border-brand/30 bg-brand/10 hover:bg-brand/20 text-brand text-xs font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-50"
                       >
                         {isGeneratingDraft ? (
                           <ScalePodsMicroLoader variant="pulse" size={14} className="text-brand shrink-0" />
@@ -3036,7 +3103,7 @@ export function SupabaseUniboxView({
                       <button
                         type="button"
                         onClick={handleRevertToOriginal}
-                        className="px-2.5 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-warning text-xs font-medium whitespace-nowrap transition-colors"
+                        className="px-2.5 py-1.5 rounded-lg border border-warning/30 bg-warning/10 hover:bg-warning/20 text-warning text-xs font-medium whitespace-nowrap transition-colors"
                       >
                         Revert to original
                       </button>
@@ -3047,15 +3114,17 @@ export function SupabaseUniboxView({
                     type="button"
                     onClick={() => scheduleSendWithUndo(false)}
                     disabled={isSendingReply || !replyBody.trim() || Boolean(pendingUndoSend)}
-                    className="group/send px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="group/send px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isSendingReply ? (
                       <ScalePodsMicroLoader variant="orbit" size={14} className="text-fg shrink-0" />
                     ) : (
                       <Send className="w-3.5 h-3.5 shrink-0 transition-transform duration-150 ease-out group-hover/send:translate-x-0.5 group-hover/send:-translate-y-0.5" />
                     )}
-                    <span>{isSendingReply ? 'Sending...' : 'Send Reply'}</span>
+                    <span>{isSendingReply ? 'Sending...' : 'Send'}</span>
                   </button>
+                </div>
+                </div>
                 </div>
               </div>
             </>
@@ -3084,7 +3153,7 @@ export function SupabaseUniboxView({
                   setUrlParams({ thread: null, message: null });
                   setSelectedThreadKey(null);
                 }}
-                className="px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-semibold text-white transition-colors"
+                className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white transition-colors"
               >
                 Back to Unibox
               </button>
@@ -3109,7 +3178,7 @@ export function SupabaseUniboxView({
             {/* Instantly AI Panel Header */}
             <div className="p-3.5 border-b border-line flex items-center justify-between bg-surface">
               <div className="flex items-center gap-2">
-                <div className="w-6 h-6 rounded-lg bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-brand">
+                <div className="w-6 h-6 rounded-lg bg-brand/20 border border-brand/30 flex items-center justify-center text-brand">
                   <Sparkles className="w-3.5 h-3.5" />
                 </div>
                 <div>
@@ -3137,7 +3206,7 @@ export function SupabaseUniboxView({
                     Prospect Intelligence
                   </span>
                   {(threadContext.crm_status || threadContext.campaign_lead?.crm_status) && (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase font-mono bg-brand/10 text-brand border border-blue-500/30">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase font-mono bg-brand/10 text-brand border border-brand/30">
                       {threadContext.crm_status || threadContext.campaign_lead?.crm_status}
                     </span>
                   )}
@@ -3172,7 +3241,7 @@ export function SupabaseUniboxView({
                     const modelVal =
                       triage?.classifier_model ||
                       pendingDraft?.classifier_model ||
-                      (confVal !== null ? 'gemini-decision-1' : null);
+                      null;
                     const isCampaignLinked =
                       threadContext.is_campaign_linked ??
                       Boolean(threadContext.campaign || threadContext.campaign_lead);
@@ -3189,10 +3258,10 @@ export function SupabaseUniboxView({
                             disabled={isTriagingThread || !isCampaignLinked}
                             title={
                               isCampaignLinked
-                                ? 'Analyze thread via Gemini Decision 1'
+                                ? 'Ask AI to label this reply (interested, out of office, unsubscribe and so on)'
                                 : 'Campaign-linked lead required for AI triage'
                             }
-                            className="px-2 py-0.5 rounded bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 text-brand text-[10px] font-medium inline-flex items-center gap-1 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                            className="px-2 py-0.5 rounded bg-brand/20 hover:bg-brand/30 border border-brand/30 text-brand text-[10px] font-medium inline-flex items-center gap-1 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
                           >
                             {isTriagingThread ? (
                               <ScalePodsMicroLoader variant="pulse" size={11} className="text-brand" />
@@ -3217,15 +3286,28 @@ export function SupabaseUniboxView({
                           <div className="space-y-1">
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-fg-3">Intent:</span>
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-success/10 text-success border border-emerald-500/25">
-                                {String(intentVal).replace(/_/g, ' ')}
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                                  intentVal === 'newsletter_or_system'
+                                    ? 'bg-surface-3/60 text-fg-3 border-tint/[0.12]'
+                                    : 'bg-success/10 text-success border-success/25'
+                                }`}
+                                title={
+                                  intentVal === 'newsletter_or_system'
+                                    ? 'Sent by a system (bounce, account or security alert, or no-reply notice), not by the prospect. No draft is written and the lead is not changed.'
+                                    : intentVal === 'no_longer_at_company'
+                                    ? 'The contact has left the company. The lead is marked Wrong person so the sequence stops.'
+                                    : undefined
+                                }
+                              >
+                                {intentLabel(String(intentVal))}
                               </span>
                             </div>
                             {confVal !== null && (
                               <div className="flex flex-wrap items-center justify-between gap-1.5">
                                 <span className="text-fg-3">Confidence:</span>
-                                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-success/10 text-success border border-emerald-500/25">
-                                  {Math.round(confVal * 100)}% conf · {modelVal || 'gemini-decision-1'}
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-success/10 text-success border border-success/25">
+                                  {Math.round(confVal * 100)}% sure{modelVal ? ` · ${modelVal}` : ''}
                                 </span>
                               </div>
                             )}
@@ -3262,7 +3344,7 @@ export function SupabaseUniboxView({
                   {pendingDraft?.draft_model && (
                     <div className="flex items-center justify-between gap-2 text-fg-2">
                       <span className="text-fg-3 shrink-0">Stage 2 Drafter:</span>
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-brand/10 text-brand border border-blue-500/25 truncate">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-brand/10 text-brand border border-brand/25 truncate">
                         {pendingDraft.draft_model}
                       </span>
                     </div>
@@ -3291,7 +3373,7 @@ export function SupabaseUniboxView({
                           }}
                           className={`px-2 py-0.5 text-[10px] rounded font-medium transition-colors ${
                             selectedTone === tone
-                              ? 'bg-blue-600 text-white'
+                              ? 'bg-brand-solid text-white'
                               : 'text-fg-3 hover:text-fg'
                           }`}
                         >
@@ -3318,7 +3400,7 @@ export function SupabaseUniboxView({
                       <div className="flex items-center gap-2">
                         <button
                           onClick={handleInsertDraft}
-                          className="flex-1 py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-sm"
+                          className="flex-1 py-1.5 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-sm"
                         >
                           <CornerDownLeft className="w-3.5 h-3.5" />
                           <span>Insert &amp; Edit</span>
@@ -3347,7 +3429,7 @@ export function SupabaseUniboxView({
                 <button
                   type="button"
                   onClick={() => handleGenerateDraft(selectedTone)}
-                  className="w-full py-2 px-3 rounded-xl bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/30 text-brand text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
+                  className="w-full py-2 px-3 rounded-xl bg-brand/15 hover:bg-brand/25 border border-brand/30 text-brand text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Generate AI Draft</span>
@@ -3401,7 +3483,7 @@ export function SupabaseUniboxView({
                         key={idx}
                         className={`p-2 rounded-lg text-[11px] leading-relaxed ${
                           item.role === 'user'
-                            ? 'bg-brand/10 border border-blue-500/20 text-brand'
+                            ? 'bg-brand/10 border border-brand/20 text-brand'
                             : 'bg-canvas border border-line text-fg-2 whitespace-pre-wrap'
                         }`}
                       >
@@ -3429,12 +3511,12 @@ export function SupabaseUniboxView({
                   value={aiPromptInput}
                   onChange={(e) => setAiPromptInput(e.target.value)}
                   placeholder="Ask ScalePods AI... (e.g. emphasize SOC2)"
-                  className="w-full pl-3 pr-9 py-2 text-xs bg-canvas border border-line rounded-lg text-fg placeholder-fg-3 focus:outline-none focus:border-blue-500"
+                  className="w-full pl-3 pr-9 py-2 text-xs bg-canvas border border-line rounded-lg text-fg placeholder-fg-3 focus:outline-none focus:border-brand"
                 />
                 <button
                   type="submit"
                   disabled={!aiPromptInput.trim() || isGeneratingDraft}
-                  className="absolute right-1.5 p-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-40 transition-colors"
+                  className="absolute right-1.5 p-1 rounded-md bg-brand-solid hover:bg-brand-solid-hover text-white disabled:opacity-40 transition-colors"
                   title="Submit instruction"
                 >
                   <Send className="w-3.5 h-3.5" />
@@ -3447,7 +3529,7 @@ export function SupabaseUniboxView({
 
       {showShortcutsModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setShowShortcutsModal(false)}
         >
           <div

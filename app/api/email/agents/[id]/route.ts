@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { mailboxDeliverabilityRows, healthScoreTrend } from '@/lib/email/deliverability-mailboxes';
+import { BOUNCE_WINDOW_DAYS } from '@/lib/email/deliverability-agent';
+import { fetchAllRows } from '@/lib/email/chunked-supabase';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
-import { getActiveWorkspace } from '@/lib/email/workspace';
+import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
 import { findOverlappingActiveReplyAgent } from '@/lib/email/reply-agent-engine';
 import {
   AgentAudiencePatchSchema,
@@ -33,7 +36,9 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Agent not found' }, { status: 404 });
     }
 
-    const [{ data: kbFiles }, { data: runs }, { data: delivCycles }, { data: delivRecs }] =
+    const isDeliv = agent.agent_type === 'deliverability_agent';
+    const bounceSince = new Date(Date.now() - BOUNCE_WINDOW_DAYS * 86_400_000).toISOString();
+    const [{ data: kbFiles }, { data: runs }, { data: delivCycles }, { data: delivRecs }, { data: mailAccounts }, contactedRes] =
       await Promise.all([
         supabase
           .from('agent_knowledge_files')
@@ -65,6 +70,26 @@ export async function GET(
               .order('created_at', { ascending: false })
               .limit(30)
           : Promise.resolve({ data: [] as any[] }),
+        isDeliv
+          ? supabase
+              .from('email_accounts')
+              .select('id, email, is_active')
+              .eq('workspace_id', workspace.id)
+              .order('email', { ascending: true })
+              .limit(500)
+          : Promise.resolve({ data: [] as any[] }),
+        isDeliv
+          ? fetchAllRows(
+              () =>
+                supabase
+                  .from('campaign_leads')
+                  .select('assigned_account_id, status, bounced_at')
+                  .eq('workspace_id', workspace.id)
+                  .not('assigned_account_id', 'is', null)
+                  .or(`sent_at.gte.${bounceSince},bounced_at.gte.${bounceSince}`),
+              { maxRows: 100_000 }
+            ).catch(() => ({ rows: [] as any[] }))
+          : Promise.resolve({ rows: [] as any[] }),
       ]);
 
     const leadIds = Array.from(
@@ -100,6 +125,8 @@ export async function GET(
       })),
       deliverability_cycles: delivCycles || [],
       deliverability_recommendations: delivRecs || [],
+      deliverability_mailboxes: isDeliv ? mailboxDeliverabilityRows(contactedRes.rows || [], mailAccounts || []) : [],
+      deliverability_trend: isDeliv ? healthScoreTrend(delivCycles || []) : null,
     });
   } catch (err: any) {
     console.error('GET /api/agents/[id] error:', err);
@@ -205,7 +232,7 @@ export async function PATCH(
 
     let { data: existingAgent, error: existingErr } = await supabase
       .from('workspace_agents')
-      .select('id, agent_type, status, campaign_scope, campaign_ids, audience')
+      .select('id, agent_type, status, mode, campaign_scope, campaign_ids, audience')
       .eq('id', agentId)
       .eq('workspace_id', workspace.id)
       .maybeSingle();
@@ -213,7 +240,7 @@ export async function PATCH(
     if (existingErr && (existingErr.code === '42703' || existingErr.code === 'PGRST204' || /column/i.test(existingErr.message || ''))) {
       const fallback = await supabase
         .from('workspace_agents')
-        .select('id, agent_type, status, campaign_scope, campaign_ids')
+        .select('id, agent_type, status, mode, campaign_scope, campaign_ids')
         .eq('id', agentId)
         .eq('workspace_id', workspace.id)
         .maybeSingle();
@@ -222,6 +249,19 @@ export async function PATCH(
 
     if (!existingAgent) {
       return NextResponse.json({ success: false, error: 'Agent not found' }, { status: 404 });
+    }
+
+    // Autopilot sends emails in the customer's name with no human check, so only
+    // owners and admins may switch an agent to it (same rule as AI settings).
+    if (updates.mode === 'autopilot' && (existingAgent as any).mode !== 'autopilot') {
+      const guard = await requireWorkspaceRole(
+        supabase,
+        workspace,
+        user.id,
+        ['owner', 'admin'],
+        'Turning on autopilot replies'
+      );
+      if (!guard.authorized) return guard.response;
     }
 
     const nextStatus = updates.status ?? existingAgent.status;

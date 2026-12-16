@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
-import { getActiveWorkspace } from '@/lib/email/workspace';
+import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
 import { listTrackingDomains, createTrackingDomain } from '@/lib/email/tracking-domains';
 
 export const dynamic = 'force-dynamic';
@@ -30,6 +30,10 @@ export async function POST(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user);
+
+    const roleGuard = await requireWorkspaceRole(supabase, workspace, user.id, ['owner', 'admin'], 'Adding a tracking domain');
+
+    if (!roleGuard.authorized) return roleGuard.response;
     const body = await request.json();
     const domain = (body.domain || '').trim();
 

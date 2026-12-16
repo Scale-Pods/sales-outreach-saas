@@ -1,5 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
-import { authSecret } from "@/lib/demo-auth";
+import { getAuthSecret } from "@/lib/demo-auth";
 import { renderActionEmail, type ActionEmail } from "./email-template";
 import { directPlatformMailConfigured, sendMailDetailed } from "./mailer";
 
@@ -11,12 +11,12 @@ export async function signLink(purpose: Purpose, claims: Record<string, string>,
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(expiresIn)
-    .sign(authSecret);
+    .sign(getAuthSecret());
 }
 
 export async function readLink(purpose: Purpose, token: string): Promise<Record<string, string> | null> {
   try {
-    const { payload } = await jwtVerify(token, authSecret);
+    const { payload } = await jwtVerify(token, getAuthSecret());
     return payload.purpose === purpose ? (payload as Record<string, string>) : null;
   } catch {
     return null;

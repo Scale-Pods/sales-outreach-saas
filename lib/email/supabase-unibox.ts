@@ -156,7 +156,13 @@ export async function sendUniboxReply(params: SendUniboxReplyParams) {
 
   const internalAccount = buildInternalAccountRecord(emailAccount);
 
-  const finalHtml = bodyHtml || `<p>${(bodyText || '').replace(/\n/g, '<br/>')}</p>`;
+  const escapedText = (bodyText || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+  const finalHtml = bodyHtml || `<p>${escapedText.replace(/\n/g, '<br/>')}</p>`;
   const finalText = bodyText || bodyHtml?.replace(/<[^>]+>/g, ' ') || '';
 
   let messageId: string | null = null;

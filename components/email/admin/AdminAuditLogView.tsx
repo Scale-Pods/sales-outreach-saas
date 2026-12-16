@@ -108,7 +108,7 @@ export function AdminAuditLogView() {
       <DateRangePicker align="start" />
 
       {error && (
-        <div className="bg-red-500/10 border border-red-500/20 text-danger text-xs rounded-lg px-4 py-3">
+        <div className="bg-danger/10 border border-danger/20 text-danger text-xs rounded-lg px-4 py-3">
           {error}
         </div>
       )}
@@ -147,7 +147,7 @@ export function AdminAuditLogView() {
         />
         <button
           type="submit"
-          className="inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-medium text-white transition-colors"
+          className="inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white transition-colors"
         >
           <Search className="w-3.5 h-3.5" />
           Apply Filters

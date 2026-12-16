@@ -974,7 +974,7 @@ export function ScalePodsAiDrawer({
         {
           icon: ShieldCheck,
           title: 'Verify leads before sending',
-          description: 'Explains Reoon 0.5 cr checks and 30-day free cache',
+          description: 'Explains what email checks cost and the 30-day free recheck',
           prompt: 'How does Reoon lead verification work before sending?',
           sendImmediately: true,
         },

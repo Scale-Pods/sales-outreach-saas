@@ -47,3 +47,32 @@ export async function writeInChunks<TRow, TOut = void>(
   const chunks = chunkArray(rows, options?.chunkSize ?? DEFAULT_INSERT_CHUNK_SIZE);
   return mapWithConcurrency(chunks, options?.concurrency ?? 2, writer);
 }
+
+/**
+ * Read every row of a PostgREST query in pages. A single select is capped by the
+ * project's max-rows setting (1,000 by default) and silently returns a partial
+ * result, so reports built on one select are wrong for large workspaces.
+ *
+ * `makeQuery` must return a fresh builder each call; it is ordered by `orderColumn`
+ * so pages are stable. Stops at `maxRows` and reports `truncated` when it does.
+ */
+export async function fetchAllRows<TRow = any>(
+  makeQuery: () => any,
+  options: { pageSize?: number; maxRows?: number; orderColumn?: string | null } = {}
+): Promise<{ rows: TRow[]; truncated: boolean; error: any | null }> {
+  const pageSize = Math.max(1, options.pageSize ?? 1000);
+  const maxRows = Math.max(pageSize, options.maxRows ?? 100_000);
+  // null: the caller's builder already sets a stable order (it must end in a unique column).
+  const orderColumn = options.orderColumn === undefined ? 'id' : options.orderColumn;
+  const rows: TRow[] = [];
+  for (let from = 0; from < maxRows; from += pageSize) {
+    const to = Math.min(from + pageSize, maxRows) - 1;
+    const base = orderColumn ? makeQuery().order(orderColumn, { ascending: true }) : makeQuery();
+    const { data, error } = await base.range(from, to);
+    if (error) return { rows, truncated: false, error };
+    const page = (data || []) as TRow[];
+    rows.push(...page);
+    if (page.length < to - from + 1) return { rows, truncated: false, error: null };
+  }
+  return { rows, truncated: true, error: null };
+}

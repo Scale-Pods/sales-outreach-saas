@@ -8,6 +8,8 @@ import {
   parseGoogleSheetsExportUrl,
 } from '@/lib/email/lead-importer';
 import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { MAX_IMPORT_FILE_BYTES } from '@/lib/email/file-validator';
+import { readTextWithLimit } from '@/lib/email/read-limited';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,7 +74,15 @@ async function fetchGoogleSheetCsvWithSafeRedirects(initialUrl: string): Promise
       };
     }
 
-    const csvText = await res.text();
+    const read = await readTextWithLimit(res, MAX_IMPORT_FILE_BYTES);
+    if (!read.ok) {
+      return {
+        ok: false,
+        status: 413,
+        error: `This sheet is larger than ${Math.round(MAX_IMPORT_FILE_BYTES / 1024 / 1024)} MB. Split it into smaller sheets, or export it as a CSV file and upload that.`,
+      };
+    }
+    const csvText = read.text;
     if (isGoogleHtmlSignInResponse(csvText)) {
       return { ok: false, status: 422, error: ACCESS_DENIED_MESSAGE };
     }

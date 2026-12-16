@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
-import { getActiveWorkspace } from '@/lib/email/workspace';
+import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
 import { recordAuditLog } from '@/lib/email/audit-log';
 
 export const dynamic = 'force-dynamic';
@@ -16,6 +16,8 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
     const workspace = await getActiveWorkspace(supabase, user);
+    const roleGuard = await requireWorkspaceRole(supabase, workspace, user.id, ['owner', 'admin'], 'Resolving verification results');
+    if (!roleGuard.authorized) return roleGuard.response;
     const jobId = (await context.params).jobId;
     const body = await request.json();
 

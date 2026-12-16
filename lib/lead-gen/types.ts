@@ -1,4 +1,4 @@
-export type LeadGenProviderId = 'mock' | 'apollo' | 'hunter' | 'pdl';
+export type LeadGenProviderId = 'mock' | 'apollo' | 'hunter' | 'pdl' | 'prospeo';
 
 export type EnrichPreference = 'preview_only' | 'email_only' | 'phone_only' | 'email_and_phone';
 export type RevealMode = 'preview' | 'email_only' | 'phone_only' | 'email_and_phone';
@@ -50,6 +50,8 @@ export interface CanonicalIcpFilters {
   hasPhone?: boolean;
   revealMode: RevealMode;
   limit: number;
+  /** 1-based batch number for "Find more"; batch N skips the first (N-1) x limit results. */
+  page?: number;
 }
 
 export interface LeadGenFilters {
@@ -75,6 +77,7 @@ export interface LeadGenFilters {
   hasPhone?: boolean;
   revealMode?: RevealMode;
   limit: number;
+  page?: number;
 
   // Backward-compatible aliases
   locations?: string[] | string;
@@ -102,6 +105,7 @@ export type LeadAccessTier =
   | 'hunter_preview'
   | 'pdl_starter_masked'
   | 'pdl_unlocked'
+  | 'prospeo_preview'
   | 'enriched';
 
 export interface LeadPhoneEntry {

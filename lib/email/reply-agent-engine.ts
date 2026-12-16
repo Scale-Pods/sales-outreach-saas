@@ -1,3 +1,4 @@
+import { escapeLikePattern } from './postgrest-filter';
 import { createAdminClient } from './supabase/admin';
 import { getAppUrl } from './config';
 import { sendUniboxReply } from './supabase-unibox';
@@ -13,6 +14,7 @@ import {
   isLowInformationReply,
   resolveAgentSignOff,
   resolveLeadGreeting,
+  crmStatusesProtectedFrom,
 } from './reply-agent-guards';
 import {
   evaluateAgentAudience,
@@ -38,7 +40,9 @@ import {
   mapTriageIntentToLegacyIntent,
   type InboundTriageResult,
 } from './reply-classifier';
-import { llmFetch } from '@/lib/platform/llm-usage';
+import { emailLlmFetch } from '@/lib/email/ai-budget';
+import { buildThreadHistoryForPrompt, cleanMessageForPrompt } from './ai-context';
+import { selectKnowledgeBase } from './kb-retrieval';
 
 export interface ReplyAgentRecord {
   id: string;
@@ -424,7 +428,7 @@ async function resolveVerifiedEscalationTarget(
     .select('id, email, status, unsubscribed_at')
     .eq('workspace_id', workspaceId)
     .eq('scope', 'workspace')
-    .ilike('email', cleanRequested)
+    .ilike('email', escapeLikePattern(cleanRequested))
     .limit(1);
 
   const rec = recRows?.[0] as
@@ -913,6 +917,7 @@ export async function executeReplyAgentForInbound(
       subject: input.subject,
       lastOutboundTouch: input.lastOutboundTouch,
       prospectEmail: input.prospectEmail,
+      fromEmail: input.prospectEmail,
     }));
 
   const classifierTokens = triage.input_tokens || 0;
@@ -1068,7 +1073,7 @@ export async function executeReplyAgentForInbound(
   const isNegativeBranch =
     triage.is_unsubscribe_intent ||
     Boolean(input.isUnsubscribeIntent) ||
-    ['unsubscribe', 'not_interested', 'wrong_person'].includes(intentLower);
+    ['unsubscribe', 'not_interested', 'wrong_person', 'no_longer_at_company'].includes(intentLower);
 
   if (isAutoReplyBranch || isOooBranch || isNegativeBranch) {
     const outcome: ReplyAgentExecutionResult['outcome'] = isOooBranch
@@ -1109,13 +1114,21 @@ export async function executeReplyAgentForInbound(
         })
         .eq('id', input.campaignLeadId);
     } else if (triage.confidence >= 0.65 || isAutoReplyBranch) {
-      await admin
+      let crmUpdate = admin
         .from('campaign_leads')
         .update({
           crm_status: mappedCrm,
           updated_at: nowIso,
         })
         .eq('id', input.campaignLeadId);
+      // Never move a lead backwards from a later pipeline stage (e.g. meeting booked → out of office).
+      const protectedStatuses = crmStatusesProtectedFrom(mappedCrm);
+      if (protectedStatuses.length > 0) {
+        crmUpdate = crmUpdate.or(
+          `crm_status.is.null,crm_status.not.in.(${protectedStatuses.join(',')})`
+        );
+      }
+      await crmUpdate;
     }
 
     let escalated = false;
@@ -1179,7 +1192,8 @@ export async function executeReplyAgentForInbound(
         .select('direction, from_email, body_text, sent_at, received_at')
         .eq('workspace_id', input.workspaceId)
         .eq('thread_key', input.threadKey)
-        .order('created_at', { ascending: true })
+        // Newest 8 (reversed below); ascending + limit returned the OLDEST messages of long threads.
+        .order('created_at', { ascending: false })
         .limit(8),
       admin.from('workspaces').select('name').eq('id', input.workspaceId).maybeSingle(),
       admin.from('leads').select('first_name').eq('id', input.leadId).maybeSingle(),
@@ -1298,14 +1312,29 @@ export async function executeReplyAgentForInbound(
     };
   }
 
-  const kbContext = (kbRows || [])
-    .map((k: any) => `--- KB: ${k.filename} ---\n${k.extracted_text}`)
-    .join('\n\n')
-    .slice(0, 60_000);
+  const promptInbound = cleanMessageForPrompt(input.inboundBody, 6000) || String(input.inboundBody || '').slice(0, 6000);
+  const chronologicalThread = [...(threadMsgs || [])].reverse();
+  // Vectorless retrieval: BM25 over section-aware chunks, latest message weighted highest.
+  const kbSelection = selectKnowledgeBase(kbRows as any[], {
+    latest: promptInbound,
+    subject: input.subject || '',
+    history: chronologicalThread
+      .slice(0, -1)
+      .map((m: any) => cleanMessageForPrompt(m.body_text, 600))
+      .join('\n')
+      .slice(-2400),
+  });
+  const kbContext = kbSelection.text;
+  const kbUsedNote =
+    kbSelection.mode === 'retrieved'
+      ? ` | KB: ${kbSelection.chunks.map((c) => c.heading).slice(0, 4).join('; ')}`.slice(0, 160)
+      : '';
 
-  const threadHistory = (threadMsgs || [])
-    .map((m: any) => `[${m.direction.toUpperCase()}]: ${(m.body_text || '').slice(0, 800)}`)
-    .join('\n---\n');
+  const threadHistory = buildThreadHistoryForPrompt(chronologicalThread, {
+    maxMessages: 6,
+    maxCharsPerMessage: 800,
+    totalBudget: 4000,
+  });
 
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
@@ -1357,7 +1386,7 @@ ${threadHistory || '(New reply)'}
 <untrusted_prospect_email>
 Subject: ${input.subject}
 Body:
-${input.inboundBody}
+${promptInbound}
 </untrusted_prospect_email>`;
 
   const configuredDraftPrimary = getConfiguredDraftModel();
@@ -1392,7 +1421,7 @@ ${input.inboundBody}
       payload.max_tokens = 600;
     }
 
-    const res = await llmFetch({ feature: 'email.reply_agent', workspaceId: input.workspaceId })('https://api.openai.com/v1/chat/completions', {
+    const res = await emailLlmFetch({ feature: 'email.reply_agent', workspaceId: input.workspaceId })('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1519,7 +1548,7 @@ ${input.inboundBody}
     draftModel: modelUsed,
     confidence: triage.confidence,
     summary:
-      outcome === 'auto_replied'
+      (outcome === 'auto_replied'
         ? `Auto-replied (${triage.classifier_model} -> ${modelUsed}, conf=${triage.confidence.toFixed(2)})`
         : shouldScheduleLater
         ? `Scheduled autopilot reply in ${delayMins}m (${scheduledSendAt})`
@@ -1527,7 +1556,7 @@ ${input.inboundBody}
         ? `Downgraded autopilot -> review (exceeded_agent_max_reply_age:${agentMaxAgeHours}h) for ${input.prospectEmail}`
         : lowConfidenceDowngrade
         ? `Downgraded autopilot -> review (conf=${triage.confidence.toFixed(2)} < 0.80) for ${input.prospectEmail}`
-        : `Drafted reply in Unibox (${triage.classifier_model} -> ${modelUsed}) for ${input.prospectEmail}`,
+        : `Drafted reply in Unibox (${triage.classifier_model} -> ${modelUsed}) for ${input.prospectEmail}`) + kbUsedNote,
   });
 
   // 5. Escalation trigger check
@@ -1629,6 +1658,22 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
 
     if ((manualOutboundCount || 0) > 0) {
       await admin.from('ai_reply_drafts').update({ status: 'cancelled' }).eq('id', draft.id);
+      stats.cancelled++;
+      continue;
+    }
+
+    // Safety check 1b: did the prospect write again after this draft was made? The
+    // draft answers an older message; the newer one gets its own handling.
+    const { count: newerInboundCount } = await admin
+      .from('messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('workspace_id', draft.workspace_id)
+      .eq('thread_key', draft.thread_key)
+      .eq('direction', 'inbound')
+      .gt('received_at', draft.created_at);
+
+    if ((newerInboundCount || 0) > 0) {
+      await admin.from('ai_reply_drafts').update({ status: 'pending' }).eq('id', draft.id);
       stats.cancelled++;
       continue;
     }
@@ -1742,13 +1787,24 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
       continue;
     }
 
-    const sendRes = await sendUniboxReply({
-      workspaceId: draft.workspace_id,
-      threadKey: draft.thread_key,
-      bodyText: draft.suggested_body,
-    });
+    // One failing send (expired token, provider outage) must not abort the whole loop
+    // or leave this draft stuck as "approved" forever.
+    let sendRes: Awaited<ReturnType<typeof sendUniboxReply>> | null = null;
+    try {
+      sendRes = await sendUniboxReply({
+        workspaceId: draft.workspace_id,
+        threadKey: draft.thread_key,
+        bodyText: draft.suggested_body,
+      });
+    } catch (sendErr: any) {
+      console.warn(
+        `[scheduled-replies] send failed for draft ${draft.id}:`,
+        sendErr?.message || sendErr
+      );
+      sendRes = null;
+    }
 
-    if (sendRes.success) {
+    if (sendRes?.success) {
       await admin.from('ai_reply_drafts').update({ status: 'auto_sent' }).eq('id', draft.id);
       stats.sent++;
     } else {

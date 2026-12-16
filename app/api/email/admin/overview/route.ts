@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { withAdminAction } from '@/lib/email/admin/withAdminAction';
 import { isValidUuid } from '@/lib/email/admin/mask';
 import { resolveWorkspaceUsers } from '@/lib/email/workspace-users';
+import { fetchAllRows } from '@/lib/email/chunked-supabase';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,22 +73,35 @@ export async function GET(request: NextRequest) {
         .order('created_at', { ascending: false })
         .limit(200);
 
+      let mailboxMatchIds = new Set<string>();
+      const escapeLike = (v: string) =>
+        v.slice(0, 80).replace(/[\\%_]/g, (c) => `\\${c}`).replace(/[,()]/g, ' ');
       if (isValidUuid(q)) {
         wsQuery = wsQuery.eq('id', q);
+      } else if (/^sub_[A-Za-z0-9]+$/.test(q)) {
+        // Razorpay subscription id
+        const { data: subRows } = await publicDb
+          .from('workspace_subscriptions')
+          .select('workspace_id')
+          .eq('razorpay_subscription_id', q)
+          .limit(20);
+        wsQuery = wsQuery.in('id', (subRows || []).map((r: any) => r.workspace_id).filter(Boolean).concat(['00000000-0000-0000-0000-000000000000']));
+      } else if (q.includes('@')) {
+        // Owner email is matched below on the newest workspaces. Also find any
+        // workspace whose sending mailbox matches, which is what customers quote.
+        const { data: inboxRows } = await publicDb
+          .from('email_accounts')
+          .select('workspace_id')
+          .ilike('email', `%${escapeLike(q.toLowerCase())}%`)
+          .limit(200);
+        mailboxMatchIds = new Set((inboxRows || []).map((r: any) => r.workspace_id).filter(Boolean));
+      } else if (q) {
+        wsQuery = wsQuery.ilike('name', `%${escapeLike(q)}%`);
       }
 
       const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-      const [wsRes, subsRes, profilesRes, accountsRes, errorsRes] = await Promise.all([
+      const [wsRes, errorsRes] = await Promise.all([
         wsQuery,
-        publicDb
-          .from('workspace_subscriptions')
-          .select('workspace_id, plan_slug, subscription_status, razorpay_subscription_id, current_period_end, cancel_at_cycle_end'),
-        publicDb
-          .from('workspace_billing_profiles')
-          .select('workspace_id, billing_country, credit_balance_paise'),
-        publicDb
-          .from('email_accounts')
-          .select('workspace_id, connection_status, is_active'),
         opsDb
           .from('error_events')
           .select('id, workspace_id, source, route, status_code, error_code, message, created_at')
@@ -95,6 +109,68 @@ export async function GET(request: NextRequest) {
           .order('created_at', { ascending: false })
           .limit(150),
       ]);
+
+      const loadedWs = ((wsRes.data || []) as any[]).slice();
+      const missingMailboxWs = Array.from(mailboxMatchIds).filter((id) => !loadedWs.some((w) => w.id === id));
+      if (missingMailboxWs.length > 0) {
+        const { data: extra } = await publicDb
+          .from('workspaces')
+          .select('id, name, owner_id, created_at')
+          .in('id', missingMailboxWs);
+        loadedWs.push(...((extra || []) as any[]));
+      }
+      (wsRes as any).data = loadedWs;
+
+      // Only load billing and inbox rows for the workspaces on screen. Reading every
+      // row platform-wide was slow and silently cut off at 1,000 rows.
+      const wsIds = ((wsRes.data || []) as any[]).map((w) => w.id).filter(Boolean);
+      const [subsRes, profilesRes, accountsRes] = wsIds.length
+        ? await Promise.all([
+            publicDb
+              .from('workspace_subscriptions')
+              .select('workspace_id, plan_slug, subscription_status, razorpay_subscription_id, current_period_end, cancel_at_cycle_end')
+              .in('workspace_id', wsIds),
+            publicDb
+              .from('workspace_billing_profiles')
+              .select('workspace_id, billing_country, credit_balance_paise')
+              .in('workspace_id', wsIds),
+            fetchAllRows<any>(
+              () =>
+                publicDb
+                  .from('email_accounts')
+                  .select('id, workspace_id, connection_status, is_active')
+                  .in('workspace_id', wsIds),
+              { maxRows: 50_000 }
+            ).then((r) => ({ data: r.rows, error: r.error })),
+          ])
+        : [{ data: [] }, { data: [] }, { data: [] }];
+
+      // Credits: balance per workspace and credits used since the 1st (UTC)
+      const creditMonthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString();
+      const [poolRes, usedRes] = wsIds.length
+        ? await Promise.all([
+            publicDb
+              .from('workspace_ai_credits')
+              .select('workspace_id, balance, reserved, monthly_allowance')
+              .in('workspace_id', wsIds),
+            fetchAllRows<any>(
+              () =>
+                publicDb
+                  .from('ai_credit_ledger')
+                  .select('id, workspace_id, credits_delta')
+                  .in('workspace_id', wsIds)
+                  .eq('status', 'settled')
+                  .lt('credits_delta', 0)
+                  .gte('created_at', creditMonthStart),
+              { maxRows: 100_000 }
+            ),
+          ])
+        : [{ data: [] as any[] }, { rows: [] as any[] }];
+      const poolMap = new Map<string, any>(((poolRes as any).data || []).map((r: any) => [r.workspace_id, r]));
+      const creditsUsedMap = new Map<string, number>();
+      for (const r of (usedRes as any).rows || []) {
+        creditsUsedMap.set(r.workspace_id, (creditsUsedMap.get(r.workspace_id) || 0) - Number(r.credits_delta || 0));
+      }
 
       const workspacesRaw = (wsRes.data || []) as any[];
       const ownerIds = workspacesRaw.map((w) => w.owner_id).filter(Boolean);
@@ -156,6 +232,11 @@ export async function GET(request: NextRequest) {
             inboxes_total: inboxStats.total,
             inboxes_connected: inboxStats.connected,
             inboxes_needs_reconnect: inboxStats.reconnect,
+            credits_available: poolMap.has(w.id)
+              ? Math.round(Math.max(0, Number(poolMap.get(w.id).balance || 0) - Number(poolMap.get(w.id).reserved || 0)) * 100) / 100
+              : null,
+            credits_allowance: poolMap.has(w.id) ? Number(poolMap.get(w.id).monthly_allowance || 0) : null,
+            credits_used_month: Math.round((creditsUsedMap.get(w.id) || 0) * 100) / 100,
             error_count_24h: errStats.count,
             last_error_at: errStats.latestAt,
           };
@@ -163,6 +244,7 @@ export async function GET(request: NextRequest) {
         .filter((row) => {
           if (!lowerQ) return true;
           return (
+            mailboxMatchIds.has(row.id) ||
             row.name.toLowerCase().includes(lowerQ) ||
             row.id.toLowerCase().includes(lowerQ) ||
             row.owner_email.toLowerCase().includes(lowerQ) ||

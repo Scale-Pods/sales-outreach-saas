@@ -287,7 +287,7 @@ export function WorkspaceNotificationsSection({
       return {
         state: 'failing' as const,
         label: 'Failing',
-        cls: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+        cls: 'border-danger/40 bg-danger/15 text-danger',
         tooltip: `Active provider: ${mailerHealth.active_provider}. Failures (24h): ${mailerHealth.failures_24h}.`,
       };
     }
@@ -295,14 +295,14 @@ export function WorkspaceNotificationsSection({
       return {
         state: 'backup' as const,
         label: 'Using backup provider',
-        cls: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
+        cls: 'border-warning/40 bg-warning/10 text-warning',
         tooltip: `Primary transport failed over recently (active: ${mailerHealth.active_provider}, failures 24h: ${mailerHealth.failures_24h}).`,
       };
     }
     return {
       state: 'healthy' as const,
       label: 'Healthy',
-      cls: 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300',
+      cls: 'border-success/35 bg-success/10 text-success',
       tooltip: `Primary mailer active (${mailerHealth.active_provider}). 0 failures in last 24h.`,
     };
   }, [mailerHealth]);
@@ -344,7 +344,7 @@ export function WorkspaceNotificationsSection({
       {/* Header + Admin Mailer Health Chip */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-line bg-surface px-5 py-4">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-lg bg-blue-600/15 border border-blue-500/30 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center shrink-0">
             <Bell className="w-4 h-4 text-brand" />
           </div>
           <div className="min-w-0">
@@ -370,7 +370,7 @@ export function WorkspaceNotificationsSection({
           <button
             type="button"
             onClick={() => setPreviewOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-line bg-surface-2 hover:border-blue-500/40 text-xs font-medium text-fg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-line bg-surface-2 hover:border-brand/40 text-xs font-medium text-fg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60"
           >
             <Eye className="w-3.5 h-3.5 text-brand" />
             <span>Preview email</span>
@@ -384,8 +384,8 @@ export function WorkspaceNotificationsSection({
           role="alert"
           className={`rounded-xl border px-4 py-3 flex items-start gap-3 text-xs ${
             healthBadgeMeta.state === 'failing'
-              ? 'border-rose-500/40 bg-rose-500/10 text-danger'
-              : 'border-amber-500/40 bg-amber-500/10 text-warning'
+              ? 'border-danger/40 bg-danger/10 text-danger'
+              : 'border-warning/40 bg-warning/10 text-warning'
           }`}
         >
           <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
@@ -462,8 +462,8 @@ export function WorkspaceNotificationsSection({
                             variant="outline"
                             className={`text-[10.5px] font-medium ${
                               camp.notification_routing === 'override'
-                                ? 'border-amber-500/35 bg-amber-500/10 text-warning'
-                                : 'border-blue-500/35 bg-blue-600/15 text-brand'
+                                ? 'border-warning/35 bg-warning/10 text-warning'
+                                : 'border-brand/35 bg-brand/15 text-brand'
                             }`}
                           >
                             {camp.notification_routing === 'override'
@@ -531,7 +531,7 @@ export function WorkspaceNotificationsSection({
                       }
                       aria-describedby="fallback-notify-email-hint"
                       placeholder="alerts@company.com"
-                      className="w-full pl-9 pr-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
+                      className="w-full pl-9 pr-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60"
                     />
                   </div>
                   <p id="fallback-notify-email-hint" className="text-[11px] text-fg-3">
@@ -601,7 +601,7 @@ export function WorkspaceNotificationsSection({
                   type="button"
                   disabled={isSendingTest || !selectedTestEmail}
                   onClick={() => handleSendTest()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-medium text-white transition-colors disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white transition-colors disabled:opacity-50"
                 >
                   {isSendingTest ? (
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -613,7 +613,7 @@ export function WorkspaceNotificationsSection({
                 <button
                   type="button"
                   onClick={() => setPreviewOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-line bg-surface-2 hover:border-blue-500/40 text-xs font-medium text-fg transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-line bg-surface-2 hover:border-brand/40 text-xs font-medium text-fg transition-colors"
                 >
                   <Eye className="w-3.5 h-3.5 text-fg-3" />
                   <span>Preview email</span>
@@ -626,8 +626,8 @@ export function WorkspaceNotificationsSection({
                   aria-live="polite"
                   className={`rounded-lg border px-3.5 py-2.5 text-xs flex items-start gap-2.5 ${
                     testResult.kind === 'success'
-                      ? 'border-emerald-500/35 bg-emerald-500/10 text-success'
-                      : 'border-rose-500/35 bg-rose-500/10 text-danger'
+                      ? 'border-success/35 bg-success/10 text-success'
+                      : 'border-danger/35 bg-danger/10 text-danger'
                   }`}
                 >
                   {testResult.kind === 'success' ? (
@@ -686,7 +686,7 @@ export function WorkspaceNotificationsSection({
               type="button"
               disabled={isSavingPrefs}
               onClick={handleSavePrefs}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-semibold text-white disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" />
               <span>{isSavingPrefs ? 'Saving...' : 'Save'}</span>

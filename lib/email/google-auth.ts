@@ -34,6 +34,19 @@ export interface SignedOAuthStatePayload {
   workspaceId: string;
   exp: number;
   nonce: string;
+  /** Random per-browser value also stored in an httpOnly cookie; ties the flow to the browser that started it. */
+  bind?: string;
+}
+
+/** Cookie holding the per-browser binding value checked on the OAuth callback. */
+export const OAUTH_BIND_COOKIE = 'email_oauth_bind';
+
+export function newOAuthBindValue(): string {
+  return crypto.randomBytes(24).toString('base64url');
+}
+
+export function isValidOAuthBindValue(value: string | null | undefined): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{24,64}$/.test(value);
 }
 
 function getStateSigningSecret(): string {
@@ -51,12 +64,18 @@ function getStateSigningSecret(): string {
  * Generates an HMAC-SHA256 signed OAuth `state` parameter tying the consent flow
  * strictly to the initiating authenticated Supabase user & workspace.
  */
-export function signOAuthState(userId: string, workspaceId: string, ttlSeconds: number = 900): string {
+export function signOAuthState(
+  userId: string,
+  workspaceId: string,
+  ttlSeconds: number = 900,
+  bind?: string
+): string {
   const payload: SignedOAuthStatePayload = {
     userId,
     workspaceId,
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,
     nonce: crypto.randomBytes(12).toString('hex'),
+    ...(bind ? { bind } : {}),
   };
   const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto
@@ -69,7 +88,10 @@ export function signOAuthState(userId: string, workspaceId: string, ttlSeconds: 
 /**
  * Verifies an HMAC-SHA256 signed OAuth `state` parameter in constant time.
  */
-export function verifyOAuthState(stateToken: string | null | undefined): SignedOAuthStatePayload | null {
+export function verifyOAuthState(
+  stateToken: string | null | undefined,
+  browserBind?: string | null
+): SignedOAuthStatePayload | null {
   if (!stateToken || !stateToken.includes('.')) return null;
   const parts = stateToken.split('.');
   if (parts.length !== 2) return null;
@@ -88,6 +110,10 @@ export function verifyOAuthState(stateToken: string | null | undefined): SignedO
     const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as SignedOAuthStatePayload;
     if (!parsed.userId || !parsed.workspaceId || !parsed.exp) return null;
     if (Math.floor(Date.now() / 1000) > parsed.exp) return null;
+    // Browser binding: when the caller passes the cookie value, the state must carry the same value.
+    if (browserBind !== undefined) {
+      if (!parsed.bind || !browserBind || !constantTimeEqual(parsed.bind, browserBind)) return null;
+    }
     return parsed;
   } catch {
     return null;

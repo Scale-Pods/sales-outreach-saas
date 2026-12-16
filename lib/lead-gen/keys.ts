@@ -5,6 +5,7 @@ const ENV_KEY_CANDIDATES: Record<LeadGenProviderId, string[]> = {
   apollo: ['APOLLO_API_KEY'],
   hunter: ['HUNTER_API_KEY'],
   pdl: ['PEOPLE_DATALAB_API_KEY', 'PDL_API_KEY'],
+  prospeo: ['PROSPEO_API_KEY'],
   mock: ['MOCK_LEAD_GEN_KEY'],
 };
 

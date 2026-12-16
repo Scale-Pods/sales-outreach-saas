@@ -1,6 +1,7 @@
+import { createAdminClient } from '@/lib/email/supabase/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
-import { getActiveWorkspace } from '@/lib/email/workspace';
+import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
 import { verifyImapCredentials, verifySmtpCredentials } from '@/lib/email/smtp-imap';
 import { encryptCredentialVault, getCurrentKeyVersion } from '@/lib/email/crypto';
 import { classifyDomainMx } from '@/lib/email/deliverability';
@@ -21,6 +22,10 @@ export async function POST(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user);
+
+    const roleGuard = await requireWorkspaceRole(supabase, workspace, user.id, ['owner', 'admin'], 'Connecting a sending inbox');
+
+    if (!roleGuard.authorized) return roleGuard.response;
     const parsedBody = await readBoundedJson<Record<string, any>>(request);
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
@@ -195,8 +200,11 @@ export async function POST(request: NextRequest) {
         updated_at
       `;
 
-    // 5. Upsert into Supabase email_accounts (return ONLY safe non-secret columns)
-    let { data: savedAccount, error: dbErr } = await supabase
+    // 5. Upsert into Supabase email_accounts (return ONLY safe non-secret columns).
+    // Written with the server key: members cannot write credentials_encrypted directly (migration 057).
+    // The owner/admin check above is what authorises this write, and workspace_id is pinned in the payload.
+    const writer = createAdminClient();
+    let { data: savedAccount, error: dbErr } = await writer
       .from('email_accounts')
       .upsert(
         existingAccount
@@ -211,7 +219,7 @@ export async function POST(request: NextRequest) {
       dbErr &&
       (dbErr.code === '42703' || dbErr.code === 'PGRST204' || /sync_scope/i.test(dbErr.message || ''))
     ) {
-      const retry = await supabase
+      const retry = await writer
         .from('email_accounts')
         .upsert(baseAccountPayload, { onConflict: 'workspace_id,email' })
         .select(accountSelectCols)

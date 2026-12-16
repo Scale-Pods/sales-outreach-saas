@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { fetchAllRows, queryInChunks, writeInChunks } from '@/lib/email/chunked-supabase';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
@@ -112,12 +113,17 @@ export async function POST(
 
     // Scrub any actively suppressed pending/queued leads right at campaign launch
     let suppressedSkipped = 0;
-    const { data: pendingEnrollments } = await supabase
-      .from('campaign_leads')
-      .select('id, leads!inner(email)')
-      .eq('campaign_id', params.id)
-      .eq('workspace_id', workspace.id)
-      .in('status', ['pending', 'queued']);
+    // All pending rows, not just the first 1,000 PostgREST returns by default.
+    const { rows: pendingEnrollments } = await fetchAllRows<any>(
+      () =>
+        supabase
+          .from('campaign_leads')
+          .select('id, leads!inner(email)')
+          .eq('campaign_id', params.id)
+          .eq('workspace_id', workspace.id)
+          .in('status', ['pending', 'queued']),
+      { maxRows: 200_000 }
+    );
 
     if (pendingEnrollments && pendingEnrollments.length > 0) {
       const lookupKeys = Array.from(
@@ -129,7 +135,12 @@ export async function POST(
           })
         )
       );
-      const activeSuppressions = await findActiveSuppressions(supabase, workspace.id, lookupKeys);
+      // Chunked so a big campaign doesn't build one URL too long for the API.
+      const activeSuppressions = await queryInChunks(
+        lookupKeys,
+        (chunk) => findActiveSuppressions(supabase, workspace.id, chunk),
+        { chunkSize: 200, concurrency: 4 }
+      );
       if (activeSuppressions.length > 0) {
         const suppressedSet = new Set(
           activeSuppressions.map((s) => String(s.value || '').toLowerCase().trim())
@@ -145,19 +156,27 @@ export async function POST(
         if (idsToSuppress.length > 0) {
           suppressedSkipped = idsToSuppress.length;
           const nowIso = new Date().toISOString();
-          await supabase
-            .from('campaign_leads')
-            .update({
-              status: 'unsubscribed',
-              crm_status: 'unsubscribe',
-              unsubscribed_at: nowIso,
-              next_send_at: null,
-              dispatch_lock_until: null,
-              last_error: 'suppressed: unsubscribed',
-              updated_at: nowIso,
-            })
-            .in('id', idsToSuppress)
-            .eq('workspace_id', workspace.id);
+          await writeInChunks(
+            idsToSuppress,
+            async (chunk) => {
+              const { error } = await supabase
+                .from('campaign_leads')
+                .update({
+                  status: 'unsubscribed',
+                  crm_status: 'unsubscribe',
+                  unsubscribed_at: nowIso,
+                  next_send_at: null,
+                  dispatch_lock_until: null,
+                  last_error: 'suppressed: unsubscribed',
+                  updated_at: nowIso,
+                })
+                .in('id', chunk)
+                .eq('workspace_id', workspace.id);
+              if (error) throw new Error(error.message);
+              return chunk.length;
+            },
+            { chunkSize: 200 }
+          );
         }
       }
     }
@@ -196,6 +215,7 @@ export async function POST(
         .order('step_order', { ascending: true });
       if (allSteps && allSteps.length > 0) {
         copyAudit = await auditCampaignStepCopy({
+          workspaceId: workspace.id,
           campaignName: updated.name,
           steps: allSteps,
         });

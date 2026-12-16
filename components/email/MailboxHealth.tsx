@@ -50,21 +50,21 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
             <div className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-brand" />
               <h2 className="text-base font-semibold text-fg tracking-tight">
-                Mailbox Health &amp; Deliverability Telemetry
+                Mailbox health
               </h2>
             </div>
             <p className="text-xs text-fg-3 mt-1">
-              Live connection state, daily send quota utilization, and provider authentication across your fleet.
+              Whether each inbox is connected, how much of today's sending it has used, and any sign-in problems.
             </p>
           </div>
 
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2 text-xs tabular-nums">
-              <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-success">
+              <span className="px-2.5 py-1 rounded-lg bg-success/10 border border-success/30 text-success">
                 {healthyCount} Healthy
               </span>
               {pausedOrIssueCount > 0 && (
-                <span className="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-warning">
+                <span className="px-2.5 py-1 rounded-lg bg-warning/10 border border-warning/30 text-warning">
                   {pausedOrIssueCount} Paused / Attention
                 </span>
               )}
@@ -115,7 +115,7 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="h-8 w-8 rounded-lg bg-blue-600/15 border border-blue-500/30 flex items-center justify-center text-brand font-semibold text-xs shrink-0">
+                          <div className="h-8 w-8 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center text-brand font-semibold text-xs shrink-0">
                             {acc.email.charAt(0).toUpperCase()}
                           </div>
                           <div className="min-w-0">
@@ -127,17 +127,17 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
                         </div>
 
                         {needsReconnect ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-rose-500/10 text-danger border border-rose-500/30 shrink-0 inline-flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-danger/10 text-danger border border-danger/30 shrink-0 inline-flex items-center gap-1">
                             <AlertTriangle className="w-3 h-3" />
                             Reconnect
                           </span>
                         ) : isPaused ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/10 text-warning border border-amber-500/30 shrink-0 inline-flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-warning/10 text-warning border border-warning/30 shrink-0 inline-flex items-center gap-1">
                             <PauseCircle className="w-3 h-3" />
                             Paused
                           </span>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/10 text-success border border-emerald-500/30 shrink-0">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-success/10 text-success border border-success/30 shrink-0">
                             Healthy
                           </span>
                         )}
@@ -153,7 +153,7 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
                         </div>
                         <div className="h-1.5 w-full rounded-full bg-surface-3 overflow-hidden">
                           <div
-                            className="h-full bg-blue-500 rounded-full"
+                            className="h-full bg-brand rounded-full"
                             style={{ width: `${pct}%` }}
                           />
                         </div>

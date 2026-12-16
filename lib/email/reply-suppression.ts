@@ -231,7 +231,9 @@ export async function enforceCampaignAutoSuppression(params: {
   const admin = createAdminClient();
   const nowIso = params.nowIso || new Date().toISOString();
   const cleanEmail = (params.prospectEmail || '').toLowerCase().trim();
-  const normalizedIntent = String(params.crmIntent || 'lead').toLowerCase().trim();
+  const rawIntent = String(params.crmIntent || 'lead').toLowerCase().trim();
+  // "No longer at company" is stored and suppressed as wrong_person.
+  const normalizedIntent = rawIntent === 'no_longer_at_company' ? 'wrong_person' : rawIntent;
 
   const { data: campaign } = await admin
     .from('campaigns')

@@ -122,7 +122,7 @@ export function AdminTicketsView() {
       </div>
 
       {error && (
-        <div className="bg-red-500/10 border border-red-500/20 text-danger text-xs rounded-lg px-4 py-3">
+        <div className="bg-danger/10 border border-danger/20 text-danger text-xs rounded-lg px-4 py-3">
           {error}
         </div>
       )}
@@ -178,10 +178,10 @@ export function AdminTicketsView() {
                       <span
                         className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded border ${
                           t.status === 'resolved'
-                            ? 'bg-emerald-500/10 text-success border-emerald-500/20'
+                            ? 'bg-success/10 text-success border-success/20'
                             : t.status === 'open'
-                            ? 'bg-blue-500/15 text-brand border-blue-500/30'
-                            : 'bg-amber-500/10 text-warning border-amber-500/20'
+                            ? 'bg-brand/15 text-brand border-brand/30'
+                            : 'bg-warning/10 text-warning border-warning/20'
                         }`}
                       >
                         {t.status}
@@ -193,7 +193,7 @@ export function AdminTicketsView() {
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <Link
                         href={`/admin/email/tickets/${t.id}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#2563EB] hover:bg-blue-500 text-xs font-medium text-white"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white"
                       >
                         Open Workbench
                         <ArrowUpRight className="w-3 h-3" />

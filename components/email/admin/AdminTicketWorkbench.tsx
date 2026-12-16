@@ -98,10 +98,29 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
     }
   }, [ticketId]);
 
+  // Poll for new customer messages only while this tab is visible, never two at once,
+  // and fetch straight away when the admin comes back to the tab.
+  const pollingRef = useRef(false);
   useEffect(() => {
     loadTicket();
-    const timer = setInterval(() => loadTicket(true), 8000);
-    return () => clearInterval(timer);
+    const poll = async () => {
+      if (pollingRef.current || document.visibilityState !== 'visible') return;
+      pollingRef.current = true;
+      try {
+        await loadTicket(true);
+      } finally {
+        pollingRef.current = false;
+      }
+    };
+    const timer = setInterval(poll, 8000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void poll();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [loadTicket]);
 
   const handleStatusChange = async (status: string) => {
@@ -206,7 +225,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
           <ArrowLeft className="w-3.5 h-3.5" />
           Back to Tickets
         </Link>
-        <div className="bg-red-500/10 border border-red-500/20 text-danger text-xs rounded-lg p-4">
+        <div className="bg-danger/10 border border-danger/20 text-danger text-xs rounded-lg p-4">
           {error || 'Ticket not found'}
         </div>
       </div>
@@ -275,7 +294,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                   key={m.id}
                   className={`max-w-[90%] rounded-xl p-3 space-y-2 border ${
                     isAdmin
-                      ? 'ml-auto bg-[#2563EB]/15 border-blue-500/30 text-fg'
+                      ? 'ml-auto bg-brand/15 border-brand/30 text-fg'
                       : 'mr-auto bg-surface-2 border-tint/[0.08] text-fg'
                   }`}
                 >
@@ -303,7 +322,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                             key={idx}
                             type="button"
                             onClick={() => setLightboxUrl(att.signed_url || null)}
-                            className="block rounded-lg overflow-hidden border border-tint/[0.08] hover:border-blue-500/50"
+                            className="block rounded-lg overflow-hidden border border-tint/[0.08] hover:border-brand/50"
                           >
                             <img
                               src={att.signed_url}
@@ -387,12 +406,12 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                 value={replyBody}
                 onChange={(e) => setReplyBody(e.target.value)}
                 placeholder="Reply to customer..."
-                className="flex-1 bg-surface-2 border border-tint/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-xs text-fg outline-none resize-none"
+                className="flex-1 bg-surface-2 border border-tint/[0.08] focus:border-brand rounded-lg px-3 py-2 text-xs text-fg outline-none resize-none"
               />
               <button
                 type="submit"
                 disabled={sending || (!replyBody.trim() && pendingAttachments.length === 0)}
-                className="p-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 text-white shrink-0"
+                className="p-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-white shrink-0"
               >
                 {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               </button>

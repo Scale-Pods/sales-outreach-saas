@@ -2,12 +2,12 @@
 
 import { cookies } from 'next/headers';
 import { jwtVerify } from 'jose';
-import { authSecret } from '@/lib/demo-auth';
+import { getAuthSecret } from '@/lib/demo-auth';
 import { readConsents, saveConsents } from '@/lib/platform/consent';
 
 async function signedInUserId() {
     const token = (await cookies()).get('auth_token')?.value;
-    const session = token ? await jwtVerify(token, authSecret).catch(() => null) : null;
+    const session = token ? await jwtVerify(token, getAuthSecret()).catch(() => null) : null;
     return typeof session?.payload.userId === 'string' ? session.payload.userId : null;
 }
 

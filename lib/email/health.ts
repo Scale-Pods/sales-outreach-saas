@@ -1,3 +1,4 @@
+import { getPublicLinkBase, isProductionRuntime } from './app-url';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { sendMail } from '@/lib/platform/mailer';
 import { EMAIL_ERROR_EMAILS } from '@/lib/platform/recipients';
@@ -9,6 +10,16 @@ export const HEALTH_OK_MAX_AGE_SECONDS = 5 * 60;
 export const HEALTH_DEGRADED_MAX_AGE_SECONDS = 15 * 60;
 const DEAD_MANS_SWITCH_LOCK_KEY = 'scalepods_dead_mans_switch_alert';
 const DEAD_MANS_SWITCH_COOLDOWN_SEC = 3600;
+
+/**
+ * Lock TTL for the global send tick. It must outlive the longest possible run
+ * (the platform kills the function at maxDuration), otherwise a slow tick's lock
+ * expires mid-run and a second tick starts dispatching the same leads.
+ */
+export function computeTickLockTtlSeconds(maxDurationSec: number = 300): number {
+  const safeMax = Number.isFinite(maxDurationSec) && maxDurationSec > 0 ? Math.ceil(maxDurationSec) : 300;
+  return safeMax + 15;
+}
 
 export function computeTickBudgetMs(
   rawEnvBudget: string | undefined = process.env.EMAIL_TICK_BUDGET_MS,
@@ -76,6 +87,16 @@ export function getProductionEnvAudit(): {
     } else if (val.includes('trycloudflare.com')) {
       urlWarnings.push({ name, issue: 'contains trycloudflare.com' });
     }
+  }
+
+  const linkBase = getPublicLinkBase();
+  if (!linkBase.reachable) {
+    urlWarnings.push({
+      name: 'APP_PUBLIC_URL',
+      issue: isProductionRuntime()
+        ? `${linkBase.problem} Sending is stopped until this is fixed.`
+        : linkBase.problem || 'not a public address',
+    });
   }
 
   return { missing_required: missing, url_warnings: urlWarnings };
@@ -227,16 +248,18 @@ export async function getEmailEngineHealth(options: {
     };
   }
 
-  const { data: accs } = await admin
+  // Counted in the database: reading the rows stopped at 1,000 accounts.
+  const staleCutoffIso = new Date(Date.now() - 15 * 60_000).toISOString();
+  const { count: staleCount } = await admin
     .from('email_accounts')
-    .select('id, last_synced_at')
+    .select('id', { count: 'exact', head: true })
+    .eq('is_active', true)
+    .or(`last_synced_at.is.null,last_synced_at.lt.${staleCutoffIso}`);
+  const staleAccounts = staleCount || 0;
+  const { count: activeCount } = await admin
+    .from('email_accounts')
+    .select('id', { count: 'exact', head: true })
     .eq('is_active', true);
-
-  const nowMs = Date.now();
-  const staleAccounts = (accs || []).filter((a: any) => {
-    if (!a.last_synced_at) return true;
-    return nowMs - new Date(a.last_synced_at).getTime() > 15 * 60_000;
-  }).length;
 
   return {
     ok: status === 'ok',
@@ -253,7 +276,7 @@ export async function getEmailEngineHealth(options: {
       worker_status: primary?.status || 'unknown',
       last_seen_at: primary?.last_seen_at || null,
       metadata: primary?.metadata || null,
-      active_accounts: (accs || []).length,
+      active_accounts: activeCount || 0,
       stale_accounts: staleAccounts,
       active_schedulers: activeSchedulers,
       env_audit: getProductionEnvAudit(),

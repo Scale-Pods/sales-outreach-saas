@@ -1,11 +1,13 @@
 import { readRange } from "@/lib/date-range";
+import { orIlikeContains } from '@/lib/email/postgrest-filter';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { enforceLeadQuotaBeforeInsert, getWorkspaceLeadQuotaStatus } from '@/lib/email/quotas';
 import { findActiveSuppressions } from '@/lib/email/suppression';
 import { MAX_CUSTOM_VARIABLES } from '@/lib/email/lead-importer';
-import { queryInChunks, writeInChunks } from '@/lib/email/chunked-supabase';
+import { mergeWithStoredLeads } from '@/lib/email/lead-merge';
+import { fetchAllRows, queryInChunks, writeInChunks } from '@/lib/email/chunked-supabase';
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { BULK_IMPORT_MAX_JSON_BYTES, readBoundedJson, safeApiError } from '@/lib/email/security';
 
@@ -50,10 +52,12 @@ export async function GET(request: NextRequest) {
 
     let filterLeadIds: string[] | null = null;
     if (listId !== 'all') {
-      const { data: members } = await supabase
-        .from('lead_list_members')
-        .select('lead_id')
-        .eq('list_id', listId);
+      // Paged: a single select stops at PostgREST's 1,000-row cap, so big lists
+      // only ever showed their first 1,000 members.
+      const { rows: members } = await fetchAllRows(
+        () => supabase.from('lead_list_members').select('lead_id').eq('list_id', listId),
+        { orderColumn: 'lead_id', maxRows: 200_000 }
+      );
       filterLeadIds = (members || []).map((m: any) => m.lead_id).filter(Boolean);
       if (filterLeadIds.length === 0) {
         const quota = await getWorkspaceLeadQuotaStatus(workspace.id);
@@ -68,18 +72,26 @@ export async function GET(request: NextRequest) {
     }
 
     if (crmStatus !== 'all') {
-      const { data: clRows } = await supabase
-        .from('campaign_leads')
-        .select('lead_id')
-        .eq('workspace_id', workspace.id)
-        .eq('crm_status', crmStatus);
+      const { rows: clRows } = await fetchAllRows(
+        () =>
+          supabase
+            .from('campaign_leads')
+            .select('id, lead_id')
+            .eq('workspace_id', workspace.id)
+            .eq('crm_status', crmStatus),
+        { maxRows: 200_000 }
+      );
       const crmIds = new Set((clRows || []).map((r: any) => r.lead_id).filter(Boolean));
       if (crmStatus === 'unsubscribe') {
-        const { data: unsubLeads } = await supabase
-          .from('campaign_leads')
-          .select('lead_id')
-          .eq('workspace_id', workspace.id)
-          .eq('status', 'unsubscribed');
+        const { rows: unsubLeads } = await fetchAllRows(
+          () =>
+            supabase
+              .from('campaign_leads')
+              .select('id, lead_id')
+              .eq('workspace_id', workspace.id)
+              .eq('status', 'unsubscribed'),
+          { maxRows: 200_000 }
+        );
         (unsubLeads || []).forEach((r: any) => r.lead_id && crmIds.add(r.lead_id));
       }
       filterLeadIds =
@@ -122,11 +134,7 @@ export async function GET(request: NextRequest) {
           sent_at,
           replied_at,
           bounced_at,
-          unsubscribed_at,
-          email_tracking_events (
-            event_type,
-            is_bot
-          )
+          unsubscribed_at
         )
       `;
 
@@ -148,17 +156,16 @@ export async function GET(request: NextRequest) {
         queryInChunks(
           filterLeadIds,
           async (chunk) => {
+            // Only the sort keys here; full rows are loaded for the visible page below.
             let q = supabase
               .from('leads')
-              .select(selectCols)
+              .select('id, created_at')
               .eq('workspace_id', workspace.id)
               .in('id', chunk);
             if (espType !== 'all') q = q.eq('esp_type', espType);
             if (verificationStatus !== 'all') q = q.eq('verification_status', verificationStatus);
             if (search) {
-              q = q.or(
-                `email.ilike.%${search}%,first_name.ilike.%${search}%,last_name.ilike.%${search}%,company.ilike.%${search}%`
-              );
+              q = q.or(orIlikeContains(['email', 'first_name', 'last_name', 'company'], search));
             }
             const { data } = await inRange(q as any);
             return ((data as any[]) || []) as any[];
@@ -175,7 +182,21 @@ export async function GET(request: NextRequest) {
         return tDiff !== 0 ? tDiff : String(b.id).localeCompare(String(a.id));
       });
       totalCount = allMatching.length;
-      rows = allMatching.slice(offset, offset + limit);
+      const pageIds = allMatching.slice(offset, offset + limit).map((r: any) => r.id);
+      if (pageIds.length > 0) {
+        const { data: pageRows, error: pageErr } = await supabase
+          .from('leads')
+          .select(selectCols)
+          .eq('workspace_id', workspace.id)
+          .in('id', pageIds);
+        if (pageErr) {
+          return safeApiError(pageErr, { service: 'leads', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+        }
+        const byId = new Map(((pageRows as any[]) || []).map((r: any) => [r.id, r]));
+        rows = pageIds.map((id) => byId.get(id)).filter(Boolean);
+      } else {
+        rows = [];
+      }
     } else {
       const hasFilters =
         dated ||
@@ -202,9 +223,7 @@ export async function GET(request: NextRequest) {
         query = query.eq('verification_status', verificationStatus);
       }
       if (search) {
-        query = query.or(
-          `email.ilike.%${search}%,first_name.ilike.%${search}%,last_name.ilike.%${search}%,company.ilike.%${search}%`
-        );
+        query = query.or(orIlikeContains(['email', 'first_name', 'last_name', 'company'], search));
       }
 
       query = inRange(query as any);
@@ -219,19 +238,13 @@ export async function GET(request: NextRequest) {
       totalCount = hasFilters ? (leadsRes.count ?? rows.length) : (quota?.current_leads ?? rows.length);
     }
 
-    const openedClIds = new Set<string>();
-    const clickedClIds = new Set<string>();
+    // Opened/clicked flags for this page only, computed in Postgres (migration 054).
+    const pageClIds: string[] = [];
     for (const l of rows || []) {
       const clList = Array.isArray((l as any).campaign_leads) ? (l as any).campaign_leads : [];
-      for (const cl of clList) {
-        const evs = Array.isArray(cl.email_tracking_events) ? cl.email_tracking_events : [];
-        for (const ev of evs) {
-          if (ev.is_bot) continue;
-          if (ev.event_type === 'open') openedClIds.add(cl.id);
-          if (ev.event_type === 'click') clickedClIds.add(cl.id);
-        }
-      }
+      for (const cl of clList) if (cl?.id) pageClIds.push(cl.id);
     }
+    const { openedClIds, clickedClIds } = await loadCampaignLeadEngagement(supabase, pageClIds);
 
     const pageLookupKeys = Array.from(
       new Set(
@@ -483,8 +496,10 @@ export async function POST(request: NextRequest) {
 
     let leadIds: string[] = [];
     if (nonBlockedLeads.length > 0) {
+      // Empty cells in the file must not blank out what's already stored.
+      const rowsToWrite = await mergeWithStoredLeads(supabase, workspace.id, nonBlockedLeads);
       await writeInChunks(
-        nonBlockedLeads,
+        rowsToWrite,
         async (chunk) => {
           const { error: upsertErr } = await supabase.from('leads').upsert(chunk, {
             onConflict: 'workspace_id,email',
@@ -529,4 +544,43 @@ export async function POST(request: NextRequest) {
     if (wsErr) return wsErr;
     return safeApiError(err, { service: 'leads', action: 'handler_error', fallbackMessage: 'Failed to import leads', request });
   }
+}
+
+async function loadCampaignLeadEngagement(
+  supabase: any,
+  campaignLeadIds: string[]
+): Promise<{ openedClIds: Set<string>; clickedClIds: Set<string> }> {
+  const openedClIds = new Set<string>();
+  const clickedClIds = new Set<string>();
+  if (campaignLeadIds.length === 0) return { openedClIds, clickedClIds };
+
+  const rpc = await supabase.rpc('campaign_lead_engagement', { p_campaign_lead_ids: campaignLeadIds });
+  if (!rpc.error) {
+    for (const r of (rpc.data || []) as any[]) {
+      if (r.opened) openedClIds.add(r.campaign_lead_id);
+      if (r.clicked) clickedClIds.add(r.campaign_lead_id);
+    }
+    return { openedClIds, clickedClIds };
+  }
+
+  // Migration 054 not applied yet: read the events (bounded per chunk).
+  await queryInChunks(
+    campaignLeadIds,
+    async (chunk) => {
+      const { data } = await supabase
+        .from('email_tracking_events')
+        .select('campaign_lead_id, event_type')
+        .in('campaign_lead_id', chunk)
+        .eq('is_bot', false)
+        .in('event_type', ['open', 'click'])
+        .limit(1000);
+      for (const ev of (data || []) as any[]) {
+        if (ev.event_type === 'open') openedClIds.add(ev.campaign_lead_id);
+        if (ev.event_type === 'click') clickedClIds.add(ev.campaign_lead_id);
+      }
+      return [];
+    },
+    { chunkSize: 100, concurrency: 4 }
+  );
+  return { openedClIds, clickedClIds };
 }

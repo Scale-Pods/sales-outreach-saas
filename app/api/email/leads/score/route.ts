@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
+import { enforceRateLimit } from '@/lib/email/rate-limit';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { createAdminClient } from '@/lib/email/supabase/admin';
@@ -17,6 +18,16 @@ export async function POST(request: NextRequest) {
     if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
+
+    // Up to 50 paid AI calls per request: cap how often one user can run it.
+    const rateLimited = enforceRateLimit({
+      namespace: 'leads_score',
+      limit: 6,
+      windowMs: 60_000,
+      userId: user.id,
+      request,
+    });
+    if (rateLimited) return rateLimited;
 
     const workspace = await getActiveWorkspace(supabase, user);
     const body = await request.json().catch(() => ({}));
@@ -57,6 +68,7 @@ export async function POST(request: NextRequest) {
 
     const scoredResults = await mapWithConcurrency(targetLeads, 5, async (lead) => {
       const score = await scoreLeadProfile({
+        workspaceId: workspace.id,
         email: lead.email,
         firstName: lead.first_name,
         lastName: lead.last_name,

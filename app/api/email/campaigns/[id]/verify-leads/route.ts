@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
-import { getActiveWorkspace } from '@/lib/email/workspace';
+import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
 import { verifyEmailAddress } from '@/lib/email/deliverability';
 
 export const dynamic = 'force-dynamic';
@@ -18,6 +18,10 @@ export async function POST(
     }
 
     const workspace = await getActiveWorkspace(supabase, user);
+
+    const roleGuard = await requireWorkspaceRole(supabase, workspace, user.id, ['owner', 'admin'], 'Verifying campaign leads (uses credits)');
+
+    if (!roleGuard.authorized) return roleGuard.response;
 
     // 1. Verify campaign ownership
     const { data: campaign, error: cErr } = await supabase

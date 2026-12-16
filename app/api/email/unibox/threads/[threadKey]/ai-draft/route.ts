@@ -1,3 +1,4 @@
+import { detectSystemMail } from '@/lib/email/system-mail';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
@@ -106,14 +107,50 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'Thread not found' }, { status: 404 });
     }
 
+    // A delivery failure or account notice has no person to answer: don't spend AI on it.
+    const { data: latestInbound } = await supabase
+      .from('messages')
+      .select('from_email, subject, body_text')
+      .eq('workspace_id', workspace.id)
+      .eq('thread_key', threadKey)
+      .eq('direction', 'inbound')
+      .order('received_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (latestInbound) {
+      const verdict = detectSystemMail({
+        fromEmail: latestInbound.from_email,
+        subject: latestInbound.subject,
+        body: latestInbound.body_text,
+      });
+      if (verdict.isSystem) {
+        const what =
+          verdict.kind === 'bounce'
+            ? 'a delivery failure notice'
+            : verdict.kind === 'account_notice'
+            ? 'an account or security notice'
+            : 'an automatic notification';
+        return NextResponse.json(
+          { success: false, error: `The last message here is ${what}, so there's no one to reply to.`, code: 'SYSTEM_MAIL' },
+          { status: 422 }
+        );
+      }
+    }
+
     const featureGate = await requirePlanFeature(workspace.id, 'ai_reply_copilot');
     if (featureGate) return featureGate;
     const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
 
-    const tone = body.tone || 'concise';
-    const customInstruction = body.customInstruction;
+    const allowedTones = ['concise', 'push_for_call', 'handle_objection'] as const;
+    const tone: (typeof allowedTones)[number] = allowedTones.includes(body.tone) ? body.tone : 'concise';
+    // Free-text instruction goes straight into the LLM prompt: accept strings only
+    // and cap the length so one request cannot inflate token spend.
+    const customInstruction =
+      typeof body.customInstruction === 'string' && body.customInstruction.trim()
+        ? body.customInstruction.trim().slice(0, 500)
+        : undefined;
 
     const draft = await generateReplyDraft({
       workspaceId: workspace.id,

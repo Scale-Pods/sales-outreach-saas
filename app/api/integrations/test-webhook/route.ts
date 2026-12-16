@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { jwtVerify } from "jose";
 import { cookies } from "next/headers";
+import { getJwtSecretKey } from '@/lib/auth/jwt-secret';
 
-const secret = new TextEncoder().encode(process.env.JWT_SECRET || "your-fallback-secret-change-this");
 
 /**
  * Sends a test event to a user-supplied n8n webhook URL from the server,
@@ -13,7 +13,7 @@ export async function POST(req: Request) {
     const token = (await cookies()).get("auth_token")?.value;
     if (!token) return NextResponse.json({ ok: false, error: "Not signed in" }, { status: 401 });
     try {
-        await jwtVerify(token, secret);
+        await jwtVerify(token, getJwtSecretKey());
     } catch {
         return NextResponse.json({ ok: false, error: "Session expired" }, { status: 401 });
     }

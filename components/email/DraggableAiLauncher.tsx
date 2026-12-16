@@ -235,8 +235,8 @@ export function DraggableAiLauncher({
             : 'opacity-100 pointer-events-auto'
         } ${
           isStreaming
-            ? 'bg-surface border-blue-500/60 '
-            : 'bg-surface border-tint/[0.14] hover:border-blue-500/50 hover:bg-surface-2'
+            ? 'bg-surface border-brand/60 '
+            : 'bg-surface border-tint/[0.14] hover:border-brand/50 hover:bg-surface-2'
         } ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
       >
         {isStreaming ? (
@@ -245,7 +245,7 @@ export function DraggableAiLauncher({
           <span className="relative flex items-center justify-center w-9 h-9">
             <span
               aria-hidden="true"
-              className="absolute inset-0 rounded-full border border-blue-500/30 sp-status-breathe"
+              className="absolute inset-0 rounded-full border border-brand/30 sp-status-breathe"
             />
             <img
               src="/brand/scalepods-icon.png"

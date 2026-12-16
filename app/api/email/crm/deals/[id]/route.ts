@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { escapeLikePattern, ilikeExact } from '@/lib/email/postgrest-filter';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { requirePlanFeature } from '@/lib/email/billing/quotas';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
-import { CRM_DEAL_STAGES, CrmDealStage } from '../route';
+import { CRM_DEAL_STAGES, type CrmDealStage, MAX_DEAL_VALUE_CENTS } from '@/lib/email/crm-pipeline';
 
 export const dynamic = 'force-dynamic';
 
@@ -80,7 +81,7 @@ export async function GET(
             .from('messages')
             .select('id, direction, from_email, to_email, subject, body_text, received_at, detected_intent')
             .eq('workspace_id', workspace.id)
-            .or(`from_email.ilike.${deal.contact_email},to_email.ilike.${deal.contact_email}`)
+            .or(`from_email.ilike.${ilikeExact(deal.contact_email)},to_email.ilike.${ilikeExact(deal.contact_email)}`)
             .order('received_at', { ascending: false })
             .limit(20)
         : Promise.resolve({ data: [] as any[] }),
@@ -89,7 +90,7 @@ export async function GET(
             .from('leads')
             .select('id, email, first_name, last_name, job_title')
             .eq('workspace_id', workspace.id)
-            .ilike('email', `%@${emailDomain}`)
+            .ilike('email', `%@${escapeLikePattern(emailDomain)}`)
             .limit(12)
         : Promise.resolve({ data: [] as any[] }),
     ]);
@@ -169,9 +170,15 @@ export async function PATCH(
     if (body.value_cents !== undefined || body.value_dollars !== undefined) {
       const nextCents =
         body.value_cents !== undefined
-          ? Math.max(0, Math.round(Number(body.value_cents)))
-          : Math.max(0, Math.round(Number(body.value_dollars) * 100));
-      if (Number.isFinite(nextCents) && nextCents !== Number(existing.value_cents || 0)) {
+          ? Math.round(Number(body.value_cents))
+          : Math.round(Number(body.value_dollars) * 100);
+      if (!Number.isFinite(nextCents) || nextCents < 0 || nextCents > MAX_DEAL_VALUE_CENTS) {
+        return NextResponse.json(
+          { success: false, error: 'Deal value must be a number between 0 and 10,000,000,000' },
+          { status: 400 }
+        );
+      }
+      if (nextCents !== Number(existing.value_cents || 0)) {
         updatePayload.value_cents = nextCents;
         activitiesToInsert.push({
           workspace_id: workspace.id,
@@ -184,25 +191,32 @@ export async function PATCH(
       }
     }
 
-    if (typeof body.title === 'string' && body.title.trim()) updatePayload.title = body.title.trim();
-    if (body.company !== undefined) updatePayload.company = body.company ? String(body.company).trim() : null;
+    const clip = (v: unknown, max: number) => String(v).trim().slice(0, max);
+    if (typeof body.title === 'string' && body.title.trim()) updatePayload.title = clip(body.title, 180);
+    if (body.company !== undefined) updatePayload.company = body.company ? clip(body.company, 200) : null;
     if (body.contact_name !== undefined) {
-      updatePayload.contact_name = body.contact_name ? String(body.contact_name).trim() : null;
+      updatePayload.contact_name = body.contact_name ? clip(body.contact_name, 200) : null;
     }
     if (body.contact_email !== undefined) {
-      updatePayload.contact_email = body.contact_email
-        ? String(body.contact_email).trim().toLowerCase()
-        : null;
+      updatePayload.contact_email = body.contact_email ? clip(body.contact_email, 320).toLowerCase() : null;
     }
     if (body.expected_close_date !== undefined) {
-      updatePayload.expected_close_date = body.expected_close_date || null;
+      const raw = body.expected_close_date ? String(body.expected_close_date).trim() : '';
+      if (raw && (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(Date.parse(`${raw}T00:00:00Z`)))) {
+        return NextResponse.json(
+          { success: false, error: 'Expected close date must look like 2027-01-31' },
+          { status: 400 }
+        );
+      }
+      updatePayload.expected_close_date = raw || null;
     }
-    if (typeof body.notes === 'string') updatePayload.notes = body.notes;
+    if (typeof body.notes === 'string') updatePayload.notes = body.notes.slice(0, 10_000);
     if (body.lost_reason !== undefined) {
-      updatePayload.lost_reason = body.lost_reason ? String(body.lost_reason).trim() : null;
+      updatePayload.lost_reason = body.lost_reason ? clip(body.lost_reason, 500) : null;
     }
 
     if (typeof body.activity_note === 'string' && body.activity_note.trim()) {
+      body.activity_note = body.activity_note.slice(0, 2000);
       activitiesToInsert.push({
         workspace_id: workspace.id,
         deal_id: existing.id,

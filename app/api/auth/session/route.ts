@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { jwtVerify } from 'jose';
+import { getJwtSecretKey } from '@/lib/auth/jwt-secret';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-fallback-secret-change-this';
-const secret = new TextEncoder().encode(JWT_SECRET);
 
 export async function GET() {
     try {
@@ -13,7 +12,7 @@ export async function GET() {
             return NextResponse.json({ authenticated: false }, { status: 401 });
         }
 
-        const { payload } = await jwtVerify(token, secret);
+        const { payload } = await jwtVerify(token, getJwtSecretKey());
         return NextResponse.json({ authenticated: true, email: payload.email ?? null });
     } catch (error) {
         return NextResponse.json({ authenticated: false }, { status: 401 });

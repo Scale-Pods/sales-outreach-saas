@@ -38,7 +38,15 @@ export function llmCost(model: string, input: number, cached: number, output: nu
     return (input * i + cached * c + output * o) / 1_000_000;
 }
 
-export type LlmMeta = { feature: string; workspaceId?: string | null; callId?: string | null; keyOwner?: "platform" | "workspace" };
+export type LlmUsageReport = { provider: string; model: string; input: number; cached: number; output: number };
+export type LlmMeta = {
+    feature: string;
+    workspaceId?: string | null;
+    callId?: string | null;
+    keyOwner?: "platform" | "workspace";
+    /** Opt-in: called once with the tokens a successful reply reported (used by email to charge credits). */
+    onUsage?: (u: LlmUsageReport) => Promise<void> | void;
+};
 export type LlmUse = LlmMeta & { provider: string; model: string; input?: number; cached?: number; output?: number };
 
 export async function recordLlm(u: LlmUse): Promise<void> {
@@ -81,14 +89,22 @@ export function llmFetch(meta: LlmMeta) {
             const cached = Number(usage.prompt_tokens_details?.cached_tokens ?? usage.cache_read_input_tokens ?? usage.cachedContentTokenCount ?? 0);
             // OpenAI and Gemini count cached tokens inside the prompt total, Anthropic counts them apart
             const prompt = Number(usage.prompt_tokens ?? usage.input_tokens ?? usage.promptTokenCount ?? 0);
-            await recordLlm({
-                ...meta,
+            const { onUsage, ...rest } = meta;
+            const report: LlmUsageReport = {
                 provider,
                 model,
                 input: provider === "anthropic" ? prompt + Number(usage.cache_creation_input_tokens ?? 0) : Math.max(0, prompt - cached),
                 cached,
                 output: Number(usage.completion_tokens ?? usage.output_tokens ?? usage.candidatesTokenCount ?? 0),
-            });
+            };
+            await recordLlm({ ...rest, ...report });
+            if (onUsage) {
+                try {
+                    await onUsage(report);
+                } catch (e) {
+                    console.warn("[ai-usage] onUsage failed:", (e as Error).message.slice(0, 160));
+                }
+            }
         } catch {
             /* not JSON after all: nothing to record */
         }

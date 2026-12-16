@@ -1,5 +1,6 @@
 'use client';
 
+import { isTrackingDomainsEnabled } from '@/lib/email/tracking-flag';
 import { promptDialog } from "@/components/platform/dialogs";
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -181,7 +182,7 @@ export function AccountDetailsDrawer({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex justify-end bg-scrim backdrop-blur-[1px]"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -210,7 +211,7 @@ export function AccountDetailsDrawer({
                 onClick={() => setDrawerTab('activity')}
                 className={`pb-2.5 font-medium border-b-2 transition-colors ${
                   drawerTab === 'activity'
-                    ? 'border-blue-500 text-fg'
+                    ? 'border-brand text-fg'
                     : 'border-transparent text-fg-3 hover:text-fg'
                 }`}
               >
@@ -221,7 +222,7 @@ export function AccountDetailsDrawer({
                 onClick={() => setDrawerTab('settings')}
                 className={`pb-2.5 font-medium border-b-2 transition-colors ${
                   drawerTab === 'settings'
-                    ? 'border-blue-500 text-fg'
+                    ? 'border-brand text-fg'
                     : 'border-transparent text-fg-3 hover:text-fg'
                 }`}
               >
@@ -232,7 +233,7 @@ export function AccountDetailsDrawer({
                 onClick={() => setDrawerTab('campaigns')}
                 className={`pb-2.5 font-medium border-b-2 transition-colors ${
                   drawerTab === 'campaigns'
-                    ? 'border-blue-500 text-fg'
+                    ? 'border-brand text-fg'
                     : 'border-transparent text-fg-3 hover:text-fg'
                 }`}
               >
@@ -333,7 +334,7 @@ export function AccountDetailsDrawer({
               </div>
               <div className="flex items-center justify-center gap-4 text-[11px] text-fg-3">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-blue-500" />
+                  <span className="w-2.5 h-2.5 rounded-sm bg-brand" />
                   Emails sent
                 </span>
                 <span className="inline-flex items-center gap-1.5">
@@ -346,7 +347,7 @@ export function AccountDetailsDrawer({
         ) : drawerTab === 'settings' ? (
           <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-5 space-y-4">
             {errorMsg && (
-              <div className="p-2.5 rounded-lg bg-danger/10 border border-rose-500/30 text-xs text-danger">
+              <div className="p-2.5 rounded-lg bg-danger/10 border border-danger/30 text-xs text-danger">
                 {errorMsg}
               </div>
             )}
@@ -362,7 +363,7 @@ export function AccountDetailsDrawer({
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
                     placeholder="Elena"
-                    className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div className="space-y-1">
@@ -372,7 +373,7 @@ export function AccountDetailsDrawer({
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
                     placeholder="Whitmore"
-                    className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
                   />
                 </div>
               </div>
@@ -464,7 +465,7 @@ export function AccountDetailsDrawer({
                     }
                   }}
                   placeholder="Create or add tag..."
-                  className="flex-1 px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
+                  className="flex-1 px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
                 />
                 <button
                   type="button"
@@ -523,7 +524,7 @@ export function AccountDetailsDrawer({
                       onCheckedChange={setSlowRampEnabled}
                     />
                     <span className="text-xs text-fg">Enable</span>
-                    <span className="px-1.5 py-0.5 rounded bg-blue-600 text-[10px] font-medium text-white">
+                    <span className="px-1.5 py-0.5 rounded bg-brand-solid text-[10px] font-medium text-white">
                       Recommended
                     </span>
                   </div>
@@ -536,7 +537,7 @@ export function AccountDetailsDrawer({
                     value={replyToEmail}
                     onChange={(e) => setReplyToEmail(e.target.value)}
                     placeholder="reply@example.com"
-                    className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono focus:outline-none focus:border-brand"
                   />
                 </div>
               </div>
@@ -565,7 +566,7 @@ export function AccountDetailsDrawer({
                         max={500}
                         value={slowRampStartLimit}
                         onChange={(e) => setSlowRampStartLimit(Math.max(1, Number(e.target.value) || 5))}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono tabular-nums focus:outline-none focus:border-blue-500"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono tabular-nums focus:outline-none focus:border-brand"
                       />
                     </div>
                     <div className="space-y-1">
@@ -576,7 +577,7 @@ export function AccountDetailsDrawer({
                         max={100}
                         value={slowRampIncrement}
                         onChange={(e) => setSlowRampIncrement(Math.max(1, Number(e.target.value) || 2))}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono tabular-nums focus:outline-none focus:border-blue-500"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono tabular-nums focus:outline-none focus:border-brand"
                       />
                     </div>
                   </div>
@@ -659,10 +660,10 @@ export function AccountDetailsDrawer({
                                 setSyncScope(opt.value);
                               }
                             }}
-                            className={`w-full p-2.5 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-60 disabled:cursor-not-allowed ${
+                            className={`w-full p-2.5 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60 disabled:cursor-not-allowed ${
                               isSelected
-                                ? 'bg-blue-600/10 border-blue-500/50 text-fg'
-                                : 'bg-surface-2 border-line text-fg-2 hover:border-white/[0.16]'
+                                ? 'bg-brand/10 border-brand/50 text-fg'
+                                : 'bg-surface-2 border-line text-fg-2 hover:border-tint/[0.16]'
                             }`}
                           >
                             <div id={labelId} className="text-xs font-semibold">
@@ -684,7 +685,8 @@ export function AccountDetailsDrawer({
             </div>
 
             {/* Custom Tracking Domain */}
-            <div className="rounded-xl border border-line bg-surface p-4 space-y-3">
+            {isTrackingDomainsEnabled() && (
+<div className="rounded-xl border border-line bg-surface p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <div>
                   <div className="text-xs font-medium text-fg">Custom Tracking Domain</div>
@@ -725,12 +727,13 @@ export function AccountDetailsDrawer({
                 </div>
               )}
             </div>
+)}
 
             <div className="sticky bottom-0 pt-2 pb-1 bg-surface flex justify-end border-t border-line">
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white inline-flex items-center gap-1.5 disabled:opacity-50"
               >
                 {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 Save

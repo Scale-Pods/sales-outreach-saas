@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
+import { fetchAllRows } from '@/lib/email/chunked-supabase';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,45 +34,50 @@ export async function GET(request: NextRequest) {
     const prevStartTs = currStartTs - (now - currStartTs);
     const prevStartIso = new Date(prevStartTs).toISOString();
 
-    const [{ data: campaigns }, { data: accounts }, { data: msgRows }, { data: trackRows }, { data: clRows }] =
-      await Promise.all([
-        supabase
-          .from('campaigns')
-          .select('id, name, status')
+    // Row reads are paged: one select stops at PostgREST's max-rows (1,000 by
+    // default), which made every figure wrong once a workspace passed that size.
+    const [{ data: campaigns }, { data: accounts }, msgRes, trackRes, leadRes] = await Promise.all([
+      supabase
+        .from('campaigns')
+        .select('id, name, status')
+        .eq('workspace_id', workspace.id)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('email_accounts')
+        .select('id, email, display_name, is_active, connection_status')
+        .eq('workspace_id', workspace.id),
+      fetchAllRows(() => {
+        let q = supabase
+          .from('messages')
+          .select('id, campaign_id, email_account_id, campaign_lead_id, direction, received_at, created_at')
           .eq('workspace_id', workspace.id)
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('email_accounts')
-          .select('id, email, display_name')
-          .eq('workspace_id', workspace.id),
-        (() => {
-          let q = supabase
-            .from('messages')
-            .select('id, campaign_id, email_account_id, campaign_lead_id, direction, received_at, created_at')
-            .eq('workspace_id', workspace.id)
-            .gte('created_at', prevStartIso);
-          if (campaignId !== 'all') q = q.eq('campaign_id', campaignId);
-          return q;
-        })(),
-        (() => {
-          let q = supabase
-            .from('email_tracking_events')
-            .select('id, campaign_id, campaign_lead_id, event_type, occurred_at')
-            .eq('workspace_id', workspace.id)
-            .eq('is_bot', false)
-            .gte('occurred_at', prevStartIso);
-          if (campaignId !== 'all') q = q.eq('campaign_id', campaignId);
-          return q;
-        })(),
-        (() => {
-          let q = supabase
-            .from('campaign_leads')
-            .select('id, campaign_id, assigned_account_id, crm_status, sent_at, replied_at')
-            .eq('workspace_id', workspace.id);
-          if (campaignId !== 'all') q = q.eq('campaign_id', campaignId);
-          return q;
-        })(),
-      ]);
+          .gte('created_at', prevStartIso);
+        if (campaignId !== 'all') q = q.eq('campaign_id', campaignId);
+        return q;
+      }),
+      fetchAllRows(() => {
+        let q = supabase
+          .from('email_tracking_events')
+          .select('id, campaign_id, campaign_lead_id, event_type, occurred_at')
+          .eq('workspace_id', workspace.id)
+          .eq('is_bot', false)
+          .gte('occurred_at', prevStartIso);
+        if (campaignId !== 'all') q = q.eq('campaign_id', campaignId);
+        return q;
+      }),
+      fetchAllRows(() => {
+        let q = supabase
+          .from('campaign_leads')
+          .select('id, campaign_id, assigned_account_id, crm_status, sent_at, replied_at')
+          .eq('workspace_id', workspace.id);
+        if (campaignId !== 'all') q = q.eq('campaign_id', campaignId);
+        return q;
+      }),
+    ]);
+    const msgRows = msgRes.rows;
+    const trackRows = trackRes.rows;
+    const clRows = leadRes.rows;
+    const truncated = msgRes.truncated || trackRes.truncated || leadRes.truncated;
 
     const messages = msgRows || [];
     const tracking = trackRows || [];
@@ -102,13 +108,22 @@ export async function GET(request: NextRequest) {
       const openRate = sequenceStarted > 0 ? Math.min(100, Number(((uniqueOpens / sequenceStarted) * 100).toFixed(2))) : 0;
       const clickRate = sequenceStarted > 0 ? Math.min(100, Number(((uniqueClicks / sequenceStarted) * 100).toFixed(2))) : 0;
 
-      const positiveCount = leads.filter((l: any) =>
-        ['interested', 'meeting_booked', 'won'].includes(l.crm_status || '')
+      // CRM outcomes belong to the period of the lead's reply (or first send when
+      // no reply is recorded). Counting all leads made both periods identical,
+      // so the change was always 0%.
+      const wLeads = leads.filter((l: any) => {
+        const iso = l.replied_at || l.sent_at;
+        if (!iso) return false;
+        const ts = new Date(iso).getTime();
+        return ts >= startTs && ts <= endTs;
+      });
+      const positiveCount = wLeads.filter((l: any) =>
+        ['interested', 'meeting_booked', 'meeting_completed', 'won'].includes(l.crm_status || '')
       ).length;
-      const opportunitiesCount = leads.filter((l: any) =>
-        ['interested', 'meeting_booked'].includes(l.crm_status || '')
+      const opportunitiesCount = wLeads.filter((l: any) =>
+        ['interested', 'meeting_booked', 'meeting_completed'].includes(l.crm_status || '')
       ).length;
-      const conversionsCount = leads.filter((l: any) => l.crm_status === 'won').length;
+      const conversionsCount = wLeads.filter((l: any) => l.crm_status === 'won').length;
       const positiveReplyRate =
         uniqueRepliedLeads > 0 ? Number(((positiveCount / uniqueRepliedLeads) * 100).toFixed(2)) : 0;
 
@@ -293,6 +308,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       days,
+      // True when a workspace had more rows than one report reads (100k per table).
+      truncated,
       campaigns: campaigns || [],
       kpis: {
         totalSent: { value: curr.totalSent, deltaPct: pctDelta(curr.totalSent, prev.totalSent) },

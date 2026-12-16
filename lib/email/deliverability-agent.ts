@@ -2,7 +2,8 @@ import dns from 'node:dns';
 import { createAdminClient } from './supabase/admin';
 import { getAppUrl } from './config';
 import { sendViaWorkspaceInbox } from './reply-notifications';
-import { llmFetch } from '@/lib/platform/llm-usage';
+import { emailLlmFetch } from '@/lib/email/ai-budget';
+import { fetchAllRows } from './chunked-supabase';
 
 export interface DeliverabilityFinding {
   severity: 'healthy' | 'warning' | 'critical';
@@ -17,6 +18,127 @@ export interface DeliverabilityFinding {
   description: string;
   action_type: 'pause_inbox' | 'pause_campaign' | 'none';
   target_id: string | null;
+}
+
+/**
+ * Bounce thresholds, in line with common cold-email guidance: under 3% is fine,
+ * 3-5% needs attention, over 5% risks the domain. Rates are only judged on
+ * leads actually emailed in the last 30 days, and a small sample can only
+ * raise a warning (2 bounces out of 12 sends is noise, not a crisis).
+ */
+export const BOUNCE_WARNING_RATE = 0.03;
+export const BOUNCE_CRITICAL_RATE = 0.05;
+export const MIN_SENDS_FOR_WARNING = 10;
+export const MIN_SENDS_FOR_CRITICAL = 30;
+export const BOUNCE_WINDOW_DAYS = 30;
+
+export function bounceSeverity(sent: number, bounced: number): 'critical' | 'warning' | null {
+  if (sent < MIN_SENDS_FOR_WARNING || bounced <= 0) return null;
+  // On a small sample a single bounce is usually one bad address, not a list problem.
+  if (sent < MIN_SENDS_FOR_CRITICAL && bounced < 2) return null;
+  const rate = bounced / sent;
+  if (rate >= BOUNCE_CRITICAL_RATE && sent >= MIN_SENDS_FOR_CRITICAL) return 'critical';
+  if (rate >= BOUNCE_WARNING_RATE) return 'warning';
+  return null;
+}
+
+const SCORE_PENALTIES: Record<DeliverabilityFinding['category'], { critical: number; warning: number; cap: number }> = {
+  blacklist: { critical: 35, warning: 10, cap: 50 },
+  bounce_rate: { critical: 15, warning: 6, cap: 35 },
+  inbox_health: { critical: 12, warning: 5, cap: 25 },
+  dns: { critical: 10, warning: 5, cap: 15 },
+  copy_spam_risk: { critical: 5, warning: 3, cap: 10 },
+  esp_balance: { critical: 3, warning: 3, cap: 3 },
+};
+
+/**
+ * 100 minus penalties, each category capped, so one root cause (for example
+ * a bad list sent from two inboxes and three campaigns) can't push the score to 0 alone.
+ */
+export function computeDeliverabilityScore(findings: DeliverabilityFinding[]): number {
+  const byCategory = new Map<string, number>();
+  for (const f of findings) {
+    if (f.severity !== 'critical' && f.severity !== 'warning') continue;
+    const p = SCORE_PENALTIES[f.category];
+    if (!p) continue;
+    byCategory.set(f.category, (byCategory.get(f.category) || 0) + p[f.severity]);
+  }
+  let penalty = 0;
+  for (const [cat, sum] of byCategory) penalty += Math.min(sum, SCORE_PENALTIES[cat as DeliverabilityFinding['category']].cap);
+  return Math.max(0, Math.min(100, Math.round(100 - penalty)));
+}
+
+/** Stable identity for a recommendation, so a changing percentage doesn't create a new card every cycle. */
+export function recommendationKey(r: { category: string; title: string; target_id?: string | null; action_type?: string | null }): string {
+  if (r.target_id) return `${r.category}::${r.action_type || ''}::${r.target_id}`;
+  return `${r.category}::${String(r.title || '').replace(/\(?\d+(?:\.\d+)?%\)?/g, '#').trim()}`;
+}
+
+interface ContactedLead {
+  campaign_id: string | null;
+  assigned_account_id: string | null;
+  status: string | null;
+  bounced_at?: string | null;
+}
+
+export function bounceFindings(
+  contacted: ContactedLead[],
+  accounts: Array<{ id: string; email: string; is_active?: boolean | null }>,
+  campaigns: Array<{ id: string; name: string; status?: string | null }>
+): DeliverabilityFinding[] {
+  const isBounced = (l: ContactedLead) => l.status === 'bounced' || Boolean(l.bounced_at);
+  const tally = (key: 'assigned_account_id' | 'campaign_id') => {
+    const m = new Map<string, { sent: number; bounced: number }>();
+    for (const l of contacted) {
+      const id = l[key];
+      if (!id) continue;
+      const t = m.get(id) || { sent: 0, bounced: 0 };
+      t.sent++;
+      if (isBounced(l)) t.bounced++;
+      m.set(id, t);
+    }
+    return m;
+  };
+  const byAccount = tally('assigned_account_id');
+  const byCampaign = tally('campaign_id');
+  const out: DeliverabilityFinding[] = [];
+  const window = `last ${BOUNCE_WINDOW_DAYS} days`;
+
+  for (const acc of accounts) {
+    const t = byAccount.get(acc.id);
+    const sev = t ? bounceSeverity(t.sent, t.bounced) : null;
+    if (!t || !sev) continue;
+    const pct = ((t.bounced / t.sent) * 100).toFixed(1);
+    out.push({
+      severity: sev,
+      category: 'bounce_rate',
+      title: `High bounce rate on ${acc.email}`,
+      description: `${t.bounced} of ${t.sent} emails sent from ${acc.email} in the ${window} bounced (${pct}%). Under 3% is healthy${
+        sev === 'critical' ? '; over 5% can hurt your domain, so pause this inbox and clean the list.' : '. Verify the list before sending more.'
+      }`,
+      action_type: sev === 'critical' && acc.is_active !== false ? 'pause_inbox' : 'none',
+      target_id: acc.id,
+    });
+  }
+
+  for (const camp of campaigns) {
+    if (camp.status !== 'active') continue; // pausing a finished or paused campaign does nothing
+    const t = byCampaign.get(camp.id);
+    const sev = t ? bounceSeverity(t.sent, t.bounced) : null;
+    if (!t || !sev) continue;
+    const pct = ((t.bounced / t.sent) * 100).toFixed(1);
+    out.push({
+      severity: sev,
+      category: 'bounce_rate',
+      title: `High bounce rate in campaign "${camp.name}"`,
+      description: `${t.bounced} of ${t.sent} emails in the ${window} bounced (${pct}%). ${
+        sev === 'critical' ? 'Pause it and verify the remaining leads to protect your domain.' : 'Verify the remaining leads before it sends more.'
+      }`,
+      action_type: sev === 'critical' ? 'pause_campaign' : 'none',
+      target_id: camp.id,
+    });
+  }
+  return out;
 }
 
 function escapeHtml(input: string): string {
@@ -135,6 +257,7 @@ export async function runDeliverabilityCycle(workspaceId: string, agentId: strin
     throw new Error('Deliverability agent not found');
   }
 
+  const bounceSince = new Date(Date.now() - BOUNCE_WINDOW_DAYS * 86_400_000).toISOString();
   const [
     { data: accounts },
     { data: trackingDomains },
@@ -145,10 +268,15 @@ export async function runDeliverabilityCycle(workspaceId: string, agentId: strin
     admin.from('email_accounts').select('*').eq('workspace_id', workspaceId),
     admin.from('custom_tracking_domains').select('*').eq('workspace_id', workspaceId),
     admin.from('campaigns').select('*').eq('workspace_id', workspaceId),
-    admin
-      .from('campaign_leads')
-      .select('id, campaign_id, assigned_account_id, status')
-      .eq('workspace_id', workspaceId),
+    fetchAllRows(
+      () =>
+        admin
+          .from('campaign_leads')
+          .select('id, campaign_id, assigned_account_id, status, bounced_at')
+          .eq('workspace_id', workspaceId)
+          .or(`sent_at.gte.${bounceSince},bounced_at.gte.${bounceSince}`),
+      { maxRows: 200_000 }
+    ).then((r) => ({ data: r.rows })),
     admin
       .from('campaign_steps')
       .select('id, campaign_id, subject, body_html, body_text')
@@ -212,56 +340,35 @@ export async function runDeliverabilityCycle(workspaceId: string, agentId: strin
     }
   }
 
-  // 2. Inbox Health & Bounce Rate checks
-  const leadsList = campaignLeads || [];
+  // 2. Inbox Health checks (an inbox that is already paused can't fail sends)
+  const leadsList = (campaignLeads || []) as ContactedLead[];
   for (const acc of accounts || []) {
     signalsChecked += 1;
     const isDegraded =
       acc.connection_status === 'needs_reconnect' ||
-      (acc.is_active !== false && acc.connection_status && acc.connection_status !== 'connected');
+      (acc.connection_status && acc.connection_status !== 'connected');
 
     if (isDegraded) {
       findings.push({
-        severity: 'critical',
+        severity: acc.is_active === false ? 'warning' : 'critical',
         category: 'inbox_health',
-        title: `Disconnected / Degraded Inbox: ${acc.email}`,
-        description: `Mailbox ${acc.email} has status "${acc.connection_status || 'error'}". Pause inbox to prevent failed sends.`,
-        action_type: 'pause_inbox',
-        target_id: acc.id,
-      });
-    }
-
-    const accLeads = leadsList.filter((l: any) => l.assigned_account_id === acc.id);
-    const bouncedCount = accLeads.filter((l: any) => l.status === 'bounced').length;
-    if (accLeads.length >= 5 && bouncedCount / accLeads.length >= 0.02) {
-      const pct = ((bouncedCount / accLeads.length) * 100).toFixed(1);
-      findings.push({
-        severity: 'critical',
-        category: 'bounce_rate',
-        title: `High Bounce Rate on ${acc.email} (${pct}%)`,
-        description: `${bouncedCount} of ${accLeads.length} leads bounced on ${acc.email} (>= 2% threshold).`,
-        action_type: 'pause_inbox',
+        title: `Inbox needs reconnecting: ${acc.email}`,
+        description:
+          acc.is_active === false
+            ? `${acc.email} is paused and disconnected (status "${acc.connection_status || 'error'}"). Reconnect it in Email accounts before turning it back on.`
+            : `${acc.email} can't send right now (status "${acc.connection_status || 'error'}"). Reconnect it in Email accounts, or pause it so campaigns use your other inboxes.`,
+        action_type: acc.is_active === false ? 'none' : 'pause_inbox',
         target_id: acc.id,
       });
     }
   }
 
-  // 3. Campaign Bounce & Copy Spam-Risk Scan
+  // Bounce rates per inbox and per active campaign (emails sent in the window only)
+  findings.push(...bounceFindings(leadsList, (accounts || []) as any[], (campaigns || []) as any[]));
+
+  // 3. Campaign Copy Spam-Risk Scan
   for (const camp of campaigns || []) {
     signalsChecked += 1;
-    const campLeads = leadsList.filter((l: any) => l.campaign_id === camp.id);
-    const campBounces = campLeads.filter((l: any) => l.status === 'bounced').length;
-    if (campLeads.length >= 5 && campBounces / campLeads.length >= 0.02) {
-      const pct = ((campBounces / campLeads.length) * 100).toFixed(1);
-      findings.push({
-        severity: 'critical',
-        category: 'bounce_rate',
-        title: `Campaign "${camp.name}" Bounce Spike (${pct}%)`,
-        description: `${campBounces} bounces across ${campLeads.length} leads. Pause campaign to protect domain reputation.`,
-        action_type: 'pause_campaign',
-        target_id: camp.id,
-      });
-    }
 
     if (camp.status === 'active' || camp.status === 'draft') {
       const steps = (campaignSteps || []).filter((s: any) => s.campaign_id === camp.id);
@@ -314,7 +421,7 @@ export async function runDeliverabilityCycle(workspaceId: string, agentId: strin
 
   const warningsCount = findings.filter((f) => f.severity === 'warning').length;
   const criticalCount = findings.filter((f) => f.severity === 'critical').length;
-  const healthScore = Math.max(0, Math.min(100, 100 - criticalCount * 18 - warningsCount * 7));
+  const healthScore = computeDeliverabilityScore(findings);
 
   // 5. Synthesize executive summary via gpt-6-luna (fallback to deterministic markdown)
   let summaryMarkdown = `### Workspace Deliverability Score: **${healthScore}/100**\n\n- **Signals Checked:** ${signalsChecked}\n- **Critical Risks:** ${criticalCount}\n- **Warnings:** ${warningsCount}\n\n`;
@@ -353,7 +460,7 @@ ${JSON.stringify(findings.slice(0, 12))}`;
       }
 
       try {
-        const res = await llmFetch({ feature: 'email.deliverability', workspaceId })('https://api.openai.com/v1/chat/completions', {
+        const res = await emailLlmFetch({ feature: 'email.deliverability', workspaceId })('https://api.openai.com/v1/chat/completions', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -408,8 +515,7 @@ ${JSON.stringify(findings.slice(0, 12))}`;
     .eq('workspace_id', workspaceId)
     .eq('status', 'open');
 
-  const recKey = (r: { category: string; title: string; target_id?: string | null }) =>
-    `${r.category}::${r.title}::${r.target_id || ''}`;
+  const recKey = recommendationKey;
 
   const existingMap = new Map<string, any>();
   for (const row of existingOpen || []) {
@@ -430,6 +536,7 @@ ${JSON.stringify(findings.slice(0, 12))}`;
         .update({
           cycle_id: cycle.id,
           severity: f.severity,
+          title: f.title,
           description: f.description,
           action_type: f.action_type,
         })

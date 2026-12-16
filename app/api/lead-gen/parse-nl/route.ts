@@ -5,7 +5,8 @@ import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace'
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { buildPreviewLinks, sanitizeIcpFilters } from '@/lib/lead-gen';
-import { llmFetch } from '@/lib/platform/llm-usage';
+import { emailLlmFetch } from '@/lib/email/ai-budget';
+import { heuristicParseNl } from '@/lib/lead-gen/heuristic-nl';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -47,43 +48,6 @@ Rules:
 - Normalize typos like "realestate" into "real estate".
 - Default revealMode to "preview" and limit to 5 unless user asks otherwise.`;
 
-function heuristicParseNl(prompt: string, fallbackLimit = 5) {
-  const lower = prompt.toLowerCase();
-  const titles: string[] = [];
-  for (const t of ['founder', 'co-founder', 'ceo', 'cto', 'cfo', 'coo', 'vp of sales', 'head of growth', 'director', 'owner']) {
-    if (lower.includes(t)) titles.push(t);
-  }
-  const personLocations: string[] = [];
-  for (const loc of ['Toronto', 'New York', 'San Francisco', 'London', 'Austin', 'Canada', 'United States', 'India']) {
-    if (lower.includes(loc.toLowerCase())) personLocations.push(loc);
-  }
-  const keywords: string[] = [];
-  if (lower.includes('real estate') || lower.includes('realestate')) keywords.push('real estate');
-  if (lower.includes('saas')) keywords.push('SaaS');
-  if (lower.includes('fintech')) keywords.push('FinTech');
-
-  const sizeMatch = lower.match(/\b(1-10|11-50|51-200|201-500|501-1000|1001-5000|5001\+)\b/);
-  const companyType = lower.includes('private')
-    ? 'private'
-    : lower.includes('public')
-    ? 'public'
-    : lower.includes('nonprofit') || lower.includes('non-profit')
-    ? 'non_profit'
-    : undefined;
-  const emailStatus = lower.includes('verified') ? ['verified'] : undefined;
-
-  return {
-    titles: titles.length > 0 ? titles : ['founder'],
-    personLocations,
-    keywords,
-    companySize: sizeMatch?.[1],
-    companyType,
-    emailStatus,
-    revealMode: 'preview' as const,
-    limit: fallbackLimit,
-  };
-}
-
 export async function POST(request: NextRequest) {
   if (process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL !== 'true') {
     return NextResponse.json({ ok: false, error: 'Feature disabled' }, { status: 404 });
@@ -104,7 +68,7 @@ export async function POST(request: NextRequest) {
     });
     if (rateRes) return rateRes;
 
-    await getActiveWorkspace(supabase, user, request);
+    const workspace = await getActiveWorkspace(supabase, user, request);
 
     const parsedJson = await readBoundedJson<Record<string, any>>(request, { maxBytes: 16 * 1024 });
     if (!parsedJson.ok) return parsedJson.response;
@@ -126,7 +90,7 @@ export async function POST(request: NextRequest) {
 
     if (openAiKey) {
       try {
-        const res = await llmFetch({ feature: 'leads.search' })('https://api.openai.com/v1/chat/completions', {
+        const res = await emailLlmFetch({ feature: 'leads.search', workspaceId: workspace.id })('https://api.openai.com/v1/chat/completions', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

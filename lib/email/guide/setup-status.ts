@@ -2,6 +2,7 @@ import { createAdminClient } from '@/lib/email/supabase/admin';
 import type { EmailSetupManualFlags, EmailSetupStatus } from './types';
 
 const TTL_MS = 4_000;
+const MAX_LEAD_PROBES = 50;
 const MAX_CACHE_ENTRIES = 500;
 
 interface CacheEntry {
@@ -72,9 +73,11 @@ async function computeEmailSetupStatus(workspaceId: string): Promise<EmailSetupS
       .from('leads')
       .select('id', { count: 'exact', head: true })
       .eq('workspace_id', workspaceId),
+    // Only "are there any" matters here. Pulling every campaign_leads row was slow
+    // on big workspaces and silently capped at 1000 rows by PostgREST.
     admin
       .from('campaign_leads')
-      .select('campaign_id')
+      .select('id', { count: 'estimated', head: true })
       .eq('workspace_id', workspaceId),
     admin
       .from('campaigns')
@@ -123,10 +126,7 @@ async function computeEmailSetupStatus(workspaceId: string): Promise<EmailSetupS
   const campaignIdsWithSteps = new Set(steps.map((s) => s.campaign_id).filter(Boolean));
   const emailCampaigns = campaigns.filter((c) => campaignIdsWithSteps.has(c.id));
 
-  const campaignLeadsRows = Array.isArray(campaignLeadsRes.data) ? campaignLeadsRes.data : [];
-  const campaignIdsWithLeads = new Set(
-    campaignLeadsRows.map((row) => row.campaign_id).filter(Boolean)
-  );
+  const campaignLeadsCount = campaignLeadsRes.count ?? 0;
 
   const activeInboxIds = new Set(activeInboxes.map((i) => i.id));
   const campaignIds = emailCampaigns.map((c) => c.id);
@@ -142,6 +142,28 @@ async function computeEmailSetupStatus(workspaceId: string): Promise<EmailSetupS
         .filter((row) => row.campaign_id && activeInboxIds.has(row.email_account_id))
         .map((row) => row.campaign_id)
     );
+  }
+
+  // Which campaigns (that already have inboxes) hold at least one lead.
+  // One indexed limit(1) probe per campaign, capped, instead of reading every lead row.
+  const campaignIdsWithLeads = new Set<string>();
+  if (campaignLeadsCount > 0) {
+    const probeIds = campaignIds
+      .filter((id) => campaignIdsWithActiveInboxes.has(id))
+      .slice(0, MAX_LEAD_PROBES);
+    const probes = await Promise.all(
+      probeIds.map((id) =>
+        admin
+          .from('campaign_leads')
+          .select('campaign_id')
+          .eq('workspace_id', workspaceId)
+          .eq('campaign_id', id)
+          .limit(1)
+      )
+    );
+    probes.forEach((res, idx) => {
+      if (Array.isArray(res.data) && res.data.length > 0) campaignIdsWithLeads.add(probeIds[idx]);
+    });
   }
 
   const withInboxesCount = emailCampaigns.filter((c) =>
@@ -164,7 +186,7 @@ async function computeEmailSetupStatus(workspaceId: string): Promise<EmailSetupS
     },
     leads: {
       total: leadsRes.count ?? 0,
-      inCampaigns: campaignLeadsRows.length,
+      inCampaigns: campaignLeadsCount,
     },
     campaigns: {
       total: emailCampaigns.length || campaigns.length,

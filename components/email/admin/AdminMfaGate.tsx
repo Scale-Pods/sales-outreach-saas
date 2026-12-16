@@ -104,7 +104,7 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
       <div className="min-h-[70vh] text-fg flex items-center justify-center p-6">
         <div className="w-full max-w-md bg-surface border border-tint/[0.08] rounded-xl p-6 space-y-4">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-danger/10 border border-danger/20 flex items-center justify-center shrink-0">
               <ShieldAlert className="w-4 h-4 text-danger" />
             </div>
             <div className="min-w-0">
@@ -115,7 +115,7 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
             </div>
           </div>
           {errorMessage && (
-            <p className="text-xs text-danger bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
+            <p className="text-xs text-danger bg-danger/10 border border-danger/20 rounded-lg px-3 py-2">
               {errorMessage}
             </p>
           )}
@@ -137,7 +137,7 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
     <div className="min-h-[70vh] text-fg flex items-center justify-center p-6">
       <div className="w-full max-w-md bg-surface border border-tint/[0.08] rounded-xl p-6 space-y-5">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-blue-600/15 border border-blue-500/25 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-lg bg-brand/15 border border-brand/25 flex items-center justify-center shrink-0">
             <ShieldCheck className="w-4 h-4 text-brand" />
           </div>
           <div className="min-w-0">
@@ -151,7 +151,7 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
         </div>
 
         {errMsg && (
-          <div className="text-xs text-danger bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
+          <div className="text-xs text-danger bg-danger/10 border border-danger/20 rounded-lg px-3 py-2">
             {errMsg}
           </div>
         )}
@@ -198,7 +198,7 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
                 value={code}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
                 placeholder="000000"
-                className="w-full bg-surface-2 border border-tint/[0.08] focus:border-blue-500 rounded-lg px-3 py-2 text-sm font-mono tracking-widest text-fg outline-none tabular-nums"
+                className="w-full bg-surface-2 border border-tint/[0.08] focus:border-brand rounded-lg px-3 py-2 text-sm font-mono tracking-widest text-fg outline-none tabular-nums"
               />
             </div>
 
@@ -213,7 +213,7 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
               <button
                 type="submit"
                 disabled={submitting || code.length < 6}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white transition-colors"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-xs font-medium text-white transition-colors"
               >
                 {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 Verify & Continue
@@ -237,7 +237,7 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
                 type="button"
                 onClick={handleEnroll}
                 disabled={submitting}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white transition-colors"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-xs font-medium text-white transition-colors"
               >
                 <KeyRound className="w-3.5 h-3.5" />
                 Enroll TOTP Factor

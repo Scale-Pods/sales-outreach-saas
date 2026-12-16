@@ -90,6 +90,8 @@ export async function POST(request: NextRequest) {
 
       const results = await mapWithConcurrency(batchTargets, 5, async (msg) => {
         const res = await classifyUniboxMessage({
+          workspaceId: workspace.id,
+          fromEmail: msg.from_email,
           prospectEmail: msg.from_email,
           subject: msg.subject,
           body: msg.body_text || msg.subject || '',
@@ -218,6 +220,8 @@ export async function POST(request: NextRequest) {
     }
 
     const result = await classifyUniboxMessage({
+      workspaceId: workspace.id,
+      fromEmail: targetInbound.from_email,
       prospectEmail: targetInbound.from_email,
       subject: targetInbound.subject,
       body: targetInbound.body_text || targetInbound.subject || '',

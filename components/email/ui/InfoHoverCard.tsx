@@ -105,7 +105,7 @@ export function InfoHoverCard({
           if (open) setOpen(false);
           else handleOpen();
         }}
-        className="inline-flex items-center justify-center w-4 h-4 rounded-full text-fg-3 hover:text-fg focus-visible:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-colors shrink-0"
+        className="inline-flex items-center justify-center w-4 h-4 rounded-full text-fg-3 hover:text-fg focus-visible:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 transition-colors shrink-0"
       >
         <HelpCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
       </button>

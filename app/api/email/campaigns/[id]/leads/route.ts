@@ -1,4 +1,6 @@
+import { mergeWithStoredLeads } from '@/lib/email/lead-merge';
 import { NextRequest, NextResponse } from 'next/server';
+import { orIlikeContains } from '@/lib/email/postgrest-filter';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { enforceLeadQuotaBeforeInsert, getWorkspaceLeadQuotaStatus } from '@/lib/email/quotas';
@@ -146,7 +148,7 @@ export async function GET(
 
           if (search) {
             query = query.or(
-              `leads.email.ilike.%${search}%,leads.first_name.ilike.%${search}%,leads.last_name.ilike.%${search}%,leads.company.ilike.%${search}%`
+              orIlikeContains(['leads.email', 'leads.first_name', 'leads.last_name', 'leads.company'], search)
             );
           }
 
@@ -490,8 +492,10 @@ export async function POST(
           let imported = 0;
           if (nonBlockedLeads.length > 0) {
             // Upsert into leads directory in bounded 500-row batches
+            // Empty cells in the file must not blank out what's already stored.
+            const rowsToWrite = await mergeWithStoredLeads(supabase, workspace.id, nonBlockedLeads);
             await writeInChunks(
-              nonBlockedLeads,
+              rowsToWrite,
               async (chunk) => {
                 const { error: upsertErr } = await supabase.from('leads').upsert(chunk, {
                   onConflict: 'workspace_id,email',
@@ -618,6 +622,7 @@ export async function POST(
                   if (unscored && unscored.length > 0) {
                     await mapWithConcurrency(unscored, 5, async (lead) => {
                       const res = await scoreLeadProfile({
+                        workspaceId: workspace.id,
                         email: lead.email,
                         firstName: lead.first_name,
                         lastName: lead.last_name,

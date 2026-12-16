@@ -7,6 +7,7 @@
  * and next-touch scheduling via computeNextSendAt.
  */
 
+import { fetchAllRows } from './chunked-supabase';
 import { createAdminClient } from './supabase/admin';
 import { decryptCredential } from './crypto';
 import {
@@ -30,6 +31,7 @@ import {
 import { renderSafeEmailTemplate } from './body-composer';
 import { isEmailSuppressed } from './suppression';
 import { getAppUrl } from './config';
+import { getPublicLinkBase, isProductionRuntime } from './app-url';
 import { sendEmailViaGmail } from './google';
 import {
   ensureFreshGoogleAccessToken,
@@ -41,7 +43,12 @@ import { sendEmailViaSmtp } from './smtp-imap';
 import { InternalAccountRecord, StepVariant } from './types';
 import crypto from 'crypto';
 import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
-import { canDispatchForWorkspace, getDispatchInboxPolicyForWorkspace } from './billing/quotas';
+import {
+  canDispatchForWorkspace,
+  getDispatchInboxPolicyForWorkspace,
+  getWorkspaceEntitlements,
+  type WorkspaceEntitlements,
+} from './billing/quotas';
 import { checkCanSendEmails, incrementMonthlySends } from './quotas';
 import { evaluateAndEnforceCampaignBounceGuard } from './bounce-guard';
 import {
@@ -54,6 +61,7 @@ import {
   resolveDomainEsp,
   selectBestInboxForLead,
   computeEffectiveDailyLimit,
+  isAccountPastJitterCooldown,
   resolveTouchTrackingFlags,
 } from './esp-matcher';
 import { logger } from './logger';
@@ -157,7 +165,9 @@ export async function rewriteHtmlLinksForTracking(
 
   if (matches.length === 0) return html;
 
-  let rewritten = html;
+  // Register every link in one insert. If the insert fails, send the original links:
+  // a rewritten link whose token was never saved would lead nowhere.
+  const planned: Array<{ fullMatch: string; newTag: string; row: Record<string, unknown> }> = [];
   for (const m of matches) {
     const rawUrl = m.url.trim();
     // Skip mailto, tel, anchors, and unsubscribe links
@@ -172,25 +182,35 @@ export async function rewriteHtmlLinksForTracking(
     ) {
       continue;
     }
-
     const clickToken = crypto.randomBytes(24).toString('base64url');
-    try {
-      await opts.admin.from('tracking_links').insert({
+    planned.push({
+      fullMatch: m.fullMatch,
+      newTag: `<a${m.before}href="${opts.baseUrl}/api/email/t/c/${clickToken}"${m.after}>`,
+      row: {
         token: clickToken,
         workspace_id: opts.workspaceId,
         campaign_id: opts.campaignId,
         campaign_lead_id: opts.campaignLeadId,
         type: 'click',
         destination_url: rawUrl,
-      });
-
-      const trackingUrl = `${opts.baseUrl}/api/email/t/c/${clickToken}`;
-      const newTag = `<a${m.before}href="${trackingUrl}"${m.after}>`;
-      rewritten = rewritten.replace(m.fullMatch, newTag);
-    } catch (err) {
-      console.warn('[tracking] failed to register click tracking link:', err);
-    }
+      },
+    });
   }
+  if (planned.length === 0) return html;
+
+  try {
+    const { error } = await opts.admin.from('tracking_links').insert(planned.map((p) => p.row));
+    if (error) {
+      console.warn('[tracking] failed to register click tracking links; sending original links:', error.message || error);
+      return html;
+    }
+  } catch (err) {
+    console.warn('[tracking] failed to register click tracking links; sending original links:', err);
+    return html;
+  }
+
+  let rewritten = html;
+  for (const p of planned) rewritten = rewritten.replace(p.fullMatch, p.newTag);
   return rewritten;
 }
 
@@ -215,18 +235,29 @@ export function pickVariant(variants: any[]): any {
   }
   if (variants.length === 1) return variants[0];
 
-  const totalWeight = variants.reduce((sum, v) => sum + (v.weight > 0 ? v.weight : 50), 0);
+  // A missing / invalid weight defaults to 50. An explicit 0 turns the variant off,
+  // unless every variant is 0, in which case they share traffic equally.
+  const weightOf = (v: any): number => {
+    const n = Number(v?.weight);
+    if (v?.weight === null || v?.weight === undefined || v?.weight === '' || !Number.isFinite(n)) return 50;
+    return n > 0 ? n : 0;
+  };
+  const weights = variants.map(weightOf);
+  const allZero = weights.every((w) => w === 0);
+  const effective = allZero ? weights.map(() => 1) : weights;
+  const totalWeight = effective.reduce((sum, w) => sum + w, 0);
   let randomVal = Math.random() * totalWeight;
 
-  for (const v of variants) {
-    const weight = v.weight > 0 ? v.weight : 50;
-    if (randomVal <= weight) {
-      return v;
+  for (let i = 0; i < variants.length; i++) {
+    const weight = effective[i];
+    if (weight <= 0) continue;
+    if (randomVal < weight) {
+      return variants[i];
     }
     randomVal -= weight;
   }
 
-  return variants[0];
+  return variants[effective.findIndex((w) => w > 0)] ?? variants[0];
 }
 
 /**
@@ -325,6 +356,27 @@ export async function runDispatchPass(
     details: [],
   };
 
+  // Every email carries an unsubscribe link (and usually tracking links). If they would
+  // point at localhost, recipients can't unsubscribe, so in production we send nothing.
+  const linkBase = getPublicLinkBase();
+  if (!linkBase.reachable) {
+    if (isProductionRuntime()) {
+      console.error(`[dispatch] Not sending: ${linkBase.problem}`);
+      result.success = false;
+      result.details.push({
+        campaignId: 'system',
+        campaignName: 'system',
+        action: 'skipped',
+        reason: linkBase.problem || 'Public app address is not reachable',
+      });
+      return result;
+    }
+    if (!(globalThis as any).__scalepodsLinkBaseWarned) {
+      (globalThis as any).__scalepodsLinkBaseWarned = true;
+      console.warn(`[dispatch] ${linkBase.problem} (allowed outside production for local testing)`);
+    }
+  }
+
   // Mutex lock
   if ((globalThis as any)[GLOBAL_DISPATCH_LOCK_KEY]) {
     result.details.push({
@@ -342,6 +394,22 @@ export async function runDispatchPass(
 
   try {
     const admin = createAdminClient();
+    // Looked up once per pass, not once per email.
+    const workspaceAddressCache = new Map<string, Promise<string>>();
+    const trackingDomainCache = new Map<string, Promise<string | null>>();
+    // Plan/entitlements per workspace, read once per pass instead of twice per campaign.
+    // Safe to reuse within a pass: the monthly send quota is re-checked before every send.
+    const entitlementsCache = new Map<string, Promise<WorkspaceEntitlements>>();
+    const entitlementsFor = (workspaceId: string) => {
+      let p = entitlementsCache.get(workspaceId);
+      if (!p) {
+        p = getWorkspaceEntitlements(workspaceId);
+        // Don't keep a failed read; the next campaign retries.
+        p.catch(() => entitlementsCache.delete(workspaceId));
+        entitlementsCache.set(workspaceId, p);
+      }
+      return p;
+    };
 
     // 1. Quota Reset: Reset daily counts for email_accounts whose quota has expired
     let resetQuery = admin
@@ -359,25 +427,38 @@ export async function runDispatchPass(
     await resetQuery;
 
     // 2. Fetch Active Campaigns
-    let campQuery = admin
-      .from('campaigns')
-      .select('*')
-      .eq('status', 'active');
+    // Paged: one select returns at most 1,000 rows (PostgREST max-rows) in a
+    // stable order, so past 1,000 active campaigns platform-wide the rest never sent.
+    const buildCampQuery = () => {
+      let campQuery = admin
+        .from('campaigns')
+        .select('*')
+        .eq('status', 'active');
+      if (targetWorkspaceId) {
+        campQuery = campQuery.eq('workspace_id', targetWorkspaceId);
+      }
+      if (options?.targetCampaignId) {
+        campQuery = campQuery.eq('id', options.targetCampaignId);
+      }
+      return campQuery;
+    };
 
-    if (targetWorkspaceId) {
-      campQuery = campQuery.eq('workspace_id', targetWorkspaceId);
-    }
-    if (options?.targetCampaignId) {
-      campQuery = campQuery.eq('id', options.targetCampaignId);
-    }
-
-    const { data: campaigns, error: campErr } = await campQuery;
+    const campRead = await fetchAllRows<any>(buildCampQuery, { maxRows: 50_000 });
+    const campaigns = campRead.rows;
+    const campErr = campRead.error;
     if (campErr) {
       throw new Error(`Failed to query active campaigns: ${campErr.message}`);
     }
 
     if (!campaigns || campaigns.length === 0) {
       return result;
+    }
+
+    // Shuffle so that, when a tick runs out of time, the same campaigns are not always
+    // the ones left behind (the query has no ORDER BY and returns a stable order).
+    for (let i = campaigns.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [campaigns[i], campaigns[j]] = [campaigns[j], campaigns[i]];
     }
 
     // 3. Process each active campaign independently so one workspace/campaign error cannot halt others
@@ -416,7 +497,7 @@ export async function runDispatchPass(
 
       // Billing / Plan Quota & Halted Subscription Guard
       try {
-        const billingGate = await canDispatchForWorkspace(campaign.workspace_id);
+        const billingGate = await canDispatchForWorkspace(campaign.workspace_id, entitlementsFor(campaign.workspace_id));
         if (!billingGate.allowed) {
           result.details.push({
             campaignId: campaign.id,
@@ -542,7 +623,10 @@ export async function runDispatchPass(
       // Runtime Over-Limit Inbox Cap: only oldest N inboxes within current plan limit may dispatch
       let assignedAccounts = rawAssignedAccounts;
       try {
-        const inboxPolicy = await getDispatchInboxPolicyForWorkspace(campaign.workspace_id);
+        const inboxPolicy = await getDispatchInboxPolicyForWorkspace(
+          campaign.workspace_id,
+          entitlementsFor(campaign.workspace_id)
+        );
         if (inboxPolicy.allowedAccountIds) {
           assignedAccounts = rawAssignedAccounts.filter((a: any) =>
             inboxPolicy.allowedAccountIds!.has(a.id)
@@ -887,8 +971,12 @@ export async function runDispatchPass(
 
         // Eligible Account Selection
         let selectedAccount: any = null;
+        // First contact = nothing sent to this lead yet. That includes a lead put on a
+        // subsequence before step 1 went out: it has no mailbox to stay on yet, so it
+        // gets one picked like step 1 (otherwise it would wait for a pinned inbox forever).
+        const isFirstContact = currentStepOrder === 1 || !claimedLead.assigned_account_id;
 
-        if (currentStepOrder === 1) {
+        if (isFirstContact) {
           // Resolve recipient ESP via cached MX lookup when ESP matching is enabled
           let targetEsp: 'google' | 'microsoft' | 'other' = (leadData.esp_type as any) || 'other';
           if (campaign.enable_esp_matching && leadDomain) {
@@ -914,27 +1002,43 @@ export async function runDispatchPass(
           // Step 2+: MUST use pinned assigned_account_id to keep email thread consistent
           selectedAccount = assignedAccounts.find((a) => a.id === claimedLead.assigned_account_id);
           const pinnedCap = selectedAccount ? computeEffectiveDailyLimit(selectedAccount, nowTs) : 0;
-          if (
+          const pinnedUnavailable =
             !selectedAccount ||
             !selectedAccount.is_active ||
             (selectedAccount.status && !['connected', 'active'].includes(selectedAccount.status)) ||
             (selectedAccount.connection_status && selectedAccount.connection_status !== 'connected') ||
-            (selectedAccount.emails_sent_today || 0) >= pinnedCap
-          ) {
-            // Account unavailable or capped; revert lead to pending for next tick
+            (selectedAccount.emails_sent_today || 0) >= pinnedCap;
+          // Follow-ups get the same spacing between sends as step 1 (exact-time steps excepted).
+          const pinnedCoolingDown =
+            !pinnedUnavailable &&
+            currentStep.schedule_mode !== 'exact' &&
+            !isAccountPastJitterCooldown(selectedAccount, campaign, nowTs);
+          if (pinnedUnavailable || pinnedCoolingDown) {
+            // Push this lead back a little so the next claim isn't the same lead again,
+            // and keep going: other leads may use other mailboxes.
+            const retryInMs = pinnedCoolingDown ? 2 * 60_000 : 30 * 60_000;
             await admin
               .from('campaign_leads')
-              .update({ status: 'pending', dispatch_lock_until: null, updated_at: nowIso })
+              .update({
+                status: 'pending',
+                dispatch_lock_until: null,
+                next_send_at: new Date(nowTs + retryInMs).toISOString(),
+                updated_at: nowIso,
+              })
               .eq('id', claimedLead.id);
 
+            result.skipped++;
             result.details.push({
               campaignId: campaign.id,
               campaignName: campaign.name,
               leadEmail,
-              action: 'deferred_pinned_account_unavailable',
-              reason: 'Pinned inbox for sequence follow-up is inactive or daily capped',
+              action: pinnedCoolingDown ? 'deferred_pinned_account_cooldown' : 'deferred_pinned_account_unavailable',
+              reason: pinnedCoolingDown
+                ? 'Follow-up waits for the gap between sends on its mailbox'
+                : 'Pinned inbox for sequence follow-up is inactive or daily capped',
             });
-            break;
+            selectedAccount = null;
+            continue;
           }
         }
 
@@ -956,12 +1060,15 @@ export async function runDispatchPass(
         }
 
         // Resolve workspace physical_address for {{physical_address}} & optional CAN-SPAM footer
-        const { data: wsRow } = await admin
-          .from('workspaces')
-          .select('physical_address')
-          .eq('id', campaign.workspace_id)
-          .maybeSingle();
-        const workspacePhysicalAddress = String(wsRow?.physical_address || '').trim();
+        if (!workspaceAddressCache.has(campaign.workspace_id)) {
+          workspaceAddressCache.set(
+            campaign.workspace_id,
+            Promise.resolve(
+              admin.from('workspaces').select('physical_address').eq('id', campaign.workspace_id).maybeSingle()
+            ).then(({ data: wsRow }: any) => String(wsRow?.physical_address || '').trim())
+          );
+        }
+        const workspacePhysicalAddress = await workspaceAddressCache.get(campaign.workspace_id)!;
         const senderWithAddress = { ...selectedAccount, physical_address: workspacePhysicalAddress };
 
         // Compute per-recipient signed unsubscribe URL BEFORE rendering template safely
@@ -1005,16 +1112,24 @@ export async function runDispatchPass(
         let trackingBaseUrl = getAppUrl();
         if (selectedAccount.custom_tracking_domain_id) {
           try {
-            const { data: ctd } = await admin
-              .from('custom_tracking_domains')
-              .select('domain, status')
-              .eq('id', selectedAccount.custom_tracking_domain_id)
-              .maybeSingle();
-
-            if (ctd && ctd.status === 'verified') {
-              trackingBaseUrl = `https://${ctd.domain}`;
+            const ctdKey = `${campaign.workspace_id}:${selectedAccount.custom_tracking_domain_id}`;
+            if (!trackingDomainCache.has(ctdKey)) {
+              trackingDomainCache.set(
+                ctdKey,
+                Promise.resolve(
+                  admin
+                    .from('custom_tracking_domains')
+                    .select('domain, status')
+                    .eq('id', selectedAccount.custom_tracking_domain_id)
+                    .eq('workspace_id', campaign.workspace_id)
+                    .maybeSingle()
+                ).then(({ data: ctd }: any) => (ctd && ctd.status === 'verified' ? `https://${ctd.domain}` : null))
+              );
             }
+            const verifiedBase = await trackingDomainCache.get(ctdKey)!;
+            if (verifiedBase) trackingBaseUrl = verifiedBase;
           } catch (ctdErr) {
+            trackingDomainCache.delete(`${campaign.workspace_id}:${selectedAccount.custom_tracking_domain_id}`);
             console.warn('[tracking] error resolving custom tracking domain:', ctdErr);
           }
         }
@@ -1045,13 +1160,15 @@ export async function runDispatchPass(
         if (trackingFlags.applyOpenTracking) {
           try {
             const openToken = crypto.randomBytes(24).toString('base64url');
-            await admin.from('tracking_links').insert({
+            const { error: openInsertErr } = await admin.from('tracking_links').insert({
               token: openToken,
               workspace_id: campaign.workspace_id,
               campaign_id: campaign.id,
               campaign_lead_id: claimedLead.id,
               type: 'open',
             });
+            // No saved token, no pixel: an unregistered pixel would only 404.
+            if (openInsertErr) throw new Error(openInsertErr.message || 'tracking link insert failed');
             const openPixel = `<img src="${trackingBaseUrl}/api/email/t/o/${openToken}" width="1" height="1" alt="" style="display:none;" />`;
             body = `${body}${openPixel}`;
           } catch (openErr) {
@@ -1075,7 +1192,14 @@ export async function runDispatchPass(
         let references: string | undefined = undefined;
         let threadId: string | undefined = claimedLead.thread_id || undefined;
 
-        if (currentStepOrder > 1) {
+        if (isFirstContact && currentStepOrder > 1 && (!subject || subject.trim() === '')) {
+          // A subsequence email that is the lead's first email: no thread to reply in,
+          // so use step 1's subject as a fresh subject (no "Re:").
+          const step1 = steps.find((s) => s.step_order === 1);
+          subject = renderTemplate(step1?.variants?.[0]?.subject || campaign.name, leadData, selectedAccount);
+        }
+
+        if (currentStepOrder > 1 && !isFirstContact) {
           if (!subject || subject.trim() === '') {
             if (claimedLead.last_subject && String(claimedLead.last_subject).trim() !== '') {
               const prevSub = String(claimedLead.last_subject).trim();
@@ -1267,24 +1391,15 @@ export async function runDispatchPass(
           // Advance state on send success & reset consecutive_hard_bounces
           const sendTimestamp = nowIso;
 
-          // Increment account counter, reset consecutive_hard_bounces, and update timestamps
-          await admin
-            .from('email_accounts')
-            .update({
-              emails_sent_today: (selectedAccount.emails_sent_today || 0) + 1,
-              consecutive_hard_bounces: 0,
-              pause_reason: null,
-              last_error: null,
-              last_sent_at: sendTimestamp,
-              last_dispatched_at: sendTimestamp,
-              updated_at: sendTimestamp,
-            })
-            .eq('id', selectedAccount.id);
+          // Increment account counter atomically (two sends at once must count as two),
+          // reset consecutive_hard_bounces, and update timestamps
+          const sentToday = await recordAccountSend(admin, selectedAccount.id, selectedAccount.emails_sent_today || 0, sendTimestamp);
 
           selectedAccount.consecutive_hard_bounces = 0;
 
           // Update local memory cache for rotation candidates
-          selectedAccount.emails_sent_today = (selectedAccount.emails_sent_today || 0) + 1;
+          // the database count also includes sends made by other runs at the same moment
+          selectedAccount.emails_sent_today = sentToday;
           selectedAccount.last_sent_at = sendTimestamp;
           selectedAccount.last_dispatched_at = sendTimestamp;
 
@@ -1474,7 +1589,7 @@ export async function runDispatchPass(
               .update({
                 status: 'pending',
                 dispatch_lock_until: null,
-                assigned_account_id: currentStepOrder === 1 ? null : claimedLead.assigned_account_id,
+                assigned_account_id: isFirstContact ? null : claimedLead.assigned_account_id,
                 last_error: `Paused sender (${selectedAccount.email}): reconnect required`,
                 last_dispatch_error: reason,
                 updated_at: nowIso,
@@ -1740,4 +1855,50 @@ export async function runDispatchPass(
     await recordWorkerFinish('dispatch_worker', result.sent, dispatchError);
     (globalThis as any)[GLOBAL_DISPATCH_LOCK_KEY] = false;
   }
+}
+
+/**
+ * Adds one to an inbox's sent-today counter in a single UPDATE (migration 057) and returns the new count.
+ * Falls back to the old read-modify-write only when the function is not installed yet.
+ */
+export async function recordAccountSend(
+  admin: { rpc: (fn: string, args: Record<string, unknown>) => any; from: (t: string) => any },
+  accountId: string,
+  knownCount: number,
+  sentAtIso: string
+): Promise<number> {
+  let data: unknown = null;
+  let error: { code?: string; message?: string } | null = null;
+  try {
+    const res = await admin.rpc('increment_email_account_sent', {
+      p_account_id: accountId,
+      p_sent_at: sentAtIso,
+    });
+    data = res?.data ?? null;
+    error = res?.error ?? null;
+  } catch (err: any) {
+    error = { message: err?.message || 'increment_email_account_sent call failed' };
+  }
+  if (!error) {
+    const n = Array.isArray(data) ? data[0] : data;
+    return typeof n === 'number' ? n : knownCount + 1;
+  }
+  const missing =
+    error.code === 'PGRST202' || error.code === '42883' || /increment_email_account_sent/i.test(error.message || '');
+  if (!missing) {
+    console.error('[dispatch] increment_email_account_sent failed:', error.message);
+  }
+  await admin
+    .from('email_accounts')
+    .update({
+      emails_sent_today: knownCount + 1,
+      consecutive_hard_bounces: 0,
+      pause_reason: null,
+      last_error: null,
+      last_sent_at: sentAtIso,
+      last_dispatched_at: sentAtIso,
+      updated_at: sentAtIso,
+    })
+    .eq('id', accountId);
+  return knownCount + 1;
 }

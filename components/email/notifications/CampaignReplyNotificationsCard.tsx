@@ -176,16 +176,16 @@ export function CampaignReplyNotificationsCard({
                 aria-checked={active}
                 disabled={!canEdit}
                 onClick={() => onRoutingModeChange(opt.mode)}
-                className={`text-left rounded-lg px-3 py-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 disabled:opacity-60 ${
+                className={`text-left rounded-lg px-3 py-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 disabled:opacity-60 ${
                   active
-                    ? 'bg-[#2563EB] text-white shadow-sm'
+                    ? 'bg-brand-solid text-white shadow-sm'
                     : 'bg-transparent text-fg-2 hover:bg-surface-2 hover:text-fg'
                 }`}
               >
                 <div className="text-xs font-semibold">{opt.label}</div>
                 <div
                   className={`text-[11px] mt-0.5 ${
-                    active ? 'text-blue-100/90' : 'text-fg-3'
+                    active ? 'text-white/90' : 'text-fg-3'
                   }`}
                 >
                   {opt.hint}
@@ -233,7 +233,7 @@ export function CampaignReplyNotificationsCard({
                   onClick={() => setPreviewCategory(cat.key)}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
                     active
-                      ? 'bg-[#2563EB] text-white'
+                      ? 'bg-brand-solid text-white'
                       : 'bg-surface-2 text-fg-3 hover:text-fg border border-line'
                   }`}
                 >
@@ -248,7 +248,7 @@ export function CampaignReplyNotificationsCard({
           <div
             role="status"
             aria-live="polite"
-            className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-warning"
+            className="rounded-lg border border-warning/35 bg-warning/10 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-warning"
           >
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <div>
@@ -266,7 +266,7 @@ export function CampaignReplyNotificationsCard({
               <Badge
                 key={r.email}
                 variant="outline"
-                className="gap-1.5 py-1 px-2.5 border-emerald-500/30 bg-emerald-500/10 text-success font-mono text-[11px]"
+                className="gap-1.5 py-1 px-2.5 border-success/30 bg-success/10 text-success font-mono text-[11px]"
               >
                 <CheckCircle2 className="w-3 h-3 shrink-0" />
                 <span>{r.email}</span>

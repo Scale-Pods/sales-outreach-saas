@@ -8,6 +8,7 @@ import { retryDueNotificationDeliveries } from '@/lib/email/reply-notifications'
 import { runStoragePruning } from '@/lib/email/data-pruning';
 import {
   computeTickBudgetMs,
+  computeTickLockTtlSeconds,
   deriveSchedulerCallerId,
   getEmailEngineHealth,
 } from '@/lib/email/health';
@@ -83,7 +84,7 @@ async function handleCronTick(request: NextRequest) {
   try {
     const { data: acquired, error: lockErr } = await admin.rpc('try_acquire_worker_lock', {
       p_lock_key: GLOBAL_TICK_LOCK_KEY,
-      p_ttl_seconds: 120,
+      p_ttl_seconds: computeTickLockTtlSeconds(maxDuration),
     });
 
     if (lockErr) {

@@ -185,3 +185,63 @@ export async function validateWebhookUrl(
 
   return { safe: true };
 }
+
+/** Ports a user-supplied mail server may use (SMTP and IMAP). */
+export const ALLOWED_MAIL_PORTS = new Set([25, 465, 587, 2525, 143, 993]);
+
+const mailHostCache = new Map<string, { safe: boolean; error?: string; at: number }>();
+const MAIL_HOST_CACHE_MS = 5 * 60_000;
+
+/**
+ * Validates a customer-supplied SMTP/IMAP host before the server connects to it, so an
+ * inbox can't be used to reach internal services (localhost, private ranges, cloud metadata).
+ * Set ALLOW_LOCAL_MAIL_HOSTS=true only for local development against a local mail server.
+ */
+export async function validateMailServerHost(
+  host: string,
+  port: number
+): Promise<{ safe: boolean; error?: string }> {
+  if (!Number.isInteger(port) || !ALLOWED_MAIL_PORTS.has(port)) {
+    return {
+      safe: false,
+      error: `Port ${port} is not allowed. Use a standard mail port (SMTP 25, 465, 587, 2525 or IMAP 143, 993).`,
+    };
+  }
+  if (process.env.ALLOW_LOCAL_MAIL_HOSTS === 'true' && process.env.NODE_ENV !== 'production') {
+    return { safe: true };
+  }
+
+  const hostname = String(host || '').trim().toLowerCase().replace(/\.$/, '');
+  if (!hostname || /[\s/\\@]/.test(hostname)) {
+    return { safe: false, error: 'Mail server host is not a valid hostname.' };
+  }
+
+  const cached = mailHostCache.get(hostname);
+  if (cached && Date.now() - cached.at < MAIL_HOST_CACHE_MS) {
+    return { safe: cached.safe, error: cached.error };
+  }
+
+  const result = await validateWebhookUrl(`https://${hostname.includes(':') ? `[${hostname}]` : hostname}/`);
+  const normalized = result.safe
+    ? { safe: true }
+    : {
+        safe: false,
+        error: (result.error || 'Mail server host is not allowed.').replace(/Webhook URL/gi, 'Mail server host'),
+      };
+  mailHostCache.set(hostname, { ...normalized, at: Date.now() });
+  return normalized;
+}
+
+export async function assertSafeMailServerHost(host: string, port: number): Promise<void> {
+  const check = await validateMailServerHost(host, port);
+  if (!check.safe) {
+    const err: any = new Error(check.error || 'Mail server host is not allowed.');
+    err.code = 'MAIL_HOST_BLOCKED';
+    throw err;
+  }
+}
+
+/** TLS certificate checking for customer mail servers. On by default; opt out with MAIL_TLS_ALLOW_INVALID_CERTS=true. */
+export function mailTlsRejectUnauthorized(): boolean {
+  return process.env.MAIL_TLS_ALLOW_INVALID_CERTS !== 'true';
+}

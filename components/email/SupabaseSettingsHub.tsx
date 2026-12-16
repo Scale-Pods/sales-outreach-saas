@@ -109,7 +109,7 @@ const SETTINGS_NAV: Array<{
   { id: 'billing', label: 'Billing & Plans', icon: CreditCard },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'team', label: 'Workspace & Team', icon: Users },
-  { id: 'blocklist', label: 'Blocklist / DNC', icon: Ban },
+  { id: 'blocklist', label: 'Blocklist', icon: Ban },
   { id: 'webhooks', label: 'Webhooks & API', icon: Webhook },
   { id: 'health', label: 'Mailbox Health', icon: Activity },
   { id: 'activity', label: 'Audit Logs', icon: History },
@@ -178,9 +178,9 @@ export function SupabaseSettingsHub({
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectSection(item.id)}
-                  className={`shrink-0 lg:w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+                  className={`shrink-0 lg:w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
                     active
-                      ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                      ? 'bg-brand/15 text-brand border border-brand/30'
                       : 'text-fg-3 hover:text-fg hover:bg-surface-2 border border-transparent'
                   }`}
                 >
@@ -231,7 +231,7 @@ export function SupabaseSettingsHub({
                     onClick={() => setAuditSubTab('workspace')}
                     className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                       auditSubTab === 'workspace'
-                        ? 'bg-[#2563EB] text-white'
+                        ? 'bg-brand-solid text-white'
                         : 'text-fg-3 hover:text-fg'
                     }`}
                   >
@@ -242,7 +242,7 @@ export function SupabaseSettingsHub({
                     onClick={() => setAuditSubTab('security')}
                     className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                       auditSubTab === 'security'
-                        ? 'bg-[#2563EB] text-white'
+                        ? 'bg-brand-solid text-white'
                         : 'text-fg-3 hover:text-fg'
                     }`}
                   >

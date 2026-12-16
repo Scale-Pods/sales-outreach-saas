@@ -53,7 +53,7 @@ export function Select({
         <SelectPrimitive.Trigger
           className={
             triggerClassName ||
-            `w-full min-w-0 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-tint/[0.16] text-xs text-fg whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+            `w-full min-w-0 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-tint/[0.16] text-xs text-fg whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
               disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
             }`
           }
@@ -95,7 +95,7 @@ export function Select({
                       )}
                     </span>
                     <SelectPrimitive.ItemIndicator>
-                      <Check className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-brand shrink-0" />
                     </SelectPrimitive.ItemIndicator>
                   </SelectPrimitive.Item>
                 );

@@ -157,7 +157,7 @@ const PLAN_VISUALS: Record<
   basic_monthly: {
     Icon: Zap,
     tagline: 'Multi-inbox outbound starter',
-    badgeClass: 'bg-blue-500/10 text-brand border-blue-500/25',
+    badgeClass: 'bg-brand/10 text-brand border-brand/25',
     iconClass: 'text-brand',
     cardClass: 'bg-surface border-tint/[0.08] hover:border-tint/[0.16]',
     ctaClass: 'bg-surface-2 hover:bg-tint/[0.08] text-fg border border-tint/[0.10]',
@@ -165,17 +165,17 @@ const PLAN_VISUALS: Record<
   pro_monthly: {
     Icon: Rocket,
     tagline: 'Full AI Copilot, Sales CRM & API',
-    badgeClass: 'bg-indigo-500/15 text-brand border-indigo-400/30',
+    badgeClass: 'bg-brand/15 text-brand border-indigo-400/30',
     iconClass: 'text-brand',
     cardClass:
-      'bg-surface border-indigo-500/35 hover:border-indigo-400/50',
-    ctaClass: 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm',
+      'bg-surface border-brand/35 hover:border-indigo-400/50',
+    ctaClass: 'bg-brand-solid hover:bg-brand-solid-hover text-white shadow-sm',
     pill: 'Most Popular',
   },
   enterprise_monthly: {
     Icon: Crown,
     tagline: 'Unlimited inboxes & agency scale',
-    badgeClass: 'bg-amber-500/10 text-warning border-amber-400/25',
+    badgeClass: 'bg-warning/10 text-warning border-warning/25',
     iconClass: 'text-warning',
     cardClass:
       'bg-surface border-tint/[0.08] hover:border-tint/[0.16]',
@@ -639,19 +639,19 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
 
   const statusPill = (() => {
     if (subStatus === 'halted') {
-      return { text: 'HALTED', cls: 'bg-danger/10 text-danger border-rose-500/40' };
+      return { text: 'HALTED', cls: 'bg-danger/10 text-danger border-danger/40' };
     }
     if (subStatus === 'pending') {
-      return { text: 'AUTOPAY RETRYING', cls: 'bg-warning/10 text-warning border-amber-500/40' };
+      return { text: 'AUTOPAY RETRYING', cls: 'bg-warning/10 text-warning border-warning/40' };
     }
     if ((sub?.cancel_at_cycle_end || subStatus === 'cancelled') && sub?.current_period_end) {
       return {
         text: `CANCELS ON ${new Date(sub.current_period_end).toLocaleDateString()}`,
-        cls: 'bg-warning/10 text-warning border-amber-500/35',
+        cls: 'bg-warning/10 text-warning border-warning/35',
       };
     }
     if (['active', 'authenticated'].includes(subStatus)) {
-      return { text: 'ACTIVE', cls: 'bg-success/10 text-success border-emerald-500/35' };
+      return { text: 'ACTIVE', cls: 'bg-success/10 text-success border-success/35' };
     }
     return { text: subStatus.toUpperCase(), cls: 'bg-surface-3/70 text-fg-2 border-tint/[0.16]' };
   })();
@@ -662,8 +662,8 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
         <div
           className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
             toast.type === 'success'
-              ? 'bg-success/10 border-emerald-500/35 text-success'
-              : 'bg-danger/10 border-rose-500/35 text-danger'
+              ? 'bg-success/10 border-success/35 text-success'
+              : 'bg-danger/10 border-danger/35 text-danger'
           }`}
         >
           <span>{toast.message}</span>
@@ -674,7 +674,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
       )}
 
       {activationSuccessMsg && (
-        <div className="p-4 rounded-xl bg-success/10 border border-emerald-500/40 flex items-center justify-between gap-3">
+        <div className="p-4 rounded-xl bg-success/10 border border-success/40 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <CheckCircle2 className="w-5 h-5 text-success shrink-0" />
             <div>
@@ -693,7 +693,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
       )}
 
       {checkoutStep && (
-        <div className="p-4 rounded-xl bg-brand/10 border border-blue-500/40 flex flex-wrap items-center justify-between gap-4">
+        <div className="p-4 rounded-xl bg-brand/10 border border-brand/40 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <RefreshCw className="w-4 h-4 text-brand animate-spin shrink-0" />
             <div className="text-xs">
@@ -720,9 +720,9 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                   key={step}
                   className={`px-2 py-0.5 rounded-full border ${
                     done
-                      ? 'bg-emerald-500/20 text-success border-emerald-500/40'
+                      ? 'bg-success/20 text-success border-success/40'
                       : active
-                      ? 'bg-blue-500/25 text-brand border-blue-400/50 animate-pulse'
+                      ? 'bg-brand/25 text-brand border-brand/50 animate-pulse'
                       : 'bg-surface text-fg-3 border-line'
                   }`}
                 >
@@ -735,7 +735,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
       )}
 
       {showPaymentBanner && (
-        <div className="p-4 rounded-xl bg-warning/10 border border-amber-500/40 flex flex-wrap items-start justify-between gap-4">
+        <div className="p-4 rounded-xl bg-warning/10 border border-warning/40 flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-warning shrink-0 mt-0.5" />
             <div className="space-y-1 text-xs">
@@ -769,7 +769,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
       )}
 
       {entitlements?.over_limit_inboxes?.is_over_limit && (
-        <div className="p-4 rounded-xl bg-warning/10 border border-amber-500/35 flex items-start gap-3">
+        <div className="p-4 rounded-xl bg-warning/10 border border-warning/35 flex items-start gap-3">
           <AlertTriangle className="w-5 h-5 text-warning shrink-0 mt-0.5" />
           <div className="space-y-1 text-xs">
             <div className="font-semibold text-warning">
@@ -800,7 +800,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
               {statusPill.text}
             </span>
             {billingProfile.credit_balance_paise > 0 && (
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-success border border-emerald-500/30">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-success/15 text-success border border-success/30">
                 Ledger Credit: {formatInr(billingProfile.credit_balance_paise)}
               </span>
             )}
@@ -873,8 +873,8 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
           <div className="flex items-center gap-1.5">
             <h3 className="text-sm font-semibold text-fg">Plans &amp; Upgrades</h3>
             <InfoHoverCard
-              title="Usage-Adjusted Proration"
-              description="Mid-cycle upgrades calculate remaining days and unused send quota automatically, crediting the unused balance toward your next tier with zero double-billing."
+              title="Upgrading mid-month"
+              description="When you upgrade before your month ends, the days and emails you haven't used yet are credited toward the new plan, so you never pay twice."
             />
           </div>
           <p className="text-xs text-fg-3 truncate">
@@ -887,7 +887,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
             onClick={() => setBillingInterval('monthly')}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
               billingInterval === 'monthly'
-                ? 'bg-blue-600 text-white'
+                ? 'bg-brand-solid text-white'
                 : 'text-fg-3 hover:text-fg'
             }`}
           >
@@ -898,12 +898,12 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
             onClick={() => setBillingInterval('annual')}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-1.5 ${
               billingInterval === 'annual'
-                ? 'bg-blue-600 text-white'
+                ? 'bg-brand-solid text-white'
                 : 'text-fg-3 hover:text-fg'
             }`}
           >
             <span>Annual</span>
-            <span className="px-1.5 py-0.2 rounded text-[10px] bg-emerald-500/20 text-success border border-emerald-500/30">
+            <span className="px-1.5 py-0.2 rounded text-[10px] bg-success/20 text-success border border-success/30">
               Save 20%
             </span>
           </button>
@@ -953,11 +953,11 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                       <span>{plan.name}</span>
                     </span>
                     {isCurrent ? (
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/20 text-brand border border-blue-400/40">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-brand/20 text-brand border border-brand/40">
                         Active Plan
                       </span>
                     ) : visual.pill ? (
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/25 text-brand border border-indigo-400/45 shadow-sm">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-brand/25 text-brand border border-indigo-400/45 shadow-sm">
                         {visual.pill}
                       </span>
                     ) : null}
@@ -1093,8 +1093,8 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
               <CreditCard className="w-4 h-4 text-brand shrink-0" />
               <h3 className="text-sm font-semibold text-fg truncate">Payment Methods &amp; Autopay</h3>
               <InfoHoverCard
-                title="Razorpay Mandate & Security"
-                description="Mandates are verified via constant-time HMAC-SHA256 signatures with app-isolated metadata and zero raw card storage."
+                title="Automatic payments"
+                description="Razorpay handles your card and charges it each month. We never see or store your card number."
                 example={[
                   { label: 'Step 1', value: 'Auto-Debit' },
                   { label: 'Step 2', value: '3-Day Smart Retry' },
@@ -1106,10 +1106,10 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${
                   sub?.cancel_at_cycle_end
-                    ? 'bg-warning/10 text-warning border-amber-500/35'
+                    ? 'bg-warning/10 text-warning border-warning/35'
                     : entitlements?.is_grace_period
-                    ? 'bg-warning/10 text-warning border-amber-500/40'
-                    : 'bg-success/10 text-success border-emerald-500/35'
+                    ? 'bg-warning/10 text-warning border-warning/40'
+                    : 'bg-success/10 text-success border-success/35'
                 }`}
               >
                 {sub?.cancel_at_cycle_end
@@ -1194,7 +1194,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                 onChange={(e) => setBillingProfile((p) => ({ ...p, legal_name: e.target.value }))}
                 disabled={!isOwner}
                 placeholder="ScalePods LLP"
-                className="w-full min-w-0 px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-blue-500 disabled:opacity-60"
+                className="w-full min-w-0 px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand disabled:opacity-60"
               />
             </div>
             <div className="min-w-0">
@@ -1208,7 +1208,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                 disabled={!isOwner}
                 placeholder="29ABCDE1234F1Z5"
                 maxLength={15}
-                className="w-full min-w-0 px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs font-mono text-fg focus:outline-none focus:border-blue-500 disabled:opacity-60"
+                className="w-full min-w-0 px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs font-mono text-fg focus:outline-none focus:border-brand disabled:opacity-60"
               />
             </div>
             <div className="min-w-0">
@@ -1224,7 +1224,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                   }
                 }}
                 disabled={!isOwner}
-                className="w-full min-w-0 truncate pl-3 pr-8 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-blue-500 disabled:opacity-60"
+                className="w-full min-w-0 truncate pl-3 pr-8 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand disabled:opacity-60"
               >
                 {INDIAN_STATES.map((st) => (
                   <option key={st.code} value={st.code} className="bg-surface">
@@ -1241,7 +1241,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                 onChange={(e) => setBillingProfile((p) => ({ ...p, billing_email: e.target.value }))}
                 disabled={!isOwner}
                 placeholder="finance@company.com"
-                className="w-full min-w-0 px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-blue-500 disabled:opacity-60"
+                className="w-full min-w-0 px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand disabled:opacity-60"
               />
             </div>
           </div>
@@ -1254,7 +1254,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
               onChange={(e) => setBillingProfile((p) => ({ ...p, billing_address: e.target.value }))}
               disabled={!isOwner}
               placeholder="Mumbai, Maharashtra 400009"
-              className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.1] text-xs text-fg focus:outline-none focus:border-blue-500 disabled:opacity-60"
+              className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.1] text-xs text-fg focus:outline-none focus:border-brand disabled:opacity-60"
             />
           </div>
 
@@ -1263,7 +1263,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
               <button
                 type="submit"
                 disabled={savingProfile}
-                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white disabled:opacity-50"
+                className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white disabled:opacity-50"
               >
                 {savingProfile ? 'Saving...' : 'Save Billing Details'}
               </button>
@@ -1319,10 +1319,10 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                       <span
                         className={`px-2 py-0.5 rounded-full text-[11.5px] font-medium ${
                           inv.status === 'paid'
-                            ? 'bg-emerald-500/15 text-success'
+                            ? 'bg-success/15 text-success'
                             : inv.status === 'failed'
-                            ? 'bg-rose-500/15 text-danger'
-                            : 'bg-amber-500/15 text-warning'
+                            ? 'bg-danger/15 text-danger'
+                            : 'bg-warning/15 text-warning'
                         }`}
                       >
                         {inv.status}
@@ -1349,7 +1349,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
 
       {/* Bottom Cancel Subscription Card */}
       {isOwner && hasActivePaidSub && (
-        <div className="p-5 rounded-xl bg-surface border border-rose-500/20 flex flex-wrap items-center justify-between gap-4 min-w-0">
+        <div className="p-5 rounded-xl bg-surface border border-danger/20 flex flex-wrap items-center justify-between gap-4 min-w-0">
           <div className="space-y-0.5 min-w-0">
             <div className="text-sm font-semibold text-fg flex items-center gap-2">
               <XCircle className="w-4 h-4 text-danger shrink-0" />
@@ -1375,7 +1375,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
           </div>
           <div className="flex items-center gap-2">
             {subStatus === 'cancelled' ? (
-              <span className="px-3 py-1.5 rounded-lg border border-amber-500/30 bg-warning/10 text-xs font-medium text-warning">
+              <span className="px-3 py-1.5 rounded-lg border border-warning/30 bg-warning/10 text-xs font-medium text-warning">
                 Autopay Cancelled
               </span>
             ) : sub?.cancel_at_cycle_end ? (
@@ -1383,7 +1383,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                 type="button"
                 onClick={() => handleCancelSubscription('immediate')}
                 disabled={cancellingMode !== null}
-                className="px-3.5 py-2 rounded-lg border border-rose-500/35 bg-danger/10 hover:bg-danger/10 text-xs font-medium text-danger disabled:opacity-50"
+                className="px-3.5 py-2 rounded-lg border border-danger/35 bg-danger/10 hover:bg-danger/10 text-xs font-medium text-danger disabled:opacity-50"
               >
                 {cancellingMode === 'immediate' ? 'Cancelling...' : 'Cancel Immediately'}
               </button>
@@ -1391,7 +1391,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
               <button
                 type="button"
                 onClick={() => setShowCancelModal(true)}
-                className="px-4 py-2 rounded-lg border border-rose-500/35 bg-danger/10 hover:bg-danger/10 text-xs font-medium text-danger"
+                className="px-4 py-2 rounded-lg border border-danger/35 bg-danger/10 hover:bg-danger/10 text-xs font-medium text-danger"
               >
                 Cancel Subscription
               </button>
@@ -1404,7 +1404,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
 
       {/* Upgrade Breakdown Modal */}
       {upgradePreview && (
-        <div className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[80] bg-scrim backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-2xl bg-surface border border-tint/[0.12] p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -1470,7 +1470,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
               <button
                 type="button"
                 onClick={() => startRazorpayCheckout(upgradePreview.target_plan.slug)}
-                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white"
+                className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white"
               >
                 Authorize Upgrade
               </button>
@@ -1481,8 +1481,8 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
 
       {/* Cancel Confirmation Modal */}
       {showCancelModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-surface border border-rose-500/30 p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-surface border border-danger/30 p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-danger" />
@@ -1525,7 +1525,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                 type="button"
                 disabled={cancellingMode !== null}
                 onClick={() => handleCancelSubscription('immediate')}
-                className="w-full p-3 rounded-xl bg-danger/10 hover:bg-danger/10 border border-rose-500/30 text-left space-y-0.5 disabled:opacity-50"
+                className="w-full p-3 rounded-xl bg-danger/10 hover:bg-danger/10 border border-danger/30 text-left space-y-0.5 disabled:opacity-50"
               >
                 <div className="text-xs font-semibold text-danger">
                   {cancellingMode === 'immediate' ? 'Stopping autopay...' : 'Stop autopay immediately'}
@@ -1592,7 +1592,7 @@ function UsageBar({ label, used, max }: { label: string; used: number; max: numb
       <div className="h-1.5 rounded-full bg-surface-3 overflow-hidden">
         <div
           className={`h-full transition-all ${
-            isUnlimited ? 'bg-tint/10' : over || pct >= 90 ? 'bg-amber-400' : 'bg-blue-500'
+            isUnlimited ? 'bg-tint/10' : over || pct >= 90 ? 'bg-amber-400' : 'bg-brand'
           }`}
           style={{ width: isUnlimited ? '12%' : `${pct}%` }}
         />

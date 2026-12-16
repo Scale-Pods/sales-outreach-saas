@@ -25,8 +25,10 @@ import {
   Info,
   ChevronDown,
   Users,
+  Mail,
 } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
+import { InfoTooltip } from '@/components/email/ui/Tooltip';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -86,6 +88,26 @@ interface AgentSummary {
   updated_at: string;
 }
 
+interface MailboxDeliverabilityItem {
+  account_id: string;
+  email: string;
+  is_active: boolean;
+  sent: number;
+  bounced: number;
+  bounce_rate: number | null;
+  status: 'healthy' | 'warning' | 'critical' | 'paused' | 'not_enough_data' | 'idle';
+  note: string;
+}
+
+const MAILBOX_STATUS_LABEL: Record<MailboxDeliverabilityItem['status'], { label: string; cls: string }> = {
+  critical: { label: 'Pause advised', cls: 'text-danger bg-danger/10 border-danger/30' },
+  warning: { label: 'Watch', cls: 'text-warning bg-warning/10 border-warning/30' },
+  healthy: { label: 'Healthy', cls: 'text-success bg-success/10 border-success/30' },
+  paused: { label: 'Paused', cls: 'text-fg-3 bg-surface-3 border-tint/[0.1]' },
+  not_enough_data: { label: 'Too early', cls: 'text-fg-3 bg-surface-3 border-tint/[0.1]' },
+  idle: { label: 'Not sending', cls: 'text-fg-3 bg-surface-3 border-tint/[0.1]' },
+};
+
 interface DeliverabilityCycleItem {
   id: string;
   health_score: number;
@@ -96,6 +118,26 @@ interface DeliverabilityCycleItem {
   tokens_used: number;
   model_used: string | null;
   created_at: string;
+}
+
+export function groupCyclesByDay<T extends { created_at: string }>(cycles: T[]): Array<{ day: string; items: T[] }> {
+  const sorted = [...cycles].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  const today = new Date();
+  const yest = new Date(today.getTime() - 86_400_000);
+  const label = (d: Date) =>
+    d.toDateString() === today.toDateString()
+      ? 'Today'
+      : d.toDateString() === yest.toDateString()
+        ? 'Yesterday'
+        : d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  const out: Array<{ day: string; items: T[] }> = [];
+  for (const c of sorted) {
+    const day = label(new Date(c.created_at));
+    const last = out[out.length - 1];
+    if (last && last.day === day) last.items.push(c);
+    else out.push({ day, items: [c] });
+  }
+  return out;
 }
 
 interface DeliverabilityRecItem {
@@ -141,14 +183,14 @@ interface CampaignOption {
 }
 
 const OUTCOME_BADGE: Record<string, string> = {
-  auto_replied: 'bg-emerald-500/15 text-success border-emerald-500/30',
-  drafted: 'bg-blue-500/15 text-brand border-blue-500/30',
-  escalated: 'bg-amber-500/15 text-warning border-amber-500/30',
+  auto_replied: 'bg-success/15 text-success border-success/30',
+  drafted: 'bg-brand/15 text-brand border-brand/30',
+  escalated: 'bg-warning/15 text-warning border-warning/30',
   skipped_ooo: 'bg-surface-3 text-fg-2 border-tint/[0.08]',
   skipped_auto_reply: 'bg-surface-3 text-fg-2 border-tint/[0.08]',
   skipped_negative: 'bg-surface-3 text-fg-2 border-tint/[0.08]',
-  skipped_cap: 'bg-amber-500/15 text-warning border-amber-500/30',
-  error: 'bg-rose-500/15 text-danger border-rose-500/30',
+  skipped_cap: 'bg-warning/15 text-warning border-warning/30',
+  error: 'bg-danger/15 text-danger border-danger/30',
 };
 
 function renderInlineCycleMd(text: string): React.ReactNode[] {
@@ -234,7 +276,7 @@ function ToggleRow({
         onClick={() => onChange(!checked)}
         className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors ${
           checked
-            ? 'bg-blue-600 border-blue-500'
+            ? 'bg-brand-solid border-brand'
             : 'bg-surface-2 border-tint/[0.12]'
         }`}
       >
@@ -268,6 +310,8 @@ export function SupabaseAgentsView() {
   const [kbFiles, setKbFiles] = useState<KbFileItem[]>([]);
   const [runs, setRuns] = useState<AgentRunItem[]>([]);
   const [delivCycles, setDelivCycles] = useState<DeliverabilityCycleItem[]>([]);
+  const [delivMailboxes, setDelivMailboxes] = useState<MailboxDeliverabilityItem[]>([]);
+  const [delivTrend, setDelivTrend] = useState<{ direction: 'up' | 'down' | 'flat'; text: string } | null>(null);
   const [delivRecs, setDelivRecs] = useState<DeliverabilityRecItem[]>([]);
   const [isRunningDelivCheck, setIsRunningDelivCheck] = useState(false);
   const [resolvingRecId, setResolvingRecId] = useState<string | null>(null);
@@ -283,6 +327,18 @@ export function SupabaseAgentsView() {
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [pasteTitle, setPasteTitle] = useState('');
   const [pasteContent, setPasteContent] = useState('');
+  const [kbTestQuestion, setKbTestQuestion] = useState('');
+  const [kbTestResult, setKbTestResult] = useState<{
+    mode: string;
+    approx_tokens: number;
+    sections: Array<{ filename: string; heading: string; score: number }>;
+    text: string;
+  } | null>(null);
+  const [isTestingKb, setIsTestingKb] = useState(false);
+  useEffect(() => {
+    setKbTestResult(null);
+    setKbTestQuestion('');
+  }, [selectedAgentId]);
 
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const kbFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -336,6 +392,8 @@ export function SupabaseAgentsView() {
         setRuns(data.runs || []);
         setDelivCycles(data.deliverability_cycles || []);
         setDelivRecs(data.deliverability_recommendations || []);
+        setDelivMailboxes(Array.isArray(data.deliverability_mailboxes) ? data.deliverability_mailboxes : []);
+        setDelivTrend(data.deliverability_trend || null);
       } else {
         showToast('error', data.error || 'Failed loading agent details');
       }
@@ -562,7 +620,7 @@ export function SupabaseAgentsView() {
       const data = await res.json();
       if (data.success && data.file) {
         setKbFiles((prev) => [data.file, ...prev]);
-        showToast('success', `Uploaded ${data.file.filename}`);
+        showToast(data.warning ? 'error' : 'success', data.warning ? `Uploaded ${data.file.filename}. ${data.warning}` : `Uploaded ${data.file.filename}`);
       } else {
         showToast('error', data.error || 'KB upload failed');
       }
@@ -570,6 +628,25 @@ export function SupabaseAgentsView() {
       showToast('error', err?.message || 'KB upload failed');
     } finally {
       setIsUploadingKb(false);
+    }
+  };
+
+  const handleTestKb = async () => {
+    if (!editingAgent || !kbTestQuestion.trim()) return;
+    try {
+      setIsTestingKb(true);
+      const res = await fetch(`/api/email/agents/${editingAgent.id}/knowledge/test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: kbTestQuestion.trim() }),
+      });
+      const data = await res.json();
+      if (data.success) setKbTestResult(data);
+      else showToast('error', data.error || 'Test failed');
+    } catch (err: any) {
+      showToast('error', err?.message || 'Test failed');
+    } finally {
+      setIsTestingKb(false);
     }
   };
 
@@ -591,7 +668,7 @@ export function SupabaseAgentsView() {
         setPasteModalOpen(false);
         setPasteTitle('');
         setPasteContent('');
-        showToast('success', 'Added knowledge base note');
+        showToast(data.warning ? 'error' : 'success', data.warning ? `Added note. ${data.warning}` : 'Added knowledge base note');
       } else {
         showToast('error', data.error || 'Failed adding KB note');
       }
@@ -660,8 +737,8 @@ export function SupabaseAgentsView() {
           <div
             className={`p-3 rounded-lg border flex items-center gap-2 text-xs font-medium ${
               toast.type === 'success'
-                ? 'bg-success/10 border-emerald-500/30 text-success'
-                : 'bg-danger/10 border-rose-500/30 text-danger'
+                ? 'bg-success/10 border-success/30 text-success'
+                : 'bg-danger/10 border-danger/30 text-danger'
             }`}
           >
             {toast.type === 'success' ? (
@@ -702,7 +779,7 @@ export function SupabaseAgentsView() {
                     type="text"
                     value={editingAgent.name}
                     onChange={(e) => setEditingAgent({ ...editingAgent, name: e.target.value })}
-                    className="bg-transparent text-base font-semibold text-fg focus:outline-none border-b border-transparent focus:border-blue-500 pb-0.5"
+                    className="bg-transparent text-base font-semibold text-fg focus:outline-none border-b border-transparent focus:border-brand pb-0.5"
                     aria-label="Agent Name"
                   />
                   <div className="text-[11px] text-fg-3 mt-0.5">
@@ -732,6 +809,17 @@ export function SupabaseAgentsView() {
                           {delivCycles[0]?.health_score ?? 100}/100
                         </strong>
                       </span>
+                      {delivTrend && (
+                        <span
+                          className={`text-[11px] ${
+                            delivTrend.direction === 'up' ? 'text-success' : delivTrend.direction === 'down' ? 'text-danger' : 'text-fg-3'
+                          }`}
+                          title={delivTrend.text}
+                        >
+                          <span aria-hidden="true">{delivTrend.direction === 'up' ? '▲' : delivTrend.direction === 'down' ? '▼' : '='} </span>
+                          {delivTrend.text}
+                        </span>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -770,7 +858,7 @@ export function SupabaseAgentsView() {
                   disabled={isTogglingAgentId === editingAgent.id}
                   className={`px-3 py-2 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 ${
                     editingAgent.status === 'active'
-                      ? 'bg-warning/10 hover:bg-warning/10 border-amber-500/40 text-warning'
+                      ? 'bg-warning/10 hover:bg-warning/10 border-warning/40 text-warning'
                       : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white'
                   }`}
                 >
@@ -799,7 +887,7 @@ export function SupabaseAgentsView() {
                   type="button"
                   onClick={handleSaveAgent}
                   disabled={isSaving}
-                  className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
                   {isSaving ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -812,7 +900,7 @@ export function SupabaseAgentsView() {
                 <button
                   type="button"
                   onClick={handleDeleteAgent}
-                  className="p-2 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-rose-500/40 text-fg-3 hover:text-danger"
+                  className="p-2 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-danger/40 text-fg-3 hover:text-danger"
                   title="Delete Agent"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -822,7 +910,7 @@ export function SupabaseAgentsView() {
 
             {/* DELIVERABILITY AGENT DETAIL OR REPLY AGENT 2-COL GRID */}
             {editingAgent.agent_type === 'reply_agent' && (
-              <div className="p-3.5 rounded-xl border border-blue-500/20 bg-brand/10 flex flex-wrap items-start justify-between gap-3 text-xs text-fg-2">
+              <div className="p-3.5 rounded-xl border border-brand/20 bg-brand/10 flex flex-wrap items-start justify-between gap-3 text-xs text-fg-2">
                 <div className="flex items-start gap-2.5 max-w-3xl">
                   <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />
                   <div className="space-y-1">
@@ -862,7 +950,7 @@ export function SupabaseAgentsView() {
                       onChange={(e) =>
                         setEditingAgent({ ...editingAgent, escalation_email: e.target.value })
                       }
-                      className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500"
+                      className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
                     />
                     <div className="text-[11px] text-fg-3">
                       Runs automatically every 6 hours and alerts this email when critical risks are detected.
@@ -899,8 +987,8 @@ export function SupabaseAgentsView() {
                                     <span
                                       className={`px-1.5 py-0.5 rounded border text-[11.5px] font-medium ${
                                         rec.severity === 'critical'
-                                          ? 'bg-rose-500/15 text-danger border-rose-500/30'
-                                          : 'bg-amber-500/15 text-warning border-amber-500/30'
+                                          ? 'bg-danger/15 text-danger border-danger/30'
+                                          : 'bg-warning/15 text-warning border-warning/30'
                                       }`}
                                     >
                                       {rec.severity}
@@ -922,7 +1010,7 @@ export function SupabaseAgentsView() {
                                   type="button"
                                   disabled={resolvingRecId === rec.id}
                                   onClick={() => handleResolveRecommendation(rec.id, 'approve')}
-                                  className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-[11px] font-medium text-white disabled:opacity-50"
+                                  className="px-2.5 py-1 rounded-md bg-brand-solid hover:bg-brand-solid-hover text-[11px] font-medium text-white disabled:opacity-50"
                                 >
                                   {rec.action_type === 'pause_inbox'
                                     ? 'Approve: Pause Inbox'
@@ -944,328 +1032,121 @@ export function SupabaseAgentsView() {
                       </div>
                     )}
                   </section>
+
+                  {/* Per-mailbox bounce view (last 30 days, worst first) */}
+                  <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                    <div className="text-xs font-semibold text-fg flex items-center gap-2">
+                      <Mail className="w-3.5 h-3.5 text-brand" />
+                      Mailboxes, last 30 days
+                      <InfoTooltip content="Emails sent and bounced per inbox. Under 3% bounced is healthy; over 5% can hurt your domain. An inbox needs at least 10 sends before it's judged." />
+                    </div>
+                    {delivMailboxes.length === 0 ? (
+                      <div className="p-4 rounded-lg bg-surface-2 border border-tint/[0.06] text-xs text-fg-3 text-center">
+                        No sending inboxes connected yet.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto max-h-[360px] overflow-y-auto">
+                        <table className="w-full text-xs">
+                          <thead className="text-[11px] text-fg-3 text-left">
+                            <tr>
+                              <th className="py-1.5 pr-2 font-medium">Inbox</th>
+                              <th className="py-1.5 px-2 font-medium text-right">Sent</th>
+                              <th className="py-1.5 px-2 font-medium text-right">Bounced</th>
+                              <th className="py-1.5 pl-2 font-medium">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {delivMailboxes.map((m) => {
+                              const st = MAILBOX_STATUS_LABEL[m.status] || MAILBOX_STATUS_LABEL.idle;
+                              return (
+                                <tr key={m.account_id} className="border-t border-tint/[0.06] align-top">
+                                  <td className="py-2 pr-2">
+                                    <div className="text-fg truncate max-w-[220px]" title={m.email}>{m.email}</div>
+                                    <div className="text-[11px] text-fg-3 mt-0.5">{m.note}</div>
+                                  </td>
+                                  <td className="py-2 px-2 text-right tabular-nums">{m.sent}</td>
+                                  <td className="py-2 px-2 text-right tabular-nums">
+                                    {m.bounced}
+                                    {m.bounce_rate !== null && m.sent > 0 && (
+                                      <span className="text-fg-3"> ({(m.bounce_rate * 100).toFixed(1)}%)</span>
+                                    )}
+                                  </td>
+                                  <td className="py-2 pl-2">
+                                    <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] whitespace-nowrap ${st.cls}`}>{st.label}</span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </section>
                 </div>
 
-                {/* Right: Cycle Activity Feed */}
-                <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
-                  <div className="text-xs font-semibold text-fg flex items-center gap-2">
-                    <Activity className="w-3.5 h-3.5 text-brand" />
-                    Diagnostic Cycle Feed
+                {/* Right: daily log, newest first, grouped by day */}
+                <section className="rounded-xl border border-line bg-surface">
+                  <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+                    <div className="text-xs font-semibold text-fg flex items-center gap-2">
+                      <Activity className="w-3.5 h-3.5 text-brand" />
+                      Daily log
+                    </div>
+                    {delivCycles.length > 0 && (
+                      <span className="text-[11px] text-fg-3 tabular-nums">{delivCycles.length} checks</span>
+                    )}
                   </div>
                   {delivCycles.length === 0 ? (
-                    <div className="p-6 rounded-lg bg-surface-2 border border-tint/[0.06] text-xs text-fg-3 text-center">
-                      No diagnostic cycles run yet. Click <strong className="text-fg">Run Check Now</strong> above.
+                    <div className="px-4 py-8 text-xs text-fg-3 text-center">
+                      No checks yet. Press <strong className="text-fg">Run check now</strong> above, or wait for the daily run.
                     </div>
                   ) : (
-                    <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
-                      {delivCycles.map((cyc) => (
-                        <div
-                          key={cyc.id}
-                          className="p-3.5 rounded-lg bg-surface-2 border border-tint/[0.06] space-y-2"
-                        >
-                          <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
-                            <span className="font-semibold text-fg">
-                              Score {cyc.health_score}/100 · {cyc.signals_checked} signals
-                            </span>
-                            <span className="text-[11px] text-fg-3">
-                              {new Date(cyc.created_at).toLocaleString()}
-                            </span>
+                    <div className="max-h-[560px] overflow-y-auto" data-testid="deliverability-log">
+                      {groupCyclesByDay(delivCycles).map(({ day, items }, dayIdx) => (
+                        <div key={day}>
+                          <div className="sticky top-0 z-[1] bg-surface-2/95 backdrop-blur px-4 py-1.5 text-[11px] font-medium text-fg-3 border-b border-line">
+                            {day}
                           </div>
-                          <CycleMarkdown content={cyc.summary_markdown} />
+                          <ol className="divide-y divide-line">
+                            {items.map((cyc, idx) => {
+                              const tone =
+                                cyc.critical_count > 0 || cyc.health_score < 50
+                                  ? 'danger'
+                                  : cyc.warnings_count > 0 || cyc.health_score < 80
+                                    ? 'warning'
+                                    : 'success';
+                              const dot = tone === 'danger' ? 'bg-danger' : tone === 'warning' ? 'bg-warning' : 'bg-success';
+                              const txt = tone === 'danger' ? 'text-danger' : tone === 'warning' ? 'text-warning' : 'text-success';
+                              return (
+                                <li key={cyc.id}>
+                                  <details className="group/cyc" open={dayIdx === 0 && idx === 0}>
+                                    <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-2.5 text-xs hover:bg-tint/[0.03] [&::-webkit-details-marker]:hidden">
+                                      <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
+                                      <span className="w-14 shrink-0 text-fg-3 tabular-nums">
+                                        {new Date(cyc.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                      </span>
+                                      <span className={`font-semibold tabular-nums ${txt}`}>{cyc.health_score}/100</span>
+                                      <span className="min-w-0 flex-1 truncate text-fg-2">
+                                        {cyc.critical_count > 0
+                                          ? `${cyc.critical_count} critical, ${cyc.warnings_count} warnings`
+                                          : cyc.warnings_count > 0
+                                            ? `${cyc.warnings_count} warning${cyc.warnings_count === 1 ? '' : 's'}`
+                                            : 'All clear'}
+                                        <span className="text-fg-3"> · {cyc.signals_checked} checks</span>
+                                      </span>
+                                      <ChevronDown className="w-3.5 h-3.5 shrink-0 text-fg-3 transition-transform group-open/cyc:rotate-180" />
+                                    </summary>
+                                    <div className="px-4 pb-3 pl-[52px]">
+                                      <CycleMarkdown content={cyc.summary_markdown} />
+                                    </div>
+                                  </details>
+                                </li>
+                              );
+                            })}
+                          </ol>
                         </div>
                       ))}
                     </div>
                   )}
-                </section>
-
-                {/* Audience & Cost Guard */}
-                <section
-                  aria-labelledby="agent-audience-heading"
-                  className="p-4 rounded-xl border border-white/[0.08] bg-surface space-y-3.5 min-w-0"
-                >
-                  <div
-                    id="agent-audience-heading"
-                    className="text-xs font-semibold text-fg flex items-center gap-2"
-                  >
-                    <Users className="w-3.5 h-3.5 text-brand shrink-0" />
-                    <span>Who should this agent reply to?</span>
-                  </div>
-
-                  <div
-                    role="radiogroup"
-                    aria-labelledby="agent-audience-heading"
-                    className="space-y-2"
-                  >
-                    {[
-                      {
-                        value: 'campaign_leads' as const,
-                        title: 'Leads in my campaigns',
-                        badge: 'Recommended',
-                        desc: 'Replies only to people you emailed through a campaign. Newsletters, job alerts and other mail never use AI or credits.',
-                      },
-                      {
-                        value: 'lead_base' as const,
-                        title: 'Anyone in my lead base',
-                        badge: null,
-                        desc: 'Also replies to contacts in your Leads list who write to you, even if they are not in a campaign yet.',
-                      },
-                    ].map((opt, idx, opts) => {
-                      const currentAudience = editingAgent.audience || 'campaign_leads';
-                      const isSelected = currentAudience === opt.value;
-                      const labelId = `agent-audience-label-${opt.value}`;
-                      const descId = `agent-audience-desc-${opt.value}`;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          role="radio"
-                          tabIndex={isSelected ? 0 : -1}
-                          aria-checked={isSelected}
-                          aria-labelledby={labelId}
-                          aria-describedby={descId}
-                          onClick={() =>
-                            setEditingAgent({ ...editingAgent, audience: opt.value })
-                          }
-                          onKeyDown={(e) => {
-                            if (
-                              e.key === 'ArrowDown' ||
-                              e.key === 'ArrowRight' ||
-                              e.key === 'ArrowUp' ||
-                              e.key === 'ArrowLeft'
-                            ) {
-                              e.preventDefault();
-                              const nextIdx =
-                                e.key === 'ArrowDown' || e.key === 'ArrowRight'
-                                  ? (idx + 1) % opts.length
-                                  : (idx - 1 + opts.length) % opts.length;
-                              const nextOpt = opts[nextIdx];
-                              setEditingAgent({ ...editingAgent, audience: nextOpt.value });
-                              const radios =
-                                e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
-                                  '[role="radio"]'
-                                );
-                              radios?.[nextIdx]?.focus();
-                            } else if (e.key === ' ' || e.key === 'Enter') {
-                              e.preventDefault();
-                              setEditingAgent({ ...editingAgent, audience: opt.value });
-                            }
-                          }}
-                          className={`w-full p-3 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                            isSelected
-                              ? 'bg-blue-600/10 border-blue-500/50 text-fg'
-                              : 'bg-surface-2 border-white/[0.08] text-fg-2 hover:border-white/[0.16]'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span id={labelId} className="text-xs font-semibold">
-                              {opt.title}
-                            </span>
-                            {opt.badge && (
-                              <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
-                                {opt.badge}
-                              </Badge>
-                            )}
-                          </div>
-                          <p id={descId} className="text-[11px] text-fg-3 mt-1 leading-relaxed">
-                            {opt.desc}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div
-                    aria-live="polite"
-                    className="text-[11px] text-fg-3 px-1"
-                  >
-                    Active scope:{' '}
-                    {(editingAgent.audience || 'campaign_leads') === 'campaign_leads'
-                      ? 'Campaign leads only'
-                      : 'Workspace lead base'}{' '}
-                    ·{' '}
-                    {(editingAgent.reply_only_in_our_threads ?? true)
-                      ? 'only inside threads we started'
-                      : 'including fresh inbound threads'}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-surface-2 border border-white/[0.08]">
-                    <span className="text-xs text-fg min-w-0">
-                      Only reply inside conversations we started
-                    </span>
-                    <Switch
-                      checked={editingAgent.reply_only_in_our_threads ?? true}
-                      onCheckedChange={(checked) =>
-                        setEditingAgent({ ...editingAgent, reply_only_in_our_threads: checked })
-                      }
-                      aria-label="Only reply inside conversations we started"
-                    />
-                  </div>
-
-                  <Collapsible open={audienceAdvancedOpen} onOpenChange={setAudienceAdvancedOpen}>
-                    <CollapsibleTrigger asChild>
-                      <button
-                        type="button"
-                        className="flex items-center justify-between w-full text-[11px] font-medium text-fg-2 hover:text-fg py-1"
-                      >
-                        <span>Advanced audience controls</span>
-                        <ChevronDown
-                          className={`w-3.5 h-3.5 transition-transform ${
-                            audienceAdvancedOpen ? 'rotate-180' : ''
-                          }`}
-                        />
-                      </button>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent className="space-y-3 pt-2">
-                      {/* Excluded domains */}
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-medium text-fg-2">Excluded domains</div>
-                        <div className="flex items-center gap-2">
-                          <Input
-                            value={excludedDomainDraft}
-                            onChange={(e) => setExcludedDomainDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                const clean = excludedDomainDraft.trim().toLowerCase().replace(/^@+/, '');
-                                if (!clean) return;
-                                const existing = editingAgent.excluded_domains || [];
-                                if (!existing.includes(clean)) {
-                                  setEditingAgent({
-                                    ...editingAgent,
-                                    excluded_domains: [...existing, clean],
-                                  });
-                                }
-                                setExcludedDomainDraft('');
-                              }
-                            }}
-                            placeholder="competitor.com"
-                            className="h-8 text-xs bg-surface-2 border-white/[0.08]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const clean = excludedDomainDraft.trim().toLowerCase().replace(/^@+/, '');
-                              if (!clean) return;
-                              const existing = editingAgent.excluded_domains || [];
-                              if (!existing.includes(clean)) {
-                                setEditingAgent({
-                                  ...editingAgent,
-                                  excluded_domains: [...existing, clean],
-                                });
-                              }
-                              setExcludedDomainDraft('');
-                            }}
-                            className="px-2.5 h-8 rounded-md bg-surface-2 border border-white/[0.08] text-xs text-fg hover:border-white/[0.16] shrink-0"
-                          >
-                            Add
-                          </button>
-                        </div>
-                        {(editingAgent.excluded_domains || []).length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {(editingAgent.excluded_domains || []).map((dom) => (
-                              <Badge
-                                key={dom}
-                                variant="secondary"
-                                className="text-[11px] gap-1 pr-1"
-                              >
-                                <span>{dom}</span>
-                                <button
-                                  type="button"
-                                  aria-label={`Remove ${dom}`}
-                                  onClick={() =>
-                                    setEditingAgent({
-                                      ...editingAgent,
-                                      excluded_domains: (editingAgent.excluded_domains || []).filter(
-                                        (d) => d !== dom
-                                      ),
-                                    })
-                                  }
-                                  className="hover:text-fg"
-                                >
-                                  <X className="w-3 h-3" />
-                                </button>
-                              </Badge>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Skip CRM statuses */}
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-medium text-fg-2">
-                          Don&apos;t reply when the lead is marked
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {[
-                            { id: 'not_interested', label: 'Not Interested' },
-                            { id: 'unsubscribed', label: 'Unsubscribed' },
-                            { id: 'wrong_person', label: 'Wrong Person' },
-                            { id: 'meeting_booked', label: 'Meeting Booked' },
-                            { id: 'meeting_completed', label: 'Meeting Done' },
-                            { id: 'won', label: 'Won' },
-                          ].map((st) => {
-                            const activeList =
-                              editingAgent.skip_crm_statuses || [
-                                'not_interested',
-                                'unsubscribed',
-                                'wrong_person',
-                              ];
-                            const checked = activeList.includes(st.id);
-                            return (
-                              <div
-                                key={st.id}
-                                className="flex items-center gap-2 p-2 rounded-md bg-surface-2 border border-white/[0.08] text-[11px] text-fg-2"
-                              >
-                                <Checkbox
-                                  id={`skip-crm-${st.id}`}
-                                  checked={checked}
-                                  onCheckedChange={(isChecked) => {
-                                    const next = isChecked
-                                      ? Array.from(new Set([...activeList, st.id]))
-                                      : activeList.filter((x) => x !== st.id);
-                                    setEditingAgent({ ...editingAgent, skip_crm_statuses: next });
-                                  }}
-                                />
-                                <label
-                                  htmlFor={`skip-crm-${st.id}`}
-                                  className="cursor-pointer truncate"
-                                >
-                                  {st.label}
-                                </label>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Daily AI run cap */}
-                      <div className="space-y-1">
-                        <div className="text-[11px] font-medium text-fg-2">
-                          Daily limit of AI replies
-                        </div>
-                        <Input
-                          type="number"
-                          min={1}
-                          max={10000}
-                          value={editingAgent.daily_ai_run_cap ?? 200}
-                          onChange={(e) =>
-                            setEditingAgent({
-                              ...editingAgent,
-                              daily_ai_run_cap: Math.max(1, Number(e.target.value) || 1),
-                            })
-                          }
-                          className="h-8 text-xs tabular-nums bg-surface-2 border-white/[0.08]"
-                        />
-                        <p className="text-[11px] text-fg-3">
-                          When this limit is reached the agent stops and you get a notification.
-                        </p>
-                      </div>
-                    </CollapsibleContent>
-                  </Collapsible>
-
-                  <p className="text-[11px] text-fg-3 border-t border-white/[0.06] pt-2.5">
-                    Messages outside this audience are never sent to the AI and cost no credits.
-                  </p>
                 </section>
               </div>
             ) : (
@@ -1276,7 +1157,7 @@ export function SupabaseAgentsView() {
                 <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
                   <div className="text-xs font-semibold text-fg flex items-center gap-2">
                     <Sparkles className="w-3.5 h-3.5 text-brand" />
-                    Execution Mode
+                    How replies go out
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <button
@@ -1284,13 +1165,13 @@ export function SupabaseAgentsView() {
                       onClick={() => setEditingAgent({ ...editingAgent, mode: 'review' })}
                       className={`p-3 rounded-lg border text-left transition-colors ${
                         editingAgent.mode === 'review'
-                          ? 'bg-blue-600/10 border-blue-500/50 text-fg'
+                          ? 'bg-brand/10 border-brand/50 text-fg'
                           : 'bg-surface-2 border-tint/[0.08] text-fg-2 hover:border-tint/[0.16]'
                       }`}
                     >
                       <div className="text-xs font-semibold">Review in Unibox (Recommended)</div>
                       <div className="text-[11px] text-fg-3 mt-1">
-                        Saves KB-grounded drafts for 1-click human approval.
+                        Writes a draft from your knowledge base. You check it in Unibox and send it with one click.
                       </div>
                     </button>
                     <button
@@ -1298,13 +1179,13 @@ export function SupabaseAgentsView() {
                       onClick={() => setEditingAgent({ ...editingAgent, mode: 'autopilot' })}
                       className={`p-3 rounded-lg border text-left transition-colors ${
                         editingAgent.mode === 'autopilot'
-                          ? 'bg-emerald-600/10 border-emerald-500/50 text-fg'
+                          ? 'bg-success/10 border-success/50 text-fg'
                           : 'bg-surface-2 border-tint/[0.08] text-fg-2 hover:border-tint/[0.16]'
                       }`}
                     >
                       <div className="text-xs font-semibold">Autopilot</div>
                       <div className="text-[11px] text-fg-3 mt-1">
-                        Sends replies automatically in-thread when safety checks pass.
+                        Sends the reply for you, in the same email thread, when all safety checks pass. Only owners and admins can turn this on.
                       </div>
                     </button>
                   </div>
@@ -1320,7 +1201,7 @@ export function SupabaseAgentsView() {
                         onClick={() => setEditingAgent({ ...editingAgent, campaign_scope: 'all' })}
                         className={`px-2.5 py-1 rounded-md font-medium ${
                           editingAgent.campaign_scope === 'all'
-                            ? 'bg-blue-600 text-white'
+                            ? 'bg-brand-solid text-white'
                             : 'text-fg-3 hover:text-fg'
                         }`}
                       >
@@ -1333,7 +1214,7 @@ export function SupabaseAgentsView() {
                         }
                         className={`px-2.5 py-1 rounded-md font-medium ${
                           editingAgent.campaign_scope === 'selected'
-                            ? 'bg-blue-600 text-white'
+                            ? 'bg-brand-solid text-white'
                             : 'text-fg-3 hover:text-fg'
                         }`}
                       >
@@ -1363,7 +1244,7 @@ export function SupabaseAgentsView() {
                                   type="checkbox"
                                   checked={checked}
                                   onChange={() => toggleCampaignSelection(cmp.id)}
-                                  className="rounded border-tint/[0.16] bg-canvas text-blue-600"
+                                  className="rounded border-tint/[0.16] bg-canvas text-brand"
                                 />
                                 <span className="truncate text-fg">{cmp.name}</span>
                               </span>
@@ -1381,7 +1262,7 @@ export function SupabaseAgentsView() {
                 {/* Audience & Cost Guard */}
                 <section
                   aria-labelledby="agent-audience-heading"
-                  className="p-4 rounded-xl border border-white/[0.08] bg-surface space-y-3.5 min-w-0"
+                  className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3.5 min-w-0"
                 >
                   <div
                     id="agent-audience-heading"
@@ -1450,10 +1331,10 @@ export function SupabaseAgentsView() {
                               setEditingAgent({ ...editingAgent, audience: opt.value });
                             }
                           }}
-                          className={`w-full p-3 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                          className={`w-full p-3 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                             isSelected
-                              ? 'bg-blue-600/10 border-blue-500/50 text-fg'
-                              : 'bg-surface-2 border-white/[0.08] text-fg-2 hover:border-white/[0.16]'
+                              ? 'bg-brand/10 border-brand/50 text-fg'
+                              : 'bg-surface-2 border-tint/[0.08] text-fg-2 hover:border-tint/[0.16]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -1488,7 +1369,7 @@ export function SupabaseAgentsView() {
                       : 'including fresh inbound threads'}
                   </div>
 
-                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-surface-2 border border-white/[0.08]">
+                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-surface-2 border border-tint/[0.08]">
                     <span className="text-xs text-fg min-w-0">
                       Only reply inside conversations we started
                     </span>
@@ -1539,7 +1420,7 @@ export function SupabaseAgentsView() {
                               }
                             }}
                             placeholder="competitor.com"
-                            className="h-8 text-xs bg-surface-2 border-white/[0.08]"
+                            className="h-8 text-xs bg-surface-2 border-tint/[0.08]"
                           />
                           <button
                             type="button"
@@ -1555,7 +1436,7 @@ export function SupabaseAgentsView() {
                               }
                               setExcludedDomainDraft('');
                             }}
-                            className="px-2.5 h-8 rounded-md bg-surface-2 border border-white/[0.08] text-xs text-fg hover:border-white/[0.16] shrink-0"
+                            className="px-2.5 h-8 rounded-md bg-surface-2 border border-tint/[0.08] text-xs text-fg hover:border-tint/[0.16] shrink-0"
                           >
                             Add
                           </button>
@@ -1614,7 +1495,7 @@ export function SupabaseAgentsView() {
                             return (
                               <div
                                 key={st.id}
-                                className="flex items-center gap-2 p-2 rounded-md bg-surface-2 border border-white/[0.08] text-[11px] text-fg-2"
+                                className="flex items-center gap-2 p-2 rounded-md bg-surface-2 border border-tint/[0.08] text-[11px] text-fg-2"
                               >
                                 <Checkbox
                                   id={`skip-crm-${st.id}`}
@@ -1640,8 +1521,9 @@ export function SupabaseAgentsView() {
 
                       {/* Daily AI run cap */}
                       <div className="space-y-1">
-                        <div className="text-[11px] font-medium text-fg-2">
+                        <div className="text-[11px] font-medium text-fg-2 inline-flex items-center gap-1">
                           Daily limit of AI replies
+                          <InfoTooltip label="About the daily limit" content="The most replies this agent handles in one day (the day resets at midnight UTC). Replies past the limit wait in Unibox for you, and you get one alert." />
                         </div>
                         <Input
                           type="number"
@@ -1654,7 +1536,7 @@ export function SupabaseAgentsView() {
                               daily_ai_run_cap: Math.max(1, Number(e.target.value) || 1),
                             })
                           }
-                          className="h-8 text-xs tabular-nums bg-surface-2 border-white/[0.08]"
+                          className="h-8 text-xs tabular-nums bg-surface-2 border-tint/[0.08]"
                         />
                         <p className="text-[11px] text-fg-3">
                           When this limit is reached the agent stops and you get a notification.
@@ -1663,7 +1545,7 @@ export function SupabaseAgentsView() {
                     </CollapsibleContent>
                   </Collapsible>
 
-                  <p className="text-[11px] text-fg-3 border-t border-white/[0.06] pt-2.5">
+                  <p className="text-[11px] text-fg-3 border-t border-tint/[0.06] pt-2.5">
                     Messages outside this audience are never sent to the AI and cost no credits.
                   </p>
                 </section>
@@ -1674,7 +1556,7 @@ export function SupabaseAgentsView() {
                     <div>
                       <div className="text-xs font-semibold text-fg">Knowledge Base (KB)</div>
                       <div className="text-[11px] text-fg-3 tabular-nums">
-                        {kbFiles.length} / 5 documents attached (max 50K chars each)
+                        {kbFiles.length} / 5 documents attached (up to 120K characters each; only the parts that match each reply are sent to the AI)
                       </div>
                     </div>
                     <button
@@ -1699,7 +1581,7 @@ export function SupabaseAgentsView() {
                     <input
                       ref={kbFileInputRef}
                       type="file"
-                      accept=".txt,.md,.csv,.pdf"
+                      accept=".txt,.md,.csv,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                       className="hidden"
                       onChange={async (e) => {
                         const f = e.target.files?.[0];
@@ -1709,7 +1591,7 @@ export function SupabaseAgentsView() {
                     />
                     <UploadCloud className="w-5 h-5 text-brand mx-auto" />
                     <div className="text-xs text-fg-2">
-                      Drag &amp; drop <span className="text-fg font-medium">.txt, .md, .csv, or .pdf</span>
+                      Drag &amp; drop <span className="text-fg font-medium">.txt, .md, .csv, .pdf or Word (.docx)</span>
                     </div>
                     <button
                       type="button"
@@ -1749,296 +1631,72 @@ export function SupabaseAgentsView() {
                       ))}
                     </div>
                   )}
-                </section>
 
-                {/* Audience & Cost Guard */}
-                <section
-                  aria-labelledby="agent-audience-heading"
-                  className="p-4 rounded-xl border border-white/[0.08] bg-surface space-y-3.5 min-w-0"
-                >
-                  <div
-                    id="agent-audience-heading"
-                    className="text-xs font-semibold text-fg flex items-center gap-2"
-                  >
-                    <Users className="w-3.5 h-3.5 text-brand shrink-0" />
-                    <span>Who should this agent reply to?</span>
-                  </div>
-
-                  <div
-                    role="radiogroup"
-                    aria-labelledby="agent-audience-heading"
-                    className="space-y-2"
-                  >
-                    {[
-                      {
-                        value: 'campaign_leads' as const,
-                        title: 'Leads in my campaigns',
-                        badge: 'Recommended',
-                        desc: 'Replies only to people you emailed through a campaign. Newsletters, job alerts and other mail never use AI or credits.',
-                      },
-                      {
-                        value: 'lead_base' as const,
-                        title: 'Anyone in my lead base',
-                        badge: null,
-                        desc: 'Also replies to contacts in your Leads list who write to you, even if they are not in a campaign yet.',
-                      },
-                    ].map((opt, idx, opts) => {
-                      const currentAudience = editingAgent.audience || 'campaign_leads';
-                      const isSelected = currentAudience === opt.value;
-                      const labelId = `agent-audience-label-${opt.value}`;
-                      const descId = `agent-audience-desc-${opt.value}`;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          role="radio"
-                          tabIndex={isSelected ? 0 : -1}
-                          aria-checked={isSelected}
-                          aria-labelledby={labelId}
-                          aria-describedby={descId}
-                          onClick={() =>
-                            setEditingAgent({ ...editingAgent, audience: opt.value })
-                          }
+                  {kbFiles.length > 0 && (
+                    <div className="pt-2 border-t border-tint/[0.06] space-y-2">
+                      <div>
+                        <div className="text-[11px] font-semibold text-fg">Test your knowledge base</div>
+                        <div className="text-[11px] text-fg-3">
+                          Type a question a prospect might ask. You&apos;ll see which parts of your documents the agent would use. Free, no AI credits used.
+                        </div>
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={kbTestQuestion}
+                          maxLength={2000}
+                          onChange={(e) => setKbTestQuestion(e.target.value)}
                           onKeyDown={(e) => {
-                            if (
-                              e.key === 'ArrowDown' ||
-                              e.key === 'ArrowRight' ||
-                              e.key === 'ArrowUp' ||
-                              e.key === 'ArrowLeft'
-                            ) {
+                            if (e.key === 'Enter') {
                               e.preventDefault();
-                              const nextIdx =
-                                e.key === 'ArrowDown' || e.key === 'ArrowRight'
-                                  ? (idx + 1) % opts.length
-                                  : (idx - 1 + opts.length) % opts.length;
-                              const nextOpt = opts[nextIdx];
-                              setEditingAgent({ ...editingAgent, audience: nextOpt.value });
-                              const radios =
-                                e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
-                                  '[role="radio"]'
-                                );
-                              radios?.[nextIdx]?.focus();
-                            } else if (e.key === ' ' || e.key === 'Enter') {
-                              e.preventDefault();
-                              setEditingAgent({ ...editingAgent, audience: opt.value });
+                              void handleTestKb();
                             }
                           }}
-                          className={`w-full p-3 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                            isSelected
-                              ? 'bg-blue-600/10 border-blue-500/50 text-fg'
-                              : 'bg-surface-2 border-white/[0.08] text-fg-2 hover:border-white/[0.16]'
-                          }`}
+                          placeholder="e.g. How much does the Growth plan cost?"
+                          aria-label="Sample prospect question"
+                          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-canvas border border-tint/[0.08] focus:border-brand/50 outline-none text-xs text-fg placeholder:text-fg-3"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleTestKb()}
+                          disabled={isTestingKb || !kbTestQuestion.trim()}
+                          className="px-3 py-1.5 rounded-lg bg-brand-solid text-white text-[11px] font-medium disabled:opacity-40"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span id={labelId} className="text-xs font-semibold">
-                              {opt.title}
-                            </span>
-                            {opt.badge && (
-                              <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
-                                {opt.badge}
-                              </Badge>
-                            )}
-                          </div>
-                          <p id={descId} className="text-[11px] text-fg-3 mt-1 leading-relaxed">
-                            {opt.desc}
-                          </p>
+                          {isTestingKb ? 'Checking...' : 'Test'}
                         </button>
-                      );
-                    })}
-                  </div>
-
-                  <div
-                    aria-live="polite"
-                    className="text-[11px] text-fg-3 px-1"
-                  >
-                    Active scope:{' '}
-                    {(editingAgent.audience || 'campaign_leads') === 'campaign_leads'
-                      ? 'Campaign leads only'
-                      : 'Workspace lead base'}{' '}
-                    ·{' '}
-                    {(editingAgent.reply_only_in_our_threads ?? true)
-                      ? 'only inside threads we started'
-                      : 'including fresh inbound threads'}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-surface-2 border border-white/[0.08]">
-                    <span className="text-xs text-fg min-w-0">
-                      Only reply inside conversations we started
-                    </span>
-                    <Switch
-                      checked={editingAgent.reply_only_in_our_threads ?? true}
-                      onCheckedChange={(checked) =>
-                        setEditingAgent({ ...editingAgent, reply_only_in_our_threads: checked })
-                      }
-                      aria-label="Only reply inside conversations we started"
-                    />
-                  </div>
-
-                  <Collapsible open={audienceAdvancedOpen} onOpenChange={setAudienceAdvancedOpen}>
-                    <CollapsibleTrigger asChild>
-                      <button
-                        type="button"
-                        className="flex items-center justify-between w-full text-[11px] font-medium text-fg-2 hover:text-fg py-1"
-                      >
-                        <span>Advanced audience controls</span>
-                        <ChevronDown
-                          className={`w-3.5 h-3.5 transition-transform ${
-                            audienceAdvancedOpen ? 'rotate-180' : ''
-                          }`}
-                        />
-                      </button>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent className="space-y-3 pt-2">
-                      {/* Excluded domains */}
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-medium text-fg-2">Excluded domains</div>
-                        <div className="flex items-center gap-2">
-                          <Input
-                            value={excludedDomainDraft}
-                            onChange={(e) => setExcludedDomainDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                const clean = excludedDomainDraft.trim().toLowerCase().replace(/^@+/, '');
-                                if (!clean) return;
-                                const existing = editingAgent.excluded_domains || [];
-                                if (!existing.includes(clean)) {
-                                  setEditingAgent({
-                                    ...editingAgent,
-                                    excluded_domains: [...existing, clean],
-                                  });
-                                }
-                                setExcludedDomainDraft('');
-                              }
-                            }}
-                            placeholder="competitor.com"
-                            className="h-8 text-xs bg-surface-2 border-white/[0.08]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const clean = excludedDomainDraft.trim().toLowerCase().replace(/^@+/, '');
-                              if (!clean) return;
-                              const existing = editingAgent.excluded_domains || [];
-                              if (!existing.includes(clean)) {
-                                setEditingAgent({
-                                  ...editingAgent,
-                                  excluded_domains: [...existing, clean],
-                                });
-                              }
-                              setExcludedDomainDraft('');
-                            }}
-                            className="px-2.5 h-8 rounded-md bg-surface-2 border border-white/[0.08] text-xs text-fg hover:border-white/[0.16] shrink-0"
-                          >
-                            Add
-                          </button>
-                        </div>
-                        {(editingAgent.excluded_domains || []).length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {(editingAgent.excluded_domains || []).map((dom) => (
-                              <Badge
-                                key={dom}
-                                variant="secondary"
-                                className="text-[11px] gap-1 pr-1"
-                              >
-                                <span>{dom}</span>
-                                <button
-                                  type="button"
-                                  aria-label={`Remove ${dom}`}
-                                  onClick={() =>
-                                    setEditingAgent({
-                                      ...editingAgent,
-                                      excluded_domains: (editingAgent.excluded_domains || []).filter(
-                                        (d) => d !== dom
-                                      ),
-                                    })
-                                  }
-                                  className="hover:text-fg"
-                                >
-                                  <X className="w-3 h-3" />
-                                </button>
-                              </Badge>
-                            ))}
+                      </div>
+                      {kbTestResult && (
+                        <div className="space-y-1.5" aria-live="polite">
+                          <div className="text-[11px] text-fg-2">
+                            {kbTestResult.mode === 'whole'
+                              ? 'Your knowledge base is small, so the agent reads all of it on every reply.'
+                              : !kbTestResult.sections.some((sec) => sec.score > 0)
+                              ? 'Nothing in your documents matched this question. The agent would only see your company overview, so add this answer to your knowledge base.'
+                              : `The agent would read ${kbTestResult.sections.length} sections (about ${kbTestResult.approx_tokens.toLocaleString()} tokens):`}
                           </div>
-                        )}
-                      </div>
-
-                      {/* Skip CRM statuses */}
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-medium text-fg-2">
-                          Don&apos;t reply when the lead is marked
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {[
-                            { id: 'not_interested', label: 'Not Interested' },
-                            { id: 'unsubscribed', label: 'Unsubscribed' },
-                            { id: 'wrong_person', label: 'Wrong Person' },
-                            { id: 'meeting_booked', label: 'Meeting Booked' },
-                            { id: 'meeting_completed', label: 'Meeting Done' },
-                            { id: 'won', label: 'Won' },
-                          ].map((st) => {
-                            const activeList =
-                              editingAgent.skip_crm_statuses || [
-                                'not_interested',
-                                'unsubscribed',
-                                'wrong_person',
-                              ];
-                            const checked = activeList.includes(st.id);
-                            return (
-                              <div
-                                key={st.id}
-                                className="flex items-center gap-2 p-2 rounded-md bg-surface-2 border border-white/[0.08] text-[11px] text-fg-2"
-                              >
-                                <Checkbox
-                                  id={`skip-crm-${st.id}`}
-                                  checked={checked}
-                                  onCheckedChange={(isChecked) => {
-                                    const next = isChecked
-                                      ? Array.from(new Set([...activeList, st.id]))
-                                      : activeList.filter((x) => x !== st.id);
-                                    setEditingAgent({ ...editingAgent, skip_crm_statuses: next });
-                                  }}
-                                />
-                                <label
-                                  htmlFor={`skip-crm-${st.id}`}
-                                  className="cursor-pointer truncate"
+                          {kbTestResult.mode === 'retrieved' && (
+                            <ul className="flex flex-wrap gap-1.5">
+                              {kbTestResult.sections.map((sec, i) => (
+                                <li
+                                  key={`${sec.filename}-${sec.heading}-${i}`}
+                                  className="px-2 py-0.5 rounded-md bg-surface-2 border border-tint/[0.08] text-[10px] text-fg-2"
+                                  title={sec.filename}
                                 >
-                                  {st.label}
-                                </label>
-                              </div>
-                            );
-                          })}
+                                  {sec.heading}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          <details className="text-[11px]">
+                            <summary className="cursor-pointer text-brand">Show the exact text</summary>
+                            <pre className="mt-1.5 max-h-56 overflow-auto whitespace-pre-wrap p-2 rounded-lg bg-canvas border border-tint/[0.06] text-fg-2 font-sans">
+                              {kbTestResult.text}
+                            </pre>
+                          </details>
                         </div>
-                      </div>
-
-                      {/* Daily AI run cap */}
-                      <div className="space-y-1">
-                        <div className="text-[11px] font-medium text-fg-2">
-                          Daily limit of AI replies
-                        </div>
-                        <Input
-                          type="number"
-                          min={1}
-                          max={10000}
-                          value={editingAgent.daily_ai_run_cap ?? 200}
-                          onChange={(e) =>
-                            setEditingAgent({
-                              ...editingAgent,
-                              daily_ai_run_cap: Math.max(1, Number(e.target.value) || 1),
-                            })
-                          }
-                          className="h-8 text-xs tabular-nums bg-surface-2 border-white/[0.08]"
-                        />
-                        <p className="text-[11px] text-fg-3">
-                          When this limit is reached the agent stops and you get a notification.
-                        </p>
-                      </div>
-                    </CollapsibleContent>
-                  </Collapsible>
-
-                  <p className="text-[11px] text-fg-3 border-t border-white/[0.06] pt-2.5">
-                    Messages outside this audience are never sent to the AI and cost no credits.
-                  </p>
+                      )}
+                    </div>
+                  )}
                 </section>
               </div>
 
@@ -2054,13 +1712,13 @@ export function SupabaseAgentsView() {
                   <div>
                     <ToggleRow
                       label="Do not reply to Out-of-Office (OOO)"
-                      description="Skips vacation/away messages and logs skipped_ooo."
+                      description="Doesn't answer holiday or away messages."
                       checked={editingAgent.skip_ooo}
                       onChange={(val) => setEditingAgent({ ...editingAgent, skip_ooo: val })}
                     />
                     <ToggleRow
                       label="Do not reply to automated messages"
-                      description="Blocks Auto-Submitted, X-Autoreply, and no-reply@ senders."
+                      description="Doesn't answer automatic emails or no-reply addresses."
                       checked={editingAgent.skip_auto_replies}
                       onChange={(val) =>
                         setEditingAgent({ ...editingAgent, skip_auto_replies: val })
@@ -2068,7 +1726,7 @@ export function SupabaseAgentsView() {
                     />
                     <ToggleRow
                       label="Do not reply to Not Interested / Opt-outs"
-                      description="Stops immediately on negative or unsubscribe intent."
+                      description="Stops straight away when someone says no or asks to be removed."
                       checked={editingAgent.skip_not_interested}
                       onChange={(val) =>
                         setEditingAgent({ ...editingAgent, skip_not_interested: val })
@@ -2078,8 +1736,9 @@ export function SupabaseAgentsView() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                     <div>
-                      <label className="block text-[11px] font-medium text-fg-3 mb-1">
-                        Max Auto-Replies Per Lead
+                      <label className="flex items-center gap-1 text-[11px] font-medium text-fg-3 mb-1">
+                        Max AI replies per person
+                        <InfoTooltip label="About max replies per person" content="After this many AI replies to the same person, the agent stops and leaves the conversation to you." />
                       </label>
                       <input
                         type="number"
@@ -2092,12 +1751,13 @@ export function SupabaseAgentsView() {
                             max_auto_replies_per_lead: Math.max(1, Number(e.target.value) || 1),
                           })
                         }
-                        className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg tabular-nums focus:outline-none focus:border-blue-500"
+                        className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg tabular-nums focus:outline-none focus:border-brand"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-medium text-fg-3 mb-1">
-                        Calendar Booking Link
+                      <label className="flex items-center gap-1 text-[11px] font-medium text-fg-3 mb-1">
+                        Calendar booking link
+                        <InfoTooltip label="About the booking link" content="Your scheduling page. The AI offers it when someone wants a call. Leave it empty and the AI won't offer one." />
                       </label>
                       <input
                         type="url"
@@ -2106,7 +1766,7 @@ export function SupabaseAgentsView() {
                         onChange={(e) =>
                           setEditingAgent({ ...editingAgent, calendar_link: e.target.value })
                         }
-                        className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500"
+                        className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
                       />
                     </div>
                   </div>
@@ -2122,7 +1782,7 @@ export function SupabaseAgentsView() {
                       onChange={(e) =>
                         setEditingAgent({ ...editingAgent, tone_instructions: e.target.value })
                       }
-                      className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500 resize-none"
+                      className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand resize-none"
                     />
                   </div>
                 </section>
@@ -2134,8 +1794,9 @@ export function SupabaseAgentsView() {
                     Escalation Notification
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-fg-3 mb-1">
-                      Escalation Email
+                    <label className="flex items-center gap-1 text-[11px] font-medium text-fg-3 mb-1">
+                      Escalation email
+                      <InfoTooltip label="About the escalation email" content="Where we email you when a reply looks like it needs a person, for example a complaint, a legal question or a big deal." />
                     </label>
                     <input
                       type="email"
@@ -2144,7 +1805,7 @@ export function SupabaseAgentsView() {
                       onChange={(e) =>
                         setEditingAgent({ ...editingAgent, escalation_email: e.target.value })
                       }
-                      className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500"
+                      className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
                     />
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -2159,7 +1820,7 @@ export function SupabaseAgentsView() {
                           key={tr.id}
                           className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer inline-flex items-center gap-1.5 ${
                             active
-                              ? 'bg-blue-600/15 border-blue-500/40 text-brand'
+                              ? 'bg-brand/15 border-brand/40 text-brand'
                               : 'bg-surface-2 border-tint/[0.08] text-fg-3'
                           }`}
                         >
@@ -2218,14 +1879,14 @@ export function SupabaseAgentsView() {
                                 </span>
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-                                <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-blue-500/25">
+                                <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/25">
                                   Classifier: {classifierLabel}
                                   {confPct ? ` · ${confPct}` : ''}
                                 </span>
                                 <span
                                   className={`px-1.5 py-0.5 rounded border ${
                                     run.draft_model
-                                      ? 'bg-success/10 text-success border-emerald-500/25'
+                                      ? 'bg-success/10 text-success border-success/25'
                                       : 'bg-surface text-fg-3 border-tint/[0.08]'
                                   }`}
                                 >
@@ -2251,296 +1912,6 @@ export function SupabaseAgentsView() {
                       })}
                     </div>
                   )}
-                </section>
-
-                {/* Audience & Cost Guard */}
-                <section
-                  aria-labelledby="agent-audience-heading"
-                  className="p-4 rounded-xl border border-white/[0.08] bg-surface space-y-3.5 min-w-0"
-                >
-                  <div
-                    id="agent-audience-heading"
-                    className="text-xs font-semibold text-fg flex items-center gap-2"
-                  >
-                    <Users className="w-3.5 h-3.5 text-brand shrink-0" />
-                    <span>Who should this agent reply to?</span>
-                  </div>
-
-                  <div
-                    role="radiogroup"
-                    aria-labelledby="agent-audience-heading"
-                    className="space-y-2"
-                  >
-                    {[
-                      {
-                        value: 'campaign_leads' as const,
-                        title: 'Leads in my campaigns',
-                        badge: 'Recommended',
-                        desc: 'Replies only to people you emailed through a campaign. Newsletters, job alerts and other mail never use AI or credits.',
-                      },
-                      {
-                        value: 'lead_base' as const,
-                        title: 'Anyone in my lead base',
-                        badge: null,
-                        desc: 'Also replies to contacts in your Leads list who write to you, even if they are not in a campaign yet.',
-                      },
-                    ].map((opt, idx, opts) => {
-                      const currentAudience = editingAgent.audience || 'campaign_leads';
-                      const isSelected = currentAudience === opt.value;
-                      const labelId = `agent-audience-label-${opt.value}`;
-                      const descId = `agent-audience-desc-${opt.value}`;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          role="radio"
-                          tabIndex={isSelected ? 0 : -1}
-                          aria-checked={isSelected}
-                          aria-labelledby={labelId}
-                          aria-describedby={descId}
-                          onClick={() =>
-                            setEditingAgent({ ...editingAgent, audience: opt.value })
-                          }
-                          onKeyDown={(e) => {
-                            if (
-                              e.key === 'ArrowDown' ||
-                              e.key === 'ArrowRight' ||
-                              e.key === 'ArrowUp' ||
-                              e.key === 'ArrowLeft'
-                            ) {
-                              e.preventDefault();
-                              const nextIdx =
-                                e.key === 'ArrowDown' || e.key === 'ArrowRight'
-                                  ? (idx + 1) % opts.length
-                                  : (idx - 1 + opts.length) % opts.length;
-                              const nextOpt = opts[nextIdx];
-                              setEditingAgent({ ...editingAgent, audience: nextOpt.value });
-                              const radios =
-                                e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
-                                  '[role="radio"]'
-                                );
-                              radios?.[nextIdx]?.focus();
-                            } else if (e.key === ' ' || e.key === 'Enter') {
-                              e.preventDefault();
-                              setEditingAgent({ ...editingAgent, audience: opt.value });
-                            }
-                          }}
-                          className={`w-full p-3 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                            isSelected
-                              ? 'bg-blue-600/10 border-blue-500/50 text-fg'
-                              : 'bg-surface-2 border-white/[0.08] text-fg-2 hover:border-white/[0.16]'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span id={labelId} className="text-xs font-semibold">
-                              {opt.title}
-                            </span>
-                            {opt.badge && (
-                              <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
-                                {opt.badge}
-                              </Badge>
-                            )}
-                          </div>
-                          <p id={descId} className="text-[11px] text-fg-3 mt-1 leading-relaxed">
-                            {opt.desc}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div
-                    aria-live="polite"
-                    className="text-[11px] text-fg-3 px-1"
-                  >
-                    Active scope:{' '}
-                    {(editingAgent.audience || 'campaign_leads') === 'campaign_leads'
-                      ? 'Campaign leads only'
-                      : 'Workspace lead base'}{' '}
-                    ·{' '}
-                    {(editingAgent.reply_only_in_our_threads ?? true)
-                      ? 'only inside threads we started'
-                      : 'including fresh inbound threads'}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-surface-2 border border-white/[0.08]">
-                    <span className="text-xs text-fg min-w-0">
-                      Only reply inside conversations we started
-                    </span>
-                    <Switch
-                      checked={editingAgent.reply_only_in_our_threads ?? true}
-                      onCheckedChange={(checked) =>
-                        setEditingAgent({ ...editingAgent, reply_only_in_our_threads: checked })
-                      }
-                      aria-label="Only reply inside conversations we started"
-                    />
-                  </div>
-
-                  <Collapsible open={audienceAdvancedOpen} onOpenChange={setAudienceAdvancedOpen}>
-                    <CollapsibleTrigger asChild>
-                      <button
-                        type="button"
-                        className="flex items-center justify-between w-full text-[11px] font-medium text-fg-2 hover:text-fg py-1"
-                      >
-                        <span>Advanced audience controls</span>
-                        <ChevronDown
-                          className={`w-3.5 h-3.5 transition-transform ${
-                            audienceAdvancedOpen ? 'rotate-180' : ''
-                          }`}
-                        />
-                      </button>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent className="space-y-3 pt-2">
-                      {/* Excluded domains */}
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-medium text-fg-2">Excluded domains</div>
-                        <div className="flex items-center gap-2">
-                          <Input
-                            value={excludedDomainDraft}
-                            onChange={(e) => setExcludedDomainDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                const clean = excludedDomainDraft.trim().toLowerCase().replace(/^@+/, '');
-                                if (!clean) return;
-                                const existing = editingAgent.excluded_domains || [];
-                                if (!existing.includes(clean)) {
-                                  setEditingAgent({
-                                    ...editingAgent,
-                                    excluded_domains: [...existing, clean],
-                                  });
-                                }
-                                setExcludedDomainDraft('');
-                              }
-                            }}
-                            placeholder="competitor.com"
-                            className="h-8 text-xs bg-surface-2 border-white/[0.08]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const clean = excludedDomainDraft.trim().toLowerCase().replace(/^@+/, '');
-                              if (!clean) return;
-                              const existing = editingAgent.excluded_domains || [];
-                              if (!existing.includes(clean)) {
-                                setEditingAgent({
-                                  ...editingAgent,
-                                  excluded_domains: [...existing, clean],
-                                });
-                              }
-                              setExcludedDomainDraft('');
-                            }}
-                            className="px-2.5 h-8 rounded-md bg-surface-2 border border-white/[0.08] text-xs text-fg hover:border-white/[0.16] shrink-0"
-                          >
-                            Add
-                          </button>
-                        </div>
-                        {(editingAgent.excluded_domains || []).length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {(editingAgent.excluded_domains || []).map((dom) => (
-                              <Badge
-                                key={dom}
-                                variant="secondary"
-                                className="text-[11px] gap-1 pr-1"
-                              >
-                                <span>{dom}</span>
-                                <button
-                                  type="button"
-                                  aria-label={`Remove ${dom}`}
-                                  onClick={() =>
-                                    setEditingAgent({
-                                      ...editingAgent,
-                                      excluded_domains: (editingAgent.excluded_domains || []).filter(
-                                        (d) => d !== dom
-                                      ),
-                                    })
-                                  }
-                                  className="hover:text-fg"
-                                >
-                                  <X className="w-3 h-3" />
-                                </button>
-                              </Badge>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Skip CRM statuses */}
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-medium text-fg-2">
-                          Don&apos;t reply when the lead is marked
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {[
-                            { id: 'not_interested', label: 'Not Interested' },
-                            { id: 'unsubscribed', label: 'Unsubscribed' },
-                            { id: 'wrong_person', label: 'Wrong Person' },
-                            { id: 'meeting_booked', label: 'Meeting Booked' },
-                            { id: 'meeting_completed', label: 'Meeting Done' },
-                            { id: 'won', label: 'Won' },
-                          ].map((st) => {
-                            const activeList =
-                              editingAgent.skip_crm_statuses || [
-                                'not_interested',
-                                'unsubscribed',
-                                'wrong_person',
-                              ];
-                            const checked = activeList.includes(st.id);
-                            return (
-                              <div
-                                key={st.id}
-                                className="flex items-center gap-2 p-2 rounded-md bg-surface-2 border border-white/[0.08] text-[11px] text-fg-2"
-                              >
-                                <Checkbox
-                                  id={`skip-crm-${st.id}`}
-                                  checked={checked}
-                                  onCheckedChange={(isChecked) => {
-                                    const next = isChecked
-                                      ? Array.from(new Set([...activeList, st.id]))
-                                      : activeList.filter((x) => x !== st.id);
-                                    setEditingAgent({ ...editingAgent, skip_crm_statuses: next });
-                                  }}
-                                />
-                                <label
-                                  htmlFor={`skip-crm-${st.id}`}
-                                  className="cursor-pointer truncate"
-                                >
-                                  {st.label}
-                                </label>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Daily AI run cap */}
-                      <div className="space-y-1">
-                        <div className="text-[11px] font-medium text-fg-2">
-                          Daily limit of AI replies
-                        </div>
-                        <Input
-                          type="number"
-                          min={1}
-                          max={10000}
-                          value={editingAgent.daily_ai_run_cap ?? 200}
-                          onChange={(e) =>
-                            setEditingAgent({
-                              ...editingAgent,
-                              daily_ai_run_cap: Math.max(1, Number(e.target.value) || 1),
-                            })
-                          }
-                          className="h-8 text-xs tabular-nums bg-surface-2 border-white/[0.08]"
-                        />
-                        <p className="text-[11px] text-fg-3">
-                          When this limit is reached the agent stops and you get a notification.
-                        </p>
-                      </div>
-                    </CollapsibleContent>
-                  </Collapsible>
-
-                  <p className="text-[11px] text-fg-3 border-t border-white/[0.06] pt-2.5">
-                    Messages outside this audience are never sent to the AI and cost no credits.
-                  </p>
                 </section>
               </div>
             </div>
@@ -2595,7 +1966,7 @@ export function SupabaseAgentsView() {
                 type="button"
                 disabled={isUploadingKb || !pasteContent.trim()}
                 onClick={handlePasteKbSubmit}
-                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white disabled:opacity-50"
+                className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white disabled:opacity-50"
               >
                 {isUploadingKb ? 'Saving...' : 'Save KB Document'}
               </button>
@@ -2615,8 +1986,8 @@ export function SupabaseAgentsView() {
         <div
           className={`p-3 rounded-lg border flex items-center gap-2 text-xs font-medium ${
             toast.type === 'success'
-              ? 'bg-success/10 border-emerald-500/30 text-success'
-              : 'bg-danger/10 border-rose-500/30 text-danger'
+              ? 'bg-success/10 border-success/30 text-success'
+              : 'bg-danger/10 border-danger/30 text-danger'
           }`}
         >
           {toast.type === 'success' ? (
@@ -2638,7 +2009,7 @@ export function SupabaseAgentsView() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search agents..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-blue-500"
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
             />
           </div>
 
@@ -2672,7 +2043,7 @@ export function SupabaseAgentsView() {
           type="button"
           onClick={handleCreateReplyAgent}
           disabled={isCreating}
-          className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+          className="px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
         >
           {isCreating ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2693,12 +2064,12 @@ export function SupabaseAgentsView() {
           <ScalePodsEmptyEmblem size={48} icon={<Bot className="w-5 h-5 text-brand" />} />
           <h3 className="text-sm font-semibold text-fg">No AI Reply Agents yet</h3>
           <p className="text-xs text-fg-3 max-w-md mx-auto">
-            Build a custom Reply Agent grounded in your own pricing, FAQs, and case studies. Assign it to specific campaigns with OOO/auto-reply safety guards and escalation alerts.
+            A reply agent answers replies to your campaigns using your own pricing, FAQs and case studies. It skips out-of-office and automatic emails, and tells you when a person should step in.
           </p>
           <button
             type="button"
             onClick={handleCreateReplyAgent}
-            className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+            className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white inline-flex items-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5" />
             Create Reply Agent
@@ -2727,9 +2098,9 @@ export function SupabaseAgentsView() {
                 <span
                   className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-medium capitalize shrink-0 ${
                     agent.status === 'active'
-                      ? 'bg-emerald-500/15 text-success border-emerald-500/30'
+                      ? 'bg-success/15 text-success border-success/30'
                       : agent.status === 'paused'
-                      ? 'bg-amber-500/15 text-warning border-amber-500/30'
+                      ? 'bg-warning/15 text-warning border-warning/30'
                       : 'bg-surface-3 text-fg-2 border-tint/[0.08]'
                   }`}
                 >
@@ -2781,8 +2152,8 @@ export function SupabaseAgentsView() {
                         onClick={(e) => handleQuickToggleAgentStatus(agent, e)}
                         className={`px-2 py-0.5 rounded border text-[10px] font-semibold transition-colors ${
                           agent.status === 'active'
-                            ? 'bg-warning/10 border-amber-500/35 text-warning hover:bg-warning/10'
-                            : 'bg-emerald-600/20 border-emerald-500/40 text-success hover:bg-emerald-600/35'
+                            ? 'bg-warning/10 border-warning/35 text-warning hover:bg-warning/10'
+                            : 'bg-emerald-600/20 border-success/40 text-success hover:bg-emerald-600/35'
                         }`}
                       >
                         {agent.status === 'active' ? 'Deactivate' : 'Activate'}
@@ -2805,8 +2176,8 @@ export function SupabaseAgentsView() {
                       onClick={(e) => handleQuickToggleAgentStatus(agent, e)}
                       className={`px-2 py-0.5 rounded border text-[10px] font-semibold shrink-0 transition-colors ${
                         agent.status === 'active'
-                          ? 'bg-warning/10 border-amber-500/35 text-warning hover:bg-warning/10'
-                          : 'bg-emerald-600/20 border-emerald-500/40 text-success hover:bg-emerald-600/35'
+                          ? 'bg-warning/10 border-warning/35 text-warning hover:bg-warning/10'
+                          : 'bg-emerald-600/20 border-success/40 text-success hover:bg-emerald-600/35'
                       }`}
                     >
                       {agent.status === 'active' ? 'Deactivate' : 'Activate'}

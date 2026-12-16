@@ -17,7 +17,9 @@ import {
   type LegacyCrmIntent,
   type TriageIntent,
 } from './reply-classifier';
-import { llmFetch } from '@/lib/platform/llm-usage';
+import { emailLlmFetch } from '@/lib/email/ai-budget';
+import { buildThreadHistoryForPrompt } from './ai-context';
+import { detectPromptInjectionAttempt } from './reply-agent-guards';
 
 export {
   classifyInboundReply,
@@ -69,15 +71,43 @@ export interface AiReplyDraft {
 }
 
 export const DEFAULT_AI_SETTINGS: Omit<WorkspaceAiSettings, 'workspace_id'> = {
-  company_name: 'ScalePods',
-  offer_summary: 'B2B Sales Outreach Automation & Dedicated Lead Generation Engines',
+  // Customer-facing copy must never default to another company's name, pitch
+  // or booking link: unset fields stay null and drafts simply leave them out.
+  company_name: null,
+  offer_summary: null,
   tone_guidelines: 'Concise, helpful, human B2B tone. No fluff.',
-  booking_link: 'https://cal.com/scalepods/demo',
+  booking_link: null,
   auto_classify_enabled: true,
   classify_confidence_threshold: 0.8,
   auto_reply_mode: 'draft_only',
   max_autopilot_replies_per_thread: 1,
 };
+
+/** Legacy rows were seeded with the vendor's own pitch; treat those as unset. */
+const LEGACY_VENDOR_DEFAULTS = new Set([
+  'ScalePods',
+  'B2B Sales Outreach Automation & Dedicated Lead Generation Engines',
+  'https://cal.com/scalepods/demo',
+]);
+
+function cleanSetting(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || LEGACY_VENDOR_DEFAULTS.has(trimmed)) return null;
+  return trimmed;
+}
+
+/** Only an https link may be put in front of a prospect. */
+export function safeBookingLink(value: unknown): string | null {
+  const v = cleanSetting(value);
+  if (!v) return null;
+  try {
+    const u = new URL(v);
+    return u.protocol === 'https:' ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Retrieves AI settings for a workspace, inserting defaults if not yet created.
@@ -99,10 +129,10 @@ export async function getWorkspaceAiSettings(
   if (data) {
     return {
       workspace_id: data.workspace_id,
-      company_name: data.company_name ?? DEFAULT_AI_SETTINGS.company_name,
-      offer_summary: data.offer_summary ?? DEFAULT_AI_SETTINGS.offer_summary,
-      tone_guidelines: data.tone_guidelines ?? DEFAULT_AI_SETTINGS.tone_guidelines,
-      booking_link: data.booking_link ?? DEFAULT_AI_SETTINGS.booking_link,
+      company_name: cleanSetting(data.company_name),
+      offer_summary: cleanSetting(data.offer_summary),
+      tone_guidelines: cleanSetting(data.tone_guidelines) ?? DEFAULT_AI_SETTINGS.tone_guidelines,
+      booking_link: safeBookingLink(data.booking_link),
       auto_classify_enabled: data.auto_classify_enabled ?? true,
       classify_confidence_threshold: Number(data.classify_confidence_threshold ?? 0.8),
       auto_reply_mode: data.auto_reply_mode ?? 'draft_only',
@@ -155,28 +185,33 @@ export async function generateReplyDraft(params: {
   // 1. Fetch Workspace AI Settings
   const settings = await getWorkspaceAiSettings(workspaceId);
 
-  // 2. Fetch thread messages context (up to last 5 messages)
-  const { data: messages } = await admin
+  // 2. Fetch thread messages context: the NEWEST messages (ordered desc + limit,
+  // then reversed to chronological). Ordering ascending with a limit returned
+  // the oldest messages, so long threads lost the prospect's latest reply.
+  const { data: newestFirst } = await admin
     .from('messages')
-    .select('*')
+    .select('id, direction, from_email, to_email, subject, body_text, campaign_lead_id, received_at')
     .eq('workspace_id', workspaceId)
     .eq('thread_key', threadKey)
-    .order('received_at', { ascending: true })
-    .limit(5);
+    .order('received_at', { ascending: false })
+    .limit(8);
+  const messages = [...(newestFirst || [])].reverse();
 
   const lastInbound = [...(messages || [])].reverse().find((m) => m.direction === 'inbound');
   const firstOutbound = (messages || []).find((m) => m.direction === 'outbound');
   const leadEmail = lastInbound?.from_email || messages?.[0]?.to_email || 'prospect@example.com';
   const senderEmail = lastInbound?.to_email || firstOutbound?.from_email || '';
-  const senderDisplayName = senderEmail ? senderEmail.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()) : (settings.company_name || 'ScalePods');
+  const senderDisplayName = senderEmail ? senderEmail.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()) : (settings.company_name || 'the team');
 
   // 3. Fetch lead details if available
-  const { data: campaignLead } = await admin
-    .from('campaign_leads')
-    .select('id, lead_id, crm_status, leads(first_name, last_name, company, job_title)')
-    .eq('workspace_id', workspaceId)
-    .eq('id', lastInbound?.campaign_lead_id || '')
-    .maybeSingle();
+  const { data: campaignLead } = lastInbound?.campaign_lead_id
+    ? await admin
+        .from('campaign_leads')
+        .select('id, lead_id, crm_status, leads(first_name, last_name, company, job_title)')
+        .eq('workspace_id', workspaceId)
+        .eq('id', lastInbound.campaign_lead_id)
+        .maybeSingle()
+    : { data: null as any };
 
   const rawLead = (campaignLead?.leads as any) || {};
   const prospectFirstName = rawLead.first_name || '';
@@ -185,7 +220,8 @@ export async function generateReplyDraft(params: {
   // 4. Generate draft body
   let suggestedBody = '';
   const greeting = prospectFirstName ? `Hi ${prospectFirstName},` : 'Hi there,';
-  const bookingLink = settings.booking_link || 'https://cal.com/scalepods/demo';
+  const bookingLink = safeBookingLink(settings.booking_link);
+  const bookingLine = bookingLink ? `\n\nYou can grab a time directly on my calendar here: ${bookingLink}` : '';
 
   const hasOpenAi = Boolean(process.env.OPENAI_API_KEY);
   const hasGemini = Boolean(process.env.GEMINI_API_KEY);
@@ -195,25 +231,24 @@ export async function generateReplyDraft(params: {
 
   if (process.env.AI_TEST_MOCK === 'true' || (!hasOpenAi && !hasGemini)) {
     if (tone === 'push_for_call') {
-      suggestedBody = `${greeting}\n\nThanks for following up! Would you have 15 minutes this Thursday or Friday to connect?\n\nYou can grab a time directly on my calendar here: ${bookingLink}\n\nLooking forward to speaking!`;
+      suggestedBody = `${greeting}\n\nThanks for getting back to me. Would you have 15 minutes this week to talk it through?${bookingLine}`;
     } else if (tone === 'handle_objection') {
-      suggestedBody = `${greeting}\n\nCompletely understand your perspective. Our system integrates directly into your existing workflow with zero disruption, typically generating qualified pipeline within the first 14 days.\n\nHappy to send over a 2-minute walkthrough video if you prefer to review asynchronously first?`;
+      suggestedBody = `${greeting}\n\nThat makes sense, thanks for being direct. If it helps, I'm happy to answer any questions by email first, with no call needed.`;
     } else {
-      suggestedBody = `${greeting}\n\nThanks for reaching out! Happy to share more details on how we can streamline outreach for ${prospectCompany || 'your team'}.\n\nDo you have 15 minutes later this week—say Thursday at 3 PM or Friday morning?`;
+      suggestedBody = `${greeting}\n\nThanks for getting back to me. Happy to share more details${prospectCompany ? ` for ${prospectCompany}` : ''}. Would you have 15 minutes this week to talk?${bookingLine}`;
     }
   } else {
     // LLM-generated draft
     try {
-      const threadHistoryText = (messages || [])
-        .map((m) => `[${m.direction.toUpperCase()} from ${m.from_email}]: ${m.body_text || m.subject}`)
-        .join('\n\n');
+      const threadHistoryText = buildThreadHistoryForPrompt(
+        (messages || []).map((m) => ({ direction: m.direction, body_text: m.body_text || m.subject || '' })),
+        { maxMessages: 6, maxCharsPerMessage: 800, totalBudget: 4000 }
+      );
 
       const prompt = `You are an expert B2B sales development representative writing a high-converting email reply.
 Sender Name: ${senderDisplayName}
-Company Name: ${settings.company_name || 'ScalePods'}
-Offer Summary: ${settings.offer_summary}
-Tone Guidelines: ${settings.tone_guidelines}
-Booking Link: ${bookingLink}
+${settings.company_name ? `Company Name: ${settings.company_name}\n` : ''}${settings.offer_summary ? `Offer Summary: ${settings.offer_summary}\n` : ''}Tone Guidelines: ${settings.tone_guidelines || DEFAULT_AI_SETTINGS.tone_guidelines}
+${bookingLink ? `Booking Link: ${bookingLink} (include it only when proposing a call)` : 'Booking Link: none. Do not invent one; suggest replying with times instead.'}
 Prospect Name: ${prospectFirstName || 'there'} (${leadEmail})
 Prospect Company: ${prospectCompany || 'their company'}
 Desired Tone: ${tone}
@@ -249,7 +284,7 @@ RULES:
             payload.temperature = 0.3;
             payload.max_tokens = 220;
           }
-          const response = await llmFetch({ feature: 'email.reply_draft', workspaceId })('https://api.openai.com/v1/chat/completions', {
+          const response = await emailLlmFetch({ feature: 'email.reply_draft', workspaceId })('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -274,29 +309,21 @@ RULES:
         promptTokens = data?.usage?.prompt_tokens ?? null;
         completionTokens = data?.usage?.completion_tokens ?? null;
       } else {
-        modelUsed = 'gemini-1.5-flash';
-        const response = await llmFetch({ feature: 'email.reply_draft', workspaceId })(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ role: 'user', parts: [{ text: prompt }] }],
-              generationConfig: { temperature: 0.3, maxOutputTokens: 200 },
-            }),
-          }
-        );
-
-        const data = await response.json();
-        suggestedBody = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+        const gem = await generateGeminiDraft(prompt, emailLlmFetch({ feature: 'email.reply_draft', workspaceId }));
+        suggestedBody = gem.text;
+        modelUsed = gem.model;
+        promptTokens = gem.promptTokens;
+        completionTokens = gem.completionTokens;
       }
 
       if (!suggestedBody) {
-        suggestedBody = `${greeting}\n\nThanks for reaching out! Do you have time for a quick 15-minute call this Thursday at 3 PM?`;
+        modelUsed = 'fallback-template-v1';
+        suggestedBody = `${greeting}\n\nThanks for getting back to me. Would you have 15 minutes this week to talk?${bookingLine}`;
       }
     } catch (llmErr) {
       console.warn('Draft generation LLM call failed, using template:', llmErr);
       modelUsed = 'fallback-template-v1';
-      suggestedBody = `${greeting}\n\nThanks for reaching out! Do you have 15 minutes later this week to connect?\n\nYou can grab a slot directly on my calendar: ${bookingLink}`;
+      suggestedBody = `${greeting}\n\nThanks for getting back to me. Would you have 15 minutes this week to talk?${bookingLine}`;
     }
   }
 
@@ -346,4 +373,110 @@ RULES:
   }
 
   return newDraft as AiReplyDraft;
+}
+
+
+/** Models whose drafts are canned text, never sent without a person reading them. */
+const TEMPLATE_MODELS = new Set(['mock-engine-v1', 'fallback-template-v1']);
+
+const URL_RE = /\bhttps?:\/\/[^\s<>"')]+|\bwww\.[^\s<>"')]+/gi;
+const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+
+/**
+ * Returns why the workspace autopilot must NOT send a draft on its own (it stays a
+ * pending draft in the Unibox), or null when every check passes.
+ */
+export function workspaceAutopilotBlocker(params: {
+  inboundBody: string | null | undefined;
+  draftBody: string | null | undefined;
+  draftModel: string | null | undefined;
+  bookingLink?: string | null;
+  leadEmail?: string | null;
+  senderEmail?: string | null;
+}): string | null {
+  const body = String(params.draftBody || '').trim();
+  if (!body) return 'empty_draft';
+  if (!params.draftModel || TEMPLATE_MODELS.has(params.draftModel)) return 'template_draft';
+  const injection = detectPromptInjectionAttempt(params.inboundBody);
+  if (injection.detected) return `prompt_injection:${injection.matchedRule}`;
+
+  const booking = safeBookingLink(params.bookingLink);
+  const bookingNorm = booking ? booking.replace(/\/+$/, '').toLowerCase() : null;
+  for (const raw of body.match(URL_RE) || []) {
+    const url = raw.replace(/[.,;:!?]+$/, '').replace(/\/+$/, '').toLowerCase();
+    if (!bookingNorm || url !== bookingNorm) return 'unexpected_link';
+  }
+  const allowedEmails = new Set(
+    [params.leadEmail, params.senderEmail].filter(Boolean).map((e) => String(e).toLowerCase())
+  );
+  for (const e of body.match(EMAIL_RE) || []) {
+    if (!allowedEmails.has(e.toLowerCase())) return 'unexpected_email_address';
+  }
+  if (/\[[^\]]{2,40}\]|\{\{[^}]*\}\}/.test(body)) return 'placeholder_left_in_draft';
+  if (body.length > 1500) return 'draft_too_long';
+  return null;
+}
+
+/** Random 4 to 9 minute pause so an automatic reply doesn't land seconds after theirs. */
+export function workspaceAutopilotSendAt(now: number = Date.now(), rand: () => number = Math.random): string {
+  const minutes = 4 + Math.floor(rand() * 6);
+  return new Date(now + minutes * 60_000).toISOString();
+}
+
+
+/**
+ * Gemini models for reply drafts, newest cheap model first. gemini-1.5-flash
+ * (used before) was shut down by Google, so Gemini-only workspaces silently got
+ * the canned template on every draft. REPLY_DRAFT_GEMINI_MODEL pins one.
+ */
+export function getDraftGeminiCandidates(): string[] {
+  const pinned = (process.env.REPLY_DRAFT_GEMINI_MODEL || '').trim();
+  const defaults = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+  if (/^gemini-[a-z0-9.-]+$/.test(pinned)) return [pinned, ...defaults.filter((m) => m !== pinned)];
+  return defaults;
+}
+
+type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+
+export async function generateGeminiDraft(
+  prompt: string,
+  fetchImpl: FetchLike
+): Promise<{ text: string; model: string; promptTokens: number | null; completionTokens: number | null }> {
+  const candidates = getDraftGeminiCandidates();
+  for (let i = 0; i < candidates.length; i++) {
+    const m = candidates[i];
+    const response = await fetchImpl(
+      `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${process.env.GEMINI_API_KEY}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        // No temperature: Gemini 3.5+ ignores it and later models reject it.
+        // Thinking stays at the default "minimal" level; the cap leaves room for it.
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { maxOutputTokens: 400 },
+        }),
+      }
+    );
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => '');
+      const isModelMissing = response.status === 404 || /not found|not supported|NOT_FOUND/i.test(errBody);
+      if (isModelMissing && i < candidates.length - 1) continue;
+      throw new Error(`Gemini API returned status ${response.status}`);
+    }
+    const data: any = await response.json();
+    const parts: any[] = data?.candidates?.[0]?.content?.parts || [];
+    const text = parts
+      .filter((p) => p && !p.thought && typeof p.text === 'string')
+      .map((p) => p.text)
+      .join('')
+      .trim();
+    return {
+      text,
+      model: m,
+      promptTokens: data?.usageMetadata?.promptTokenCount ?? null,
+      completionTokens: data?.usageMetadata?.candidatesTokenCount ?? null,
+    };
+  }
+  throw new Error('No Gemini draft model available');
 }

@@ -146,3 +146,56 @@ export function getAppOrigin(req?: OriginRequestLike): string {
 export function getAppBaseUrl(req?: OriginRequestLike): string {
   return getAppOrigin(req);
 }
+
+function isPrivateHostname(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
+  if (h === '::1' || h === '0.0.0.0') return true;
+  const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+}
+
+export interface PublicLinkBase {
+  /** Origin to put in links that people outside the app click (unsubscribe, open/click tracking). */
+  origin: string;
+  /** False when the origin is localhost or a private address that recipients can't open. */
+  reachable: boolean;
+  /** Plain explanation when not reachable, for logs and the health check. */
+  problem: string | null;
+}
+
+/**
+ * Base address for links inside sent emails. Background senders have no request,
+ * so this comes from APP_PUBLIC_URL (or the other configured URLs). Links to
+ * localhost only work on the sender's own machine, so recipients could never
+ * unsubscribe: callers in production must not send when `reachable` is false.
+ */
+export function getPublicLinkBase(): PublicLinkBase {
+  const origin = getAppOrigin();
+  let hostname = '';
+  let protocol = '';
+  try {
+    const u = new URL(origin);
+    hostname = u.hostname;
+    protocol = u.protocol;
+  } catch {
+    return { origin, reachable: false, problem: `APP_PUBLIC_URL is not a valid address: ${origin}` };
+  }
+  if (isPrivateHostname(hostname)) {
+    return {
+      origin,
+      reachable: false,
+      problem: `Email links would point to ${origin}, which recipients can't open. Set APP_PUBLIC_URL to your public https address (for example https://sales.scalepods.tech).`,
+    };
+  }
+  if (protocol !== 'https:') {
+    return { origin, reachable: false, problem: `Email links must use https, but APP_PUBLIC_URL resolves to ${origin}.` };
+  }
+  return { origin, reachable: true, problem: null };
+}
+
+export function isProductionRuntime(): boolean {
+  return process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production';
+}

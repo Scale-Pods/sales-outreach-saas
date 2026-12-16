@@ -3,13 +3,12 @@ import { exchangeCodeForTokens } from '@/lib/email/google';
 import { getAppOrigin } from '@/lib/email/app-url';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
-import { getActiveWorkspace } from '@/lib/email/workspace';
 import {
   decryptCredentialVault,
   encryptCredentialVault,
   getCurrentKeyVersion,
 } from '@/lib/email/crypto';
-import { verifyOAuthState } from '@/lib/email/google-auth';
+import { OAUTH_BIND_COOKIE, verifyOAuthState } from '@/lib/email/google-auth';
 import { checkCanAddEmailAccount } from '@/lib/email/quotas';
 import { getNewAccountSyncScopeDefault } from '@/lib/email/agent-audience';
 
@@ -37,36 +36,37 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    // 1. Resolve target userId and workspaceId securely via signed OAuth state OR active session
-    let targetUserId: string | null = null;
-    let targetWorkspaceId: string | null = null;
-
-    const verifiedState = verifyOAuthState(stateParam);
-    if (verifiedState) {
-      targetUserId = verifiedState.userId;
-      targetWorkspaceId = verifiedState.workspaceId;
-    }
-
-    if (!targetUserId || !targetWorkspaceId) {
-      try {
-        const { supabase, user } = await getSessionUser(request);
-        if (user) {
-          const workspace = await getActiveWorkspace(supabase, user);
-          targetUserId = user.id;
-          targetWorkspaceId = workspace.id;
-        }
-      } catch (_) {}
-    }
+    // 1. Resolve target userId and workspaceId ONLY from a signed state that was
+    //    started in this same browser (cookie binding). No session fallback: a callback
+    //    link crafted elsewhere must never attach someone else's mailbox to this workspace.
+    const browserBind = request.cookies.get(OAUTH_BIND_COOKIE)?.value ?? null;
+    const verifiedState = verifyOAuthState(stateParam, browserBind);
+    const targetUserId: string | null = verifiedState?.userId ?? null;
+    const targetWorkspaceId: string | null = verifiedState?.workspaceId ?? null;
 
     if (!targetUserId || !targetWorkspaceId) {
       return NextResponse.redirect(
         new URL(
           '/?auth_status=error&message=' +
-            encodeURIComponent('Authentication session expired before OAuth callback completed. Please sign in and reconnect.'),
+            encodeURIComponent('This Google connect link has expired or was started in another browser. Please start the connection again from Email Accounts.'),
           origin
         )
       );
     }
+
+    // The signed-in session (if any) must be the same user who started the flow.
+    try {
+      const { user } = await getSessionUser(request);
+      if (user && user.id !== targetUserId) {
+        return NextResponse.redirect(
+          new URL(
+            '/?auth_status=error&message=' +
+              encodeURIComponent('You are signed in as a different user than the one who started this connection. Please try again.'),
+            origin
+          )
+        );
+      }
+    } catch (_) {}
 
     // 2. Exchange authorization code for OAuth tokens & profile
     const { tokens, profile } = await exchangeCodeForTokens(code, request);

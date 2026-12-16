@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
-import { getActiveWorkspace } from '@/lib/email/workspace';
+import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
 import { ensureDefaultDeliverabilityAgent } from '@/lib/email/deliverability-agent';
 import { findOverlappingActiveReplyAgent } from '@/lib/email/reply-agent-engine';
 import {
@@ -162,6 +162,17 @@ export async function POST(request: NextRequest) {
     const agentType = body.agent_type === 'deliverability_agent' ? 'deliverability_agent' : 'reply_agent';
     const status = ['draft', 'active', 'paused'].includes(body.status) ? body.status : 'draft';
     const mode = body.mode === 'autopilot' ? 'autopilot' : 'review';
+    if (mode === 'autopilot') {
+      // Autopilot sends without a human check: owners and admins only.
+      const guard = await requireWorkspaceRole(
+        supabase,
+        workspace,
+        user.id,
+        ['owner', 'admin'],
+        'Turning on autopilot replies'
+      );
+      if (!guard.authorized) return guard.response;
+    }
     const campaignScope = body.campaign_scope === 'all' ? 'all' : 'selected';
     const campaignIds = Array.isArray(body.campaign_ids)
       ? body.campaign_ids.filter((id: any) => typeof id === 'string' && id.trim())

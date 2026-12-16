@@ -1,3 +1,4 @@
+import { parseDueAt } from '@/lib/email/crm-staleness';
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
@@ -41,6 +42,11 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'Deal not found' }, { status: 404 });
     }
 
+    const dueAt = parseDueAt(body.due_at);
+    if (dueAt === 'invalid') {
+      return NextResponse.json({ success: false, error: 'Due date is not a valid date' }, { status: 400 });
+    }
+
     const { data: task, error: insErr } = await admin
       .from('crm_tasks')
       .insert({
@@ -48,7 +54,7 @@ export async function POST(
         deal_id: deal.id,
         lead_id: deal.lead_id || null,
         title: title.slice(0, 240),
-        due_at: body.due_at || null,
+        due_at: dueAt ?? null,
         assigned_to_user_id: body.assigned_to_user_id || user.id,
         created_by_user_id: user.id,
       })
@@ -66,6 +72,12 @@ export async function POST(
       activity_type: 'task_created',
       summary: `Added follow-up task: "${task.title}"`,
     });
+    // Adding a task counts as activity, so the deal is no longer stale.
+    await admin
+      .from('crm_deals')
+      .update({ updated_at: new Date().toISOString() })
+      .eq('id', deal.id)
+      .eq('workspace_id', workspace.id);
 
     return NextResponse.json({ success: true, task }, { status: 201 });
   } catch (err: any) {
