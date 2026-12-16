@@ -47,8 +47,8 @@ async function runPipelineSimulation(opts: {
   const mockAdmin = {
     from() {
       return {
-        async insert(row: any) {
-          trackingInserts.push(row.destination_url);
+        async insert(rowOrRows: any) {
+          for (const row of Array.isArray(rowOrRows) ? rowOrRows : [rowOrRows]) trackingInserts.push(row.destination_url);
           return { error: null };
         },
       };

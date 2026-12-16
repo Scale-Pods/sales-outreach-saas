@@ -160,7 +160,9 @@ export async function rewriteHtmlLinksForTracking(
 
   if (matches.length === 0) return html;
 
-  let rewritten = html;
+  // Register every link in one insert. If the insert fails, send the original links:
+  // a rewritten link whose token was never saved would lead nowhere.
+  const planned: Array<{ fullMatch: string; newTag: string; row: Record<string, unknown> }> = [];
   for (const m of matches) {
     const rawUrl = m.url.trim();
     // Skip mailto, tel, anchors, and unsubscribe links
@@ -175,25 +177,35 @@ export async function rewriteHtmlLinksForTracking(
     ) {
       continue;
     }
-
     const clickToken = crypto.randomBytes(24).toString('base64url');
-    try {
-      await opts.admin.from('tracking_links').insert({
+    planned.push({
+      fullMatch: m.fullMatch,
+      newTag: `<a${m.before}href="${opts.baseUrl}/api/email/t/c/${clickToken}"${m.after}>`,
+      row: {
         token: clickToken,
         workspace_id: opts.workspaceId,
         campaign_id: opts.campaignId,
         campaign_lead_id: opts.campaignLeadId,
         type: 'click',
         destination_url: rawUrl,
-      });
-
-      const trackingUrl = `${opts.baseUrl}/api/email/t/c/${clickToken}`;
-      const newTag = `<a${m.before}href="${trackingUrl}"${m.after}>`;
-      rewritten = rewritten.replace(m.fullMatch, newTag);
-    } catch (err) {
-      console.warn('[tracking] failed to register click tracking link:', err);
-    }
+      },
+    });
   }
+  if (planned.length === 0) return html;
+
+  try {
+    const { error } = await opts.admin.from('tracking_links').insert(planned.map((p) => p.row));
+    if (error) {
+      console.warn('[tracking] failed to register click tracking links; sending original links:', error.message || error);
+      return html;
+    }
+  } catch (err) {
+    console.warn('[tracking] failed to register click tracking links; sending original links:', err);
+    return html;
+  }
+
+  let rewritten = html;
+  for (const p of planned) rewritten = rewritten.replace(p.fullMatch, p.newTag);
   return rewritten;
 }
 
@@ -377,6 +389,9 @@ export async function runDispatchPass(
 
   try {
     const admin = createAdminClient();
+    // Looked up once per pass, not once per email.
+    const workspaceAddressCache = new Map<string, Promise<string>>();
+    const trackingDomainCache = new Map<string, Promise<string | null>>();
 
     // 1. Quota Reset: Reset daily counts for email_accounts whose quota has expired
     let resetQuery = admin
@@ -1024,12 +1039,15 @@ export async function runDispatchPass(
         }
 
         // Resolve workspace physical_address for {{physical_address}} & optional CAN-SPAM footer
-        const { data: wsRow } = await admin
-          .from('workspaces')
-          .select('physical_address')
-          .eq('id', campaign.workspace_id)
-          .maybeSingle();
-        const workspacePhysicalAddress = String(wsRow?.physical_address || '').trim();
+        if (!workspaceAddressCache.has(campaign.workspace_id)) {
+          workspaceAddressCache.set(
+            campaign.workspace_id,
+            Promise.resolve(
+              admin.from('workspaces').select('physical_address').eq('id', campaign.workspace_id).maybeSingle()
+            ).then(({ data: wsRow }: any) => String(wsRow?.physical_address || '').trim())
+          );
+        }
+        const workspacePhysicalAddress = await workspaceAddressCache.get(campaign.workspace_id)!;
         const senderWithAddress = { ...selectedAccount, physical_address: workspacePhysicalAddress };
 
         // Compute per-recipient signed unsubscribe URL BEFORE rendering template safely
@@ -1073,17 +1091,24 @@ export async function runDispatchPass(
         let trackingBaseUrl = getAppUrl();
         if (selectedAccount.custom_tracking_domain_id) {
           try {
-            const { data: ctd } = await admin
-              .from('custom_tracking_domains')
-              .select('domain, status')
-              .eq('id', selectedAccount.custom_tracking_domain_id)
-              .eq('workspace_id', campaign.workspace_id)
-              .maybeSingle();
-
-            if (ctd && ctd.status === 'verified') {
-              trackingBaseUrl = `https://${ctd.domain}`;
+            const ctdKey = `${campaign.workspace_id}:${selectedAccount.custom_tracking_domain_id}`;
+            if (!trackingDomainCache.has(ctdKey)) {
+              trackingDomainCache.set(
+                ctdKey,
+                Promise.resolve(
+                  admin
+                    .from('custom_tracking_domains')
+                    .select('domain, status')
+                    .eq('id', selectedAccount.custom_tracking_domain_id)
+                    .eq('workspace_id', campaign.workspace_id)
+                    .maybeSingle()
+                ).then(({ data: ctd }: any) => (ctd && ctd.status === 'verified' ? `https://${ctd.domain}` : null))
+              );
             }
+            const verifiedBase = await trackingDomainCache.get(ctdKey)!;
+            if (verifiedBase) trackingBaseUrl = verifiedBase;
           } catch (ctdErr) {
+            trackingDomainCache.delete(`${campaign.workspace_id}:${selectedAccount.custom_tracking_domain_id}`);
             console.warn('[tracking] error resolving custom tracking domain:', ctdErr);
           }
         }
@@ -1114,13 +1139,15 @@ export async function runDispatchPass(
         if (trackingFlags.applyOpenTracking) {
           try {
             const openToken = crypto.randomBytes(24).toString('base64url');
-            await admin.from('tracking_links').insert({
+            const { error: openInsertErr } = await admin.from('tracking_links').insert({
               token: openToken,
               workspace_id: campaign.workspace_id,
               campaign_id: campaign.id,
               campaign_lead_id: claimedLead.id,
               type: 'open',
             });
+            // No saved token, no pixel: an unregistered pixel would only 404.
+            if (openInsertErr) throw new Error(openInsertErr.message || 'tracking link insert failed');
             const openPixel = `<img src="${trackingBaseUrl}/api/email/t/o/${openToken}" width="1" height="1" alt="" style="display:none;" />`;
             body = `${body}${openPixel}`;
           } catch (openErr) {
