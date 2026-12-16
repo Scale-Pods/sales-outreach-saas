@@ -24,6 +24,20 @@ export const EMAIL_HELP = {
   won: 'Leads from this campaign marked as Won (a closed deal).',
   deltaVsPrevious:
     'Change compared with the same-length period just before the dates you picked.',
+  mailboxProvider: 'Who hosts this mailbox, for example Google or Microsoft.',
+  mailboxEsp:
+    'The email service that actually sends for this mailbox. Sending Gmail users from Google, and Outlook users from Microsoft, tends to land better.',
+  dnsHealth:
+    'Whether your domain has the SPF, DKIM and DMARC records that prove your emails are really from you. Missing records send emails to spam.',
+  dkimSelector:
+    'The name of the DKIM record on your domain that signs this mailbox\'s emails. You only need it when checking your DNS settings.',
+  trackingDomain:
+    'Your own web address used for open and click tracking. Using your own domain, instead of a shared one, keeps tracked emails out of spam.',
+  dailyLimit:
+    'The most emails this mailbox sends in a day, across all campaigns. Keep new mailboxes low (about 20 to 30) and raise slowly.',
+  sentToday: 'Emails this mailbox has sent today, out of its daily limit.',
+  mailboxStatus:
+    'Whether the mailbox is connected and sending. If it says it needs reconnecting, sign in to it again so campaigns can keep using it.',
 } as const;
 
 export type EmailHelpKey = keyof typeof EMAIL_HELP;

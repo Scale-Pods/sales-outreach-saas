@@ -37,6 +37,7 @@ import {
   Eye,
   EyeOff,
 } from 'lucide-react';
+import { EMAIL_HELP } from '@/lib/email/help-glossary';
 import { Checkbox, Select, ScalePodsTooltip, InfoTooltip, InfoHoverCard, ConfirmDialog, SkeletonBlock } from '@/components/email/ui';
 import { toast } from 'sonner';
 import { emitEmailSetupRefresh } from '@/lib/email/guide/guide-bus';
@@ -1034,14 +1035,54 @@ export function SupabaseEmailAccountsView({
             <thead>
               <tr className="border-b border-line text-[11.5px] font-medium text-fg-3 bg-canvas/60 r whitespace-nowrap">
                 <th className="py-3 pl-3 pr-2 whitespace-nowrap">Email</th>
-                <th className="py-3 px-2 whitespace-nowrap">Provider</th>
-                <th className="py-3 px-2 whitespace-nowrap">ESP</th>
-                <th className="py-3 px-2 whitespace-nowrap">DNS Health</th>
-                <th className="py-3 px-2 whitespace-nowrap">DKIM Selector</th>
-                <th className="py-3 px-2 whitespace-nowrap min-w-[115px]">Tracking Domain</th>
-                <th className="py-3 px-2 whitespace-nowrap">Daily Limit</th>
-                <th className="py-3 px-2 whitespace-nowrap">Sent</th>
-                <th className="py-3 px-2 whitespace-nowrap">Status</th>
+                <th className="py-3 px-2 whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1">
+                    Provider
+                    <InfoTooltip label="About provider" content={EMAIL_HELP.mailboxProvider} side="bottom" />
+                  </span>
+                </th>
+                <th className="py-3 px-2 whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1">
+                    ESP
+                    <InfoTooltip label="About esp" content={EMAIL_HELP.mailboxEsp} side="bottom" />
+                  </span>
+                </th>
+                <th className="py-3 px-2 whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1">
+                    DNS Health
+                    <InfoTooltip label="About dns health" content={EMAIL_HELP.dnsHealth} side="bottom" />
+                  </span>
+                </th>
+                <th className="py-3 px-2 whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1">
+                    DKIM Selector
+                    <InfoTooltip label="About dkim selector" content={EMAIL_HELP.dkimSelector} side="bottom" />
+                  </span>
+                </th>
+                <th className="py-3 px-2 whitespace-nowrap min-w-[115px]">
+                  <span className="inline-flex items-center gap-1">
+                    Tracking Domain
+                    <InfoTooltip label="About tracking domain" content={EMAIL_HELP.trackingDomain} side="bottom" />
+                  </span>
+                </th>
+                <th className="py-3 px-2 whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1">
+                    Daily Limit
+                    <InfoTooltip label="About daily limit" content={EMAIL_HELP.dailyLimit} side="bottom" />
+                  </span>
+                </th>
+                <th className="py-3 px-2 whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1">
+                    Sent today
+                    <InfoTooltip label="About sent today" content={EMAIL_HELP.sentToday} side="bottom" />
+                  </span>
+                </th>
+                <th className="py-3 px-2 whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1">
+                    Status
+                    <InfoTooltip label="About status" content={EMAIL_HELP.mailboxStatus} side="bottom" />
+                  </span>
+                </th>
                 <th className="py-3 pl-2 pr-3 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
