@@ -2,8 +2,8 @@ import { rangeFilter, type ServerRange } from "@/lib/date-range";
 import { db, eq } from "@/lib/supabase/admin";
 
 /**
- * Home dashboard numbers, shared by the customer's own dashboard (app/api/dashboard/overview) and the
- * admin console's "View as customer", so support sees exactly the numbers the customer sees.
+ * Home dashboard numbers for the customer's own dashboard (app/api/dashboard/overview). A developer who
+ * enters the workspace from the developer portal sees these same numbers.
  *
  * Email numbers follow the email Reports page (app/api/email/reports/outreach): emails sent and replies
  * from `messages`, leads contacted / replied / bounced / unsubscribed from `campaign_leads`, opens and

@@ -128,14 +128,48 @@ async function main() {
 
   await assert.rejects(runAdminFix(fdb, WS, 'campaign.activate' as any, 'c-paused', { now }), (e: any) => e.code === 'UNKNOWN_FIX');
   assert.ok(!isAdminFixAction('campaign.activate'));
-  assert.ok(!isAdminFixAction('inbox.resume'));
 
-  // Nothing in the fix list turns sending on.
+  // Developer fixes added 17 Dec: turn an inbox back on, pause a campaign.
+  const r = await runAdminFix(fdb, WS, 'inbox.resume', 'a-error', { now });
+  assert.equal(r.changed, true, 'paused inbox turns back on');
+  assert.equal((r.after as any).is_active, true);
+  assert.equal((r.after as any).pause_reason, null);
+  assert.equal((await runAdminFix(fdb, WS, 'inbox.resume', 'a-error', { now })).changed, false, 'second resume is a no-op');
+  await fdb.from('email_accounts').update({ is_active: false }).eq('id', 'a-reconnect');
+  await assert.rejects(runAdminFix(fdb, WS, 'inbox.resume', 'a-reconnect', { now }), (e: any) => e.code === 'NEEDS_RECONNECT', 'never turns on an inbox that needs reconnecting');
+  await assert.rejects(runAdminFix(fdb, WS, 'inbox.resume', 'a-other', { now }), (e: any) => e.status === 404);
+  const cp = await runAdminFix(fdb, WS, 'campaign.pause', 'c-noinbox', { now });
+  assert.equal(cp.changed, true);
+  assert.equal((cp.after as any).status, 'paused');
+  assert.equal((await runAdminFix(fdb, WS, 'campaign.pause', 'c-paused', { now })).changed, false, 'already paused is a no-op');
+  await fdb.from('campaigns').update({ status: 'active' }).eq('id', 'c-noinbox');
+  assert.ok(d.findings.find((f) => f.id === 'campaign.no_inbox.c-noinbox')!.fixes.some((fx) => fx.action === 'campaign.pause'), 'no-inbox finding offers a pause');
+
+  // Nothing in the fix list launches a campaign or touches the send queue.
   const camp = (await rows('campaigns')).data;
   assert.equal(camp.find((r: any) => r.id === 'c-paused').status, 'paused');
   const leads = (await rows('campaign_leads')).data;
   assert.deepEqual(leads.map((l: any) => l.status), ['pending', 'pending', 'queued', 'queued'], 'fixes never touch the send queue');
-  assert.deepEqual([...ADMIN_FIX_ACTIONS].sort(), ['inbox.clear_error', 'inbox.pause', 'verification.retry', 'webhook.pause']);
+  assert.deepEqual([...ADMIN_FIX_ACTIONS].sort(), ['campaign.pause', 'inbox.clear_error', 'inbox.pause', 'inbox.resume', 'lead.requeue', 'verification.retry', 'webhook.pause']);
+
+  // lead.requeue: one lead back in line, finished leads untouched, other workspaces untouched.
+  const ldb = createFakeSupabase({
+    campaign_leads: [
+      { id: 'lf', workspace_id: WS, campaign_id: 'c-ok', status: 'failed', retry_count: 3, last_error: 'SMTP 550', dispatch_lock_until: null, next_send_at: null },
+      { id: 'lq', workspace_id: WS, campaign_id: 'c-ok', status: 'queued', retry_count: 0, dispatch_lock_until: ago(2 * H), next_send_at: ago(3 * H) },
+      { id: 'ls', workspace_id: WS, campaign_id: 'c-ok', status: 'sent' },
+      { id: 'lo', workspace_id: OTHER, campaign_id: 'cx', status: 'failed' },
+    ],
+  });
+  const lf = await runAdminFix(ldb, WS, 'lead.requeue', 'lf', { now });
+  assert.equal((lf.after as any).status, 'pending');
+  assert.equal((lf.after as any).retry_count, 0);
+  assert.equal((lf.after as any).last_error, null);
+  assert.equal((lf.after as any).next_send_at, now.toISOString());
+  const lq = await runAdminFix(ldb, WS, 'lead.requeue', 'lq', { now });
+  assert.equal((lq.after as any).dispatch_lock_until, null);
+  await assert.rejects(runAdminFix(ldb, WS, 'lead.requeue', 'ls', { now }), (e: any) => e.code === 'LEAD_DONE', 'a sent lead is not resent');
+  await assert.rejects(runAdminFix(ldb, WS, 'lead.requeue', 'lo', { now }), (e: any) => e.status === 404);
 
   // Permissions: read-only support and billing cannot apply fixes.
   assert.ok(roleHasAdminPermission('support_write', 'support.fix'));

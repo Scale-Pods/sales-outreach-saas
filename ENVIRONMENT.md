@@ -24,6 +24,7 @@ Every key must have a value before you import (Vercel rejects empty values and d
 | `NEXT_PUBLIC_APP_URL` | Already set | Same address. Used in email tracking links, unsubscribe links, team invites and Google sign-in. | Same value as `APP_PUBLIC_URL`. |
 | `JWT_SECRET` | Already set | Signs everyone's login session. | Generated. Keep it fixed: changing it signs everyone out. |
 | `PLATFORM_ADMIN_EMAILS` | Already set | Logins that can open the Developer admin console. | Comma-separated emails. |
+| `ADMIN_STEP_UP_MFA` | Optional | Set to `on` to ask for a fresh authenticator code before each admin fix. Off by default: the code at sign-in is enough. | `on` or unset. |
 
 ## Supabase (one project for voice and email)
 

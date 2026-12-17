@@ -5,6 +5,9 @@ import { withAdminAction } from '@/lib/email/admin/withAdminAction';
 import { fetchAllRows } from '@/lib/email/chunked-supabase';
 import { rowSpendUsd } from '@/lib/email/ai-budget';
 import { CREDITS_PER_USD, getCreditMarkup } from '@/lib/credits/pricing';
+import { CreditAdjustError, adjustWorkspaceCredits, parseCreditChange } from '@/lib/email/admin/credit-adjust';
+import { recordAuditLog } from '@/lib/email/audit-log';
+import { requireTicketAndReason } from '@/lib/email/support-attachments';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +19,7 @@ const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
 /** What a ledger row was for, in a word or two, for grouping. */
 export function ledgerBucket(row: any): string {
+  if (String(row.idempotency_key || '').startsWith('admin_adjust:')) return Number(row.credits_delta || 0) >= 0 ? 'admin.added' : 'admin.adjustment';
   if (row.feature) return String(row.feature);
   if (row.model === 'reoon-power') return 'email.verification';
   if (row.tier === 'metered_agent' || row.tier === 'free_chat') return 'copilot';
@@ -149,6 +153,87 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
           })),
       };
       return { workspaceId: id, result };
+    }
+  );
+}
+
+/**
+ * Admin: add (positive amount) or remove (negative amount) a workspace's AI credits.
+ * Body: { amount: number, note?: string, requestId?: string, ticketId?, reason? }
+ * Logged in the admin audit log, the workspace's activity log and its credit history.
+ */
+export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const { id } = await context.params;
+  const validId = isValidUuid(id);
+
+  return withAdminAction(
+    {
+      perm: 'billing.override',
+      action: 'admin.workspace.credits.adjust',
+      workspaceId: validId ? id : null,
+      stepUp: true,
+      req: request,
+    },
+    async (_opsDb, publicDb, adminCtx) => {
+      if (!validId) throw new AdminAuthError(400, 'INVALID_WORKSPACE_ID', 'Invalid workspace ID format');
+      let body: Record<string, any> = {};
+      try {
+        body = await request.json();
+      } catch {
+        throw new AdminAuthError(400, 'INVALID_JSON', 'Invalid JSON payload');
+      }
+      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : '';
+      const { ticketId } = requireTicketAndReason(body);
+      const reason = note || (typeof body.reason === 'string' && body.reason.trim()) || 'Credit adjustment';
+      // The browser sends one id per click, so a double submit can't change credits twice.
+      const requestId =
+        typeof body.requestId === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.requestId) ? body.requestId : crypto.randomUUID();
+
+      const { data: beforePool } = await publicDb
+        .from('workspace_ai_credits')
+        .select('balance, reserved')
+        .eq('workspace_id', id)
+        .maybeSingle();
+
+      let out;
+      try {
+        const amount = parseCreditChange(body.amount);
+        out = await adjustWorkspaceCredits(publicDb as any, id, amount, `${id}:${requestId}`);
+      } catch (err) {
+        if (err instanceof CreditAdjustError) throw new AdminAuthError(err.status, err.code, err.message);
+        throw err;
+      }
+
+      if (!out.idempotent) {
+        await recordAuditLog({
+          workspaceId: id,
+          actorUserId: null,
+          actorEmail: adminCtx.email,
+          action: out.delta > 0 ? 'credits.added_by_admin' : 'credits.removed_by_admin',
+          resourceType: 'ai_credits',
+          resourceId: out.ledgerId,
+          affectedCount: Math.abs(out.delta),
+          request,
+          metadata: { credits: out.delta, note: note || null, ticket_id: ticketId, by_scalepods_admin: true },
+        });
+      }
+
+      const verb = out.delta > 0 ? 'Added' : 'Removed';
+      return {
+        workspaceId: id,
+        ticketId,
+        reason,
+        before: { balance: beforePool?.balance ?? null, reserved: beforePool?.reserved ?? null },
+        after: { credits: out.delta, balance: out.balance, available: out.available, ledger_id: out.ledgerId, note: note || null },
+        result: {
+          message: out.idempotent
+            ? 'That change was already applied.'
+            : `${verb} ${Math.abs(out.delta).toLocaleString()} credits. Available now: ${out.available?.toLocaleString() ?? 'unknown'}.`,
+          credits: out.delta,
+          balance: out.balance,
+          available: out.available,
+        },
+      };
     }
   );
 }

@@ -26,11 +26,16 @@ export async function GET(request: NextRequest) {
         .order('updated_at', { ascending: false })
         .limit(150);
 
+      // Tickets still waiting on the team always show, however old; the date range only trims resolved ones.
       const range = readRange(request.nextUrl.searchParams);
-      if (range.from) query = query.gte('updated_at', range.from);
-      if (range.to) query = query.lte('updated_at', range.to);
-      if (statusFilter && statusFilter !== 'all') {
-        query = query.eq('status', statusFilter);
+      const onlyStatus = statusFilter && statusFilter !== 'all' ? statusFilter : '';
+      if (onlyStatus) query = query.eq('status', onlyStatus);
+      if (!onlyStatus) {
+        if (range.from) query = query.or(`status.neq.resolved,updated_at.gte.${range.from}`);
+        if (range.to) query = query.or(`status.neq.resolved,updated_at.lte.${range.to}`);
+      } else if (onlyStatus === 'resolved') {
+        if (range.from) query = query.gte('updated_at', range.from);
+        if (range.to) query = query.lte('updated_at', range.to);
       }
 
       const [ticketsRes, openCountRes, workspacesRes] = await Promise.all([

@@ -3,18 +3,17 @@
 import { useEffect } from "react";
 import { AlertOctagon, Home, RotateCcw } from "lucide-react";
 import { ErrorScreen } from "@/components/platform/error-screen";
-import { reportClientError } from "@/lib/email/client-telemetry";
+import { isStaleBuildError, reloadOnceForStaleBuild, reportClientError } from "@/lib/email/client-telemetry";
 
 /** A public page crashed while rendering (dashboard pages have their own: app/dashboard/error.tsx). */
 export default function AppError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
     useEffect(() => {
         console.error("[page error]", error);
         reportClientError(error, { boundary: "app/error.tsx", errorCode: "APP_ERROR_BOUNDARY" });
+        reloadOnceForStaleBuild(error); // an old tab after a deploy: one fresh load fixes it
     }, [error]);
     const offline = typeof navigator !== "undefined" && navigator.onLine === false;
-    const chunk = /Loading chunk|ChunkLoadError|Failed to fetch dynamically imported module|is not a function/i.test(
-        error.message || ""
-    );
+    const chunk = isStaleBuildError(error);
     return (
         <ErrorScreen
             code={offline ? undefined : "500"}

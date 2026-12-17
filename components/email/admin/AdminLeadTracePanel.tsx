@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Check, Copy, Loader2, Search } from 'lucide-react';
+import { Check, Copy, Loader2, Pause, Play, RotateCcw, Search } from 'lucide-react';
 import type { LeadTrace, TraceState } from '@/lib/email/admin/lead-trace';
 
 const STATE_STYLE: Record<TraceState, { label: string; cls: string }> = {
@@ -20,8 +20,8 @@ function when(iso: string | null | undefined) {
 }
 
 /**
- * Support answer to "why didn't my lead get the email?". Read only; the lookup is audit logged with
- * a masked address.
+ * Support answer to "why didn't my lead get the email?". The lookup is audit logged with a masked
+ * address. Each campaign row offers the fixes that fit: retry the lead now, pause or resume the campaign.
  */
 export function AdminLeadTracePanel({
   workspaceId,
@@ -35,6 +35,30 @@ export function AdminLeadTracePanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  /** One audited change, then trace again so the row shows the new state. */
+  const act = async (key: string, url: string, body: Record<string, unknown>, label: string) => {
+    try {
+      setBusy(key);
+      setNotice(null);
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...getAuditMeta(label), ...body }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) throw new Error(json.error || `${label} failed (${res.status})`);
+      setNotice({ ok: true, text: json.fix?.message || json.message || `${label}: done` });
+      await run();
+    } catch (err: any) {
+      setNotice({ ok: false, text: err?.message || `${label} failed` });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const base = `/api/email/admin/workspaces/${encodeURIComponent(workspaceId)}`;
 
   const run = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -100,6 +124,11 @@ export function AdminLeadTracePanel({
               The email engine last ran {trace.engine.lastTickAt ? when(trace.engine.lastTickAt) : 'at an unknown time'}, so nothing is sending right now.
             </div>
           )}
+          {notice && (
+            <div className={`text-[11px] rounded-lg px-3 py-2 border break-words ${notice.ok ? 'bg-success/10 border-success/20 text-success' : 'bg-danger/10 border-danger/20 text-danger'}`}>
+              {notice.text}
+            </div>
+          )}
           {trace.suppressed && (
             <div className="text-[11px] rounded-lg px-3 py-2 border bg-warning/10 border-warning/20 text-warning break-words">
               On the do-not-contact list as &quot;{trace.suppressed.value}&quot;{trace.suppressed.at ? ` since ${when(trace.suppressed.at)}` : ''}.
@@ -150,6 +179,43 @@ export function AdminLeadTracePanel({
                       {copied === en.campaignLeadId ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
                       {copied === en.campaignLeadId ? 'Copied' : 'Copy message'}
                     </button>
+                    {['failed', 'queued', 'pending'].includes(en.leadStatus) && (
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() =>
+                          act(`retry:${en.campaignLeadId}`, `${base}/fix`, { action: 'lead.requeue', targetId: en.campaignLeadId }, 'Retry this lead now')
+                        }
+                        className="ml-1.5 inline-flex items-center gap-1 px-2 py-1 rounded-md bg-surface-2 hover:bg-tint/[0.06] border border-tint/[0.08] text-[11px] text-fg disabled:opacity-50"
+                      >
+                        {busy === `retry:${en.campaignLeadId}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCcw className="w-3 h-3" />}
+                        {en.leadStatus === 'pending' ? 'Send next' : 'Retry now'}
+                      </button>
+                    )}
+                    {en.campaignStatus === 'active' ? (
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => act(`pause:${en.campaignId}`, `${base}/fix`, { action: 'campaign.pause', targetId: en.campaignId }, `Pause campaign ${en.campaignName}`)}
+                        className="ml-1.5 inline-flex items-center gap-1 px-2 py-1 rounded-md bg-warning/10 hover:bg-warning/20 border border-warning/20 text-[11px] text-warning disabled:opacity-50"
+                      >
+                        {busy === `pause:${en.campaignId}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <Pause className="w-3 h-3" />}
+                        Pause campaign
+                      </button>
+                    ) : (en.campaignStatus === 'paused' || en.campaignStatus === 'draft') ? (
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => {
+                          if (!window.confirm(`Start sending "${en.campaignName}" for this customer now?`)) return;
+                          act(`start:${en.campaignId}`, `${base}/campaigns/${encodeURIComponent(en.campaignId)}/start`, {}, `Start campaign ${en.campaignName}`);
+                        }}
+                        className="ml-1.5 inline-flex items-center gap-1 px-2 py-1 rounded-md bg-success/10 hover:bg-success/20 border border-success/20 text-[11px] text-success disabled:opacity-50"
+                      >
+                        {busy === `start:${en.campaignId}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
+                        {en.campaignStatus === 'paused' ? 'Resume campaign' : 'Start campaign'}
+                      </button>
+                    ) : null}
                     {en.timeline.length > 0 && (
                       <ol className="border-l border-tint/[0.08] ml-1 pl-3 space-y-1">
                         {en.timeline.map((ev, i) => (

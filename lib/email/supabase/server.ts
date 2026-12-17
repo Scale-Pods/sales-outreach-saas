@@ -4,6 +4,8 @@ import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { User, SupabaseClient } from '@supabase/supabase-js';
 import { seedWorkspaceUserCache } from '@/lib/email/workspace-users';
+import { createAdminClient } from '@/lib/email/supabase/admin';
+import { developerViewForEmail, logDeveloperChange, type DeveloperView } from '@/lib/email/developer-view';
 
 function buildUserFromClaims(claims: Record<string, any> | null | undefined): User | null {
   const sub = typeof claims?.sub === 'string' ? claims.sub : '';
@@ -121,6 +123,30 @@ export interface SessionUserOptions {
  * avoiding per-request `GET /auth/v1/user` network hops.
  */
 export async function getSessionUser(
+  request?: Request,
+  options: SessionUserOptions = {}
+): Promise<{
+  supabase: SupabaseClient;
+  user: User | null;
+  developerView?: DeveloperView | null;
+}> {
+  const found = await resolveSessionUser(request, options);
+  if (!found.user) return found;
+  // A platform admin inside a client's workspace (developer portal → Enter workspace): routes get a server
+  // client so row-level security doesn't hide the client's rows. getActiveWorkspace pins the workspace.
+  const developerView = await developerViewForEmail(found.user.email, request);
+  if (!developerView) return found;
+  let supabase: SupabaseClient = found.supabase;
+  try {
+    supabase = createAdminClient();
+  } catch {
+    return found;
+  }
+  await logDeveloperChange(developerView, request, supabase);
+  return { supabase, user: found.user, developerView };
+}
+
+async function resolveSessionUser(
   request?: Request,
   options: SessionUserOptions = {}
 ): Promise<{

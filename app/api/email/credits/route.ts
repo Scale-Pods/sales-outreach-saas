@@ -21,6 +21,9 @@ const FEATURE_LABELS: Record<string, string> = {
 };
 
 function labelFor(row: any): string {
+  if (row.feature === 'admin.adjustment' || String(row.idempotency_key || '').startsWith('admin_adjust:')) {
+    return 'Adjusted by ScalePods support';
+  }
   if (row.feature && FEATURE_LABELS[row.feature]) return FEATURE_LABELS[row.feature];
   if (row.model === 'reoon-power') return 'Email verification';
   if (row.tier === 'monthly_reset') return 'Monthly credits';

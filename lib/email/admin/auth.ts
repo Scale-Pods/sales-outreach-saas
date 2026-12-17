@@ -181,7 +181,9 @@ export async function requirePlatformAdmin(
 
   // 4. Optional <15 minute TOTP step-up verification check
   const totpVerifiedAtMs = getLatestTotpTimestampMs(claims?.amr);
-  if (options.stepUp) {
+  // Off by default for the small team: the authenticator at sign-in (aal2, checked above) is enough.
+  // Set ADMIN_STEP_UP_MFA=on to ask for a fresh code (<15 minutes) before write actions again.
+  if (options.stepUp && process.env.ADMIN_STEP_UP_MFA === 'on') {
     if (!totpVerifiedAtMs || Date.now() - totpVerifiedAtMs >= STEP_UP_MAX_AGE_MS) {
       throw new AdminAuthError(
         403,

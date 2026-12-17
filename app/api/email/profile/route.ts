@@ -78,7 +78,7 @@ export async function GET(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
-    const { supabase, user } = await getSessionUser(request);
+    const { supabase, user, developerView } = await getSessionUser(request);
     if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
@@ -146,7 +146,7 @@ export async function PATCH(request: NextRequest) {
         .maybeSingle();
 
       const canEditWorkspace =
-        workspace.owner_id === user.id || memberRow?.role === 'owner' || memberRow?.role === 'admin';
+        !!developerView || workspace.owner_id === user.id || memberRow?.role === 'owner' || memberRow?.role === 'admin';
       if (!canEditWorkspace) {
         return NextResponse.json(
           { success: false, error: 'Only workspace owners or admins can update workspace settings.' },
