@@ -19,6 +19,7 @@ import {
   History,
   Inbox,
   Loader2,
+  LogIn,
   Mail,
   Phone,
   RefreshCw,
@@ -34,7 +35,7 @@ import {
 import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
 import { AdminAiCreditsPanel } from './AdminAiCreditsPanel';
 import { AdminDiagnosePanel } from './AdminDiagnosePanel';
-import { AdminCustomerViewPanel } from './AdminCustomerViewPanel';
+import { enterWorkspace } from '@/components/admin/portal/kit';
 import { AdminLeadTracePanel } from './AdminLeadTracePanel';
 import type {
   ChannelDiagnosticAccount,
@@ -52,7 +53,7 @@ const AdminStepUpModal = dynamic(
   { ssr: false }
 );
 
-type InspectorTab = 'diagnose' | 'customer' | 'trace' | 'errors' | 'dispatch' | 'inboxes' | 'billing' | 'credits' | 'history' | 'leads';
+type InspectorTab = 'diagnose' | 'trace' | 'errors' | 'dispatch' | 'inboxes' | 'billing' | 'credits' | 'history' | 'leads';
 
 interface InspectorPayload {
   workspace: {
@@ -163,7 +164,7 @@ export function AdminWorkspaceInspector({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const t = new URLSearchParams(window.location.search).get('tab');
-    if (t && ['diagnose', 'customer', 'trace', 'errors', 'dispatch', 'inboxes', 'billing', 'credits', 'history', 'leads'].includes(t)) {
+    if (t && ['diagnose', 'trace', 'errors', 'dispatch', 'inboxes', 'billing', 'credits', 'history', 'leads'].includes(t)) {
       setTab(t as InspectorTab);
     }
   }, []);
@@ -441,7 +442,6 @@ export function AdminWorkspaceInspector({
 
   const tabs: Array<{ id: InspectorTab; label: string; icon: React.ComponentType<any> }> = [
     { id: 'diagnose', label: 'Diagnose', icon: Stethoscope },
-    { id: 'customer', label: 'View as customer', icon: Eye },
     { id: 'trace', label: 'Trace a lead', icon: Route },
     { id: 'errors', label: `Errors & Bugs (${errorEvents.length})`, icon: AlertOctagon },
     { id: 'dispatch', label: 'Campaigns & Queue', icon: Send },
@@ -497,6 +497,15 @@ export function AdminWorkspaceInspector({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => enterWorkspace({ id: ws.id, name: ws.name }, '/dashboard/email')}
+              title="Open the app as this client: voice and email pages, editable, every change logged"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-brand text-white hover:bg-brand/90 text-xs font-semibold"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              Enter workspace
+            </button>
             <input
               type="text"
               value={ticketInput}
@@ -560,7 +569,6 @@ export function AdminWorkspaceInspector({
         />
       )}
 
-      {tab === 'customer' && <AdminCustomerViewPanel workspaceId={workspaceId} getAuditMeta={getAuditMeta} />}
       {tab === 'trace' && <AdminLeadTracePanel workspaceId={workspaceId} getAuditMeta={getAuditMeta} />}
 
       {/* Tab 0: Errors & Bugs */}
