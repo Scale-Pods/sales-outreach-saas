@@ -12,7 +12,18 @@ import crypto from 'node:crypto';
 import { getUnsubscribeSecret } from '../config';
 import { maskEmail } from './mask';
 
-export const CUSTOMER_VIEW_TTL_MS = 30 * 60 * 1000;
+/** How long a view lasts. The clock starts when the admin opens the view, not when the ticket was created. */
+export const CUSTOMER_VIEW_DURATION_MINUTES = [30, 60, 120, 240] as const;
+export const CUSTOMER_VIEW_DEFAULT_MINUTES = 60;
+export const CUSTOMER_VIEW_TTL_MS = CUSTOMER_VIEW_DEFAULT_MINUTES * 60 * 1000;
+/** A view can be extended, but never past this long after it was first opened; after that, open a new one. */
+export const CUSTOMER_VIEW_MAX_SESSION_MS = 8 * 60 * 60 * 1000;
+
+/** Accepts only the offered lengths; anything else falls back to the default. */
+export function customerViewMinutes(input: unknown): number {
+  const n = typeof input === 'string' ? Number(input) : input;
+  return (CUSTOMER_VIEW_DURATION_MINUTES as readonly number[]).includes(n as number) ? (n as number) : CUSTOMER_VIEW_DEFAULT_MINUTES;
+}
 const TOKEN_VERSION = 'cv1';
 const TOKEN_CONTEXT = 'admin-customer-view.v1';
 
@@ -22,6 +33,7 @@ interface TokenPayload {
   w: string; // workspace id
   s: string; // view session id
   exp: number; // epoch ms
+  o?: number; // epoch ms the view was first opened (caps extensions)
 }
 
 function signingSecret(): string {
@@ -39,18 +51,22 @@ export function createCustomerViewToken(params: {
   nowMs?: number;
   ttlMs?: number;
   secret?: string;
-}): { token: string; sessionId: string; expiresAt: string } {
+  /** Extending an existing view: keep its session id and first-opened time. */
+  sessionId?: string;
+  openedAtMs?: number;
+}): { token: string; sessionId: string; expiresAt: string; openedAt: string } {
   const nowMs = params.nowMs ?? Date.now();
-  const exp = nowMs + (params.ttlMs ?? CUSTOMER_VIEW_TTL_MS);
-  const sessionId = crypto.randomUUID();
-  const payload: TokenPayload = { v: TOKEN_VERSION, a: params.adminUserId, w: params.workspaceId, s: sessionId, exp };
+  const openedAtMs = params.openedAtMs ?? nowMs;
+  const exp = Math.min(nowMs + (params.ttlMs ?? CUSTOMER_VIEW_TTL_MS), openedAtMs + CUSTOMER_VIEW_MAX_SESSION_MS);
+  const sessionId = params.sessionId ?? crypto.randomUUID();
+  const payload: TokenPayload = { v: TOKEN_VERSION, a: params.adminUserId, w: params.workspaceId, s: sessionId, exp, o: openedAtMs };
   const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const token = `${payloadB64}.${sign(payloadB64, params.secret ?? signingSecret())}`;
-  return { token, sessionId, expiresAt: new Date(exp).toISOString() };
+  return { token, sessionId, expiresAt: new Date(exp).toISOString(), openedAt: new Date(openedAtMs).toISOString() };
 }
 
 export type CustomerViewTokenCheck =
-  | { ok: true; sessionId: string; expiresAt: string }
+  | { ok: true; sessionId: string; expiresAt: string; expiresAtMs: number; openedAtMs: number }
   | { ok: false; code: 'INVALID' | 'EXPIRED' | 'WRONG_ADMIN' | 'WRONG_WORKSPACE' };
 
 export function verifyCustomerViewToken(
@@ -76,7 +92,8 @@ export function verifyCustomerViewToken(
   if (payload.a !== expected.adminUserId) return { ok: false, code: 'WRONG_ADMIN' };
   if (payload.w !== expected.workspaceId) return { ok: false, code: 'WRONG_WORKSPACE' };
   if (nowMs >= payload.exp) return { ok: false, code: 'EXPIRED' };
-  return { ok: true, sessionId: payload.s, expiresAt: new Date(payload.exp).toISOString() };
+  const openedAtMs = typeof payload.o === 'number' ? payload.o : payload.exp - CUSTOMER_VIEW_TTL_MS;
+  return { ok: true, sessionId: payload.s, expiresAt: new Date(payload.exp).toISOString(), expiresAtMs: payload.exp, openedAtMs };
 }
 
 // ---------------------------------------------------------------------------

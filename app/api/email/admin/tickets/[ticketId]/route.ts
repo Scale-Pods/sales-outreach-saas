@@ -1,9 +1,10 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, after } from 'next/server';
 import { z } from 'zod';
 import { AdminAuthError } from '@/lib/email/admin/auth';
 import { isValidUuid } from '@/lib/email/admin/mask';
 import { withAdminAction } from '@/lib/email/admin/withAdminAction';
 import { hydrateSignedSupportMessages } from '@/lib/email/support-attachments';
+import { notifyTicketUpdate } from '@/lib/support/ticket-updates';
 
 export const dynamic = 'force-dynamic';
 
@@ -118,7 +119,7 @@ export async function PATCH(
       reason: 'Update support ticket status/assignment',
       req: request,
     },
-    async (_opsDb, publicDb) => {
+    async (_opsDb, publicDb, adminCtx) => {
       if (!validId) {
         throw new AdminAuthError(400, 'INVALID_TICKET_ID', 'Invalid ticket ID format');
       }
@@ -167,6 +168,14 @@ export async function PATCH(
 
       if (updErr || !updated) {
         throw new Error(`Failed updating ticket: ${updErr?.message || 'Unknown error'}`);
+      }
+
+      // a real status change e-mails the customer and leaves the team a note (priority/assignment alone stay quiet)
+      if (parsed.data.status !== undefined && parsed.data.status !== existing.status) {
+        const status = parsed.data.status;
+        after(() =>
+          notifyTicketUpdate(ticketId, { kind: 'status', status, previousStatus: existing.status ?? null, by: adminCtx.email })
+        );
       }
 
       return {

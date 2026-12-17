@@ -8,21 +8,26 @@ import { withAdminAction } from '@/lib/email/admin/withAdminAction';
 import {
   buildCustomerView,
   createCustomerViewToken,
+  customerViewMinutes,
   verifyCustomerViewToken,
 } from '@/lib/email/admin/customer-view';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * View as customer (read only). POST { ticketId, reason } opens a 30-minute view session and
- * returns { token, expiresAt, view }. POST { token } refreshes the view while the session lasts.
- * Every open and refresh is written to the admin audit log. Nothing here writes customer data.
+ * View as customer (read only).
+ *  - POST { ticketId, reason, minutes? } opens a view session (30, 60, 120 or 240 minutes, default 60; the
+ *    clock starts now, when the admin opens it) and returns { token, expiresAt, view }.
+ *  - POST { token } refreshes the view while the session lasts.
+ *  - POST { token, extendMinutes } extends a live session to that long from now (never past 8 hours after it
+ *    was first opened) and returns a new token.
+ * Every open, refresh and extension is written to the admin audit log. Nothing here writes customer data.
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   const validId = isValidUuid(id);
 
-  let body: { ticketId?: unknown; reason?: unknown; token?: unknown } = {};
+  let body: { ticketId?: unknown; reason?: unknown; token?: unknown; minutes?: unknown; extendMinutes?: unknown } = {};
   try {
     body = await request.json();
   } catch {
@@ -32,14 +37,20 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   const ticketId = typeof body.ticketId === 'string' ? body.ticketId.trim().slice(0, 80) || null : null;
   const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) || null : null;
   const opening = !token;
+  const extending = !opening && body.extendMinutes !== undefined && body.extendMinutes !== null;
+  const action = opening
+    ? 'admin.workspace.customer_view.open'
+    : extending
+      ? 'admin.workspace.customer_view.extend'
+      : 'admin.workspace.customer_view.refresh';
 
   return withAdminAction(
     {
       perm: 'workspace.inspect',
-      action: opening ? 'admin.workspace.customer_view.open' : 'admin.workspace.customer_view.refresh',
+      action,
       workspaceId: validId ? id : null,
       ticketId,
-      reason: reason ?? (opening ? null : 'Refresh customer view'),
+      reason: reason ?? (opening ? null : extending ? 'Extend customer view' : 'Refresh customer view'),
       req: request,
     },
     async (_opsDb, publicDb, admin) => {
@@ -54,7 +65,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         }
         const { data: ws } = await publicDb.from('workspaces').select('id').eq('id', id).maybeSingle();
         if (!ws) throw new AdminAuthError(404, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
-        session = createCustomerViewToken({ adminUserId: admin.userId, workspaceId: id });
+        session = createCustomerViewToken({
+          adminUserId: admin.userId,
+          workspaceId: id,
+          ttlMs: customerViewMinutes(body.minutes) * 60_000,
+        });
       } else {
         const check = verifyCustomerViewToken(token, { adminUserId: admin.userId, workspaceId: id });
         if (!check.ok) {
@@ -65,7 +80,25 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
             expired ? 'This customer view has ended. Open it again with a ticket and a reason.' : 'This customer view is not valid. Open it again.'
           );
         }
-        session = { sessionId: check.sessionId, expiresAt: check.expiresAt };
+        if (extending) {
+          const next = createCustomerViewToken({
+            adminUserId: admin.userId,
+            workspaceId: id,
+            ttlMs: customerViewMinutes(body.extendMinutes) * 60_000,
+            sessionId: check.sessionId,
+            openedAtMs: check.openedAtMs,
+          });
+          if (Date.parse(next.expiresAt) <= check.expiresAtMs) {
+            throw new AdminAuthError(
+              409,
+              'VIEW_AT_LIMIT',
+              'This customer view cannot run longer (8 hours from when it was opened). Close it and open a new one.'
+            );
+          }
+          session = next;
+        } else {
+          session = { sessionId: check.sessionId, expiresAt: check.expiresAt };
+        }
       }
 
       const view = await buildCustomerView(publicDb, id, {
@@ -79,6 +112,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         after: {
           view_session_id: session.sessionId,
           expires_at: session.expiresAt,
+          ...(opening ? { minutes: customerViewMinutes(body.minutes) } : {}),
+          ...(extending ? { extended_minutes: customerViewMinutes(body.extendMinutes) } : {}),
           sections_failed: view.checksFailed,
         },
         result: {

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Eye, Loader2, RefreshCw, X } from 'lucide-react';
+import { Clock, Eye, Loader2, RefreshCw, X } from 'lucide-react';
 import type { CustomerView } from '@/lib/email/admin/customer-view';
 
 function when(iso: string | null | undefined) {
@@ -23,8 +23,23 @@ const INBOX_STYLE: Record<string, string> = {
 
 /**
  * Read-only mirror of what the customer sees on their main screens. Opening it needs a ticket and a
- * reason, it ends after 30 minutes, and every open and refresh is in the audit log.
+ * reason. The admin picks how long it lasts (default 1 hour); the clock starts when they open it, and
+ * Extend adds time up to 8 hours from the first open. Every open, refresh and extension is in the audit log.
  */
+const LENGTHS = [
+  { minutes: 30, label: '30 minutes' },
+  { minutes: 60, label: '1 hour' },
+  { minutes: 120, label: '2 hours' },
+  { minutes: 240, label: '4 hours' },
+];
+
+function countdown(ms: number) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+}
 export function AdminCustomerViewPanel({
   workspaceId,
   getAuditMeta,
@@ -33,6 +48,7 @@ export function AdminCustomerViewPanel({
   getAuditMeta: (reason: string) => { ticketId: string; reason: string };
 }) {
   const [reason, setReason] = useState('');
+  const [minutes, setMinutes] = useState(60);
   const [token, setToken] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [view, setView] = useState<CustomerView | null>(null);
@@ -56,7 +72,7 @@ export function AdminCustomerViewPanel({
   useEffect(() => {
     if (expiresAt && msLeft <= 0) {
       close();
-      setError('The customer view ended after 30 minutes. Open it again if you still need it.');
+      setError('The customer view has ended. Open it again if you still need it.');
     }
   }, [expiresAt, msLeft, close]);
 
@@ -95,15 +111,16 @@ export function AdminCustomerViewPanel({
       return;
     }
     const meta = getAuditMeta(reason.trim());
-    call({ ticketId: meta.ticketId, reason: reason.trim() });
+    call({ ticketId: meta.ticketId, reason: reason.trim(), minutes });
   };
 
   const refresh = () => {
     if (token) call({ token });
   };
 
-  const mm = Math.max(0, Math.floor(msLeft / 60000));
-  const ss = Math.max(0, Math.floor((msLeft % 60000) / 1000));
+  const extend = () => {
+    if (token) call({ token, extendMinutes: 60 });
+  };
 
   if (!view) {
     return (
@@ -112,7 +129,8 @@ export function AdminCustomerViewPanel({
           <h2 className="text-xs font-semibold text-fg truncate">View as customer</h2>
           <p className="text-[11px] text-fg-3">
             See the numbers and labels this customer sees on their dashboard, plan, inboxes, campaigns and latest replies.
-            Read only, ends after 30 minutes, and every open is logged with your ticket and reason.
+            Read only. The timer starts when you open it, not when the ticket was created. Every open is logged with your
+            ticket and reason, and you can extend it while it is open (up to 8 hours in total).
           </p>
         </div>
         <form onSubmit={open} className="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
@@ -124,6 +142,18 @@ export function AdminCustomerViewPanel({
             placeholder="Reason, e.g. customer says the dashboard shows 0 replies"
             className="flex-1 min-w-0 bg-canvas border border-tint/[0.08] rounded-lg px-3 py-2 text-xs text-fg placeholder:text-fg-4 focus:outline-none focus:border-brand/40"
           />
+          <select
+            value={minutes}
+            onChange={(e) => setMinutes(Number(e.target.value))}
+            aria-label="How long the view stays open"
+            className="bg-canvas border border-tint/[0.08] rounded-lg px-2 py-2 text-xs text-fg focus:outline-none focus:border-brand/40"
+          >
+            {LENGTHS.map((l) => (
+              <option key={l.minutes} value={l.minutes}>
+                {l.label}
+              </option>
+            ))}
+          </select>
           <button
             type="submit"
             disabled={loading}
@@ -150,7 +180,7 @@ export function AdminCustomerViewPanel({
     <div className="space-y-3 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2 bg-warning/10 border border-warning/20 rounded-xl px-3 py-2">
         <p className="text-[11px] text-warning">
-          Viewing as {view.workspace.name || 'this workspace'} · read only · ends in {mm}:{String(ss).padStart(2, '0')} · logged
+          Viewing as {view.workspace.name || 'this workspace'} · read only · ends in {countdown(msLeft)} · logged
         </p>
         <div className="flex items-center gap-1.5">
           <button
@@ -159,6 +189,16 @@ export function AdminCustomerViewPanel({
             className="px-2 py-1 rounded-md border border-tint/[0.08] bg-surface text-[11px] text-fg-2 flex items-center gap-1 disabled:opacity-50"
           >
             <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} /> Refresh
+          </button>
+          <button
+            onClick={extend}
+            disabled={loading}
+            title="Keep it open for 1 hour from now (up to 8 hours after you first opened it)"
+            className={`px-2 py-1 rounded-md border text-[11px] flex items-center gap-1 disabled:opacity-50 ${
+              msLeft < 5 * 60_000 ? 'border-warning/40 bg-warning/10 text-warning' : 'border-tint/[0.08] bg-surface text-fg-2'
+            }`}
+          >
+            <Clock className="w-3 h-3" /> Extend 1 hour
           </button>
           <button
             onClick={close}

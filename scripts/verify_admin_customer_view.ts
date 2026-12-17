@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { createFakeSupabase } = require('./fixtures/fake-supabase.cjs');
 import {
+  CUSTOMER_VIEW_MAX_SESSION_MS,
   CUSTOMER_VIEW_TTL_MS,
+  customerViewMinutes,
   buildCustomerView,
   createCustomerViewToken,
   inboxStatus,
@@ -24,9 +26,10 @@ async function main() {
   // 1. Session token
   const t = createCustomerViewToken({ adminUserId: ADMIN, workspaceId: W, nowMs: NOW, secret: SECRET });
   assert.equal(t.expiresAt, new Date(NOW + CUSTOMER_VIEW_TTL_MS).toISOString());
-  assert.equal(CUSTOMER_VIEW_TTL_MS, 30 * 60 * 1000);
+  assert.equal(CUSTOMER_VIEW_TTL_MS, 60 * 60 * 1000, 'default is 1 hour');
+  assert.equal(t.openedAt, new Date(NOW).toISOString(), 'the clock starts when the admin opens it');
   const ok = verifyCustomerViewToken(t.token, { adminUserId: ADMIN, workspaceId: W }, NOW + 60_000, SECRET);
-  assert.deepEqual(ok, { ok: true, sessionId: t.sessionId, expiresAt: t.expiresAt });
+  assert.deepEqual(ok, { ok: true, sessionId: t.sessionId, expiresAt: t.expiresAt, expiresAtMs: NOW + CUSTOMER_VIEW_TTL_MS, openedAtMs: NOW });
   assert.deepEqual(verifyCustomerViewToken(t.token, { adminUserId: ADMIN, workspaceId: W }, NOW + CUSTOMER_VIEW_TTL_MS, SECRET), { ok: false, code: 'EXPIRED' });
   assert.deepEqual(verifyCustomerViewToken(t.token, { adminUserId: 'someone-else', workspaceId: W }, NOW, SECRET), { ok: false, code: 'WRONG_ADMIN' });
   assert.deepEqual(verifyCustomerViewToken(t.token, { adminUserId: ADMIN, workspaceId: OTHER }, NOW, SECRET), { ok: false, code: 'WRONG_WORKSPACE' });
@@ -42,7 +45,23 @@ async function main() {
   }
   const t2 = createCustomerViewToken({ adminUserId: ADMIN, workspaceId: W, nowMs: NOW, secret: SECRET });
   assert.notEqual(t2.sessionId, t.sessionId, 'each open is its own session');
-  console.log('✓ session token: 30 minutes, bound to admin and workspace, tamper-proof');
+  // Chosen lengths, and only the offered ones.
+  assert.equal(customerViewMinutes(30), 30);
+  assert.equal(customerViewMinutes('240'), 240);
+  assert.equal(customerViewMinutes(999), 60);
+  assert.equal(customerViewMinutes(undefined), 60);
+  assert.equal(customerViewMinutes(-5), 60);
+  const four = createCustomerViewToken({ adminUserId: ADMIN, workspaceId: W, nowMs: NOW, ttlMs: 240 * 60_000, secret: SECRET });
+  assert.equal(four.expiresAt, new Date(NOW + 4 * 3600_000).toISOString());
+  // Extend keeps the session id and first-open time, and stops 8 hours after the first open.
+  const ext = createCustomerViewToken({ adminUserId: ADMIN, workspaceId: W, nowMs: NOW + 50 * 60_000, ttlMs: 60 * 60_000, sessionId: t.sessionId, openedAtMs: NOW, secret: SECRET });
+  assert.equal(ext.sessionId, t.sessionId);
+  assert.equal(ext.expiresAt, new Date(NOW + 110 * 60_000).toISOString());
+  const extCheck = verifyCustomerViewToken(ext.token, { adminUserId: ADMIN, workspaceId: W }, NOW + 100 * 60_000, SECRET);
+  assert.ok(extCheck.ok && extCheck.openedAtMs === NOW);
+  const late = createCustomerViewToken({ adminUserId: ADMIN, workspaceId: W, nowMs: NOW + 7.5 * 3600_000, ttlMs: 240 * 60_000, sessionId: t.sessionId, openedAtMs: NOW, secret: SECRET });
+  assert.equal(late.expiresAt, new Date(NOW + CUSTOMER_VIEW_MAX_SESSION_MS).toISOString(), 'capped at 8 hours from first open');
+  console.log('✓ session token: 1 hour by default, 30m to 4h on open, extend up to 8h, bound to admin and workspace, tamper-proof');
 
   // 2. Labels
   assert.equal(subscriptionStatusLabel('active'), 'Active');

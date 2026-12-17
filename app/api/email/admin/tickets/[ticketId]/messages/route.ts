@@ -1,9 +1,10 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, after } from 'next/server';
 import { z } from 'zod';
 import { AdminAuthError } from '@/lib/email/admin/auth';
 import { isValidUuid } from '@/lib/email/admin/mask';
 import { withAdminAction } from '@/lib/email/admin/withAdminAction';
 import { hydrateSignedSupportMessages } from '@/lib/email/support-attachments';
+import { notifyTicketUpdate } from '@/lib/support/ticket-updates';
 
 export const dynamic = 'force-dynamic';
 
@@ -112,6 +113,11 @@ export async function POST(
             : {}),
         })
         .eq('id', ticketId);
+
+      // the customer gets the reply by e-mail; the team gets a note that it was answered
+      after(() =>
+        notifyTicketUpdate(ticketId, { kind: 'team_reply', body: bodyText, by: adminCtx.email, status: nextStatus, files: attachments.length })
+      );
 
       const [signedMsg] = await hydrateSignedSupportMessages([msg]);
 

@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
@@ -7,6 +7,7 @@ import { isValidUuid } from '@/lib/email/admin/mask';
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { hydrateSignedSupportMessages } from '@/lib/email/support-attachments';
+import { notifyTicketUpdate } from '@/lib/support/ticket-updates';
 
 export const dynamic = 'force-dynamic';
 
@@ -119,6 +120,9 @@ export async function POST(
       })
       .eq('id', ticketId)
       .eq('workspace_id', workspace.id);
+
+    // the support team hears about the customer's reply without keeping the workbench open
+    after(() => notifyTicketUpdate(ticketId, { kind: 'customer_reply', body: bodyText, files: attachments.length }));
 
     const [signedMsg] = await hydrateSignedSupportMessages([msg]);
 
