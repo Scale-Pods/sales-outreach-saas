@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { isMissingColumnError, withLeadLocationFields } from '@/lib/email/lead-timezone';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { findActiveSuppressions } from '@/lib/email/suppression';
 import { queryInChunks } from '@/lib/email/chunked-supabase';
@@ -672,8 +673,21 @@ export async function saveDiscoveredLeads(params: {
       source_provider: toInsert[idx].lead.source_provider,
       lead_gen_job_id: jobId || null,
     }));
+    // Country / state / city and the timezone they imply (migration 064).
+    const rowsWithLocation = rowsWithProvenance.map((row, idx) =>
+      withLeadLocationFields(row, {
+        country: toInsert[idx].lead.country,
+        state: toInsert[idx].lead.state,
+        city: toInsert[idx].lead.city,
+        location: toInsert[idx].lead.location,
+        phone: row.phone,
+      })
+    );
 
-    let insertRes = await supabase.from('leads').insert(rowsWithProvenance).select('id, email');
+    let insertRes = await supabase.from('leads').insert(rowsWithLocation).select('id, email');
+    if (insertRes.error && isMissingColumnError(insertRes.error)) {
+      insertRes = await supabase.from('leads').insert(rowsWithProvenance).select('id, email');
+    }
     if (insertRes.error && /column .* does not exist/i.test(insertRes.error.message)) {
       insertRes = await supabase.from('leads').insert(baseRows).select('id, email');
     }

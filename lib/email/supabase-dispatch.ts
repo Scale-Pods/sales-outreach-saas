@@ -22,6 +22,7 @@ import {
   StepScheduleConfig,
 } from './schedule-engine';
 import { renderEmailTemplate } from './spintax';
+import { resolveLeadTimezone, scheduleForLead } from './lead-timezone';
 import {
   applyUnsubscribeBodyAndFooter,
   buildUnsubscribeUrl,
@@ -264,6 +265,24 @@ export function pickVariant(variants: any[]): any {
  * Checks whether current time is within campaign's sending window & days (delegated to schedule-engine)
  */
 export { isWithinCampaignWindow };
+
+/**
+ * Saves a timezone worked out from the lead's location data (country, city,
+ * custom fields...) so the lead views show it and later ticks don't redo the
+ * work. Best effort: a database without migration 064 just skips it.
+ */
+async function cacheInferredLeadTimezone(admin: any, lead: Record<string, any>): Promise<void> {
+  const resolved = resolveLeadTimezone(lead);
+  if (!resolved || !lead?.id) return;
+  try {
+    const patch: Record<string, any> = { timezone: resolved.timezone, timezone_source: resolved.source };
+    if (!lead.country && resolved.country) patch.country = resolved.country;
+    const { error } = await admin.from('leads').update(patch).eq('id', lead.id).is('timezone', null);
+    if (error) return;
+    lead.timezone = resolved.timezone;
+    lead.timezone_source = resolved.source;
+  } catch (_) {}
+}
 
 export interface DispatchDryRunContext {
   account: any;
@@ -590,7 +609,10 @@ export async function runDispatchPass(
           s.exact_send_at &&
           new Date(s.exact_send_at).getTime() <= nowTs
       );
-      if (!isWithinCampaignWindow(campaign, now) && !hasDueExactStep) {
+      // Lead-timezone campaigns can't be judged by one clock: some leads may be
+      // inside their own window while the campaign timezone is outside it. Each
+      // lead is checked against its own clock below instead.
+      if (campaign.send_in_lead_timezone !== true && !isWithinCampaignWindow(campaign, now) && !hasDueExactStep) {
         result.details.push({
           campaignId: campaign.id,
           campaignName: campaign.name,
@@ -760,6 +782,15 @@ export async function runDispatchPass(
         const leadEmail = leadData.email.toLowerCase().trim();
         const leadDomain = leadEmail.split('@')[1] || '';
 
+        // The send window and days for this lead: its own timezone when the
+        // campaign sends in each lead's local time and the lead's is known,
+        // otherwise the campaign timezone (unchanged behaviour).
+        const leadSchedule = scheduleForLead(campaign, leadData);
+        const leadCampaign = { ...campaign, ...leadSchedule };
+        if (leadSchedule.usesLeadTimezone && !leadData.timezone) {
+          await cacheInferredLeadTimezone(admin, leadData);
+        }
+
         // DNC Scrubbing: Check active workspace suppression (respecting resubscribed_at)
         const blocklistHit = await isEmailSuppressed(admin, campaign.workspace_id, leadEmail);
 
@@ -878,8 +909,8 @@ export async function runDispatchPass(
             });
             continue;
           }
-          if (currentStep.respect_global_window !== false && !isWithinCampaignWindow(campaign, now)) {
-            const heldUntil = nextValidGlobalWindowStart(now, campaign);
+          if (currentStep.respect_global_window !== false && !isWithinCampaignWindow(leadCampaign, now)) {
+            const heldUntil = nextValidGlobalWindowStart(now, leadCampaign);
             await admin
               .from('campaign_leads')
               .update({
@@ -896,14 +927,14 @@ export async function runDispatchPass(
               campaignName: campaign.name,
               leadEmail,
               action: 'deferred_exact_outside_global_window',
-              reason: `Held until next Global Dispatch Window (${campaign.send_window_start || '09:00'}-${campaign.send_window_end || '17:00'} ${campaign.timezone || 'Asia/Kolkata'})`,
+              reason: `Held until next Global Dispatch Window (${leadSchedule.send_window_start}-${leadSchedule.send_window_end} ${leadSchedule.timezone}${leadSchedule.usesLeadTimezone ? ', lead local time' : ''})`,
             });
             continue;
           }
         } else if (
           currentStep.schedule_mode === 'window' &&
-          (detectStepWindowConflict(currentStep, campaign).hasConflict ||
-            !isWithinStepWindow(currentStep, campaign, now))
+          (detectStepWindowConflict(currentStep, leadCampaign).hasConflict ||
+            !isWithinStepWindow(currentStep, leadCampaign, now))
         ) {
           // 2) Defer if outside step/global intersection window
           const deferredNext = computeNextSendAt({
@@ -918,10 +949,10 @@ export async function runDispatchPass(
               window_end: currentStep.window_end,
             },
             campaign: {
-              timezone: campaign.timezone || 'Asia/Kolkata',
-              send_days: campaign.send_days || ['mon', 'tue', 'wed', 'thu', 'fri'],
-              send_window_start: campaign.send_window_start || '09:00',
-              send_window_end: campaign.send_window_end || '17:00',
+              timezone: leadSchedule.timezone,
+              send_days: leadSchedule.send_days,
+              send_window_start: leadSchedule.send_window_start,
+              send_window_end: leadSchedule.send_window_end,
             },
             referenceTime: now,
           });
@@ -942,12 +973,12 @@ export async function runDispatchPass(
             campaignName: campaign.name,
             leadEmail,
             action: 'deferred_outside_step_window',
-            reason: `Outside step window (${currentStep.window_start}-${currentStep.window_end} ${campaign.timezone})`,
+            reason: `Outside step window (${currentStep.window_start}-${currentStep.window_end} ${leadSchedule.timezone})`,
           });
           continue;
-        } else if (currentStep.schedule_mode !== 'exact' && !isWithinCampaignWindow(campaign, now)) {
+        } else if (currentStep.schedule_mode !== 'exact' && !isWithinCampaignWindow(leadCampaign, now)) {
           // 3) Revert lead cleanly to next Global Dispatch Window if outside window
-          const heldUntil = nextValidGlobalWindowStart(now, campaign);
+          const heldUntil = nextValidGlobalWindowStart(now, leadCampaign);
           await admin
             .from('campaign_leads')
             .update({
@@ -964,7 +995,7 @@ export async function runDispatchPass(
             campaignName: campaign.name,
             leadEmail,
             action: 'deferred_outside_global_window',
-            reason: `Deferred until next Global Dispatch Window (${campaign.send_window_start || '09:00'}-${campaign.send_window_end || '17:00'} ${campaign.timezone || 'Asia/Kolkata'})`,
+            reason: `Deferred until next Global Dispatch Window (${leadSchedule.send_window_start}-${leadSchedule.send_window_end} ${leadSchedule.timezone}${leadSchedule.usesLeadTimezone ? ', lead local time' : ''})`,
           });
           continue;
         }
@@ -1464,10 +1495,10 @@ export async function runDispatchPass(
           if (nextStep) {
             // Compute next send time via Slice 2 scheduling engine
             const scheduleConfig: CampaignScheduleConfig = {
-              timezone: campaign.timezone || 'Asia/Kolkata',
-              send_days: campaign.send_days || ['mon', 'tue', 'wed', 'thu', 'fri'],
-              send_window_start: campaign.send_window_start || '09:00',
-              send_window_end: campaign.send_window_end || '17:00',
+              timezone: leadSchedule.timezone,
+              send_days: leadSchedule.send_days,
+              send_window_start: leadSchedule.send_window_start,
+              send_window_end: leadSchedule.send_window_end,
             };
 
             const stepConfig: StepScheduleConfig = {
@@ -1660,10 +1691,10 @@ export async function runDispatchPass(
 
             const nextRetryCount = (claimedLead.retry_count || 0) + 1;
             const schedCfg: CampaignScheduleConfig = {
-              timezone: campaign.timezone || 'Asia/Kolkata',
-              send_days: campaign.send_days || ['mon', 'tue', 'wed', 'thu', 'fri'],
-              send_window_start: campaign.send_window_start || '09:00',
-              send_window_end: campaign.send_window_end || '17:00',
+              timezone: leadSchedule.timezone,
+              send_days: leadSchedule.send_days,
+              send_window_start: leadSchedule.send_window_start,
+              send_window_end: leadSchedule.send_window_end,
             };
             const backoff = computeWindowSafeBackoff({
               nextRetryCount,

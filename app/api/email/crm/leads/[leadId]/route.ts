@@ -6,6 +6,12 @@ import { resolveWorkspaceUsers } from '@/lib/email/workspace-users';
 import { getWorkspaceEntitlements, requirePlanFeature } from '@/lib/email/billing/quotas';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { isEmailSuppressed } from '@/lib/email/suppression';
+import {
+  isMissingColumnError,
+  normalizeCountry,
+  normalizeTimezoneInput,
+  resolveLeadTimezone,
+} from '@/lib/email/lead-timezone';
 
 export const dynamic = 'force-dynamic';
 
@@ -74,6 +80,7 @@ export async function GET(
         icp_fit_score,
         scored_at,
         custom_variables,
+        custom_fields,
         created_at
       `)
       .eq('id', params.leadId)
@@ -83,6 +90,23 @@ export async function GET(
     if (leadErr || !lead) {
       return NextResponse.json({ success: false, error: 'Contact not found' }, { status: 404 });
     }
+
+    // Location columns come from migration 064; read them separately so the
+    // contact still loads on a database that doesn't have them yet.
+    let location: Record<string, any> = {};
+    let locationSupported = true;
+    const { data: locRow, error: locErr } = await admin
+      .from('leads')
+      .select('country, state, city, timezone, timezone_source')
+      .eq('id', params.leadId)
+      .eq('workspace_id', workspace.id)
+      .maybeSingle();
+    if (locErr) {
+      locationSupported = !isMissingColumnError(locErr);
+    } else if (locRow) {
+      location = locRow;
+    }
+    const resolvedTimezone = resolveLeadTimezone({ ...lead, ...location });
 
     const leadEmail = String(lead.email || '').toLowerCase().trim();
     const safeFilterEmail = leadEmail.replace(/[,()]/g, '');
@@ -268,6 +292,14 @@ export async function GET(
       success: true,
       contact: {
         ...lead,
+        country: location.country ?? null,
+        state: location.state ?? null,
+        city: location.city ?? null,
+        timezone: location.timezone ?? null,
+        timezone_source: location.timezone_source ?? null,
+        effective_timezone: resolvedTimezone?.timezone || null,
+        effective_timezone_source: resolvedTimezone?.source || null,
+        location_supported: locationSupported,
         linkedin_url: customVars.linkedin_url || null,
         tags: Array.isArray(customVars.tags) ? customVars.tags : [],
         crm_status: primaryCl?.crm_status || primaryDeal?.stage || 'lead',
@@ -347,6 +379,72 @@ export async function PATCH(
     if (typeof body.job_title === 'string') leadUpdate.job_title = body.job_title.trim().slice(0, 160) || null;
     if (typeof body.phone === 'string') leadUpdate.phone = body.phone.trim().slice(0, 50) || null;
     if (typeof body.website === 'string') leadUpdate.website = body.website.trim().slice(0, 240) || null;
+
+    // Location and timezone (migration 064). A timezone typed here is the
+    // user's own choice, so it is marked 'manual' and wins over inference.
+    const locationUpdate: Record<string, any> = {};
+    for (const [key, max] of [['state', 120], ['city', 120]] as const) {
+      if (typeof body[key] === 'string') locationUpdate[key] = body[key].trim().slice(0, max) || null;
+    }
+    if (typeof body.country === 'string') {
+      const raw = body.country.trim();
+      locationUpdate.country = raw ? normalizeCountry(raw) || raw.slice(0, 80) : null;
+    }
+    if (body.timezone !== undefined) {
+      const raw = typeof body.timezone === 'string' ? body.timezone.trim() : '';
+      if (!raw) {
+        locationUpdate.timezone = null;
+        locationUpdate.timezone_source = null;
+      } else {
+        const tz = normalizeTimezoneInput(raw);
+        if (!tz) {
+          return NextResponse.json(
+            { success: false, error: 'Unknown timezone. Use a name like America/New_York.' },
+            { status: 400 }
+          );
+        }
+        locationUpdate.timezone = tz;
+        locationUpdate.timezone_source = 'manual';
+      }
+    }
+
+    if (Object.keys(locationUpdate).length > 0) {
+      // A changed country/state/city drops a timezone that was only inferred,
+      // so the next send works it out again from the new location.
+      if (locationUpdate.timezone === undefined) {
+        const { data: cur } = await admin
+          .from('leads')
+          .select('timezone_source')
+          .eq('id', existingLead.id)
+          .eq('workspace_id', workspace.id)
+          .maybeSingle();
+        const src = (cur as any)?.timezone_source;
+        if (src && src !== 'manual' && src !== 'explicit') {
+          locationUpdate.timezone = null;
+          locationUpdate.timezone_source = null;
+        }
+      }
+      const { error: locErr } = await admin
+        .from('leads')
+        .update(locationUpdate)
+        .eq('id', existingLead.id)
+        .eq('workspace_id', workspace.id);
+      if (locErr) {
+        if (isMissingColumnError(locErr)) {
+          return NextResponse.json(
+            { success: false, error: 'Lead location fields are not available yet. The database update for them has not been applied.' },
+            { status: 409 }
+          );
+        }
+        return safeApiError(locErr, {
+          service: 'crm:leads:[leadId]',
+          action: 'update_lead_location',
+          fallbackMessage: 'Failed updating contact location.',
+          request,
+          workspaceId: workspace.id,
+        });
+      }
+    }
 
     if (body.linkedin_url !== undefined || Array.isArray(body.tags)) {
       const nextCustom = {

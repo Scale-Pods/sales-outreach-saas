@@ -3,11 +3,11 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import {
-  computeStepOneInitialNextSendAt,
   detectStepWindowConflict,
   normalizeWeekdayList,
 } from '@/lib/email/schedule-engine';
 import { normalizeTemplateVariables } from '@/lib/email/spintax';
+import { rescheduleStepOnePendingLeads } from '@/lib/email/lead-schedule';
 
 export const dynamic = 'force-dynamic';
 
@@ -150,24 +150,22 @@ export async function PATCH(
     if (updatedStep.step_order === 1) {
       const { data: camp } = await supabase
         .from('campaigns')
-        .select('timezone, send_days, send_window_start, send_window_end')
+        .select('*')
         .eq('id', params.id)
+        .eq('workspace_id', workspace.id)
         .maybeSingle();
 
       if (camp) {
-        const nextAt = computeStepOneInitialNextSendAt(updatedStep, {
-          timezone: camp.timezone || 'Asia/Kolkata',
-          send_days: camp.send_days || ['mon', 'tue', 'wed', 'thu', 'fri'],
-          send_window_start: camp.send_window_start || '09:00',
-          send_window_end: camp.send_window_end || '18:00',
+        await rescheduleStepOnePendingLeads(supabase, {
+          campaign: {
+            ...camp,
+            id: params.id,
+            // Keep this route's historical default window end when unset.
+            send_window_end: camp.send_window_end || '18:00',
+          },
+          workspaceId: workspace.id,
+          step1: updatedStep,
         });
-        await supabase
-          .from('campaign_leads')
-          .update({ next_send_at: nextAt, updated_at: new Date().toISOString() })
-          .eq('campaign_id', params.id)
-          .eq('workspace_id', workspace.id)
-          .eq('status', 'pending')
-          .eq('current_step_order', 1);
       }
     }
 

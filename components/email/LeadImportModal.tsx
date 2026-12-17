@@ -365,7 +365,7 @@ export function LeadImportModal({
         const target = csvColumnMap[h] || 'skip';
         const val = parts[idx] ?? '';
         if (!val || target === 'skip' || target === 'email') return;
-        if (['first_name', 'last_name', 'company', 'job_title', 'phone', 'website'].includes(target)) {
+        if (['first_name', 'last_name', 'company', 'job_title', 'phone', 'website', 'country', 'state', 'city', 'timezone'].includes(target)) {
           leadObj[target] = val;
         } else if (target === 'custom') {
           const cleanKey = h
@@ -1040,6 +1040,10 @@ export function LeadImportModal({
                                   { value: 'job_title', label: 'Job Title' },
                                   { value: 'phone', label: 'Phone' },
                                   { value: 'website', label: 'Website' },
+                                  { value: 'country', label: 'Country' },
+                                  { value: 'state', label: 'State / Region' },
+                                  { value: 'city', label: 'City' },
+                                  { value: 'timezone', label: 'Timezone' },
                                   { value: 'custom', label: 'Custom Variable' },
                                   { value: 'skip', label: 'Do Not Import' },
                                 ]}

@@ -229,6 +229,7 @@ export interface SupabaseCampaign {
   name: string;
   status: SupabaseCampaignStatus;
   timezone: string;
+  send_in_lead_timezone?: boolean;
   send_days: string[];
   send_window_start: string;
   send_window_end: string;
@@ -606,7 +607,24 @@ export function SupabaseCampaignsView({
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [newCampaignName, setNewCampaignName] = useState('');
   const [newCampaignTimezone, setNewCampaignTimezone] = useState('Asia/Kolkata');
+  const [newCampaignLeadTimezone, setNewCampaignLeadTimezone] = useState(false);
   const [isCreatingCampaign, setIsCreatingCampaign] = useState(false);
+
+  // New campaigns start in your Default Timezone from Settings > Account.
+  useEffect(() => {
+    if (!isCreateModalOpen) return;
+    let cancelled = false;
+    fetch('/api/email/profile')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const tz = data?.profile?.default_timezone;
+        if (!cancelled && typeof tz === 'string' && tz) setNewCampaignTimezone(tz);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isCreateModalOpen]);
 
   // Analytics state
   const [analyticsData, setAnalyticsData] = useState<any>(null);
@@ -891,6 +909,7 @@ export function SupabaseCampaignsView({
         body: JSON.stringify({
           name: newCampaignName.trim(),
           timezone: newCampaignTimezone,
+          ...(newCampaignLeadTimezone ? { send_in_lead_timezone: true } : {}),
         }),
       });
 
@@ -1192,6 +1211,7 @@ export function SupabaseCampaignsView({
         body: JSON.stringify({
           name: currentCampaign.name,
           timezone: currentCampaign.timezone,
+          send_in_lead_timezone: currentCampaign.send_in_lead_timezone === true,
           send_days: currentCampaign.send_days,
           send_window_start: currentCampaign.send_window_start,
           send_window_end: currentCampaign.send_window_end,
@@ -2490,7 +2510,11 @@ export function SupabaseCampaignsView({
                   </button>
                   {timingOpen && (
                   <div className="px-4 pb-4 pt-1 space-y-4 border-t border-line">
-                  <div className="pt-3 text-[11px] text-fg-3">Times use the campaign time zone ({currentCampaign.timezone}).</div>
+                  <div className="pt-3 text-[11px] text-fg-3">
+                    {currentCampaign.send_in_lead_timezone
+                      ? `Windows use each lead's local time (leads with no known location: ${currentCampaign.timezone}). Exact date and time steps use ${currentCampaign.timezone}.`
+                      : `Times use the campaign time zone (${currentCampaign.timezone}).`}
+                  </div>
 
                   {/* Mode Switch */}
                   <div className="grid grid-cols-3 gap-2 p-1 bg-canvas rounded-lg border border-line">
@@ -4172,7 +4196,7 @@ export function SupabaseCampaignsView({
                     </span>
                   </div>
                   <span className="text-[11px] font-mono text-fg-2 px-2.5 py-0.5 rounded-md bg-surface-2 border border-tint/[0.08] whitespace-nowrap shrink-0 tabular-nums">
-                    {currentCampaign.timezone} · {daysCount}d · {currentCampaign.send_window_start || DEFAULT_WINDOW_START}–{currentCampaign.send_window_end || DEFAULT_WINDOW_END}
+                    {currentCampaign.send_in_lead_timezone ? 'Lead local time' : currentCampaign.timezone} · {daysCount}d · {currentCampaign.send_window_start || DEFAULT_WINDOW_START}–{currentCampaign.send_window_end || DEFAULT_WINDOW_END}
                   </span>
                 </summary>
 
@@ -4185,7 +4209,7 @@ export function SupabaseCampaignsView({
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div className="sm:col-span-1">
                       <label className="block text-xs font-medium text-fg-3 mb-1.5">
-                        Target Timezone
+                        {currentCampaign.send_in_lead_timezone ? 'Fallback Timezone' : 'Target Timezone'}
                       </label>
                       <TimezonePicker
                         value={currentCampaign.timezone}
@@ -4227,6 +4251,32 @@ export function SupabaseCampaignsView({
                         ariaLabel="Global dispatch window end time"
                       />
                     </div>
+                  </div>
+
+                  <div className="flex items-start justify-between gap-4 p-3 rounded-lg bg-canvas border border-line">
+                    <div className="min-w-0 space-y-1">
+                      <label
+                        htmlFor="campaign-lead-timezone-switch"
+                        className="text-xs font-medium text-fg cursor-pointer"
+                      >
+                        Send in each lead&apos;s local time
+                      </label>
+                      <p id="campaign-lead-timezone-desc" className="text-[11px] text-fg-3 leading-relaxed">
+                        {currentCampaign.send_in_lead_timezone
+                          ? `The window and days above apply in each lead's own timezone (from their timezone, city, state, country or phone). Leads with no known location use ${currentCampaign.timezone}.`
+                          : `Off: every lead gets emails during the window above in ${currentCampaign.timezone}. Turn on to use each lead's own timezone instead.`}
+                      </p>
+                    </div>
+                    <Switch
+                      id="campaign-lead-timezone-switch"
+                      checked={currentCampaign.send_in_lead_timezone === true}
+                      onCheckedChange={(checked) =>
+                        setCurrentCampaign({ ...currentCampaign, send_in_lead_timezone: checked })
+                      }
+                      aria-checked={currentCampaign.send_in_lead_timezone === true}
+                      aria-describedby="campaign-lead-timezone-desc"
+                      className="shrink-0 mt-0.5"
+                    />
                   </div>
 
                   <div>
@@ -6456,8 +6506,25 @@ export function SupabaseCampaignsView({
                   ariaLabel="Primary Delivery Timezone"
                 />
                 <p className="text-[11px] text-fg-3 mt-1.5">
-                  Defaults to Mon–Fri, 09:00 AM – 05:00 PM in the selected timezone.
+                  Defaults to Mon–Fri, 09:00 AM – 05:00 PM in the selected timezone. Starts from your Default Timezone in Settings.
                 </p>
+              </div>
+
+              <div className="flex items-start justify-between gap-4 p-3 rounded-lg bg-canvas border border-line">
+                <div className="min-w-0 space-y-1">
+                  <label htmlFor="new-campaign-lead-timezone" className="text-xs font-medium text-fg cursor-pointer">
+                    Send in each lead&apos;s local time
+                  </label>
+                  <p className="text-[11px] text-fg-3 leading-relaxed">
+                    Uses each lead&apos;s timezone, city, state or country. Leads with no location use the timezone above.
+                  </p>
+                </div>
+                <Switch
+                  id="new-campaign-lead-timezone"
+                  checked={newCampaignLeadTimezone}
+                  onCheckedChange={setNewCampaignLeadTimezone}
+                  className="shrink-0 mt-0.5"
+                />
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2.5">
