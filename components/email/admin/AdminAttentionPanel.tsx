@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertOctagon, ArrowUpRight, CheckCircle2, Loader2, RefreshCw, Stethoscope } from 'lucide-react';
+import { AlertOctagon, ArrowUpRight, CheckCircle2, Loader2, Mail, RefreshCw, Stethoscope } from 'lucide-react';
 import type { PlatformAttention } from '@/lib/email/admin/attention';
 
 const TONE = {
@@ -44,6 +44,28 @@ export function AdminAttentionPanel() {
     load();
   }, [load]);
 
+  const [digestState, setDigestState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [digestNote, setDigestNote] = useState<string | null>(null);
+  const sendDigest = async () => {
+    try {
+      setDigestState('sending');
+      setDigestNote(null);
+      const res = await fetch('/api/email/admin/attention/digest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) throw new Error(json.error || `Could not send (${res.status})`);
+      if (!json.sent) throw new Error('The mailer did not accept it. Check the system mail settings.');
+      setDigestState('sent');
+      setDigestNote(`Sent to ${(json.recipients || []).join(', ')}`);
+    } catch (err: any) {
+      setDigestState('error');
+      setDigestNote(err?.message || 'Could not send');
+    }
+  };
+
   return (
     <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
       <div className="flex items-center justify-between gap-2 min-w-0">
@@ -53,6 +75,17 @@ export function AdminAttentionPanel() {
             Customers needing attention{data ? ` (${data.workspaces.length})` : ''}
           </h2>
         </div>
+        <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={sendDigest}
+          disabled={digestState === 'sending'}
+          title="Send today's digest to the ScalePods team now"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-2 hover:bg-tint/[0.06] border border-tint/[0.08] text-xs text-fg disabled:opacity-60"
+        >
+          {digestState === 'sending' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+          Email it now
+        </button>
         <button
           type="button"
           onClick={load}
@@ -62,7 +95,14 @@ export function AdminAttentionPanel() {
           {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
           Check again
         </button>
+        </div>
       </div>
+      <p className="text-[11px] text-fg-3">
+        This list is also e-mailed to the team each morning after 9:00 India time, on days when something needs someone.
+        {digestNote && (
+          <span className={digestState === 'error' ? ' text-danger' : ' text-success'}> {digestNote}</span>
+        )}
+      </p>
 
       {error && <div className="text-xs rounded-lg px-3.5 py-2.5 border bg-danger/10 border-danger/20 text-danger">{error}</div>}
 
