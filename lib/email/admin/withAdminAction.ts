@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { describeError } from './error-message';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { HttpError } from '@/lib/platform/api';
 import {
@@ -162,7 +163,7 @@ export async function withAdminAction<T extends Record<string, unknown>>(
           ticket_id: opts.ticketId ?? null,
           reason: opts.reason ?? null,
           before_state: null,
-          after_state: { error: (err instanceof Error ? err.message : String(err)).slice(0, 300) },
+          after_state: { error: describeError(err, 'Admin handler failed').slice(0, 300) },
           ip_address: getClientIp(opts.req),
           user_agent: opts.req.headers.get('user-agent')?.slice(0, 500) || null,
         })
@@ -180,7 +181,7 @@ export async function withAdminAction<T extends Record<string, unknown>>(
         { status: err.status, headers: ADMIN_NO_STORE_HEADERS }
       );
     }
-    const msg = err instanceof Error ? err.message : 'Admin handler failed';
+    const msg = describeError(err, 'Admin handler failed');
     console.error(`[withAdminAction:${opts.action}] handler error:`, err);
     return NextResponse.json(
       { ok: false, code: 'INTERNAL_ERROR', error: msg },

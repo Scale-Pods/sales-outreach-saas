@@ -15,6 +15,9 @@ const ClientErrorSchema = z.object({
   componentStack: z.string().max(1500).optional(),
   correlationId: z.string().trim().max(100).optional(),
   boundary: z.string().trim().max(100).optional(),
+  stack: z.string().max(2000).optional(),
+  staleBuild: z.boolean().optional(),
+  buildId: z.string().trim().max(60).optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -54,6 +57,9 @@ export async function POST(request: NextRequest) {
       metadata: {
         boundary: body.boundary || 'client_boundary',
         component_stack: body.componentStack ? body.componentStack.slice(0, 1200) : null,
+        stack: body.stack ? body.stack.slice(0, 1500) : null,
+        stale_build: body.staleBuild ?? null,
+        build_id: body.buildId ?? null,
       },
     });
 

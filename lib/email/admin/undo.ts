@@ -59,6 +59,7 @@ export type UndoCheck =
 
 const FIX_FIELDS: Record<string, { table: UndoTable; fields: string[]; label: string; sendsAgain: boolean }> = {
   'inbox.pause': { table: 'email_accounts', fields: ['is_active', 'pause_reason'], label: 'Turn the inbox back on', sendsAgain: true },
+  'inbox.resume': { table: 'email_accounts', fields: ['is_active', 'pause_reason'], label: 'Pause the inbox again', sendsAgain: false },
   'inbox.clear_error': { table: 'email_accounts', fields: ['last_error', 'last_sync_error'], label: 'Put the inbox error back', sendsAgain: false },
   'webhook.pause': { table: 'webhooks', fields: ['is_active'], label: 'Turn the webhook back on', sendsAgain: false },
 };
@@ -87,7 +88,12 @@ export function planUndo(log: AuditLogRow, now: Date = new Date()): UndoCheck {
       return {
         ok: false,
         code: 'NOT_UNDOABLE',
-        message: fixAction === 'verification.retry' ? 'A verification retry already ran its checks and cannot be taken back' : 'This change cannot be undone',
+        message:
+          fixAction === 'verification.retry'
+            ? 'A verification retry already ran its checks and cannot be taken back'
+            : fixAction === 'campaign.pause'
+            ? 'Resume the campaign from the customer\'s Campaigns page (Enter workspace)'
+            : 'This change cannot be undone',
       };
     }
     if (log.after_state?.changed === false) return { ok: false, code: 'NO_CHANGE', message: 'This fix changed nothing, so there is nothing to undo' };

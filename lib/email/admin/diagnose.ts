@@ -35,9 +35,11 @@ export interface WorkspaceDiagnosis {
 
 export type AdminFixAction =
   | 'inbox.pause'
+  | 'inbox.resume'
   | 'inbox.clear_error'
   | 'webhook.pause'
-  | 'verification.retry';
+  | 'verification.retry'
+  | 'campaign.pause';
 
 type Db = { from: (table: string) => any };
 
@@ -186,7 +188,7 @@ export async function diagnoseWorkspace(
           title: `"${c.name}" is active but has no working inbox`,
           detail: mine.length === 0 ? 'No inbox is assigned to it.' : `${plural(mine.length, 'inbox', 'inboxes')} assigned, none active and connected.`,
           customerMessage: `Your campaign "${c.name}" is running but has no working inbox to send from. Please open the campaign, go to Settings, and add a connected inbox.`,
-          fixes: [],
+          fixes: [{ action: 'campaign.pause', label: 'Pause this campaign', targetId: c.id }],
         });
       }
     }

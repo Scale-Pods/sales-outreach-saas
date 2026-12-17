@@ -3,10 +3,10 @@
  *
  * Rules every fix follows:
  * - It only touches rows that belong to the given workspace (every query filters on workspace_id).
- * - It never starts sending: nothing here activates a campaign, turns an inbox or webhook back on,
- *   or moves leads back into the send queue. Turning things back on is the customer's call.
- *   (The one exception is undoing a pause from the audit log, lib/email/admin/undo.ts, which puts
- *   back the customer's own earlier setting and only while nothing has changed since.)
+ * - It never launches a campaign or moves leads back into the send queue. Turning an inbox back on
+ *   (inbox.resume) is allowed for developers fixing problems, but only while the inbox is still
+ *   connected, so it can never hide a "needs reconnect". Undoing a pause from the audit log
+ *   (lib/email/admin/undo.ts) puts back the customer's own earlier setting.
  * - It returns the row before and after, so the audit log shows exactly what changed.
  */
 import type { AdminFixAction } from './diagnose';
@@ -15,9 +15,11 @@ type Db = { from: (table: string) => any };
 
 export const ADMIN_FIX_ACTIONS: readonly AdminFixAction[] = [
   'inbox.pause',
+  'inbox.resume',
   'inbox.clear_error',
   'webhook.pause',
   'verification.retry',
+  'campaign.pause',
 ] as const;
 
 export function isAdminFixAction(value: unknown): value is AdminFixAction {
@@ -51,6 +53,7 @@ export interface AdminFixDeps {
 
 const INBOX_COLS = 'id, workspace_id, email, is_active, status, connection_status, pause_reason, last_error, last_sync_error';
 const WEBHOOK_COLS = 'id, workspace_id, name, is_active';
+const CAMPAIGN_COLS = 'id, workspace_id, name, status, pause_reason';
 const VJOB_COLS = 'id, workspace_id, status, processed_emails, total_emails, error_message';
 
 async function loadOne(db: Db, table: string, cols: string, workspaceId: string, id: string) {
@@ -89,6 +92,22 @@ export async function runAdminFix(
         updated_at: nowIso,
       });
       return { action, targetId, changed: true, message: `Paused ${before.email}. The customer can turn it back on in Inboxes.`, before, after };
+    }
+
+    case 'inbox.resume': {
+      const before = await loadOne(db, 'email_accounts', INBOX_COLS, workspaceId, targetId);
+      if (before.connection_status === 'needs_reconnect' || before.status === 'needs_reconnect') {
+        throw new AdminFixError(409, 'NEEDS_RECONNECT', `${before.email} needs the customer to reconnect it before it can send again.`);
+      }
+      if (before.is_active) {
+        return { action, targetId, changed: false, message: `${before.email} was already on`, before, after: before };
+      }
+      const after = await updateOne(db, 'email_accounts', INBOX_COLS, workspaceId, targetId, {
+        is_active: true,
+        pause_reason: null,
+        updated_at: nowIso,
+      });
+      return { action, targetId, changed: true, message: `Turned ${before.email} back on. It sends again on the next run.`, before, after };
     }
 
     case 'inbox.clear_error': {
@@ -135,6 +154,19 @@ export async function runAdminFix(
         before,
         after,
       };
+    }
+
+    case 'campaign.pause': {
+      const before = await loadOne(db, 'campaigns', CAMPAIGN_COLS, workspaceId, targetId);
+      if (before.status !== 'active') {
+        return { action, targetId, changed: false, message: `"${before.name}" is ${before.status}, not sending`, before, after: before };
+      }
+      const after = await updateOne(db, 'campaigns', CAMPAIGN_COLS, workspaceId, targetId, {
+        status: 'paused',
+        pause_reason: 'Paused by ScalePods support',
+        updated_at: nowIso,
+      });
+      return { action, targetId, changed: true, message: `Paused "${before.name}". Resume it from the customer's Campaigns page.`, before, after };
     }
 
     default:
