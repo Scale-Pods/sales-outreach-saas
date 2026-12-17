@@ -3,6 +3,7 @@ import { withAdminAction } from '@/lib/email/admin/withAdminAction';
 import { isValidUuid } from '@/lib/email/admin/mask';
 import { resolveWorkspaceUsers } from '@/lib/email/workspace-users';
 import { fetchAllRows } from '@/lib/email/chunked-supabase';
+import { loadFreshRollup } from '@/lib/email/admin/metrics-rollup';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,18 +18,8 @@ export async function GET(request: NextRequest) {
       req: request,
     },
     async (opsDb, publicDb) => {
-      // 1. Fetch latest daily metrics rollup (compute on-demand if empty)
-      let { data: metricsRow } = await opsDb
-        .from('platform_daily_metrics')
-        .select('*')
-        .order('metric_date', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (!metricsRow) {
-        const { data: refreshed } = await opsDb.rpc('refresh_platform_daily_metrics');
-        metricsRow = Array.isArray(refreshed) ? refreshed[0] || null : refreshed || null;
-      }
+      // 1. Latest daily metrics rollup, refreshed when it is from an earlier day or over 10 minutes old
+      const metricsRow = await loadFreshRollup(opsDb);
 
       // 2. Fetch live worker heartbeats
       const { data: hbRows } = await opsDb
