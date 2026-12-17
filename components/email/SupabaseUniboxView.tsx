@@ -2186,12 +2186,16 @@ export function SupabaseUniboxView({
                         This workspace stores campaign conversations only
                       </p>
                       <p className="text-[11px] text-fg-3 leading-relaxed">
-                        This workspace stores campaign conversations only. You can change this in Email accounts.
+                        Other mail isn&apos;t saved here. You can change this in Email accounts.
                       </p>
                     </>
                   ) : (
                     <>
-                      <p className="text-xs text-fg font-medium">No replies match these filters</p>
+                      <p className="text-xs text-fg font-medium">
+                        {filterBadgeCount > 0 || searchQuery || selectedFolder !== 'all'
+                          ? 'No replies match these filters'
+                          : 'No replies yet'}
+                      </p>
                       <p className="text-[11px] text-fg-3 leading-relaxed">
                         Replies appear here automatically.{' '}
                         {lastSyncedAt ? `Last synced ${formatRelativeTime(lastSyncedAt)}.` : 'Not synced yet.'}
@@ -2208,13 +2212,15 @@ export function SupabaseUniboxView({
                   >
                     {isSyncing ? 'Syncing...' : 'Sync now'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={clearAllFilters}
-                    className="px-2.5 py-1 rounded-md bg-surface-2 border border-line text-[11px] font-medium text-fg-2 hover:text-fg"
-                  >
-                    Clear filters
-                  </button>
+                  {(filterBadgeCount > 0 || searchQuery || selectedFolder !== 'all') && (
+                    <button
+                      type="button"
+                      onClick={clearAllFilters}
+                      className="px-2.5 py-1 rounded-md bg-surface-2 border border-line text-[11px] font-medium text-fg-2 hover:text-fg"
+                    >
+                      Clear filters
+                    </button>
+                  )}
                 </div>
               </div>
             ) : (

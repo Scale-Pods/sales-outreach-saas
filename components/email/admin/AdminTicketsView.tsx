@@ -20,6 +20,31 @@ interface AdminTicketRow {
   priority: string;
   assigned_admin_email: string | null;
   updated_at: string;
+  diagnosis_summary?: { critical: number; warning: number; info: number } | null;
+}
+
+/** Small marker from the health check taken when the ticket came in. */
+function DiagnosisMarker({ s }: { s: AdminTicketRow['diagnosis_summary'] }) {
+  if (!s) return null;
+  if (s.critical > 0) {
+    return (
+      <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-danger/10 text-danger">
+        {s.critical} urgent
+      </span>
+    );
+  }
+  if (s.warning > 0) {
+    return (
+      <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-warning/10 text-warning">
+        {s.warning} to check
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-tint/[0.06] text-fg-3">
+      Healthy
+    </span>
+  );
 }
 
 function formatTs(iso: string): string {
@@ -164,7 +189,10 @@ export function AdminTicketsView() {
                       <div className="font-medium text-fg truncate">
                         #{t.ticket_number} · {t.subject}
                       </div>
-                      <div className="text-[11px] font-mono text-fg-3 truncate">{t.id}</div>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <DiagnosisMarker s={t.diagnosis_summary} />
+                        <span className="text-[11px] font-mono text-fg-3 truncate">{t.id}</span>
+                      </div>
                     </td>
                     <td className="py-2.5 px-3 max-w-[200px]">
                       <div className="text-fg truncate">{t.workspace_name}</div>

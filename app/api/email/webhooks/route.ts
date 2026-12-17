@@ -188,3 +188,61 @@ export async function DELETE(request: NextRequest) {
     return safeApiError(error, { service: 'webhooks', action: 'handler_error', fallbackMessage: 'Failed to delete webhook', request });
   }
 }
+
+/**
+ * Turns a webhook on or off. Body: { id: string, is_active: boolean }.
+ * Turning one back on is how a workspace resumes a webhook that was paused after repeated failures.
+ */
+export async function PATCH(request: NextRequest) {
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user, request);
+    const featureGate = await requirePlanFeature(workspace.id, 'webhooks_api');
+    if (featureGate) return featureGate;
+
+    const guard = await requireWorkspaceRole(
+      supabase,
+      workspace,
+      user.id,
+      ['owner', 'admin'],
+      'Changing webhooks'
+    );
+    if (!guard.authorized) return guard.response;
+    const parsedBody = await readBoundedJson<Record<string, any>>(request);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
+
+    const id = typeof body.id === 'string' ? body.id.trim() : '';
+    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) {
+      return NextResponse.json({ success: false, error: 'Webhook ID is required' }, { status: 400 });
+    }
+    if (typeof body.is_active !== 'boolean') {
+      return NextResponse.json({ success: false, error: 'is_active must be true or false' }, { status: 400 });
+    }
+
+    const { data: rows, error: updErr } = await supabase
+      .from('webhooks')
+      .update({ is_active: body.is_active })
+      .eq('id', id)
+      .eq('workspace_id', workspace.id)
+      .select('*');
+
+    if (updErr) {
+      return safeApiError(updErr, { service: 'webhooks', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+    }
+    if (!rows || rows.length === 0) {
+      return NextResponse.json({ success: false, error: 'Webhook not found' }, { status: 404 });
+    }
+
+    return NextResponse.json({ success: true, webhook: rows[0] });
+  } catch (error: any) {
+    const wsErr = handleWorkspaceError(error);
+    if (wsErr) return wsErr;
+    console.error('PATCH /api/webhooks error:', error);
+    return safeApiError(error, { service: 'webhooks', action: 'handler_error', fallbackMessage: 'Failed to update webhook', request });
+  }
+}

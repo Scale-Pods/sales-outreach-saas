@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { runDispatchPass } from '@/lib/email/supabase-dispatch';
 import { runSupabaseReplySync } from '@/lib/email/supabase-reply-sync';
@@ -16,6 +16,7 @@ import {
 import { logger } from '@/lib/email/logger';
 import { recordJobEvent, recordOpsWorkerHeartbeat } from '@/lib/email/ops-telemetry';
 import { acquireWorkerLock, releaseWorkerLock, type WorkerLock } from '@/lib/email/worker-lock';
+import { runDailyAttentionDigest } from '@/lib/email/admin/attention-digest-runner';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -241,6 +242,12 @@ async function handleCronTick(request: NextRequest) {
       } catch (pruneErr: any) {
         pruned = { error: pruneErr?.message || 'prune_error' };
       }
+    }
+
+    // 4. Daily attention digest to the ScalePods team: once a day after 9:00 India time,
+    // after the response so it never eats into the send budget. It has its own daily lock.
+    if (!aborted) {
+      after(() => runDailyAttentionDigest(admin).then(() => undefined).catch(() => undefined));
     }
 
     const durationMs = Date.now() - startedAt;

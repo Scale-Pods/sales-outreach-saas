@@ -861,7 +861,9 @@ export function SupabaseEmailAccountsView({
               Connected Inboxes
             </span>
             <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-brand/10 text-brand border border-brand/20 font-semibold">
-              {usage?.plan_tier || 'FREE'}
+              {({ free: 'Free', starter: 'Basic', growth: 'Growth', scale: 'Enterprise' } as Record<string, string>)[
+                String(usage?.plan_tier || 'free')
+              ] || usage?.plan_tier}
             </span>
           </div>
           <div className="mt-3">
@@ -972,59 +974,47 @@ export function SupabaseEmailAccountsView({
             </button>
           </div>
           <div className="mt-3 space-y-2">
-            {/* Dispatch Worker */}
-            {(() => {
-              const dWorker = workers.find((w) => w.worker_name === 'dispatch_worker');
-              const isOk = dWorker?.status === 'ok' || dWorker?.status === 'running';
-              const isRunning = dWorker?.status === 'running';
+            {[
+              { name: 'dispatch_worker', label: 'Dispatch Worker' },
+              { name: 'reply_sync_worker', label: 'Reply Sync' },
+            ].map(({ name, label }) => {
+              const w = workers.find((x) => x.worker_name === name);
+              const isRunning = w?.status === 'running';
+              const isOk = (w?.status === 'ok' || isRunning) && !w?.is_stale;
+              const isStale = !!w?.is_stale;
+              const last = w?.last_finished_at ? new Date(w.last_finished_at) : null;
+              const sameDay = last ? last.toDateString() === new Date().toDateString() : false;
+              const lastLabel = last
+                ? last.toLocaleString([], sameDay
+                    ? { hour: '2-digit', minute: '2-digit' }
+                    : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                : 'Idle';
               return (
-                <div className="flex items-center justify-between text-xs">
+                <div key={name} className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2">
                     <span
                       className={`w-2 h-2 rounded-full ${
-                        isOk ? (isRunning ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400') : 'bg-fg-4'
+                        isStale
+                          ? 'bg-danger'
+                          : isOk
+                          ? isRunning
+                            ? 'bg-amber-400 animate-pulse'
+                            : 'bg-emerald-400'
+                          : 'bg-fg-4'
                       }`}
                     />
-                    <span className="text-fg font-medium">Dispatch Worker</span>
+                    <span className="text-fg font-medium">{label}</span>
+                    {isStale && <span className="text-[10px] text-danger">Delayed</span>}
                   </div>
-                  <span className="text-[10px] text-fg-3 font-mono">
-                    {dWorker?.last_finished_at
-                      ? new Date(dWorker.last_finished_at).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })
-                      : 'Idle'}
+                  <span
+                    className={`text-[10px] font-mono ${isStale ? 'text-danger' : 'text-fg-3'}`}
+                    title={isStale ? 'This background job has not run recently. Scheduled emails wait until it runs again.' : undefined}
+                  >
+                    {lastLabel}
                   </span>
                 </div>
               );
-            })()}
-
-            {/* Reply Sync Worker */}
-            {(() => {
-              const sWorker = workers.find((w) => w.worker_name === 'reply_sync_worker');
-              const isOk = sWorker?.status === 'ok' || sWorker?.status === 'running';
-              const isRunning = sWorker?.status === 'running';
-              return (
-                <div className="flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        isOk ? (isRunning ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400') : 'bg-fg-4'
-                      }`}
-                    />
-                    <span className="text-fg font-medium">Reply Sync</span>
-                  </div>
-                  <span className="text-[10px] text-fg-3 font-mono">
-                    {sWorker?.last_finished_at
-                      ? new Date(sWorker.last_finished_at).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })
-                      : 'Idle'}
-                  </span>
-                </div>
-              );
-            })()}
+            })}
           </div>
         </div>
       </div>

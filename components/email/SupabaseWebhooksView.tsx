@@ -81,6 +81,7 @@ export function SupabaseWebhooksView({
 
   // Testing & Notification State
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [copiedSecretId, setCopiedSecretId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -205,6 +206,30 @@ export function SupabaseWebhooksView({
       setToast({ type: 'error', message: err.message || 'Test delivery error' });
     } finally {
       setTestingId(null);
+    }
+  };
+
+  // Turn a webhook on or off (also how a webhook paused after repeated failures is resumed)
+  const handleToggleWebhook = async (id: string, nextActive: boolean) => {
+    try {
+      setTogglingId(id);
+      const res = await fetch('/api/email/webhooks', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, is_active: nextActive }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setWebhooks((prev) => prev.map((w) => (w.id === id ? { ...w, is_active: nextActive } : w)));
+        setToast({ type: 'success', message: nextActive ? 'Webhook turned on' : 'Webhook turned off' });
+      } else {
+        setToast({ type: 'error', message: data.error || 'Could not change the webhook' });
+      }
+      setTimeout(() => setToast(null), 3000);
+    } catch (err: any) {
+      setToast({ type: 'error', message: err.message || 'Could not change the webhook' });
+    } finally {
+      setTogglingId(null);
     }
   };
 
@@ -334,13 +359,24 @@ export function SupabaseWebhooksView({
                       ? 'bg-success/10 text-success border-success/30'
                       : 'bg-surface-3 text-fg-3 border-tint/[0.16]'
                   }`}>
-                    {w.is_active ? 'Active' : 'Disabled'}
+                    {w.is_active ? 'Active' : 'Off'}
                   </span>
                 </div>
 
                 <div className="text-xs text-fg-3 font-mono truncate max-w-xl">
                   {w.url}
                 </div>
+
+                {!w.is_active && (() => {
+                  const last = deliveries.find((d) => d.webhook_id === w.id);
+                  const lastFailed =
+                    last && !(last.status_code !== null && last.status_code >= 200 && last.status_code < 300);
+                  return lastFailed ? (
+                    <p className="text-xs text-warning">
+                      Turned off after its deliveries kept failing. Fix the receiving end, press Test, then turn it on.
+                    </p>
+                  ) : null;
+                })()}
 
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   {w.events.map((ev) => (
@@ -372,6 +408,14 @@ export function SupabaseWebhooksView({
                       <span className="font-mono text-[11px]">Secret</span>
                     </>
                   )}
+                </button>
+
+                <button
+                  onClick={() => handleToggleWebhook(w.id, !w.is_active)}
+                  disabled={togglingId === w.id}
+                  className="px-2.5 py-1.5 rounded-lg bg-canvas hover:bg-surface-2 border border-line text-xs text-fg-2 transition-colors disabled:opacity-50"
+                >
+                  {togglingId === w.id ? 'Saving...' : w.is_active ? 'Turn off' : 'Turn on'}
                 </button>
 
                 <button

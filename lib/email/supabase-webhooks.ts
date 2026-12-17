@@ -11,6 +11,7 @@
 import crypto from 'crypto';
 import { validateWebhookUrl } from './ssrf';
 import { createAdminClient } from './supabase/admin';
+import { maybeAutoPauseWebhook } from './webhook-auto-pause';
 
 export interface WebhookRecord {
   id: string;
@@ -201,6 +202,16 @@ export async function dispatchWebhookEvent(
           success: false,
           error: outcome.reason?.message || 'Dispatch rejected',
         });
+      }
+    }
+
+    // Switch off webhooks that have kept failing for over a day, and tell the workspace once.
+    const failedIds = new Set(results.filter((r) => !r.success).map((r) => r.webhookId));
+    if (failedIds.size > 0) {
+      const { notifyWebhookAutoPaused } = await import('./reply-notifications');
+      for (const hook of matching) {
+        if (!failedIds.has(hook.id)) continue;
+        await maybeAutoPauseWebhook(admin, hook as WebhookRecord, notifyWebhookAutoPaused);
       }
     }
 

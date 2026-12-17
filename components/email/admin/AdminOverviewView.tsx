@@ -17,6 +17,8 @@ import {
   Search,
 } from 'lucide-react';
 import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
+import { AdminAttentionPanel } from './AdminAttentionPanel';
+import { AdminGlobalSearch } from './AdminGlobalSearch';
 
 interface PlatformDailyMetrics {
   metric_date: string;
@@ -247,6 +249,8 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
         </div>
       )}
 
+      {!directoryOnly && <AdminGlobalSearch />}
+
       {!directoryOnly && (
         <>
           {/* KPI Strip */}
@@ -342,6 +346,8 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
             </div>
             </div>
           )}
+
+          <AdminAttentionPanel />
 
           {/* Live Worker Heartbeat Strip */}
           <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">

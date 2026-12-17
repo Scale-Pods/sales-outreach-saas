@@ -2,7 +2,7 @@
  * Small in-memory stand-in for the Supabase JS query builder, for tests that run
  * real server code (e.g. the dispatcher) without a database.
  * Supports: select (count/head), eq, neq, in, is, lt, lte, gt, gte, not(col,'is',null),
- * or("a.is.null,b.lte.x"), order, limit, range, single, maybeSingle,
+ * or("a.is.null,b.lte.x,c.not.is.null"), order, limit, range, single, maybeSingle,
  * insert, update, upsert, delete, rpc (custom handlers). Unknown filters throw so
  * tests fail loudly instead of silently matching everything.
  */
@@ -75,12 +75,14 @@ function createFakeSupabase(seed = {}, rpcHandlers = {}, options = {}) {
             const items = inM[2].match(/"(?:[^"\\]|\\.)*"|[^,]+/g) || [];
             return [inM[1], 'in', items.map(unq)];
           }
+          const neg = p.match(/^([\w]+)\.not\.(eq|neq|is|lt|lte|gt|gte)\.(.*)$/);
+          if (neg) return [neg[1], neg[2], parseVal(neg[3]), true];
           const m = p.match(/^([\w]+)\.(eq|neq|is|lt|lte|gt|gte)\.(.*)$/);
           if (!m) throw new Error('fake-supabase: unsupported or() part ' + p);
           const v = /^".*"$/.test(m[3]) ? m[3].slice(1, -1).replace(/\\(.)/g, '$1') : parseVal(m[3]);
           return [m[1], m[2], v];
         });
-        st.filters.push((r) => parts.some(([c, op, v]) => test(r, c, op, v)));
+        st.filters.push((r) => parts.some(([c, op, v, negate]) => (negate ? !test(r, c, op, v) : test(r, c, op, v))));
         return b;
       },
       order(c, opts = {}) { st.orders.push([c, opts.ascending !== false, opts.nullsFirst]); return b; },

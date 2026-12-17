@@ -2,6 +2,7 @@ import { readRange } from "@/lib/date-range";
 import { NextRequest } from 'next/server';
 import { isValidUuid } from '@/lib/email/admin/mask';
 import { withAdminAction } from '@/lib/email/admin/withAdminAction';
+import { describeUndo, UNDO_ACTION, UNDO_WINDOW_MS } from '@/lib/email/admin/undo';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,9 +48,25 @@ export async function GET(request: NextRequest) {
         throw new Error(`Audit log query failed: ${error.message}`);
       }
 
+      // Which of these changes can still be undone (and which already were).
+      const undoneIds = new Set<string>();
+      const sinceIso = new Date(Date.now() - UNDO_WINDOW_MS - 3600_000).toISOString();
+      const { data: undoRows } = await opsDb
+        .from('admin_audit_logs')
+        .select('after_state')
+        .eq('action', UNDO_ACTION)
+        .gte('created_at', sinceIso)
+        .limit(1000);
+      for (const r of (undoRows || []) as any[]) {
+        const id = r?.after_state?.undone_log_id;
+        if (typeof id === 'string') undoneIds.add(id);
+      }
+      const now = new Date();
+      const logs = ((data || []) as any[]).map((row) => ({ ...row, undo: describeUndo(row, undoneIds, now) }));
+
       return {
         result: {
-          logs: data || [],
+          logs,
         },
       };
     }

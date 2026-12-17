@@ -20,7 +20,11 @@ import {
   type NotificationRecipientRecord,
 } from './notification-recipients';
 import { createStopAlertsToken } from './notification-tokens';
-import { renderReplyAlertEmail, resolveAlertAppBaseUrl } from './notification-template';
+import {
+  renderReplyAlertEmail,
+  resolveAlertAppBaseUrl,
+  sanitizeNotificationHeaderText,
+} from './notification-template';
 
 export interface WorkspaceNotificationSettings {
   workspace_id: string;
@@ -929,6 +933,92 @@ export async function evaluateAndNotifyAccountError(params: {
     return { triggered: true, notifiedCount: payloads.length };
   } catch (err: any) {
     console.warn('[reply-notifications] evaluateAndNotifyAccountError non-fatal:', err?.message);
+    return { triggered: false, notifiedCount: 0 };
+  }
+}
+
+/**
+ * Tells the workspace's alert recipients that a webhook was switched off after it kept failing.
+ * Uses the same recipients as inbox disconnect alerts (workspace health). Never throws.
+ */
+export async function notifyWebhookAutoPaused(params: {
+  workspaceId: string;
+  webhookId: string;
+  webhookName: string;
+  webhookHost: string;
+  failures: number;
+  lastStatus: number | null;
+}): Promise<{ triggered: boolean; notifiedCount: number }> {
+  try {
+    const admin = createAdminClient();
+    const settings = await getWorkspaceNotificationSettings(params.workspaceId);
+    const { recipients } = await resolveRecipients(params.workspaceId, null, 'disconnect', settings);
+    if (recipients.length === 0) {
+      return { triggered: false, notifiedCount: 0 };
+    }
+
+    const { data: ws } = await admin
+      .from('workspaces')
+      .select('default_timezone, timezone')
+      .eq('id', params.workspaceId)
+      .maybeSingle();
+    const timezone = (ws as any)?.timezone || (ws as any)?.default_timezone || 'UTC';
+    const appBaseUrl = resolveAlertAppBaseUrl();
+    const pipelineDeps = defaultSupabasePipelineDeps(admin);
+    const dayMarker = new Date().toISOString().slice(0, 10);
+    const name = sanitizeNotificationHeaderText(params.webhookName, 80) || 'Webhook';
+    const host = sanitizeNotificationHeaderText(params.webhookHost, 120) || 'unknown host';
+    const lastResult = params.lastStatus ? `HTTP ${params.lastStatus}` : 'no response';
+
+    const payloads: OutboxDispatchPayload[] = recipients.map((rec) => {
+      const stopToken = createStopAlertsToken({
+        recipientId: rec.id,
+        workspaceId: params.workspaceId,
+        email: rec.email,
+      });
+      const stopAlertsUrl = `${appBaseUrl}/api/email/notifications/unsubscribe?token=${encodeURIComponent(stopToken)}`;
+      const rendered = renderReplyAlertEmail({
+        workspaceId: params.workspaceId,
+        category: 'disconnect',
+        leadName: name,
+        leadEmail: host,
+        campaignName: 'Webhook paused',
+        detectedIntent: 'webhook_paused',
+        aiSummary: `Webhook "${name}" (${host}) failed ${params.failures} times in a row over more than a day, so it was turned off.`,
+        receivedAt: new Date().toISOString(),
+        timezone,
+        replySubject: `Webhook paused: ${name}`,
+        replyBodyText: `Your webhook "${name}" sending to ${host} failed ${params.failures} times in a row (last result: ${lastResult}), so ScalePods turned it off and stopped sending events to it.\n\nFix the receiving end, then open Settings > Webhooks & API in ScalePods, press Test, and turn it back on.`,
+        stopAlertsUrl,
+      });
+
+      return {
+        workspaceId: params.workspaceId,
+        campaignId: null,
+        threadId: null,
+        messageId: `webhook_paused_${params.webhookId}_${dayMarker}`,
+        recipientId: rec.id,
+        recipientEmail: rec.email,
+        category: 'disconnect',
+        purpose: 'alert',
+        subject: rendered.subject,
+        html: rendered.html,
+        text: rendered.text,
+        leadEmail: host,
+        detectedIntent: 'webhook_paused',
+        dedupeKey: `webhook_paused:${params.webhookId}:${dayMarker}:${rec.email}`,
+      };
+    });
+
+    scheduleBackgroundDelivery(async () => {
+      for (const payload of payloads) {
+        await runNotificationDeliveryPipeline(payload, pipelineDeps).catch(() => undefined);
+      }
+    });
+
+    return { triggered: true, notifiedCount: payloads.length };
+  } catch (err: any) {
+    console.warn('[reply-notifications] notifyWebhookAutoPaused non-fatal:', err?.message);
     return { triggered: false, notifiedCount: 0 };
   }
 }
