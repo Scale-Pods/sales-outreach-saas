@@ -111,7 +111,7 @@ export async function runAdminFix(
         return { action, targetId, changed: false, message: 'The webhook was already paused', before, after: before };
       }
       const after = await updateOne(db, 'webhooks', WEBHOOK_COLS, workspaceId, targetId, { is_active: false });
-      return { action, targetId, changed: true, message: `Paused webhook "${before.name || targetId}". The customer can turn it back on in Integrations.`, before, after };
+      return { action, targetId, changed: true, message: `Paused webhook "${before.name || targetId}". The customer can turn it back on in Settings, then Webhooks & API.`, before, after };
     }
 
     case 'verification.retry': {

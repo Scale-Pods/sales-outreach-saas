@@ -263,7 +263,7 @@ export async function diagnoseWorkspace(
           severity: 'warning',
           title: `Webhook "${h.name || host}" failed its last ${WEBHOOK_FAIL_STREAK} deliveries`,
           detail: `Receiver ${host} answered ${recent.map((d) => d.status_code ?? 'no answer').join(', ')}.`,
-          customerMessage: `Your webhook to ${host} has not accepted our last ${WEBHOOK_FAIL_STREAK} notifications. Please check that the receiving address is still working, or pause the webhook in Settings, then Integrations.`,
+          customerMessage: `Your webhook to ${host} has not accepted our last ${WEBHOOK_FAIL_STREAK} notifications. Please check that the receiving address is still working, or turn the webhook off in Settings, then Webhooks & API. We also turn it off for you if it keeps failing for more than a day.`,
           fixes: [{ action: 'webhook.pause', label: 'Pause this webhook', targetId: h.id }],
         });
       }
