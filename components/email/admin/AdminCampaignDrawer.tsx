@@ -219,7 +219,7 @@ export function AdminCampaignDrawer({
                     Schedule & Transport Settings
                   </div>
                   <span className="text-[10px] font-mono text-warning bg-warning/10 border border-warning/20 px-2 py-0.5 rounded shrink-0">
-                    Step-Up MFA · Active launch blocked
+                    Logged · start it from the Start button
                   </span>
                 </div>
 
@@ -227,7 +227,7 @@ export function AdminCampaignDrawer({
                   <div className="text-[11px] text-warning bg-warning/10 border border-warning/20 rounded px-3 py-2 flex items-center gap-2">
                     <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                     <span>
-                      Campaign is currently active. Saving changes can pause it or adjust schedule safely, but admins cannot force-start active sends.
+                      Campaign is sending. Saving here can pause it or change its schedule. To start a paused campaign, use Start or Resume in the campaigns list, which runs the launch checks.
                     </span>
                   </div>
                 )}
@@ -235,7 +235,7 @@ export function AdminCampaignDrawer({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="min-w-0">
                     <label className="block text-[11px] text-fg-3 mb-1">
-                      Target Status (active blocked)
+                      Target status (use Start to send)
                     </label>
                     <select
                       value={status}

@@ -92,7 +92,7 @@ export function planUndo(log: AuditLogRow, now: Date = new Date()): UndoCheck {
           fixAction === 'verification.retry'
             ? 'A verification retry already ran its checks and cannot be taken back'
             : fixAction === 'campaign.pause'
-            ? 'Resume the campaign from the customer\'s Campaigns page (Enter workspace)'
+            ? 'Use Resume in the campaigns list to start it again'
             : 'This change cannot be undone',
       };
     }

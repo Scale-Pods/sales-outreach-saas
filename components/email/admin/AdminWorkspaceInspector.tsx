@@ -402,6 +402,38 @@ export function AdminWorkspaceInspector({
     await run();
   };
 
+  const startCampaign = async (campaignId: string, name: string) => {
+    if (typeof window !== 'undefined' && !window.confirm(`Start sending "${name}" for this customer now?`)) return;
+    const run = async () => {
+      const key = `campaign.start:${campaignId}`;
+      try {
+        setFixBusy(key);
+        setActionBanner(null);
+        const res = await fetch(
+          `/api/email/admin/workspaces/${encodeURIComponent(workspaceId)}/campaigns/${encodeURIComponent(campaignId)}/start`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(getAuditMeta(`Start campaign ${name}`)),
+          }
+        );
+        const json = await res.json().catch(() => ({}));
+        if (res.status === 403 && json.code === 'STEP_UP_MFA_REQUIRED') {
+          promptStepUp(run, `Start campaign ${name}`);
+          return;
+        }
+        if (!res.ok || !json.ok) throw new Error(json.error || `Could not start "${name}" (${res.status})`);
+        setActionBanner({ type: 'ok', text: json.message || `Started "${name}".` });
+        await loadWorkspace();
+      } catch (err: any) {
+        setActionBanner({ type: 'err', text: err?.message || 'Could not start the campaign' });
+      } finally {
+        setFixBusy(null);
+      }
+    };
+    await run();
+  };
+
   const setErrorsResolved = async (ids: string[], resolved: boolean) => {
     if (ids.length === 0) return;
     const run = async () => {
@@ -868,15 +900,16 @@ export function AdminWorkspaceInspector({
                               Pause
                             </button>
                           )}
-                          {c.status !== 'active' && (
+                          {(c.status === 'paused' || c.status === 'draft') && (
                             <button
                               type="button"
-                              title="Resume and launch from the customer's own Campaigns page"
-                              onClick={() => enterWorkspace({ id: data.workspace.id, name: data.workspace.name }, '/dashboard/email?tab=campaigns')}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface-2 hover:bg-tint/[0.06] border border-tint/[0.08] text-[11px] text-fg"
+                              title="Runs the same checks as the customer's Start, plus a working inbox and leads waiting"
+                              disabled={fixBusy === `campaign.start:${c.id}`}
+                              onClick={() => startCampaign(c.id, c.name)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-success/10 hover:bg-success/20 border border-success/20 text-[11px] text-success disabled:opacity-50"
                             >
-                              <Play className="w-3 h-3" />
-                              Resume in workspace
+                              {fixBusy === `campaign.start:${c.id}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
+                              {c.status === 'paused' ? 'Resume' : 'Start'}
                             </button>
                           )}
                           <button

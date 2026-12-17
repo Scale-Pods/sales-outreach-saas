@@ -39,7 +39,8 @@ export type AdminFixAction =
   | 'inbox.clear_error'
   | 'webhook.pause'
   | 'verification.retry'
-  | 'campaign.pause';
+  | 'campaign.pause'
+  | 'lead.requeue';
 
 type Db = { from: (table: string) => any };
 

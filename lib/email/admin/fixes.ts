@@ -3,7 +3,8 @@
  *
  * Rules every fix follows:
  * - It only touches rows that belong to the given workspace (every query filters on workspace_id).
- * - It never launches a campaign or moves leads back into the send queue. Turning an inbox back on
+ * - It never launches a campaign, and it only puts one lead back in line (lead.requeue) when asked;
+ *   that lead still only sends while its campaign is running. Turning an inbox back on
  *   (inbox.resume) is allowed for developers fixing problems, but only while the inbox is still
  *   connected, so it can never hide a "needs reconnect". Undoing a pause from the audit log
  *   (lib/email/admin/undo.ts) puts back the customer's own earlier setting.
@@ -20,6 +21,7 @@ export const ADMIN_FIX_ACTIONS: readonly AdminFixAction[] = [
   'webhook.pause',
   'verification.retry',
   'campaign.pause',
+  'lead.requeue',
 ] as const;
 
 export function isAdminFixAction(value: unknown): value is AdminFixAction {
@@ -54,6 +56,7 @@ export interface AdminFixDeps {
 const INBOX_COLS = 'id, workspace_id, email, is_active, status, connection_status, pause_reason, last_error, last_sync_error';
 const WEBHOOK_COLS = 'id, workspace_id, name, is_active';
 const CAMPAIGN_COLS = 'id, workspace_id, name, status, pause_reason';
+const LEAD_COLS = 'id, workspace_id, campaign_id, status, next_send_at, dispatch_lock_until, retry_count, last_error, last_dispatch_error';
 const VJOB_COLS = 'id, workspace_id, status, processed_emails, total_emails, error_message';
 
 async function loadOne(db: Db, table: string, cols: string, workspaceId: string, id: string) {
@@ -167,6 +170,33 @@ export async function runAdminFix(
         updated_at: nowIso,
       });
       return { action, targetId, changed: true, message: `Paused "${before.name}". Resume it from the customer's Campaigns page.`, before, after };
+    }
+
+    case 'lead.requeue': {
+      const before = await loadOne(db, 'campaign_leads', LEAD_COLS, workspaceId, targetId);
+      if (!['failed', 'queued', 'pending'].includes(String(before.status))) {
+        throw new AdminFixError(409, 'LEAD_DONE', `This lead is ${before.status}, so there is nothing to retry`);
+      }
+      const after = await updateOne(db, 'campaign_leads', LEAD_COLS, workspaceId, targetId, {
+        status: 'pending',
+        dispatch_lock_until: null,
+        retry_count: 0,
+        next_send_at: nowIso,
+        last_error: null,
+        last_dispatch_error: null,
+        updated_at: nowIso,
+      });
+      return {
+        action,
+        targetId,
+        changed: true,
+        message:
+          before.status === 'pending'
+            ? 'Moved this lead to the front: it goes out on the next run while the campaign is sending.'
+            : `Put this ${before.status} lead back in line. It goes out on the next run while the campaign is sending.`,
+        before,
+        after,
+      };
     }
 
     default:

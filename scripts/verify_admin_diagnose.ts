@@ -150,7 +150,26 @@ async function main() {
   assert.equal(camp.find((r: any) => r.id === 'c-paused').status, 'paused');
   const leads = (await rows('campaign_leads')).data;
   assert.deepEqual(leads.map((l: any) => l.status), ['pending', 'pending', 'queued', 'queued'], 'fixes never touch the send queue');
-  assert.deepEqual([...ADMIN_FIX_ACTIONS].sort(), ['campaign.pause', 'inbox.clear_error', 'inbox.pause', 'inbox.resume', 'verification.retry', 'webhook.pause']);
+  assert.deepEqual([...ADMIN_FIX_ACTIONS].sort(), ['campaign.pause', 'inbox.clear_error', 'inbox.pause', 'inbox.resume', 'lead.requeue', 'verification.retry', 'webhook.pause']);
+
+  // lead.requeue: one lead back in line, finished leads untouched, other workspaces untouched.
+  const ldb = createFakeSupabase({
+    campaign_leads: [
+      { id: 'lf', workspace_id: WS, campaign_id: 'c-ok', status: 'failed', retry_count: 3, last_error: 'SMTP 550', dispatch_lock_until: null, next_send_at: null },
+      { id: 'lq', workspace_id: WS, campaign_id: 'c-ok', status: 'queued', retry_count: 0, dispatch_lock_until: ago(2 * H), next_send_at: ago(3 * H) },
+      { id: 'ls', workspace_id: WS, campaign_id: 'c-ok', status: 'sent' },
+      { id: 'lo', workspace_id: OTHER, campaign_id: 'cx', status: 'failed' },
+    ],
+  });
+  const lf = await runAdminFix(ldb, WS, 'lead.requeue', 'lf', { now });
+  assert.equal((lf.after as any).status, 'pending');
+  assert.equal((lf.after as any).retry_count, 0);
+  assert.equal((lf.after as any).last_error, null);
+  assert.equal((lf.after as any).next_send_at, now.toISOString());
+  const lq = await runAdminFix(ldb, WS, 'lead.requeue', 'lq', { now });
+  assert.equal((lq.after as any).dispatch_lock_until, null);
+  await assert.rejects(runAdminFix(ldb, WS, 'lead.requeue', 'ls', { now }), (e: any) => e.code === 'LEAD_DONE', 'a sent lead is not resent');
+  await assert.rejects(runAdminFix(ldb, WS, 'lead.requeue', 'lo', { now }), (e: any) => e.status === 404);
 
   // Permissions: read-only support and billing cannot apply fixes.
   assert.ok(roleHasAdminPermission('support_write', 'support.fix'));

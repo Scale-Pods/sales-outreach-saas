@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Loader2, Minus, Plus, RefreshCw } from 'lucide-react';
 
 const FEATURE_LABELS: Record<string, string> = {
   'email.reply_agent': 'AI reply agent',
@@ -15,6 +15,11 @@ const FEATURE_LABELS: Record<string, string> = {
   'leads.search': 'Lead search',
   'leads.enrich': 'Contact reveal',
   copilot: 'AI copilot (sidebar)',
+  adjustment: 'Plan change',
+  'admin.added': 'Added by ScalePods',
+  'admin.adjustment': 'Removed by ScalePods',
+  topup: 'Top-up',
+  refund: 'Refund',
 };
 const label = (k: string) => FEATURE_LABELS[k] || k;
 const usd = (n: number) => `$${n < 1 ? n.toFixed(4) : n.toFixed(2)}`;
@@ -48,6 +53,10 @@ export function AdminAiCreditsPanel({ workspaceId }: { workspaceId: string }) {
   const [data, setData] = useState<CreditsPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState<'add' | 'remove' | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -67,6 +76,37 @@ export function AdminAiCreditsPanel({ workspaceId }: { workspaceId: string }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  const change = async (direction: 'add' | 'remove') => {
+    const n = Math.abs(Number(amount));
+    if (!Number.isFinite(n) || n <= 0) {
+      setNotice({ ok: false, text: 'Enter how many credits.' });
+      return;
+    }
+    try {
+      setSaving(direction);
+      setNotice(null);
+      const res = await fetch(`/api/email/admin/workspaces/${encodeURIComponent(workspaceId)}/credits`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: direction === 'add' ? n : -n,
+          note: note.trim() || undefined,
+          requestId: crypto.randomUUID(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) throw new Error(json.error || `Could not change credits (${res.status})`);
+      setNotice({ ok: true, text: json.message || 'Done' });
+      setAmount('');
+      setNote('');
+      await load();
+    } catch (e: any) {
+      setNotice({ ok: false, text: e?.message || 'Could not change credits' });
+    } finally {
+      setSaving(null);
+    }
+  };
 
   if (loading && !data) return <div className="text-xs text-fg-3 p-4">Loading credits…</div>;
   if (error) return <div className="text-xs text-danger p-4">{error}</div>;
@@ -110,6 +150,52 @@ export function AdminAiCreditsPanel({ workspaceId }: { workspaceId: string }) {
           {month.credits_added > 0 && ` · ${num(month.credits_added)} credits added this month`}
         </div>
       )}
+
+      <div className="p-3 rounded-xl bg-canvas border border-line space-y-2">
+        <div className="text-xs font-medium text-fg-2">Add or remove credits</div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="number"
+            min="0"
+            step="1"
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="Credits"
+            className="w-28 bg-surface border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg font-mono tabular-nums outline-none"
+          />
+          <input
+            type="text"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={300}
+            placeholder="Note (optional), e.g. goodwill for outage"
+            className="flex-1 min-w-[180px] bg-surface border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg outline-none"
+          />
+          <button
+            type="button"
+            disabled={saving !== null}
+            onClick={() => change('add')}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-success/10 hover:bg-success/20 border border-success/20 text-xs text-success disabled:opacity-50"
+          >
+            {saving === 'add' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Plus className="w-3 h-3" />}
+            Add
+          </button>
+          <button
+            type="button"
+            disabled={saving !== null}
+            onClick={() => change('remove')}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-danger/10 hover:bg-danger/20 border border-danger/20 text-xs text-danger disabled:opacity-50"
+          >
+            {saving === 'remove' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Minus className="w-3 h-3" />}
+            Remove
+          </button>
+        </div>
+        <div className="text-[10px] text-fg-3">
+          Shows in the customer&apos;s credit history and is logged under your name. Removing never takes the balance below zero.
+        </div>
+        {notice && <div className={`text-[11px] ${notice.ok ? 'text-success' : 'text-danger'}`}>{notice.text}</div>}
+      </div>
 
       <Table
         title="Credits by feature"
