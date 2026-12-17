@@ -304,7 +304,7 @@ export function SupportTicketDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-[320] bg-scrim backdrop-blur-xs flex justify-end">
+    <div className="fixed inset-0 z-[320] bg-scrim flex justify-end">
       <div className="w-full max-w-lg bg-canvas border-l border-tint/[0.1] h-full flex flex-col">
         <header className="px-4 py-3.5 bg-surface border-b border-tint/[0.08] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">

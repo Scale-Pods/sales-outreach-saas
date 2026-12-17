@@ -422,7 +422,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[80] bg-scrim backdrop-blur-[2px] flex justify-end"
+      className="fixed inset-0 z-[80] bg-scrim flex justify-end"
       onClick={onClose}
     >
       <aside
@@ -707,7 +707,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                       <SelectTrigger className="h-9 w-full min-w-0 truncate bg-surface border-tint/[0.08] text-xs text-fg">
                         <SelectValue placeholder="Select stage" />
                       </SelectTrigger>
-                      <SelectContent className="z-[95] bg-surface text-fg border border-line shadow-xl">
+                      <SelectContent className="sp-solid z-[95] bg-surface text-fg border border-line shadow-xl">
                         {CRM_STAGE_OPTIONS.map((opt) => (
                           <SelectItem key={opt.value} value={opt.value}>
                             <span className="inline-flex items-center gap-2">
@@ -734,7 +734,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         <User className="w-3.5 h-3.5 text-fg-3 mr-1.5 shrink-0" />
                         <SelectValue placeholder="Unassigned" />
                       </SelectTrigger>
-                      <SelectContent className="z-[95] bg-surface text-fg border border-line shadow-xl">
+                      <SelectContent className="sp-solid z-[95] bg-surface text-fg border border-line shadow-xl">
                         <SelectItem value={UNASSIGNED_SENTINEL}>Unassigned</SelectItem>
                         {teamMembers.map((m) => (
                           <SelectItem key={m.user_id} value={m.user_id}>

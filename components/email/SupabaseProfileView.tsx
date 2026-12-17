@@ -24,6 +24,7 @@ import { Select, InfoTooltip } from '@/components/email/ui';
 import { createClient } from '@/lib/email/supabase/client';
 import { cachedFetchJson } from '@/lib/email/client-cache';
 import { formatQuotaLimit } from '@/lib/email/billing/format';
+import { compressImageForUpload } from '@/lib/email/compress-image';
 
 interface SupabaseProfileViewProps {
   onOpenSecurityModal: () => void;
@@ -192,15 +193,21 @@ export function SupabaseProfileView({
       showToast('error', 'Please choose a PNG, JPG, or WebP image.');
       return;
     }
-    if (file.size > 2 * 1024 * 1024) {
-      showToast('error', 'Profile picture must be 2 MB or smaller.');
+    if (file.size > 15 * 1024 * 1024) {
+      showToast('error', 'That photo is over 15 MB. Please choose a smaller one.');
       return;
     }
 
     try {
       setIsUploadingAvatar(true);
+      // Crop to a square and shrink to 512px before upload: keeps each photo to a few dozen KB
+      // and removes camera metadata such as location.
+      const { file: prepared } = await compressImageForUpload(file, { maxWidth: 512, maxHeight: 512, squareCrop: true, quality: 0.85 });
+      if (prepared.size > 2 * 1024 * 1024) {
+        throw new Error('Profile picture must be 2 MB or smaller.');
+      }
       const fd = new FormData();
-      fd.append('file', file);
+      fd.append('file', prepared);
       const res = await fetch('/api/email/profile/avatar', { method: 'POST', body: fd });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -354,7 +361,7 @@ export function SupabaseProfileView({
                 <div className="min-w-0">
                   <div className="text-xs font-medium text-fg">Profile Picture</div>
                   <div className="text-[11px] text-fg-3">
-                    PNG, JPG, or WebP up to 2 MB · Defaults to character icon
+                    PNG, JPG, or WebP · cropped square and resized for you
                   </div>
                 </div>
               </div>

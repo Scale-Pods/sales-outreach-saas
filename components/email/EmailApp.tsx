@@ -738,7 +738,7 @@ function DashboardContent() {
         className="flex-1 flex flex-col min-h-[calc(100vh-7rem)] min-w-0 bg-canvas"
       >
         {/* Minimal Header */}
-        <header className="h-14 border-b border-line bg-canvas/95 backdrop-blur-sm px-4 sm:px-6 flex items-center justify-between shrink-0 sticky top-0 z-30">
+        <header className="h-14 border-b border-line bg-canvas px-4 sm:px-6 flex items-center justify-between shrink-0 sticky top-0 z-30">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -827,7 +827,7 @@ function DashboardContent() {
             <div
               role="alert"
               data-testid="session-expired-banner"
-              className="pointer-events-auto max-w-4xl mx-auto p-3 rounded-xl border bg-warning/10 backdrop-blur-md border-warning/50 text-warning shadow-2xl flex flex-wrap items-center justify-between gap-3 text-xs font-medium"
+              className="pointer-events-auto max-w-4xl mx-auto p-3 rounded-xl border bg-surface border-warning/50 text-warning shadow-2xl flex flex-wrap items-center justify-between gap-3 text-xs font-medium"
             >
               <div className="flex items-center gap-2.5">
                 <AlertCircle className="h-4 w-4 text-warning shrink-0" />

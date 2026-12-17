@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Mail,
   RefreshCw,
   Search,
 } from 'lucide-react';
@@ -116,6 +117,8 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
   const [activeQuery, setActiveQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshingRollup, setRefreshingRollup] = useState(false);
+  const [sendingSamples, setSendingSamples] = useState(false);
+  const [samplesNote, setSamplesNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<PlatformDailyMetrics | null>(null);
   const [heartbeats, setHeartbeats] = useState<WorkerHeartbeat[]>([]);
@@ -165,6 +168,29 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
       setError(err?.message || 'Failed to refresh metrics rollup');
     } finally {
       setRefreshingRollup(false);
+    }
+  };
+
+  // Sends one "[Sample]" copy of every ScalePods e-mail to the signed-in admin's own address.
+  const handleSendSamples = async () => {
+    try {
+      setSendingSamples(true);
+      setSamplesNote(null);
+      setError(null);
+      const res = await fetch('/api/email/admin/samples', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Could not send the sample e-mails');
+      }
+      const failed = (data.results || []).filter((r: any) => !r.sent).map((r: any) => r.label);
+      setSamplesNote(
+        `Sent ${data.sent} of ${data.total} sample e-mails to ${data.to}.` +
+          (failed.length ? ` Not sent: ${failed.join(', ')}.` : '')
+      );
+    } catch (err: any) {
+      setError(err?.message || 'Could not send the sample e-mails');
+    } finally {
+      setSendingSamples(false);
     }
   };
 
@@ -239,9 +265,23 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
               <RefreshCw className={`w-3.5 h-3.5 ${refreshingRollup ? 'animate-spin' : ''}`} />
               Refresh Rollup
             </button>
+            <button
+              type="button"
+              onClick={handleSendSamples}
+              disabled={sendingSamples}
+              title="Sends one [Sample] copy of each ScalePods e-mail to your own address"
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-brand/50 disabled:opacity-50 text-xs font-medium text-fg transition-colors"
+            >
+              <Mail className={`w-3.5 h-3.5 text-brand ${sendingSamples ? 'animate-pulse' : ''}`} />
+              {sendingSamples ? 'Sending…' : 'Email me samples'}
+            </button>
           </div>
         )}
       </div>
+
+      {samplesNote && (
+        <div className="bg-surface border border-success/40 text-fg-2 text-xs rounded-lg px-4 py-3">{samplesNote}</div>
+      )}
 
       {error && (
         <div className="bg-danger/10 border border-danger/20 text-danger text-xs rounded-lg px-4 py-3">

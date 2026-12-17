@@ -1404,7 +1404,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
 
       {/* Upgrade Breakdown Modal */}
       {upgradePreview && (
-        <div className="fixed inset-0 z-[80] bg-scrim backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[80] bg-scrim flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-2xl bg-surface border border-tint/[0.12] p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -1481,7 +1481,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
 
       {/* Cancel Confirmation Modal */}
       {showCancelModal && (
-        <div className="fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-2xl bg-surface border border-danger/30 p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">

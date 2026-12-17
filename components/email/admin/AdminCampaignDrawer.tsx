@@ -155,7 +155,7 @@ export function AdminCampaignDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-40 bg-scrim backdrop-blur-xs flex justify-end">
+    <div className="fixed inset-0 z-40 bg-scrim flex justify-end">
       <div className="w-full max-w-2xl bg-surface border-l border-tint/[0.1] h-full flex flex-col">
         <header className="px-5 py-4 border-b border-tint/[0.08] flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">

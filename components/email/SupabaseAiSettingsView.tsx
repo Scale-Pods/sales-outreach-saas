@@ -520,7 +520,7 @@ export default function SupabaseAiSettingsView() {
         </Section>
 
         {/* One save bar for the whole page */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface/95 px-4 py-3 shadow-lg backdrop-blur">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-lg">
           <span className="text-xs text-fg-3">
             {anyDirty ? 'You have unsaved changes.' : 'All changes saved.'}
           </span>

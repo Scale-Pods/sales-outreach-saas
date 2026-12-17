@@ -600,3 +600,138 @@ export function computeStepOneInitialNextSendAt(
 
   return null;
 }
+
+/**
+ * Sequence preview: where each step would land if the campaign started at `startAt`,
+ * and whether a step's wait ends on a day the campaign (or step window) does not send.
+ *
+ * The dispatcher already rolls such a send forward to the next allowed day via
+ * computeNextSendAt / nextValidGlobalWindowStart. This preview only explains that move
+ * to the user (editor note + start-campaign warning). It never changes send times.
+ */
+export interface StepSendPreview {
+  index: number;
+  step_order: number;
+  sendAt: Date;
+  sendWeekday: string;
+  waitEndsAt: Date | null;
+  waitEndsWeekday: string | null;
+  /** True when the wait ended on a day that is not allowed and the send moved to a later day. */
+  moved: boolean;
+  /** True when that skipped day is Saturday or Sunday. */
+  movedOffWeekend: boolean;
+  /** Short note for the editor, e.g. "Wait ends on Saturday, so it sends Monday, Dec 21." */
+  note: string | null;
+}
+
+const WEEKDAY_LONG: Record<string, string> = {
+  mon: 'Monday',
+  tue: 'Tuesday',
+  wed: 'Wednesday',
+  thu: 'Thursday',
+  fri: 'Friday',
+  sat: 'Saturday',
+  sun: 'Sunday',
+};
+
+export function weekdayLongName(day: string | null | undefined): string {
+  return (day && WEEKDAY_LONG[day]) || '';
+}
+
+function localDateKey(date: Date, tz: string): string {
+  const p = getLocalParts(date, tz);
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+export function previewSequenceSendDays(
+  steps: StepScheduleConfig[] | null | undefined,
+  campaign: Partial<CampaignScheduleConfig>,
+  startAt: Date = new Date()
+): StepSendPreview[] {
+  const list = [...(steps || [])].sort((a, b) => (a.step_order || 0) - (b.step_order || 0));
+  if (list.length === 0) return [];
+  const tzRaw = campaign.timezone || 'Asia/Kolkata';
+  const tz = isValidIanaTimezone(tzRaw) ? tzRaw : 'Asia/Kolkata';
+  const fullCampaign: CampaignScheduleConfig = {
+    timezone: tz,
+    send_days: normalizeWeekdayList(
+      campaign.send_days && campaign.send_days.length > 0 ? campaign.send_days : [...DEFAULT_BUSINESS_DAYS]
+    ),
+    send_window_start: campaign.send_window_start || DEFAULT_WINDOW_START,
+    send_window_end: campaign.send_window_end || DEFAULT_WINDOW_END,
+  };
+
+  const out: StepSendPreview[] = [];
+  let reference = startAt;
+
+  list.forEach((step, index) => {
+    let sendAt: Date;
+    let waitEndsAt: Date | null = null;
+    let allowedDays = fullCampaign.send_days;
+    let isImmediateFirst = false;
+
+    if (step.schedule_mode === 'exact') {
+      sendAt = computeNextSendAt({ step, campaign: fullCampaign, referenceTime: reference });
+      waitEndsAt = step.exact_send_at ? new Date(step.exact_send_at) : null;
+      if (step.respect_global_window === false) waitEndsAt = null;
+    } else {
+      const totalMinutes =
+        Math.max(0, step.delay_days || 0) * 24 * 60 +
+        Math.max(0, step.delay_hours || 0) * 60 +
+        Math.max(0, step.delay_minutes || 0);
+      waitEndsAt = new Date(reference.getTime() + totalMinutes * 60 * 1000);
+      isImmediateFirst = index === 0 && totalMinutes === 0;
+      if (step.schedule_mode === 'window') {
+        const conflict = detectStepWindowConflict(step, fullCampaign);
+        if (!conflict.hasConflict) allowedDays = conflict.effectiveDays;
+      }
+      if (index === 0) {
+        const iso = computeStepOneInitialNextSendAt(step, fullCampaign, reference);
+        sendAt = iso ? new Date(iso) : nextValidGlobalWindowStart(reference, fullCampaign);
+      } else {
+        sendAt = computeNextSendAt({ step, campaign: fullCampaign, referenceTime: reference });
+      }
+    }
+
+    const sendWeekday = getLocalParts(sendAt, tz).weekday;
+    const waitEndsWeekday = waitEndsAt ? getLocalParts(waitEndsAt, tz).weekday : null;
+    const moved = Boolean(
+      waitEndsAt &&
+        waitEndsWeekday &&
+        !allowedDays.includes(waitEndsWeekday) &&
+        localDateKey(waitEndsAt, tz) !== localDateKey(sendAt, tz)
+    );
+    const movedOffWeekend = moved && (waitEndsWeekday === 'sat' || waitEndsWeekday === 'sun');
+
+    let note: string | null = null;
+    if (moved) {
+      const dateLabel = sendAt.toLocaleDateString('en-US', {
+        timeZone: tz,
+        weekday: 'long',
+        month: 'short',
+        day: 'numeric',
+      });
+      const why = movedOffWeekend ? 'weekends are off' : `${weekdayLongName(waitEndsWeekday)} is off`;
+      note = isImmediateFirst
+        ? `Starting on ${weekdayLongName(waitEndsWeekday)} means the first email waits until ${dateLabel} (${why}).`
+        : step.schedule_mode === 'exact'
+        ? `The chosen date is a ${weekdayLongName(waitEndsWeekday)}, so it sends ${dateLabel} instead (${why}).`
+        : `Wait ends on ${weekdayLongName(waitEndsWeekday)}, so it sends ${dateLabel} instead (${why}).`;
+    }
+
+    out.push({
+      index,
+      step_order: step.step_order,
+      sendAt,
+      sendWeekday,
+      waitEndsAt,
+      waitEndsWeekday,
+      moved,
+      movedOffWeekend,
+      note,
+    });
+    reference = sendAt;
+  });
+
+  return out;
+}

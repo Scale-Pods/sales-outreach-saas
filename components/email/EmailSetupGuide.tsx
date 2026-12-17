@@ -486,7 +486,7 @@ export function EmailSetupGuideHeaderPill() {
             )}
           </button>
         </TooltipTrigger>
-        <TooltipContent className="bg-surface text-fg border border-tint/[0.08] shadow-2xl text-xs">
+        <TooltipContent className="sp-solid bg-surface text-fg border border-tint/[0.08] shadow-2xl text-xs">
           {allDone
             ? 'Reopen Email Setup Guide & KB walkthroughs'
             : `Email Setup Guide (${completedCount} of ${totalSteps} completed)`}
@@ -801,7 +801,7 @@ export function EmailSetupGuide() {
       <Dialog open={isWelcomeOpen} onOpenChange={(open) => !open && dismissWelcome()}>
         <DialogContent
           data-email-guide-welcome="true"
-          className="bg-surface text-fg border border-tint/[0.08] shadow-2xl z-[120] max-w-lg p-6"
+          className="sp-solid bg-surface text-fg border border-tint/[0.08] shadow-2xl z-[120] max-w-lg p-6"
         >
           <DialogHeader>
             <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-brand/20 border border-brand/30 text-brand">

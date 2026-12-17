@@ -21,7 +21,7 @@ export function DialogContent({
 }) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-[90] bg-scrim backdrop-blur-[2px] animate-popover-enter" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-[90] bg-scrim animate-popover-enter" />
       <DialogPrimitive.Content
         className={`fixed left-1/2 top-1/2 z-[95] -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2rem)] max-h-[85vh] flex flex-col overflow-hidden rounded-xl bg-surface border border-tint/[0.08] shadow-2xl focus:outline-none ${className}`}
       >
@@ -90,7 +90,7 @@ export function DialogFooter({
   className?: string;
 }) {
   return (
-    <div className={`px-6 py-3.5 border-t border-tint/[0.08] bg-canvas/60 flex items-center justify-end gap-2.5 shrink-0 ${className}`}>
+    <div className={`px-6 py-3.5 border-t border-tint/[0.08] bg-canvas flex items-center justify-end gap-2.5 shrink-0 ${className}`}>
       {children}
     </div>
   );

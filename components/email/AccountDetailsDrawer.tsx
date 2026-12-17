@@ -182,7 +182,7 @@ export function AccountDetailsDrawer({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-scrim backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex justify-end bg-scrim"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

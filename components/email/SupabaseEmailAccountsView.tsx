@@ -1629,7 +1629,7 @@ export function SupabaseEmailAccountsView({
       {isModalOpen && (
         <div
           data-email-modal="true"
-          className="fixed inset-0 z-50 overflow-y-auto p-4 sm:p-6 flex items-start sm:items-center justify-center bg-scrim backdrop-blur-xs"
+          className="fixed inset-0 z-50 overflow-y-auto p-4 sm:p-6 flex items-start sm:items-center justify-center bg-scrim"
         >
           <div className="w-full max-w-2xl my-auto max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col overflow-hidden rounded-xl border border-line bg-surface text-fg shadow-2xl">
             {/* Modal Header */}

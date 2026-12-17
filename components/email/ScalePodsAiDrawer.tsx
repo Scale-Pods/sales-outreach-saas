@@ -1126,7 +1126,7 @@ export function ScalePodsAiDrawer({
           } ${isOpen ? 'opacity-100' : 'opacity-0 border-l-0'}`}
         >
           {isDraggingFile && (
-            <div className="absolute inset-0 z-50 bg-canvas/90 backdrop-blur-sm border-2 border-dashed border-brand/70 m-2 rounded-xl flex flex-col items-center justify-center gap-2 pointer-events-none">
+            <div className="absolute inset-0 z-50 bg-canvas border-2 border-dashed border-brand/70 m-2 rounded-xl flex flex-col items-center justify-center gap-2 pointer-events-none">
               <div className="w-11 h-11 rounded-full bg-brand/15 border border-brand/40 flex items-center justify-center text-brand">
                 <UploadCloud className="w-5 h-5" />
               </div>
@@ -1199,7 +1199,7 @@ export function ScalePodsAiDrawer({
                 >
                   <SelectValue placeholder="Auto" />
                 </SelectTrigger>
-                <SelectContent className="z-[340] bg-surface text-fg border border-line shadow-xl">
+                <SelectContent className="sp-solid z-[340] bg-surface text-fg border border-line shadow-xl">
                   {MODEL_OPTIONS.map((m) => (
                     <SelectItem key={m.value} value={m.value} className="text-[11.5px] font-mono">
                       {m.label}

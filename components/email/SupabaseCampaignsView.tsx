@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Fragment, useState, useEffect, useCallback, useRef } from 'react';
+import React, { Fragment, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { setUrlParams } from '@/lib/email/url-state';
 import { useDebouncedValue } from '@/lib/email/hooks';
@@ -88,6 +88,7 @@ import {
   detectStepWindowConflict,
   formatStepScheduleBadge,
   inspectExactStepGlobalWindow,
+  previewSequenceSendDays,
   ScheduleMode,
   validateCampaignSettings,
 } from '@/lib/email/schedule-engine';
@@ -390,8 +391,10 @@ export function SupabaseCampaignsView({
     title: string;
     description: string;
     confirmLabel: string;
+    destructive?: boolean;
     onConfirm: () => Promise<void> | void;
   } | null>(null);
+  const [isAddingStep, setIsAddingStep] = useState(false);
 
   const searchParams = useSearchParams();
   // Selected campaign detail state (persisted in URL query params across refreshes)
@@ -439,6 +442,21 @@ export function SupabaseCampaignsView({
     range: TextSelectionRange | null;
     text: string;
   }>({ range: null, text: '' });
+  // Where each step would land if the campaign started now. The sender already moves a
+  // step whose wait ends on an off day (e.g. Saturday with weekends off) to the next
+  // sending day; this only lets us say so in the editor and before starting.
+  const sequencePreview = useMemo(
+    () =>
+      currentCampaign?.steps && currentCampaign.steps.length > 0
+        ? previewSequenceSendDays(currentCampaign.steps as any, {
+            timezone: currentCampaign.timezone,
+            send_days: currentCampaign.send_days,
+            send_window_start: currentCampaign.send_window_start,
+            send_window_end: currentCampaign.send_window_end,
+          })
+        : [],
+    [currentCampaign?.steps, currentCampaign?.timezone, currentCampaign?.send_days, currentCampaign?.send_window_start, currentCampaign?.send_window_end]
+  );
   const subjectInputRef = useRef<HTMLInputElement | null>(null);
   const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -931,9 +949,36 @@ export function SupabaseCampaignsView({
   };
 
   // Handle Toggle Campaign Status (Start / Pause)
-  const handleToggleStatus = async (campaign: SupabaseCampaign, e?: React.MouseEvent) => {
+  const handleToggleStatus = async (
+    campaign: SupabaseCampaign,
+    e?: React.MouseEvent,
+    opts?: { skipDayShiftNotice?: boolean }
+  ) => {
     e?.stopPropagation();
     const action = campaign.status === 'active' ? 'pause' : 'start';
+    if (action === 'start' && !opts?.skipDayShiftNotice) {
+      const steps = (currentCampaign && currentCampaign.id === campaign.id ? currentCampaign.steps : campaign.steps) || [];
+      const preview = steps.length
+        ? previewSequenceSendDays(steps as any, {
+            timezone: campaign.timezone,
+            send_days: campaign.send_days,
+            send_window_start: campaign.send_window_start,
+            send_window_end: campaign.send_window_end,
+          })
+        : [];
+      const moved = preview.filter((p) => p.moved && p.note);
+      if (moved.length > 0) {
+        const lines = moved.map((p) => `Step ${p.index + 1}: ${p.note}`).join(' ');
+        setConfirmState({
+          title: moved.length === 1 ? 'One step will move to the next sending day' : `${moved.length} steps will move to the next sending day`,
+          description: `${lines} Each lead's timing depends on when they enter the sequence, so some leads may shift on other days too. To send on weekends, turn on Saturday and Sunday in the campaign's schedule.`,
+          confirmLabel: 'Start campaign',
+          destructive: false,
+          onConfirm: () => handleToggleStatus(campaign, undefined, { skipDayShiftNotice: true }),
+        });
+        return;
+      }
+    }
     if (action === 'start') {
       setIgnitingCampaignId(campaign.id);
     }
@@ -1005,7 +1050,8 @@ export function SupabaseCampaignsView({
 
   // Handle Add Step to Sequence
   const handleAddStep = async () => {
-    if (!currentCampaign) return;
+    if (!currentCampaign || isAddingStep) return;
+    setIsAddingStep(true);
 
     try {
       const res = await fetch(`/api/email/campaigns/${currentCampaign.id}/steps`, {
@@ -1030,8 +1076,10 @@ export function SupabaseCampaignsView({
 
       const data = await res.json();
       if (data.success && data.step) {
-        showToast('success', `Step ${(currentCampaign.steps?.length || 0) + 1} added`);
-        const updatedSteps = [...(currentCampaign.steps || []), data.step];
+        const updatedSteps = [...(currentCampaign.steps || []), data.step].sort(
+          (a, b) => (a.step_order || 0) - (b.step_order || 0)
+        );
+        showToast('success', `Step ${updatedSteps.length} added`);
         setCurrentCampaign({
           ...currentCampaign,
           steps: updatedSteps,
@@ -1044,12 +1092,26 @@ export function SupabaseCampaignsView({
         );
         setSelectedStepIndex(updatedSteps.length - 1);
         setActiveVariantIndex(0);
+        // Reload from the server so the list always matches what is saved
+        // (another tab or teammate may have added a step in the meantime).
+        try {
+          const fresh = await fetch(`/api/email/campaigns/${currentCampaign.id}`).then((r) => r.json());
+          if (fresh?.success && fresh.campaign) {
+            setCurrentCampaign(fresh.campaign);
+            const freshIdx = (fresh.campaign.steps || []).findIndex((st: any) => st.id === data.step.id);
+            if (freshIdx >= 0) setSelectedStepIndex(freshIdx);
+          }
+        } catch {
+          // keep the local list if the reload fails
+        }
         window.dispatchEvent(new CustomEvent('scalepods:data-mutated', { detail: { scope: 'campaigns_steps', source: 'campaigns' } }));
       } else {
         showToast('error', data.error || 'Failed to add step');
       }
     } catch (err: any) {
       showToast('error', err?.message || 'Network error adding step');
+    } finally {
+      setIsAddingStep(false);
     }
   };
 
@@ -2260,6 +2322,11 @@ export function SupabaseCampaignsView({
                 </span>
               </div>
 
+              {sequencePreview.some((p) => p.moved) && (
+                <p className="mb-3 rounded-lg border border-warning/40 bg-surface px-3 py-2 text-[11px] leading-snug text-fg-2">
+                  If you start today, some waits end on a day this campaign doesn&apos;t send. Those emails go out on the next sending day instead. Turn on Saturday and Sunday in Settings to send on weekends.
+                </p>
+              )}
               <div>
                 {(currentCampaign.steps || []).map((step, idx) => {
                   const isSelected = selectedStepIndex === idx;
@@ -2318,22 +2385,31 @@ export function SupabaseCampaignsView({
                                 isSelected ? 'bg-brand-solid text-white' : 'bg-surface-2 text-fg-2'
                               }`}
                             >
-                              {step.step_order}
+                              {idx + 1}
                             </span>
-                            <span className="text-xs font-semibold text-fg">Step {step.step_order}</span>
+                            <span className="text-xs font-semibold text-fg">Step {idx + 1}</span>
                             {idx === 0 && <span className="text-[11px] text-fg-3">First email</span>}
                           </div>
                           {currentCampaign.steps && currentCampaign.steps.length > 1 && (
                             <button
-                              onClick={(e) => handleDeleteStep(step.id, step.step_order, e)}
+                              onClick={(e) => handleDeleteStep(step.id, idx + 1, e)}
                               className="p-1 rounded text-fg-3 hover:text-danger opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
                               title="Delete step"
-                              aria-label={`Delete step ${step.step_order}`}
+                              aria-label={`Delete step ${idx + 1}`}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </div>
+                        {sequencePreview[idx]?.moved && sequencePreview[idx]?.note && (
+                          <p
+                            className="mx-3.5 mb-1.5 flex items-start gap-1.5 text-[11px] leading-snug text-warning"
+                            title="Estimated for a lead who starts today. The send moves to the next day this campaign sends on."
+                          >
+                            <Clock className="w-3 h-3 mt-[2px] shrink-0" />
+                            <span>{sequencePreview[idx]?.note}</span>
+                          </p>
+                        )}
                         <div className="px-2 pb-2 space-y-0.5">
                           {(step.variants || []).map((v, vIdx) => {
                             const active = isSelected && activeVariantIndex === vIdx;
@@ -2369,7 +2445,8 @@ export function SupabaseCampaignsView({
 
               <button
                 onClick={handleAddStep}
-                className="mt-3 w-full py-2 rounded-xl border border-dashed border-line hover:border-brand/50 text-xs font-medium text-fg-2 hover:text-fg transition-colors flex items-center justify-center gap-1.5"
+                disabled={isAddingStep}
+                className="mt-3 w-full py-2 disabled:opacity-60 disabled:cursor-wait rounded-xl border border-dashed border-line hover:border-brand/50 text-xs font-medium text-fg-2 hover:text-fg transition-colors flex items-center justify-center gap-1.5"
               >
                 <Plus className="w-3.5 h-3.5 text-brand" />
                 <span>Add step</span>
@@ -2390,7 +2467,7 @@ export function SupabaseCampaignsView({
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2.5">
                       <h3 className="text-sm font-semibold text-fg tabular-nums">
-                        Step {currentStep.step_order}
+                        Step {selectedStepIndex + 1}
                         {(currentStep.variants || []).length > 1 && (
                           <span className="ml-1.5 font-normal text-fg-3">
                             · Variant {String.fromCharCode(65 + activeVariantIndex)}
@@ -5621,7 +5698,7 @@ export function SupabaseCampaignsView({
           ).replace(/__SP_UNSUB_VAR__/g, '{{unsubscribe_url}}');
 
           return (
-          <div className="fixed inset-0 z-50 overflow-y-auto flex items-start sm:items-center justify-center p-4 sm:p-6 bg-scrim backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 overflow-y-auto flex items-start sm:items-center justify-center p-4 sm:p-6 bg-scrim">
             <div className="bg-surface border border-tint/[0.12] rounded-2xl w-full max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 shadow-2xl space-y-4 animate-modal-enter min-w-0">
               <div className="flex items-center justify-between gap-3 pb-3 border-b border-tint/[0.08]">
                 <div className="flex items-center gap-2 min-w-0">
@@ -5842,7 +5919,7 @@ export function SupabaseCampaignsView({
         {/* EDIT CUSTOMER / LEAD DETAILS MODAL                                  */}
         {/* =================================================================== */}
         {editingLead && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim">
             <div className="bg-surface border border-line rounded-2xl w-full max-w-lg p-5 shadow-2xl space-y-4 animate-modal-enter max-h-[90vh] overflow-y-auto">
               <div className="flex items-center justify-between pb-3 border-b border-line">
                 <div>
@@ -6467,7 +6544,7 @@ export function SupabaseCampaignsView({
       {/* CREATE CAMPAIGN MODAL                                               */}
       {/* =================================================================== */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim">
           <div className="bg-surface border border-line rounded-xl w-full max-w-md p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-line">
               <h3 className="text-xs font-medium text-fg r">
@@ -6558,6 +6635,7 @@ export function SupabaseCampaignsView({
         title={confirmState?.title || ''}
         description={confirmState?.description || ''}
         confirmLabel={confirmState?.confirmLabel || 'Confirm'}
+        destructive={confirmState?.destructive ?? true}
         onConfirm={async () => {
           if (confirmState) await confirmState.onConfirm();
         }}

@@ -52,7 +52,7 @@ export function AdminStepUpModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-4">
       <div className="w-full max-w-sm bg-surface border border-tint/[0.12] rounded-xl p-5 space-y-4 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
