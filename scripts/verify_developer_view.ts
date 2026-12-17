@@ -96,6 +96,14 @@ async function main() {
   assert.equal(inserts.length, 1);
   console.log('PASS changes are logged');
 
+  // 5. Fewer hoops: ticket and reason are optional on admin fixes
+  const { requireTicketAndReason } = await import('../lib/email/support-attachments');
+  assert.deepEqual(requireTicketAndReason({}), { ticketId: 'no ticket', reason: 'Developer fix' });
+  assert.deepEqual(requireTicketAndReason({ ticketId: ' SP-11 ', reason: ' reconnect ' }), { ticketId: 'SP-11', reason: 'reconnect' });
+  const auth = (await import('node:fs')).readFileSync('lib/email/admin/auth.ts', 'utf8');
+  assert.match(auth, /options\.stepUp && process\.env\.ADMIN_STEP_UP_MFA === 'on'/);
+  console.log('PASS ticket, reason and the second code are optional');
+
   console.log('ALL_DEVELOPER_VIEW_TESTS_PASS');
 }
 

@@ -102,10 +102,6 @@ export function AdminCampaignDrawer({
   };
 
   const executeSave = async () => {
-    if (!ticketId.trim() || !reason.trim()) {
-      setError('Both Ticket ID and Reason are required for audited campaign edits.');
-      return;
-    }
     try {
       setSaving(true);
       setError(null);
@@ -374,7 +370,7 @@ export function AdminCampaignDrawer({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-tint/[0.06]">
                   <div>
                     <label className="block text-[11px] text-fg-3 mb-1">
-                      Ticket ID (Required)
+                      Ticket ID (optional)
                     </label>
                     <input
                       type="text"
@@ -386,7 +382,7 @@ export function AdminCampaignDrawer({
                   </div>
                   <div>
                     <label className="block text-[11px] text-fg-3 mb-1">
-                      Audit Reason (Required)
+                      Reason (optional)
                     </label>
                     <input
                       type="text"

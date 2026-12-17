@@ -510,7 +510,7 @@ export function AdminWorkspaceInspector({
               type="text"
               value={ticketInput}
               onChange={(e) => setTicketInput(e.target.value)}
-              placeholder="Audit Ticket ID"
+              placeholder="Ticket ID (optional)"
               className="w-36 bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-fg placeholder:text-fg-3 outline-none"
             />
             <button
@@ -1024,7 +1024,7 @@ export function AdminWorkspaceInspector({
                   type="text"
                   value={overrideReason}
                   onChange={(e) => setOverrideReason(e.target.value)}
-                  placeholder="Override reason (required)"
+                  placeholder="Reason (optional)"
                   className="flex-1 min-w-0 bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg outline-none"
                 />
                 <button

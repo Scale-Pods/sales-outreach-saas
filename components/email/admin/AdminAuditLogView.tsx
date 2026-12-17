@@ -86,7 +86,7 @@ export function AdminAuditLogView() {
     });
   };
 
-  // Undo: one row at a time, with a ticket, a reason and (when asked) the authenticator code.
+  // Undo: one row at a time; a ticket and a reason are optional.
   const [undoRowId, setUndoRowId] = useState<string | null>(null);
   const [undoTicket, setUndoTicket] = useState('');
   const [undoReason, setUndoReason] = useState('');
@@ -211,7 +211,7 @@ export function AdminAuditLogView() {
           type="text"
           value={ticketFilter}
           onChange={(e) => setTicketFilter(e.target.value)}
-          placeholder="Ticket ID"
+          placeholder="Ticket ID (optional)"
           className="bg-surface-2 border border-tint/[0.08] rounded-lg px-3 py-1.5 text-xs text-fg placeholder:text-fg-3 outline-none"
         />
         <button
@@ -330,7 +330,7 @@ export function AdminAuditLogView() {
                                 </div>
                               )}
                               <p className="text-[11px] text-fg-3">
-                                It only goes ahead if nothing has changed those settings since. You'll be asked for your authenticator code.
+                                It only goes ahead if nothing has changed those settings since.
                               </p>
                               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                                 <input
@@ -344,7 +344,7 @@ export function AdminAuditLogView() {
                                   type="text"
                                   value={undoReason}
                                   onChange={(e) => setUndoReason(e.target.value)}
-                                  placeholder="Why are you undoing it?"
+                                  placeholder="Why are you undoing it? (optional)"
                                   className="sm:col-span-2 bg-surface-2 border border-tint/[0.08] rounded-lg px-3 py-1.5 text-xs text-fg placeholder:text-fg-3 outline-none"
                                 />
                               </div>
@@ -352,7 +352,7 @@ export function AdminAuditLogView() {
                                 <button
                                   type="button"
                                   onClick={() => submitUndo(row)}
-                                  disabled={undoBusy || !undoTicket.trim() || !undoReason.trim()}
+                                  disabled={undoBusy}
                                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-xs font-medium text-white"
                                 >
                                   {undoBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Undo2 className="w-3.5 h-3.5" />}
