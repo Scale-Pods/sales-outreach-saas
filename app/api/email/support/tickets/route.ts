@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse, after } from 'next/server';
-import { notifySupportTeam } from '@/lib/support/server';
+import { attachDiagnosisToTicket, notifySupportTeam } from '@/lib/support/server';
 import { notifyTicketUpdate } from '@/lib/support/ticket-updates';
 import { z } from 'zod';
 import { getSessionUser } from '@/lib/email/supabase/server';
@@ -158,8 +158,12 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // e-mail the developer team (same notifier as every other ticket), after the response is sent
-    after(() => notifySupportTeam(ticket.id, { context: autoContext as Record<string, unknown> }));
+    // after the response is sent: save a health check of the workspace on the ticket, then e-mail the
+    // developer team (same notifier as every other ticket) so the e-mail includes what the check found
+    after(async () => {
+      await attachDiagnosisToTicket(ticket.id, workspace.id);
+      await notifySupportTeam(ticket.id, { context: autoContext as Record<string, unknown> });
+    });
     // and tell the customer we have it (they hear again as it is worked on and resolved)
     after(() => notifyTicketUpdate(ticket.id, { kind: 'received' }));
 

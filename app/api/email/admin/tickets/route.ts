@@ -2,6 +2,7 @@ import { readRange } from "@/lib/date-range";
 import { NextRequest } from 'next/server';
 import { withAdminAction } from '@/lib/email/admin/withAdminAction';
 import { resolveWorkspaceUsers } from '@/lib/email/workspace-users';
+import { readTicketDiagnosis } from '@/lib/email/admin/ticket-diagnosis';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
       let query = publicDb
         .from('support_tickets')
         .select(
-          'id, ticket_number, workspace_id, created_by_user_id, user_id, user_email, subject, category, status, priority, assigned_admin_email, auto_context, created_at, updated_at'
+          'id, ticket_number, workspace_id, created_by_user_id, user_id, user_email, subject, category, status, priority, assigned_admin_email, auto_context, context, created_at, updated_at'
         )
         .order('updated_at', { ascending: false })
         .limit(150);
@@ -62,8 +63,12 @@ export async function GET(request: NextRequest) {
           const ws = t.workspace_id ? wsMap.get(t.workspace_id) : null;
           const uid = t.created_by_user_id || t.user_id;
           const u = uid ? userMap.get(uid) : null;
+          // only the health-check counts leave the server; the rest of context stays on the ticket page
+          const { context: ctx, ...rest } = t;
+          const diagnosis = readTicketDiagnosis({ context: ctx });
           return {
-            ...t,
+            ...rest,
+            diagnosis_summary: diagnosis ? diagnosis.summary : null,
             workspace_name: ws?.name || 'Unknown Workspace',
             customer_email: t.user_email || u?.email || '',
             customer_name: u?.full_name || '',

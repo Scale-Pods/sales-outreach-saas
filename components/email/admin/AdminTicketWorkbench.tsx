@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import type { SupportAttachmentRef } from '@/lib/email/support-attachments';
 import { AdminWorkspaceInspector } from './AdminWorkspaceInspector';
+import { TicketDiagnosisSnapshot } from './TicketDiagnosisSnapshot';
+import { readTicketDiagnosis } from '@/lib/email/admin/ticket-diagnosis';
 
 interface TicketDetail {
   id: string;
@@ -25,6 +27,7 @@ interface TicketDetail {
   priority: string;
   assigned_admin_email: string | null;
   auto_context: Record<string, unknown>;
+  context?: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;
 }
@@ -273,6 +276,16 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                 <option value="resolved">resolved</option>
               </select>
             </div>
+
+            {(() => {
+              const diagnosis = readTicketDiagnosis(ticket);
+              return diagnosis ? (
+                <TicketDiagnosisSnapshot
+                  diagnosis={diagnosis}
+                  onUseMessage={(text) => setReplyBody((prev) => (prev ? `${prev}\n\n${text}` : text))}
+                />
+              ) : null;
+            })()}
 
             {ticket.auto_context && Object.keys(ticket.auto_context).length > 0 && (
               <details className="text-[11px]">
