@@ -2148,7 +2148,7 @@ export function SupabaseUniboxView({
           {/* Thread Cards List */}
           <div className="flex-1 overflow-y-auto divide-y divide-line/60">
             {pendingPolledThreads && pendingPolledThreads.count > 0 && (
-              <div className="sticky top-0 z-10 p-2 bg-surface/95 backdrop-blur-xs border-b border-line flex justify-center">
+              <div className="sticky top-0 z-10 p-2 bg-surface border-b border-line flex justify-center">
                 <button
                   type="button"
                   onClick={() => {
@@ -3535,7 +3535,7 @@ export function SupabaseUniboxView({
 
       {showShortcutsModal && (
         <div
-          className="fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-4"
           onClick={() => setShowShortcutsModal(false)}
         >
           <div

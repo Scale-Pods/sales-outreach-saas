@@ -67,12 +67,9 @@ export async function POST(request: NextRequest) {
     const admin = createAdminClient();
     await ensureAvatarsBucket(admin);
 
-    // Clean up prior files for this user so storage stays bounded
+    // Note older files first, but only remove them once the new photo is saved, so a failed
+    // upload never leaves the account without its current photo.
     const { data: existingFiles } = await admin.storage.from('avatars').list(user.id);
-    if (existingFiles && existingFiles.length > 0) {
-      const oldPaths = existingFiles.map((f) => `${user.id}/${f.name}`);
-      await admin.storage.from('avatars').remove(oldPaths).catch(() => {});
-    }
 
     const objectPath = `${user.id}/avatar-${Date.now()}.${ext}`;
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -81,7 +78,7 @@ export async function POST(request: NextRequest) {
       .from('avatars')
       .upload(objectPath, bytes, {
         contentType: file.type,
-        cacheControl: '3600',
+        cacheControl: '31536000', // each upload gets a new name, so a long cache is safe
         upsert: true,
       });
 
@@ -106,7 +103,17 @@ export async function POST(request: NextRequest) {
     });
 
     if (metaErr) {
+      await admin.storage.from('avatars').remove([objectPath]).catch(() => {});
       return safeApiError(metaErr, { service: 'profile:avatar', action: 'handler_error', fallbackMessage: 'Failed saving avatar URL', request });
+    }
+
+    // Clean up prior files for this user so storage stays bounded
+    const newName = objectPath.split('/').pop();
+    const oldPaths = (existingFiles || [])
+      .filter((f) => f.name && f.name !== newName)
+      .map((f) => `${user.id}/${f.name}`);
+    if (oldPaths.length > 0) {
+      await admin.storage.from('avatars').remove(oldPaths).catch(() => {});
     }
 
     return NextResponse.json({ success: true, avatar_url: avatarUrl });

@@ -26,7 +26,7 @@ export function LegalPageShell({
 }: LegalPageShellProps) {
   return (
     <div className="min-h-screen bg-canvas text-fg flex flex-col">
-      <header className="border-b border-tint/[0.08] bg-canvas/95 sticky top-0 z-20 backdrop-blur">
+      <header className="border-b border-tint/[0.08] bg-canvas sticky top-0 z-20">
         <div className="max-w-4xl mx-auto px-5 sm:px-6 h-14 flex items-center justify-between gap-3">
           <Link href="/dashboard/email" className="flex items-center gap-2.5 min-w-0">
             <div className="w-7 h-7 rounded-lg bg-surface-2 border border-tint/[0.1] flex items-center justify-center shrink-0 overflow-hidden">

@@ -598,7 +598,7 @@ export function SupabaseWebhooksView({
 
       {/* Add Webhook Modal */}
       {addModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim">
           <div className="bg-surface border border-line rounded-xl w-full max-w-lg overflow-hidden shadow-2xl">
             <div className="p-4 border-b border-line flex items-center justify-between">
               <h3 className="text-xs font-medium r text-fg flex items-center gap-2">

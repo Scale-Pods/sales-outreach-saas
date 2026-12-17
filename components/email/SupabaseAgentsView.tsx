@@ -1103,7 +1103,7 @@ export function SupabaseAgentsView() {
                     <div className="max-h-[560px] overflow-y-auto" data-testid="deliverability-log">
                       {groupCyclesByDay(delivCycles).map(({ day, items }, dayIdx) => (
                         <div key={day}>
-                          <div className="sticky top-0 z-[1] bg-surface-2/95 backdrop-blur px-4 py-1.5 text-[11px] font-medium text-fg-3 border-b border-line">
+                          <div className="sticky top-0 z-[1] bg-surface-2 px-4 py-1.5 text-[11px] font-medium text-fg-3 border-b border-line">
                             {day}
                           </div>
                           <ol className="divide-y divide-line">

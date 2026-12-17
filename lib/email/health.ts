@@ -220,13 +220,7 @@ export async function maybeSendDeadMansSwitchAlert(
     return { alerted: false, reason: 'cooldown_active' };
   }
 
-  const lastSeenText = params.lastSeenAt || 'never';
-  const ageMins =
-    params.heartbeatAgeSeconds !== null ? `${Math.round(params.heartbeatAgeSeconds / 60)}m` : 'unknown';
-
-  const subject = '[ScalePods Alert] Email cron heartbeat is DOWN';
-  const text = `Automatic email sync & dispatch heartbeat is stale (${ageMins} since last run; last_seen_at=${lastSeenText}). Check the Supabase pg_cron job scalepods-email-tick (primary), the Cloudflare worker backup and /api/email/health.`;
-  const html = `<p><strong>ScalePods Email Engine Alert</strong></p><p>The automatic email sync &amp; dispatch heartbeat is <strong>DOWN</strong>.</p><ul><li>Last seen: <code>${lastSeenText}</code></li><li>Age: <code>${ageMins}</code></li></ul><p>Check the Supabase pg_cron job <code>scalepods-email-tick</code> (primary), the Cloudflare worker backup and Vercel logs.</p>`;
+  const { subject, text, html } = buildHeartbeatDownAlert(params.lastSeenAt, params.heartbeatAgeSeconds);
 
   const ok = deps?.sendAlert
     ? await deps.sendAlert({ subject, text, html })
@@ -240,6 +234,19 @@ export async function maybeSendDeadMansSwitchAlert(
       });
 
   return { alerted: ok, reason: ok ? 'sent' : 'send_failed' };
+}
+
+/** The "heartbeat is down" alert e-mail (also used by the admin sample-email sender). */
+export function buildHeartbeatDownAlert(
+  lastSeenAt: string | null,
+  heartbeatAgeSeconds: number | null
+): { subject: string; text: string; html: string } {
+  const lastSeenText = lastSeenAt || 'never';
+  const ageMins = heartbeatAgeSeconds !== null ? `${Math.round(heartbeatAgeSeconds / 60)}m` : 'unknown';
+  const subject = '[ScalePods Alert] Email cron heartbeat is DOWN';
+  const text = `Automatic email sync & dispatch heartbeat is stale (${ageMins} since last run; last_seen_at=${lastSeenText}). Check the Supabase pg_cron job scalepods-email-tick (primary), the Cloudflare worker backup and /api/email/health.`;
+  const html = `<p><strong>ScalePods Email Engine Alert</strong></p><p>The automatic email sync &amp; dispatch heartbeat is <strong>DOWN</strong>.</p><ul><li>Last seen: <code>${lastSeenText}</code></li><li>Age: <code>${ageMins}</code></li></ul><p>Check the Supabase pg_cron job <code>scalepods-email-tick</code> (primary), the Cloudflare worker backup and Vercel logs.</p>`;
+  return { subject, text, html };
 }
 
 export async function getEmailEngineHealth(options: {

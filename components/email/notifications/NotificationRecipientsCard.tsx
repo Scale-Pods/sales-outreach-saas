@@ -652,7 +652,7 @@ export function NotificationRecipientsCard({
                             </DropdownMenuTrigger>
                             <DropdownMenuContent
                               align="end"
-                              className="w-48 bg-surface text-fg border border-line shadow-2xl"
+                              className="sp-solid w-48 bg-surface text-fg border border-line shadow-2xl"
                             >
                               <DropdownMenuItem
                                 onSelect={() =>

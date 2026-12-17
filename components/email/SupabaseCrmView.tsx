@@ -1495,7 +1495,7 @@ export function SupabaseCrmView() {
 
           {/* Floating Multi-Select Bulk Action Bar */}
           {selectedLeadIds.length > 0 && (
-            <div className="sticky bottom-3 z-30 w-fit max-w-full mx-auto px-3.5 py-2.5 rounded-xl bg-surface-2/95 backdrop-blur border border-line shadow-xl flex flex-wrap items-center gap-2 text-xs">
+            <div className="sticky bottom-3 z-30 w-fit max-w-full mx-auto px-3.5 py-2.5 rounded-xl bg-surface-2 border border-line shadow-xl flex flex-wrap items-center gap-2 text-xs">
               <span className="font-semibold text-fg tabular-nums pr-1">
                 {selectedLeadIds.length} selected
               </span>
@@ -1584,7 +1584,7 @@ export function SupabaseCrmView() {
 
       {/* New Deal Modal (Portal to document.body) */}
       {newModalOpen && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-4">
           <form
             onSubmit={handleCreateDeal}
             className="w-full max-w-md rounded-xl bg-surface border border-line p-5 space-y-4 shadow-xl"
@@ -1711,7 +1711,7 @@ export function SupabaseCrmView() {
 
       {/* 360° Lead & Opportunity Modal (Portal to document.body) */}
       {activeDealId && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+        <div className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-3 sm:p-6">
           <div className="w-full max-w-5xl max-h-[90vh] rounded-xl bg-surface border border-line flex flex-col overflow-hidden shadow-xl">
             {/* Modal Header */}
             <div className="px-5 py-3.5 border-b border-tint/[0.08] flex items-center justify-between gap-3 bg-surface">

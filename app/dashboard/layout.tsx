@@ -145,6 +145,9 @@ function Shell({ children }: { children: ReactNode }) {
     const [ui, patchUi] = usePersistentState<{ sidebarCollapsed: boolean }>("ui.layout", { sidebarCollapsed: false });
     const collapsed = ui.sidebarCollapsed;
     const [userEmail, setUserEmail] = useState<string | null>(null);
+    // profile photo and name from Settings > Account (kept in sync when the photo changes)
+    const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
+    const [userFullName, setUserFullName] = useState<string | null>(null);
     const [adminInfo, setAdminInfo] = useState<{ admin: boolean; viewingAs: string | null }>({ admin: false, viewingAs: null });
     const activeGroup = GROUPS.find((g) => pathname.startsWith(g.base))?.key;
     const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
@@ -164,6 +167,25 @@ function Shell({ children }: { children: ReactNode }) {
             .then((r) => r.json())
             .then((d) => setAdminInfo({ admin: !!d.admin, viewingAs: d.viewingAs ?? null }))
             .catch(() => {});
+    }, []);
+    useEffect(() => {
+        let cancelled = false;
+        const loadProfile = () => {
+            fetch("/api/email/profile", { cache: "no-store" })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((d) => {
+                    if (cancelled || !d?.success) return;
+                    setUserAvatarUrl(d.profile?.avatar_url || null);
+                    setUserFullName(d.profile?.full_name || null);
+                })
+                .catch(() => {});
+        };
+        loadProfile();
+        window.addEventListener("scalepods:profile-updated", loadProfile);
+        return () => {
+            cancelled = true;
+            window.removeEventListener("scalepods:profile-updated", loadProfile);
+        };
     }, []);
     useEffect(() => setMobileOpen(false), [pathname]);
     useEffect(() => {
@@ -392,12 +414,22 @@ function Shell({ children }: { children: ReactNode }) {
                     )}
 
                     <div className={cx("flex items-center gap-2.5 rounded-xl", narrow ? "flex-col" : "px-1 py-1")}>
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-tint/[0.08] text-[12px] font-semibold text-fg">
-                            {(userEmail?.[0] ?? "U").toUpperCase()}
-                        </div>
+                        {userAvatarUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                                src={userAvatarUrl}
+                                alt={userFullName || userEmail || "Profile photo"}
+                                className="h-8 w-8 shrink-0 rounded-full border border-line object-cover"
+                                onError={() => setUserAvatarUrl(null)}
+                            />
+                        ) : (
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-tint/[0.08] text-[12px] font-semibold text-fg">
+                                {((userFullName || userEmail)?.[0] ?? "U").toUpperCase()}
+                            </div>
+                        )}
                         {!narrow && (
                             <div className="min-w-0 flex-1 leading-tight">
-                                <p className="truncate text-[12.5px] font-semibold text-fg">{userEmail ? userEmail.split("@")[0] : "Account"}</p>
+                                <p className="truncate text-[12.5px] font-semibold text-fg">{userFullName || (userEmail ? userEmail.split("@")[0] : "Account")}</p>
                                 <p className="truncate text-[11px] text-fg-3">{userEmail ?? "Signed in"}</p>
                             </div>
                         )}
