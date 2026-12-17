@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
 import { AdminAttentionPanel } from './AdminAttentionPanel';
+import { AdminGlobalSearch } from './AdminGlobalSearch';
 
 interface PlatformDailyMetrics {
   metric_date: string;
@@ -247,6 +248,8 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
           {error}
         </div>
       )}
+
+      {!directoryOnly && <AdminGlobalSearch />}
 
       {!directoryOnly && (
         <>
