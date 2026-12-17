@@ -41,7 +41,7 @@ export function deriveSchedulerCallerId(headers: Headers): string {
   if (ua.includes('scalepods-cloudflare-cron')) {
     return 'cloudflare-legacy-pinger';
   }
-  if (ua.includes('scalepods-supabase-email-scheduler')) {
+  if (ua.includes('scalepods-supabase-email-scheduler') || ua.startsWith('pg_net')) {
     return 'supabase-pg-cron';
   }
   if (ua.includes('vercel-cron') || headers.get('x-vercel-cron')) {
@@ -143,6 +143,43 @@ export function detectMultipleSchedulers(
   return Array.from(activeIds);
 }
 
+/**
+ * Every scheduler a tick can come from. Running more than one at once is safe:
+ * the tick takes a global lock, so a second caller gets `already_running` and
+ * does nothing. A Supabase pg_cron primary with a Cloudflare backup is the
+ * intended production setup, so it must not make the engine look unhealthy.
+ */
+export const KNOWN_SCHEDULER_IDS = [
+  'supabase-pg-cron',
+  'cloudflare-email-scheduler',
+  'cloudflare-legacy-pinger',
+  'vercel-cron',
+  'email-worker-daemon',
+  'manual-sync',
+] as const;
+
+export function describeSchedulers(activeIds: string[]): {
+  active: string[];
+  unknown: string[];
+  overlap_safe: boolean;
+} {
+  const known = new Set<string>(KNOWN_SCHEDULER_IDS);
+  // reply_sync heartbeats record deployment ids (dpl_...), which are the app itself.
+  const unknown = activeIds.filter((id) => !known.has(id) && !id.startsWith('dpl_'));
+  return { active: activeIds, unknown, overlap_safe: true };
+}
+
+/**
+ * The engine's status comes from how fresh the heartbeat is. Several schedulers
+ * calling the tick no longer lowers it, because the global tick lock makes that safe.
+ */
+export function engineStatusFromHeartbeat(
+  baseStatus: EngineHealthStatus,
+  _activeSchedulers: string[]
+): EngineHealthStatus {
+  return baseStatus;
+}
+
 export async function maybeSendDeadMansSwitchAlert(
   params: {
     status: EngineHealthStatus;
@@ -188,8 +225,8 @@ export async function maybeSendDeadMansSwitchAlert(
     params.heartbeatAgeSeconds !== null ? `${Math.round(params.heartbeatAgeSeconds / 60)}m` : 'unknown';
 
   const subject = '[ScalePods Alert] Email cron heartbeat is DOWN';
-  const text = `Automatic email sync & dispatch heartbeat is stale (${ageMins} since last run; last_seen_at=${lastSeenText}). Check Cloudflare Worker scalepods-email-scheduler and /api/email/health.`;
-  const html = `<p><strong>ScalePods Email Engine Alert</strong></p><p>The automatic email sync &amp; dispatch heartbeat is <strong>DOWN</strong>.</p><ul><li>Last seen: <code>${lastSeenText}</code></li><li>Age: <code>${ageMins}</code></li></ul><p>Check Cloudflare Worker <code>scalepods-email-scheduler</code> (<code>wrangler tail</code>) and Vercel logs.</p>`;
+  const text = `Automatic email sync & dispatch heartbeat is stale (${ageMins} since last run; last_seen_at=${lastSeenText}). Check the Supabase pg_cron job scalepods-email-tick (primary), the Cloudflare worker backup and /api/email/health.`;
+  const html = `<p><strong>ScalePods Email Engine Alert</strong></p><p>The automatic email sync &amp; dispatch heartbeat is <strong>DOWN</strong>.</p><ul><li>Last seen: <code>${lastSeenText}</code></li><li>Age: <code>${ageMins}</code></li></ul><p>Check the Supabase pg_cron job <code>scalepods-email-tick</code> (primary), the Cloudflare worker backup and Vercel logs.</p>`;
 
   const ok = deps?.sendAlert
     ? await deps.sendAlert({ subject, text, html })
@@ -222,17 +259,15 @@ export async function getEmailEngineHealth(options: {
 
   const { status: baseStatus, heartbeatAgeSeconds } = computeHealthStatus(primary?.last_seen_at);
   const activeSchedulers = detectMultipleSchedulers((primary?.metadata as any)?.recent_instances);
-  const hasMultipleSchedulers = activeSchedulers.length > 1;
-  if (hasMultipleSchedulers) {
-    logger.warn({
+  const schedulers = describeSchedulers(activeSchedulers);
+  if (schedulers.unknown.length > 0) {
+    logger.info({
       service: 'email_health',
-      action: 'multiple_schedulers',
-      scheduler_ids: activeSchedulers,
+      action: 'unknown_scheduler_seen',
+      scheduler_ids: schedulers.unknown,
     });
   }
-  const status: EngineHealthStatus =
-    baseStatus === 'ok' && hasMultipleSchedulers ? 'degraded' : baseStatus;
-  const reason = hasMultipleSchedulers ? 'multiple_schedulers' : undefined;
+  const status: EngineHealthStatus = engineStatusFromHeartbeat(baseStatus, activeSchedulers);
 
   if (options.triggerDeadMansSwitch) {
     await maybeSendDeadMansSwitchAlert({
@@ -246,7 +281,6 @@ export async function getEmailEngineHealth(options: {
     return {
       ok: status === 'ok',
       status,
-      ...(reason ? { reason } : {}),
       heartbeat_age_seconds: heartbeatAgeSeconds,
     };
   }
@@ -267,7 +301,6 @@ export async function getEmailEngineHealth(options: {
   return {
     ok: status === 'ok',
     status,
-    ...(reason ? { reason } : {}),
     heartbeat_age_seconds: heartbeatAgeSeconds,
     details: {
       build:
@@ -282,6 +315,7 @@ export async function getEmailEngineHealth(options: {
       active_accounts: activeCount || 0,
       stale_accounts: staleAccounts,
       active_schedulers: activeSchedulers,
+      schedulers,
       env_audit: getProductionEnvAudit(),
     },
   };
