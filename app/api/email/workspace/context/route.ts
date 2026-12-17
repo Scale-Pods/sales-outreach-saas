@@ -18,7 +18,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   try {
-    const { supabase, user } = await getSessionUser(request);
+    const { supabase, user, developerView } = await getSessionUser(request);
     if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
@@ -35,7 +35,9 @@ export async function GET(request: NextRequest) {
       listUserWorkspaces(user.id),
     ]);
 
-    const revokedFallback = Boolean(cookieId && cookieId !== workspace.id);
+    // Inside a client's workspace from the developer portal: not a revoked membership, and the remembered
+    // workspace (cookie) stays the developer's own for when they leave.
+    const revokedFallback = !developerView && Boolean(cookieId && cookieId !== workspace.id);
     const res = NextResponse.json({
       success: true,
       workspace: {
@@ -48,9 +50,10 @@ export async function GET(request: NextRequest) {
       role,
       workspaces,
       revoked_fallback: revokedFallback,
+      developer_view: developerView ? { workspace_name: developerView.workspaceName } : null,
     });
 
-    if (!cookieId || !hasCurrentHostCookie || revokedFallback) {
+    if (!developerView && (!cookieId || !hasCurrentHostCookie || revokedFallback)) {
       setWorkspaceCookie(res, workspace.id);
     }
 

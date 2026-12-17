@@ -22,6 +22,11 @@ const ENTER: { label: string; path: string; icon: typeof Phone }[] = [
     { label: "Voice setup", path: "/dashboard/voice/setup", icon: Settings },
     { label: "Campaigns", path: "/dashboard/voice/campaigns", icon: Megaphone },
     { label: "Call logs", path: "/dashboard/voice/logs", icon: Phone },
+    { label: "Email inboxes", path: "/dashboard/email?tab=fleet", icon: Inbox },
+    { label: "Email campaigns", path: "/dashboard/email?tab=campaigns", icon: Mail },
+    { label: "Leads", path: "/dashboard/email?tab=leads", icon: Users },
+    { label: "Unibox", path: "/dashboard/email?tab=unibox", icon: Inbox },
+    { label: "Email settings", path: "/dashboard/email?tab=settings", icon: Settings },
     { label: "Credentials", path: "/dashboard/credentials", icon: KeyRound },
     { label: "Help & support", path: "/dashboard/support", icon: LifeBuoy },
     { label: "Settings", path: "/dashboard/settings", icon: Settings },
@@ -132,7 +137,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                                 </Button>
                             ))}
                         </div>
-                        <p className="mt-3 text-[11.5px]" style={{ color: "var(--text-3)" }}>Email pages use the client's own login, so for e-mail use the Email tab here (inboxes, queue, campaigns, billing).</p>
+                        <p className="mt-3 text-[11.5px]" style={{ color: "var(--text-3)" }}>Voice and email pages both open as this client, and you can change anything there. Each change is logged under your name in Activity.</p>
                     </Card>
                     <PlanCard workspaceId={w.id} onChanged={reload} />
                     <div className="grid gap-5 lg:grid-cols-2">

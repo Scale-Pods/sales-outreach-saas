@@ -7,6 +7,7 @@ import {
   readWorkspaceCookieFromHeader,
   readWorkspaceCookieFromStore,
 } from './cookies';
+import { developerViewForEmail, developerViewForUserId, type DeveloperView } from './developer-view';
 
 export const WORKSPACE_COOKIE_NAME = getWorkspaceCookieName();
 export const WORKSPACE_HEADER_NAME = 'x-workspace-id';
@@ -136,6 +137,11 @@ export async function resolveRequestedWorkspaceIds(request?: Request): Promise<{
   return { explicitId, cookieId };
 }
 
+async function loadWorkspace(id: string): Promise<Workspace | null> {
+  const { data } = await createAdminClient().from('workspaces').select('*').eq('id', id).maybeSingle();
+  return (data as Workspace) || null;
+}
+
 async function verifyMembershipForWorkspace(
   userId: string,
   workspaceId: string
@@ -174,6 +180,23 @@ async function verifyMembershipForWorkspace(
  * Lists all workspaces a user actively belongs to or owns.
  */
 export async function listUserWorkspaces(userId: string): Promise<WorkspaceSummary[]> {
+  // Inside a client's workspace from the developer portal: that one workspace is the whole list.
+  const view = await developerViewForUserId(userId);
+  if (view) {
+    const ws = await loadWorkspace(view.workspaceId);
+    if (ws) {
+      return [
+        {
+          id: ws.id,
+          name: ws.name,
+          owner_id: ws.owner_id,
+          role: 'admin',
+          physical_address: ws.physical_address || null,
+          created_at: ws.created_at,
+        },
+      ];
+    }
+  }
   const admin = createAdminClient();
   const [{ data: memberRows }, { data: ownedRows }] = await Promise.all([
     admin
@@ -246,6 +269,8 @@ export async function getWorkspaceRole(
     .maybeSingle();
 
   if (!data) {
+    const view = await developerViewForUserId(userId);
+    if (view && view.workspaceId === workspace.id) return 'admin';
     throw new WorkspaceAccessError(
       'Your membership in this workspace has been revoked.',
       403,
@@ -308,6 +333,13 @@ export async function getActiveWorkspace(
   user: User,
   request?: Request
 ): Promise<Workspace> {
+  // Developer portal → Enter workspace: every email page acts on that client's workspace.
+  const view: DeveloperView | null = await developerViewForEmail(user.email, request);
+  if (view) {
+    const entered = await loadWorkspace(view.workspaceId);
+    if (entered) return entered;
+  }
+
   const { explicitId, cookieId } = await resolveRequestedWorkspaceIds(request);
 
   if (explicitId) {

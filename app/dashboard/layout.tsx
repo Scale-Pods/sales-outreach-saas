@@ -474,7 +474,7 @@ function Shell({ children }: { children: ReactNode }) {
 
                 {adminInfo.viewingAs && (
                     <div className="flex flex-wrap items-center justify-center gap-3 px-4 py-2 text-[12.5px] font-semibold" style={{ background: "rgb(var(--warning) / 0.12)", color: "rgb(var(--warning))" }}>
-                        <ShieldCheck size={14} /> Developer view: you are inside “{adminInfo.viewingAs}”. Voice changes you make apply to this client (email pages stay on your own login: use the portal's Email tools).
+                        <ShieldCheck size={14} /> Developer view: you are inside “{adminInfo.viewingAs}”. Changes you make on voice and email pages apply to this client, and each one is logged under your name.
                         <button
                             type="button"
                             className="rounded-md bg-tint/10 px-2 py-0.5 text-fg hover:bg-tint/20"

@@ -39,7 +39,7 @@ export async function POST(
 ) {
   const params = await context.params;
   try {
-    const { supabase, user } = await getSessionUser(request);
+    const { supabase, user, developerView } = await getSessionUser(request);
     if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
@@ -57,7 +57,7 @@ export async function POST(
     if (!roleGuard.authorized) return roleGuard.response;
 
     const admin = createAdminClient();
-    if (workspace.owner_id !== user.id) {
+    if (workspace.owner_id !== user.id && !developerView) {
       const { data: rawMember } = await admin
         .from('workspace_members')
         .select('role')
