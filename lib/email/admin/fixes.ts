@@ -5,6 +5,8 @@
  * - It only touches rows that belong to the given workspace (every query filters on workspace_id).
  * - It never starts sending: nothing here activates a campaign, turns an inbox or webhook back on,
  *   or moves leads back into the send queue. Turning things back on is the customer's call.
+ *   (The one exception is undoing a pause from the audit log, lib/email/admin/undo.ts, which puts
+ *   back the customer's own earlier setting and only while nothing has changed since.)
  * - It returns the row before and after, so the audit log shows exactly what changed.
  */
 import type { AdminFixAction } from './diagnose';
