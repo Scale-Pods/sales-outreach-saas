@@ -12,7 +12,7 @@ const SEVERITY_STYLE: Record<DiagnosisFinding['severity'], { label: string; cls:
 
 /**
  * Support view of one workspace: what is wrong, a message to send the customer, and safe one-click fixes.
- * Fixes go through /fix, which needs MFA step-up, a ticket id and a reason, and is audit logged.
+ * Fixes go through /fix and are audit logged (ticket and reason optional).
  */
 export function AdminDiagnosePanel({
   workspaceId,
@@ -28,6 +28,7 @@ export function AdminDiagnosePanel({
   const [diagnosis, setDiagnosis] = useState<WorkspaceDiagnosis | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [needsCode, setNeedsCode] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [runningKey, setRunningKey] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -36,8 +37,14 @@ export function AdminDiagnosePanel({
     try {
       setLoading(true);
       setError(null);
+      setNeedsCode(false);
       const res = await fetch(`/api/email/admin/workspaces/${encodeURIComponent(workspaceId)}/diagnose`, { cache: 'no-store' });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
+      // Shown inside the developer portal too: the email checks need the authenticator at sign-in once.
+      if (res.status === 401 || json.code === 'MFA_REQUIRED' || json.code === 'STEP_UP_MFA_REQUIRED') {
+        setNeedsCode(true);
+        return;
+      }
       if (!res.ok || !json.ok) throw new Error(json.error || `Diagnosis failed (${res.status})`);
       setDiagnosis(json.diagnosis as WorkspaceDiagnosis);
     } catch (err: any) {
@@ -117,6 +124,16 @@ export function AdminDiagnosePanel({
           }`}
         >
           {banner.text}
+        </div>
+      )}
+
+      {needsCode && (
+        <div className="text-xs rounded-lg px-3.5 py-2.5 border bg-warning/10 border-warning/20 text-warning">
+          The email checks need your authenticator code once per sign-in.{' '}
+          <a href={`/admin/email/workspaces/${encodeURIComponent(workspaceId)}`} className="underline font-semibold">
+            Enter it in the email tools
+          </a>
+          , then come back and press Run checks.
         </div>
       )}
 

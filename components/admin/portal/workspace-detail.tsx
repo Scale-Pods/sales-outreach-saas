@@ -4,16 +4,17 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-    Activity, ArrowLeft, Bot, Building2, ClipboardList, ExternalLink, Inbox, KeyRound, LifeBuoy, Link2, LogIn, Mail, Megaphone, Pause, Pencil, Phone, Play, Receipt, RefreshCw, RotateCcw, Settings, Trash2, Users,
+    Activity, AlertTriangle, ArrowLeft, Bot, Building2, ClipboardList, ExternalLink, Inbox, KeyRound, LifeBuoy, Link2, LogIn, Mail, Megaphone, Pause, Pencil, Phone, Play, Receipt, RefreshCw, RotateCcw, Settings, Trash2, Users,
 } from "lucide-react";
 import { Badge, Button, Callout, Card, Checkbox, CopyField, EmptyState, Input, Modal, PageHeader, StatCard, Tabs, fmtDate, toast } from "@/components/saas/ui";
 import { SupportAdmin } from "@/components/admin/support-admin";
 import { PlanCard } from "./plan-card";
 import { WorkspaceCosts } from "./api-costs";
+import { WorkspaceProblems, voiceProblems } from "./workspace-problems";
 import { ACCENT, Err, LinkBtn, Loading, Mono, Row, STATUS_TONE, Section, Table, api, enterWorkspace, runAction, useAdminData } from "./kit";
 
-type Tab = "overview" | "costs" | "voice" | "email" | "support" | "members" | "activity" | "danger";
-const TABS: Tab[] = ["overview", "costs", "voice", "email", "support", "members", "activity", "danger"];
+type Tab = "overview" | "problems" | "costs" | "voice" | "email" | "support" | "members" | "activity" | "danger";
+const TABS: Tab[] = ["overview", "problems", "costs", "voice", "email", "support", "members", "activity", "danger"];
 
 /** Pages of the customer app the admin can jump straight into, as this workspace. */
 const ENTER: { label: string; path: string; icon: typeof Phone }[] = [
@@ -110,6 +111,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                 onChange={changeTab}
                 tabs={[
                     { value: "overview", label: "Overview", icon: Building2 },
+                    { value: "problems", label: "Problems", icon: AlertTriangle, badge: voiceProblems(d).length || undefined },
                     { value: "costs", label: "Costs", icon: Receipt },
                     { value: "voice", label: "Voice", icon: Phone, badge: failed || undefined },
                     { value: "email", label: "Email", icon: Mail },
@@ -183,6 +185,8 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                     </div>
                 </div>
             )}
+
+            {tab === "problems" && <WorkspaceProblems id={w.id} d={d} act={act} busy={busy} onEnter={() => enterWorkspace(ws)} onTab={changeTab} />}
 
             {tab === "costs" && <WorkspaceCosts id={w.id} />}
 
