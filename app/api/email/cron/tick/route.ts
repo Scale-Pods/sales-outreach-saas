@@ -17,6 +17,7 @@ import { logger } from '@/lib/email/logger';
 import { recordJobEvent, recordOpsWorkerHeartbeat } from '@/lib/email/ops-telemetry';
 import { acquireWorkerLock, releaseWorkerLock, type WorkerLock } from '@/lib/email/worker-lock';
 import { runDueDeliverabilityChecks } from '@/lib/email/deliverability-schedule';
+import { runScheduledLeadCleanup } from '@/lib/email/lead-retention-runner';
 import { runDailyAttentionDigest } from '@/lib/email/admin/attention-digest-runner';
 
 export const runtime = 'nodejs';
@@ -256,6 +257,16 @@ async function handleCronTick(request: NextRequest) {
     if (!aborted) {
       after(() =>
         runDueDeliverabilityChecks(admin, { deadlineMs: Date.now() + 120_000 })
+          .then(() => undefined)
+          .catch(() => undefined)
+      );
+    }
+
+    // 6. Lead storage by plan: notices, then removal of leads that stayed out of every
+    // campaign past the plan's period. Off unless LEAD_CLEANUP_ENABLED=true.
+    if (!aborted) {
+      after(() =>
+        runScheduledLeadCleanup(admin, { deadlineMs: Date.now() + 120_000 })
           .then(() => undefined)
           .catch(() => undefined)
       );

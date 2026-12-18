@@ -1098,8 +1098,12 @@ export function LeadDiscoverView() {
         throw new Error(json.error || `HTTP ${res.status}`);
       }
 
+      const limitNote =
+        json.skippedLimitCount > 0
+          ? ` ${json.skippedLimitCount} more weren't saved because your plan's limit of ${Number(json.leadLimit || 0).toLocaleString()} leads is reached. Remove leads you don't need or upgrade to save more.`
+          : '';
       if (!selectedCampaignId) {
-        setBannerMsg(`Saved ${json.savedCount} new lead(s) to your leads.`);
+        setBannerMsg(`Saved ${json.savedCount} new lead(s) to your leads.${limitNote}`);
       } else {
         const notes: string[] = [];
         if (json.skippedPreviewCount > 0) notes.push(`${json.skippedPreviewCount} without a revealed email stayed in your leads only`);
@@ -1107,7 +1111,8 @@ export function LeadDiscoverView() {
         if (json.skippedOtherCampaignCount > 0) notes.push(`${json.skippedOtherCampaignCount} already in another active campaign were left out`);
         setBannerMsg(
           `Saved ${json.savedCount} new lead(s) and added ${json.enrolledCount} to the campaign.` +
-            (notes.length ? ` ${notes.join('; ')}.` : '')
+            (notes.length ? ` ${notes.join('; ')}.` : '') +
+            limitNote
         );
       }
     } catch (err: any) {

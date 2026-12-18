@@ -531,8 +531,12 @@ export async function saveDiscoveredLeads(params: {
   listTag?: string | null;
   /** Campaign {{variable}} name -> Lead Discovery field, added to custom_variables. */
   fieldMap?: Record<string, string> | null;
+  /** New leads the workspace's plan still has room for. Leads past it are not saved. */
+  maxNewLeads?: number | null;
 }): Promise<{
   savedCount: number;
+  /** New leads left out because the plan's lead limit was reached. */
+  skippedLimitCount: number;
   enrolledCount: number;
   skippedPreviewCount: number;
   blockedCount: number;
@@ -543,7 +547,7 @@ export async function saveDiscoveredLeads(params: {
   const fieldMap = sanitizeFieldMap(params.fieldMap);
   const hasFieldMap = Object.keys(fieldMap).length > 0;
   if (leads.length === 0) {
-    return { savedCount: 0, enrolledCount: 0, skippedPreviewCount: 0, blockedCount: 0, skippedOtherCampaignCount: 0, leadIds: [] };
+    return { savedCount: 0, skippedLimitCount: 0, enrolledCount: 0, skippedPreviewCount: 0, blockedCount: 0, skippedOtherCampaignCount: 0, leadIds: [] };
   }
 
   const normalizedForDb = leads.map((l) => {
@@ -606,7 +610,19 @@ export async function saveDiscoveredLeads(params: {
     );
   }
 
-  const toInsert = normalizedForDb.filter((x) => !existingByEmail.has(x.dbEmail));
+  // One row per address, then cut to the room the plan has left.
+  const seenNew = new Set<string>();
+  const newLeads = normalizedForDb.filter((x) => {
+    if (existingByEmail.has(x.dbEmail) || seenNew.has(x.dbEmail)) return false;
+    seenNew.add(x.dbEmail);
+    return true;
+  });
+  const room =
+    params.maxNewLeads === undefined || params.maxNewLeads === null
+      ? newLeads.length
+      : Math.max(0, Math.floor(params.maxNewLeads));
+  const toInsert = newLeads.slice(0, room);
+  const skippedLimitCount = newLeads.length - toInsert.length;
   const insertedIds: string[] = [];
 
   if (toInsert.length > 0) {
@@ -793,6 +809,7 @@ export async function saveDiscoveredLeads(params: {
 
   return {
     savedCount: insertedIds.length,
+    skippedLimitCount,
     enrolledCount,
     skippedPreviewCount: campaignId ? skippedPreviewCount : 0,
     blockedCount,
