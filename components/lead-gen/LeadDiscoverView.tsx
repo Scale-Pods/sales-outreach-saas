@@ -615,6 +615,24 @@ export function LeadDiscoverView() {
   // Campaign {{variables}} that saved leads wouldn't fill, and the field chosen for each.
   const [campaignVars, setCampaignVars] = useState<string[]>([]);
   const [fieldMap, setFieldMap] = useState<Record<string, string>>({});
+  const [providerLeadRates, setProviderLeadRates] = useState<
+    Partial<Record<'apollo' | 'hunter' | 'pdl' | 'prospeo', number>> | undefined
+  >(undefined);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/email/credits', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (active && json?.rates?.lead && typeof json.rates.lead === 'object') {
+          setProviderLeadRates(json.rates.lead);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     setCampaignVars([]);
@@ -735,8 +753,11 @@ export function LeadDiscoverView() {
   );
 
   const runEstimate = useMemo(
-    () => (mode === 'mock' ? null : estimateRunCredits(selectedProviderOrder, revealMode, targetCount)),
-    [mode, selectedProviderOrder, revealMode, targetCount]
+    () =>
+      mode === 'mock'
+        ? null
+        : estimateRunCredits(selectedProviderOrder, revealMode, targetCount, providerLeadRates),
+    [mode, selectedProviderOrder, revealMode, targetCount, providerLeadRates]
   );
 
   const copyValue = useCallback((key: string, value: string, toastMessage?: string) => {
@@ -1712,7 +1733,7 @@ export function LeadDiscoverView() {
             </span>
             <InfoHoverCard
               title="How this estimate works"
-              description="Each lead is paid for by one provider, so the cost falls between the cheapest and priciest provider you turned on. Prospeo also charges 1 credit per page of 25 results. You're only charged for leads actually found."
+              description="Each lead is paid for by one provider, so the cost falls between the cheapest and priciest provider you turned on. Masked previews are free, and you're only charged for contacts actually revealed."
               side="top"
               align="end"
             />

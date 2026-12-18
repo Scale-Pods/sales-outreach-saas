@@ -1,3 +1,4 @@
+import { creditsPerLead, type LeadProvider } from '@/lib/credits/pricing';
 import type { LeadGenProviderId, RevealMode } from '@/lib/lead-gen/types';
 
 export interface ProviderPricingConfig {
@@ -118,41 +119,73 @@ export interface RunCreditEstimate {
   used: LeadGenProviderId[];
 }
 
-const PROSPEO_PAGE_SIZE = 25;
+const CHARGEABLE_LEAD_PROVIDERS = new Set<LeadProvider>(['apollo', 'hunter', 'pdl', 'prospeo']);
+
+function round2(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+function phoneCostMultiplier(provider: LeadProvider): number {
+  const cfg = PROVIDER_PRICING[provider];
+  const email = Number(cfg?.emailCostPerLead || 0);
+  const phone = Number(cfg?.phoneCostPerLead || 0);
+  if (!email || !phone) return 1;
+  return Math.max(1, phone / email);
+}
 
 /**
- * Pre-run estimate for a waterfall search. Each lead is billed by one provider,
- * so the per-lead cost ranges between the cheapest and priciest usable provider.
- * Prospeo also bills 1 credit per search page of 25, which is added on top.
+ * App-credit cost for 1 lead revealed by `provider` in `mode`, matching `leadRevealCredits`
+ * in `lib/lead-gen/credit-charge.ts`. Returns `null` if the provider is skipped in `mode`.
+ */
+export function estimateAppCreditsPerLead(
+  provider: LeadGenProviderId,
+  mode: RevealMode,
+  rateOverrides?: Partial<Record<LeadProvider, number>>
+): number | null {
+  const cfg = PROVIDER_PRICING[provider];
+  if (!cfg) return null;
+  if (mode === 'preview') {
+    return provider === 'pdl' ? null : 0;
+  }
+  if (!CHARGEABLE_LEAD_PROVIDERS.has(provider as LeadProvider)) {
+    return 0;
+  }
+  const lp = provider as LeadProvider;
+  const emailRate =
+    typeof rateOverrides?.[lp] === 'number' && Number.isFinite(rateOverrides[lp])
+      ? Number(rateOverrides[lp])
+      : creditsPerLead(lp);
+
+  if (mode === 'email_only') {
+    return cfg.emailCostPerLead === null ? null : round2(emailRate);
+  }
+  if (mode === 'phone_only') {
+    return cfg.phoneCostPerLead === null ? null : round2(emailRate * phoneCostMultiplier(lp));
+  }
+  // email_and_phone: if phone is unsupported (Hunter), only email is revealed/charged
+  if (cfg.phoneCostPerLead === null) {
+    return round2(emailRate);
+  }
+  return round2(emailRate * (1 + phoneCostMultiplier(lp)));
+}
+
+/**
+ * Pre-run estimate for a waterfall search in **app credits** (matching `leadRevealCredits`).
+ * Search page fees (e.g. Prospeo /search-person) are not charged to the workspace and are excluded.
  */
 export function estimateRunCredits(
   providers: LeadGenProviderId[],
   mode: RevealMode,
-  count: number
+  count: number,
+  rateOverrides?: Partial<Record<LeadProvider, number>>
 ): RunCreditEstimate {
   const n = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
   const used: LeadGenProviderId[] = [];
   const skipped: LeadGenProviderId[] = [];
   const perLead: number[] = [];
-  let pageFees = 0;
 
   for (const id of Array.from(new Set(providers))) {
-    if (!PROVIDER_PRICING[id]) continue;
-    // Preview mode skips providers with no free preview (PDL); Prospeo still
-    // runs its paid search page.
-    if (mode === 'preview' && id === 'pdl') {
-      skipped.push(id);
-      continue;
-    }
-    if (id === 'prospeo') {
-      pageFees += Math.ceil(n / PROSPEO_PAGE_SIZE);
-      if (mode === 'preview') {
-        used.push(id);
-        perLead.push(0);
-        continue;
-      }
-    }
-    const one = estimateCredits(id, mode, 1);
+    const one = estimateAppCreditsPerLead(id, mode, rateOverrides);
     if (one === null) {
       skipped.push(id);
       continue;
@@ -163,8 +196,8 @@ export function estimateRunCredits(
 
   if (perLead.length === 0) return { min: 0, max: 0, skipped, used };
   return {
-    min: Math.min(...perLead) * n,
-    max: Math.max(...perLead) * n + pageFees,
+    min: round2(Math.min(...perLead) * n),
+    max: round2(Math.max(...perLead) * n),
     skipped,
     used,
   };
