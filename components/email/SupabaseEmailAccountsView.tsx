@@ -581,6 +581,16 @@ export function SupabaseEmailAccountsView({
         }
       }
 
+      if (selectedProvider === 'microsoft_oauth') {
+        const res = await fetch('/api/email/auth/microsoft?mode=json');
+        const data = await res.json().catch(() => ({}));
+        if (data.url) {
+          window.location.href = data.url;
+          return;
+        }
+        throw new Error(data.error || 'Could not start the Microsoft connection. Please refresh and try again.');
+      }
+
       if (selectedProvider === 'google_app_password') {
         const res = await fetch('/api/email/email-accounts/connect', {
           method: 'POST',
@@ -711,6 +721,20 @@ export function SupabaseEmailAccountsView({
   };
 
   const handleReconnectAccount = async (acc: SupabaseEmailAccount) => {
+    if (acc.provider === 'microsoft_oauth') {
+      try {
+        const res = await fetch(`/api/email/auth/microsoft?mode=json&login_hint=${encodeURIComponent(acc.email)}`);
+        const data = await res.json().catch(() => ({}));
+        if (data.url) {
+          window.location.href = data.url;
+          return;
+        }
+        setErrorMsg(data.error || 'Could not start the Microsoft reconnect. Please refresh and try again.');
+      } catch (err: any) {
+        setErrorMsg(err?.message || 'Could not start the Microsoft reconnect');
+      }
+      return;
+    }
     if (acc.provider === 'google_oauth') {
       try {
         const res = await fetch('/api/email/auth/google?mode=json');
@@ -743,6 +767,8 @@ export function SupabaseEmailAccountsView({
     switch (p) {
       case 'google_oauth':
         return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-brand/10 text-brand border border-brand/20">Google OAuth</span>;
+      case 'microsoft_oauth':
+        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-brand/10 text-brand border border-brand/20">Microsoft</span>;
       case 'google_app_password':
         return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-warning/10 text-warning border border-warning/20">App Password</span>;
       case 'custom_imap_smtp':
@@ -1649,7 +1675,7 @@ export function SupabaseEmailAccountsView({
             </div>
 
             {/* Provider Picker Tabs */}
-            <div className="grid grid-cols-3 p-3 gap-2 border-b border-line bg-canvas/50 shrink-0">
+            <div className="grid grid-cols-2 sm:grid-cols-4 p-3 gap-2 border-b border-line bg-canvas/50 shrink-0">
               <button
                 type="button"
                 onClick={() => handleProviderTabChange('google_oauth')}
@@ -1661,6 +1687,19 @@ export function SupabaseEmailAccountsView({
               >
                 <Shield className="w-3.5 h-3.5" />
                 <span>Google OAuth</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleProviderTabChange('microsoft_oauth')}
+                className={`py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border ${
+                  selectedProvider === 'microsoft_oauth'
+                    ? 'bg-brand/15 border-brand text-brand font-semibold'
+                    : 'bg-surface border-line text-fg-3 hover:text-fg'
+                }`}
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>Microsoft</span>
               </button>
 
               <button
@@ -1822,6 +1861,30 @@ export function SupabaseEmailAccountsView({
                         </ol>
                       </div>
                     )}
+                  </div>
+                </div>
+              )}
+
+              {selectedProvider === 'microsoft_oauth' && (
+                <div className="space-y-3 py-2">
+                  <p className="text-fg-2 leading-relaxed text-xs">
+                    Sign in with Microsoft to connect an Outlook.com, Hotmail or Live inbox (or a Microsoft 365 work inbox).
+                    No password is stored: ScalePods keeps an encrypted sign-in token that you can remove at any time from
+                    your Microsoft account&apos;s privacy settings.
+                  </p>
+                  <div className="p-3 rounded-lg bg-canvas border border-line space-y-1.5 text-[11px] text-fg-3 leading-relaxed">
+                    <p>
+                      <span className="text-fg font-medium">Sending:</span> through Outlook&apos;s mail server, or through
+                      Microsoft Graph when Microsoft has switched mail-server sign-in off for the inbox (common on new
+                      personal accounts).
+                    </p>
+                    <p>
+                      <span className="text-fg font-medium">Replies:</span> read from the inbox over IMAP every few minutes.
+                    </p>
+                    <p>
+                      <span className="text-fg font-medium">Limits:</span> personal Outlook.com inboxes have low daily
+                      limits, lower still for new accounts. New Microsoft inboxes start at 20 emails a day with the slow ramp on.
+                    </p>
                   </div>
                 </div>
               )}
@@ -2197,7 +2260,13 @@ export function SupabaseEmailAccountsView({
                       <span>Verifying & Connecting...</span>
                     </>
                   ) : (
-                    <span>{selectedProvider === 'google_oauth' ? 'Authorize with Google' : 'Connect Account'}</span>
+                    <span>
+                      {selectedProvider === 'google_oauth'
+                        ? 'Authorize with Google'
+                        : selectedProvider === 'microsoft_oauth'
+                        ? 'Sign in with Microsoft'
+                        : 'Connect Account'}
+                    </span>
                   )}
                 </button>
               </div>

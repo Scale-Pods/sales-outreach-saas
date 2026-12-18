@@ -20,6 +20,7 @@ import { buildInternalAccountRecord } from '@/lib/email/supabase-dispatch';
 import { sendEmailViaGmail } from '@/lib/email/google';
 import { ensureFreshGoogleAccessToken } from '@/lib/email/google-auth';
 import { sendEmailViaSmtp } from '@/lib/email/smtp-imap';
+import { sendEmailViaMicrosoft } from '@/lib/email/microsoft';
 import { resolveTouchTrackingFlags } from '@/lib/email/esp-matcher';
 import {
   hasCampaignEditRole,
@@ -271,6 +272,17 @@ export async function POST(
         replyTo: accountRow.reply_to_email || null,
       });
       messageId = gmailRes.messageId || null;
+    } else if (internalAccount.auth_type === 'microsoft_oauth') {
+      const msRes = await sendEmailViaMicrosoft(accountRow, internalAccount, {
+        to: toEmail,
+        subject,
+        body,
+        isHtml: !trackingFlags.isPlaintext,
+        listUnsubscribe,
+        listUnsubscribePost,
+        replyTo: accountRow.reply_to_email || null,
+      });
+      messageId = msRes.messageId || null;
     } else {
       const smtpRes = await sendEmailViaSmtp({
         account: internalAccount,

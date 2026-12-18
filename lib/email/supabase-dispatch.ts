@@ -41,6 +41,7 @@ import {
   markAccountNeedsReconnect,
 } from './google-auth';
 import { sendEmailViaSmtp } from './smtp-imap';
+import { microsoftHostsFor, sendEmailViaMicrosoft } from './microsoft';
 import { InternalAccountRecord, StepVariant } from './types';
 import crypto from 'crypto';
 import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
@@ -104,6 +105,8 @@ export function buildInternalAccountRecord(account: any): InternalAccountRecord 
 
   const isOAuth = account.provider === 'google_oauth';
   const isAppPassword = account.provider === 'google_app_password';
+  const isMicrosoft = account.provider === 'microsoft_oauth';
+  const msHosts = isMicrosoft ? microsoftHostsFor(parsedCreds.account_kind) : null;
 
   return {
     id: account.id,
@@ -112,7 +115,13 @@ export function buildInternalAccountRecord(account: any): InternalAccountRecord 
     picture: null,
     status: account.status || 'active',
     scope: parsedCreds.scope || null,
-    auth_type: isOAuth ? 'oauth' : isAppPassword ? 'app_password' : 'custom_imap_smtp',
+    auth_type: isOAuth
+      ? 'oauth'
+      : isMicrosoft
+      ? 'microsoft_oauth'
+      : isAppPassword
+      ? 'app_password'
+      : 'custom_imap_smtp',
     created_at: new Date(account.created_at).getTime(),
     updated_at: new Date(account.updated_at).getTime(),
     last_used_at: account.last_sent_at ? new Date(account.last_sent_at).getTime() : null,
@@ -127,12 +136,12 @@ export function buildInternalAccountRecord(account: any): InternalAccountRecord 
     access_token: parsedCreds.access_token || null,
     token_expiry: parsedCreds.expiry_date || null,
     app_password: parsedCreds.appPassword || parsedCreds.app_password || null,
-    smtp_host: account.smtp_host || parsedCreds.smtp_host || (isAppPassword ? 'smtp.gmail.com' : null),
-    smtp_port: account.smtp_port || parsedCreds.smtp_port || (isAppPassword ? 465 : null),
+    smtp_host: account.smtp_host || parsedCreds.smtp_host || (isAppPassword ? 'smtp.gmail.com' : msHosts?.smtpHost || null),
+    smtp_port: account.smtp_port || parsedCreds.smtp_port || (isAppPassword ? 465 : msHosts?.smtpPort || null),
     smtp_user: parsedCreds.smtp_user || account.email,
     smtp_password: parsedCreds.smtp_pass || parsedCreds.appPassword || null,
-    imap_host: account.imap_host || parsedCreds.imap_host || (isAppPassword ? 'imap.gmail.com' : null),
-    imap_port: account.imap_port || parsedCreds.imap_port || (isAppPassword ? 993 : null),
+    imap_host: account.imap_host || parsedCreds.imap_host || (isAppPassword ? 'imap.gmail.com' : msHosts?.imapHost || null),
+    imap_port: account.imap_port || parsedCreds.imap_port || (isAppPassword ? 993 : msHosts?.imapPort || null),
     imap_user: parsedCreds.imap_user || account.email,
     imap_password: parsedCreds.imap_pass || parsedCreds.appPassword || null,
   };
@@ -1409,6 +1418,20 @@ export async function runDispatchPass(
                 throw firstGmailErr;
               }
             }
+          } else if (internalAccount.auth_type === 'microsoft_oauth') {
+            const msRes = await sendEmailViaMicrosoft(selectedAccount, internalAccount, {
+              to: leadEmail,
+              subject,
+              body,
+              isHtml: !trackingFlags.isPlaintext,
+              inReplyTo: inReplyTo || null,
+              references: references || null,
+              listUnsubscribe,
+              listUnsubscribePost,
+              replyTo: selectedAccount.reply_to_email || null,
+            });
+            messageId = msRes.messageId || null;
+            returnedThreadId = msRes.threadId || threadId || null;
           } else {
             const smtpRes = await sendEmailViaSmtp({
               account: internalAccount,

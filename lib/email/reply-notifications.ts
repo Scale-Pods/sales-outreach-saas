@@ -266,6 +266,14 @@ export async function sendViaWorkspaceInbox(params: {
       body: params.htmlBody,
       isHtml: true,
     });
+  } else if (internalAccount.auth_type === 'microsoft_oauth') {
+    const { sendEmailViaMicrosoft } = await import('./microsoft');
+    await sendEmailViaMicrosoft(senderAccount, internalAccount, {
+      to: params.toEmail,
+      subject: params.subject,
+      body: params.htmlBody,
+      isHtml: true,
+    });
   } else {
     await sendEmailViaSmtp({
       account: internalAccount,

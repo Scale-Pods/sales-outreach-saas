@@ -52,6 +52,10 @@ Every key must have a value before you import (Vercel rejects empty values and d
 | `UNSUBSCRIBE_SECRET` | **Fill** | Signs unsubscribe links in sent emails. | **Must be the exact value from the old email app**, or links in already-sent emails stop working. |
 | `GCP_CLIENT_ID` | **Fill** | Google OAuth app used to connect Gmail / Workspace inboxes. | Google Cloud Console → APIs & Services → Credentials → your OAuth client. |
 | `GCP_CLIENT_SECRET` | **Fill** | Secret of the same OAuth client. | Same place. Also add the redirect URI `https://<your app>/api/email/auth/callback/google` to that client. |
+| `MICROSOFT_CLIENT_ID` | Optional | Microsoft app used to connect Outlook.com / Hotmail / Microsoft 365 inboxes. Without it the Microsoft tab says sign-in is not set up. | entra.microsoft.com → App registrations → your app → Overview → Application (client) ID. |
+| `MICROSOFT_CLIENT_SECRET` | Optional | Secret of the same app. | Same app → Certificates & secrets → New client secret → copy the **Value** (shown once). Note its expiry date. |
+| `MICROSOFT_REDIRECT_URI` | Optional | Exact callback registered on the app. Defaults to `https://<app>/api/email/auth/callback/microsoft`. | Same app → Authentication → Web → Redirect URIs. |
+| `MICROSOFT_TENANT` | Optional | `common` (default, personal and work accounts), `consumers` (personal only) or `organizations`. Must fit the app's supported account types. | Same app → Overview → Supported account types. |
 | `REOON_API_KEY` | **Fill** | Email verification before sending. | reoon.com → dashboard → API. |
 
 ## Notifications (sent through n8n with Gmail)
