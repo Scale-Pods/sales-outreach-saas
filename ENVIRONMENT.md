@@ -48,6 +48,7 @@ Every key must have a value before you import (Vercel rejects empty values and d
 |---|---|---|---|
 | `CRON_SECRET` | Already set | Protects the email timer (`/api/email/cron/tick`). Separate from the voice secret. | Generated. Put the same value in `email_engine_settings.cron_secret` (script `email/042`, step 3). |
 | `ENCRYPTION_KEY` | **Fill** | Locks and unlocks stored inbox passwords and Google tokens. | **Must be the exact value from the old email app** (its Vercel settings). A new value breaks every connected inbox. |
+| `CREDENTIAL_LEGACY_KEY_FALLBACK` | Optional | Leave unset at first. Set to `off` once `scripts/sql/progress_073_rekey.sql` shows no inbox as "not checked yet": the app then stops trusting the old built-in key. | Old inbox logins are re-encrypted automatically by the cron tick after migration 073. |
 | `UNSUBSCRIBE_SECRET` | **Fill** | Signs unsubscribe links in sent emails. | **Must be the exact value from the old email app**, or links in already-sent emails stop working. |
 | `GCP_CLIENT_ID` | **Fill** | Google OAuth app used to connect Gmail / Workspace inboxes. | Google Cloud Console → APIs & Services → Credentials → your OAuth client. |
 | `GCP_CLIENT_SECRET` | **Fill** | Secret of the same OAuth client. | Same place. Also add the redirect URI `https://<your app>/api/email/auth/callback/google` to that client. |

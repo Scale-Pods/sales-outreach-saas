@@ -6,6 +6,7 @@ import { runSupabaseReplySync } from '@/lib/email/supabase-reply-sync';
 import { dispatchDueScheduledAutopilotReplies } from '@/lib/email/reply-agent-engine';
 import { retryDueNotificationDeliveries } from '@/lib/email/reply-notifications';
 import { retryDueWebhookDeliveries } from '@/lib/email/supabase-webhooks';
+import { reencryptStoredInboxLogins } from '@/lib/email/credential-rekey';
 import { runStoragePruning } from '@/lib/email/data-pruning';
 import { pollPendingVerificationJobs } from '@/lib/email/verification-jobs';
 import {
@@ -83,6 +84,7 @@ async function handleCronTick(request: NextRequest) {
   let autopilotResult: any = null;
   let notificationRetryResult: any = null;
   let webhookRetryResult: any = null;
+  let credentialRekeyResult: any = null;
   let verificationResult: any = null;
   let pruned: any = null;
   let endHeartbeatWritten = false;
@@ -232,6 +234,19 @@ async function handleCronTick(request: NextRequest) {
       }
     }
 
+    // 2c''. Re-encrypt old inbox logins that are still on the old built-in key or unencrypted (#7)
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 8_000) {
+      try {
+        credentialRekeyResult = await reencryptStoredInboxLogins({
+          admin,
+          limit: 25,
+          deadlineMs: startedAt + softBudgetMs - 5_000,
+        });
+      } catch (rkErr: any) {
+        credentialRekeyResult = { error: rkErr?.message || 'credential_rekey_error' };
+      }
+    }
+
     // 2d. Move email verification jobs forward even when nobody has the page open (#27)
     if (!aborted && Date.now() - startedAt < softBudgetMs - 10_000) {
       try {
@@ -351,6 +366,7 @@ async function handleCronTick(request: NextRequest) {
         autopilot: autopilotResult,
         notifications_retry: notificationRetryResult,
         webhook_retries: webhookRetryResult,
+        credential_rekey: credentialRekeyResult,
         verification: verificationResult,
         sync: syncResult,
         pruned,
