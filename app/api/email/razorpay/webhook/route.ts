@@ -10,7 +10,7 @@ import { SubscriptionStatus, hasUnexpiredPaidPeriod, syncWorkspaceQuotasRow } fr
 import { extractSafePaymentMetadata, upsertWorkspaceInvoice } from '@/lib/email/billing/invoices';
 import { finalizeReplacedSubscription } from '@/lib/email/billing/sync';
 import { recordAuditLog } from '@/lib/email/audit-log';
-import { recordBillingWebhookEvent } from '@/lib/email/ops-telemetry';
+import { recordBillingWebhookEvent, recordOpsErrorEvent } from '@/lib/email/ops-telemetry';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -27,8 +27,45 @@ function verifyWebhookSignature(rawBody: string, signature: string | null, secre
 }
 
 export async function POST(request: NextRequest) {
+  try {
+    return await handleWebhook(request);
+  } catch (err) {
+    // Anything unexpected: keep a record so the failure is visible in the admin
+    // billing log, and answer 500 so Razorpay retries the event.
+    console.error('[razorpay/webhook] Unhandled error:', err);
+    await recordOpsErrorEvent({
+      source: 'api',
+      route: '/api/email/razorpay/webhook',
+      statusCode: 500,
+      errorCode: 'razorpay_webhook_unhandled',
+      message: (err as any)?.message || String(err),
+    });
+    return NextResponse.json({ ok: false, error: 'Webhook processing error' }, { status: 500 });
+  }
+}
+
+async function handleWebhook(request: NextRequest) {
   const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
   if (!webhookSecret) {
+    // Leave a trace: with no secret every delivery fails, and Razorpay disables
+    // the webhook after 24 hours. One row per event (same body = same row).
+    const rawBody = await request.text().catch(() => '');
+    const bodyHash = crypto.createHash('sha256').update(rawBody).digest('hex').slice(0, 24);
+    let claimed = '';
+    try {
+      claimed = String(JSON.parse(rawBody)?.event || '').slice(0, 60);
+    } catch {
+      claimed = '';
+    }
+    await recordBillingWebhookEvent({
+      razorpayEventId: `no_secret_${bodyHash}`,
+      rawBody,
+      eventType: 'webhook_secret_missing',
+      workspaceId: null,
+      rawPayload: { claimed_event: claimed || null, body_bytes: Buffer.byteLength(rawBody, 'utf8') },
+      signatureValid: false,
+      errorMessage: 'RAZORPAY_WEBHOOK_SECRET is not set on this deployment',
+    });
     return NextResponse.json(
       { ok: false, error: 'Webhook verification is not configured.' },
       { status: 503 }
