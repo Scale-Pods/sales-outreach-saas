@@ -10,6 +10,7 @@ import type {
   NormalizedLead,
   ProviderSearchResult,
 } from '@/lib/lead-gen/types';
+import { readProviderTotal } from '@/lib/lead-gen/types';
 
 const APOLLO_OBJECT_ID_RE = /^[a-f0-9]{24}$/i;
 
@@ -384,7 +385,7 @@ export const apolloLeadGenProvider: LeadGenProvider = {
         if (mapped) leads.push(mapped);
       }
 
-      return { leads, rawStatus: res.status };
+      return { leads, rawStatus: res.status, totalAvailable: readProviderTotal(payload?.total_entries ?? payload?.pagination?.total_entries) };
     } catch (err: any) {
       return {
         leads: [],

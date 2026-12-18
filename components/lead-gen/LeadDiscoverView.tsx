@@ -52,7 +52,7 @@ import { mergeLeadBatches } from '@/lib/lead-gen/merge';
 import { MAX_SEARCH_PAGE, PAGEABLE_PROVIDERS } from '@/lib/lead-gen/filter-resolver';
 import { formatDiscoveredLeadsCsv, formatDiscoveredLeadsJson } from '@/lib/lead-gen/export';
 import { sanitizeIcpFilters } from '@/lib/lead-gen/filter-resolver';
-import { describeProviderCoverage, filtersIgnoredByAll } from '@/lib/lead-gen/provider-coverage';
+import { describeProviderCoverage, filtersIgnoredByAll, unreadableFilterText } from '@/lib/lead-gen/provider-coverage';
 import { DISCOVERED_LEAD_FIELDS, findCampaignVariablesNeedingMapping } from '@/lib/lead-gen/field-mapping';
 import { buildPreviewLinks } from '@/lib/lead-gen/preview-links';
 import { asCleanString } from '@/lib/lead-gen/taxonomy';
@@ -728,6 +728,10 @@ export function LeadDiscoverView() {
   const unusedFilters = useMemo(
     () => (mode === 'live' ? filtersIgnoredByAll(canonicalFilters, selectedProviderOrder) : []),
     [mode, canonicalFilters, selectedProviderOrder]
+  );
+  const unreadableFilters = useMemo(
+    () => (mode === 'live' ? unreadableFilterText(canonicalFilters) : []),
+    [mode, canonicalFilters]
   );
 
   const runEstimate = useMemo(
@@ -1714,8 +1718,13 @@ export function LeadDiscoverView() {
             />
           </div>
 
-          {coverageNotes.length > 0 && (
+          {(coverageNotes.length > 0 || unreadableFilters.length > 0) && (
             <div className="rounded-lg bg-warning/10 px-2.5 py-2 text-[11px] text-warning space-y-0.5" aria-live="polite">
+              {unreadableFilters.map((text) => (
+                <p key={text} className="font-medium">
+                  Couldn't read {text}.
+                </p>
+              ))}
               {unusedFilters.length > 0 && (
                 <p className="font-medium">
                   None of your chosen providers can filter by {unusedFilters.join(', ')}, so {unusedFilters.length === 1 ? 'it' : 'they'} won't narrow the results.
@@ -1829,6 +1838,14 @@ export function LeadDiscoverView() {
                       <ProviderLogo provider={run.provider_id} className="w-3.5 h-3.5 shrink-0" />
                       <span className="capitalize font-semibold">{run.provider_id}:</span>
                       <span className="text-fg">{run.accepted_count}</span>
+                      {typeof run.total_available === 'number' && (
+                        <span
+                          className="text-fg-3"
+                          title={`${run.provider_id} reports about ${run.total_available.toLocaleString()} people match these filters`}
+                        >
+                          of ~{run.total_available.toLocaleString()}
+                        </span>
+                      )}
                       <span className="text-fg-3">({run.latency_ms}ms · {run.status})</span>
                     </div>
                   ))}

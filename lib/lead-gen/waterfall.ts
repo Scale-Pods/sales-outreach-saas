@@ -488,6 +488,7 @@ export async function runLeadGenWaterfall(
         latency_ms: latencyMs,
         status: runStatus,
         error_message: res.error || null,
+        total_available: res.totalAvailable ?? null,
         adaptation_note:
           [res.adaptationNote, filteredOut > 0 ? `${filteredOut} left out by your excluded keywords or phone filter` : null]
             .filter(Boolean)

@@ -1,3 +1,12 @@
+import {
+  parseFundingStages,
+  parseRevenueRange,
+  toApolloRevenueRange,
+  toHunterFundingSeries,
+  toPdlRevenueRanges,
+  toProspeoFundingStages,
+  toProspeoRevenue,
+} from '@/lib/lead-gen/revenue-funding';
 import { resolveHunterIndustriesSync } from '@/lib/lead-gen/hunter-taxonomy';
 import { mapLocationToCountryCode } from '@/lib/lead-gen/taxonomy';
 import type {
@@ -256,6 +265,7 @@ export function toApolloSearchPayload(filters: CanonicalIcpFilters): Record<stri
   const emailStatuses = filters.emailStatus?.map((s) =>
     s === 'likely_to_engage' ? 'likely to engage' : s
   );
+  const revenueRange = toApolloRevenueRange(parseRevenueRange(filters.revenueRange));
 
   return {
     page: Math.max(1, filters.page ?? 1),
@@ -270,6 +280,7 @@ export function toApolloSearchPayload(filters: CanonicalIcpFilters): Record<stri
     ...(filters.companyDomains?.length ? { q_organization_domains_list: filters.companyDomains } : {}),
     ...(employeeRanges ? { organization_num_employees_ranges: employeeRanges } : {}),
     ...(emailStatuses?.length ? { contact_email_status: emailStatuses } : {}),
+    ...(revenueRange ? { revenue_range: revenueRange } : {}),
   };
 }
 
@@ -331,6 +342,11 @@ export function toHunterDiscoverPayload(
 
   if (filters.technologies?.length) {
     body.technology = { include: filters.technologies, match: 'any' };
+  }
+
+  const fundingSeries = toHunterFundingSeries(parseFundingStages(filters.fundingStage).stages);
+  if (fundingSeries.length > 0) {
+    body.funding = { series: fundingSeries };
   }
 
   if (filters.yearFoundedMin || filters.yearFoundedMax) {
@@ -496,6 +512,12 @@ export function toPdlSqlQuery(filters: CanonicalIcpFilters): string {
     conditions.push(`(${domOrs.join(' OR ')})`);
   }
 
+  const pdlRevenue = toPdlRevenueRanges(parseRevenueRange(filters.revenueRange));
+  if (pdlRevenue?.length) {
+    const list = pdlRevenue.map((r) => `'${escapeSqlString(r)}'`).join(', ');
+    conditions.push(`job_company_inferred_revenue IN (${list})`);
+  }
+
   if (filters.revealMode === 'email_only' || filters.revealMode === 'email_and_phone') {
     conditions.push('work_email IS NOT NULL');
   }
@@ -606,6 +628,12 @@ export function toProspeoSearchFilters(
   if (!options.basicOnly) {
     const tech = uniq(filters.technologies || []);
     if (tech.length) out.company_technology = { include: tech.slice(0, 100) };
+
+    // Revenue and funding need Prospeo's Starter plan; a basic retry leaves them out.
+    const revenue = toProspeoRevenue(parseRevenueRange(filters.revenueRange));
+    if (revenue) out.company_revenue = revenue;
+    const stages = toProspeoFundingStages(parseFundingStages(filters.fundingStage).stages);
+    if (stages.length) out.company_funding = { stage: stages };
   }
 
   return out;
@@ -618,6 +646,7 @@ export function prospeoFiltersHaveInclude(filters: Record<string, any>): boolean
     if (!value || typeof value !== 'object') return false;
     if (Array.isArray(value.include) && value.include.length > 0) return true;
     if (typeof value.status === 'string') return true;
+    if (Array.isArray(value.stage) && value.stage.length > 0) return true;
     if (value.min !== undefined || value.max !== undefined) return true;
     return Object.values(value).some(
       (inner: any) => inner && typeof inner === 'object' && Array.isArray(inner.include) && inner.include.length > 0

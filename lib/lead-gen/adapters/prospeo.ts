@@ -11,6 +11,7 @@ import type {
   NormalizedLead,
   ProviderSearchResult,
 } from '@/lib/lead-gen/types';
+import { readProviderTotal } from '@/lib/lead-gen/types';
 
 /**
  * Prospeo people search (https://prospeo.io/api-docs/search-person).
@@ -196,6 +197,7 @@ export function createProspeoLeadGenProvider(fetchImpl: FetchLike = fetch): Lead
       const pages = Math.ceil(wanted / PAGE_SIZE);
       const leads: NormalizedLead[] = [];
       let retriedBasic = false;
+      let totalAvailable: number | null = null;
 
       // Batch N of a "Find more" run starts after the pages earlier batches used.
       const firstPage = (Math.max(1, canonical.page ?? 1) - 1) * pages + 1;
@@ -239,6 +241,7 @@ export function createProspeoLeadGenProvider(fetchImpl: FetchLike = fetch): Lead
         }
 
         const results: any[] = Array.isArray(payload?.results) ? payload.results : [];
+        if (totalAvailable === null) totalAvailable = readProviderTotal(payload?.pagination?.total_count);
         for (const item of results) {
           const lead = mapProspeoResultToLead(item);
           if (lead) leads.push(lead);
@@ -248,7 +251,7 @@ export function createProspeoLeadGenProvider(fetchImpl: FetchLike = fetch): Lead
         if (results.length < PAGE_SIZE || (totalPages && page >= totalPages)) break;
       }
 
-      return { leads, rawStatus: 200, adaptationNote: notes.join(' ') || undefined };
+      return { leads, rawStatus: 200, adaptationNote: notes.join(' ') || undefined, totalAvailable };
     },
   };
 }

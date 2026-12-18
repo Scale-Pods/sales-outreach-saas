@@ -224,6 +224,12 @@ export type ProviderRunStatus =
   | 'error'
   | 'skipped';
 
+/** A provider's match count as a whole number, or null when it is missing or not a number. */
+export function readProviderTotal(value: unknown): number | null {
+  const n = typeof value === 'string' ? Number(value) : value;
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+}
+
 export interface ProviderSearchResult {
   leads: NormalizedLead[];
   rawStatus: number;
@@ -233,6 +239,8 @@ export interface ProviderSearchResult {
   adaptationNote?: string;
   /** Bookmark for the next batch, for providers that page that way (PDL). */
   nextCursor?: string | null;
+  /** How many people the provider says match these filters (its own estimate), when it says. */
+  totalAvailable?: number | null;
 }
 
 export interface LeadGenProvider {
@@ -250,6 +258,8 @@ export interface ProviderRunTelemetry {
   status: ProviderRunStatus;
   error_message?: string | null;
   adaptation_note?: string | null;
+  /** The provider's own count of people matching the filters, when it gives one. */
+  total_available?: number | null;
 }
 
 export interface PreviewLinksBundle {

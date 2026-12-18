@@ -1,4 +1,5 @@
 import type { CanonicalIcpFilters, LeadGenProviderId } from '@/lib/lead-gen/types';
+import { parseFundingStages, parseRevenueRange, toHunterFundingSeries } from '@/lib/lead-gen/revenue-funding';
 
 /** Filters a user can set in Lead Discovery, with the name shown in the UI. */
 export const FILTER_LABELS = {
@@ -44,23 +45,48 @@ export const PROVIDER_IGNORED_FILTERS: Record<
     'departments',
     'companyType',
     'technologies',
-    'revenueRange',
     'fundingStage',
     'yearFoundedMin',
     'yearFoundedMax',
   ],
-  hunter: ['excludeTitles', 'revenueRange', 'fundingStage'],
+  hunter: ['excludeTitles', 'revenueRange'],
   pdl: [
     'departments',
     'technologies',
-    'revenueRange',
     'fundingStage',
     'yearFoundedMin',
     'yearFoundedMax',
     'emailStatus',
   ],
-  prospeo: ['departments', 'revenueRange', 'fundingStage', 'emailStatus'],
+  prospeo: ['departments', 'emailStatus'],
 };
+
+/**
+ * Filters a provider applies only in part: Hunter has names for pre-seed to Series C+ only,
+ * so other funding stages are left out there.
+ */
+function unreadForProvider(filters: CanonicalIcpFilters, provider: string, key: CoverageFilterKey): boolean {
+  if (key === 'revenueRange') return parseRevenueRange(filters.revenueRange) === null;
+  if (key === 'fundingStage') {
+    const { stages } = parseFundingStages(filters.fundingStage);
+    if (stages.length === 0) return true;
+    if (provider === 'hunter') return toHunterFundingSeries(stages).length === 0;
+  }
+  return false;
+}
+
+/** Text in the revenue or funding box that no provider can use, so the user can fix it. */
+export function unreadableFilterText(filters: CanonicalIcpFilters): string[] {
+  const out: string[] = [];
+  if (filters.revenueRange && parseRevenueRange(filters.revenueRange) === null) {
+    out.push(`revenue "${filters.revenueRange}" (try a range like $1M-$10M, 10M+ or under 5M)`);
+  }
+  if (filters.fundingStage) {
+    const { unknown } = parseFundingStages(filters.fundingStage);
+    if (unknown.length) out.push(`funding "${unknown.join(', ')}" (try Seed, Series A, Series B)`);
+  }
+  return out;
+}
 
 const PROVIDER_NAMES: Record<string, string> = {
   apollo: 'Apollo',
@@ -95,7 +121,11 @@ export function describeProviderCoverage(
     const ignoredKeys = PROVIDER_IGNORED_FILTERS[p as keyof typeof PROVIDER_IGNORED_FILTERS];
     if (!ignoredKeys) continue;
     const labels = Array.from(
-      new Set(ignoredKeys.filter((k) => isSet(filters, k)).map((k) => FILTER_LABELS[k]))
+      new Set(
+        (Object.keys(FILTER_LABELS) as CoverageFilterKey[])
+          .filter((k) => isSet(filters, k) && (ignoredKeys.includes(k) || unreadForProvider(filters, p, k)))
+          .map((k) => FILTER_LABELS[k])
+      )
     );
     if (labels.length > 0) {
       notes.push({ provider: p, providerName: PROVIDER_NAMES[p] || p, ignored: labels });
@@ -111,7 +141,11 @@ export function filtersIgnoredByAll(filters: CanonicalIcpFilters, providers: str
   const keys = (Object.keys(FILTER_LABELS) as CoverageFilterKey[]).filter(
     (k) =>
       isSet(filters, k) &&
-      known.every((p) => PROVIDER_IGNORED_FILTERS[p as keyof typeof PROVIDER_IGNORED_FILTERS].includes(k))
+      known.every(
+        (p) =>
+          PROVIDER_IGNORED_FILTERS[p as keyof typeof PROVIDER_IGNORED_FILTERS].includes(k) ||
+          unreadForProvider(filters, p, k)
+      )
   );
   return Array.from(new Set(keys.map((k) => FILTER_LABELS[k])));
 }
