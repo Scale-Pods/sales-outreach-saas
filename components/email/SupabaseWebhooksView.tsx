@@ -40,6 +40,9 @@ interface WebhookDelivery {
   status_code: number | null;
   response_body: string | null;
   delivered_at: string;
+  attempt?: number | null;
+  next_retry_at?: string | null;
+  retry_state?: 'scheduled' | 'retrying' | 'retried' | 'gave_up' | null;
   webhooks?: {
     name: string;
     url: string;
@@ -304,7 +307,8 @@ export function SupabaseWebhooksView({
           </h2>
           <p className="text-xs text-fg-3 mt-1">
             Send events, like a new reply or a bounce, to your own app as they happen. Each event is signed so you can
-            check it came from us (header `X-Scalepods-Signature-256`).
+            check it came from us (header `X-Scalepods-Signature-256`). If your app doesn&apos;t answer or returns a 5xx, 408 or
+            429, we try again up to 5 more times over about 9 hours with the same `X-Scalepods-Event-Id`.
           </p>
         </div>
 
@@ -529,7 +533,16 @@ export function SupabaseWebhooksView({
                     ) : (
                       filteredDeliveries.map((d) => {
                   const isOk = d.status_code && d.status_code >= 200 && d.status_code < 300;
-                  const isSsrf = d.response_body?.includes('SSRF_BLOCKED') || d.status_code === 400;
+                  const isSsrf = Boolean(d.response_body?.includes('SSRF_BLOCKED'));
+                  const attempt = Number(d.attempt) || 1;
+                  const retryNote =
+                    !isOk && (d.retry_state === 'scheduled' || d.retry_state === 'retrying') && d.next_retry_at
+                      ? `Next try ${new Date(d.next_retry_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                      : !isOk && d.retry_state === 'retried'
+                      ? 'Sent again'
+                      : !isOk && d.retry_state === 'gave_up'
+                      ? 'No more tries'
+                      : null;
                   const isExpanded = expandedDeliveryId === d.id;
 
                   return (
@@ -547,6 +560,13 @@ export function SupabaseWebhooksView({
                           >
                             {isSsrf ? 'SSRF BLOCKED' : d.status_code ? `HTTP ${d.status_code}` : 'TIMEOUT'}
                           </span>
+                          {(attempt > 1 || retryNote) && (
+                            <div className="mt-1 text-[10px] text-fg-3">
+                              {attempt > 1 ? `Try ${attempt}` : ''}
+                              {attempt > 1 && retryNote ? ' · ' : ''}
+                              {retryNote}
+                            </div>
+                          )}
                         </td>
                         <td className="p-3 font-mono text-fg">{d.event_type}</td>
                         <td className="p-3 font-mono text-fg-3 truncate max-w-xs">

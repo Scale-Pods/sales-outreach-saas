@@ -353,7 +353,7 @@ export default function DocsPage() {
                                 </div>
                             </div>
                             <p className="rounded-xl px-5 py-4 text-[12px] leading-relaxed" style={{ background: `${BLUE}0D`, border: `1px solid ${BLUE}2A`, color: "rgb(var(--fg-2))" }}>
-                                Verify the <span className="font-semibold text-fg">X-ScalePods-Signature</span> header on every delivery, respond with a 2xx within 10 seconds, and make handlers idempotent — failed deliveries are retried with backoff.
+                                Verify the <span className="font-semibold text-fg">X-Scalepods-Signature-256</span> header on every delivery and respond with a 2xx within 6 seconds. A delivery that gets no answer, a 5xx, 408 or 429 is sent again up to 5 more times over about 9 hours with the same <span className="font-semibold text-fg">X-Scalepods-Event-Id</span>, so skip event ids you have already handled.
                             </p>
                         </div>
                     </section>
