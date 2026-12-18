@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Checkbox, InfoTooltip, ConfirmDialog, PlanFeatureGateCard } from '@/components/email/ui';
 import type { WorkspaceRole } from '@/lib/email/workspace';
+import ApiKeysPanel from '@/components/email/ApiKeysPanel';
 
 interface WebhookItem {
   id: string;
@@ -726,6 +727,8 @@ export function SupabaseWebhooksView({
           </div>
         </div>
       )}
+
+      <ApiKeysPanel />
       </>
       )}
 
