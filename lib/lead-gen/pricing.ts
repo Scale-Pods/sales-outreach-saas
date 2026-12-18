@@ -54,7 +54,7 @@ export const PROVIDER_PRICING: Record<LeadGenProviderId, ProviderPricingConfig> 
     emailAndPhoneCostPerLead: 1,
     previewCostLabel: 'No free preview (1 cr/record)',
     emailCostLabel: '1 cr / record',
-    phoneCostLabel: '1 cr / record (bundled)',
+    phoneCostLabel: '1 cr / record (email included)',
     notes:
       'PDL bills 1 credit per record returned on Person Search (skipped automatically in 0-credit preview mode). Search & Enrich bundle available email + phone; Free tier obfuscates raw values.',
   },
@@ -123,11 +123,16 @@ const CHARGEABLE_LEAD_PROVIDERS = new Set<LeadProvider>(['apollo', 'hunter', 'pd
 
 /**
  * Providers whose phone reveal already includes the email at no extra provider cost.
- * Prospeo's enrich-person bills 10 credits for a mobile with the email in the same call
- * (1 credit for an email alone), so a lead that comes back with both is charged the phone price only.
+ * - Prospeo: enrich-person bills 10 credits for a mobile with the email in the same call
+ *   (1 credit for an email alone), so a lead that comes back with both is charged the phone price only.
+ * - PDL: one record carries the email and the phone together and is billed once, so a record is
+ *   charged one price (phone multiplier 1) whether it holds an email, a phone or both.
  * Read by the charge (lib/lead-gen/credit-charge.ts) and the estimate below, so they stay in step.
  */
-export const EMAIL_INCLUDED_WITH_PHONE: ReadonlySet<LeadGenProviderId> = new Set<LeadGenProviderId>(['prospeo']);
+export const EMAIL_INCLUDED_WITH_PHONE: ReadonlySet<LeadGenProviderId> = new Set<LeadGenProviderId>([
+  'prospeo',
+  'pdl',
+]);
 
 function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
@@ -171,7 +176,7 @@ export function estimateAppCreditsPerLead(
     // No phones from this provider (Hunter): phone_only is skipped, email_and_phone reveals the email only.
     return mode === 'phone_only' ? null : round2(emailRate);
   }
-  // A phone reveal from a bundling provider (Prospeo) brings the email back too, at the phone price.
+  // A phone reveal from a bundling provider (Prospeo, PDL) brings the email back too, at the phone price.
   if (EMAIL_INCLUDED_WITH_PHONE.has(lp)) {
     return round2(emailRate * phoneCostMultiplier(lp));
   }

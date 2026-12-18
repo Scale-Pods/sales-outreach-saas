@@ -80,6 +80,19 @@ for (const provider of PROVIDERS) {
   if (!okPhone) failed++;
 }
 
+// PDL bills one record, so a record with an email, a phone or both costs the same single price.
+{
+  const before = makeLead('pdl', { obfuscated: true });
+  const both = leadRevealCredits(makeLead('pdl', { email: 'test@example.com', phone: '+14155550100' }), before);
+  const email = leadRevealCredits(makeLead('pdl', { email: 'test@example.com' }), before);
+  const phone = leadRevealCredits(makeLead('pdl', { phone: '+14155550100' }), before);
+  const est = (m: RevealMode) => estimateRunCredits(['pdl'], m, 1).max;
+  const ok =
+    both === email && both === phone && both === est('email_only') && both === est('phone_only') && both === est('email_and_phone');
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] pdl one price per record: email=${email}, phone=${phone}, both=${both}, estimate email+phone=${est('email_and_phone')}`);
+  if (!ok) failed++;
+}
+
 // Providers with no free preview must be named on the form, Preview included (Prospeo bills each search page).
 {
   const check = (label: string, ok: boolean) => {

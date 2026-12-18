@@ -48,7 +48,7 @@ export function leadRevealCredits(after: Partial<NormalizedLead>, before?: Parti
   const newEmail = hasRealEmail(after) && !hasRealEmail(before);
   const newPhone = hasRealPhone(after) && !hasRealPhone(before);
   let credits = 0;
-  // Prospeo returns the email with a mobile at the mobile price, so the email isn't charged on top.
+  // Prospeo and PDL return the email with the phone at the phone price, so the email isn't charged on top.
   if (newEmail && !(newPhone && EMAIL_INCLUDED_WITH_PHONE.has(provider))) credits += per;
   if (newPhone) credits += per * phoneMultiplier(provider);
   return Math.round(credits * 100) / 100;
