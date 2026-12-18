@@ -10,6 +10,7 @@ import {
   normalizeAndValidateExcludedDomains,
 } from '@/lib/email/agent-audience';
 import { checkLegacyGuidanceLength, parseReplyAgentSettingsPatch } from '@/lib/email/reply-agent-settings';
+import { publicAgentRow } from '@/lib/email/slack-alerts';
 
 export const dynamic = 'force-dynamic';
 
@@ -133,7 +134,7 @@ export async function GET(request: NextRequest) {
       }));
 
       return {
-        ...agent,
+        ...publicAgentRow(agent),
         knowledge_count: kbCount,
         replies_count: repliesCount,
         conversations_count: distinctThreads.size,
@@ -305,7 +306,7 @@ export async function POST(request: NextRequest) {
       return safeApiError(error, { service: 'agents', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
-    return NextResponse.json({ success: true, agent: created }, { status: 201 });
+    return NextResponse.json({ success: true, agent: publicAgentRow(created) }, { status: 201 });
   } catch (err: any) {
     console.error('POST /api/agents error:', err);
     return safeApiError(err, { service: 'agents', action: 'handler_error', fallbackMessage: 'Failed creating agent', request });

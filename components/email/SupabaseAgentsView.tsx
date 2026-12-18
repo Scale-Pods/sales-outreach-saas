@@ -87,6 +87,7 @@ interface AgentSummary {
   handover_guidance?: string | null;
   business_days_only?: boolean | null;
   business_timezone?: string | null;
+  slack_alerts_connected?: boolean;
   audience?: 'campaign_leads' | 'lead_base';
   reply_only_in_our_threads?: boolean;
   excluded_domains?: string[];
@@ -328,6 +329,10 @@ export function SupabaseAgentsView() {
   const [delivTrend, setDelivTrend] = useState<{ direction: 'up' | 'down' | 'flat'; text: string } | null>(null);
   const [delivRecs, setDelivRecs] = useState<DeliverabilityRecItem[]>([]);
   const [isRunningDelivCheck, setIsRunningDelivCheck] = useState(false);
+  // Slack webhook is write-only: the server never sends it back, only whether one is set.
+  const [slackWebhookDraft, setSlackWebhookDraft] = useState('');
+  const [slackRemove, setSlackRemove] = useState(false);
+  const [isTestingSlack, setIsTestingSlack] = useState(false);
   const [resolvingRecId, setResolvingRecId] = useState<string | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
 
@@ -538,6 +543,13 @@ export function SupabaseAgentsView() {
                 business_timezone: editingAgent.business_timezone || null,
               }
             : {}),
+          ...(editingAgent.agent_type === 'deliverability_agent'
+            ? slackRemove
+              ? { slack_webhook_url: null }
+              : slackWebhookDraft.trim()
+              ? { slack_webhook_url: slackWebhookDraft.trim() }
+              : {}
+            : {}),
           escalation_email: editingAgent.escalation_email,
           escalation_triggers: editingAgent.escalation_triggers,
           audience: editingAgent.audience || 'campaign_leads',
@@ -551,6 +563,8 @@ export function SupabaseAgentsView() {
       const data = await res.json();
       if (data.success) {
         setEditingAgent(data.agent);
+        setSlackWebhookDraft('');
+        setSlackRemove(false);
         await loadAgentsAndCampaigns();
         if (data.warning) showToast('error', data.warning);
         else showToast('success', 'Agent configuration saved');
@@ -588,6 +602,26 @@ export function SupabaseAgentsView() {
       setIsRunningDelivCheck(false);
     }
   };
+
+  const handleTestSlack = async () => {
+    if (!editingAgent) return;
+    try {
+      setIsTestingSlack(true);
+      const res = await fetch(`/api/email/agents/${editingAgent.id}/test-slack`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (data.success) showToast('success', 'Test message sent to Slack');
+      else showToast('error', data.error || 'Slack test failed');
+    } catch (err: any) {
+      showToast('error', err?.message || 'Slack test failed');
+    } finally {
+      setIsTestingSlack(false);
+    }
+  };
+
+  useEffect(() => {
+    setSlackWebhookDraft('');
+    setSlackRemove(false);
+  }, [editingAgent?.id]);
 
   const handleResolveRecommendation = async (recId: string, decision: 'approve' | 'dismiss') => {
     try {
@@ -966,8 +1000,9 @@ export function SupabaseAgentsView() {
                   <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
                     <div className="text-xs font-semibold text-fg flex items-center gap-2">
                       <Bell className="w-3.5 h-3.5 text-warning" />
-                      Critical Deliverability Alert Email
+                      Critical issue alerts
                     </div>
+                    <label className="block text-[11px] font-medium text-fg-3">Email</label>
                     <input
                       type="email"
                       placeholder="ops@company.com"
@@ -977,8 +1012,55 @@ export function SupabaseAgentsView() {
                       }
                       className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
                     />
+                    <div className="space-y-1.5">
+                      <label className="flex items-center gap-1 text-[11px] font-medium text-fg-3">
+                        Slack
+                        <InfoTooltip
+                          label="About Slack alerts"
+                          content="In Slack, add the Incoming Webhooks app to a channel and paste its webhook URL here. We keep it encrypted and never show it again."
+                        />
+                      </label>
+                      {editingAgent.slack_alerts_connected && !slackRemove ? (
+                        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08]">
+                          <span className="text-xs text-fg">Slack channel connected</span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={handleTestSlack}
+                              disabled={isTestingSlack}
+                              className="text-[11px] font-medium text-brand hover:underline disabled:opacity-50"
+                            >
+                              {isTestingSlack ? 'Sending…' : 'Send test'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSlackRemove(true)}
+                              className="text-[11px] font-medium text-fg-3 hover:text-danger"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <input
+                          type="url"
+                          autoComplete="off"
+                          placeholder="https://hooks.slack.com/services/..."
+                          value={slackWebhookDraft}
+                          onChange={(e) => {
+                            setSlackWebhookDraft(e.target.value);
+                            setSlackRemove(false);
+                          }}
+                          className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
+                        />
+                      )}
+                      {slackRemove && (
+                        <div className="text-[11px] text-warning">Slack alerts will stop when you save.</div>
+                      )}
+                    </div>
                     <div className="text-[11px] text-fg-3">
-                      Runs automatically every 6 hours and alerts this email when critical risks are detected.
+                      Checks SPF, DKIM, DMARC and blocklists once a day. You get an alert when a critical issue first
+                      appears, then one reminder a day while it stays open.
                     </div>
                   </section>
 

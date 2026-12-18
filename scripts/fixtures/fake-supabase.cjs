@@ -9,6 +9,8 @@
 function createFakeSupabase(seed = {}, rpcHandlers = {}, options = {}) {
   // options.maxRows: emulate PostgREST's default row cap (1000 in Supabase) on selects.
   const maxRows = options.maxRows || Infinity;
+  // options.unique: { table: [['col_a', 'col_b'], ...] } makes inserts fail with 23505 on a repeat.
+  const uniques = options.unique || {};
   const tables = {};
   for (const [k, rows] of Object.entries(seed)) tables[k] = rows.map((r) => ({ ...r }));
   const log = [];
@@ -149,6 +151,12 @@ function createFakeSupabase(seed = {}, rpcHandlers = {}, options = {}) {
           if (st.mode === 'upsert') {
             const keys = String(st.onConflict).split(',').map((k) => k.trim());
             existing = table(name).find((r) => keys.every((k) => r[k] !== undefined && String(r[k]) === String(p[k])));
+          }
+          if (st.mode === 'insert') {
+            const dup = (uniques[name] || []).some((cols) =>
+              table(name).some((r) => cols.every((k) => r[k] !== undefined && String(r[k]) === String(p[k])))
+            );
+            if (dup) return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint' } };
           }
           if (existing && st.ignoreDuplicates) continue;
           if (existing) { Object.assign(existing, p); out.push(existing); }

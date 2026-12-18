@@ -11,6 +11,7 @@ import {
   normalizeAndValidateExcludedDomains,
 } from '@/lib/email/agent-audience';
 import { checkLegacyGuidanceLength, parseReplyAgentSettingsPatch } from '@/lib/email/reply-agent-settings';
+import { parseSlackWebhookPatch, publicAgentRow } from '@/lib/email/slack-alerts';
 
 export const dynamic = 'force-dynamic';
 
@@ -110,7 +111,7 @@ export async function GET(
 
     return NextResponse.json({
       success: true,
-      agent,
+      agent: publicAgentRow(agent),
       knowledge_files: (kbFiles || []).map((f: any) => ({
         id: f.id,
         filename: f.filename,
@@ -162,6 +163,12 @@ export async function PATCH(
     // Tone, length, guidance and business days (migration 066). Saved separately so an
     // older database without those columns still saves everything else.
     const settingsUpdates = settingsParsed.value;
+    // Slack alert link (migration 067), stored encrypted.
+    const slackParsed = parseSlackWebhookPatch(body);
+    if (!slackParsed.ok) {
+      return NextResponse.json({ success: false, error: slackParsed.error }, { status: 400 });
+    }
+    const slackUpdates = slackParsed.value;
 
     const updates: Record<string, any> = {
       updated_at: new Date().toISOString(),
@@ -303,40 +310,35 @@ export async function PATCH(
       );
     }
 
+    const isColumnError = (e: any) =>
+      Boolean(e && (e.code === '42703' || e.code === 'PGRST204' || /column/i.test(e.message || '')));
     const hasSettings = Object.keys(settingsUpdates).length > 0;
+    const hasSlack = Object.keys(slackUpdates).length > 0;
+    // Newest columns first; on an older database drop them one migration at a time.
+    const attempts: Array<{ payload: Record<string, any>; settings: boolean; slack: boolean }> = [
+      { payload: { ...updates, ...audienceUpdates, ...settingsUpdates, ...slackUpdates }, settings: hasSettings, slack: hasSlack },
+    ];
+    if (hasSlack) attempts.push({ payload: { ...updates, ...audienceUpdates, ...settingsUpdates }, settings: hasSettings, slack: false });
+    if (hasSettings) attempts.push({ payload: { ...updates, ...audienceUpdates }, settings: false, slack: false });
+    attempts.push({ payload: updates, settings: false, slack: false });
+
+    let updated: any = null;
+    let error: any = null;
     let settingsSaved = hasSettings;
-    let { data: updated, error } = await supabase
-      .from('workspace_agents')
-      .update({ ...updates, ...audienceUpdates, ...settingsUpdates })
-      .eq('id', agentId)
-      .eq('workspace_id', workspace.id)
-      .select('*')
-      .maybeSingle();
-
-    if (hasSettings && error && (error.code === '42703' || error.code === 'PGRST204' || /column/i.test(error.message || ''))) {
-      // Writing settings columns not there yet (066 not applied): save the rest.
-      settingsSaved = false;
-      const retry = await supabase
+    let slackSaved = hasSlack;
+    for (let i = 0; i < attempts.length; i++) {
+      const res = await supabase
         .from('workspace_agents')
-        .update({ ...updates, ...audienceUpdates })
+        .update(attempts[i].payload)
         .eq('id', agentId)
         .eq('workspace_id', workspace.id)
         .select('*')
         .maybeSingle();
-      updated = retry.data;
-      error = retry.error;
-    }
-
-    if (error && (error.code === '42703' || error.code === 'PGRST204' || /column/i.test(error.message || ''))) {
-      const retry = await supabase
-        .from('workspace_agents')
-        .update(updates)
-        .eq('id', agentId)
-        .eq('workspace_id', workspace.id)
-        .select('*')
-        .maybeSingle();
-      updated = retry.data;
-      error = retry.error;
+      updated = res.data;
+      error = res.error;
+      settingsSaved = attempts[i].settings;
+      slackSaved = attempts[i].slack;
+      if (!isColumnError(error)) break;
     }
 
     if (error) {
@@ -346,14 +348,15 @@ export async function PATCH(
       return NextResponse.json({ success: false, error: 'Agent not found' }, { status: 404 });
     }
 
+    const notSaved = [
+      ...(hasSettings && !settingsSaved ? ['tone, length, guidance and business days'] : []),
+      ...(hasSlack && !slackSaved ? ['the Slack alert link'] : []),
+    ];
     return NextResponse.json({
       success: true,
-      agent: updated,
-      ...(hasSettings && !settingsSaved
-        ? {
-            warning:
-              'Saved, except tone, length, guidance and business days: those need a database update first.',
-          }
+      agent: publicAgentRow(updated),
+      ...(notSaved.length
+        ? { warning: `Saved, except ${notSaved.join(' and ')}: ${notSaved.length > 1 || (hasSettings && !settingsSaved) ? 'those need' : 'that needs'} a database update first.` }
         : {}),
     });
   } catch (err: any) {

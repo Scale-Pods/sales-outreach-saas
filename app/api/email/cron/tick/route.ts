@@ -16,6 +16,7 @@ import {
 import { logger } from '@/lib/email/logger';
 import { recordJobEvent, recordOpsWorkerHeartbeat } from '@/lib/email/ops-telemetry';
 import { acquireWorkerLock, releaseWorkerLock, type WorkerLock } from '@/lib/email/worker-lock';
+import { runDueDeliverabilityChecks } from '@/lib/email/deliverability-schedule';
 import { runDailyAttentionDigest } from '@/lib/email/admin/attention-digest-runner';
 
 export const runtime = 'nodejs';
@@ -248,6 +249,16 @@ async function handleCronTick(request: NextRequest) {
     // after the response so it never eats into the send budget. It has its own daily lock.
     if (!aborted) {
       after(() => runDailyAttentionDigest(admin).then(() => undefined).catch(() => undefined));
+    }
+
+    // 5. Daily deliverability checks (SPF, DKIM, DMARC, blocklists, alerts): each active
+    // deliverability agent once a day, two at a time, after the response.
+    if (!aborted) {
+      after(() =>
+        runDueDeliverabilityChecks(admin, { deadlineMs: Date.now() + 120_000 })
+          .then(() => undefined)
+          .catch(() => undefined)
+      );
     }
 
     const durationMs = Date.now() - startedAt;
