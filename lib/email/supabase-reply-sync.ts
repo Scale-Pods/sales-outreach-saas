@@ -595,6 +595,21 @@ export function resolveNextCrmStatus(
 }
 
 /**
+ * For a message that is already stored: the lead/campaign link columns to fill in, only where the
+ * stored row has none and this pass matched one. Returns null when nothing needs writing.
+ */
+export function buildMissingLeadLinkUpdate(
+  existing: { campaign_id?: string | null; campaign_lead_id?: string | null; lead_id?: string | null },
+  incoming: { campaign_id?: string | null; campaign_lead_id?: string | null; lead_id?: string | null }
+): Record<string, string> | null {
+  const update: Record<string, string> = {};
+  for (const key of ['campaign_id', 'campaign_lead_id', 'lead_id'] as const) {
+    if (!existing[key] && incoming[key]) update[key] = incoming[key] as string;
+  }
+  return Object.keys(update).length ? update : null;
+}
+
+/**
  * Ingests a single message into the Supabase messages table and processes
  * reply/bounce state machine transitions.
  */
@@ -762,7 +777,29 @@ export async function processIncomingSupabaseMessage(params: {
       received_at: nowIso,
     };
 
-    let { data: upsertedMsg, error: msgUpsertErr } = await admin
+    // A message we already stored (a sync that saw it again) is not written again: rewriting
+    // its whole body on every pass was the project's biggest disk-write cost, and it also
+    // marked already-read replies as unread. Only a lead/campaign link found since is added.
+    const { data: existingMsg } = await admin
+      .from('messages')
+      .select('id, triaged_at, campaign_id, campaign_lead_id, lead_id')
+      .eq('email_account_id', account.id)
+      .eq('message_id', messageId)
+      .maybeSingle();
+
+    if (existingMsg?.id) {
+      const linkUpdate = buildMissingLeadLinkUpdate(existingMsg, baseMsgRow);
+      if (linkUpdate) {
+        await admin.from('messages').update(linkUpdate).eq('id', existingMsg.id);
+      }
+      insertedMsgId = existingMsg.id;
+      existingTriagedAt = existingMsg.triaged_at || null;
+      if (syncStats) syncStats.ingested++;
+    }
+
+    let { data: upsertedMsg, error: msgUpsertErr } = existingMsg?.id
+      ? { data: null as any, error: null as any }
+      : await admin
       .from('messages')
       .upsert(
         {
@@ -788,9 +825,11 @@ export async function processIncomingSupabaseMessage(params: {
       upsertedMsg = retry.data;
     }
 
-    insertedMsgId = upsertedMsg?.id || null;
-    existingTriagedAt = upsertedMsg?.triaged_at || null;
-    if (syncStats && insertedMsgId) syncStats.ingested++;
+    if (!existingMsg?.id) {
+      insertedMsgId = upsertedMsg?.id || null;
+      existingTriagedAt = upsertedMsg?.triaged_at || null;
+      if (syncStats && insertedMsgId) syncStats.ingested++;
+    }
   } catch (msgErr) {
     console.error('Failed to upsert inbound message into messages table:', msgErr);
   }
