@@ -18,6 +18,7 @@ export interface StoragePruningSummary {
     reply_notification_logs: number;
     system_mailer_events: number;
     lead_gen_provider_runs: number;
+    ops_job_events: number;
     notification_deliveries: number;
     notification_deliveries_payload_scrubbed: number;
     ai_agent_sessions: number;
@@ -152,6 +153,33 @@ async function deleteOlderInBatch(
 }
 
 /**
+ * ops.job_events is an append-only log (a few rows per minute from the email timer) that nothing
+ * cleared, so it kept growing. Removes rows older than `cutoffIso`, up to `maxBatches` batches a run
+ * so a long backlog clears over a few days without one large delete.
+ */
+async function pruneOpsJobEvents(cutoffIso: string, maxBatches = 20): Promise<number> {
+  const ops = createAdminClient().schema('ops');
+  let total = 0;
+  for (let i = 0; i < maxBatches; i++) {
+    const { data: rows, error: selErr } = await ops
+      .from('job_events')
+      .select('id')
+      .lt('created_at', cutoffIso)
+      .limit(BATCH_LIMIT);
+    if (selErr || !rows || rows.length === 0) break;
+    const ids = rows.map((r: any) => r.id).filter(Boolean);
+    const { data: deleted, error: delErr } = await ops.from('job_events').delete().in('id', ids).select('id');
+    if (delErr) {
+      console.warn('[pruning] Failed deleting batch from ops.job_events:', delErr.message);
+      break;
+    }
+    total += deleted?.length || 0;
+    if (rows.length < BATCH_LIMIT) break;
+  }
+  return total;
+}
+
+/**
  * Runs bounded-batch retention pruning across operational tables and Supabase Storage.
  * Safe to invoke daily from worker-runner or via CRON_SECRET-protected cron endpoint.
  */
@@ -184,6 +212,7 @@ export async function runStoragePruning(options?: { now?: Date }): Promise<Stora
       scrubNotificationPayloadsInBatch(admin, cutoff30d),
       deleteOlderInBatch(admin, 'system_mailer_events', 'created_at', cutoff30d),
     ]);
+  const opsJobEvents = await pruneOpsJobEvents(cutoff30d).catch(() => 0);
 
   // 60-day policies
   const [aiAgentRuns, delivRecs, delivCycles] = await Promise.all([
@@ -225,6 +254,7 @@ export async function runStoragePruning(options?: { now?: Date }): Promise<Stora
       reply_notification_logs: replyNotificationLogs,
       system_mailer_events: mailerEvents,
       lead_gen_provider_runs: leadGenProviderRuns,
+      ops_job_events: opsJobEvents,
       notification_deliveries: notificationDeliveries,
       notification_deliveries_payload_scrubbed: notifPayloadsScrubbed,
       ai_agent_sessions: aiRetention.deletedSessions,
