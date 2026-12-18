@@ -84,10 +84,36 @@ export function classifyTransportError(err: any): TransportErrorCategory {
     return 'transient';
   }
 
+  // 0b. Microsoft (Outlook.com / Microsoft 365) daily sending limit reached: the mailbox
+  // is fine and the lead is fine, so retry later. Without this, "5.2.0" would read as a
+  // hard bounce and wrongly mark the lead.
+  if (
+    combined.includes('submissionquotaexceeded') ||
+    combined.includes('erroroutboundsubmissionquota') ||
+    combined.includes('exceeded the sending limit') ||
+    combined.includes('messagesubmissionquota') ||
+    combined.includes('errorexceededmessagelimit')
+  ) {
+    return 'transient';
+  }
+
+  // 0c. Microsoft has blocked the mailbox from sending (flagged as spam, or the account
+  // needs to be verified on outlook.com). This is about the inbox, not the recipient:
+  // pause the inbox instead of marking the lead as bounced.
+  if (
+    combined.includes('outboundspamexception') ||
+    combined.includes('5.7.520') ||
+    combined.includes('erroraccountsuspend') ||
+    combined.includes('mailboxnotenabledforrestapi')
+  ) {
+    return 'auth_permanent';
+  }
+
   // 1. Permanent OAuth / SMTP / IMAP auth failures (must reconnect)
   if (
     err?.code === 'MAIL_HOST_BLOCKED' ||
     err?.name === 'GoogleReconnectRequiredError' ||
+    err?.name === 'MicrosoftReconnectRequiredError' ||
     err?.code === 'needs_reconnect' ||
     dataErr === 'invalid_grant' ||
     dataErr === 'invalid_client' ||

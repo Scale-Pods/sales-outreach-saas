@@ -500,7 +500,12 @@ function DashboardContent() {
               name: a.display_name || a.email,
               picture: null,
               status: a.status,
-              auth_type: a.provider === 'google_oauth' ? 'oauth' : 'app_password',
+              auth_type:
+                a.provider === 'google_oauth'
+                  ? 'oauth'
+                  : a.provider === 'microsoft_oauth'
+                  ? 'microsoft_oauth'
+                  : 'app_password',
               created_at: new Date(a.created_at).getTime(),
               updated_at: new Date(a.updated_at).getTime(),
               last_used_at: a.last_sent_at ? new Date(a.last_sent_at).getTime() : null,

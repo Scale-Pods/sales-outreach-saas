@@ -14,6 +14,7 @@ import {
   markAccountNeedsReconnect,
 } from './google-auth';
 import { sendEmailViaSmtp } from './smtp-imap';
+import { sendEmailViaMicrosoft } from './microsoft';
 import { recordAuditLog } from './audit-log';
 import { isEmailSuppressed } from './suppression';
 
@@ -215,6 +216,17 @@ export async function sendUniboxReply(params: SendUniboxReplyParams) {
       }
       throw oauthErr;
     }
+  } else if (internalAccount.auth_type === 'microsoft_oauth') {
+    const msRes = await sendEmailViaMicrosoft(emailAccount, internalAccount, {
+      to: recipient,
+      subject: replySubject,
+      body: finalHtml,
+      isHtml: true,
+      inReplyTo: inReplyTo || null,
+      references: references || null,
+    });
+    messageId = msRes.messageId || null;
+    returnedThreadId = msRes.threadId || null;
   } else {
     // google_app_password or custom_smtp
     const smtpRes = await sendEmailViaSmtp({

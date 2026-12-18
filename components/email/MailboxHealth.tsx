@@ -103,6 +103,8 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
                   ? 'Ethereal Sandbox'
                   : isGoogleOAuth
                   ? 'Google OAuth'
+                  : acc.provider === 'microsoft_oauth'
+                  ? 'Microsoft'
                   : acc.provider === 'google_app_password'
                   ? 'Google App Password'
                   : 'Custom IMAP / SMTP';

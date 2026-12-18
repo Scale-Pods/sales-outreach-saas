@@ -19,6 +19,7 @@ import {
   isInvalidGrantError,
   markAccountNeedsReconnect,
 } from './google-auth';
+import { ensureFreshMicrosoftToken } from './microsoft';
 import { dispatchWebhookEvent, dispatchWebhookNonBlocking } from './supabase-webhooks';
 import {
   classifyTransportError,
@@ -1907,15 +1908,20 @@ export async function runSupabaseReplySync(options?: {
           const imapHost = internalAccount.imap_host || 'imap.gmail.com';
           const imapPort = internalAccount.imap_port || 993;
           const imapUser = internalAccount.imap_user || account.email;
-          const imapPass = internalAccount.imap_password || internalAccount.app_password;
+          // Microsoft inboxes sign in to IMAP with an XOAUTH2 access token, not a password.
+          const imapAccessToken =
+            internalAccount.auth_type === 'microsoft_oauth'
+              ? (await ensureFreshMicrosoftToken(account, 'outlook')).accessToken
+              : null;
+          const imapPass = imapAccessToken ? null : internalAccount.imap_password || internalAccount.app_password;
 
-          if (imapUser && imapPass) {
+          if (imapUser && (imapPass || imapAccessToken)) {
             await assertSafeMailServerHost(imapHost, imapPort);
             const client = createSafeImapClient({
               host: imapHost,
               port: imapPort,
               user: imapUser,
-              pass: imapPass,
+              ...(imapAccessToken ? { accessToken: imapAccessToken } : { pass: imapPass || '' }),
               label: account.email,
             });
 
