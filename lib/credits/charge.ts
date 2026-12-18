@@ -142,8 +142,10 @@ export function __resetCreditCache() {
 }
 
 /**
- * Sets the workspace's monthly credit allowance from its plan (set_workspace_ai_allowance, migration 056).
- * On an upgrade the extra credits are added once per month; a downgrade keeps the current balance.
+ * Sets the workspace's monthly credit allowance from its plan (set_workspace_ai_allowance, migrations 056 and 076).
+ * On a plan change (an upgrade right away, a downgrade at the end of the cycle) the credits left are carried
+ * over for one month and the new plan's full monthly credits are added, once per plan and billing cycle.
+ * The billing cycle is the subscription's current period start, read here so callers stay the same.
  * Never throws: plan changes must not fail because of the credit pool.
  */
 export async function syncWorkspaceAiCreditAllowance(workspaceId: string, planSlug: string, admin?: Admin): Promise<void> {
@@ -151,14 +153,40 @@ export async function syncWorkspaceAiCreditAllowance(workspaceId: string, planSl
   const allowance = monthlyCreditsForPlan(planSlug);
   try {
     const client = admin || createAdminClient();
-    const { error } = await client.rpc('set_workspace_ai_allowance', {
-      p_workspace_id: workspaceId,
-      p_allowance: allowance,
-      p_plan_key: planSlug || 'free',
-    });
+    let cycleKey: string | null = null;
+    try {
+      const { data: sub } = await client
+        .from('workspace_subscriptions')
+        .select('current_period_start')
+        .eq('workspace_id', workspaceId)
+        .maybeSingle();
+      cycleKey = creditCycleKey((sub as any)?.current_period_start);
+    } catch {
+      cycleKey = null;
+    }
+    const base = { p_workspace_id: workspaceId, p_allowance: allowance, p_plan_key: planSlug || 'free' };
+    let { error } = await client.rpc('set_workspace_ai_allowance', { ...base, p_cycle_key: cycleKey });
+    if (error && isMissingFunctionError(error)) {
+      // Database without migration 076 yet: the 3-argument version from 056.
+      ({ error } = await client.rpc('set_workspace_ai_allowance', base));
+    }
     if (error) console.warn('[credits] allowance not synced:', String(error.message).slice(0, 160));
     availCache.delete(workspaceId);
   } catch (e: any) {
     console.warn('[credits] allowance sync error:', String(e?.message || e).slice(0, 160));
   }
+}
+
+/** Billing-cycle key for plan credits: the subscription's period start as a UTC timestamp, or null. */
+export function creditCycleKey(periodStart: unknown): string | null {
+  if (!periodStart) return null;
+  const ms = new Date(String(periodStart)).getTime();
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms).toISOString().slice(0, 19) + 'Z';
+}
+
+function isMissingFunctionError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  if (error.code === 'PGRST202' || error.code === '42883') return true;
+  return /could not find the function|does not exist/i.test(String(error.message || ''));
 }

@@ -30,6 +30,10 @@ export interface WorkspaceCreditBalance {
   free_chat_reset_at: string;
   next_monthly_reset_at: string;
   updated_at: string;
+  /** Credits carried over from the previous plan, spent first (076). */
+  rollover_balance?: number;
+  /** When the carried-over credits run out (076). */
+  rollover_expires_at?: string | null;
 }
 
 export interface ReserveCreditsResult {
@@ -569,6 +573,8 @@ export async function getWorkspaceCreditBalance(
     free_chat_reset_at: String(row.free_chat_reset_at),
     next_monthly_reset_at: String(row.next_monthly_reset_at),
     updated_at: String(row.updated_at),
+    rollover_balance: round2(Math.max(0, Number(row.rollover_balance || 0))),
+    rollover_expires_at: row.rollover_expires_at ? String(row.rollover_expires_at) : null,
   };
 }
 

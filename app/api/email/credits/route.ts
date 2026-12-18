@@ -29,6 +29,7 @@ function labelFor(row: any): string {
   if (row.tier === 'monthly_reset') return 'Monthly credits';
   if (row.tier === 'topup') return 'Top-up';
   if (row.tier === 'refund') return 'Refund';
+  if (row.feature === 'rollover_expired') return 'Carried-over credits ended';
   if (row.tier === 'adjustment') return 'Plan change';
   if (row.tier === 'metered_agent' || row.tier === 'free_chat') return 'AI copilot';
   return row.feature || row.tier || 'Credits';
@@ -101,6 +102,8 @@ export async function GET(request: NextRequest) {
         used_this_month: usedThisMonth,
         lifetime_used: usedThisMonth,
         next_reset_at: balance.next_monthly_reset_at,
+        carried_over: balance.rollover_balance || 0,
+        carried_over_until: (balance.rollover_balance || 0) > 0 ? balance.rollover_expires_at || null : null,
       },
       rates: {
         credits_per_usd: CREDITS_PER_USD,
