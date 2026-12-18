@@ -121,6 +121,14 @@ export interface RunCreditEstimate {
 
 const CHARGEABLE_LEAD_PROVIDERS = new Set<LeadProvider>(['apollo', 'hunter', 'pdl', 'prospeo']);
 
+/**
+ * Providers whose phone reveal already includes the email at no extra provider cost.
+ * Prospeo's enrich-person bills 10 credits for a mobile with the email in the same call
+ * (1 credit for an email alone), so a lead that comes back with both is charged the phone price only.
+ * Read by the charge (lib/lead-gen/credit-charge.ts) and the estimate below, so they stay in step.
+ */
+export const EMAIL_INCLUDED_WITH_PHONE: ReadonlySet<LeadGenProviderId> = new Set<LeadGenProviderId>(['prospeo']);
+
 function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
@@ -159,12 +167,16 @@ export function estimateAppCreditsPerLead(
   if (mode === 'email_only') {
     return cfg.emailCostPerLead === null ? null : round2(emailRate);
   }
-  if (mode === 'phone_only') {
-    return cfg.phoneCostPerLead === null ? null : round2(emailRate * phoneCostMultiplier(lp));
-  }
-  // email_and_phone: if phone is unsupported (Hunter), only email is revealed/charged
   if (cfg.phoneCostPerLead === null) {
-    return round2(emailRate);
+    // No phones from this provider (Hunter): phone_only is skipped, email_and_phone reveals the email only.
+    return mode === 'phone_only' ? null : round2(emailRate);
+  }
+  // A phone reveal from a bundling provider (Prospeo) brings the email back too, at the phone price.
+  if (EMAIL_INCLUDED_WITH_PHONE.has(lp)) {
+    return round2(emailRate * phoneCostMultiplier(lp));
+  }
+  if (mode === 'phone_only') {
+    return round2(emailRate * phoneCostMultiplier(lp));
   }
   return round2(emailRate * (1 + phoneCostMultiplier(lp)));
 }

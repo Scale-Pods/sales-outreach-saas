@@ -57,6 +57,29 @@ for (const provider of PROVIDERS) {
   }
 }
 
+// Prospeo sends the email back with a mobile, at the mobile price. A phone-only reveal that also
+// returns an email must cost what the estimate showed, not email + phone on top.
+{
+  const before = makeLead('prospeo', { obfuscated: true });
+  const after = makeLead('prospeo', { email: 'test@example.com', phone: '+14155550100' });
+  const charge = leadRevealCredits(after, before);
+  for (const mode of ['phone_only', 'email_and_phone'] as RevealMode[]) {
+    const est = estimateRunCredits(['prospeo'], mode, 1);
+    const pass = est.max === charge;
+    console.log(`[${pass ? 'PASS' : 'FAIL'}] prospeo / ${mode} with email returned too: estimate.max=${est.max}, charge=${charge}`);
+    if (!pass) failed++;
+  }
+  // The email is still charged when it comes alone, and the phone when the email was already known.
+  const emailOnly = leadRevealCredits(makeLead('prospeo', { email: 'test@example.com' }), before);
+  const phoneAfterEmail = leadRevealCredits(after, makeLead('prospeo', { email: 'test@example.com' }));
+  const okEmail = emailOnly === estimateRunCredits(['prospeo'], 'email_only', 1).max;
+  const okPhone = phoneAfterEmail === estimateRunCredits(['prospeo'], 'phone_only', 1).max;
+  console.log(`[${okEmail ? 'PASS' : 'FAIL'}] prospeo email alone charged ${emailOnly}`);
+  console.log(`[${okPhone ? 'PASS' : 'FAIL'}] prospeo phone after a known email charged ${phoneAfterEmail}`);
+  if (!okEmail) failed++;
+  if (!okPhone) failed++;
+}
+
 if (failed > 0) {
   process.exit(1);
 }
