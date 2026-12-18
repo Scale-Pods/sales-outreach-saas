@@ -398,7 +398,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     sections: [
       {
         heading: 'Stages and their chance of closing',
-        body: 'Each open deal counts towards the forecast by its value times the chance for its stage:',
+        body: 'Each open deal counts towards the forecast by its value times the chance for its stage. These are the starting chances; owners and admins can change them with Edit win chances next to the forecast on the CRM page:',
         bullets: CRM_DEAL_STAGES.map(
           (stage) => `${STAGE_LABELS[stage]}: ${Math.round(STAGE_WIN_PROBABILITY[stage] * 100)}%`
         ),
