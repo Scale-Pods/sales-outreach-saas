@@ -914,7 +914,7 @@ function mergeEnrichedLead(base: NormalizedLead, incoming: NormalizedLead, enric
     enriched_at: enrichedFlag ? incoming.enriched_at || base.enriched_at || new Date().toISOString() : null,
     preview_only: !hasRealEmail && !phone,
     access_tier: enrichedFlag ? 'enriched' : base.access_tier,
-    is_obfuscated_contact: base.is_obfuscated_contact && !phone,
+    is_obfuscated_contact: Boolean(base.is_obfuscated_contact && !hasRealEmail && !phone),
     availability: { ...(base.availability || {}), ...(incoming.availability || {}) },
     raw_metadata: { ...(base.raw_metadata || {}), ...(incoming.raw_metadata || {}) },
     raw_payload: { ...(base.raw_payload || {}), ...(incoming.raw_payload || {}) },

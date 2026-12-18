@@ -8,7 +8,7 @@
 import crypto from 'node:crypto';
 import { creditsPerLead } from '@/lib/credits/pricing';
 import { chargeWorkspaceCredits, isOutOfCredits } from '@/lib/credits/charge';
-import { PROVIDER_PRICING } from './pricing';
+import { EMAIL_INCLUDED_WITH_PHONE, PROVIDER_PRICING } from './pricing';
 import type { NormalizedLead } from './types';
 
 type ChargeableProvider = 'hunter' | 'pdl' | 'apollo' | 'prospeo';
@@ -45,9 +45,12 @@ export function leadRevealCredits(after: Partial<NormalizedLead>, before?: Parti
   const provider = providerOf(after);
   if (!provider) return 0;
   const per = creditsPerLead(provider);
+  const newEmail = hasRealEmail(after) && !hasRealEmail(before);
+  const newPhone = hasRealPhone(after) && !hasRealPhone(before);
   let credits = 0;
-  if (hasRealEmail(after) && !hasRealEmail(before)) credits += per;
-  if (hasRealPhone(after) && !hasRealPhone(before)) credits += per * phoneMultiplier(provider);
+  // Prospeo and PDL return the email with the phone at the phone price, so the email isn't charged on top.
+  if (newEmail && !(newPhone && EMAIL_INCLUDED_WITH_PHONE.has(provider))) credits += per;
+  if (newPhone) credits += per * phoneMultiplier(provider);
   return Math.round(credits * 100) / 100;
 }
 
@@ -57,7 +60,13 @@ export function maxCreditsPerLead(providers: string[] | undefined, wantPhone: bo
     (CHARGEABLE as string[]).includes(p)
   );
   if (!list.length) return 0;
-  return Math.max(...list.map((p) => creditsPerLead(p) * (wantPhone ? 1 + phoneMultiplier(p) : 1)));
+  return Math.max(
+    ...list.map((p) => {
+      if (!wantPhone) return creditsPerLead(p);
+      const phone = phoneMultiplier(p);
+      return creditsPerLead(p) * (EMAIL_INCLUDED_WITH_PHONE.has(p) ? phone : 1 + phone);
+    })
+  );
 }
 
 export interface LeadGenChargeSummary {

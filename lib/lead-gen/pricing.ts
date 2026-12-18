@@ -1,3 +1,4 @@
+import { creditsPerLead, type LeadProvider } from '@/lib/credits/pricing';
 import type { LeadGenProviderId, RevealMode } from '@/lib/lead-gen/types';
 
 export interface ProviderPricingConfig {
@@ -53,7 +54,7 @@ export const PROVIDER_PRICING: Record<LeadGenProviderId, ProviderPricingConfig> 
     emailAndPhoneCostPerLead: 1,
     previewCostLabel: 'No free preview (1 cr/record)',
     emailCostLabel: '1 cr / record',
-    phoneCostLabel: '1 cr / record (bundled)',
+    phoneCostLabel: '1 cr / record (email included)',
     notes:
       'PDL bills 1 credit per record returned on Person Search (skipped automatically in 0-credit preview mode). Search & Enrich bundle available email + phone; Free tier obfuscates raw values.',
   },
@@ -65,11 +66,11 @@ export const PROVIDER_PRICING: Record<LeadGenProviderId, ProviderPricingConfig> 
     emailCostPerLead: 1,
     phoneCostPerLead: 10,
     emailAndPhoneCostPerLead: 10,
-    previewCostLabel: '1 cr / page of 25',
+    previewCostLabel: 'No free preview (1 cr / page of 25)',
     emailCostLabel: '1 cr / email (enrich)',
     phoneCostLabel: '10 cr / mobile (enrich)',
     notes:
-      'People Search costs 1 credit per page of up to 25 people (repeat searches within 30 days are free). Emails and mobiles are masked until enriched.',
+      'No free preview: People Search costs 1 Prospeo credit per page of up to 25 people, even in Preview mode (a search that finds no one, or repeats one from the last 30 days, is free). Emails and mobiles are masked until enriched.',
   },
   mock: {
     id: 'mock',
@@ -118,41 +119,90 @@ export interface RunCreditEstimate {
   used: LeadGenProviderId[];
 }
 
-const PROSPEO_PAGE_SIZE = 25;
+const CHARGEABLE_LEAD_PROVIDERS = new Set<LeadProvider>(['apollo', 'hunter', 'pdl', 'prospeo']);
 
 /**
- * Pre-run estimate for a waterfall search. Each lead is billed by one provider,
- * so the per-lead cost ranges between the cheapest and priciest usable provider.
- * Prospeo also bills 1 credit per search page of 25, which is added on top.
+ * Providers whose phone reveal already includes the email at no extra provider cost.
+ * - Prospeo: enrich-person bills 10 credits for a mobile with the email in the same call
+ *   (1 credit for an email alone), so a lead that comes back with both is charged the phone price only.
+ * - PDL: one record carries the email and the phone together and is billed once, so a record is
+ *   charged one price (phone multiplier 1) whether it holds an email, a phone or both.
+ * Read by the charge (lib/lead-gen/credit-charge.ts) and the estimate below, so they stay in step.
+ */
+export const EMAIL_INCLUDED_WITH_PHONE: ReadonlySet<LeadGenProviderId> = new Set<LeadGenProviderId>([
+  'prospeo',
+  'pdl',
+]);
+
+function round2(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+function phoneCostMultiplier(provider: LeadProvider): number {
+  const cfg = PROVIDER_PRICING[provider];
+  const email = Number(cfg?.emailCostPerLead || 0);
+  const phone = Number(cfg?.phoneCostPerLead || 0);
+  if (!email || !phone) return 1;
+  return Math.max(1, phone / email);
+}
+
+/**
+ * App-credit cost for 1 lead revealed by `provider` in `mode`, matching `leadRevealCredits`
+ * in `lib/lead-gen/credit-charge.ts`. Returns `null` if the provider is skipped in `mode`.
+ */
+export function estimateAppCreditsPerLead(
+  provider: LeadGenProviderId,
+  mode: RevealMode,
+  rateOverrides?: Partial<Record<LeadProvider, number>>
+): number | null {
+  const cfg = PROVIDER_PRICING[provider];
+  if (!cfg) return null;
+  if (mode === 'preview') {
+    return provider === 'pdl' ? null : 0;
+  }
+  if (!CHARGEABLE_LEAD_PROVIDERS.has(provider as LeadProvider)) {
+    return 0;
+  }
+  const lp = provider as LeadProvider;
+  const emailRate =
+    typeof rateOverrides?.[lp] === 'number' && Number.isFinite(rateOverrides[lp])
+      ? Number(rateOverrides[lp])
+      : creditsPerLead(lp);
+
+  if (mode === 'email_only') {
+    return cfg.emailCostPerLead === null ? null : round2(emailRate);
+  }
+  if (cfg.phoneCostPerLead === null) {
+    // No phones from this provider (Hunter): phone_only is skipped, email_and_phone reveals the email only.
+    return mode === 'phone_only' ? null : round2(emailRate);
+  }
+  // A phone reveal from a bundling provider (Prospeo, PDL) brings the email back too, at the phone price.
+  if (EMAIL_INCLUDED_WITH_PHONE.has(lp)) {
+    return round2(emailRate * phoneCostMultiplier(lp));
+  }
+  if (mode === 'phone_only') {
+    return round2(emailRate * phoneCostMultiplier(lp));
+  }
+  return round2(emailRate * (1 + phoneCostMultiplier(lp)));
+}
+
+/**
+ * Pre-run estimate for a waterfall search in **app credits** (matching `leadRevealCredits`).
+ * Search page fees (e.g. Prospeo /search-person) are not charged to the workspace and are excluded.
  */
 export function estimateRunCredits(
   providers: LeadGenProviderId[],
   mode: RevealMode,
-  count: number
+  count: number,
+  rateOverrides?: Partial<Record<LeadProvider, number>>
 ): RunCreditEstimate {
   const n = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
   const used: LeadGenProviderId[] = [];
   const skipped: LeadGenProviderId[] = [];
   const perLead: number[] = [];
-  let pageFees = 0;
 
   for (const id of Array.from(new Set(providers))) {
-    if (!PROVIDER_PRICING[id]) continue;
-    // Preview mode skips providers with no free preview (PDL); Prospeo still
-    // runs its paid search page.
-    if (mode === 'preview' && id === 'pdl') {
-      skipped.push(id);
-      continue;
-    }
-    if (id === 'prospeo') {
-      pageFees += Math.ceil(n / PROSPEO_PAGE_SIZE);
-      if (mode === 'preview') {
-        used.push(id);
-        perLead.push(0);
-        continue;
-      }
-    }
-    const one = estimateCredits(id, mode, 1);
+    const one = estimateAppCreditsPerLead(id, mode, rateOverrides);
     if (one === null) {
       skipped.push(id);
       continue;
@@ -163,9 +213,56 @@ export function estimateRunCredits(
 
   if (perLead.length === 0) return { min: 0, max: 0, skipped, used };
   return {
-    min: Math.min(...perLead) * n,
-    max: Math.max(...perLead) * n + pageFees,
+    min: round2(Math.min(...perLead) * n),
+    max: round2(Math.max(...perLead) * n),
     skipped,
     used,
   };
+}
+
+/** Prospeo /search-person returns up to 25 people per page and bills 1 credit per page that finds anyone. */
+const PROSPEO_PAGE_SIZE = 25;
+/** The Prospeo adapter's own ceiling (8 pages, 200 people). */
+const PROSPEO_MAX_PAGES = 8;
+
+export interface ProviderSearchFee {
+  provider: LeadGenProviderId;
+  /** Most credits the search can use from the provider account itself (not app credits). */
+  maxProviderCredits: number;
+  /** Plain-language line for the Lead Discovery form. */
+  note: string;
+}
+
+/**
+ * Providers with no free preview bill their own account just for searching, in every reveal mode,
+ * Preview included. Those fees are not app credits, so `estimateRunCredits` leaves them out; this
+ * lists them so the form can say so. PDL is skipped in Preview, so it is only listed for paid modes.
+ */
+export function providerSearchFees(
+  providers: LeadGenProviderId[],
+  mode: RevealMode,
+  count: number
+): ProviderSearchFee[] {
+  const n = Math.max(1, Math.floor(Number.isFinite(count) ? count : 1));
+  const fees: ProviderSearchFee[] = [];
+  for (const id of Array.from(new Set(providers))) {
+    const cfg = PROVIDER_PRICING[id];
+    if (!cfg || cfg.freePreviewSupported) continue;
+    if (id === 'prospeo') {
+      const pages = Math.min(PROSPEO_MAX_PAGES, Math.ceil(Math.min(n, PROSPEO_PAGE_SIZE * PROSPEO_MAX_PAGES) / PROSPEO_PAGE_SIZE));
+      fees.push({
+        provider: id,
+        maxProviderCredits: pages,
+        note: `Prospeo has no free preview, so this search uses up to ${pages} Prospeo credit${pages === 1 ? '' : 's'} (1 per page of 25 people) from your Prospeo account, even in Preview. Repeating a search within 30 days is free.`,
+      });
+    } else if (id === 'pdl') {
+      if (mode === 'preview') continue; // skipped by the waterfall's 0-credit preview guard
+      fees.push({
+        provider: id,
+        maxProviderCredits: n,
+        note: `People Data Labs has no free preview, so this search uses up to ${n} PDL credit${n === 1 ? '' : 's'} (1 per person returned) from your PDL account.`,
+      });
+    }
+  }
+  return fees;
 }

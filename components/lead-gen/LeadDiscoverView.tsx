@@ -47,7 +47,7 @@ import {
 import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
 import { DarkSelect } from '@/components/lead-gen/DarkSelect';
 import { PROVIDER_PRICING, ProviderBadge, ProviderLogo } from '@/components/lead-gen/ProviderBadge';
-import { estimateRunCredits } from '@/lib/lead-gen/pricing';
+import { estimateRunCredits, providerSearchFees } from '@/lib/lead-gen/pricing';
 import { mergeLeadBatches } from '@/lib/lead-gen/merge';
 import { MAX_SEARCH_PAGE, PAGEABLE_PROVIDERS } from '@/lib/lead-gen/filter-resolver';
 import { formatDiscoveredLeadsCsv, formatDiscoveredLeadsJson } from '@/lib/lead-gen/export';
@@ -89,12 +89,12 @@ const ALL_LIVE_PROVIDERS: Array<{ id: LeadGenProviderId; label: string; hint: st
   {
     id: 'pdl',
     label: 'PDL',
-    hint: 'People Data Labs: detailed profiles. No free preview, 1 credit per person found.',
+    hint: 'People Data Labs: detailed profiles. No free preview: 1 PDL credit per person found, so Preview skips it.',
   },
   {
     id: 'prospeo',
     label: 'Prospeo',
-    hint: 'People search with verified emails and mobiles. 1 credit per page of 25, more to reveal contacts.',
+    hint: 'People search with verified emails and mobiles. No free preview: 1 Prospeo credit per page of 25, even in Preview, and more to reveal contacts.',
   },
 ];
 
@@ -615,6 +615,24 @@ export function LeadDiscoverView() {
   // Campaign {{variables}} that saved leads wouldn't fill, and the field chosen for each.
   const [campaignVars, setCampaignVars] = useState<string[]>([]);
   const [fieldMap, setFieldMap] = useState<Record<string, string>>({});
+  const [providerLeadRates, setProviderLeadRates] = useState<
+    Partial<Record<'apollo' | 'hunter' | 'pdl' | 'prospeo', number>> | undefined
+  >(undefined);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/email/credits', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (active && json?.rates?.lead && typeof json.rates.lead === 'object') {
+          setProviderLeadRates(json.rates.lead);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     setCampaignVars([]);
@@ -735,8 +753,21 @@ export function LeadDiscoverView() {
   );
 
   const runEstimate = useMemo(
-    () => (mode === 'mock' ? null : estimateRunCredits(selectedProviderOrder, revealMode, targetCount)),
+    () =>
+      mode === 'mock'
+        ? null
+        : estimateRunCredits(selectedProviderOrder, revealMode, targetCount, providerLeadRates),
+    [mode, selectedProviderOrder, revealMode, targetCount, providerLeadRates]
+  );
+
+  // Providers with no free preview (Prospeo, and PDL outside Preview) bill their own account just to search.
+  const searchFees = useMemo(
+    () => (mode === 'mock' ? [] : providerSearchFees(selectedProviderOrder, revealMode, targetCount)),
     [mode, selectedProviderOrder, revealMode, targetCount]
+  );
+  const noFreePreviewIds = useMemo(
+    () => new Set(ALL_LIVE_PROVIDERS.filter((p) => !PROVIDER_PRICING[p.id]?.freePreviewSupported).map((p) => p.id)),
+    []
   );
 
   const copyValue = useCallback((key: string, value: string, toastMessage?: string) => {
@@ -1418,6 +1449,14 @@ export function LeadDiscoverView() {
                     >
                       <ProviderLogo provider={p.id} className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">{p.label}</span>
+                      {noFreePreviewIds.has(p.id) && (
+                        <span
+                          className="shrink-0 rounded px-1 text-[9px] font-medium leading-4 bg-warning/10 text-warning"
+                          aria-label="No free preview"
+                        >
+                          Paid search
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -1686,7 +1725,10 @@ export function LeadDiscoverView() {
                 value={revealMode}
                 onChange={(v) => setRevealMode(v as RevealMode)}
                 options={[
-                  { value: 'preview', label: 'Preview (0 cr · skips PDL)' },
+                  {
+                    value: 'preview',
+                    label: enabledProviders.prospeo ? 'Preview (0 app cr · Prospeo bills search)' : 'Preview (0 cr · skips PDL)',
+                  },
                   { value: 'email_only', label: 'Auto Email (1 cr)' },
                   { value: 'phone_only', label: 'Auto Phone (Apollo 5 cr / PDL 1 cr)' },
                   { value: 'email_and_phone', label: 'Auto Email + Phone (6 cr)' },
@@ -1700,7 +1742,9 @@ export function LeadDiscoverView() {
               {runEstimate === null
                 ? 'Sandbox mode uses no credits.'
                 : runEstimate.max === 0
-                  ? `Estimated cost: free for up to ${targetCount} leads.`
+                  ? searchFees.length > 0
+                    ? `Estimated cost: 0 app credits for ${targetCount} leads.`
+                    : `Estimated cost: free for up to ${targetCount} leads.`
                   : runEstimate.min === runEstimate.max
                     ? `Estimated cost: ${runEstimate.max} credits for ${targetCount} leads.`
                     : `Estimated cost: ${runEstimate.min} to ${runEstimate.max} credits for ${targetCount} leads.`}
@@ -1709,10 +1753,15 @@ export function LeadDiscoverView() {
                   Skipped in this mode: {runEstimate.skipped.map((id) => PROVIDER_PRICING[id]?.name || id).join(', ')}.
                 </span>
               )}
+              {searchFees.map((fee) => (
+                <span key={fee.provider} className="block text-warning mt-0.5">
+                  {fee.note}
+                </span>
+              ))}
             </span>
             <InfoHoverCard
               title="How this estimate works"
-              description="Each lead is paid for by one provider, so the cost falls between the cheapest and priciest provider you turned on. Prospeo also charges 1 credit per page of 25 results. You're only charged for leads actually found."
+              description="Each lead is paid for by one provider, so the cost falls between the cheapest and priciest provider you turned on. Masked previews are free, and you're only charged for contacts actually revealed."
               side="top"
               align="end"
             />
@@ -2985,7 +3034,9 @@ export function LeadDiscoverView() {
                       <div className="grid grid-cols-3 gap-2 text-[11px] tabular-nums">
                         <div className="p-2 rounded-lg bg-surface-2 border border-tint/[0.08]">
                           <div className="text-fg-3">Preview</div>
-                          <div className="text-success mt-0.5">{info.previewCostLabel}</div>
+                          <div className={`${info.freePreviewSupported ? 'text-success' : 'text-warning'} mt-0.5`}>
+                            {info.previewCostLabel}
+                          </div>
                         </div>
                         <div className="p-2 rounded-lg bg-surface-2 border border-tint/[0.08]">
                           <div className="text-fg-3">Email</div>
