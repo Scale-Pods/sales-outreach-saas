@@ -37,7 +37,7 @@ import {
 import { ConfirmDialog, CardGridSkeleton, TableSkeleton, PlanFeatureGateCard, Checkbox, InfoHoverCard } from '@/components/email/ui';
 import { ContactDrawer } from '@/components/email/ContactDrawer';
 import { cachedFetchJson, invalidateClientCache } from '@/lib/email/client-cache';
-import { weightedForecastExplanation, MAX_DEAL_VALUE_CENTS } from '@/lib/email/crm-pipeline';
+import { weightedForecastExplanation, MAX_DEAL_VALUE_CENTS, resolveWinChances, type WinChancePercents } from '@/lib/email/crm-pipeline';
 
 interface CrmDeal {
   id: string;
@@ -220,6 +220,17 @@ export function SupabaseCrmView() {
   const [deals, setDeals] = useState<CrmDeal[]>([]);
   const [allTasks, setAllTasks] = useState<CrmTask[]>([]);
   const [crmLeads, setCrmLeads] = useState<CrmLeadRow[]>([]);
+  // The workspace's win chance per open stage (whole percents), from the deals response.
+  const [winChances, setWinChances] = useState<WinChancePercents | null>(null);
+  const [winEditor, setWinEditor] = useState<{
+    stages: Array<{ stage: string; label: string }>;
+    draft: Record<string, string>;
+    defaults: Record<string, number>;
+    canEdit: boolean;
+    available: boolean;
+    saving: boolean;
+    error: string | null;
+  } | null>(null);
   const [summary, setSummary] = useState({
     total_deals: 0,
     open_deals: 0,
@@ -372,6 +383,7 @@ export function SupabaseCrmView() {
         setCrmLeads(data.crm_leads || []);
         if (Array.isArray(data.campaign_options)) setCampaignOptions(data.campaign_options);
         if (data.summary) setSummary((cur) => ({ ...cur, ...data.summary }));
+        if (data.win_chances && typeof data.win_chances === 'object') setWinChances(data.win_chances);
       }
     } catch (err: any) {
       if (err?.name === 'AbortError') return;
@@ -654,6 +666,54 @@ export function SupabaseCrmView() {
     }
   };
 
+  const openWinEditor = async () => {
+    try {
+      const res = await fetch('/api/email/crm/win-chances', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast('error', data.error || 'Could not load win chances');
+        return;
+      }
+      setWinEditor({
+        stages: data.stages,
+        draft: Object.fromEntries(Object.entries(data.win_chances || {}).map(([k, v]) => [k, String(v)])),
+        defaults: data.defaults || {},
+        canEdit: Boolean(data.can_edit),
+        available: Boolean(data.available),
+        saving: false,
+        error: null,
+      });
+    } catch {
+      showToast('error', 'Network error loading win chances');
+    }
+  };
+
+  const saveWinEditor = async (reset = false) => {
+    if (!winEditor) return;
+    setWinEditor({ ...winEditor, saving: true, error: null });
+    try {
+      const body = reset
+        ? { reset: true }
+        : { win_chances: Object.fromEntries(Object.entries(winEditor.draft).map(([k, v]) => [k, v.trim() === '' ? null : Number(v)])) };
+      const res = await fetch('/api/email/crm/win-chances', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setWinEditor((cur) => (cur ? { ...cur, saving: false, error: data.error || 'Could not save win chances' } : cur));
+        return;
+      }
+      setWinChances(data.win_chances);
+      setWinEditor(null);
+      showToast('success', reset ? 'Win chances set back to the defaults' : 'Win chances saved');
+      fetchDeals(undefined, true);
+    } catch {
+      setWinEditor((cur) => (cur ? { ...cur, saving: false, error: 'Network error saving win chances' } : cur));
+    }
+  };
+
   const handleToggleTask = async (task: CrmTask) => {
     const nextCompleted = !task.completed;
     const prevTasks = allTasks;
@@ -910,8 +970,15 @@ export function SupabaseCrmView() {
             <InfoHoverCard
               ariaLabel="What the weighted forecast means"
               title="Weighted forecast"
-              description={weightedForecastExplanation()}
+              description={weightedForecastExplanation(resolveWinChances(winChances))}
             />
+            <button
+              type="button"
+              onClick={() => (winEditor ? setWinEditor(null) : openWinEditor())}
+              className="text-[11px] font-medium text-fg-3 hover:text-fg underline-offset-2 hover:underline"
+            >
+              Edit win chances
+            </button>
           </div>
           <div className="flex items-center gap-1.5 text-fg-3">
             <Trophy className="w-3.5 h-3.5 text-success shrink-0" />
@@ -959,6 +1026,75 @@ export function SupabaseCrmView() {
             <span>{summary.overdue_tasks} Overdue</span>
           </button>
         </div>
+        {winEditor && (
+          <div className="mb-3 rounded-lg border border-tint/[0.08] bg-surface-2 p-3 text-xs">
+            <p className="text-fg-2 mb-2">
+              Chance that a deal in each stage closes as won. The weighted forecast multiplies each open deal's value by
+              its stage's chance. Won is always 100% and Lost 0%.
+            </p>
+            {!winEditor.available && (
+              <p className="text-warning mb-2">Editing win chances needs a database update first.</p>
+            )}
+            {winEditor.available && !winEditor.canEdit && (
+              <p className="text-fg-3 mb-2">Only workspace owners and admins can change these.</p>
+            )}
+            <div className="flex flex-wrap gap-3">
+              {winEditor.stages.map(({ stage, label }) => (
+                <label key={stage} className="flex flex-col gap-1">
+                  <span className="text-fg-3">{label}</span>
+                  <span className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={1}
+                      inputMode="numeric"
+                      disabled={!winEditor.canEdit || winEditor.saving}
+                      value={winEditor.draft[stage] ?? ''}
+                      onChange={(e) =>
+                        setWinEditor((cur) => (cur ? { ...cur, draft: { ...cur.draft, [stage]: e.target.value }, error: null } : cur))
+                      }
+                      aria-label={`${label} win chance in percent`}
+                      className="w-16 rounded-md bg-surface-3 border border-tint/[0.08] px-2 py-1 text-fg tabular-nums disabled:opacity-60"
+                    />
+                    <span className="text-fg-3">%</span>
+                  </span>
+                  <span className="text-[10px] text-fg-4">Default {winEditor.defaults[stage]}%</span>
+                </label>
+              ))}
+            </div>
+            {winEditor.error && <p className="text-danger mt-2">{winEditor.error}</p>}
+            <div className="flex flex-wrap items-center gap-2 mt-3">
+              {winEditor.canEdit && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => saveWinEditor(false)}
+                    disabled={winEditor.saving}
+                    className="rounded-md bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 px-3 py-1.5 font-medium text-white"
+                  >
+                    {winEditor.saving ? 'Saving...' : 'Save'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => saveWinEditor(true)}
+                    disabled={winEditor.saving}
+                    className="rounded-md border border-tint/[0.08] hover:bg-tint/[0.06] px-3 py-1.5 font-medium text-fg"
+                  >
+                    Use defaults
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setWinEditor(null)}
+                className="rounded-md px-3 py-1.5 font-medium text-fg-3 hover:text-fg"
+              >
+                {winEditor.canEdit ? 'Cancel' : 'Close'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Search, Filter & Sort Toolbar */}

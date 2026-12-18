@@ -10,6 +10,7 @@ import {
   resolveHunterIndustriesSync,
 } from '@/lib/lead-gen/hunter-taxonomy';
 import { asCleanString, normalizeExternalUrl, toSmartTitleCase } from '@/lib/lead-gen/taxonomy';
+import { parseFundingStages, toHunterFundingSeries } from '@/lib/lead-gen/revenue-funding';
 import type {
   CanonicalIcpFilters,
   LeadGenFilters,
@@ -325,7 +326,7 @@ export async function executeHunterDiscoverWithHealing(params: {
 
   let { res, payload } = await runDiscover(discoverBody);
 
-  if ((res.status === 400 || res.status === 422) && payload) {
+  if ((res.status === 400 || res.status === 422 || (res.status === 403 && discoverBody.funding)) && payload) {
     const errText = JSON.stringify(payload?.errors || payload).toLowerCase();
     const healedBody: Record<string, any> = { ...discoverBody };
     let mutated = false;
@@ -343,6 +344,12 @@ export async function executeHunterDiscoverWithHealing(params: {
     if (errText.includes('company_type') && healedBody.company_type) {
       delete healedBody.company_type;
       adaptationNotes.push('Dropped unsupported Hunter company_type filter on retry');
+      mutated = true;
+    }
+
+    if ((errText.includes('funding') || res.status === 403) && healedBody.funding) {
+      delete healedBody.funding;
+      adaptationNotes.push('Hunter did not take the funding filter (it needs a paid Hunter plan), so it was left out');
       mutated = true;
     }
 
@@ -397,6 +404,11 @@ export async function executeHunterDiscoverWithHealing(params: {
   };
 }
 
+/** True when the funding filter maps to at least one Hunter series. */
+function discoverFundingSet(canonical: { fundingStage?: string }): boolean {
+  return toHunterFundingSeries(parseFundingStages(canonical.fundingStage).stages).length > 0;
+}
+
 export const hunterLeadGenProvider: LeadGenProvider = {
   id: 'hunter',
 
@@ -417,7 +429,8 @@ export const hunterLeadGenProvider: LeadGenProvider = {
       const needsDiscoverScope = Boolean(
         (canonical.industries && canonical.industries.length > 0) ||
           (canonical.keywords && canonical.keywords.length > 0) ||
-          (canonical.technologies && canonical.technologies.length > 0)
+          (canonical.technologies && canonical.technologies.length > 0) ||
+          Boolean(discoverFundingSet(canonical))
       );
 
       let discoveredCompanies: any[] = [];

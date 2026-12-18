@@ -83,7 +83,7 @@ const EnrichSchema = z.object({
         enriched: z.boolean().optional(),
         enriched_by: z.string().nullable().optional(),
         credits_used: z.number().nullable().optional(),
-        access_tier: z.enum(['apollo_preview', 'hunter_preview', 'pdl_starter_masked', 'pdl_unlocked', 'enriched']).optional(),
+        access_tier: z.enum(['apollo_preview', 'hunter_preview', 'pdl_starter_masked', 'pdl_unlocked', 'prospeo_preview', 'enriched']).optional(),
         is_obfuscated_contact: z.boolean().optional(),
         has_email_available: z.boolean().optional(),
         has_phone_available: z.boolean().optional(),

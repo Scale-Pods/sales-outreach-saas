@@ -7,7 +7,8 @@ import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { orIlikeContains } from '@/lib/email/postgrest-filter';
 import { fetchAllRows } from '@/lib/email/chunked-supabase';
 
-import { CRM_DEAL_STAGES, type CrmDealStage, MAX_DEAL_VALUE_CENTS, summarizePipeline } from '@/lib/email/crm-pipeline';
+import { CRM_DEAL_STAGES, type CrmDealStage, MAX_DEAL_VALUE_CENTS, summarizePipeline, winChancePercents } from '@/lib/email/crm-pipeline';
+import { loadWinChances } from '@/lib/email/crm-win-chances';
 
 export const dynamic = 'force-dynamic';
 
@@ -176,7 +177,8 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    const pipeline = summarizePipeline(deals as any[]);
+    const winChances = await loadWinChances(admin, workspace.id).catch(() => null);
+    const pipeline = summarizePipeline(deals as any[], winChances?.chances);
     const nowMs = Date.now();
     const overdueTasksCount = openTasks.filter(
       (t: any) => t.due_at && new Date(t.due_at).getTime() < nowMs
@@ -193,6 +195,7 @@ export async function GET(request: NextRequest) {
         open_tasks: openTasks.length,
         overdue_tasks: overdueTasksCount,
       },
+      win_chances: winChances ? winChancePercents(winChances.chances) : undefined,
     });
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);

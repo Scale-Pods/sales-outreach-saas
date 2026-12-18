@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { getSessionUser } from '@/lib/email/supabase/server';
+import { createAdminClient } from '@/lib/email/supabase/admin';
 import {
   getActiveWorkspace,
   handleWorkspaceError,
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest) {
     );
     if (!guard.authorized) return guard.response;
 
-    const { data: webhooks, error } = await supabase
+    const { data: webhooks, error } = await createAdminClient()
       .from('webhooks')
       .select('*')
       .eq('workspace_id', workspace.id)
@@ -109,7 +110,7 @@ export async function POST(request: NextRequest) {
 
     const secret = body.secret || crypto.randomBytes(24).toString('hex');
 
-    const { data: webhook, error: insErr } = await supabase
+    const { data: webhook, error: insErr } = await createAdminClient()
       .from('webhooks')
       .insert({
         workspace_id: workspace.id,
@@ -166,7 +167,7 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Webhook ID is required' }, { status: 400 });
     }
 
-    const { data: deletedRows, error: delErr } = await supabase
+    const { data: deletedRows, error: delErr } = await createAdminClient()
       .from('webhooks')
       .delete()
       .eq('id', id)
@@ -224,7 +225,7 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'is_active must be true or false' }, { status: 400 });
     }
 
-    const { data: rows, error: updErr } = await supabase
+    const { data: rows, error: updErr } = await createAdminClient()
       .from('webhooks')
       .update({ is_active: body.is_active })
       .eq('id', id)

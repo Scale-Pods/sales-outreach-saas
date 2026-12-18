@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
-import { getActiveWorkspace } from '@/lib/email/workspace';
+import { createAdminClient } from '@/lib/email/supabase/admin';
+import { getActiveWorkspace, handleWorkspaceError, requireWorkspaceRole } from '@/lib/email/workspace';
 import { requirePlanFeature } from '@/lib/email/billing/quotas';
 
 export const dynamic = 'force-dynamic';
@@ -17,10 +18,14 @@ export async function GET(request: NextRequest) {
     const featureGate = await requirePlanFeature(workspace.id, 'webhooks_api');
     if (featureGate) return featureGate;
 
-    const webhookId = request.nextUrl.searchParams.get('webhookId') || undefined;
-    const limit = parseInt(request.nextUrl.searchParams.get('limit') || '50', 10);
+    const guard = await requireWorkspaceRole(supabase, workspace, user.id, ['owner', 'admin'], 'Viewing webhook deliveries');
+    if (!guard.authorized) return guard.response;
 
-    let query = supabase
+    const webhookId = request.nextUrl.searchParams.get('webhookId') || undefined;
+    const rawLimit = parseInt(request.nextUrl.searchParams.get('limit') || '50', 10);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 200) : 50;
+
+    let query = createAdminClient()
       .from('webhook_deliveries')
       .select('*, webhooks(name, url)')
       .eq('workspace_id', workspace.id)
@@ -43,6 +48,8 @@ export async function GET(request: NextRequest) {
       count: deliveries?.length || 0,
     });
   } catch (error: any) {
+    const wsErr = handleWorkspaceError(error);
+    if (wsErr) return wsErr;
     console.error('GET /api/webhooks/deliveries error:', error);
     return safeApiError(error, { service: 'webhooks:deliveries', action: 'handler_error', fallbackMessage: 'Failed to fetch deliveries', request });
   }

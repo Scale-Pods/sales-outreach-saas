@@ -52,7 +52,7 @@ import { mergeLeadBatches } from '@/lib/lead-gen/merge';
 import { MAX_SEARCH_PAGE, PAGEABLE_PROVIDERS } from '@/lib/lead-gen/filter-resolver';
 import { formatDiscoveredLeadsCsv, formatDiscoveredLeadsJson } from '@/lib/lead-gen/export';
 import { sanitizeIcpFilters } from '@/lib/lead-gen/filter-resolver';
-import { describeProviderCoverage, filtersIgnoredByAll } from '@/lib/lead-gen/provider-coverage';
+import { describeProviderCoverage, filtersIgnoredByAll, unreadableFilterText } from '@/lib/lead-gen/provider-coverage';
 import { DISCOVERED_LEAD_FIELDS, findCampaignVariablesNeedingMapping } from '@/lib/lead-gen/field-mapping';
 import { buildPreviewLinks } from '@/lib/lead-gen/preview-links';
 import { asCleanString } from '@/lib/lead-gen/taxonomy';
@@ -729,6 +729,10 @@ export function LeadDiscoverView() {
     () => (mode === 'live' ? filtersIgnoredByAll(canonicalFilters, selectedProviderOrder) : []),
     [mode, canonicalFilters, selectedProviderOrder]
   );
+  const unreadableFilters = useMemo(
+    () => (mode === 'live' ? unreadableFilterText(canonicalFilters) : []),
+    [mode, canonicalFilters]
+  );
 
   const runEstimate = useMemo(
     () => (mode === 'mock' ? null : estimateRunCredits(selectedProviderOrder, revealMode, targetCount)),
@@ -823,22 +827,101 @@ export function LeadDiscoverView() {
     mode === 'mock' ||
     selectedProviderOrder.some((id) => PAGEABLE_PROVIDERS.includes(id) || (id === 'pdl' && Boolean(pdlCursor)));
 
-  // Lets a free preview search be stopped partway. Paid searches can't be stopped,
-  // because leads already paid for would be lost before they are shown.
+  // A free preview search is stopped by cancelling the request. A paid search is asked to
+  // stop instead: it finishes the lead it is on, keeps every lead already paid for, and
+  // returns them, so nothing that was charged is lost. It can be resumed later.
   const searchAbortRef = useRef<AbortController | null>(null);
-  function handleStopSearch() {
-    searchAbortRef.current?.abort();
+  const paidSearchRefRef = useRef<string | null>(null);
+  const [stopping, setStopping] = useState(false);
+  // A paid search that stopped (here or earlier) and can carry on.
+  const [resumableSearch, setResumableSearch] = useState<{
+    jobId: string;
+    found: number;
+    leftToReveal: number;
+    leads?: NormalizedLead[];
+    fromEarlier: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (mode !== 'live') return;
+    const ctrl = new AbortController();
+    fetch('/api/lead-gen/resumable', { cache: 'no-store', signal: ctrl.signal })
+      .then((r) => r.json())
+      .then((json) => {
+        const s = json?.search;
+        if (!s?.job_id) return;
+        const leads = Array.isArray(s.leads) ? s.leads : [];
+        setResumableSearch((cur) =>
+          cur ?? { jobId: s.job_id, found: leads.length, leftToReveal: Number(s.left_to_reveal) || 0, leads, fromEarlier: true }
+        );
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [mode]);
+
+  async function handleStopSearch() {
+    const ref = paidSearchRefRef.current;
+    if (!ref) {
+      searchAbortRef.current?.abort();
+      return;
+    }
+    setStopping(true);
+    try {
+      await fetch('/api/lead-gen/stop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ searchRef: ref }),
+      });
+    } catch {
+      setStopping(false);
+    }
   }
 
-  async function handleSearch(nextPage: number = 1) {
-    const isMore = nextPage > 1;
+  function showEarlierSearch() {
+    if (!resumableSearch?.leads) return;
+    const leads = assignStableIds(resumableSearch.leads);
+    setResult({
+      job_id: resumableSearch.jobId,
+      persisted: true,
+      status: 'stopped',
+      target_count: leads.length,
+      leads_found: leads.length,
+      duplicates_skipped: 0,
+      leads,
+      provider_runs: [],
+    });
+    setSelectedIds(new Set(leads.map((l) => l.id!)));
+    setInspectedLeadId(null);
+    setNoMoreResults(true);
+    setLastSearchSig(null);
+    setResumableSearch({ ...resumableSearch, leads: undefined, fromEarlier: false });
+  }
+
+  async function dismissEarlierSearch() {
+    const jobId = resumableSearch?.jobId;
+    setResumableSearch(null);
+    if (!jobId) return;
+    fetch('/api/lead-gen/resumable', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId, action: 'dismiss' }),
+    }).catch(() => {});
+  }
+
+  async function handleSearch(nextPage: number = 1, resumeJobId?: string) {
+    const isMore = nextPage > 1 && !resumeJobId;
     const ctrl = new AbortController();
     searchAbortRef.current = ctrl;
+    const isPaid = mode === 'live' && (Boolean(resumeJobId) || revealMode !== 'preview');
+    const searchRef = isPaid && !resumeJobId ? crypto.randomUUID() : null;
+    paidSearchRefRef.current = searchRef;
+    setStopping(false);
     if (isMore) setLoadingMore(true);
     else setSearching(true);
     setErrorMsg(null);
     setBannerMsg(null);
     if (!isMore) setExpansionStats(null);
+    if (!isMore) setResumableSearch(null);
 
     try {
       const res = await fetch('/api/lead-gen/search', {
@@ -852,6 +935,8 @@ export function LeadDiscoverView() {
           providerOrder: mode === 'live' ? selectedProviderOrder : undefined,
           page: nextPage,
           ...(isMore && pdlCursor ? { pdlScrollToken: pdlCursor } : {}),
+          ...(searchRef ? { searchRef } : {}),
+          ...(resumeJobId ? { resumeJobId } : {}),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -881,13 +966,23 @@ export function LeadDiscoverView() {
         setSelectedIds(new Set(normalizedLeads.map((l) => l.id!)));
         setInspectedLeadId(null);
         setNoMoreResults(false);
-        setLastSearchSig(currentSearchSig);
+        // A resumed search ran with its saved filters, so Find more can't continue it.
+        setLastSearchSig(resumeJobId ? null : currentSearchSig);
       }
       // Keep the old bookmark when this batch never reached PDL; it still marks where PDL left off.
       const pdlRan = json.next_cursors && Object.prototype.hasOwnProperty.call(json.next_cursors, 'pdl');
       if (pdlRan) setPdlCursor(typeof json.next_cursors.pdl === 'string' ? json.next_cursors.pdl : null);
       else if (!isMore) setPdlCursor(null);
       setSearchPage(nextPage);
+      if (json.stopped) {
+        const found = normalizedLeads.length;
+        setBannerMsg(
+          `Search stopped. ${found} lead${found === 1 ? '' : 's'} found so far ${found === 1 ? 'is' : 'are'} kept, and you were only charged for ${found === 1 ? 'it' : 'those'}.`
+        );
+        if (json.resumable && json.job_id) {
+          setResumableSearch({ jobId: json.job_id, found, leftToReveal: 0, fromEarlier: false });
+        }
+      }
     } catch (err: any) {
       if (err?.name === 'AbortError') {
         setBannerMsg('Search stopped. No more providers were asked.');
@@ -896,6 +991,8 @@ export function LeadDiscoverView() {
       }
     } finally {
       if (searchAbortRef.current === ctrl) searchAbortRef.current = null;
+      if (paidSearchRefRef.current === searchRef) paidSearchRefRef.current = null;
+      setStopping(false);
       if (isMore) setLoadingMore(false);
       else setSearching(false);
     }
@@ -1098,8 +1195,12 @@ export function LeadDiscoverView() {
         throw new Error(json.error || `HTTP ${res.status}`);
       }
 
+      const limitNote =
+        json.skippedLimitCount > 0
+          ? ` ${json.skippedLimitCount} more weren't saved because your plan's limit of ${Number(json.leadLimit || 0).toLocaleString()} leads is reached. Remove leads you don't need or upgrade to save more.`
+          : '';
       if (!selectedCampaignId) {
-        setBannerMsg(`Saved ${json.savedCount} new lead(s) to your leads.`);
+        setBannerMsg(`Saved ${json.savedCount} new lead(s) to your leads.${limitNote}`);
       } else {
         const notes: string[] = [];
         if (json.skippedPreviewCount > 0) notes.push(`${json.skippedPreviewCount} without a revealed email stayed in your leads only`);
@@ -1107,7 +1208,8 @@ export function LeadDiscoverView() {
         if (json.skippedOtherCampaignCount > 0) notes.push(`${json.skippedOtherCampaignCount} already in another active campaign were left out`);
         setBannerMsg(
           `Saved ${json.savedCount} new lead(s) and added ${json.enrolledCount} to the campaign.` +
-            (notes.length ? ` ${notes.join('; ')}.` : '')
+            (notes.length ? ` ${notes.join('; ')}.` : '') +
+            limitNote
         );
       }
     } catch (err: any) {
@@ -1616,8 +1718,13 @@ export function LeadDiscoverView() {
             />
           </div>
 
-          {coverageNotes.length > 0 && (
+          {(coverageNotes.length > 0 || unreadableFilters.length > 0) && (
             <div className="rounded-lg bg-warning/10 px-2.5 py-2 text-[11px] text-warning space-y-0.5" aria-live="polite">
+              {unreadableFilters.map((text) => (
+                <p key={text} className="font-medium">
+                  Couldn't read {text}.
+                </p>
+              ))}
               {unusedFilters.length > 0 && (
                 <p className="font-medium">
                   None of your chosen providers can filter by {unusedFilters.join(', ')}, so {unusedFilters.length === 1 ? 'it' : 'they'} won't narrow the results.
@@ -1640,13 +1747,14 @@ export function LeadDiscoverView() {
             {searching ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
             <span>{searching ? 'Searching...' : 'Search leads'}</span>
           </button>
-          {searching && (revealMode === 'preview' || mode !== 'live') && (
+          {searching && (
             <button
               type="button"
               onClick={handleStopSearch}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-surface-2 border border-tint/[0.08] hover:bg-tint/[0.1] px-4 py-2 text-xs font-medium text-fg transition-colors"
+              disabled={stopping}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-surface-2 border border-tint/[0.08] hover:bg-tint/[0.1] disabled:opacity-60 px-4 py-2 text-xs font-medium text-fg transition-colors"
             >
-              Stop search
+              {stopping ? 'Stopping, keeping leads found so far...' : 'Stop search'}
             </button>
           )}
         </aside>
@@ -1660,6 +1768,39 @@ export function LeadDiscoverView() {
             toast={previewToast}
             onCopy={copyValue}
           />
+
+          {resumableSearch && !searching && (
+            <div className="rounded-xl bg-warning/10 border border-warning/30 px-4 py-3 text-xs text-fg flex flex-wrap items-center gap-2">
+              <span className="flex-1 min-w-[200px]">
+                {resumableSearch.fromEarlier
+                  ? `Your last paid search stopped with ${resumableSearch.found} lead${resumableSearch.found === 1 ? '' : 's'} found. They're already paid for.`
+                  : 'You can carry on this search from where it stopped. Leads already paid for are not charged again.'}
+              </span>
+              {resumableSearch.fromEarlier && resumableSearch.leads && (
+                <button
+                  type="button"
+                  onClick={showEarlierSearch}
+                  className="rounded-lg bg-surface-2 border border-tint/[0.08] hover:bg-tint/[0.1] px-3 py-1.5 font-medium"
+                >
+                  Show them
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleSearch(1, resumableSearch.jobId)}
+                className="rounded-lg bg-brand-solid hover:bg-brand-solid-hover px-3 py-1.5 font-medium text-white"
+              >
+                Resume search
+              </button>
+              <button
+                type="button"
+                onClick={dismissEarlierSearch}
+                className="rounded-lg px-3 py-1.5 font-medium text-fg-3 hover:text-fg"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
 
           {errorMsg && (
             <div className="rounded-xl bg-danger/10 px-4 py-3 text-xs text-danger">
@@ -1697,6 +1838,14 @@ export function LeadDiscoverView() {
                       <ProviderLogo provider={run.provider_id} className="w-3.5 h-3.5 shrink-0" />
                       <span className="capitalize font-semibold">{run.provider_id}:</span>
                       <span className="text-fg">{run.accepted_count}</span>
+                      {typeof run.total_available === 'number' && (
+                        <span
+                          className="text-fg-3"
+                          title={`${run.provider_id} reports about ${run.total_available.toLocaleString()} people match these filters`}
+                        >
+                          of ~{run.total_available.toLocaleString()}
+                        </span>
+                      )}
                       <span className="text-fg-3">({run.latency_ms}ms · {run.status})</span>
                     </div>
                   ))}

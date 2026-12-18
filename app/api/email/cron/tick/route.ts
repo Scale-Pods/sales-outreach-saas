@@ -5,6 +5,8 @@ import { runDispatchPass } from '@/lib/email/supabase-dispatch';
 import { runSupabaseReplySync } from '@/lib/email/supabase-reply-sync';
 import { dispatchDueScheduledAutopilotReplies } from '@/lib/email/reply-agent-engine';
 import { retryDueNotificationDeliveries } from '@/lib/email/reply-notifications';
+import { retryDueWebhookDeliveries } from '@/lib/email/supabase-webhooks';
+import { reencryptStoredInboxLogins } from '@/lib/email/credential-rekey';
 import { runStoragePruning } from '@/lib/email/data-pruning';
 import { pollPendingVerificationJobs } from '@/lib/email/verification-jobs';
 import {
@@ -16,6 +18,8 @@ import {
 import { logger } from '@/lib/email/logger';
 import { recordJobEvent, recordOpsWorkerHeartbeat } from '@/lib/email/ops-telemetry';
 import { acquireWorkerLock, releaseWorkerLock, type WorkerLock } from '@/lib/email/worker-lock';
+import { runDueDeliverabilityChecks } from '@/lib/email/deliverability-schedule';
+import { runScheduledLeadCleanup } from '@/lib/email/lead-retention-runner';
 import { runDailyAttentionDigest } from '@/lib/email/admin/attention-digest-runner';
 
 export const runtime = 'nodejs';
@@ -79,6 +83,8 @@ async function handleCronTick(request: NextRequest) {
   let dispatchResult: any = null;
   let autopilotResult: any = null;
   let notificationRetryResult: any = null;
+  let webhookRetryResult: any = null;
+  let credentialRekeyResult: any = null;
   let verificationResult: any = null;
   let pruned: any = null;
   let endHeartbeatWritten = false;
@@ -215,6 +221,32 @@ async function handleCronTick(request: NextRequest) {
       }
     }
 
+    // 2c'. Send due webhook retries again (failed deliveries that may pass now)
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 8_000) {
+      try {
+        webhookRetryResult = await retryDueWebhookDeliveries({
+          admin,
+          limit: 25,
+          deadlineMs: startedAt + softBudgetMs - 5_000,
+        });
+      } catch (wrErr: any) {
+        webhookRetryResult = { error: wrErr?.message || 'webhook_retry_error' };
+      }
+    }
+
+    // 2c''. Re-encrypt old inbox logins that are still on the old built-in key or unencrypted (#7)
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 8_000) {
+      try {
+        credentialRekeyResult = await reencryptStoredInboxLogins({
+          admin,
+          limit: 25,
+          deadlineMs: startedAt + softBudgetMs - 5_000,
+        });
+      } catch (rkErr: any) {
+        credentialRekeyResult = { error: rkErr?.message || 'credential_rekey_error' };
+      }
+    }
+
     // 2d. Move email verification jobs forward even when nobody has the page open (#27)
     if (!aborted && Date.now() - startedAt < softBudgetMs - 10_000) {
       try {
@@ -248,6 +280,26 @@ async function handleCronTick(request: NextRequest) {
     // after the response so it never eats into the send budget. It has its own daily lock.
     if (!aborted) {
       after(() => runDailyAttentionDigest(admin).then(() => undefined).catch(() => undefined));
+    }
+
+    // 5. Daily deliverability checks (SPF, DKIM, DMARC, blocklists, alerts): each active
+    // deliverability agent once a day, two at a time, after the response.
+    if (!aborted) {
+      after(() =>
+        runDueDeliverabilityChecks(admin, { deadlineMs: Date.now() + 120_000 })
+          .then(() => undefined)
+          .catch(() => undefined)
+      );
+    }
+
+    // 6. Lead storage by plan: notices, then removal of leads that stayed out of every
+    // campaign past the plan's period. Off unless LEAD_CLEANUP_ENABLED=true.
+    if (!aborted) {
+      after(() =>
+        runScheduledLeadCleanup(admin, { deadlineMs: Date.now() + 120_000 })
+          .then(() => undefined)
+          .catch(() => undefined)
+      );
     }
 
     const durationMs = Date.now() - startedAt;
@@ -313,6 +365,8 @@ async function handleCronTick(request: NextRequest) {
         dispatch: dispatchResult,
         autopilot: autopilotResult,
         notifications_retry: notificationRetryResult,
+        webhook_retries: webhookRetryResult,
+        credential_rekey: credentialRekeyResult,
         verification: verificationResult,
         sync: syncResult,
         pruned,

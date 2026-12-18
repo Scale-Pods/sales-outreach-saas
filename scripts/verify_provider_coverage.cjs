@@ -27,9 +27,12 @@ for (const [p, fn] of Object.entries(fns)) {
 const f = fr.sanitizeIcpFilters({ titles: ['ceo'], departments: ['sales'], revenueRange: '1M-10M', technologies: ['hubspot'] });
 const notes = cov.describeProviderCoverage(f, ['apollo', 'hunter']);
 assert.deepStrictEqual(notes.map((n) => n.provider), ['apollo', 'hunter']); pass++;
-assert.deepStrictEqual(notes[0].ignored, ['departments', 'technologies', 'revenue range']); pass++;
+assert.deepStrictEqual(notes[0].ignored, ['departments', 'technologies']); pass++;
 assert.deepStrictEqual(notes[1].ignored, ['revenue range']); pass++;
-assert.deepStrictEqual(cov.filtersIgnoredByAll(f, ['apollo', 'hunter', 'pdl']), ['revenue range']); pass++;
+assert.deepStrictEqual(cov.filtersIgnoredByAll(f, ['apollo', 'hunter', 'pdl']), []); pass++;
+const g = fr.sanitizeIcpFilters({ titles: ['ceo'], revenueRange: 'lots of money' });
+assert.deepStrictEqual(cov.filtersIgnoredByAll(g, ['apollo', 'prospeo']), ['revenue range']); pass++;
+assert.strictEqual(cov.unreadableFilterText(g).length, 1); pass++;
 assert.deepStrictEqual(cov.describeProviderCoverage(fr.sanitizeIcpFilters({ titles: ['ceo'] }), ['apollo', 'pdl']), []); pass++;
 assert.deepStrictEqual(cov.filtersIgnoredByAll(f, ['mock']), []); pass++;
-console.log(`${pass}/10 passed`);
+console.log(`${pass}/12 passed`);

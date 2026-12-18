@@ -6,6 +6,8 @@ import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace'
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { recordWorkspaceAuditLog } from '@/lib/email/workspace-audit';
 import { saveDiscoveredLeads } from '@/lib/lead-gen';
+import { getWorkspaceLeadQuotaStatus } from '@/lib/email/quotas';
+import { isUnlimitedQuota } from '@/lib/email/billing/format';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -88,6 +90,10 @@ export async function POST(request: NextRequest) {
     const adminDb = createAdminClient();
     const { jobId, campaignId, listTag, leads, fieldMap } = parsed.data;
 
+    // The plan's lead limit: save only as many new leads as there is room for.
+    const quota = await getWorkspaceLeadQuotaStatus(workspace.id);
+    const maxNewLeads = isUnlimitedQuota(quota.max_leads) ? null : quota.remaining_leads;
+
     const saved = await saveDiscoveredLeads({
       supabase: adminDb,
       workspaceId: workspace.id,
@@ -96,6 +102,7 @@ export async function POST(request: NextRequest) {
       campaignId,
       listTag,
       fieldMap: campaignId ? fieldMap : null,
+      maxNewLeads,
     });
 
     void recordWorkspaceAuditLog({
@@ -109,6 +116,7 @@ export async function POST(request: NextRequest) {
       details: {
         submitted: leads.length,
         saved_new_leads: saved.savedCount,
+        skipped_plan_limit: saved.skippedLimitCount,
         enrolled_in_campaign: saved.enrolledCount,
         skipped_preview_from_campaign: saved.skippedPreviewCount,
         skipped_blocklisted: saved.blockedCount,
@@ -121,6 +129,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       ok: true,
       savedCount: saved.savedCount,
+      skippedLimitCount: saved.skippedLimitCount,
+      leadLimit: isUnlimitedQuota(quota.max_leads) ? null : quota.max_leads,
       enrolledCount: saved.enrolledCount,
       skippedPreviewCount: saved.skippedPreviewCount,
       blockedCount: saved.blockedCount,

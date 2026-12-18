@@ -22,7 +22,7 @@ export const OPEN_DEAL_STAGES: ReadonlySet<string> = new Set([
   'proposal_sent',
 ]);
 
-/** Chance that a deal in this stage closes as won. */
+/** Default chance that a deal in this stage closes as won. A workspace can change the open stages. */
 export const STAGE_WIN_PROBABILITY: Record<CrmDealStage, number> = {
   lead: 0.1,
   interested: 0.25,
@@ -42,6 +42,66 @@ export const STAGE_LABELS: Record<CrmDealStage, string> = {
   won: 'Won',
   lost: 'Lost',
 };
+
+/** Stages whose win chance a workspace can change. Won is always 100% and Lost 0%. */
+export const EDITABLE_WIN_STAGES = ['lead', 'interested', 'meeting_booked', 'meeting_completed', 'proposal_sent'] as const;
+export type EditableWinStage = (typeof EDITABLE_WIN_STAGES)[number];
+
+/** A workspace's own win chances, as whole percents (0 to 100) per open stage. */
+export type WinChancePercents = Partial<Record<EditableWinStage, number>>;
+
+export type WinChances = Record<CrmDealStage, number>;
+
+/** The chances to use: the workspace's own where set, the defaults for the rest. */
+export function resolveWinChances(custom?: WinChancePercents | null): WinChances {
+  const out: WinChances = { ...STAGE_WIN_PROBABILITY };
+  if (!custom || typeof custom !== 'object') return out;
+  for (const stage of EDITABLE_WIN_STAGES) {
+    const v = (custom as Record<string, unknown>)[stage];
+    if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100) out[stage] = v / 100;
+  }
+  return out;
+}
+
+/** Whole percents for every open stage, for the settings form. */
+export function winChancePercents(chances: WinChances): Record<EditableWinStage, number> {
+  const out = {} as Record<EditableWinStage, number>;
+  for (const stage of EDITABLE_WIN_STAGES) out[stage] = Math.round(chances[stage] * 100);
+  return out;
+}
+
+/**
+ * Checks a win-chance form. Every open stage needs a whole number from 0 to 100; unknown
+ * stages are refused. Returns the cleaned percents or a message for the person editing.
+ */
+export function validateWinChancePercents(
+  input: unknown
+): { ok: true; value: Record<EditableWinStage, number> } | { ok: false; error: string } {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, error: 'Send a win chance for each stage.' };
+  }
+  const obj = input as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    if (!(EDITABLE_WIN_STAGES as readonly string[]).includes(key)) {
+      return { ok: false, error: `${key} isn't a stage whose win chance can be changed.` };
+    }
+  }
+  const value = {} as Record<EditableWinStage, number>;
+  for (const stage of EDITABLE_WIN_STAGES) {
+    const raw = obj[stage];
+    const n = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw;
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > 100) {
+      return { ok: false, error: `${STAGE_LABELS[stage]} needs a whole number from 0 to 100.` };
+    }
+    value[stage] = n;
+  }
+  return { ok: true, value };
+}
+
+/** True when the percents match the defaults, so nothing needs saving. */
+export function isDefaultWinChances(p: Record<EditableWinStage, number>): boolean {
+  return EDITABLE_WIN_STAGES.every((s) => p[s] === Math.round(STAGE_WIN_PROBABILITY[s] * 100));
+}
 
 /** Max deal value accepted: $10 billion, in cents. */
 export const MAX_DEAL_VALUE_CENTS = 1_000_000_000_000;
@@ -66,7 +126,7 @@ export interface PipelineSummary {
   open_deals_without_value: number;
 }
 
-export function summarizePipeline(deals: PipelineSummaryInput[]): PipelineSummary {
+export function summarizePipeline(deals: PipelineSummaryInput[], chances: WinChances = STAGE_WIN_PROBABILITY): PipelineSummary {
   let open = 0;
   let openCents = 0;
   let weighted = 0;
@@ -79,7 +139,7 @@ export function summarizePipeline(deals: PipelineSummaryInput[]): PipelineSummar
     if (OPEN_DEAL_STAGES.has(d.stage)) {
       open++;
       openCents += cents;
-      weighted += Math.round(cents * (STAGE_WIN_PROBABILITY[d.stage as CrmDealStage] ?? 0));
+      weighted += Math.round(cents * (chances[d.stage as CrmDealStage] ?? 0));
       if (cents === 0) noValue++;
     } else if (d.stage === 'won') {
       won++;
@@ -103,9 +163,9 @@ export function summarizePipeline(deals: PipelineSummaryInput[]): PipelineSummar
 }
 
 /** Plain-language explanation of the weighted forecast, built from the same numbers. */
-export function weightedForecastExplanation(): string {
-  const parts = (['lead', 'interested', 'meeting_booked', 'meeting_completed', 'proposal_sent'] as CrmDealStage[])
-    .map((s) => `${STAGE_LABELS[s]} ${Math.round(STAGE_WIN_PROBABILITY[s] * 100)}%`)
+export function weightedForecastExplanation(chances: WinChances = STAGE_WIN_PROBABILITY): string {
+  const parts = EDITABLE_WIN_STAGES
+    .map((s) => `${STAGE_LABELS[s]} ${Math.round(chances[s] * 100)}%`)
     .join(', ');
   return `What your open deals are likely worth. Each deal's value is multiplied by its chance of closing: ${parts}. Won and lost deals are not included.`;
 }

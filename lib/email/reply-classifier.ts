@@ -14,7 +14,7 @@
 import { emailLlmFetch } from '@/lib/email/ai-budget';
 
 import { stripQuotedHistoryAndSignature } from './notification-template';
-import { detectSystemMail, isNoLongerAtCompany } from './system-mail';
+import { detectSystemMail, isNoLongerAtCompany, removeListFooterText } from './system-mail';
 import { getDecisionModelCandidates, toOpenRouterModel, type GeminiDecisionModel, type OpenRouterDecisionModel } from './decision-models';
 
 export const DEFAULT_REPLY_CLASSIFIER_MODEL = 'gemini-decision-2';
@@ -192,7 +192,7 @@ export function heuristicTriageReply(context: {
 
   const isUnsub =
     /\b(unsubscribe|remove\s+me|take\s+me\s+off|stop\s+emailing|opt\s*out|leave\s+me\s+alone|do\s+not\s+contact|lose\s+my\s+email|never\s+contact)\b/i.test(
-      combined
+      removeListFooterText(combined)
     );
   if (isUnsub) {
     return {
@@ -516,7 +516,7 @@ async function callGeminiDecisions(
       crmIntent === 'unsubscribe' ||
       (Number(probabilities.unsubscribe || 0) >= 0.45) ||
       /\b(unsubscribe|remove\s+me|take\s+me\s+off|stop\s+emailing|opt\s*out|do\s+not\s+contact)\b/i.test(
-        prospectText
+        removeListFooterText(prospectText)
       );
     const leftCompany =
       !rawUnsub &&
@@ -688,7 +688,7 @@ Return ONLY valid JSON with:
       const isUnsub =
         crmIntent === 'unsubscribe' ||
         /\b(unsubscribe|remove\s+me|take\s+me\s+off|stop\s+emailing|opt\s*out|do\s+not\s+contact)\b/i.test(
-          inputText
+          removeListFooterText(inputText)
         );
       if (isUnsub) crmIntent = 'unsubscribe';
       else if (isAutoProb >= 0.75 && crmIntent === 'lead') crmIntent = 'out_of_office';

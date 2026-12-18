@@ -25,7 +25,8 @@ const BOUNCE_SUBJECT =
   /\b(delivery status notification|undeliver(?:ed|able)( mail| message)?|failure notice|returned mail|mail delivery (?:failed|failure|subsystem)|message not delivered|delivery has failed|address not found|delivery incomplete|could not be delivered|non-?delivery report)\b/i;
 
 // Addresses that by name cannot take a reply.
-const NOREPLY_LOCALPART = /^(no-?reply|noreply|do-?not-?reply|donotreply|account-security-noreply|accounts?-noreply)([+._-][^@]*)?$/i;
+// A prefix is allowed too: workspace-noreply@, drive-shares-dm-noreply@, google-noreply@.
+const NOREPLY_LOCALPART = /^(?:[a-z0-9]+[._-])*(no-?reply|noreply|do-?not-?reply|donotreply)([+._-][^@]*)?$/i;
 // Role mailboxes that only send notifications (exact names only).
 const NOTIFIER_LOCALPART = /^(notifications?|alerts?|mailer|automated)$/i;
 // A security@ mailbox can belong to a real prospect; only count it with account wording.
@@ -94,4 +95,33 @@ export const NO_LONGER_AT_COMPANY_RE =
 
 export function isNoLongerAtCompany(text: string | null | undefined): boolean {
   return NO_LONGER_AT_COMPANY_RE.test(String(text || ''));
+}
+
+// "unsubscribe" or "opt out" used as the label of a link, e.g. "Unsubscribe: https://..."
+// or "please unsubscribe herehttps://..." (HTML mail flattened to text).
+const OPTOUT_LINK_LABEL_RE =
+  /\b(?:unsubscribe|opt[\s-]?out)(?:\s*here)?\s*[:\-–—]?\s*<?(?:https?:\/\/|www\.)[^\s>]+>?/gi;
+const URL_RE = /<?(?:https?:\/\/|www\.)[^\s>]+>?/gi;
+const ADDRESS_RE = /\S+@\S+\.\S+/g;
+const OPTOUT_WORD_RE = /\b(?:unsubscribe|opt[\s-]?out)\b/i;
+// Wording that only a mailing list or service footer uses around "unsubscribe".
+const FOOTER_CUE_RE =
+  /\b(?:if you (?:no longer|do not|don'?t|don’t) (?:wish|want)|to unsubscribe|unsubscribe (?:here|below|at any time|anytime|from (?:this|these|our|all|future))|click (?:here )?to (?:unsubscribe|opt[\s-]?out)|you (?:can|may) (?:always )?(?:unsubscribe|opt[\s-]?out)|you(?:'re| are) receiving|you received this|(?:this|the) (?:e-?mail|message) was sent to|manage (?:your )?(?:e-?mail )?(?:preferences|subscriptions|notifications)|e-?mail preferences|mailing list|newsletter|stop receiving|such emails)\b/i;
+
+/**
+ * Removes the unsubscribe wording that mailing lists and services put in their
+ * footers, so only the sender's own words are checked for an opt-out. "Please
+ * unsubscribe me" stays; "If you don't want these emails, unsubscribe here
+ * https://..." and links whose address contains "unsubscribe" go.
+ */
+export function removeListFooterText(text: string | null | undefined): string {
+  const withoutLinks = String(text || '')
+    .replace(OPTOUT_LINK_LABEL_RE, ' ')
+    .replace(URL_RE, ' ')
+    .replace(ADDRESS_RE, ' ');
+  return withoutLinks
+    .split(/\n+|(?<=[.!?])\s+/)
+    .filter((segment) => !(OPTOUT_WORD_RE.test(segment) && FOOTER_CUE_RE.test(segment)))
+    .join('\n')
+    .trim();
 }

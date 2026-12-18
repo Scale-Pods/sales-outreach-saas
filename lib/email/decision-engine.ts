@@ -12,7 +12,7 @@ import {
   type GeminiDecisionModel,
   type OpenRouterDecisionModel,
 } from './decision-models';
-import { detectSystemMail, isNoLongerAtCompany } from './system-mail';
+import { detectSystemMail, isNoLongerAtCompany, removeListFooterText } from './system-mail';
 import { emailLlmFetch } from '@/lib/email/ai-budget';
 
 import { stripQuotedHistoryAndSignature } from './notification-template';
@@ -355,7 +355,7 @@ function heuristicClassifyUnibox(inputText: string): UniboxClassificationResult 
   let escProb = 0.1;
   let urgency = 0.4;
 
-  if (/\b(unsubscribe|remove me|stop emailing|opt[\s-]?out|do not contact)\b/i.test(text)) {
+  if (/\b(unsubscribe|remove me|stop emailing|opt[\s-]?out|do not contact)\b/i.test(removeListFooterText(text))) {
     intent = 'unsubscribe';
     confidence = 0.96;
     urgency = 0.25;
@@ -523,7 +523,7 @@ export async function classifyUniboxMessage(input: {
     intent === 'unsubscribe' ||
     Number(probs.unsubscribe || 0) >= 0.45 ||
     /\b(unsubscribe|remove\s+me|take\s+me\s+off|stop\s+emailing|opt\s*out|do\s+not\s+contact)\b/i.test(
-      combinedForGuard
+      removeListFooterText(combinedForGuard)
     );
 
   const leftCompany =

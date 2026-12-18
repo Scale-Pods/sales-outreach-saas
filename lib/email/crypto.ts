@@ -122,20 +122,39 @@ function decryptWithBufferKey(ivHex: string, authTagHex: string, encryptedHex: s
 }
 
 /**
- * Decrypts a sensitive string using AES-256-GCM.
- * Never returns malformed enc:gcm:* ciphertext as fake plaintext.
+ * The old built-in key is only a read fallback for version 1 records written before ENCRYPTION_KEY
+ * was set. Set CREDENTIAL_LEGACY_KEY_FALLBACK=off once every stored login has been re-encrypted
+ * (see lib/email/credential-rekey.ts) to stop trusting it.
  */
-export function decryptCredential(
+export function isLegacyKeyFallbackEnabled(): boolean {
+  const flag = (process.env.CREDENTIAL_LEGACY_KEY_FALLBACK || '').trim().toLowerCase();
+  return !['off', 'false', '0', 'no', 'disabled'].includes(flag);
+}
+
+export type CredentialKeyUsed = 'none' | 'plaintext' | 'current' | 'legacy';
+
+export interface DetailedDecryption {
+  plain: string | null;
+  keyUsed: CredentialKeyUsed;
+}
+
+/**
+ * Like decryptCredential, but also says which key opened the value:
+ * 'current' (the configured key), 'legacy' (the old built-in key), 'plaintext' (stored unencrypted)
+ * or 'none' (empty). Throws CredentialDecryptionError when no allowed key works.
+ */
+export function decryptCredentialDetailed(
   cipherText: string | null | undefined,
-  keyVersion: number = CURRENT_KEY_VERSION
-): string | null {
+  keyVersion: number = CURRENT_KEY_VERSION,
+  options: { allowLegacy?: boolean } = {}
+): DetailedDecryption {
   if (cipherText === null || cipherText === undefined || cipherText === '') {
-    return cipherText ?? null;
+    return { plain: cipherText ?? null, keyUsed: 'none' };
   }
 
   if (typeof cipherText !== 'string' || !cipherText.startsWith(ENCRYPTION_PREFIX)) {
     // Legacy non-prefixed string
-    return cipherText;
+    return { plain: cipherText as string, keyUsed: 'plaintext' };
   }
 
   const parts = cipherText.substring(ENCRYPTION_PREFIX.length).split(':');
@@ -144,19 +163,33 @@ export function decryptCredential(
   }
 
   const [ivHex, authTagHex, encryptedHex] = parts;
-
   try {
     const primaryKey = resolveEncryptionKey(keyVersion);
-    return decryptWithBufferKey(ivHex, authTagHex, encryptedHex, primaryKey);
+    return { plain: decryptWithBufferKey(ivHex, authTagHex, encryptedHex, primaryKey), keyUsed: 'current' };
   } catch (primaryErr) {
     // Read-only migration fallback ONLY for version 1 records created prior to ENCRYPTION_KEY provisioning
-    if (keyVersion === 1) {
+    const allowLegacy = options.allowLegacy ?? isLegacyKeyFallbackEnabled();
+    if (keyVersion === 1 && allowLegacy) {
       try {
-        return decryptWithBufferKey(ivHex, authTagHex, encryptedHex, getLegacyFallbackKey());
+        return {
+          plain: decryptWithBufferKey(ivHex, authTagHex, encryptedHex, getLegacyFallbackKey()),
+          keyUsed: 'legacy',
+        };
       } catch (_) {}
     }
     throw new CredentialDecryptionError('AES-256-GCM credential decryption failed (invalid key or tampered tag)');
   }
+}
+
+/**
+ * Decrypts a sensitive string using AES-256-GCM.
+ * Never returns malformed enc:gcm:* ciphertext as fake plaintext.
+ */
+export function decryptCredential(
+  cipherText: string | null | undefined,
+  keyVersion: number = CURRENT_KEY_VERSION
+): string | null {
+  return decryptCredentialDetailed(cipherText, keyVersion).plain;
 }
 
 /**

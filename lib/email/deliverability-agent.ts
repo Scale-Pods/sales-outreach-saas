@@ -4,6 +4,36 @@ import { getAppUrl } from './config';
 import { sendViaWorkspaceInbox } from './reply-notifications';
 import { emailLlmFetch } from '@/lib/email/ai-budget';
 import { fetchAllRows } from './chunked-supabase';
+import {
+  checkDomainBlocklists,
+  blocklistFinding,
+  checkSendingDomain,
+  DnsResolvers,
+  DomainAccountHint,
+  SHARED_MAIL_DOMAINS,
+  sendingDomainOf,
+} from './deliverability-checks';
+import {
+  buildDeliverabilitySlackMessage,
+  decryptSlackWebhook,
+  postSlackWebhook,
+} from './slack-alerts';
+
+let dnsResolvers: DnsResolvers = {
+  resolveTxt: (host) => dns.promises.resolveTxt(host),
+  resolve4: (host) => dns.promises.resolve4(host),
+};
+
+/** Tests swap DNS for canned answers. */
+export function setDeliverabilityDnsResolvers(r: DnsResolvers | null) {
+  dnsResolvers = r || {
+    resolveTxt: (host) => dns.promises.resolveTxt(host),
+    resolve4: (host) => dns.promises.resolve4(host),
+  };
+}
+
+/** How many sending domains one cycle checks (each is ~20 DNS lookups). */
+export const MAX_DOMAINS_PER_CYCLE = 15;
 
 export interface DeliverabilityFinding {
   severity: 'healthy' | 'warning' | 'critical';
@@ -193,45 +223,6 @@ export async function ensureDefaultDeliverabilityAgent(workspaceId: string) {
   return created;
 }
 
-async function checkDomainDnsSignals(domain: string): Promise<{
-  spfValid: boolean;
-  dmarcValid: boolean;
-}> {
-  const resolver = dns.promises;
-  const txtRecords = await withTimeout(resolver.resolveTxt(domain), 2500, [] as string[][]);
-  const flatTxt = txtRecords.map((arr) => arr.join('')).join('\n');
-  const spfValid = /v=spf1/i.test(flatTxt);
-
-  const dmarcRecords = await withTimeout(
-    resolver.resolveTxt(`_dmarc.${domain}`),
-    2500,
-    [] as string[][]
-  );
-  const flatDmarc = dmarcRecords.map((arr) => arr.join('')).join('\n');
-  const dmarcValid = /v=DMARC1/i.test(flatDmarc);
-
-  return { spfValid, dmarcValid };
-}
-
-async function checkDomainBlacklists(domain: string): Promise<string[]> {
-  const skipDomains = new Set(['gmail.com', 'outlook.com', 'hotmail.com', 'yahoo.com', 'ethereal.email', 'example.com']);
-  if (skipDomains.has(domain.toLowerCase())) return [];
-
-  const resolver = dns.promises;
-  const lists = ['dbl.spamhaus.org', 'multi.surbl.org'];
-  const listedOn: string[] = [];
-
-  for (const rbl of lists) {
-    const ips = await withTimeout(resolver.resolve4(`${domain}.${rbl}`), 2000, [] as string[]);
-    // Spamhaus returns 127.0.1.x for real listings; 127.255.255.x means public resolver blocked
-    const realHit = ips.some((ip) => ip.startsWith('127.0.1.') || (rbl !== 'dbl.spamhaus.org' && ip.startsWith('127.0.')));
-    if (realHit) {
-      listedOn.push(rbl);
-    }
-  }
-  return listedOn;
-}
-
 const SPAM_PHRASES = [
   '100% free',
   'act now',
@@ -286,46 +277,32 @@ export async function runDeliverabilityCycle(workspaceId: string, agentId: strin
   const findings: DeliverabilityFinding[] = [];
   let signalsChecked = 0;
 
-  // 1. DNS & Blacklist checks for unique active sending domains
+  // 1. SPF, DKIM, DMARC and blocklists for each sending domain of active inboxes
   const activeAccounts = (accounts || []).filter((a: any) => a.is_active !== false);
-  const uniqueDomains = Array.from(
-    new Set(
-      activeAccounts
-        .map((a: any) => String(a.email || '').split('@')[1]?.toLowerCase().trim())
-        .filter(Boolean)
-    )
-  );
-
-  for (const domain of uniqueDomains.slice(0, 10)) {
-    signalsChecked += 2; // DNS + Blacklist
-    const dnsStatus = await checkDomainDnsSignals(domain);
-    if (!dnsStatus.spfValid || !dnsStatus.dmarcValid) {
-      findings.push({
-        severity: 'warning',
-        category: 'dns',
-        title: `Incomplete DNS Auth on ${domain}`,
-        description: `Missing ${!dnsStatus.spfValid ? 'SPF' : ''}${
-          !dnsStatus.spfValid && !dnsStatus.dmarcValid ? ' & ' : ''
-        }${!dnsStatus.dmarcValid ? 'DMARC' : ''} TXT record for ${domain}.`,
-        action_type: 'none',
-        target_id: null,
-      });
-    }
-
-    const rblHits = await checkDomainBlacklists(domain);
-    if (rblHits.length > 0) {
-      findings.push({
-        severity: 'critical',
-        category: 'blacklist',
-        title: `Domain ${domain} listed on DNSBL`,
-        description: `${domain} appeared on ${rblHits.join(', ')}. Pause sending from this domain until delisted.`,
-        action_type: 'none',
-        target_id: null,
-      });
-    }
+  const byDomain = new Map<string, DomainAccountHint[]>();
+  for (const a of activeAccounts) {
+    const d = sendingDomainOf(a.email);
+    if (!d || SHARED_MAIL_DOMAINS.has(d)) continue;
+    const list = byDomain.get(d) || [];
+    list.push({ esp_type: a.esp_type, provider: a.provider, dkim_selector: a.dkim_selector });
+    byDomain.set(d, list);
+  }
+  const domains = Array.from(byDomain.keys()).sort().slice(0, MAX_DOMAINS_PER_CYCLE);
+  const domainResults: Awaited<ReturnType<typeof checkSendingDomain>>[] = [];
+  for (let i = 0; i < domains.length; i += 3) {
+    const batch = domains.slice(i, i + 3);
+    domainResults.push(
+      ...(await Promise.all(batch.map((d) => checkSendingDomain(d, byDomain.get(d) || [], dnsResolvers))))
+    );
+  }
+  const blocklistsUnchecked = new Set<string>();
+  for (const r of domainResults) {
+    signalsChecked += r.signalsChecked;
+    for (const f of r.findings) findings.push({ ...f, action_type: 'none', target_id: null });
+    r.blocklistsUnchecked.forEach((l) => blocklistsUnchecked.add(l));
   }
 
-  // Tracking domain CNAME checks
+  // Tracking domains: verification status, and whether links through them are blocklisted
   for (const td of trackingDomains || []) {
     signalsChecked += 1;
     if (td.status !== 'verified') {
@@ -337,6 +314,14 @@ export async function runDeliverabilityCycle(workspaceId: string, agentId: strin
         action_type: 'none',
         target_id: null,
       });
+      continue;
+    }
+    const tdDomain = String(td.domain || '').toLowerCase().trim();
+    if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(tdDomain)) continue;
+    const bl = await checkDomainBlocklists(tdDomain, dnsResolvers);
+    bl.unchecked.forEach((l) => blocklistsUnchecked.add(l));
+    if (bl.listedOn.length > 0) {
+      findings.push({ ...blocklistFinding(tdDomain, bl.listedOn, 'tracking'), action_type: 'none', target_id: null });
     }
   }
 
@@ -432,6 +417,10 @@ export async function runDeliverabilityCycle(workspaceId: string, agentId: strin
       .map((f) => `- **[${f.severity.toUpperCase()}] ${f.title}:** ${f.description}`)
       .join('\n');
   }
+  const uncheckedNote =
+    blocklistsUnchecked.size > 0
+      ? `\n\n_Couldn't check ${Array.from(blocklistsUnchecked).join(', ')} this time: the list didn't answer our DNS server._`
+      : '';
 
   let tokensUsed = 0;
   let modelUsed = 'deterministic-v1';
@@ -486,6 +475,8 @@ ${JSON.stringify(findings.slice(0, 12))}`;
       }
     }
   }
+
+  summaryMarkdown += uncheckedNote;
 
   // Persist cycle & recommendations
   const { data: cycle, error: cycErr } = await admin
@@ -578,40 +569,156 @@ ${JSON.stringify(findings.slice(0, 12))}`;
       .in('id', staleIds);
   }
 
-  // Send alert email if critical issues found & escalation_email configured
-  if (criticalCount > 0 && agent.escalation_email) {
-    const dedupKey = `deliv-alert:${cycle.id}`;
-    const agentsUrl = `${getAppUrl()}/dashboard/email?tab=agents`;
-    const htmlBody = `
+  // Alerts: right away for a critical issue that is new this cycle, then at most a
+  // daily reminder while critical issues stay open. Email and Slack are separate.
+  const newCritical = findings.filter((f) => f.severity === 'critical' && !existingMap.has(recKey(f)));
+  const alerts = await sendDeliverabilityAlerts(admin, {
+    workspaceId,
+    agent,
+    cycleId: cycle.id,
+    score: healthScore,
+    critical: findings.filter((f) => f.severity === 'critical'),
+    newCriticalCount: newCritical.length,
+    warningsCount,
+    signalsChecked,
+  });
+
+  return { cycle, recommendations: savedRecs, alerts };
+}
+
+export type AlertChannel = 'email' | 'slack';
+
+export interface AlertOutcome {
+  channel: AlertChannel;
+  kind: 'new' | 'reminder';
+  status: 'sent' | 'failed' | 'already_sent';
+  error?: string;
+}
+
+function alertDay(now = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
+/** Claims an alert slot in reply_notification_logs; the unique (workspace_id, message_key) stops repeats. */
+async function claimAlert(admin: any, workspaceId: string, messageKey: string, notify: string): Promise<'claimed' | 'taken' | 'error'> {
+  const { data, error } = await admin
+    .from('reply_notification_logs')
+    .insert({
+      workspace_id: workspaceId,
+      message_key: messageKey,
+      notify_email: notify,
+      category: 'negative',
+      status: 'failed',
+      error_message: 'sending',
+    })
+    .select('id')
+    .maybeSingle();
+  if (error) return error.code === '23505' ? 'taken' : 'error';
+  return data ? 'claimed' : 'error';
+}
+
+async function finishAlert(admin: any, workspaceId: string, messageKey: string, ok: boolean, err?: string) {
+  await admin
+    .from('reply_notification_logs')
+    .update({ status: ok ? 'sent' : 'failed', error_message: ok ? null : (err || 'send_failed').slice(0, 300) })
+    .eq('workspace_id', workspaceId)
+    .eq('message_key', messageKey);
+}
+
+export async function sendDeliverabilityAlerts(
+  admin: any,
+  input: {
+    workspaceId: string;
+    agent: any;
+    cycleId: string;
+    score: number;
+    critical: DeliverabilityFinding[];
+    newCriticalCount: number;
+    warningsCount: number;
+    signalsChecked: number;
+    now?: Date;
+    fetchImpl?: typeof fetch;
+  }
+): Promise<AlertOutcome[]> {
+  const { workspaceId, agent, critical } = input;
+  if (critical.length === 0) return [];
+  const kind: 'new' | 'reminder' = input.newCriticalCount > 0 ? 'new' : 'reminder';
+  const day = alertDay(input.now);
+  const reviewUrl = `${getAppUrl()}/dashboard/email?tab=agents`;
+  const slackUrl = decryptSlackWebhook(agent.slack_webhook_url);
+  const channels: Array<{ channel: AlertChannel; notify: string }> = [];
+  if (agent.escalation_email) channels.push({ channel: 'email', notify: String(agent.escalation_email) });
+  if (slackUrl) channels.push({ channel: 'slack', notify: 'slack' });
+
+  const outcomes: AlertOutcome[] = [];
+  for (const { channel, notify } of channels) {
+    const dayKey = `deliv-alert:${agent.id}:day:${day}:${channel}`;
+    let key: string;
+    let alsoFinish: string | null = null;
+    if (kind === 'new') {
+      key = `deliv-alert:${agent.id}:new:${input.cycleId}:${channel}`;
+      const claim = await claimAlert(admin, workspaceId, key, notify);
+      if (claim === 'taken') {
+        outcomes.push({ channel, kind, status: 'already_sent' });
+        continue;
+      }
+      // Counts as today's alert too, so no reminder follows the same day.
+      if ((await claimAlert(admin, workspaceId, dayKey, notify)) === 'claimed') alsoFinish = dayKey;
+    } else {
+      key = dayKey;
+      const claim = await claimAlert(admin, workspaceId, key, notify);
+      if (claim !== 'claimed') {
+        // Already reminded today, or we can't record it: don't risk repeating.
+        outcomes.push({ channel, kind, status: 'already_sent' });
+        continue;
+      }
+    }
+
+    let ok = false;
+    let err: string | undefined;
+    if (channel === 'slack') {
+      const res = await postSlackWebhook(
+        slackUrl!,
+        buildDeliverabilitySlackMessage({
+          score: input.score,
+          critical,
+          warningsCount: input.warningsCount,
+          reminder: kind === 'reminder',
+          reviewUrl,
+        }),
+        input.fetchImpl
+      );
+      ok = res.ok;
+      err = res.error;
+    } else {
+      const htmlBody = `
     <div style="font-family:Inter,Arial,sans-serif;background:#09090b;color:#f4f4f5;padding:24px;border-radius:12px;max-width:600px;">
       <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#f87171;font-weight:700;">ScalePods Deliverability Alert</div>
-      <h2 style="margin:8px 0 12px;font-size:18px;color:#ffffff;">Workspace Health Score: ${healthScore}/100</h2>
-      <p style="margin:0 0 14px;font-size:13px;color:#a1a1aa;">${criticalCount} critical risk(s) and ${warningsCount} warning(s) detected across ${signalsChecked} signals.</p>
+      <h2 style="margin:8px 0 12px;font-size:18px;color:#ffffff;">Workspace Health Score: ${input.score}/100</h2>
+      <p style="margin:0 0 14px;font-size:13px;color:#a1a1aa;">${critical.length} critical risk(s)${kind === 'reminder' ? ' still open' : ''} and ${input.warningsCount} warning(s) across ${input.signalsChecked} signals.</p>
       <ul style="padding-left:18px;margin:0 0 18px;font-size:13px;color:#e4e4e7;">
-        ${findings
-          .filter((f) => f.severity === 'critical')
+        ${critical
           .map((f) => `<li style="margin-bottom:6px;"><strong>${escapeHtml(f.title)}:</strong> ${escapeHtml(f.description)}</li>`)
           .join('')}
       </ul>
-      <a href="${agentsUrl}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-size:13px;font-weight:600;">Review in Agents Hub</a>
+      <a href="${reviewUrl}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-size:13px;font-weight:600;">Review in Agents Hub</a>
     </div>`;
-
-    const sent = await sendViaWorkspaceInbox({
-      workspaceId,
-      toEmail: agent.escalation_email,
-      subject: `[ScalePods Deliverability Alert] Score ${healthScore}/100 (${criticalCount} Critical)`,
-      htmlBody,
-    });
-
-    await admin.from('reply_notification_logs').insert({
-      workspace_id: workspaceId,
-      notification_key: dedupKey,
-      category: 'negative',
-      recipient_email: agent.escalation_email,
-      status: sent.delivered ? 'sent' : 'failed',
-      error_message: sent.error || null,
-    });
+      try {
+        const sent = await sendViaWorkspaceInbox({
+          workspaceId,
+          toEmail: notify,
+          subject: `[ScalePods Deliverability ${kind === 'reminder' ? 'Reminder' : 'Alert'}] Score ${input.score}/100 (${critical.length} Critical)`,
+          htmlBody,
+        });
+        ok = Boolean(sent.delivered);
+        err = sent.error || undefined;
+      } catch (e: any) {
+        err = e?.message || 'email_failed';
+      }
+    }
+    await finishAlert(admin, workspaceId, key, ok, err);
+    if (alsoFinish) await finishAlert(admin, workspaceId, alsoFinish, ok, err);
+    outcomes.push({ channel, kind, status: ok ? 'sent' : 'failed', ...(ok ? {} : { error: err }) });
   }
-
-  return { cycle, recommendations: savedRecs };
+  return outcomes;
 }

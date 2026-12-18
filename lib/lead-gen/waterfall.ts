@@ -11,7 +11,7 @@ import {
 } from '@/lib/lead-gen/adapters/apollo';
 import { expandHunterDomainContacts, hunterLeadGenProvider } from '@/lib/lead-gen/adapters/hunter';
 import { mockLeadGenProvider } from '@/lib/lead-gen/adapters/mock';
-import { prospeoLeadGenProvider } from '@/lib/lead-gen/adapters/prospeo';
+import { mapProspeoResultToLead, prospeoLeadGenProvider } from '@/lib/lead-gen/adapters/prospeo';
 import { mapPdlRecordToLead, pdlLeadGenProvider } from '@/lib/lead-gen/adapters/pdl';
 import { sanitizeIcpFilters } from '@/lib/lead-gen/filter-resolver';
 import { postFilterRejection } from '@/lib/lead-gen/post-filters';
@@ -97,7 +97,7 @@ export interface LeadGenStore {
   recordProviderRun(jobId: string, run: ProviderRunTelemetry): Promise<void>;
   completeJob(
     jobId: string,
-    stats: { status: 'completed' | 'partial' | 'failed'; leadsFound: number; duplicatesSkipped: number }
+    stats: { status: 'completed' | 'partial' | 'failed' | 'stopped'; leadsFound: number; duplicatesSkipped: number }
   ): Promise<void>;
 }
 
@@ -291,6 +291,14 @@ export interface RunLeadGenWaterfallOptions {
   circuitBreaker?: LeadGenCircuitBreaker;
   /** When aborted (e.g. the user pressed Stop and the request closed), no further providers are asked. */
   signal?: AbortSignal;
+  /** Checked before each provider; true stops the search (paid searches use the job's stop flag). */
+  shouldStop?: () => Promise<boolean>;
+  /** Called after each provider with every lead found so far, so they can be stored as the search runs. */
+  onProgress?: (p: { leads: NormalizedLead[]; providerId: string; run: ProviderRunTelemetry }) => Promise<void>;
+  /** Resuming: the job already exists. */
+  existingJobId?: string;
+  /** Resuming: leads found before. They count toward the target and are never returned twice. */
+  seedLeads?: NormalizedLead[];
 }
 
 export async function runLeadGenWaterfall(
@@ -306,7 +314,7 @@ export async function runLeadGenWaterfall(
   const canonicalFilters = sanitizeIcpFilters({ ...options.icpFilters, limit: targetCount });
   const previewLinks = buildPreviewLinks(canonicalFilters, 'all');
 
-  const jobId = await store.createJob({
+  const jobId = options.existingJobId || await store.createJob({
     createdBy: options.createdBy,
     icpFilters: (({ pdlScrollToken: _bookmark, ...rest }) => rest)(canonicalFilters) as CanonicalIcpFilters,
     providerOrder: providers.map((p) => p.id),
@@ -321,11 +329,25 @@ export async function runLeadGenWaterfall(
   const providerRuns: ProviderRunTelemetry[] = [];
   let totalDuplicatesSkipped = 0;
   const nextCursors: { pdl?: string | null } = {};
+  let stopped = false;
+
+  for (const seed of options.seedLeads || []) {
+    if (seed.email) seenEmails.add(seed.email.trim().toLowerCase());
+    const li = normalizeLinkedIn(seed.linkedin_url);
+    if (li) seenLinkedIn.add(li);
+    const nd = normalizeNameDomainKey(seed.full_name || '', seed.domain || '');
+    if (nd) seenNameDomain.add(nd);
+    uniqueLeads.push(seed);
+  }
 
   try {
     for (const provider of providers) {
       if (uniqueLeads.length >= targetCount) break;
       if (options.signal?.aborted) break;
+      if (options.shouldStop && (await options.shouldStop().catch(() => false))) {
+        stopped = true;
+        break;
+      }
 
       const needed = targetCount - uniqueLeads.length;
 
@@ -466,6 +488,7 @@ export async function runLeadGenWaterfall(
         latency_ms: latencyMs,
         status: runStatus,
         error_message: res.error || null,
+        total_available: res.totalAvailable ?? null,
         adaptation_note:
           [res.adaptationNote, filteredOut > 0 ? `${filteredOut} left out by your excluded keywords or phone filter` : null]
             .filter(Boolean)
@@ -473,11 +496,16 @@ export async function runLeadGenWaterfall(
       };
       providerRuns.push(run);
       await store.recordProviderRun(jobId, run);
+      if (options.onProgress) {
+        await options.onProgress({ leads: uniqueLeads.slice(), providerId: provider.id, run }).catch(() => {});
+      }
     }
 
-    const finalStatus: 'completed' | 'partial' | 'failed' =
+    const finalStatus: 'completed' | 'partial' | 'failed' | 'stopped' =
       uniqueLeads.length >= targetCount
         ? 'completed'
+        : stopped
+        ? 'stopped'
         : uniqueLeads.length > 0
         ? 'partial'
         : providerRuns.some((r) => r.status === 'error' || r.status === 'rate_limited')
@@ -531,8 +559,12 @@ export async function saveDiscoveredLeads(params: {
   listTag?: string | null;
   /** Campaign {{variable}} name -> Lead Discovery field, added to custom_variables. */
   fieldMap?: Record<string, string> | null;
+  /** New leads the workspace's plan still has room for. Leads past it are not saved. */
+  maxNewLeads?: number | null;
 }): Promise<{
   savedCount: number;
+  /** New leads left out because the plan's lead limit was reached. */
+  skippedLimitCount: number;
   enrolledCount: number;
   skippedPreviewCount: number;
   blockedCount: number;
@@ -543,7 +575,7 @@ export async function saveDiscoveredLeads(params: {
   const fieldMap = sanitizeFieldMap(params.fieldMap);
   const hasFieldMap = Object.keys(fieldMap).length > 0;
   if (leads.length === 0) {
-    return { savedCount: 0, enrolledCount: 0, skippedPreviewCount: 0, blockedCount: 0, skippedOtherCampaignCount: 0, leadIds: [] };
+    return { savedCount: 0, skippedLimitCount: 0, enrolledCount: 0, skippedPreviewCount: 0, blockedCount: 0, skippedOtherCampaignCount: 0, leadIds: [] };
   }
 
   const normalizedForDb = leads.map((l) => {
@@ -606,7 +638,19 @@ export async function saveDiscoveredLeads(params: {
     );
   }
 
-  const toInsert = normalizedForDb.filter((x) => !existingByEmail.has(x.dbEmail));
+  // One row per address, then cut to the room the plan has left.
+  const seenNew = new Set<string>();
+  const newLeads = normalizedForDb.filter((x) => {
+    if (existingByEmail.has(x.dbEmail) || seenNew.has(x.dbEmail)) return false;
+    seenNew.add(x.dbEmail);
+    return true;
+  });
+  const room =
+    params.maxNewLeads === undefined || params.maxNewLeads === null
+      ? newLeads.length
+      : Math.max(0, Math.floor(params.maxNewLeads));
+  const toInsert = newLeads.slice(0, room);
+  const skippedLimitCount = newLeads.length - toInsert.length;
   const insertedIds: string[] = [];
 
   if (toInsert.length > 0) {
@@ -793,6 +837,7 @@ export async function saveDiscoveredLeads(params: {
 
   return {
     savedCount: insertedIds.length,
+    skippedLimitCount,
     enrolledCount,
     skippedPreviewCount: campaignId ? skippedPreviewCount : 0,
     blockedCount,
@@ -907,6 +952,10 @@ export async function enrichPreviewLeads(params: {
   const apolloKey = resolveLeadGenApiKey('apollo', byokOverrides);
   const hunterKey = resolveLeadGenApiKey('hunter', byokOverrides);
   const pdlKey = resolveLeadGenApiKey('pdl', byokOverrides);
+  const prospeoKey = resolveLeadGenApiKey('prospeo', byokOverrides);
+  // Set once Prospeo says the key is bad, credits are gone or it is rate limiting, so the
+  // rest of the batch doesn't keep calling it.
+  let prospeoStopped: string | null = null;
 
   const enrichedLeads: NormalizedLead[] = [];
   const errors: Array<{ lead: string; provider: string; error: string }> = [];
@@ -983,6 +1032,74 @@ export async function enrichPreviewLeads(params: {
     }
 
     return { lead: merged, didEnrich };
+  }
+
+  /**
+   * Prospeo enrich-person (https://prospeo.io/api-docs/enrich-person), by the person_id its
+   * search returned. 1 credit for an email, 10 for a mobile (email included); a repeat within
+   * 90 days is free.
+   */
+  async function runProspeoEnrich(
+    lead: NormalizedLead,
+    reqEmail: boolean,
+    reqPhone: boolean
+  ): Promise<{ lead: NormalizedLead; didEnrich: boolean; credits: number; error?: string; noMatch?: boolean }> {
+    if (!prospeoKey) return { lead, didEnrich: false, credits: 0, error: 'Missing PROSPEO_API_KEY' };
+    if (prospeoStopped) return { lead, didEnrich: false, credits: 0, error: prospeoStopped };
+
+    const personId = asCleanString(lead.reveal_handle || lead.raw_metadata?.reveal_handle || lead.provider_person_id);
+    const data: Record<string, string> = {};
+    if (personId) data.person_id = personId;
+    else {
+      if (lead.linkedin_url) data.linkedin_url = lead.linkedin_url;
+      if (lead.full_name) data.full_name = lead.full_name;
+      if (lead.domain) data.company_website = lead.domain;
+      else if (lead.company) data.company_name = lead.company;
+    }
+    if (!data.person_id && !data.linkedin_url && !(data.full_name && (data.company_website || data.company_name))) {
+      return { lead, didEnrich: false, credits: 0, error: 'Prospeo needs the person id, a LinkedIn URL or a name and company' };
+    }
+
+    const res = await fetchFn('https://api.prospeo.io/enrich-person', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-KEY': prospeoKey },
+      body: JSON.stringify({
+        data,
+        // Asking for a verified email when only a phone is wanted would turn away people with a phone.
+        only_verified_email: reqEmail,
+        enrich_mobile: reqPhone,
+        only_verified_mobile: reqPhone && !reqEmail,
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const json: any = await res.json().catch(() => ({}));
+    const code = String(json?.error_code || '');
+
+    if (res.status === 429) {
+      prospeoStopped = 'Prospeo rate limit (429)';
+      return { lead, didEnrich: false, credits: 0, error: prospeoStopped };
+    }
+    if (code === 'NO_MATCH') return { lead, didEnrich: false, credits: 0, noMatch: true, error: 'Prospeo found no contact' };
+    if (code === 'INSUFFICIENT_CREDITS') {
+      prospeoStopped = 'Prospeo credits used up';
+      return { lead, didEnrich: false, credits: 0, error: prospeoStopped };
+    }
+    if (code === 'INVALID_API_KEY') {
+      prospeoStopped = 'Prospeo API key is invalid';
+      return { lead, didEnrich: false, credits: 0, error: prospeoStopped };
+    }
+    if (!res.ok || json?.error) {
+      return { lead, didEnrich: false, credits: 0, error: `Prospeo error ${code || res.status}` };
+    }
+
+    const mapped = mapProspeoResultToLead({ person: json?.person, company: json?.company });
+    if (!mapped) return { lead, didEnrich: false, credits: 0, noMatch: true, error: 'Prospeo found no contact' };
+    const merged = mergeEnrichedLead(lead, { ...mapped, source_provider: lead.source_provider }, 'prospeo');
+    const gotEmail = Boolean(mapped.email);
+    const gotPhone = Boolean(mapped.phone);
+    const didEnrich = (reqEmail && gotEmail) || (reqPhone && gotPhone);
+    const credits = json?.free_enrichment ? 0 : gotPhone && reqPhone ? 10 : gotEmail ? 1 : 0;
+    return { lead: merged, didEnrich, credits };
   }
 
   for (const rawLead of leads) {
@@ -1239,7 +1356,46 @@ export async function enrichPreviewLeads(params: {
       continue;
     }
 
-    // 3. Apollo reveal via people/match + async poll_only=true phone support
+    // 3. Prospeo leads reveal through Prospeo first; Apollo is the fallback when Prospeo can't.
+    if (provider === 'prospeo') {
+      let current = lead;
+      let unlocked = false;
+      const missingEmail = () => stillNeedsEmail && !(current.email && !current.email.startsWith('preview+'));
+      const missingPhone = () => stillNeedsPhone && !current.phone;
+      if (prospeoKey) {
+        try {
+          const pr = await runProspeoEnrich(lead, stillNeedsEmail, stillNeedsPhone);
+          current = pr.lead;
+          creditsUsed += pr.credits;
+          if (pr.didEnrich) unlocked = true;
+          if (pr.error && !pr.noMatch) errors.push({ lead: lead.full_name, provider: 'prospeo', error: pr.error });
+        } catch (err: any) {
+          errors.push({ lead: lead.full_name, provider: 'prospeo', error: err?.message || 'Prospeo enrich failed' });
+        }
+      }
+      if ((missingEmail() || missingPhone()) && apolloKey) {
+        try {
+          const apolloRes = await runApolloEnrich(current, missingEmail(), missingPhone());
+          current = apolloRes.lead;
+          if (apolloRes.didEnrich) unlocked = true;
+          else if (apolloRes.error) errors.push({ lead: lead.full_name, provider: 'apollo', error: apolloRes.error });
+        } catch (err: any) {
+          errors.push({ lead: lead.full_name, provider: 'apollo', error: err?.message || 'Apollo enrich failed' });
+        }
+      }
+      if (unlocked) enrichedCount += 1;
+      if (!unlocked && !errors.some((e) => e.lead === lead.full_name)) {
+        errors.push({
+          lead: lead.full_name,
+          provider: prospeoKey ? 'prospeo' : 'apollo',
+          error: prospeoKey ? 'Prospeo found no contact' : 'Missing PROSPEO_API_KEY',
+        });
+      }
+      enrichedLeads.push(current);
+      continue;
+    }
+
+    // 4. Apollo reveal via people/match + async poll_only=true phone support
     if (provider === 'apollo' || (apolloKey && provider !== 'pdl')) {
       try {
         const apolloRes = await runApolloEnrich(lead, stillNeedsEmail, stillNeedsPhone);
@@ -1255,7 +1411,7 @@ export async function enrichPreviewLeads(params: {
       continue;
     }
 
-    // 4. Unmasked / Paid PDL enrich
+    // 5. Unmasked / Paid PDL enrich
     const hasValidPdlMinimum =
       Boolean(lead.linkedin_url) ||
       (Boolean(lead.first_name) &&

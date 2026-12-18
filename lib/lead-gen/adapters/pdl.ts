@@ -15,6 +15,7 @@ import type {
   NormalizedLead,
   ProviderSearchResult,
 } from '@/lib/lead-gen/types';
+import { readProviderTotal } from '@/lib/lead-gen/types';
 
 export function mapPdlRecordToLead(
   r: Record<string, any>,
@@ -326,7 +327,7 @@ export const pdlLeadGenProvider: LeadGenProvider = {
         typeof payload?.scroll_token === 'string' && payload.scroll_token && records.length > 0
           ? payload.scroll_token
           : null;
-      return { leads, rawStatus: res.status, nextCursor };
+      return { leads, rawStatus: res.status, nextCursor, totalAvailable: readProviderTotal(payload?.total) };
     } catch (err: any) {
       return {
         leads: [],

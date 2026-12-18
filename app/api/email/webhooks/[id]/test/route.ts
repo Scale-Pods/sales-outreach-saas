@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
+import { createAdminClient } from '@/lib/email/supabase/admin';
 import {
   getActiveWorkspace,
   handleWorkspaceError,
@@ -35,7 +36,7 @@ export async function POST(
     );
     if (!guard.authorized) return guard.response;
 
-    const { data: webhook, error: fetchErr } = await supabase
+    const { data: webhook, error: fetchErr } = await createAdminClient()
       .from('webhooks')
       .select('*')
       .eq('id', params.id)
@@ -53,7 +54,7 @@ export async function POST(
       timestamp: Date.now(),
     };
 
-    const delivery = await deliverWebhook(webhook as WebhookRecord, 'ping', testPayload);
+    const delivery = await deliverWebhook(webhook as WebhookRecord, 'ping', testPayload, { retry: false });
 
     return NextResponse.json({
       success: delivery.success,
