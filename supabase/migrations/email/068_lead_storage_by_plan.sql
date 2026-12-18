@@ -42,7 +42,7 @@ create trigger trg_campaign_leads_mark_left
   for each statement
   execute function public.leads_mark_left_campaign();
 
--- Remove up to p_limit leads that are in no campaign, have no deal, task, conversation or
+-- Remove up to p_limit leads that are in no campaign or lead list, have no deal, task, conversation or
 -- call, and have not been in a campaign since before p_stale_before. The checks and the
 -- delete are one statement, so a lead added to a campaign meanwhile is never removed.
 -- Returns how many were removed.
@@ -64,7 +64,6 @@ begin
      where l.workspace_id = p_workspace_id
        and coalesce(l.left_campaign_at, l.created_at) < p_stale_before
        and not exists (select 1 from public.campaign_leads cl where cl.lead_id = l.id)
-     and not exists (select 1 from public.lead_list_members lm where lm.lead_id = l.id)
        and not exists (select 1 from public.lead_list_members lm where lm.lead_id = l.id)
        and not exists (select 1 from public.crm_deals d where d.lead_id = l.id)
        and not exists (select 1 from public.crm_tasks t where t.lead_id = l.id)

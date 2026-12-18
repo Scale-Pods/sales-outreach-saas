@@ -22,4 +22,12 @@ where to_regclass('public.idx_crm_tasks_lead_id') is null
 union all
 select 'signed-in users can run lead_cleanup_delete'
 where to_regprocedure('public.lead_cleanup_delete(uuid,timestamptz,integer)') is not null
-  and has_function_privilege('authenticated', 'public.lead_cleanup_delete(uuid,timestamptz,integer)', 'execute');
+  and has_function_privilege('authenticated', 'public.lead_cleanup_delete(uuid,timestamptz,integer)', 'execute')
+union all
+select 'lead_cleanup_delete does not keep leads in a list (run the latest 068)'
+where to_regprocedure('public.lead_cleanup_delete(uuid,timestamptz,integer)') is not null
+  and pg_get_functiondef(to_regprocedure('public.lead_cleanup_delete(uuid,timestamptz,integer)')) not ilike '%lead_list_members%'
+union all
+select 'lead_cleanup_summary does not keep leads in a list (run the latest 068)'
+where to_regprocedure('public.lead_cleanup_summary(uuid,timestamptz)') is not null
+  and pg_get_functiondef(to_regprocedure('public.lead_cleanup_summary(uuid,timestamptz)')) not ilike '%lead_list_members%';
