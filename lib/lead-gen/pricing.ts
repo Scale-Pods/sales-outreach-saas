@@ -66,11 +66,11 @@ export const PROVIDER_PRICING: Record<LeadGenProviderId, ProviderPricingConfig> 
     emailCostPerLead: 1,
     phoneCostPerLead: 10,
     emailAndPhoneCostPerLead: 10,
-    previewCostLabel: '1 cr / page of 25',
+    previewCostLabel: 'No free preview (1 cr / page of 25)',
     emailCostLabel: '1 cr / email (enrich)',
     phoneCostLabel: '10 cr / mobile (enrich)',
     notes:
-      'People Search costs 1 credit per page of up to 25 people (repeat searches within 30 days are free). Emails and mobiles are masked until enriched.',
+      'No free preview: People Search costs 1 Prospeo credit per page of up to 25 people, even in Preview mode (a search that finds no one, or repeats one from the last 30 days, is free). Emails and mobiles are masked until enriched.',
   },
   mock: {
     id: 'mock',
@@ -213,4 +213,51 @@ export function estimateRunCredits(
     skipped,
     used,
   };
+}
+
+/** Prospeo /search-person returns up to 25 people per page and bills 1 credit per page that finds anyone. */
+const PROSPEO_PAGE_SIZE = 25;
+/** The Prospeo adapter's own ceiling (8 pages, 200 people). */
+const PROSPEO_MAX_PAGES = 8;
+
+export interface ProviderSearchFee {
+  provider: LeadGenProviderId;
+  /** Most credits the search can use from the provider account itself (not app credits). */
+  maxProviderCredits: number;
+  /** Plain-language line for the Lead Discovery form. */
+  note: string;
+}
+
+/**
+ * Providers with no free preview bill their own account just for searching, in every reveal mode,
+ * Preview included. Those fees are not app credits, so `estimateRunCredits` leaves them out; this
+ * lists them so the form can say so. PDL is skipped in Preview, so it is only listed for paid modes.
+ */
+export function providerSearchFees(
+  providers: LeadGenProviderId[],
+  mode: RevealMode,
+  count: number
+): ProviderSearchFee[] {
+  const n = Math.max(1, Math.floor(Number.isFinite(count) ? count : 1));
+  const fees: ProviderSearchFee[] = [];
+  for (const id of Array.from(new Set(providers))) {
+    const cfg = PROVIDER_PRICING[id];
+    if (!cfg || cfg.freePreviewSupported) continue;
+    if (id === 'prospeo') {
+      const pages = Math.min(PROSPEO_MAX_PAGES, Math.ceil(Math.min(n, PROSPEO_PAGE_SIZE * PROSPEO_MAX_PAGES) / PROSPEO_PAGE_SIZE));
+      fees.push({
+        provider: id,
+        maxProviderCredits: pages,
+        note: `Prospeo has no free preview, so this search uses up to ${pages} Prospeo credit${pages === 1 ? '' : 's'} (1 per page of 25 people) from your Prospeo account, even in Preview. Repeating a search within 30 days is free.`,
+      });
+    } else if (id === 'pdl') {
+      if (mode === 'preview') continue; // skipped by the waterfall's 0-credit preview guard
+      fees.push({
+        provider: id,
+        maxProviderCredits: n,
+        note: `People Data Labs has no free preview, so this search uses up to ${n} PDL credit${n === 1 ? '' : 's'} (1 per person returned) from your PDL account.`,
+      });
+    }
+  }
+  return fees;
 }

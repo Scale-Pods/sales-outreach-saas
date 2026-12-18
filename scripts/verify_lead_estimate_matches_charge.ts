@@ -1,4 +1,4 @@
-import { estimateRunCredits } from '../lib/lead-gen/pricing';
+import { estimateRunCredits, providerSearchFees } from '../lib/lead-gen/pricing';
 import { leadRevealCredits } from '../lib/lead-gen/credit-charge';
 import type { LeadGenProviderId, NormalizedLead, RevealMode } from '../lib/lead-gen/types';
 
@@ -78,6 +78,22 @@ for (const provider of PROVIDERS) {
   console.log(`[${okPhone ? 'PASS' : 'FAIL'}] prospeo phone after a known email charged ${phoneAfterEmail}`);
   if (!okEmail) failed++;
   if (!okPhone) failed++;
+}
+
+// Providers with no free preview must be named on the form, Preview included (Prospeo bills each search page).
+{
+  const check = (label: string, ok: boolean) => {
+    console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}`);
+    if (!ok) failed++;
+  };
+  const pv = providerSearchFees(['apollo', 'hunter', 'pdl', 'prospeo'], 'preview', 10);
+  check('preview lists Prospeo only (PDL is skipped, Apollo/Hunter are free)', pv.length === 1 && pv[0].provider === 'prospeo');
+  check('10 leads = 1 Prospeo page', pv[0]?.maxProviderCredits === 1);
+  check('60 leads = 3 Prospeo pages', providerSearchFees(['prospeo'], 'preview', 60)[0]?.maxProviderCredits === 3);
+  check('Prospeo pages cap at 8', providerSearchFees(['prospeo'], 'email_only', 500)[0]?.maxProviderCredits === 8);
+  const em = providerSearchFees(['pdl', 'prospeo'], 'email_only', 5).map((f) => f.provider).join(',');
+  check('paid modes list PDL and Prospeo', em === 'pdl,prospeo');
+  check('free-preview providers list nothing', providerSearchFees(['apollo', 'hunter', 'mock'], 'preview', 10).length === 0);
 }
 
 if (failed > 0) {
