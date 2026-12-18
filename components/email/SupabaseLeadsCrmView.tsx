@@ -103,7 +103,7 @@ export function SupabaseLeadsCrmView() {
   const [toast, setToast] = useState<string | null>(null);
   const [cleanupNotice, setCleanupNotice] = useState<{ due: number; removeOn: string; retentionDays: number } | null>(null);
 
-  // Leads not in a campaign that the plan's storage period is about to remove.
+  // Leads not in a campaign or list that the plan's storage period is about to remove.
   useEffect(() => {
     let cancelled = false;
     fetch('/api/email/leads/cleanup-notice')
@@ -489,10 +489,10 @@ export function SupabaseLeadsCrmView() {
           <div className="p-3 rounded-lg bg-warning/10 border border-warning/30 text-xs text-fg flex items-start gap-2">
             <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
             <span>
-              {cleanupNotice.due.toLocaleString()} {cleanupNotice.due === 1 ? 'lead that isn\'t' : 'leads that aren\'t'} in a campaign
+              {cleanupNotice.due.toLocaleString()} {cleanupNotice.due === 1 ? 'lead that isn\'t' : 'leads that aren\'t'} in a campaign or list
               will be removed on{' '}
               {new Date(cleanupNotice.removeOn).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}. Your plan
-              keeps leads outside a campaign for {cleanupNotice.retentionDays} days. Add them to a campaign to keep them. Leads
+              keeps leads outside a campaign or list for {cleanupNotice.retentionDays} days. Add them to a campaign or a list to keep them. Leads
               with a deal, a task, a conversation or a call are always kept.
             </span>
           </div>

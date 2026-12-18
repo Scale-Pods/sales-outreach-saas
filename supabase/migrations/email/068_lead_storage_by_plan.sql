@@ -1,6 +1,6 @@
 -- 068: Lead storage by plan.
--- Leads in a campaign are kept. A lead that is in no campaign is kept for the plan's
--- retention period (counted from when it was added or last left a campaign), then the
+-- Leads in a campaign or a lead list are kept. A lead that is in neither is kept for the
+-- plan's retention period (counted from when it was added or last left a campaign), then the
 -- cleanup job removes it after notifying the workspace. Leads with a CRM deal or task, any
 -- email conversation or a call record are never removed by the job.
 -- Safe to run more than once.
@@ -64,6 +64,8 @@ begin
      where l.workspace_id = p_workspace_id
        and coalesce(l.left_campaign_at, l.created_at) < p_stale_before
        and not exists (select 1 from public.campaign_leads cl where cl.lead_id = l.id)
+     and not exists (select 1 from public.lead_list_members lm where lm.lead_id = l.id)
+       and not exists (select 1 from public.lead_list_members lm where lm.lead_id = l.id)
        and not exists (select 1 from public.crm_deals d where d.lead_id = l.id)
        and not exists (select 1 from public.crm_tasks t where t.lead_id = l.id)
        and not exists (select 1 from public.messages m where m.lead_id = l.id)
@@ -97,6 +99,7 @@ as $$
    where l.workspace_id = p_workspace_id
      and coalesce(l.left_campaign_at, l.created_at) < p_stale_before
      and not exists (select 1 from public.campaign_leads cl where cl.lead_id = l.id)
+     and not exists (select 1 from public.lead_list_members lm where lm.lead_id = l.id)
      and not exists (select 1 from public.crm_deals d where d.lead_id = l.id)
      and not exists (select 1 from public.crm_tasks t where t.lead_id = l.id)
      and not exists (select 1 from public.messages m where m.lead_id = l.id)

@@ -1,6 +1,6 @@
 /**
- * Lead storage by plan. Leads in a campaign are kept. A lead that is in no campaign is
- * kept for the plan's retention period, counted from when it was added or last left a
+ * Lead storage by plan. Leads in a campaign or a lead list are kept. A lead that is in
+ * neither is kept for the plan's retention period, counted from when it was added or last left a
  * campaign (leads.left_campaign_at, migration 068). Leads with a deal, a task, an email
  * conversation or a call are always kept.
  *
@@ -95,11 +95,11 @@ export function buildLeadCleanupNoticeEmail(p: {
   const n = p.due.toLocaleString('en-US');
   const leadWord = p.due === 1 ? 'lead' : 'leads';
   const date = formatNoticeDate(p.removeOn);
-  const subject = `${n} ${leadWord} not in a campaign will be removed on ${date}`;
+  const subject = `${n} ${leadWord} not in a campaign or list will be removed on ${date}`;
   const lines = [
-    `${n} ${leadWord} in your ScalePods workspace ${p.due === 1 ? 'is' : 'are'} not in any campaign and will be removed on ${date}.`,
-    `Your ${p.planName} plan keeps leads that aren't in a campaign for ${p.retentionDays} days after they were added or left a campaign.`,
-    `To keep them, add them to a campaign before ${date}. Leads with a deal, a task, an email conversation or a call are always kept.`,
+    `${n} ${leadWord} in your ScalePods workspace ${p.due === 1 ? 'is' : 'are'} not in any campaign or list and will be removed on ${date}.`,
+    `Your ${p.planName} plan keeps leads that aren't in a campaign or list for ${p.retentionDays} days after they were added or left a campaign.`,
+    `To keep them, add them to a campaign or a list before ${date}. Leads with a deal, a task, an email conversation or a call are always kept.`,
     `Open your leads: ${p.leadsUrl}`,
   ];
   const text = lines.join('\n\n');
