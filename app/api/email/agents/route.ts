@@ -9,6 +9,7 @@ import {
   DEFAULT_AGENT_AUDIENCE_SETTINGS,
   normalizeAndValidateExcludedDomains,
 } from '@/lib/email/agent-audience';
+import { checkLegacyGuidanceLength, parseReplyAgentSettingsPatch } from '@/lib/email/reply-agent-settings';
 
 export const dynamic = 'force-dynamic';
 
@@ -196,6 +197,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const legacyLengthError = checkLegacyGuidanceLength(body);
+    if (legacyLengthError) {
+      return NextResponse.json({ success: false, error: legacyLengthError }, { status: 400 });
+    }
+    const settingsParsed = parseReplyAgentSettingsPatch(body);
+    if (!settingsParsed.ok) {
+      return NextResponse.json({ success: false, error: settingsParsed.error }, { status: 400 });
+    }
+
     const conflict = await findOverlappingActiveReplyAgent(supabase as any, {
       workspaceId: workspace.id,
       agentType,
@@ -264,9 +274,24 @@ export async function POST(request: NextRequest) {
 
     let { data: created, error } = await supabase
       .from('workspace_agents')
-      .insert({ ...baseInsert, ...audienceFields })
+      .insert({ ...baseInsert, ...audienceFields, ...settingsParsed.value })
       .select('*')
       .single();
+
+    if (
+      Object.keys(settingsParsed.value).length > 0 &&
+      error &&
+      (error.code === '42703' || error.code === 'PGRST204' || /column/i.test(error.message || ''))
+    ) {
+      // Writing settings columns not there yet (066 not applied): create with the rest.
+      const retry = await supabase
+        .from('workspace_agents')
+        .insert({ ...baseInsert, ...audienceFields })
+        .select('*')
+        .single();
+      created = retry.data;
+      error = retry.error;
+    }
 
     if (error && (error.code === '42703' || error.code === 'PGRST204' || /column/i.test(error.message || ''))) {
       const retry = await supabase.from('workspace_agents').insert(baseInsert).select('*').single();

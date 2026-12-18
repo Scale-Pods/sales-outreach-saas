@@ -43,6 +43,14 @@ import {
 import { emailLlmFetch } from '@/lib/email/ai-budget';
 import { buildThreadHistoryForPrompt, cleanMessageForPrompt } from './ai-context';
 import { selectKnowledgeBase } from './kb-retrieval';
+import {
+  buildWritingSettingsPrompt,
+  businessDaySendTime,
+  isBusinessDay,
+  replyAgeMs,
+  replyLengthMaxTokens,
+  resolveBusinessTimezone,
+} from './reply-agent-settings';
 
 export interface ReplyAgentRecord {
   id: string;
@@ -71,6 +79,31 @@ export interface ReplyAgentRecord {
   excluded_domains?: string[] | null;
   skip_crm_statuses?: string[] | null;
   daily_ai_run_cap?: number | null;
+  tone_preset?: string | null;
+  reply_length?: string | null;
+  clarification_guidance?: string | null;
+  handover_guidance?: string | null;
+  business_days_only?: boolean | null;
+  business_timezone?: string | null;
+}
+
+/**
+ * Time zone for the business-days rule: the agent's own setting, else the campaign's.
+ * Only looks the campaign up when the rule is on and the agent has no zone of its own.
+ */
+async function resolveAgentBusinessTimezone(
+  admin: ReturnType<typeof createAdminClient>,
+  agent: Pick<ReplyAgentRecord, 'business_days_only' | 'business_timezone'> | null | undefined,
+  campaignId: string | null | undefined
+): Promise<string> {
+  if (!agent?.business_days_only) return 'UTC';
+  if (agent.business_timezone) return resolveBusinessTimezone(agent.business_timezone, null);
+  let campaignTz: string | null = null;
+  if (campaignId) {
+    const { data } = await admin.from('campaigns').select('timezone').eq('id', campaignId).maybeSingle();
+    campaignTz = ((data as { timezone?: string | null } | null)?.timezone as string) || null;
+  }
+  return resolveBusinessTimezone(null, campaignTz);
 }
 
 export const DEFAULT_REPLY_DRAFT_MODEL = 'gpt-6-luna';
@@ -1386,8 +1419,7 @@ Your job is to draft a concise, accurate, human-sounding email reply grounded ST
 ${kbContext || '(No knowledge base documents uploaded.)'}
 
 === AGENT SETTINGS & CONSTRAINTS ===
-- Tone Instructions: ${agent.tone_instructions || 'Concise, helpful, executive B2B tone (2-4 sentences).'}
-- Custom Constraints: ${agent.custom_constraints || 'Never invent pricing, SLA, or unverified product claims. Never include bracketed placeholders like [Your Name].'}
+${buildWritingSettingsPrompt(agent)}
 - Calendar Link: ${agent.calendar_link || 'None configured'}
 - Greeting & Sign-off (MANDATORY):
   - Match the prospect's language (if the prospect writes in Spanish, Hindi, etc., write the ENTIRE reply including greeting and sign-off in that language).
@@ -1431,6 +1463,7 @@ ${promptInbound}
   let promptTokens = 0;
   let completionTokens = 0;
   let modelUsed = candidates[0];
+  const maxReplyTokens = replyLengthMaxTokens(agent.reply_length);
 
   for (let i = 0; i < candidates.length; i++) {
     const m = candidates[i];
@@ -1444,10 +1477,10 @@ ${promptInbound}
     };
     if (isGpt6) {
       payload.reasoning_effort = 'none';
-      payload.max_completion_tokens = 600;
+      payload.max_completion_tokens = maxReplyTokens;
     } else {
       payload.temperature = 0.2;
-      payload.max_tokens = 600;
+      payload.max_tokens = maxReplyTokens;
     }
 
     const res = await emailLlmFetch({ feature: 'email.reply_agent', workspaceId: input.workspaceId })('https://api.openai.com/v1/chat/completions', {
@@ -1514,17 +1547,27 @@ ${promptInbound}
     1,
     Number(agent.max_reply_age_hours ?? process.env.REPLY_AUTOMATION_MAX_AGE_HOURS ?? 24) || 24
   );
+  const businessDaysOnly = agent.mode === 'autopilot' && Boolean(agent.business_days_only);
+  const businessTz = businessDaysOnly
+    ? await resolveAgentBusinessTimezone(admin, agent, input.campaignId)
+    : 'UTC';
   const inboundTs = input.inboundReceivedAt ? new Date(input.inboundReceivedAt).getTime() : NaN;
   const exceededAgeGate =
-    Number.isFinite(inboundTs) && Date.now() - inboundTs > agentMaxAgeHours * 3_600_000;
+    Number.isFinite(inboundTs) &&
+    replyAgeMs(inboundTs, Date.now(), { businessDaysOnly, timeZone: businessTz }) >
+      agentMaxAgeHours * 3_600_000;
   const lowConfidenceDowngrade = agent.mode === 'autopilot' && triage.confidence < 0.8;
   const canAutoSend =
     agent.mode === 'autopilot' && triage.confidence >= 0.8 && !exceededAgeGate;
   const delayMins = Math.max(0, Number(agent.reply_delay_minutes || 0));
-  const shouldScheduleLater = canAutoSend && delayMins > 0;
-  const scheduledSendAt = shouldScheduleLater
-    ? new Date(Date.now() + delayMins * 60_000).toISOString()
-    : null;
+  // "Business days only": a send that would land on a Saturday or Sunday waits for Monday morning.
+  const plannedSend = businessDaySendTime(new Date(Date.now() + delayMins * 60_000), {
+    businessDaysOnly,
+    timeZone: businessTz,
+  });
+  const heldForBusinessDay = canAutoSend && plannedSend.moved;
+  const shouldScheduleLater = canAutoSend && (delayMins > 0 || plannedSend.moved);
+  const scheduledSendAt = shouldScheduleLater ? plannedSend.at.toISOString() : null;
 
   const savedDraft = await insertAiDraftSafe({
     workspace_id: input.workspaceId,
@@ -1587,6 +1630,8 @@ ${promptInbound}
     summary:
       (outcome === 'auto_replied'
         ? `Auto-replied (${triage.classifier_model} -> ${modelUsed}, conf=${triage.confidence.toFixed(2)})`
+        : heldForBusinessDay
+        ? `Scheduled autopilot reply for the next business day (${scheduledSendAt}, ${businessTz})`
         : shouldScheduleLater
         ? `Scheduled autopilot reply in ${delayMins}m (${scheduledSendAt})`
         : exceededAgeGate
@@ -1775,6 +1820,23 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
         : Promise.resolve({ data: null }),
     ]);
 
+    // Business days only: a send that comes due on a weekend (the setting was switched on
+    // after it was scheduled, or the delay ran into Saturday) waits for Monday morning.
+    const agentBusinessDays = Boolean((agentRow as any)?.business_days_only) && (agentRow as any)?.mode === 'autopilot';
+    const dispatchTz = agentBusinessDays
+      ? await resolveAgentBusinessTimezone(admin, agentRow as any, (clForAudience as any)?.campaign_id)
+      : 'UTC';
+    if (agentBusinessDays && !isBusinessDay(new Date(), dispatchTz)) {
+      const next = businessDaySendTime(new Date(), { businessDaysOnly: true, timeZone: dispatchTz });
+      await admin
+        .from('ai_reply_drafts')
+        .update({ status: 'scheduled', scheduled_send_at: next.at.toISOString() })
+        .eq('id', draft.id)
+        .eq('status', 'approved');
+      stats.processed--;
+      continue;
+    }
+
     if (agentRow) {
       const leadRaw = Array.isArray((clForAudience as any)?.leads)
         ? (clForAudience as any).leads[0]
@@ -1810,7 +1872,11 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
     const latestInboundMs = latestInbound?.received_at
       ? new Date(latestInbound.received_at).getTime()
       : NaN;
-    if (Number.isFinite(latestInboundMs) && Date.now() - latestInboundMs > maxReplyAgeHours * 3_600_000) {
+    if (
+      Number.isFinite(latestInboundMs) &&
+      replyAgeMs(latestInboundMs, Date.now(), { businessDaysOnly: agentBusinessDays, timeZone: dispatchTz }) >
+        maxReplyAgeHours * 3_600_000
+    ) {
       await admin.from('ai_reply_drafts').update({ status: 'cancelled' }).eq('id', draft.id);
       await logAgentRun({
         workspaceId: draft.workspace_id,

@@ -10,6 +10,7 @@ import {
   AgentAudiencePatchSchema,
   normalizeAndValidateExcludedDomains,
 } from '@/lib/email/agent-audience';
+import { checkLegacyGuidanceLength, parseReplyAgentSettingsPatch } from '@/lib/email/reply-agent-settings';
 
 export const dynamic = 'force-dynamic';
 
@@ -145,7 +146,22 @@ export async function PATCH(
     }
     const workspace = await getActiveWorkspace(supabase, user);
     const agentId = (await context.params).id;
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ success: false, error: 'Invalid request body' }, { status: 400 });
+    }
+
+    const legacyLengthError = checkLegacyGuidanceLength(body);
+    if (legacyLengthError) {
+      return NextResponse.json({ success: false, error: legacyLengthError }, { status: 400 });
+    }
+    const settingsParsed = parseReplyAgentSettingsPatch(body);
+    if (!settingsParsed.ok) {
+      return NextResponse.json({ success: false, error: settingsParsed.error }, { status: 400 });
+    }
+    // Tone, length, guidance and business days (migration 066). Saved separately so an
+    // older database without those columns still saves everything else.
+    const settingsUpdates = settingsParsed.value;
 
     const updates: Record<string, any> = {
       updated_at: new Date().toISOString(),
@@ -287,13 +303,29 @@ export async function PATCH(
       );
     }
 
+    const hasSettings = Object.keys(settingsUpdates).length > 0;
+    let settingsSaved = hasSettings;
     let { data: updated, error } = await supabase
       .from('workspace_agents')
-      .update({ ...updates, ...audienceUpdates })
+      .update({ ...updates, ...audienceUpdates, ...settingsUpdates })
       .eq('id', agentId)
       .eq('workspace_id', workspace.id)
       .select('*')
       .maybeSingle();
+
+    if (hasSettings && error && (error.code === '42703' || error.code === 'PGRST204' || /column/i.test(error.message || ''))) {
+      // Writing settings columns not there yet (066 not applied): save the rest.
+      settingsSaved = false;
+      const retry = await supabase
+        .from('workspace_agents')
+        .update({ ...updates, ...audienceUpdates })
+        .eq('id', agentId)
+        .eq('workspace_id', workspace.id)
+        .select('*')
+        .maybeSingle();
+      updated = retry.data;
+      error = retry.error;
+    }
 
     if (error && (error.code === '42703' || error.code === 'PGRST204' || /column/i.test(error.message || ''))) {
       const retry = await supabase
@@ -314,7 +346,16 @@ export async function PATCH(
       return NextResponse.json({ success: false, error: 'Agent not found' }, { status: 404 });
     }
 
-    return NextResponse.json({ success: true, agent: updated });
+    return NextResponse.json({
+      success: true,
+      agent: updated,
+      ...(hasSettings && !settingsSaved
+        ? {
+            warning:
+              'Saved, except tone, length, guidance and business days: those need a database update first.',
+          }
+        : {}),
+    });
   } catch (err: any) {
     console.error('PATCH /api/agents/[id] error:', err);
     return safeApiError(err, { service: 'agents:[id]', action: 'handler_error', fallbackMessage: 'Failed updating agent', request });

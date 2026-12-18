@@ -46,7 +46,15 @@ import {
   DialogDescription,
   DialogFooter,
   Select,
+  TimezonePicker,
 } from '@/components/email/ui';
+import {
+  GUIDANCE_MAX_CHARS,
+  LENGTH_OPTIONS,
+  TONE_OPTIONS,
+  normalizeReplyLength,
+  normalizeTonePreset,
+} from '@/lib/email/reply-agent-settings';
 import {
   ScalePodsOrbitalLoader,
   ScalePodsSignalRadar,
@@ -73,6 +81,12 @@ interface AgentSummary {
   custom_constraints: string | null;
   escalation_email: string | null;
   escalation_triggers: string[];
+  tone_preset?: string | null;
+  reply_length?: string | null;
+  clarification_guidance?: string | null;
+  handover_guidance?: string | null;
+  business_days_only?: boolean | null;
+  business_timezone?: string | null;
   audience?: 'campaign_leads' | 'lead_base';
   reply_only_in_our_threads?: boolean;
   excluded_domains?: string[];
@@ -514,6 +528,16 @@ export function SupabaseAgentsView() {
           calendar_link: editingAgent.calendar_link,
           tone_instructions: editingAgent.tone_instructions,
           custom_constraints: editingAgent.custom_constraints,
+          ...(editingAgent.agent_type === 'reply_agent'
+            ? {
+                tone_preset: normalizeTonePreset(editingAgent.tone_preset),
+                reply_length: normalizeReplyLength(editingAgent.reply_length),
+                clarification_guidance: editingAgent.clarification_guidance ?? null,
+                handover_guidance: editingAgent.handover_guidance ?? null,
+                business_days_only: Boolean(editingAgent.business_days_only),
+                business_timezone: editingAgent.business_timezone || null,
+              }
+            : {}),
           escalation_email: editingAgent.escalation_email,
           escalation_triggers: editingAgent.escalation_triggers,
           audience: editingAgent.audience || 'campaign_leads',
@@ -528,7 +552,8 @@ export function SupabaseAgentsView() {
       if (data.success) {
         setEditingAgent(data.agent);
         await loadAgentsAndCampaigns();
-        showToast('success', 'Agent configuration saved');
+        if (data.warning) showToast('error', data.warning);
+        else showToast('success', 'Agent configuration saved');
       } else {
         showToast('error', data.error || 'Failed saving agent');
       }
@@ -1189,7 +1214,177 @@ export function SupabaseAgentsView() {
                       </div>
                     </button>
                   </div>
+                  {editingAgent.mode === 'autopilot' && (
+                    <div className="pt-1 space-y-2">
+                      <ToggleRow
+                        label="Reply on business days only"
+                        description="Replies that would go out on a Saturday or Sunday wait until Monday, between 9:00 and 9:45 in the morning."
+                        checked={Boolean(editingAgent.business_days_only)}
+                        onChange={(val) => setEditingAgent({ ...editingAgent, business_days_only: val })}
+                      />
+                      {editingAgent.business_days_only && (
+                        <div>
+                          <label className="flex items-center gap-1 text-[11px] font-medium text-fg-3 mb-1">
+                            Time zone for business days
+                            <InfoTooltip
+                              label="About the business days time zone"
+                              content="Which time zone decides when the weekend starts and ends. Leave it on the campaign's time zone to follow each campaign's own setting."
+                            />
+                          </label>
+                          {editingAgent.business_timezone ? (
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 min-w-0">
+                                <TimezonePicker
+                                  value={editingAgent.business_timezone}
+                                  onValueChange={(tz) => setEditingAgent({ ...editingAgent, business_timezone: tz })}
+                                  ariaLabel="Time zone for business days"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setEditingAgent({ ...editingAgent, business_timezone: null })}
+                                className="text-[11px] text-brand hover:underline shrink-0"
+                              >
+                                Use campaign&apos;s
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg-2">
+                              <span>Each campaign&apos;s own time zone</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditingAgent({
+                                    ...editingAgent,
+                                    business_timezone:
+                                      Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+                                  })
+                                }
+                                className="text-[11px] text-brand hover:underline shrink-0"
+                              >
+                                Pick one time zone
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </section>
+
+                {/* How the agent writes: tone, length and guidance */}
+                {editingAgent.agent_type === 'reply_agent' && (
+                  <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                    <div className="text-xs font-semibold text-fg flex items-center gap-2">
+                      <Sparkles className="w-3.5 h-3.5 text-brand" />
+                      How the agent writes
+                    </div>
+                    <div>
+                      <div className="text-[11px] font-medium text-fg-3 mb-1.5">Tone</div>
+                      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Tone">
+                        {TONE_OPTIONS.map((opt) => {
+                          const active = normalizeTonePreset(editingAgent.tone_preset) === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              title={opt.hint}
+                              onClick={() => setEditingAgent({ ...editingAgent, tone_preset: opt.id })}
+                              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${
+                                active
+                                  ? 'bg-brand/15 border-brand/40 text-brand'
+                                  : 'bg-surface-2 border-tint/[0.08] text-fg-3 hover:border-tint/[0.16]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="text-[11px] text-fg-3 mt-1">
+                        {TONE_OPTIONS.find((o) => o.id === normalizeTonePreset(editingAgent.tone_preset))?.hint}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] font-medium text-fg-3 mb-1.5">Length</div>
+                      <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Reply length">
+                        {LENGTH_OPTIONS.map((opt) => {
+                          const active = normalizeReplyLength(editingAgent.reply_length) === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              onClick={() => setEditingAgent({ ...editingAgent, reply_length: opt.id })}
+                              className={`p-2 rounded-lg border text-left transition-colors ${
+                                active
+                                  ? 'bg-brand/15 border-brand/40 text-fg'
+                                  : 'bg-surface-2 border-tint/[0.08] text-fg-3 hover:border-tint/[0.16]'
+                              }`}
+                            >
+                              <div className="text-[11px] font-semibold">{opt.label}</div>
+                              <div className="text-[10px] text-fg-3 mt-0.5">{opt.hint}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    {(
+                      [
+                        {
+                          key: 'tone_instructions',
+                          label: 'Style',
+                          help: 'Words to use or avoid, how formal to be, how to sign off.',
+                          placeholder: 'e.g. Use first names. Avoid the word "synergy". Mention our 14-day free trial when it fits.',
+                        },
+                        {
+                          key: 'clarification_guidance',
+                          label: 'When to ask a question back',
+                          help: 'When the agent should ask the prospect something instead of answering straight away.',
+                          placeholder: 'e.g. If they ask about pricing without saying their team size, ask how many seats they need.',
+                        },
+                        {
+                          key: 'handover_guidance',
+                          label: 'When to hand over to you',
+                          help: 'Situations where the agent stops and flags the reply for a person. These reach your escalation email when "Needs Human Handoff" is ticked.',
+                          placeholder: 'e.g. Hand over anything about contracts, refunds, or deals above 50 seats.',
+                        },
+                        {
+                          key: 'custom_constraints',
+                          label: 'Other rules',
+                          help: 'Anything else the agent must always or never do.',
+                          placeholder: 'e.g. Never promise delivery dates. Never quote prices that are not in the knowledge base.',
+                        },
+                      ] as const
+                    ).map((field) => {
+                      const value = (editingAgent[field.key] as string | null | undefined) || '';
+                      return (
+                        <div key={field.key}>
+                          <label className="flex items-center gap-1 text-[11px] font-medium text-fg-3 mb-1">
+                            {field.label}
+                            <InfoTooltip label={`About ${field.label}`} content={field.help} />
+                          </label>
+                          <textarea
+                            rows={2}
+                            maxLength={GUIDANCE_MAX_CHARS}
+                            placeholder={field.placeholder}
+                            value={value}
+                            onChange={(e) => setEditingAgent({ ...editingAgent, [field.key]: e.target.value })}
+                            className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand resize-y"
+                          />
+                          {value.length > GUIDANCE_MAX_CHARS - 200 && (
+                            <div className="text-[10px] text-fg-3 text-right tabular-nums">
+                              {value.length}/{GUIDANCE_MAX_CHARS}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </section>
+                )}
 
                 {/* Campaign Assignment */}
                 <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
@@ -1771,20 +1966,6 @@ export function SupabaseAgentsView() {
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-medium text-fg-3 mb-1">
-                      Tone &amp; Style Instructions
-                    </label>
-                    <textarea
-                      rows={2}
-                      placeholder="e.g. Concise, executive B2B tone. Offer a 15-min call when pricing comes up."
-                      value={editingAgent.tone_instructions || ''}
-                      onChange={(e) =>
-                        setEditingAgent({ ...editingAgent, tone_instructions: e.target.value })
-                      }
-                      className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand resize-none"
-                    />
-                  </div>
                 </section>
 
                 {/* Escalation Notifications */}
