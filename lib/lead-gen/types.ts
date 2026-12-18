@@ -270,7 +270,8 @@ export interface PreviewLinksBundle {
 export interface WaterfallDiscoveryResult {
   job_id: string;
   persisted: boolean;
-  status: 'completed' | 'partial' | 'failed';
+  /** stopped: the user pressed Stop before the target was reached. */
+  status: 'completed' | 'partial' | 'failed' | 'stopped';
   target_count: number;
   leads_found: number;
   duplicates_skipped: number;

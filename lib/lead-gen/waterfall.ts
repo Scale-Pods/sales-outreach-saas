@@ -97,7 +97,7 @@ export interface LeadGenStore {
   recordProviderRun(jobId: string, run: ProviderRunTelemetry): Promise<void>;
   completeJob(
     jobId: string,
-    stats: { status: 'completed' | 'partial' | 'failed'; leadsFound: number; duplicatesSkipped: number }
+    stats: { status: 'completed' | 'partial' | 'failed' | 'stopped'; leadsFound: number; duplicatesSkipped: number }
   ): Promise<void>;
 }
 
@@ -291,6 +291,14 @@ export interface RunLeadGenWaterfallOptions {
   circuitBreaker?: LeadGenCircuitBreaker;
   /** When aborted (e.g. the user pressed Stop and the request closed), no further providers are asked. */
   signal?: AbortSignal;
+  /** Checked before each provider; true stops the search (paid searches use the job's stop flag). */
+  shouldStop?: () => Promise<boolean>;
+  /** Called after each provider with every lead found so far, so they can be stored as the search runs. */
+  onProgress?: (p: { leads: NormalizedLead[]; providerId: string; run: ProviderRunTelemetry }) => Promise<void>;
+  /** Resuming: the job already exists. */
+  existingJobId?: string;
+  /** Resuming: leads found before. They count toward the target and are never returned twice. */
+  seedLeads?: NormalizedLead[];
 }
 
 export async function runLeadGenWaterfall(
@@ -306,7 +314,7 @@ export async function runLeadGenWaterfall(
   const canonicalFilters = sanitizeIcpFilters({ ...options.icpFilters, limit: targetCount });
   const previewLinks = buildPreviewLinks(canonicalFilters, 'all');
 
-  const jobId = await store.createJob({
+  const jobId = options.existingJobId || await store.createJob({
     createdBy: options.createdBy,
     icpFilters: (({ pdlScrollToken: _bookmark, ...rest }) => rest)(canonicalFilters) as CanonicalIcpFilters,
     providerOrder: providers.map((p) => p.id),
@@ -321,11 +329,25 @@ export async function runLeadGenWaterfall(
   const providerRuns: ProviderRunTelemetry[] = [];
   let totalDuplicatesSkipped = 0;
   const nextCursors: { pdl?: string | null } = {};
+  let stopped = false;
+
+  for (const seed of options.seedLeads || []) {
+    if (seed.email) seenEmails.add(seed.email.trim().toLowerCase());
+    const li = normalizeLinkedIn(seed.linkedin_url);
+    if (li) seenLinkedIn.add(li);
+    const nd = normalizeNameDomainKey(seed.full_name || '', seed.domain || '');
+    if (nd) seenNameDomain.add(nd);
+    uniqueLeads.push(seed);
+  }
 
   try {
     for (const provider of providers) {
       if (uniqueLeads.length >= targetCount) break;
       if (options.signal?.aborted) break;
+      if (options.shouldStop && (await options.shouldStop().catch(() => false))) {
+        stopped = true;
+        break;
+      }
 
       const needed = targetCount - uniqueLeads.length;
 
@@ -473,11 +495,16 @@ export async function runLeadGenWaterfall(
       };
       providerRuns.push(run);
       await store.recordProviderRun(jobId, run);
+      if (options.onProgress) {
+        await options.onProgress({ leads: uniqueLeads.slice(), providerId: provider.id, run }).catch(() => {});
+      }
     }
 
-    const finalStatus: 'completed' | 'partial' | 'failed' =
+    const finalStatus: 'completed' | 'partial' | 'failed' | 'stopped' =
       uniqueLeads.length >= targetCount
         ? 'completed'
+        : stopped
+        ? 'stopped'
         : uniqueLeads.length > 0
         ? 'partial'
         : providerRuns.some((r) => r.status === 'error' || r.status === 'rate_limited')
