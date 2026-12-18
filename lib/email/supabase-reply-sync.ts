@@ -558,6 +558,17 @@ export async function findMatchingSupabaseLead(
   return null;
 }
 
+/**
+ * Confidence the background triage needs before it moves a lead's CRM stage.
+ * An open, reversible stage (interested, question, meeting booked, out of
+ * office) moves from 0.5: short replies like "What are your pricing tiers?"
+ * score 0.5 to 0.7 and were left as "lead". A closing stage keeps 0.7.
+ */
+export function presyncCrmMinConfidence(nextStatus: string | null | undefined): number {
+  const s = String(nextStatus || '').toLowerCase().trim();
+  return ['interested', 'question', 'meeting_booked', 'out_of_office'].includes(s) ? 0.5 : 0.7;
+}
+
 const CRM_STATUS_RANK: Record<string, number> = {
   lead: 10,
   out_of_office: 20,
@@ -932,7 +943,7 @@ export async function processIncomingSupabaseMessage(params: {
       if (
         preSyncTriage.legacy_crm_status !== 'unsubscribe' &&
         resolvedPreSyncCrm !== matchedLead.crm_status &&
-        preSyncTriage.confidence >= 0.7
+        preSyncTriage.confidence >= presyncCrmMinConfidence(preSyncTriage.legacy_crm_status)
       ) {
         await admin
           .from('campaign_leads')
@@ -950,6 +961,19 @@ export async function processIncomingSupabaseMessage(params: {
 
   // 2. Handle BOUNCE (Hard 5.x.x vs Soft 4.x.x DSN classification)
   if (isBounce) {
+    // Label the notice so it doesn't sit in the Unibox as an unsorted reply.
+    if (insertedMsgId && !existingTriagedAt) {
+      await admin
+        .from('messages')
+        .update({
+          detected_intent: 'newsletter_or_system',
+          ai_confidence: 0.99,
+          classifier_model: 'heuristic',
+          triaged_at: nowIso,
+          ai_triage_reason: 'Delivery failure notice',
+        })
+        .eq('id', insertedMsgId);
+    }
     if (bounceInfo.severity === 'soft') {
       const softMsg = sanitizeTransportError(bounceInfo.reason || 'Soft bounce (4.x.x deferred)');
       await admin
