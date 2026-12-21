@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
+import { escapeLikePattern } from '@/lib/email/postgrest-filter';
+import { fetchAllRows } from '@/lib/email/chunked-supabase';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import {
   getActiveWorkspace,
@@ -29,22 +31,23 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search')?.toLowerCase().trim();
     const type = searchParams.get('type');
 
-    let query = supabase
-      .from('global_blocklist')
-      .select('id, workspace_id, value, type, reason, source, lead_id, campaign_id, unsubscribed_at, resubscribed_at, created_at, campaigns(name)')
-      .eq('workspace_id', workspace.id)
-      .is('resubscribed_at', null)
-      .order('created_at', { ascending: false });
+    const buildQuery = () => {
+      let query = supabase
+        .from('global_blocklist')
+        .select('id, workspace_id, value, type, reason, source, lead_id, campaign_id, unsubscribed_at, resubscribed_at, created_at, campaigns(name)')
+        .eq('workspace_id', workspace.id)
+        .is('resubscribed_at', null)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false });
+      if (type && type !== 'all') query = query.eq('type', type);
+      if (search) query = query.ilike('value', `%${escapeLikePattern(search)}%`);
+      return query;
+    };
 
-    if (type && type !== 'all') {
-      query = query.eq('type', type);
-    }
-
-    if (search) {
-      query = query.ilike('value', `%${search}%`);
-    }
-
-    let { data: items, error: sbErr } = await query;
+    // Paged: a suppression list past 1,000 entries was silently cut off here.
+    const firstRead = await fetchAllRows(buildQuery, { orderColumn: null, maxRows: 50_000 });
+    let items: any[] | null = firstRead.rows;
+    let sbErr: any = firstRead.error;
     if (sbErr && isMissing047Col(sbErr)) {
       let legacyQuery = supabase
         .from('global_blocklist')
@@ -52,7 +55,7 @@ export async function GET(request: NextRequest) {
         .eq('workspace_id', workspace.id)
         .order('created_at', { ascending: false });
       if (type && type !== 'all') legacyQuery = legacyQuery.eq('type', type);
-      if (search) legacyQuery = legacyQuery.ilike('value', `%${search}%`);
+      if (search) legacyQuery = legacyQuery.ilike('value', `%${escapeLikePattern(search)}%`);
       const legacyRes = await legacyQuery;
       items = legacyRes.data as any;
       sbErr = legacyRes.error;
@@ -89,6 +92,7 @@ export async function GET(request: NextRequest) {
         created_at: new Date(i.created_at).getTime(),
       })),
       count: (items || []).length,
+      truncated: firstRead.truncated,
     });
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);

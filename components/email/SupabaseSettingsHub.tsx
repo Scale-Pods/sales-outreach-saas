@@ -13,6 +13,7 @@ import {
   Activity,
   History,
   CreditCard,
+  ArrowUpRight,
 } from 'lucide-react';
 import { ConnectedAccount, OutreachLog } from '@/lib/email/types';
 import type { SecurityAuditLog } from '@/components/email/ActivityLog';
@@ -33,34 +34,24 @@ const SettingsBillingSkeleton = () => (
   </div>
 );
 
-const SupabaseProfileView = dynamic(
-  () => import('@/components/email/SupabaseProfileView').then((m) => m.SupabaseProfileView),
-  { ssr: false, loading: SettingsSectionSkeleton }
-);
-const WorkspaceNotificationsSection = dynamic(
-  () =>
-    import('@/components/email/notifications/WorkspaceNotificationsSection').then(
-      (m) => m.WorkspaceNotificationsSection
-    ),
-  { ssr: false, loading: SettingsSectionSkeleton }
-);
-function BillingMovedRedirect() {
+/** Sections that moved to the workspace-wide Settings page (one place for every channel). */
+const MOVED_SECTIONS: Partial<Record<SettingsSection, string>> = {
+  profile: '/dashboard/settings#profile',
+  notifications: '/dashboard/settings#notifications',
+  team: '/dashboard/settings#team',
+  webhooks: '/dashboard/settings#api',
+  billing: '/dashboard/billing',
+};
+
+function MovedRedirect({ to }: { to: string }) {
   useEffect(() => {
-    window.location.assign('/dashboard/billing');
-  }, []);
+    window.location.assign(to);
+  }, [to]);
   return <SettingsBillingSkeleton />;
 }
 
-const SupabaseTeamView = dynamic(
-  () => import('@/components/email/SupabaseTeamView').then((m) => m.SupabaseTeamView),
-  { ssr: false, loading: SettingsSectionSkeleton }
-);
 const SupabaseBlocklistView = dynamic(
   () => import('@/components/email/SupabaseBlocklistView').then((m) => m.SupabaseBlocklistView),
-  { ssr: false, loading: SettingsSectionSkeleton }
-);
-const SupabaseWebhooksView = dynamic(
-  () => import('@/components/email/SupabaseWebhooksView').then((m) => m.SupabaseWebhooksView),
   { ssr: false, loading: SettingsSectionSkeleton }
 );
 const MailboxHealth = dynamic(
@@ -94,38 +85,40 @@ interface SupabaseSettingsHubProps {
   auditTableReady: boolean;
   onRefreshLogs: () => void;
   isRefreshingLogs: boolean;
-  onOpenSecurityModal: () => void;
+  /** Kept for callers; account settings moved to /dashboard/settings. */
+  onOpenSecurityModal?: () => void;
   onWorkspaceRenamed?: (name: string) => void;
   onSignOut?: () => void;
   workspaceRole?: WorkspaceRole;
 }
 
+/** Email-only settings. Account, team, notifications, webhooks and billing live in /dashboard/settings. */
 const SETTINGS_NAV: Array<{
   id: SettingsSection;
   label: string;
   icon: React.ElementType;
 }> = [
-  { id: 'profile', label: 'Account & Profile', icon: User },
-  { id: 'billing', label: 'Billing & Plans', icon: CreditCard },
-  { id: 'notifications', label: 'Notifications', icon: Bell },
-  { id: 'team', label: 'Workspace & Team', icon: Users },
-  { id: 'blocklist', label: 'Blocklist / DNC', icon: Ban },
-  { id: 'webhooks', label: 'Webhooks & API', icon: Webhook },
+  { id: 'blocklist', label: 'Blocklist', icon: Ban },
   { id: 'health', label: 'Mailbox Health', icon: Activity },
   { id: 'activity', label: 'Audit Logs', icon: History },
 ];
 
+const WORKSPACE_LINKS: Array<{ label: string; href: string; icon: React.ElementType }> = [
+  { label: 'Account & profile', href: '/dashboard/settings#profile', icon: User },
+  { label: 'Team', href: '/dashboard/settings#team', icon: Users },
+  { label: 'Notifications', href: '/dashboard/settings#notifications', icon: Bell },
+  { label: 'Webhooks & API', href: '/dashboard/settings#api', icon: Webhook },
+  { label: 'Billing', href: '/dashboard/billing', icon: CreditCard },
+];
+
 export function SupabaseSettingsHub({
-  initialSection = 'profile',
+  initialSection = 'blocklist',
   accounts,
   logs,
   auditLogs,
   auditTableReady,
   onRefreshLogs,
   isRefreshingLogs,
-  onOpenSecurityModal,
-  onWorkspaceRenamed,
-  onSignOut,
   workspaceRole = 'member',
 }: SupabaseSettingsHubProps) {
   const canViewAuditLogs = workspaceRole === 'owner' || workspaceRole === 'admin';
@@ -136,7 +129,7 @@ export function SupabaseSettingsHub({
   useEffect(() => {
     const syncSection = () => {
       const urlSec = (getUrlParam('section') || searchParams.get('section')) as SettingsSection | null;
-      if (urlSec && SETTINGS_NAV.some((n) => n.id === urlSec)) {
+      if (urlSec && (SETTINGS_NAV.some((n) => n.id === urlSec) || MOVED_SECTIONS[urlSec])) {
         setSection(urlSec);
       } else {
         setSection(initialSection);
@@ -178,9 +171,9 @@ export function SupabaseSettingsHub({
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectSection(item.id)}
-                  className={`shrink-0 lg:w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+                  className={`shrink-0 lg:w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
                     active
-                      ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                      ? 'bg-brand/15 text-brand border border-brand/30'
                       : 'text-fg-3 hover:text-fg hover:bg-surface-2 border border-transparent'
                   }`}
                 >
@@ -190,35 +183,30 @@ export function SupabaseSettingsHub({
               );
             })}
           </nav>
+          <div className="hidden lg:block border-t border-line mt-2 pt-2 space-y-1">
+            <p className="px-2.5 pt-1 pb-0.5 text-[11px] font-medium text-fg-3">Workspace settings</p>
+            {WORKSPACE_LINKS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs font-medium text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors"
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="flex-1">{item.label}</span>
+                  <ArrowUpRight className="w-3 h-3 opacity-60" />
+                </a>
+              );
+            })}
+          </div>
         </aside>
 
         {/* Right Content Pane */}
         <div className="flex-1 min-w-0 w-full">
-          {section === 'profile' && (
-            <SupabaseProfileView
-              onOpenSecurityModal={onOpenSecurityModal}
-              onWorkspaceRenamed={onWorkspaceRenamed}
-              onSignOut={onSignOut}
-              onManageBilling={() => handleSelectSection('billing')}
-            />
-          )}
-
-          {section === 'notifications' && (
-            <WorkspaceNotificationsSection workspaceRole={workspaceRole} />
-          )}
-
-          {/* one Billing page for voice + email (app/dashboard/billing renders this same billing engine) */}
-          {section === 'billing' && <BillingMovedRedirect />}
-
-          {section === 'team' && (
-            <div className="max-w-4xl">
-              <SupabaseTeamView workspaceRole={workspaceRole} />
-            </div>
-          )}
+          {MOVED_SECTIONS[section] && <MovedRedirect to={MOVED_SECTIONS[section]!} />}
 
           {section === 'blocklist' && <SupabaseBlocklistView workspaceRole={workspaceRole} />}
-
-          {section === 'webhooks' && <SupabaseWebhooksView workspaceRole={workspaceRole} />}
 
           {section === 'health' && <MailboxHealth accounts={accounts} />}
 
@@ -231,7 +219,7 @@ export function SupabaseSettingsHub({
                     onClick={() => setAuditSubTab('workspace')}
                     className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                       auditSubTab === 'workspace'
-                        ? 'bg-[#2563EB] text-white'
+                        ? 'bg-brand-solid text-white'
                         : 'text-fg-3 hover:text-fg'
                     }`}
                   >
@@ -242,7 +230,7 @@ export function SupabaseSettingsHub({
                     onClick={() => setAuditSubTab('security')}
                     className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                       auditSubTab === 'security'
-                        ? 'bg-[#2563EB] text-white'
+                        ? 'bg-brand-solid text-white'
                         : 'text-fg-3 hover:text-fg'
                     }`}
                   >

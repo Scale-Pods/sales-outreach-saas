@@ -14,6 +14,7 @@ import {
   markAccountNeedsReconnect,
 } from './google-auth';
 import { sendEmailViaSmtp } from './smtp-imap';
+import { sendEmailViaMicrosoft } from './microsoft';
 import { recordAuditLog } from './audit-log';
 import { isEmailSuppressed } from './suppression';
 
@@ -156,7 +157,13 @@ export async function sendUniboxReply(params: SendUniboxReplyParams) {
 
   const internalAccount = buildInternalAccountRecord(emailAccount);
 
-  const finalHtml = bodyHtml || `<p>${(bodyText || '').replace(/\n/g, '<br/>')}</p>`;
+  const escapedText = (bodyText || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+  const finalHtml = bodyHtml || `<p>${escapedText.replace(/\n/g, '<br/>')}</p>`;
   const finalText = bodyText || bodyHtml?.replace(/<[^>]+>/g, ' ') || '';
 
   let messageId: string | null = null;
@@ -209,6 +216,17 @@ export async function sendUniboxReply(params: SendUniboxReplyParams) {
       }
       throw oauthErr;
     }
+  } else if (internalAccount.auth_type === 'microsoft_oauth') {
+    const msRes = await sendEmailViaMicrosoft(emailAccount, internalAccount, {
+      to: recipient,
+      subject: replySubject,
+      body: finalHtml,
+      isHtml: true,
+      inReplyTo: inReplyTo || null,
+      references: references || null,
+    });
+    messageId = msRes.messageId || null;
+    returnedThreadId = msRes.threadId || null;
   } else {
     // google_app_password or custom_smtp
     const smtpRes = await sendEmailViaSmtp({

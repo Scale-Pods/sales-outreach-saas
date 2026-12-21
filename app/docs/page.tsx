@@ -317,7 +317,7 @@ export default function DocsPage() {
                             eyebrow="Developers"
                             icon={Webhook}
                             title="API & webhook notes"
-                            intro="Create an API key under Settings → Credentials. Keys are scoped to your workspace and should be stored as server-side secrets, never in client code."
+                            intro="Owners and admins create API keys under Settings → Webhooks & API. Each key works for one workspace and is shown once, so keep it as a server-side secret, never in client code."
                         />
                         <div className="mt-6 flex flex-col gap-4">
                             <div className="rounded-2xl p-5 sm:p-6" style={{ background: "rgb(var(--tint) / 0.03)", border: "1px solid rgb(var(--tint) / 0.08)" }}>
@@ -326,20 +326,19 @@ export default function DocsPage() {
                                     className="overflow-x-auto rounded-xl p-4 text-[12px] leading-relaxed"
                                     style={{ background: "rgb(var(--surface))", border: "1px solid rgb(var(--tint) / 0.07)", color: "rgb(var(--fg-2))" }}
                                 >
-                                    <code>{`curl https://api.scalepods.co/v1/leads \\
+                                    <code>{`curl https://sales.scalepods.tech/api/v1/leads \\
   -H "Authorization: Bearer $SCALEPODS_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{"name":"Ava","email":"ava@example.com"}'`}</code>
+  -d '{"email":"ava@example.com","first_name":"Ava"}'`}</code>
                                 </pre>
                             </div>
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div className="rounded-xl p-5" style={{ background: "rgb(var(--tint) / 0.03)", border: "1px solid rgb(var(--tint) / 0.08)" }}>
                                     <div className="mb-3 flex items-center gap-2 text-[13px] font-semibold"><KeyRound size={15} style={{ color: GREEN }} /> Common endpoints</div>
                                     <ul className="flex flex-col gap-2 text-[12px]" style={{ color: "rgb(var(--fg-2))" }}>
-                                        <li><span className="font-semibold text-fg">POST</span> /v1/leads</li>
-                                        <li><span className="font-semibold text-fg">POST</span> /v1/sequences/:id/enroll</li>
-                                        <li><span className="font-semibold text-fg">GET</span> /v1/campaigns/:id/metrics</li>
-                                        <li><span className="font-semibold text-fg">GET</span> /v1/webhooks</li>
+                                        <li><span className="font-semibold text-fg">POST</span> /api/v1/leads (one lead, or up to 1,000 as {"{"}&quot;leads&quot;: [...]{"}"})</li>
+                                        <li><span className="font-semibold text-fg">GET</span> /api/v1/leads?limit=50&amp;page=1</li>
+                                        <li>60 requests a minute per key</li>
                                     </ul>
                                 </div>
                                 <div className="rounded-xl p-5" style={{ background: "rgb(var(--tint) / 0.03)", border: "1px solid rgb(var(--tint) / 0.08)" }}>
@@ -353,7 +352,7 @@ export default function DocsPage() {
                                 </div>
                             </div>
                             <p className="rounded-xl px-5 py-4 text-[12px] leading-relaxed" style={{ background: `${BLUE}0D`, border: `1px solid ${BLUE}2A`, color: "rgb(var(--fg-2))" }}>
-                                Verify the <span className="font-semibold text-fg">X-ScalePods-Signature</span> header on every delivery, respond with a 2xx within 10 seconds, and make handlers idempotent — failed deliveries are retried with backoff.
+                                Verify the <span className="font-semibold text-fg">X-Scalepods-Signature-256</span> header on every delivery and respond with a 2xx within 6 seconds. A delivery that gets no answer, a 5xx, 408 or 429 is sent again up to 5 more times over about 9 hours with the same <span className="font-semibold text-fg">X-Scalepods-Event-Id</span>, so skip event ids you have already handled.
                             </p>
                         </div>
                     </section>

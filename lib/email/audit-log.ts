@@ -19,13 +19,12 @@ export function extractRequestNetworkInfo(request?: NextRequest | Request | null
 } {
   if (!request) return { ipAddress: null, userAgent: null };
   const headers = request.headers;
-  const forwarded = headers.get('x-forwarded-for');
-  const realIp = headers.get('x-real-ip');
-  const ipAddress = forwarded
-    ? forwarded.split(',')[0].trim()
-    : realIp
-    ? realIp.trim()
-    : null;
+  // Platform-set headers first; the first x-forwarded-for entry is client-controlled.
+  const ipAddress =
+    headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ||
+    headers.get('x-real-ip')?.trim() ||
+    headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    null;
   const userAgent = headers.get('user-agent')?.slice(0, 256) || null;
   return { ipAddress, userAgent };
 }

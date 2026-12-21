@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { dealIdleDays, isDealStale, staleExplanation } from '@/lib/email/crm-staleness';
 import { createPortal } from 'react-dom';
 import {
   Briefcase,
@@ -30,11 +31,13 @@ import {
   AlertCircle,
   Download,
   Ban,
+  Megaphone,
 } from 'lucide-react';
 
 import { ConfirmDialog, CardGridSkeleton, TableSkeleton, PlanFeatureGateCard, Checkbox, InfoHoverCard } from '@/components/email/ui';
 import { ContactDrawer } from '@/components/email/ContactDrawer';
 import { cachedFetchJson, invalidateClientCache } from '@/lib/email/client-cache';
+import { weightedForecastExplanation, MAX_DEAL_VALUE_CENTS, resolveWinChances, type WinChancePercents } from '@/lib/email/crm-pipeline';
 
 interface CrmDeal {
   id: string;
@@ -119,16 +122,97 @@ interface CompanyPerson {
 }
 
 const PIPELINE_STAGES = [
-  { id: 'interested', label: 'Interested', accent: 'border-blue-500/40 text-brand bg-brand/10', bar: 'bg-blue-500' },
-  { id: 'meeting_booked', label: 'Meeting Booked', accent: 'border-indigo-500/40 text-brand bg-brand/10', bar: 'bg-indigo-500' },
-  { id: 'meeting_completed', label: 'Meeting Done', accent: 'border-cyan-500/40 text-brand bg-brand/10', bar: 'bg-cyan-500' },
-  { id: 'proposal_sent', label: 'Proposal Sent', accent: 'border-amber-500/40 text-warning bg-warning/10', bar: 'bg-amber-500' },
-  { id: 'won', label: 'Won', accent: 'border-emerald-500/40 text-success bg-success/10', bar: 'bg-emerald-500' },
-  { id: 'lost', label: 'Lost', accent: 'border-rose-500/40 text-danger bg-danger/10', bar: 'bg-rose-500' },
+  { id: 'interested', label: 'Interested', accent: 'border-brand/40 text-brand bg-brand/10', bar: 'bg-brand' },
+  { id: 'meeting_booked', label: 'Meeting Booked', accent: 'border-brand/40 text-brand bg-brand/10', bar: 'bg-indigo-500' },
+  { id: 'meeting_completed', label: 'Meeting Done', accent: 'border-brand/40 text-brand bg-brand/10', bar: 'bg-cyan-500' },
+  { id: 'proposal_sent', label: 'Proposal Sent', accent: 'border-warning/40 text-warning bg-warning/10', bar: 'bg-amber-500' },
+  { id: 'won', label: 'Won', accent: 'border-success/40 text-success bg-success/10', bar: 'bg-emerald-500' },
+  { id: 'lost', label: 'Lost', accent: 'border-danger/40 text-danger bg-danger/10', bar: 'bg-rose-500' },
 ] as const;
 
 function formatCurrency(cents: number): string {
   return `$${Math.round((cents || 0) / 100).toLocaleString()}`;
+}
+
+/** Click the value on a deal card to type a new one. Enter saves, Escape cancels. */
+function QuickDealValue({
+  valueCents,
+  onSave,
+}: {
+  valueCents: number;
+  onSave: (cents: number) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const start = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setDraft(valueCents > 0 ? String(Math.round(valueCents / 100)) : '');
+    setError(null);
+    setEditing(true);
+  };
+
+  const commit = async () => {
+    const cleaned = draft.replace(/[$,\s]/g, '');
+    if (cleaned === '') {
+      setEditing(false);
+      return;
+    }
+    const dollars = Number(cleaned);
+    const cents = Math.round(dollars * 100);
+    if (!Number.isFinite(dollars) || cents < 0 || cents > MAX_DEAL_VALUE_CENTS) {
+      setError('Enter an amount like 5000');
+      return;
+    }
+    if (cents === valueCents) {
+      setEditing(false);
+      return;
+    }
+    setSaving(true);
+    const ok = await onSave(cents);
+    setSaving(false);
+    if (ok) setEditing(false);
+  };
+
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        onClick={start}
+        title={valueCents > 0 ? 'Click to change the deal value' : 'Click to add what this deal is worth'}
+        className={`font-mono font-semibold tabular-nums rounded px-1 -mx-1 hover:bg-tint/[0.06] ${
+          valueCents > 0 ? 'text-success' : 'text-fg-3 underline decoration-dotted underline-offset-2'
+        }`}
+      >
+        {valueCents > 0 ? formatCurrency(valueCents) : '+ Add value'}
+      </button>
+    );
+  }
+
+  return (
+    <span className="inline-flex flex-col" onClick={(e) => e.stopPropagation()}>
+      <span className="inline-flex items-center gap-1">
+        <span className="text-fg-3">$</span>
+        <input
+          autoFocus
+          inputMode="decimal"
+          aria-label="Deal value in dollars"
+          value={draft}
+          disabled={saving}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit();
+            if (e.key === 'Escape') setEditing(false);
+          }}
+          onBlur={commit}
+          className="w-20 px-1 py-0.5 rounded bg-surface border border-brand/50 text-[11px] font-mono text-fg focus:outline-none"
+        />
+      </span>
+      {error && <span className="text-[10px] text-danger">{error}</span>}
+    </span>
+  );
 }
 
 export function SupabaseCrmView() {
@@ -136,13 +220,27 @@ export function SupabaseCrmView() {
   const [deals, setDeals] = useState<CrmDeal[]>([]);
   const [allTasks, setAllTasks] = useState<CrmTask[]>([]);
   const [crmLeads, setCrmLeads] = useState<CrmLeadRow[]>([]);
+  // The workspace's win chance per open stage (whole percents), from the deals response.
+  const [winChances, setWinChances] = useState<WinChancePercents | null>(null);
+  const [winEditor, setWinEditor] = useState<{
+    stages: Array<{ stage: string; label: string }>;
+    draft: Record<string, string>;
+    defaults: Record<string, number>;
+    canEdit: boolean;
+    available: boolean;
+    saving: boolean;
+    error: string | null;
+  } | null>(null);
   const [summary, setSummary] = useState({
     total_deals: 0,
     open_deals: 0,
     open_pipeline_cents: 0,
     weighted_forecast_cents: 0,
     won_value_cents: 0,
-    win_rate: 0,
+    won_deals: 0,
+    lost_deals: 0,
+    win_rate: null as number | null,
+    open_deals_without_value: 0,
     open_tasks: 0,
     overdue_tasks: 0,
   });
@@ -173,6 +271,9 @@ export function SupabaseCrmView() {
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'highest_value' | 'lowest_value'>('newest');
+  const [ownerFilter, setOwnerFilter] = useState<string>('all');
+  const [dealCampaignFilter, setDealCampaignFilter] = useState<string>('all');
+  const [campaignOptions, setCampaignOptions] = useState<Array<{ id: string; name: string }>>([]);
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
   const [draggedDealId, setDraggedDealId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -263,6 +364,8 @@ export function SupabaseCrmView() {
       if (search.trim()) params.set('search', search.trim());
       if (stageFilter !== 'all') params.set('stage', stageFilter);
       if (sortBy !== 'newest') params.set('sort', sortBy);
+      if (ownerFilter !== 'all') params.set('owner', ownerFilter);
+      if (dealCampaignFilter !== 'all') params.set('campaign', dealCampaignFilter);
 
       const url = `/api/email/crm/deals?${params.toString()}`;
       if (force) {
@@ -278,7 +381,9 @@ export function SupabaseCrmView() {
         setDeals(data.deals || []);
         setAllTasks(data.tasks || []);
         setCrmLeads(data.crm_leads || []);
-        if (data.summary) setSummary(data.summary);
+        if (Array.isArray(data.campaign_options)) setCampaignOptions(data.campaign_options);
+        if (data.summary) setSummary((cur) => ({ ...cur, ...data.summary }));
+        if (data.win_chances && typeof data.win_chances === 'object') setWinChances(data.win_chances);
       }
     } catch (err: any) {
       if (err?.name === 'AbortError') return;
@@ -286,7 +391,7 @@ export function SupabaseCrmView() {
     } finally {
       setLoading(false);
     }
-  }, [search, stageFilter, sortBy]);
+  }, [search, stageFilter, sortBy, ownerFilter, dealCampaignFilter]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -364,6 +469,31 @@ export function SupabaseCrmView() {
       }
     } catch {
       showToast('error', 'Failed opening lead record');
+    }
+  };
+
+  const handleQuickValue = async (dealId: string, cents: number): Promise<boolean> => {
+    const prevDeals = deals;
+    setDeals((cur) => cur.map((d) => (d.id === dealId ? { ...d, value_cents: cents } : d)));
+    try {
+      const res = await fetch(`/api/email/crm/deals/${dealId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value_cents: cents }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        setDeals(prevDeals);
+        showToast('error', data.error || 'Could not save the deal value');
+        return false;
+      }
+      invalidateClientCache('/api/email/crm/deals');
+      fetchDeals(undefined, true);
+      return true;
+    } catch {
+      setDeals(prevDeals);
+      showToast('error', 'Network error saving the deal value');
+      return false;
     }
   };
 
@@ -536,6 +666,54 @@ export function SupabaseCrmView() {
     }
   };
 
+  const openWinEditor = async () => {
+    try {
+      const res = await fetch('/api/email/crm/win-chances', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast('error', data.error || 'Could not load win chances');
+        return;
+      }
+      setWinEditor({
+        stages: data.stages,
+        draft: Object.fromEntries(Object.entries(data.win_chances || {}).map(([k, v]) => [k, String(v)])),
+        defaults: data.defaults || {},
+        canEdit: Boolean(data.can_edit),
+        available: Boolean(data.available),
+        saving: false,
+        error: null,
+      });
+    } catch {
+      showToast('error', 'Network error loading win chances');
+    }
+  };
+
+  const saveWinEditor = async (reset = false) => {
+    if (!winEditor) return;
+    setWinEditor({ ...winEditor, saving: true, error: null });
+    try {
+      const body = reset
+        ? { reset: true }
+        : { win_chances: Object.fromEntries(Object.entries(winEditor.draft).map(([k, v]) => [k, v.trim() === '' ? null : Number(v)])) };
+      const res = await fetch('/api/email/crm/win-chances', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setWinEditor((cur) => (cur ? { ...cur, saving: false, error: data.error || 'Could not save win chances' } : cur));
+        return;
+      }
+      setWinChances(data.win_chances);
+      setWinEditor(null);
+      showToast('success', reset ? 'Win chances set back to the defaults' : 'Win chances saved');
+      fetchDeals(undefined, true);
+    } catch {
+      setWinEditor((cur) => (cur ? { ...cur, saving: false, error: 'Network error saving win chances' } : cur));
+    }
+  };
+
   const handleToggleTask = async (task: CrmTask) => {
     const nextCompleted = !task.completed;
     const prevTasks = allTasks;
@@ -688,7 +866,7 @@ export function SupabaseCrmView() {
           action === 'create_deals'
             ? `Created ${data.created || 0} deal(s) from selected contacts.`
             : action === 'add_to_blocklist'
-            ? `Added ${data.blocked || 0} contact(s) to Global Blocklist.`
+            ? `Added ${data.blocked || 0} contact(s) to your blocklist.`
             : `Updated ${data.updated || selectedLeadIds.length} contact(s).`
         );
         setSelectedLeadIds([]);
@@ -737,8 +915,8 @@ export function SupabaseCrmView() {
         <div
           className={`px-3.5 py-2.5 rounded-xl border text-xs flex items-center justify-between ${
             toast.type === 'success'
-              ? 'bg-success/10 border-emerald-500/30 text-success'
-              : 'bg-danger/10 border-rose-500/30 text-danger'
+              ? 'bg-success/10 border-success/30 text-success'
+              : 'bg-danger/10 border-danger/30 text-danger'
           }`}
         >
           <span>{toast.message}</span>
@@ -749,8 +927,8 @@ export function SupabaseCrmView() {
       )}
 
       {/* CRM Sub-Navigation + Revenue KPI Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-tint/[0.08] pb-3 min-w-0">
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line min-w-0">
+        <div className="flex flex-wrap items-end gap-5 min-w-0">
           {[
             { id: 'opportunities', label: 'Opportunities', icon: Briefcase, count: summary.total_deals },
             { id: 'tasks', label: 'Tasks', icon: CheckSquare, count: summary.open_tasks },
@@ -763,15 +941,15 @@ export function SupabaseCrmView() {
                 key={tab.id}
                 type="button"
                 onClick={() => setCrmSubTab(tab.id as any)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors tabular-nums ${
+                className={`-mb-px pb-2.5 pt-1 border-b-2 text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors tabular-nums ${
                   active
-                    ? 'bg-blue-600/20 text-brand border border-blue-500/40'
-                    : 'text-fg-3 hover:text-fg hover:bg-tint/[0.04] border border-transparent'
+                    ? 'border-brand text-fg'
+                    : 'border-transparent text-fg-3 hover:text-fg'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className={`w-3.5 h-3.5 ${active ? 'text-brand' : ''}`} />
                 <span>{tab.label}</span>
-                <span className="px-1.5 py-0.2 rounded-full bg-tint/[0.07] text-[10px] font-mono tabular-nums">
+                <span className="text-[11px] text-fg-3 tabular-nums">
                   {tab.count}
                 </span>
               </button>
@@ -779,28 +957,59 @@ export function SupabaseCrmView() {
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pb-2.5 text-xs tabular-nums">
           <div className="flex items-center gap-1.5 text-fg-3">
             <DollarSign className="w-3.5 h-3.5 text-brand shrink-0" />
-            <span>Pipeline:</span>
-            <span className="font-mono font-semibold text-fg">{formatCurrency(summary.open_pipeline_cents)}</span>
+            <span>Pipeline</span>
+            <span className="font-semibold text-fg">{formatCurrency(summary.open_pipeline_cents)}</span>
           </div>
           <div className="flex items-center gap-1.5 text-fg-3">
             <TrendingUp className="w-3.5 h-3.5 text-brand shrink-0" />
-            <span>Weighted:</span>
-            <span className="font-mono font-semibold text-brand">{formatCurrency(summary.weighted_forecast_cents || summary.open_pipeline_cents)}</span>
+            <span>Weighted</span>
+            <span className="font-semibold text-brand">{formatCurrency(summary.weighted_forecast_cents)}</span>
             <InfoHoverCard
-              ariaLabel="Weighted forecast formula"
-              title="Stage-Weighted Forecast"
-              description="Expected value weighted by pipeline stage close probability (Interested 15%, Meeting Booked 35%, Done 55%, Proposal 75%)."
+              ariaLabel="What the weighted forecast means"
+              title="Weighted forecast"
+              description={weightedForecastExplanation(resolveWinChances(winChances))}
             />
+            <button
+              type="button"
+              onClick={() => (winEditor ? setWinEditor(null) : openWinEditor())}
+              className="text-[11px] font-medium text-fg-3 hover:text-fg underline-offset-2 hover:underline"
+            >
+              Edit win chances
+            </button>
           </div>
           <div className="flex items-center gap-1.5 text-fg-3">
             <Trophy className="w-3.5 h-3.5 text-success shrink-0" />
-            <span>Win Rate:</span>
-            <span className="font-mono font-semibold text-success">{summary.win_rate}%</span>
+            <span>Win rate</span>
+            {summary.win_rate === null ? (
+              <span className="text-fg-3">-</span>
+            ) : (
+              <span className="font-semibold text-success">{summary.win_rate}%</span>
+            )}
             <span className="text-fg-3">({formatCurrency(summary.won_value_cents)})</span>
+            <InfoHoverCard
+              ariaLabel="How win rate is worked out"
+              title="Win rate"
+              description={
+                summary.win_rate === null
+                  ? 'Shows once you mark a deal Won or Lost. It is won deals divided by all closed deals.'
+                  : `Won deals divided by all closed deals: ${summary.won_deals} won, ${summary.lost_deals} lost. Open deals are not counted.`
+              }
+            />
           </div>
+          {summary.open_deals_without_value > 0 && (
+            <span
+              className="flex items-center gap-1.5 px-2 py-0.5 rounded-md border bg-warning/10 border-warning/30 text-warning text-[11px] font-medium"
+              title="These open deals have no value, so Pipeline and Weighted are lower than they should be. Click a deal's value on the board to add one."
+            >
+              <DollarSign className="w-3 h-3 shrink-0" />
+              <span>
+                {summary.open_deals_without_value} deal{summary.open_deals_without_value === 1 ? '' : 's'} without a value
+              </span>
+            </span>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -809,7 +1018,7 @@ export function SupabaseCrmView() {
             }}
             className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium transition-colors ${
               summary.overdue_tasks > 0
-                ? 'bg-danger/10 border-rose-500/30 text-danger hover:bg-danger/10'
+                ? 'bg-danger/10 border-danger/30 text-danger hover:bg-danger/10'
                 : 'bg-tint/[0.03] border-tint/[0.08] text-fg-3 hover:text-fg'
             }`}
           >
@@ -817,6 +1026,75 @@ export function SupabaseCrmView() {
             <span>{summary.overdue_tasks} Overdue</span>
           </button>
         </div>
+        {winEditor && (
+          <div className="mb-3 rounded-lg border border-tint/[0.08] bg-surface-2 p-3 text-xs">
+            <p className="text-fg-2 mb-2">
+              Chance that a deal in each stage closes as won. The weighted forecast multiplies each open deal's value by
+              its stage's chance. Won is always 100% and Lost 0%.
+            </p>
+            {!winEditor.available && (
+              <p className="text-warning mb-2">Editing win chances needs a database update first.</p>
+            )}
+            {winEditor.available && !winEditor.canEdit && (
+              <p className="text-fg-3 mb-2">Only workspace owners and admins can change these.</p>
+            )}
+            <div className="flex flex-wrap gap-3">
+              {winEditor.stages.map(({ stage, label }) => (
+                <label key={stage} className="flex flex-col gap-1">
+                  <span className="text-fg-3">{label}</span>
+                  <span className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={1}
+                      inputMode="numeric"
+                      disabled={!winEditor.canEdit || winEditor.saving}
+                      value={winEditor.draft[stage] ?? ''}
+                      onChange={(e) =>
+                        setWinEditor((cur) => (cur ? { ...cur, draft: { ...cur.draft, [stage]: e.target.value }, error: null } : cur))
+                      }
+                      aria-label={`${label} win chance in percent`}
+                      className="w-16 rounded-md bg-surface-3 border border-tint/[0.08] px-2 py-1 text-fg tabular-nums disabled:opacity-60"
+                    />
+                    <span className="text-fg-3">%</span>
+                  </span>
+                  <span className="text-[10px] text-fg-4">Default {winEditor.defaults[stage]}%</span>
+                </label>
+              ))}
+            </div>
+            {winEditor.error && <p className="text-danger mt-2">{winEditor.error}</p>}
+            <div className="flex flex-wrap items-center gap-2 mt-3">
+              {winEditor.canEdit && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => saveWinEditor(false)}
+                    disabled={winEditor.saving}
+                    className="rounded-md bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 px-3 py-1.5 font-medium text-white"
+                  >
+                    {winEditor.saving ? 'Saving...' : 'Save'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => saveWinEditor(true)}
+                    disabled={winEditor.saving}
+                    className="rounded-md border border-tint/[0.08] hover:bg-tint/[0.06] px-3 py-1.5 font-medium text-fg"
+                  >
+                    Use defaults
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setWinEditor(null)}
+                className="rounded-md px-3 py-1.5 font-medium text-fg-3 hover:text-fg"
+              >
+                {winEditor.canEdit ? 'Cancel' : 'Close'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Search, Filter & Sort Toolbar */}
@@ -829,7 +1107,7 @@ export function SupabaseCrmView() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search deals, contacts, companies..."
-              className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-blue-500/50"
+              className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-brand/50"
             />
           </div>
 
@@ -853,6 +1131,44 @@ export function SupabaseCrmView() {
           {crmSubTab === 'opportunities' && (
             <>
               <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg-2 max-w-[175px] min-w-0">
+                <User className="w-3.5 h-3.5 text-fg-3 shrink-0" />
+                <select
+                  value={ownerFilter}
+                  onChange={(e) => setOwnerFilter(e.target.value)}
+                  aria-label="Filter deals by owner"
+                  title="Show deals owned by you, a teammate, or no one"
+                  className="min-w-0 flex-1 bg-transparent text-xs text-fg focus:outline-none cursor-pointer truncate pr-4"
+                >
+                  <option value="all" className="bg-surface">All owners</option>
+                  <option value="me" className="bg-surface">My deals</option>
+                  <option value="unassigned" className="bg-surface">No owner</option>
+                  {teamMembers.map((m) => (
+                    <option key={m.user_id} value={m.user_id} className="bg-surface">
+                      {m.email}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {campaignOptions.length > 0 && (
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg-2 max-w-[200px] min-w-0">
+                  <Megaphone className="w-3.5 h-3.5 text-fg-3 shrink-0" />
+                  <select
+                    value={dealCampaignFilter}
+                    onChange={(e) => setDealCampaignFilter(e.target.value)}
+                    aria-label="Filter deals by campaign"
+                    title="Show deals that came from one campaign"
+                    className="min-w-0 flex-1 bg-transparent text-xs text-fg focus:outline-none cursor-pointer truncate pr-4"
+                  >
+                    <option value="all" className="bg-surface">All campaigns</option>
+                    {campaignOptions.map((c) => (
+                      <option key={c.id} value={c.id} className="bg-surface">
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg-2 max-w-[175px] min-w-0">
                 <ArrowUpDown className="w-3.5 h-3.5 text-fg-3 shrink-0" />
                 <select
                   value={sortBy}
@@ -872,7 +1188,7 @@ export function SupabaseCrmView() {
                   type="button"
                   onClick={() => setViewMode('kanban')}
                   className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors ${
-                    viewMode === 'kanban' ? 'bg-blue-600/20 text-brand' : 'text-fg-3 hover:text-fg'
+                    viewMode === 'kanban' ? 'bg-brand/20 text-brand' : 'text-fg-3 hover:text-fg'
                   }`}
                 >
                   <LayoutGrid className="w-3.5 h-3.5" />
@@ -882,7 +1198,7 @@ export function SupabaseCrmView() {
                   type="button"
                   onClick={() => setViewMode('list')}
                   className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors ${
-                    viewMode === 'list' ? 'bg-blue-600/20 text-brand' : 'text-fg-3 hover:text-fg'
+                    viewMode === 'list' ? 'bg-brand/20 text-brand' : 'text-fg-3 hover:text-fg'
                   }`}
                 >
                   <List className="w-3.5 h-3.5" />
@@ -906,7 +1222,7 @@ export function SupabaseCrmView() {
           <button
             type="button"
             onClick={() => setNewModalOpen(true)}
-            className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+            className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>New Deal</span>
@@ -942,23 +1258,20 @@ export function SupabaseCrmView() {
                       <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold border ${stage.accent}`}>
                         {stage.label}
                       </span>
-                      <div className="mt-1 text-[11px] font-mono text-fg-3 tabular-nums">
+                      <div className="mt-1 text-[11px] text-fg-3 tabular-nums">
                         {formatCurrency(stageTotal)}
                       </div>
                     </div>
                     <div className="text-right tabular-nums">
-                      <div className="text-[11px] font-mono text-fg-2">{stageDeals.length}</div>
-                      <div className="text-[10px] font-mono text-fg-3">{stagePct}%</div>
+                      <div className="text-[11px] font-medium text-fg-2 tabular-nums">{stageDeals.length}</div>
+                      <div className="text-[10px] text-fg-3 tabular-nums">{stagePct}%</div>
                     </div>
                   </div>
 
                   <div className="space-y-2 flex-1">
                     {stageDeals.map((deal) => {
-                      const daysInStage = Math.max(
-                        0,
-                        Math.floor((Date.now() - new Date(deal.updated_at || deal.created_at).getTime()) / 86400_000)
-                      );
-                      const isRotting = !['won', 'lost'].includes(deal.stage) && daysInStage >= 7;
+                      const daysInStage = dealIdleDays(deal);
+                      const isRotting = isDealStale(deal);
                       return (
                         <div
                           key={deal.id}
@@ -966,14 +1279,14 @@ export function SupabaseCrmView() {
                           onDragStart={() => setDraggedDealId(deal.id)}
                           onClick={() => loadDealDetail(deal.id)}
                           title={[deal.contact_email, deal.notes].filter(Boolean).join(' · ') || deal.title}
-                          className="group relative p-3 rounded-lg bg-surface-2 hover:bg-surface-3 border border-tint/[0.07] hover:border-blue-500/40 cursor-pointer transition-all space-y-2"
+                          className="group relative p-3 rounded-lg bg-surface-2 hover:bg-surface-3 border border-tint/[0.07] hover:border-brand/40 cursor-pointer transition-all space-y-2"
                         >
                           <div className="flex items-start justify-between gap-1.5">
                             <div className="text-xs font-semibold text-fg line-clamp-2">{deal.title}</div>
                             {isRotting && (
                               <span
-                                title={`No activity for ${daysInStage} days`}
-                                className="shrink-0 px-1.5 py-0.5 rounded bg-warning/10 border border-amber-500/30 text-[9px] font-mono text-warning tabular-nums"
+                                title={staleExplanation(daysInStage)}
+                                className="shrink-0 px-1.5 py-0.5 rounded bg-warning/10 border border-warning/30 text-[10px] font-medium text-warning tabular-nums"
                               >
                                 {daysInStage}d stale
                               </span>
@@ -985,9 +1298,10 @@ export function SupabaseCrmView() {
                             </div>
                           )}
                           <div className="flex items-center justify-between pt-1 border-t border-tint/[0.05] text-[11px]">
-                            <span className="font-mono font-semibold text-success tabular-nums">
-                              {formatCurrency(deal.value_cents)}
-                            </span>
+                            <QuickDealValue
+                              valueCents={Number(deal.value_cents || 0)}
+                              onSave={(cents) => handleQuickValue(deal.id, cents)}
+                            />
                             <div className="flex items-center gap-2 tabular-nums">
                               {(deal.open_tasks_count || 0) > 0 && (
                                 <span className="inline-flex items-center gap-1 text-warning text-[10px]">
@@ -995,7 +1309,7 @@ export function SupabaseCrmView() {
                                   {deal.open_tasks_count}
                                 </span>
                               )}
-                              <span className="text-[10px] font-mono text-fg-3">{daysInStage}d</span>
+                              <span className="text-[10px] text-fg-3 tabular-nums" title={`${daysInStage} days since anything happened on this deal`}>{daysInStage}d</span>
                             </div>
                           </div>
                         </div>
@@ -1053,8 +1367,11 @@ export function SupabaseCrmView() {
                         ))}
                       </select>
                     </td>
-                    <td className="py-3 px-4 font-mono text-success tabular-nums">
-                      {formatCurrency(deal.value_cents)}
+                    <td className="py-3 px-4 text-[11px]">
+                      <QuickDealValue
+                        valueCents={Number(deal.value_cents || 0)}
+                        onSave={(cents) => handleQuickValue(deal.id, cents)}
+                      />
                     </td>
                     <td className="py-3 px-4 text-fg-3 tabular-nums">{deal.open_tasks_count || 0} open</td>
                     <td className="py-3 px-4 text-fg-3 tabular-nums">
@@ -1094,7 +1411,7 @@ export function SupabaseCrmView() {
                   onClick={() => setTaskQueueFilter(qt.id as any)}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
                     taskQueueFilter === qt.id
-                      ? 'bg-blue-600/20 text-brand border border-blue-500/30'
+                      ? 'bg-brand/20 text-brand border border-brand/30'
                       : 'text-fg-3 hover:text-fg hover:bg-tint/[0.04] border border-transparent'
                   }`}
                 >
@@ -1136,7 +1453,7 @@ export function SupabaseCrmView() {
                       <span
                         className={`text-[11px] inline-flex items-center gap-1 px-2 py-0.5 rounded-full tabular-nums ${
                           isOverdue
-                            ? 'bg-danger/10 border border-rose-500/30 text-danger'
+                            ? 'bg-danger/10 border border-danger/30 text-danger'
                             : 'text-fg-3'
                         }`}
                       >
@@ -1176,7 +1493,7 @@ export function SupabaseCrmView() {
                 { id: 'meeting_booked', label: 'Meeting Booked' },
                 { id: 'needs_followup', label: 'Needs Follow-Up' },
                 { id: 'valid', label: 'Verified Valid' },
-                { id: 'unsubscribed', label: 'Unsubscribed / DNC' },
+                { id: 'unsubscribed', label: 'Unsubscribed or blocklisted' },
               ].map((sv) => {
                 const active = leadSmartView === sv.id;
                 return (
@@ -1186,7 +1503,7 @@ export function SupabaseCrmView() {
                     onClick={() => setLeadSmartView(sv.id as any)}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors border ${
                       active
-                        ? 'bg-blue-600/20 text-brand border-blue-500/40'
+                        ? 'bg-brand/20 text-brand border-brand/40'
                         : 'bg-surface text-fg-3 border-tint/[0.08] hover:text-fg'
                     }`}
                   >
@@ -1286,10 +1603,10 @@ export function SupabaseCrmView() {
                         <td className="py-2.5 px-3 text-fg-3 whitespace-nowrap max-w-[170px] truncate">{lead.job_title || '—'}</td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-success/10 text-success border border-emerald-500/30 capitalize">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-success/10 text-success border border-success/30 capitalize">
                               {lead.verification_status}
                             </span>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-brand/10 text-brand border border-blue-500/30 capitalize">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-brand/10 text-brand border border-brand/30 capitalize">
                               {(lead.crm_status || 'lead').replace(/_/g, ' ')}
                             </span>
                           </div>
@@ -1314,7 +1631,7 @@ export function SupabaseCrmView() {
 
           {/* Floating Multi-Select Bulk Action Bar */}
           {selectedLeadIds.length > 0 && (
-            <div className="sticky bottom-3 z-30 w-fit max-w-full mx-auto px-3.5 py-2.5 rounded-xl bg-surface-2/95 backdrop-blur border border-tint/[0.14] shadow-2xl flex flex-wrap items-center gap-2 text-xs">
+            <div className="sticky bottom-3 z-30 w-fit max-w-full mx-auto px-3.5 py-2.5 rounded-xl bg-surface-2 border border-line shadow-xl flex flex-wrap items-center gap-2 text-xs">
               <span className="font-semibold text-fg tabular-nums pr-1">
                 {selectedLeadIds.length} selected
               </span>
@@ -1367,7 +1684,7 @@ export function SupabaseCrmView() {
                 type="button"
                 disabled={bulkBusy}
                 onClick={() => runBulkLeadAction('create_deals')}
-                className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-[11px] font-medium text-white disabled:opacity-50"
+                className="px-2.5 py-1 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-[11px] font-medium text-white disabled:opacity-50"
               >
                 Create Deals
               </button>
@@ -1383,7 +1700,7 @@ export function SupabaseCrmView() {
                 type="button"
                 disabled={bulkBusy}
                 onClick={() => runBulkLeadAction('add_to_blocklist')}
-                className="px-2.5 py-1 rounded-lg bg-danger/10 hover:bg-danger/10 border border-rose-500/30 text-[11px] text-danger inline-flex items-center gap-1 disabled:opacity-50"
+                className="px-2.5 py-1 rounded-lg bg-danger/10 hover:bg-danger/10 border border-danger/30 text-[11px] text-danger inline-flex items-center gap-1 disabled:opacity-50"
               >
                 <Ban className="w-3 h-3" />
                 Add to Blocklist
@@ -1403,10 +1720,10 @@ export function SupabaseCrmView() {
 
       {/* New Deal Modal (Portal to document.body) */}
       {newModalOpen && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-4">
           <form
             onSubmit={handleCreateDeal}
-            className="w-full max-w-md rounded-2xl bg-surface border border-tint/[0.12] p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md rounded-xl bg-surface border border-line p-5 space-y-4 shadow-xl"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-fg">Create New CRM Deal</h3>
@@ -1518,7 +1835,7 @@ export function SupabaseCrmView() {
               <button
                 type="submit"
                 disabled={isCreating}
-                className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white disabled:opacity-50"
+                className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white disabled:opacity-50"
               >
                 {isCreating ? 'Creating...' : 'Create Deal'}
               </button>
@@ -1530,8 +1847,8 @@ export function SupabaseCrmView() {
 
       {/* 360° Lead & Opportunity Modal (Portal to document.body) */}
       {activeDealId && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
-          <div className="w-full max-w-5xl max-h-[90vh] rounded-2xl bg-surface border border-tint/[0.12] flex flex-col overflow-hidden shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-3 sm:p-6">
+          <div className="w-full max-w-5xl max-h-[90vh] rounded-xl bg-surface border border-line flex flex-col overflow-hidden shadow-xl">
             {/* Modal Header */}
             <div className="px-5 py-3.5 border-b border-tint/[0.08] flex items-center justify-between gap-3 bg-surface">
               <div className="min-w-0">
@@ -1565,7 +1882,7 @@ export function SupabaseCrmView() {
                 {activeDeal?.thread_key && (
                   <a
                     href={`/dashboard/email?tab=unibox&thread=${encodeURIComponent(activeDeal.thread_key)}`}
-                    className="px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-xs font-medium text-brand inline-flex items-center gap-1.5"
+                    className="px-3 py-1.5 rounded-lg bg-brand/20 hover:bg-brand/30 border border-brand/40 text-xs font-medium text-brand inline-flex items-center gap-1.5"
                   >
                     <Send className="w-3.5 h-3.5" />
                     <span>Send email</span>
@@ -1613,7 +1930,7 @@ export function SupabaseCrmView() {
                         onClick={() => setModalTimelineTab(t.id as any)}
                         className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                           modalTimelineTab === t.id
-                            ? 'bg-blue-600/20 text-brand border border-blue-500/40'
+                            ? 'bg-brand/20 text-brand border border-brand/40'
                             : 'text-fg-3 hover:text-fg'
                         }`}
                       >
@@ -1660,7 +1977,7 @@ export function SupabaseCrmView() {
                         <button
                           type="submit"
                           disabled={savingDetail || !newTaskTitle.trim()}
-                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white disabled:opacity-40"
+                          className="px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white disabled:opacity-40"
                         >
                           Add
                         </button>
@@ -1845,7 +2162,7 @@ export function SupabaseCrmView() {
                         type="button"
                         onClick={handleSaveDealDetails}
                         disabled={savingDetail}
-                        className="w-full px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white disabled:opacity-50"
+                        className="w-full px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white disabled:opacity-50"
                       >
                         {savingDetail ? 'Saving...' : 'Save Deal Details'}
                       </button>
@@ -1867,7 +2184,7 @@ export function SupabaseCrmView() {
                               key={p.id}
                               className={`p-2.5 rounded-lg border text-xs flex items-center justify-between gap-2 ${
                                 isSame
-                                  ? 'bg-brand/10 border-blue-500/30 text-fg'
+                                  ? 'bg-brand/10 border-brand/30 text-fg'
                                   : 'bg-surface border-tint/[0.06] text-fg-2'
                               }`}
                             >

@@ -1,5 +1,6 @@
 'use client';
 
+import { VERIFY_CREDITS_LABEL } from '@/lib/email/guide/steps';
 import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
@@ -8,7 +9,8 @@ import {
   REOON_CACHE_WINDOW_DAYS,
   REOON_CONCLUSIVE_STATUSES,
 } from '@/lib/credits/pricing';
-import { Checkbox, Select, Popover, PopoverTrigger, PopoverContent, SkeletonBlock } from '@/components/email/ui';
+import { Checkbox, Select, Popover, PopoverTrigger, PopoverContent, SkeletonBlock, InfoTooltip } from '@/components/email/ui';
+import { EMAIL_HELP } from '@/lib/email/help-glossary';
 import { ContactDrawer } from '@/components/email/ContactDrawer';
 import { ScalePodsOrbitalLoader, ScalePodsEmptyEmblem } from '@/components/email/ui/animations';
 import { LeadImportModal } from './LeadImportModal';
@@ -99,6 +101,21 @@ export function SupabaseLeadsCrmView() {
   const [targetListId, setTargetListId] = useState('');
   const [targetCampaignId, setTargetCampaignId] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+  const [cleanupNotice, setCleanupNotice] = useState<{ due: number; removeOn: string; retentionDays: number } | null>(null);
+
+  // Leads not in a campaign or list that the plan's storage period is about to remove.
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/email/leads/cleanup-notice')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!cancelled) setCleanupNotice(j?.notice && Number(j.notice.due) > 0 ? j.notice : null);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [isScoringLeads, setIsScoringLeads] = useState(false);
   const [isAddLeadsModalOpen, setIsAddLeadsModalOpen] = useState(false);
   const [quota, setQuota] = useState<{ current_leads: number; max_leads: number; remaining_leads: number } | null>(null);
@@ -359,7 +376,7 @@ export function SupabaseLeadsCrmView() {
         body: JSON.stringify({ value: l.email, type: 'email', reason: 'manual' }),
       });
     }
-    showNotice(`Added ${selectedLeads.length} lead(s) to Global Blocklist`);
+    showNotice(`Added ${selectedLeads.length} lead(s) to your blocklist`);
     setSelectedIds([]);
     window.dispatchEvent(
       new CustomEvent('scalepods:data-mutated', {
@@ -398,7 +415,7 @@ export function SupabaseLeadsCrmView() {
       {/* Left Rail: Reusable Lead Lists */}
       <aside className="lg:col-span-3 rounded-xl border border-line bg-surface p-4 space-y-4 h-fit">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold text-fg">Lead Lists</h3>
+          <h3 className="text-xs font-semibold text-fg">Lists</h3>
           <span className="text-[11px] text-fg-3 tabular-nums">{lists.length}</span>
         </div>
 
@@ -408,11 +425,11 @@ export function SupabaseLeadsCrmView() {
             value={newListName}
             onChange={(e) => setNewListName(e.target.value)}
             placeholder="New list name..."
-            className="flex-1 px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
+            className="flex-1 px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
           />
           <button
             type="submit"
-            className="p-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white"
+            className="p-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white"
             title="Create List"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -425,37 +442,39 @@ export function SupabaseLeadsCrmView() {
             onClick={() => setListFilter('all')}
             className={`w-full px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
               listFilter === 'all'
-                ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                ? 'bg-brand/10 text-brand font-medium'
                 : 'text-fg-3 hover:text-fg hover:bg-surface-2'
             }`}
           >
             <span className="flex items-center gap-2">
               <Users className="w-3.5 h-3.5" />
-              All Workspace Leads
+              All leads
             </span>
           </button>
 
           {lists.map((lst) => (
             <div
               key={lst.id}
-              className={`px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
+              className={`group/list px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
                 listFilter === lst.id
-                  ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                  ? 'bg-brand/10 text-brand font-medium'
                   : 'text-fg-3 hover:text-fg hover:bg-surface-2'
               }`}
             >
               <button
                 type="button"
                 onClick={() => setListFilter(lst.id)}
-                className="flex-1 text-left truncate"
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
               >
-                {lst.name} <span className="text-fg-3 font-mono">({lst.member_count})</span>
+                <span className="truncate">{lst.name}</span>
+                <span className="ml-auto text-[11px] text-fg-3 tabular-nums">{lst.member_count}</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleDeleteList(lst.id)}
-                className="text-fg-3 hover:text-danger ml-2"
-                title="Delete List"
+                className="text-fg-3 hover:text-danger ml-2 opacity-0 group-hover/list:opacity-100 focus:opacity-100 transition-opacity"
+                title="Delete list"
+                aria-label={`Delete list ${lst.name}`}
               >
                 <Trash2 className="w-3 h-3" />
               </button>
@@ -466,8 +485,20 @@ export function SupabaseLeadsCrmView() {
 
       {/* Main Master Leads Directory */}
       <div className="lg:col-span-9 min-w-0 space-y-4">
+        {cleanupNotice && (
+          <div className="p-3 rounded-lg bg-warning/10 border border-warning/30 text-xs text-fg flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
+            <span>
+              {cleanupNotice.due.toLocaleString()} {cleanupNotice.due === 1 ? 'lead that isn\'t' : 'leads that aren\'t'} in a campaign or list
+              will be removed on{' '}
+              {new Date(cleanupNotice.removeOn).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}. Your plan
+              keeps leads outside a campaign or list for {cleanupNotice.retentionDays} days. Add them to a campaign or a list to keep them. Leads
+              with a deal, a task, a conversation or a call are always kept.
+            </span>
+          </div>
+        )}
         {toast && (
-          <div className="p-3 rounded-lg bg-success/10 border border-emerald-500/30 text-xs text-success">
+          <div className="p-3 rounded-lg bg-success/10 border border-success/30 text-xs text-success">
             {toast}
           </div>
         )}
@@ -484,62 +515,54 @@ export function SupabaseLeadsCrmView() {
           };
           const reachPct = stats.total > 0 ? Math.min(100, Math.round((stats.reached_out / stats.total) * 100)) : 0;
           return (
-            <div className="rounded-xl border border-line bg-surface p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 overflow-hidden">
-              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 text-xs tabular-nums min-w-0">
+            <div className="rounded-xl border border-line bg-surface flex flex-col lg:flex-row lg:items-stretch overflow-hidden">
+              <div className="grid flex-1 grid-cols-2 sm:grid-cols-3 xl:grid-flow-col xl:auto-cols-fr gap-px bg-line border-b lg:border-b-0 lg:border-r border-line min-w-0">
                 <ScalePodsTooltip content="Total unique leads currently stored in your workspace Master Leads CRM.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line cursor-default">
-                    <Users className="w-3.5 h-3.5 text-fg-3" />
-                    <span className="font-semibold text-fg">{stats.total}</span>
-                    <span className="text-fg-3">Total</span>
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><Users className="w-3 h-3 text-fg-3" />Leads</div>
+                    <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-fg">{stats.total}</div>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads verified Deliverable (Safe) with valid MX/SMTP checks.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line cursor-default">
-                    <ShieldCheck className="w-3.5 h-3.5 text-success" />
-                    <span className="font-semibold text-success">{stats.verified_safe}</span>
-                    <span className="text-fg-3">Safe</span>
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><ShieldCheck className="w-3 h-3 text-success" />Verified safe</div>
+                    <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-success">{stats.verified_safe}</div>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Positive replies classified Interested, Meeting Booked, Meeting Completed, or Won.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line cursor-default">
-                    <Zap className="w-3.5 h-3.5 text-warning" />
-                    <span className="font-semibold text-warning">{stats.interested}</span>
-                    <span className="text-fg-3">Interested</span>
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><Zap className="w-3 h-3 text-warning" />Interested</div>
+                    <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-warning">{stats.interested}</div>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads with one or more hard bounces across campaigns.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line cursor-default">
-                    <AlertCircle className="w-3.5 h-3.5 text-danger" />
-                    <span className="font-semibold text-danger">{stats.bounced}</span>
-                    <span className="text-fg-3">Bounced</span>
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><AlertCircle className="w-3 h-3 text-danger" />Bounced</div>
+                    <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-danger">{stats.bounced}</div>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads that finished every step across enrolled outreach sequences.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line cursor-default">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-brand" />
-                    <span className="font-semibold text-brand">{stats.completed}</span>
-                    <span className="text-fg-3">Completed</span>
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><CheckCircle2 className="w-3 h-3 text-brand" />Completed</div>
+                    <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-brand">{stats.completed}</div>
                   </div>
                 </ScalePodsTooltip>
                 {quota && (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line tabular-nums">
-                    <Database className="w-3.5 h-3.5 text-fg-3" />
-                    <span className="font-semibold text-fg">
-                      {quota.current_leads.toLocaleString()} / {formatQuotaLimit(quota.max_leads)}
-                    </span>
-                    <span className="text-fg-3">quota</span>
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><Database className="w-3 h-3 text-fg-3" />Plan quota</div>
+                    <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-fg">{quota.current_leads.toLocaleString()} / {formatQuotaLimit(quota.max_leads)}</div>
                   </div>
                 )}
               </div>
-              <div className="w-full lg:w-64 shrink-0 space-y-1">
+              <div className="w-full lg:w-60 shrink-0 space-y-1.5 px-4 py-3 self-center">
                 <div className="flex items-center justify-between text-[11px] tabular-nums">
                   <span className="font-medium text-fg-2">{reachPct}% reached out</span>
-                  <span className="text-fg-3 font-mono">{stats.reached_out} / {stats.total} leads</span>
+                  <span className="text-fg-3">{stats.reached_out} of {stats.total}</span>
                 </div>
                 <div className="h-1.5 w-full rounded-full bg-surface-3 overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${
-                      reachPct >= 100 ? 'bg-emerald-500' : 'bg-blue-500'
+                      reachPct >= 100 ? 'bg-success' : 'bg-brand'
                     }`}
                     style={{ width: `${reachPct}%` }}
                   />
@@ -568,8 +591,8 @@ export function SupabaseLeadsCrmView() {
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search email, name, or company..."
-                    className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
+                    placeholder="Search leads"
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
                   />
                 </div>
 
@@ -580,14 +603,14 @@ export function SupabaseLeadsCrmView() {
                       type="button"
                       className={`px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                         activeCount > 0
-                          ? 'bg-blue-600/15 border-blue-500/40 text-brand'
+                          ? 'bg-brand/10 border-brand/40 text-brand'
                           : 'bg-surface-2 border-line hover:border-tint/[0.16] text-fg'
                       }`}
                     >
                       <SlidersHorizontal className="w-3.5 h-3.5" />
                       <span>Filters</span>
                       {activeCount > 0 && (
-                        <span className="px-1.5 py-0.2 rounded-full bg-blue-500 text-white text-[10px] font-mono tabular-nums">
+                        <span className="px-1.5 py-0.2 rounded-full bg-brand-solid text-white text-[10px] font-mono tabular-nums">
                           {activeCount}
                         </span>
                       )}
@@ -619,7 +642,7 @@ export function SupabaseLeadsCrmView() {
                                 <span className="truncate">{cat.label}</span>
                               </span>
                               <span className="flex items-center gap-1 shrink-0">
-                                {cat.active && <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />}
+                                {cat.active && <span className="w-1.5 h-1.5 rounded-full bg-brand" />}
                                 <ChevronRight className="w-3 h-3 text-fg-4" />
                               </span>
                             </button>
@@ -648,7 +671,7 @@ export function SupabaseLeadsCrmView() {
                                 type="button"
                                 onClick={() => setCrmFilter(opt.value)}
                                 className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
-                                  selected ? 'bg-blue-600/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
+                                  selected ? 'bg-brand/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
                                 }`}
                               >
                                 <span className="flex items-center gap-2">
@@ -678,7 +701,7 @@ export function SupabaseLeadsCrmView() {
                               type="button"
                               onClick={() => setVerificationFilter(opt.value)}
                               className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
-                                verificationFilter === opt.value ? 'bg-blue-600/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
+                                verificationFilter === opt.value ? 'bg-brand/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
                               }`}
                             >
                               <span className="flex items-center gap-2">
@@ -701,7 +724,7 @@ export function SupabaseLeadsCrmView() {
                               type="button"
                               onClick={() => setEspFilter(opt.value)}
                               className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
-                                espFilter === opt.value ? 'bg-blue-600/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
+                                espFilter === opt.value ? 'bg-brand/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
                               }`}
                             >
                               <span className="flex items-center gap-2">
@@ -726,7 +749,7 @@ export function SupabaseLeadsCrmView() {
                                   type="button"
                                   onClick={item.toggle}
                                   className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
-                                    item.checked ? 'bg-blue-600/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
+                                    item.checked ? 'bg-brand/15 text-fg font-medium' : 'text-fg-2 hover:bg-surface-2'
                                   }`}
                                 >
                                   <span className="flex items-center gap-2">
@@ -819,7 +842,7 @@ export function SupabaseLeadsCrmView() {
                           }}
                           className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
                             sortField === sortHoverField && sortDir === 'asc'
-                              ? 'bg-blue-600/15 text-brand font-medium'
+                              ? 'bg-brand/15 text-brand font-medium'
                               : 'text-fg-2 hover:bg-surface-2'
                           }`}
                         >
@@ -838,7 +861,7 @@ export function SupabaseLeadsCrmView() {
                           }}
                           className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
                             sortField === sortHoverField && sortDir === 'desc'
-                              ? 'bg-blue-600/15 text-brand font-medium'
+                              ? 'bg-brand/15 text-brand font-medium'
                               : 'text-fg-2 hover:bg-surface-2'
                           }`}
                         >
@@ -860,20 +883,20 @@ export function SupabaseLeadsCrmView() {
                   type="button"
                   data-guide="email-add-leads"
                   onClick={() => setIsAddLeadsModalOpen(true)}
-                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors shadow-sm"
+                  className="px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors shadow-sm"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Add Leads</span>
                 </button>
 
                 <span
-                  className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#141821] border border-white/[0.08] text-[11px] text-zinc-300 tabular-nums"
-                  title="Unified Workspace Credits: 0.5 cr per new email check; 30-day cached leads are free"
+                  className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-[11px] text-fg-2 tabular-nums"
+                  title={`${VERIFY_CREDITS_LABEL} credits per new email check. Emails checked in the last 30 days are free.`}
                 >
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>0.5 cr / new email · cached free</span>
+                  <ShieldCheck className="w-3.5 h-3.5 text-success shrink-0" />
+                  <span>{VERIFY_CREDITS_LABEL} cr per new email · rechecks free</span>
                   {creditBalance !== null && (
-                    <span className="font-mono font-semibold text-white">
+                    <span className="font-mono font-semibold text-fg">
                       · {creditBalance.toFixed(2)} cr
                     </span>
                   )}
@@ -883,7 +906,7 @@ export function SupabaseLeadsCrmView() {
                   type="button"
                   onClick={handleScoreLeads}
                   disabled={isScoringLeads}
-                  className="px-3 py-1.5 rounded-lg bg-blue-600/15 border border-blue-500/30 hover:bg-blue-600/25 text-xs text-brand inline-flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-3 py-1.5 rounded-lg bg-brand/15 border border-brand/30 hover:bg-brand/25 text-xs text-brand inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <Zap className={`w-3.5 h-3.5 ${isScoringLeads ? 'animate-pulse' : ''}`} />
                   {isScoringLeads ? 'Scoring...' : 'Score Leads'}
@@ -892,7 +915,7 @@ export function SupabaseLeadsCrmView() {
                 {process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === 'true' && (
                   <a
                     href="/dashboard/leads/discover"
-                    className="px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors"
+                    className="px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors"
                   >
                     <Zap className="w-3.5 h-3.5" />
                     Discover Leads
@@ -923,7 +946,7 @@ export function SupabaseLeadsCrmView() {
 
         {/* Bulk Action Bar */}
         {selectedIds.length > 0 && (
-          <div className="rounded-xl border border-blue-500/30 bg-surface p-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="rounded-xl border border-brand/30 bg-surface p-3 flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs font-medium text-fg">{selectedIds.length} lead(s) selected</span>
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5">
@@ -963,7 +986,7 @@ export function SupabaseLeadsCrmView() {
                   type="button"
                   onClick={handleBulkEnrollCampaign}
                   disabled={!targetCampaignId}
-                  className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs text-white disabled:opacity-50 inline-flex items-center gap-1"
+                  className="px-2.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs text-white disabled:opacity-50 inline-flex items-center gap-1"
                 >
                   <Send className="w-3.5 h-3.5" />
                   Enroll
@@ -1004,7 +1027,7 @@ export function SupabaseLeadsCrmView() {
                   setSelectedIds([]);
                   fetchAll();
                 }}
-                className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 text-xs text-success inline-flex items-center gap-1 tabular-nums"
+                className="px-2.5 py-1.5 rounded-lg bg-success/15 border border-success/30 hover:bg-success/25 text-xs text-success inline-flex items-center gap-1 tabular-nums"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>
@@ -1020,7 +1043,7 @@ export function SupabaseLeadsCrmView() {
               <button
                 type="button"
                 onClick={handleBulkBlocklist}
-                className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-danger inline-flex items-center gap-1"
+                className="px-2.5 py-1.5 rounded-lg bg-danger/10 border border-danger/30 text-xs text-danger inline-flex items-center gap-1"
               >
                 <Ban className="w-3.5 h-3.5" />
                 Blocklist
@@ -1032,7 +1055,7 @@ export function SupabaseLeadsCrmView() {
         {creditShortfall && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-2.5 text-xs text-rose-200 tabular-nums"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-danger/10 border border-danger/30 px-4 py-2.5 text-xs text-danger tabular-nums"
           >
             <span>
               Insufficient workspace credits: <strong>{creditShortfall.required.toFixed(2)} cr</strong>{' '}
@@ -1048,7 +1071,7 @@ export function SupabaseLeadsCrmView() {
               <button
                 type="button"
                 onClick={() => setCreditShortfall(null)}
-                className="text-rose-300 hover:text-white px-1.5 py-1"
+                className="text-danger hover:text-fg px-1.5 py-1"
                 aria-label="Dismiss credit warning"
               >
                 Dismiss
@@ -1074,11 +1097,36 @@ export function SupabaseLeadsCrmView() {
                   <th className="px-2.5 py-2.5 font-medium sticky left-9 z-10 bg-surface-2 border-r border-line">Email</th>
                   <th className="px-2.5 py-2.5 font-medium">Name</th>
                   <th className="px-2.5 py-2.5 font-medium">Company</th>
-                  <th className="px-2.5 py-2.5 font-medium whitespace-nowrap">ICP / Role</th>
-                  <th className="px-2.5 py-2.5 font-medium">CRM</th>
-                  <th className="px-2.5 py-2.5 font-medium">ESP</th>
-                  <th className="px-2.5 py-2.5 font-medium">Verified</th>
-                  <th className="px-2.5 py-2.5 font-medium text-right whitespace-nowrap">Camps</th>
+                  <th className="px-2.5 py-2.5 font-medium whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1">
+                      Role
+                      <InfoTooltip label="About role" content={EMAIL_HELP.leadIcpRole} side="bottom" />
+                    </span>
+                  </th>
+                  <th className="px-2.5 py-2.5 font-medium">
+                    <span className="inline-flex items-center gap-1">
+                      Stage
+                      <InfoTooltip label="About stage" content={EMAIL_HELP.leadCrmStage} side="bottom" />
+                    </span>
+                  </th>
+                  <th className="px-2.5 py-2.5 font-medium">
+                    <span className="inline-flex items-center gap-1">
+                      ESP
+                      <InfoTooltip label="About esp" content={EMAIL_HELP.leadEsp} side="bottom" />
+                    </span>
+                  </th>
+                  <th className="px-2.5 py-2.5 font-medium">
+                    <span className="inline-flex items-center gap-1">
+                      Verified
+                      <InfoTooltip label="About verified" content={EMAIL_HELP.leadVerified} side="bottom" />
+                    </span>
+                  </th>
+                  <th className="px-2.5 py-2.5 font-medium text-right whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1">
+                      Campaigns
+                      <InfoTooltip label="About campaigns" content={EMAIL_HELP.leadCampaigns} side="bottom" />
+                    </span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -1154,7 +1202,7 @@ export function SupabaseLeadsCrmView() {
                       <td className="px-2.5 py-2.5 whitespace-nowrap">
                         {lead.buyer_role ? (
                           <div className="flex items-center gap-1">
-                            <span className="px-1.5 py-0.5 rounded bg-brand/10 border border-blue-500/25 text-[10px] font-medium text-brand capitalize">
+                            <span className="px-1.5 py-0.5 rounded bg-brand/10 border border-brand/25 text-[10px] font-medium text-brand capitalize">
                               {String(lead.buyer_role).replace('_', ' ')}
                             </span>
                             {typeof lead.icp_fit_score === 'number' && (
@@ -1176,7 +1224,7 @@ export function SupabaseLeadsCrmView() {
                                 : ''
                             }`}
                           >
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-warning/10 border border-amber-500/30 text-[10px] font-medium text-warning cursor-help">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-warning/10 border border-warning/30 text-[10px] font-medium text-warning cursor-help">
                               <Ban className="w-2.5 h-2.5" />
                               Unsubscribed
                             </span>
@@ -1217,7 +1265,7 @@ export function SupabaseLeadsCrmView() {
                   aria-label="Rows per page"
                   value={pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value) || 50)}
-                  className="bg-surface-2 border border-line rounded-lg px-2 py-1 text-xs text-fg focus:outline-none focus:border-blue-500"
+                  className="bg-surface-2 border border-line rounded-lg px-2 py-1 text-xs text-fg focus:outline-none focus:border-brand"
                 >
                   <option value={25}>25 / page</option>
                   <option value={50}>50 / page</option>

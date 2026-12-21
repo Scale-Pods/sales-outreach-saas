@@ -1,14 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
+import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { enforceRateLimit } from '@/lib/email/rate-limit';
-import { llmFetch } from '@/lib/platform/llm-usage';
+import { emailLlmFetch } from '@/lib/email/ai-budget';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
-    const { user } = await getSessionUser(request);
+    const { supabase, user } = await getSessionUser(request);
     if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
@@ -21,6 +22,8 @@ export async function POST(request: NextRequest) {
       request,
     });
     if (rateLimited) return rateLimited;
+
+    const workspace = await getActiveWorkspace(supabase, user, request);
 
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) {
@@ -40,7 +43,7 @@ export async function POST(request: NextRequest) {
     oaiForm.append('file', audioFile, audioFile.name || 'voice.webm');
     oaiForm.append('model', 'whisper-1');
 
-    const res = await llmFetch({ feature: 'email.transcribe' })('https://api.openai.com/v1/audio/transcriptions', {
+    const res = await emailLlmFetch({ feature: 'email.transcribe', workspaceId: workspace.id })('https://api.openai.com/v1/audio/transcriptions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}` },
       body: oaiForm,
@@ -59,6 +62,8 @@ export async function POST(request: NextRequest) {
       text: String(data.text || '').trim(),
     });
   } catch (err: any) {
+    const wsRes = handleWorkspaceError(err);
+    if (wsRes) return wsRes;
     return safeApiError(err, { service: 'ai-agent:transcribe', action: 'handler_error', fallbackMessage: 'Voice transcription error', request });
   }
 }

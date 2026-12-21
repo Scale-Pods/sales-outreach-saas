@@ -9,7 +9,17 @@ export const GET = handle(async (req) => {
     const ws = new URL(req.url).searchParams.get("workspace"); // ?workspace=<id> → one client's tickets
     const dates = rangeFilter("updated_at", readRange(new URL(req.url).searchParams));
     try {
-        const tickets = await db.get<any[]>(`support_tickets?${ws ? `workspace_id=${eq(ws)}&` : ""}select=*,workspaces(name)${dates}&order=created_at.desc&limit=${ws ? 100 : 500}`);
+        const base = `support_tickets?${ws ? `workspace_id=${eq(ws)}&` : ""}select=*,workspaces(name)`;
+        const limit = ws ? 100 : 500;
+        // Tickets still waiting on the team always show, however old: the date range only trims resolved
+        // ones. (Before, an open ticket older than 7 days counted in the badge but was missing from the list.)
+        const [inRange, open] = await Promise.all([
+            db.get<any[]>(`${base}${dates}&order=created_at.desc&limit=${limit}`),
+            dates ? db.get<any[]>(`${base}&status=neq.resolved&order=created_at.desc&limit=${limit}`) : Promise.resolve([] as any[]),
+        ]);
+        const byId = new Map<string, any>();
+        for (const t of [...open, ...inRange]) byId.set(t.id, t);
+        const tickets = [...byId.values()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
         return { configured: true, tickets };
     } catch (e) {
         if (e instanceof SupabaseError && (e.status === 404 || e.code === "PGRST205")) return { configured: false, tickets: [] };

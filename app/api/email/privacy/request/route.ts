@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { safeApiError } from '@/lib/email/security';
+import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import crypto from 'crypto';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { extractRequestNetworkInfo } from '@/lib/email/audit-log';
-import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { sendMail } from '@/lib/platform/mailer';
 import { SUPPORT_TICKET_EMAILS } from '@/lib/platform/recipients';
 
@@ -14,13 +14,21 @@ const VALID_TYPES = new Set(['opt_out', 'data_deletion', 'data_access']);
 
 export async function POST(request: NextRequest) {
   try {
-    const rateLimited = enforceRateLimit({
+    // Public form: limits are stored in the database so they hold across server instances.
+    const perMinute = await enforcePersistentRateLimit({
       namespace: 'privacy_request',
       limit: 8,
       windowMs: 60_000,
       request,
     });
-    if (rateLimited) return rateLimited;
+    if (perMinute) return perMinute;
+    const perDay = await enforcePersistentRateLimit({
+      namespace: 'privacy_request_day',
+      limit: 40,
+      windowMs: 86_400_000,
+      request,
+    });
+    if (perDay) return perDay;
 
     const { ipAddress } = extractRequestNetworkInfo(request);
     const ipHash = crypto
@@ -28,7 +36,9 @@ export async function POST(request: NextRequest) {
       .update(ipAddress || 'unknown')
       .digest('hex');
 
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readBoundedJson(request, { maxBytes: 4 * 1024 });
+    if (!parsed.ok) return parsed.response;
+    const body: Record<string, any> = parsed.data && typeof parsed.data === 'object' ? parsed.data : {};
     const rawEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const requestType = typeof body.request_type === 'string' ? body.request_type.trim() : 'opt_out';
 
@@ -44,6 +54,19 @@ export async function POST(request: NextRequest) {
         { success: false, error: 'Invalid request_type. Expected opt_out, data_deletion, or data_access.' },
         { status: 400 }
       );
+    }
+
+    // Deletion and access requests email the team, so one address can file a few a day at most.
+    // Opt-outs are never limited per address: they only stop outreach, and a stranger must not
+    // be able to use up someone's quota and block their own opt-out.
+    if (requestType !== 'opt_out') {
+      const perAddress = await enforcePersistentRateLimit({
+        namespace: `privacy_request_email_${requestType}`,
+        limit: 3,
+        windowMs: 86_400_000,
+        userId: crypto.createHash('sha256').update(rawEmail).digest('hex').slice(0, 32),
+      });
+      if (perAddress) return perAddress;
     }
 
     const admin = createAdminClient();

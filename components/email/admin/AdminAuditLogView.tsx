@@ -5,7 +5,8 @@ import { PagedItems } from '@/components/ui/pager';
 import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, ChevronRight, ClipboardList, Loader2, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, ClipboardList, Loader2, Search, Undo2 } from 'lucide-react';
+import { AdminStepUpModal } from './AdminStepUpModal';
 import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
 
 interface AuditLogRow {
@@ -21,6 +22,7 @@ interface AuditLogRow {
   ip_address: string | null;
   user_agent: string | null;
   created_at: string;
+  undo?: { undoable: boolean; label?: string; reason?: string; turnsSendingBackOn?: boolean; undone?: boolean } | null;
 }
 
 function formatTs(iso: string): string {
@@ -84,6 +86,49 @@ export function AdminAuditLogView() {
     });
   };
 
+  // Undo: one row at a time; a ticket and a reason are optional.
+  const [undoRowId, setUndoRowId] = useState<string | null>(null);
+  const [undoTicket, setUndoTicket] = useState('');
+  const [undoReason, setUndoReason] = useState('');
+  const [undoBusy, setUndoBusy] = useState(false);
+  const [undoBanner, setUndoBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [stepUp, setStepUp] = useState<{ retry: () => Promise<void> } | null>(null);
+
+  const openUndo = (row: AuditLogRow) => {
+    setUndoRowId(row.id);
+    setUndoTicket(row.ticket_id || '');
+    setUndoReason('');
+    setUndoBanner(null);
+  };
+
+  const submitUndo = (row: AuditLogRow) => {
+    const run = async () => {
+      try {
+        setUndoBusy(true);
+        setUndoBanner(null);
+        const res = await fetch(`/api/email/admin/audit/${encodeURIComponent(row.id)}/undo`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticketId: undoTicket.trim(), reason: undoReason.trim() }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.status === 403 && json.code === 'STEP_UP_MFA_REQUIRED') {
+          setStepUp({ retry: run });
+          return;
+        }
+        if (!res.ok || !json.ok) throw new Error(json.error || `Undo failed (${res.status})`);
+        setUndoBanner({ type: 'ok', text: json.undo?.message || 'Undone' });
+        setUndoRowId(null);
+        await loadLogs();
+      } catch (err: any) {
+        setUndoBanner({ type: 'err', text: err?.message || 'Undo failed' });
+      } finally {
+        setUndoBusy(false);
+      }
+    };
+    void run();
+  };
+
   const handleFilterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     loadLogs();
@@ -107,8 +152,32 @@ export function AdminAuditLogView() {
 
       <DateRangePicker align="start" />
 
+      {undoBanner && (
+        <div
+          className={`text-xs rounded-lg px-4 py-3 border ${
+            undoBanner.type === 'ok' ? 'bg-success/10 border-success/20 text-success' : 'bg-danger/10 border-danger/20 text-danger'
+          }`}
+        >
+          {undoBanner.text}
+        </div>
+      )}
+
+      <AdminStepUpModal
+        open={Boolean(stepUp)}
+        actionLabel="Undo this change"
+        onClose={() => {
+          setStepUp(null);
+          setUndoBusy(false);
+        }}
+        onVerified={async () => {
+          const retry = stepUp?.retry;
+          setStepUp(null);
+          if (retry) await retry();
+        }}
+      />
+
       {error && (
-        <div className="bg-red-500/10 border border-red-500/20 text-danger text-xs rounded-lg px-4 py-3">
+        <div className="bg-danger/10 border border-danger/20 text-danger text-xs rounded-lg px-4 py-3">
           {error}
         </div>
       )}
@@ -142,12 +211,12 @@ export function AdminAuditLogView() {
           type="text"
           value={ticketFilter}
           onChange={(e) => setTicketFilter(e.target.value)}
-          placeholder="Ticket ID"
+          placeholder="Ticket ID (optional)"
           className="bg-surface-2 border border-tint/[0.08] rounded-lg px-3 py-1.5 text-xs text-fg placeholder:text-fg-3 outline-none"
         />
         <button
           type="submit"
-          className="inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-medium text-white transition-colors"
+          className="inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white transition-colors"
         >
           <Search className="w-3.5 h-3.5" />
           Apply Filters
@@ -215,6 +284,23 @@ export function AdminAuditLogView() {
                           {[row.ticket_id, row.reason].filter(Boolean).join(' · ') || '—'}
                         </td>
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          {row.undo?.undoable ? (
+                            <button
+                              type="button"
+                              onClick={() => (undoRowId === row.id ? setUndoRowId(null) : openUndo(row))}
+                              title={row.undo.label}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 mr-1.5 rounded bg-surface-2 border border-tint/[0.08] text-[11px] text-fg-2 hover:text-fg"
+                            >
+                              <Undo2 className="w-3 h-3" />
+                              Undo
+                            </button>
+                          ) : row.undo?.undone ? (
+                            <span className="mr-1.5 text-[11px] text-fg-3">Undone</span>
+                          ) : row.undo?.reason ? (
+                            <span className="mr-1.5 text-[11px] text-fg-4" title={row.undo.reason}>
+                              Can’t undo
+                            </span>
+                          ) : null}
                           {hasDiff ? (
                             <button
                               type="button"
@@ -233,6 +319,57 @@ export function AdminAuditLogView() {
                           )}
                         </td>
                       </tr>
+                      {undoRowId === row.id && row.undo?.undoable && (
+                        <tr>
+                          <td colSpan={6} className="p-3 bg-canvas">
+                            <div className="space-y-2 max-w-2xl">
+                              <div className="text-xs text-fg font-medium">{row.undo.label}</div>
+                              {row.undo.turnsSendingBackOn && (
+                                <div className="text-[11px] rounded-lg px-3 py-2 border bg-warning/10 border-warning/20 text-warning">
+                                  This turns it back on, so it can send again.
+                                </div>
+                              )}
+                              <p className="text-[11px] text-fg-3">
+                                It only goes ahead if nothing has changed those settings since.
+                              </p>
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <input
+                                  type="text"
+                                  value={undoTicket}
+                                  onChange={(e) => setUndoTicket(e.target.value)}
+                                  placeholder="Ticket ID"
+                                  className="bg-surface-2 border border-tint/[0.08] rounded-lg px-3 py-1.5 text-xs text-fg placeholder:text-fg-3 outline-none"
+                                />
+                                <input
+                                  type="text"
+                                  value={undoReason}
+                                  onChange={(e) => setUndoReason(e.target.value)}
+                                  placeholder="Why are you undoing it? (optional)"
+                                  className="sm:col-span-2 bg-surface-2 border border-tint/[0.08] rounded-lg px-3 py-1.5 text-xs text-fg placeholder:text-fg-3 outline-none"
+                                />
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => submitUndo(row)}
+                                  disabled={undoBusy}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-xs font-medium text-white"
+                                >
+                                  {undoBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Undo2 className="w-3.5 h-3.5" />}
+                                  Undo this change
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setUndoRowId(null)}
+                                  className="px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg-2 hover:text-fg"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
                       {open && hasDiff && (
                         <tr>
                           <td colSpan={6} className="p-3 bg-canvas">

@@ -1,0 +1,64 @@
+import { z } from "zod";
+import { HttpError, handle } from "@/lib/platform/api";
+import { db, eq } from "@/lib/supabase/admin";
+import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
+import { CampaignInput, ownCampaign, replaceSteps, templateProblems, validTimezone } from "@/lib/whatsapp/campaign-admin";
+
+/**
+ *   PATCH { status: "active" | "paused" }  → launch, pause or resume (launch checks the templates are approved)
+ *   PATCH { ...campaign fields, steps }     → edit a draft or paused campaign
+ *   DELETE                                  → delete a draft, paused or completed campaign
+ */
+export const dynamic = "force-dynamic";
+
+const StatusBody = z.object({ status: z.enum(["active", "paused"]) });
+
+export const PATCH = handle(async (req, ctx) => {
+    const s = await requireWhatsAppAccess();
+    const { id } = await ctx.params;
+    const camp = await ownCampaign(s.workspaceId, id);
+    const body = await req.json().catch(() => null);
+    const now = new Date().toISOString();
+
+    const st = StatusBody.safeParse(body);
+    if (st.success) {
+        if (camp.status === "completed") throw new HttpError(409, "This campaign has finished.");
+        if (st.data.status === "active") {
+            const steps = await db.get<any[]>(`campaign_steps?campaign_id=${eq(id)}&select=whatsapp_template,whatsapp_language`);
+            if (!steps.length) throw new HttpError(409, "Add at least one step first.");
+            const problems = await templateProblems(s.workspaceId, steps);
+            if (problems.length) throw new HttpError(409, `Can't start yet: ${problems.join(" ")}`);
+            const enrolled = await db.count(`campaign_leads?campaign_id=${eq(id)}`);
+            if (!enrolled) throw new HttpError(409, "Add leads with a WhatsApp number first.");
+        }
+        const [updated] = await db.update<any[]>(`campaigns?id=${eq(id)}`, { status: st.data.status, updated_at: now });
+        return { campaign: updated };
+    }
+
+    if (camp.status === "active") throw new HttpError(409, "Pause the campaign before editing it.");
+    const parsed = CampaignInput.safeParse(body);
+    if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Check the campaign details.");
+    const c = parsed.data;
+    if (!validTimezone(c.timezone)) throw new HttpError(400, "That time zone isn't recognised.");
+    if (c.send_window_start >= c.send_window_end) throw new HttpError(400, "The sending hours must start before they end.");
+    const [updated] = await db.update<any[]>(`campaigns?id=${eq(id)}`, {
+        name: c.name,
+        timezone: c.timezone,
+        send_days: c.send_days,
+        send_window_start: c.send_window_start,
+        send_window_end: c.send_window_end,
+        stop_on_reply: c.stop_on_reply,
+        updated_at: now,
+    });
+    await replaceSteps(s.workspaceId, id, c.steps);
+    return { campaign: updated };
+});
+
+export const DELETE = handle(async (_req, ctx) => {
+    const s = await requireWhatsAppAccess();
+    const { id } = await ctx.params;
+    const camp = await ownCampaign(s.workspaceId, id);
+    if (camp.status === "active") throw new HttpError(409, "Pause the campaign before deleting it.");
+    await db.remove(`campaigns?id=${eq(id)}`);
+    return { ok: true };
+});

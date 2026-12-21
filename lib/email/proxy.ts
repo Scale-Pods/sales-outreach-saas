@@ -55,14 +55,14 @@ const SUPABASE_ORIGINS = getSupabaseOrigins();
 
 const BROWSER_CSP = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${IS_PROD ? '' : " 'unsafe-eval'"} https://checkout.razorpay.com https://cdn.razorpay.com`,
+  `script-src 'self' 'unsafe-inline'${IS_PROD ? '' : " 'unsafe-eval'"} https://checkout.razorpay.com https://cdn.razorpay.com https://connect.facebook.net`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   `img-src 'self' data: blob: ${SUPABASE_ORIGINS.https} https://cdn.razorpay.com https://user-images.githubusercontent.com`,
   "font-src 'self' data: https://fonts.gstatic.com",
   // voice samples come from each provider's CDN (ElevenLabs on Google Storage, MiniMax, Cartesia…), so any https audio may play
   `media-src 'self' blob: https:`,
-  "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com",
-  `connect-src 'self' ${SUPABASE_ORIGINS.https} ${SUPABASE_ORIGINS.wss} https://api.razorpay.com https://lumberjack.razorpay.com https://cdn.razorpay.com`,
+  "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://www.facebook.com https://web.facebook.com https://business.facebook.com",
+  `connect-src 'self' ${SUPABASE_ORIGINS.https} ${SUPABASE_ORIGINS.wss} https://api.razorpay.com https://lumberjack.razorpay.com https://cdn.razorpay.com https://graph.facebook.com https://www.facebook.com https://connect.facebook.net`,
   "object-src 'none'",
   "frame-ancestors 'none'",
   "base-uri 'self'",

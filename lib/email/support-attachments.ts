@@ -1,5 +1,4 @@
 import { createAdminClient } from '@/lib/email/supabase/admin';
-import { AdminAuthError } from '@/lib/email/admin/auth';
 
 export const SUPPORT_BUCKET = 'support-attachments';
 export const SUPPORT_MAX_FILE_BYTES = 25 * 1024 * 1024; // 25 MB
@@ -110,17 +109,12 @@ export function requireTicketAndReason(body: Record<string, unknown> | null | un
   ticketId: string;
   reason: string;
 } {
+  // Small team: a ticket number and a reason are welcome but no longer required. The audit log still
+  // records who did what, to which workspace, and the before/after state.
   const ticketId = typeof body?.ticketId === 'string' ? body.ticketId.trim() : '';
   const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
-  if (!ticketId || !reason) {
-    throw new AdminAuthError(
-      400,
-      'TICKET_AND_REASON_REQUIRED',
-      'Both ticketId and reason are required for audited admin write actions.'
-    );
-  }
   return {
-    ticketId: ticketId.slice(0, 80),
-    reason: reason.slice(0, 400),
+    ticketId: (ticketId || 'no ticket').slice(0, 80),
+    reason: (reason || 'Developer fix').slice(0, 400),
   };
 }

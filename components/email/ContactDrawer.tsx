@@ -30,6 +30,8 @@ import {
   DollarSign,
 } from 'lucide-react';
 import { SkeletonBlock } from '@/components/email/ui';
+import { describeTimezoneSource } from '@/lib/email/lead-timezone';
+import { getAllTimezoneOptions } from '@/lib/email/timezones';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Select,
@@ -38,6 +40,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+
+const CONTACT_TIMEZONE_OPTIONS: string[] = getAllTimezoneOptions().map((o) => o.value);
+
+function pickLocation(c: Record<string, any>) {
+  return {
+    country: c.country ?? null,
+    state: c.state ?? null,
+    city: c.city ?? null,
+    timezone: c.timezone ?? null,
+    timezone_source: c.timezone_source ?? null,
+    effective_timezone: c.effective_timezone ?? null,
+    effective_timezone_source: c.effective_timezone_source ?? null,
+  };
+}
 
 export interface ContactDrawerProps {
   leadId: string | null;
@@ -49,10 +65,10 @@ export interface ContactDrawerProps {
 const UNASSIGNED_SENTINEL = '__unassigned__';
 
 const CRM_STAGE_OPTIONS = [
-  { value: 'lead', label: 'Lead', dot: 'bg-zinc-400' },
+  { value: 'lead', label: 'Lead', dot: 'bg-fg-3' },
   { value: 'interested', label: 'Interested', dot: 'bg-emerald-400' },
-  { value: 'meeting_booked', label: 'Meeting Booked', dot: 'bg-blue-400' },
-  { value: 'meeting_completed', label: 'Meeting Completed', dot: 'bg-indigo-400' },
+  { value: 'meeting_booked', label: 'Meeting Booked', dot: 'bg-brand' },
+  { value: 'meeting_completed', label: 'Meeting Completed', dot: 'bg-violet2' },
   { value: 'proposal_sent', label: 'Proposal Sent', dot: 'bg-violet-400' },
   { value: 'won', label: 'Won', dot: 'bg-emerald-500' },
   { value: 'lost', label: 'Lost', dot: 'bg-rose-400' },
@@ -61,11 +77,11 @@ const CRM_STAGE_OPTIONS = [
 ];
 
 const VERIFY_BADGE: Record<string, string> = {
-  valid: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  safe: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  risky: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-  catchall: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-  invalid: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+  valid: 'bg-success/15 text-success border-success/30',
+  safe: 'bg-success/15 text-success border-success/30',
+  risky: 'bg-warning/15 text-warning border-warning/30',
+  catchall: 'bg-warning/15 text-warning border-warning/30',
+  invalid: 'bg-danger/15 text-danger border-danger/30',
 };
 
 export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: ContactDrawerProps) {
@@ -99,6 +115,10 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
   const [company, setCompany] = useState('');
   const [jobTitle, setJobTitle] = useState('');
   const [linkedinUrl, setLinkedinUrl] = useState('');
+  const [country, setCountry] = useState('');
+  const [region, setRegion] = useState('');
+  const [city, setCity] = useState('');
+  const [leadTimezone, setLeadTimezone] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
 
@@ -129,6 +149,10 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
         setCompany(c.company || '');
         setJobTitle(c.job_title || '');
         setLinkedinUrl(c.linkedin_url || '');
+        setCountry(c.country || '');
+        setRegion(c.state || '');
+        setCity(c.city || '');
+        setLeadTimezone(c.timezone || '');
         setTags(Array.isArray(c.tags) ? c.tags : []);
         setNotes(c.crm_notes || '');
       } else {
@@ -160,8 +184,8 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [leadId, onClose]);
 
-  const autoSavePatch = async (payload: Record<string, any>) => {
-    if (!leadId) return;
+  const autoSavePatch = async (payload: Record<string, any>): Promise<boolean> => {
+    if (!leadId) return false;
     setSavingField('saving');
     try {
       const res = await fetch(`/api/email/crm/leads/${leadId}`, {
@@ -173,6 +197,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
         setSavingField('saved');
         onUpdated?.();
         setTimeout(() => setSavingField((cur) => (cur === 'saved' ? 'idle' : cur)), 1800);
+        return true;
       } else {
         const d = await res.json().catch(() => ({}));
         setSavingField('error');
@@ -182,6 +207,28 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
       }
     } catch {
       setSavingField('error');
+    }
+    return false;
+  };
+
+  // Saves a location field, then reads back the stored and effective timezone
+  // so the drawer shows what the next send will use.
+  const saveLocationField = async (payload: Record<string, any>) => {
+    const ok = await autoSavePatch(payload);
+    if (!ok || !leadId) return;
+    try {
+      const res = await fetch(`/api/email/crm/leads/${leadId}`, { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.contact) {
+        const c = data.contact;
+        setContact((prev: any) => (prev ? { ...prev, ...pickLocation(c) } : prev));
+        setCountry(c.country || '');
+        setRegion(c.state || '');
+        setCity(c.city || '');
+        setLeadTimezone(c.timezone || '');
+      }
+    } catch {
+      // The save itself worked; the read-back is only for display.
     }
   };
 
@@ -332,12 +379,12 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
       if (res.ok) {
         await autoSavePatch({ crm_status: 'unsubscribe' });
         setCrmStatus('unsubscribe');
-        setFeedback({ type: 'success', message: `${contact.email} added to Global Blocklist (DNC).` });
+        setFeedback({ type: 'success', message: `${contact.email} added to your blocklist.` });
         await loadContact(contact.id);
         onUpdated?.();
       } else {
         const d = await res.json().catch(() => ({}));
-        setFeedback({ type: 'error', message: d.error || 'Failed moving contact to DNC.' });
+        setFeedback({ type: 'error', message: d.error || 'Could not add this contact to your blocklist.' });
       }
     } finally {
       setActionBusy(null);
@@ -375,7 +422,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[80] bg-black/65 backdrop-blur-[2px] flex justify-end"
+      className="fixed inset-0 z-[80] bg-scrim flex justify-end"
       onClick={onClose}
     >
       <aside
@@ -383,42 +430,42 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
         aria-modal="true"
         aria-label="Contact 360 Drawer"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl h-full bg-[#0E1117] border-l border-white/[0.08] shadow-2xl flex flex-col overflow-hidden animate-drawer-in"
+        className="w-full max-w-2xl h-full bg-surface border-l border-line shadow-xl flex flex-col overflow-hidden animate-drawer-in"
       >
         {/* Top Sticky CRM Header */}
-        <div className="px-5 pt-5 pb-3 border-b border-white/[0.08] bg-[#0E1117] shrink-0 space-y-3.5">
+        <div className="px-5 pt-5 pb-3 border-b border-tint/[0.08] bg-surface shrink-0 space-y-3.5">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0">
-              <div className="w-11 h-11 rounded-xl bg-blue-600/15 border border-blue-500/30 text-blue-300 flex items-center justify-center font-semibold text-sm shrink-0">
+              <div className="w-11 h-11 rounded-xl bg-brand/15 border border-brand/30 text-brand flex items-center justify-center font-semibold text-sm shrink-0">
                 {initials || 'C'}
               </div>
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <h2 className="text-base font-semibold text-slate-100 truncate">{fullName}</h2>
+                  <h2 className="text-base font-semibold text-fg truncate">{fullName}</h2>
                   {contact?.verification_status && (
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-medium border capitalize ${
                         VERIFY_BADGE[contact.verification_status] ||
-                        'bg-white/[0.05] text-zinc-300 border-white/[0.08]'
+                        'bg-tint/[0.05] text-fg-2 border-tint/[0.08]'
                       }`}
                     >
                       {contact.verification_status}
                     </span>
                   )}
                   {contact?.icp_fit_score !== null && contact?.icp_fit_score !== undefined && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-medium tabular-nums bg-brand/10 text-brand">
                       ICP {contact.icp_fit_score}
                     </span>
                   )}
                   {contact?.is_dnc && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">
-                      DNC
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-danger/15 text-danger border border-danger/30">
+                      Blocklisted
                     </span>
                   )}
                 </div>
 
                 {(jobTitle || company) && (
-                  <p className="text-xs text-zinc-400 truncate">
+                  <p className="text-xs text-fg-3 truncate">
                     {[jobTitle, company].filter(Boolean).join(' · ')}
                   </p>
                 )}
@@ -426,7 +473,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 {contact?.email && (
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <div className="inline-flex items-center gap-1 min-w-0">
-                      <span className="text-xs font-mono text-zinc-300 truncate">{contact.email}</span>
+                      <span className="text-xs text-fg-2 truncate">{contact.email}</span>
                       <button
                         type="button"
                         onClick={() => {
@@ -434,15 +481,15 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                           setCopiedEmail(true);
                           setTimeout(() => setCopiedEmail(false), 1800);
                         }}
-                        className="p-1 rounded text-zinc-400 hover:text-white transition-colors shrink-0"
+                        className="p-1 rounded text-fg-3 hover:text-fg transition-colors shrink-0"
                         aria-label="Copy email"
                       >
-                        {copiedEmail ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                        {copiedEmail ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
                       </button>
                     </div>
                     {phone && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400">
-                        <Phone className="w-3 h-3 text-zinc-500" />
+                      <span className="inline-flex items-center gap-1 text-[11px] text-fg-3 tabular-nums">
+                        <Phone className="w-3 h-3 text-fg-3" />
                         {phone}
                       </span>
                     )}
@@ -453,13 +500,13 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
 
             <div className="flex items-center gap-2 shrink-0">
               {savingField === 'saving' && (
-                <span className="text-[11px] text-zinc-400 inline-flex items-center gap-1">
+                <span className="text-[11px] text-fg-3 inline-flex items-center gap-1">
                   <Loader2 className="w-3 h-3 animate-spin" />
                   Saving
                 </span>
               )}
               {savingField === 'saved' && (
-                <span className="text-[11px] text-emerald-400 inline-flex items-center gap-1">
+                <span className="text-[11px] text-success inline-flex items-center gap-1">
                   <Check className="w-3 h-3" />
                   Saved
                 </span>
@@ -467,7 +514,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors"
+                className="p-1.5 rounded-lg text-fg-3 hover:text-fg hover:bg-tint/[0.06] transition-colors"
                 aria-label="Close drawer"
               >
                 <X className="w-4 h-4" />
@@ -481,7 +528,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
               <button
                 type="button"
                 onClick={handleOpenInUnibox}
-                className="h-9 px-3 rounded-lg bg-[#0A84FF] hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+                className="h-9 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
               >
                 <Mail className="w-3.5 h-3.5" />
                 <span>Reply in Unibox</span>
@@ -490,12 +537,12 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 type="button"
                 onClick={handleCreateOrOpenDeal}
                 disabled={actionBusy === 'deal'}
-                className="h-9 px-3 rounded-lg bg-[#141821] hover:bg-[#1C212C] border border-white/[0.08] text-xs font-medium text-slate-200 inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                className="h-9 px-3 rounded-lg bg-surface hover:bg-surface-3 border border-tint/[0.08] text-xs font-medium text-fg inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
               >
                 {actionBusy === 'deal' ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
-                  <Briefcase className="w-3.5 h-3.5 text-zinc-400" />
+                  <Briefcase className="w-3.5 h-3.5 text-fg-3" />
                 )}
                 <span>{deals[0] ? 'Open Linked Deal' : 'Create Deal'}</span>
               </button>
@@ -504,8 +551,8 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 onClick={() => setShowTaskForm((v) => !v)}
                 className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                   showTaskForm
-                    ? 'bg-blue-500/15 border-blue-500/35 text-blue-300'
-                    : 'bg-[#141821] hover:bg-[#1C212C] border-white/[0.08] text-slate-200'
+                    ? 'bg-brand/15 border-brand/35 text-brand'
+                    : 'bg-surface hover:bg-surface-3 border-tint/[0.08] text-fg'
                 }`}
               >
                 <CheckSquare className="w-3.5 h-3.5" />
@@ -515,10 +562,10 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 type="button"
                 onClick={handleMoveToDnc}
                 disabled={actionBusy === 'dnc' || contact?.is_dnc}
-                className="h-9 px-3 rounded-lg bg-[#141821] hover:bg-rose-500/10 border border-white/[0.08] hover:border-rose-500/40 text-xs font-medium text-rose-300 inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                className="h-9 px-3 rounded-lg bg-surface hover:bg-danger/10 border border-tint/[0.08] hover:border-danger/40 text-xs font-medium text-danger inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
               >
                 <Ban className="w-3.5 h-3.5" />
-                <span>{contact?.is_dnc ? 'Blocked (DNC)' : 'Move to DNC'}</span>
+                <span>{contact?.is_dnc ? 'On your blocklist' : 'Add to blocklist'}</span>
               </button>
             </div>
           )}
@@ -527,8 +574,8 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
             <div
               className={`px-3 py-2 rounded-lg text-xs border flex items-center justify-between gap-2 ${
                 feedback.type === 'success'
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                  : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                  ? 'bg-success/10 border-success/30 text-success'
+                  : 'bg-danger/10 border-danger/30 text-danger'
               }`}
             >
               <span>{feedback.message}</span>
@@ -546,7 +593,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
           {showTaskForm && contact && (
             <form
               onSubmit={handleCreateQuickTask}
-              className="p-3 rounded-xl bg-[#141821] border border-white/[0.08] flex flex-wrap items-center gap-2"
+              className="p-3 rounded-xl bg-surface border border-tint/[0.08] flex flex-wrap items-center gap-2"
             >
               <input
                 type="text"
@@ -554,18 +601,18 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 value={taskTitle}
                 onChange={(e) => setTaskTitle(e.target.value)}
                 placeholder="e.g. Send tailored Loom video..."
-                className="flex-1 min-w-[180px] h-9 px-2.5 rounded-lg bg-[#06070B] border border-white/[0.08] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                className="flex-1 min-w-[180px] h-9 px-2.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
               />
               <input
                 type="date"
                 value={taskDue}
                 onChange={(e) => setTaskDue(e.target.value)}
-                className="h-9 px-2.5 rounded-lg bg-[#06070B] border border-white/[0.08] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                className="h-9 px-2.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
               />
               <button
                 type="submit"
                 disabled={actionBusy === 'task'}
-                className="h-9 px-3 rounded-lg bg-[#0A84FF] hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                className="h-9 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
               >
                 {actionBusy === 'task' && <Loader2 className="w-3 h-3 animate-spin" />}
                 Save Task
@@ -595,13 +642,13 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                   onClick={() => setActiveSection(tab.id as any)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                     activeSection === tab.id
-                      ? 'bg-[#1C212C] text-white border border-white/[0.1]'
-                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
+                      ? 'bg-surface-3 text-fg border border-tint/[0.1]'
+                      : 'text-fg-3 hover:text-fg hover:bg-tint/[0.04]'
                   }`}
                 >
                   <span>{tab.label}</span>
                   {typeof tab.count === 'number' && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-white/[0.06] text-[10px] font-mono tabular-nums text-zinc-300">
+                    <span className="px-1.5 py-0.2 rounded-full bg-tint/[0.06] text-[10px] tabular-nums text-fg-2">
                       {tab.count}
                     </span>
                   )}
@@ -612,7 +659,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5 bg-[#06070B]/40">
+        <div className="flex-1 overflow-y-auto p-5 space-y-5 bg-canvas/60">
           {loading && !contact ? (
             <div className="space-y-4">
               <SkeletonBlock className="h-28 w-full" />
@@ -620,16 +667,16 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
               <SkeletonBlock className="h-32 w-full" />
             </div>
           ) : !contact ? (
-            <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-5 text-center space-y-3">
-              <AlertCircle className="w-6 h-6 text-rose-400 mx-auto" />
+            <div className="rounded-xl border border-danger/25 bg-danger/10 p-5 text-center space-y-3">
+              <AlertCircle className="w-6 h-6 text-danger mx-auto" />
               <div className="space-y-1">
-                <p className="text-sm font-medium text-slate-100">Unable to load contact</p>
-                <p className="text-xs text-zinc-400">{loadError || 'This contact could not be found.'}</p>
+                <p className="text-sm font-medium text-fg">Unable to load contact</p>
+                <p className="text-xs text-fg-3">{loadError || 'This contact could not be found.'}</p>
               </div>
               <button
                 type="button"
                 onClick={() => leadId && loadContact(leadId)}
-                className="h-9 px-3.5 rounded-lg bg-[#141821] border border-white/[0.08] hover:bg-[#1C212C] text-xs font-medium text-slate-200 inline-flex items-center gap-1.5"
+                className="h-9 px-3.5 rounded-lg bg-surface border border-tint/[0.08] hover:bg-surface-3 text-xs font-medium text-fg inline-flex items-center gap-1.5"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Retry
@@ -638,18 +685,18 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
           ) : activeSection === 'overview' ? (
             <>
               {/* Pipeline & Ownership Card */}
-              <section className="rounded-xl bg-[#0E1117] border border-white/[0.08] p-4 space-y-3.5">
+              <section className="rounded-xl bg-surface border border-tint/[0.08] p-4 space-y-3.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className={`w-2 h-2 rounded-full ${activeStageMeta.dot}`} />
-                    <h3 className="text-xs font-semibold text-slate-200">Pipeline &amp; Ownership</h3>
+                    <h3 className="text-xs font-semibold text-fg">Pipeline &amp; Ownership</h3>
                   </div>
-                  <span className="text-[11px] text-zinc-400">Auto-saves on change</span>
+                  <span className="text-[11px] text-fg-3">Auto-saves on change</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div className="min-w-0">
-                    <label className="text-[11px] text-zinc-400 block mb-1.5">CRM Stage</label>
+                    <label className="text-[11px] text-fg-3 block mb-1.5">CRM Stage</label>
                     <Select
                       value={crmStatus}
                       onValueChange={(next) => {
@@ -657,10 +704,10 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         autoSavePatch({ crm_status: next });
                       }}
                     >
-                      <SelectTrigger className="h-9 w-full min-w-0 truncate bg-[#141821] border-white/[0.08] text-xs text-slate-100">
+                      <SelectTrigger className="h-9 w-full min-w-0 truncate bg-surface border-tint/[0.08] text-xs text-fg">
                         <SelectValue placeholder="Select stage" />
                       </SelectTrigger>
-                      <SelectContent className="z-[95] bg-[#141821] text-slate-100 border border-white/[0.08] shadow-2xl">
+                      <SelectContent className="sp-solid z-[95] bg-surface text-fg border border-line shadow-xl">
                         {CRM_STAGE_OPTIONS.map((opt) => (
                           <SelectItem key={opt.value} value={opt.value}>
                             <span className="inline-flex items-center gap-2">
@@ -674,7 +721,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                   </div>
 
                   <div className="min-w-0">
-                    <label className="text-[11px] text-zinc-400 block mb-1.5">Assigned Owner</label>
+                    <label className="text-[11px] text-fg-3 block mb-1.5">Assigned Owner</label>
                     <Select
                       value={assignedTo || UNASSIGNED_SENTINEL}
                       onValueChange={(val) => {
@@ -683,11 +730,11 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         autoSavePatch({ assigned_to_user_id: next || null });
                       }}
                     >
-                      <SelectTrigger className="h-9 w-full min-w-0 truncate bg-[#141821] border-white/[0.08] text-xs text-slate-100">
-                        <User className="w-3.5 h-3.5 text-zinc-400 mr-1.5 shrink-0" />
+                      <SelectTrigger className="h-9 w-full min-w-0 truncate bg-surface border-tint/[0.08] text-xs text-fg">
+                        <User className="w-3.5 h-3.5 text-fg-3 mr-1.5 shrink-0" />
                         <SelectValue placeholder="Unassigned" />
                       </SelectTrigger>
-                      <SelectContent className="z-[95] bg-[#141821] text-slate-100 border border-white/[0.08] shadow-2xl">
+                      <SelectContent className="sp-solid z-[95] bg-surface text-fg border border-line shadow-xl">
                         <SelectItem value={UNASSIGNED_SENTINEL}>Unassigned</SelectItem>
                         {teamMembers.map((m) => (
                           <SelectItem key={m.user_id} value={m.user_id}>
@@ -699,9 +746,9 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                   </div>
 
                   <div className="min-w-0">
-                    <label className="text-[11px] text-zinc-400 block mb-1.5">Deal Value ($)</label>
+                    <label className="text-[11px] text-fg-3 block mb-1.5">Deal Value ($)</label>
                     <div className="relative flex items-center">
-                      <DollarSign className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none" />
+                      <DollarSign className="w-3.5 h-3.5 text-fg-3 absolute left-2.5 pointer-events-none" />
                       <input
                         type="number"
                         min={0}
@@ -712,7 +759,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                           hasSalesCrm && autoSavePatch({ deal_value_dollars: Number(dealValueDollars || 0) })
                         }
                         title={hasSalesCrm ? 'Estimated deal value in USD' : 'Upgrade plan to track Deal Values'}
-                        className="h-9 w-full min-w-0 pl-7 pr-2.5 rounded-lg bg-[#141821] border border-white/[0.08] text-xs font-mono tabular-nums text-slate-100 focus:outline-none focus:border-blue-500 disabled:opacity-50"
+                        className="h-9 w-full min-w-0 pl-7 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs font-mono tabular-nums text-fg focus:outline-none focus:border-brand disabled:opacity-50"
                       />
                     </div>
                   </div>
@@ -720,70 +767,70 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
               </section>
 
               {/* Contact & Company Details */}
-              <section className="rounded-xl bg-[#0E1117] border border-white/[0.08] p-4 space-y-3.5">
-                <h3 className="text-xs font-semibold text-slate-200">Contact &amp; Company</h3>
+              <section className="rounded-xl bg-surface border border-tint/[0.08] p-4 space-y-3.5">
+                <h3 className="text-xs font-semibold text-fg">Contact &amp; Company</h3>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div className="min-w-0">
-                    <label className="text-[11px] text-zinc-400 block mb-1.5">Company</label>
+                    <label className="text-[11px] text-fg-3 block mb-1.5">Company</label>
                     <div className="relative flex items-center">
-                      <Building2 className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none" />
+                      <Building2 className="w-3.5 h-3.5 text-fg-3 absolute left-2.5 pointer-events-none" />
                       <input
                         type="text"
                         value={company}
                         onChange={(e) => setCompany(e.target.value)}
                         onBlur={() => autoSavePatch({ company })}
                         placeholder="Company name"
-                        className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-[#141821] border border-white/[0.08] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                        className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
                       />
                     </div>
                   </div>
 
                   <div className="min-w-0">
-                    <label className="text-[11px] text-zinc-400 block mb-1.5">Job Title</label>
+                    <label className="text-[11px] text-fg-3 block mb-1.5">Job Title</label>
                     <input
                       type="text"
                       value={jobTitle}
                       onChange={(e) => setJobTitle(e.target.value)}
                       onBlur={() => autoSavePatch({ job_title: jobTitle })}
                       placeholder="Role / title"
-                      className="h-9 w-full min-w-0 px-2.5 rounded-lg bg-[#141821] border border-white/[0.08] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                      className="h-9 w-full min-w-0 px-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
                     />
                   </div>
 
                   <div className="min-w-0">
-                    <label className="text-[11px] text-zinc-400 block mb-1.5">Phone</label>
+                    <label className="text-[11px] text-fg-3 block mb-1.5">Phone</label>
                     <div className="relative flex items-center">
-                      <Phone className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none" />
+                      <Phone className="w-3.5 h-3.5 text-fg-3 absolute left-2.5 pointer-events-none" />
                       <input
                         type="text"
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         onBlur={() => autoSavePatch({ phone })}
                         placeholder="+1 (555) 000-0000"
-                        className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-[#141821] border border-white/[0.08] text-xs font-mono text-slate-100 focus:outline-none focus:border-blue-500"
+                        className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs font-mono text-fg focus:outline-none focus:border-brand"
                       />
                     </div>
                   </div>
 
                   <div className="min-w-0">
-                    <label className="text-[11px] text-zinc-400 block mb-1.5">LinkedIn URL</label>
+                    <label className="text-[11px] text-fg-3 block mb-1.5">LinkedIn URL</label>
                     <div className="relative flex items-center gap-1.5">
-                      <Globe className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none" />
+                      <Globe className="w-3.5 h-3.5 text-fg-3 absolute left-2.5 pointer-events-none" />
                       <input
                         type="url"
                         value={linkedinUrl}
                         onChange={(e) => setLinkedinUrl(e.target.value)}
                         onBlur={() => autoSavePatch({ linkedin_url: linkedinUrl })}
                         placeholder="https://linkedin.com/in/..."
-                        className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-[#141821] border border-white/[0.08] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                        className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
                       />
                       {linkedinUrl && (
                         <a
                           href={linkedinUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="h-9 w-9 inline-flex items-center justify-center rounded-lg bg-[#141821] border border-white/[0.08] text-zinc-400 hover:text-white shrink-0"
+                          className="h-9 w-9 inline-flex items-center justify-center rounded-lg bg-surface border border-tint/[0.08] text-fg-3 hover:text-fg shrink-0"
                           aria-label="Open LinkedIn"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
@@ -793,16 +840,82 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                   </div>
                 </div>
 
+                {/* Location & timezone */}
+                {contact?.location_supported !== false && (
+                  <div className="space-y-2 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                      <div className="min-w-0">
+                        <label className="text-[11px] text-fg-3 block mb-1.5">Country</label>
+                        <input
+                          type="text"
+                          value={country}
+                          onChange={(e) => setCountry(e.target.value)}
+                          onBlur={() => saveLocationField({ country })}
+                          placeholder="e.g. US, Germany"
+                          className="h-9 w-full min-w-0 px-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <label className="text-[11px] text-fg-3 block mb-1.5">State / Region</label>
+                        <input
+                          type="text"
+                          value={region}
+                          onChange={(e) => setRegion(e.target.value)}
+                          onBlur={() => saveLocationField({ state: region })}
+                          placeholder="e.g. California"
+                          className="h-9 w-full min-w-0 px-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <label className="text-[11px] text-fg-3 block mb-1.5">City</label>
+                        <input
+                          type="text"
+                          value={city}
+                          onChange={(e) => setCity(e.target.value)}
+                          onBlur={() => saveLocationField({ city })}
+                          placeholder="e.g. Austin"
+                          className="h-9 w-full min-w-0 px-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
+                        />
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <label className="text-[11px] text-fg-3 block mb-1.5">Timezone</label>
+                      <div className="relative flex items-center">
+                        <Clock className="w-3.5 h-3.5 text-fg-3 absolute left-2.5 pointer-events-none" />
+                        <input
+                          type="text"
+                          list="contact-timezone-options"
+                          value={leadTimezone}
+                          onChange={(e) => setLeadTimezone(e.target.value)}
+                          onBlur={() => saveLocationField({ timezone: leadTimezone })}
+                          placeholder={contact?.effective_timezone || 'Worked out from location'}
+                          className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs font-mono text-fg focus:outline-none focus:border-brand"
+                        />
+                        <datalist id="contact-timezone-options">
+                          {CONTACT_TIMEZONE_OPTIONS.map((tz) => (
+                            <option key={tz} value={tz} />
+                          ))}
+                        </datalist>
+                      </div>
+                      <p className="text-[11px] text-fg-3 mt-1.5">
+                        {contact?.effective_timezone
+                          ? `Campaigns set to send in each lead's local time use ${contact.effective_timezone} (${describeTimezoneSource(contact.effective_timezone_source)}).`
+                          : "No timezone yet. Add a country or timezone, otherwise campaigns use their own timezone."}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 {/* Tags */}
                 <div className="space-y-1.5 pt-1">
-                  <label className="text-[11px] text-zinc-400 block">Tags</label>
+                  <label className="text-[11px] text-fg-3 block">Tags</label>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {tags.map((tag) => (
                       <span
                         key={tag}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#141821] border border-white/[0.08] text-[11px] text-slate-200"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface border border-tint/[0.08] text-[11px] text-fg"
                       >
-                        <Tag className="w-2.5 h-2.5 text-blue-400" />
+                        <Tag className="w-2.5 h-2.5 text-brand" />
                         <span>{tag}</span>
                         <button
                           type="button"
@@ -811,7 +924,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                             setTags(nextTags);
                             autoSavePatch({ tags: nextTags });
                           }}
-                          className="text-zinc-400 hover:text-white ml-0.5"
+                          className="text-fg-3 hover:text-fg ml-0.5"
                         >
                           <X className="w-2.5 h-2.5" />
                         </button>
@@ -834,12 +947,12 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         value={tagInput}
                         onChange={(e) => setTagInput(e.target.value)}
                         placeholder="+ Add tag"
-                        className="h-7 w-28 px-2 rounded-md bg-[#141821] border border-white/[0.08] text-[11px] text-slate-100 placeholder-zinc-500 focus:outline-none focus:border-blue-500"
+                        className="h-7 w-28 px-2 rounded-md bg-surface border border-tint/[0.08] text-[11px] text-fg placeholder-zinc-500 focus:outline-none focus:border-brand"
                       />
                       {tagInput.trim() && (
                         <button
                           type="submit"
-                          className="h-7 w-7 inline-flex items-center justify-center rounded-md bg-[#0A84FF] text-white"
+                          className="h-7 w-7 inline-flex items-center justify-center rounded-md bg-brand-solid text-white"
                           aria-label="Add tag"
                         >
                           <Plus className="w-3 h-3" />
@@ -851,18 +964,18 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
 
                 {/* Enrolled Campaigns */}
                 {campaigns.length > 0 && (
-                  <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
-                    <span className="text-[11px] text-zinc-400 block">
+                  <div className="space-y-1.5 pt-2 border-t border-tint/[0.06]">
+                    <span className="text-[11px] text-fg-3 block">
                       Enrolled Campaigns ({campaigns.length})
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {campaigns.map((c) => (
                         <span
                           key={c.campaign_lead_id}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#141821] border border-white/[0.08] text-[11px] text-slate-200"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface border border-tint/[0.08] text-[11px] text-fg"
                         >
                           <span className="truncate max-w-[200px]">{c.campaign_name}</span>
-                          <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[10px] text-zinc-400 capitalize">
+                          <span className="px-1.5 py-0.5 rounded bg-tint/[0.06] text-[10px] text-fg-3 capitalize">
                             {c.status}
                           </span>
                         </span>
@@ -873,14 +986,14 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
               </section>
 
               {/* CRM Notes */}
-              <section className="rounded-xl bg-[#0E1117] border border-white/[0.08] p-4 space-y-2.5">
+              <section className="rounded-xl bg-surface border border-tint/[0.08] p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-slate-200">CRM Notes</h3>
+                  <h3 className="text-xs font-semibold text-fg">CRM Notes</h3>
                   <button
                     type="button"
                     onClick={() => autoSavePatch({ crm_notes: notes })}
                     disabled={savingField === 'saving'}
-                    className="px-2.5 py-1 rounded-md bg-[#141821] hover:bg-[#1C212C] border border-white/[0.08] text-[11px] font-medium text-slate-200 disabled:opacity-50"
+                    className="px-2.5 py-1 rounded-md bg-surface hover:bg-surface-3 border border-tint/[0.08] text-[11px] font-medium text-fg disabled:opacity-50"
                   >
                     Save Note
                   </button>
@@ -891,26 +1004,26 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                   onChange={(e) => setNotes(e.target.value)}
                   onBlur={() => autoSavePatch({ crm_notes: notes })}
                   placeholder="Capture call notes, objections, budget, or next steps..."
-                  className="w-full px-3 py-2 rounded-lg bg-[#141821] border border-white/[0.08] text-xs text-slate-100 placeholder-zinc-500 focus:outline-none focus:border-blue-500 leading-relaxed"
+                  className="w-full px-3 py-2 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg placeholder-zinc-500 focus:outline-none focus:border-brand leading-relaxed"
                 />
               </section>
             </>
           ) : activeSection === 'crm' ? (
             <div className="space-y-4">
               {!hasSalesCrm && deals.length === 0 && tasks.length === 0 && (
-                <div className="rounded-xl bg-blue-500/10 border border-blue-500/25 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="rounded-xl bg-brand/10 border border-brand/25 p-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-0.5 min-w-0">
-                    <p className="text-xs font-semibold text-blue-200 inline-flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-blue-400" />
+                    <p className="text-xs font-semibold text-brand inline-flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-brand" />
                       Sales CRM Pipeline (Deals &amp; Tasks)
                     </p>
-                    <p className="text-[11px] text-zinc-300">
+                    <p className="text-[11px] text-fg-2">
                       Contact properties, stage, tags, and notes are active. Upgrade to unlock Deal cards &amp; Follow-up Tasks.
                     </p>
                   </div>
                   <Link
                     href="/dashboard/billing"
-                    className="h-8 px-3 rounded-lg bg-[#0A84FF] hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center shrink-0"
+                    className="h-8 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white inline-flex items-center shrink-0"
                   >
                     Upgrade Plan
                   </Link>
@@ -918,9 +1031,9 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
               )}
 
               {/* Deals Section */}
-              <section className="rounded-xl bg-[#0E1117] border border-white/[0.08] p-4 space-y-3">
+              <section className="rounded-xl bg-surface border border-tint/[0.08] p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-slate-200">
+                  <h3 className="text-xs font-semibold text-fg">
                     Linked Deals ({deals.length})
                   </h3>
                   {!deals[0] && (
@@ -928,7 +1041,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                       type="button"
                       onClick={handleCreateOrOpenDeal}
                       disabled={actionBusy === 'deal'}
-                      className="h-8 px-2.5 rounded-lg bg-[#141821] hover:bg-[#1C212C] border border-white/[0.08] text-[11px] font-medium text-slate-200 inline-flex items-center gap-1.5"
+                      className="h-8 px-2.5 rounded-lg bg-surface hover:bg-surface-3 border border-tint/[0.08] text-[11px] font-medium text-fg inline-flex items-center gap-1.5"
                     >
                       <Plus className="w-3 h-3" />
                       Create Deal
@@ -937,7 +1050,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 </div>
 
                 {deals.length === 0 ? (
-                  <p className="text-xs text-zinc-400 py-3">
+                  <p className="text-xs text-fg-3 py-3">
                     No deals linked to this contact yet.
                   </p>
                 ) : (
@@ -945,14 +1058,14 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                     {deals.map((deal) => (
                       <div
                         key={deal.id}
-                        className="p-3 rounded-lg bg-[#141821] border border-white/[0.08] flex items-center justify-between gap-3"
+                        className="p-3 rounded-lg bg-surface border border-tint/[0.08] flex items-center justify-between gap-3"
                       >
                         <div className="min-w-0 space-y-0.5">
-                          <p className="text-xs font-medium text-slate-100 truncate">{deal.title}</p>
-                          <div className="flex items-center gap-2 text-[11px] text-zinc-400">
+                          <p className="text-xs font-medium text-fg truncate">{deal.title}</p>
+                          <div className="flex items-center gap-2 text-[11px] text-fg-3">
                             <span className="capitalize">{String(deal.stage || 'lead').replace(/_/g, ' ')}</span>
                             <span>·</span>
-                            <span className="font-mono tabular-nums text-emerald-300">
+                            <span className="font-mono tabular-nums text-success">
                               ${Math.round(Number(deal.value_cents || 0) / 100).toLocaleString()}
                             </span>
                           </div>
@@ -964,7 +1077,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                               onClose();
                               onOpenDeal(deal.id);
                             }}
-                            className="h-8 px-2.5 rounded-lg bg-[#1C212C] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-medium text-slate-200 shrink-0"
+                            className="h-8 px-2.5 rounded-lg bg-surface-3 hover:bg-tint/[0.1] border border-tint/[0.08] text-[11px] font-medium text-fg shrink-0"
                           >
                             Open Deal
                           </button>
@@ -976,15 +1089,15 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
               </section>
 
               {/* Tasks Section */}
-              <section className="rounded-xl bg-[#0E1117] border border-white/[0.08] p-4 space-y-3">
+              <section className="rounded-xl bg-surface border border-tint/[0.08] p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-slate-200">
+                  <h3 className="text-xs font-semibold text-fg">
                     Follow-Up Tasks ({tasks.length})
                   </h3>
                   <button
                     type="button"
                     onClick={() => setShowTaskForm(true)}
-                    className="h-8 px-2.5 rounded-lg bg-[#141821] hover:bg-[#1C212C] border border-white/[0.08] text-[11px] font-medium text-slate-200 inline-flex items-center gap-1.5"
+                    className="h-8 px-2.5 rounded-lg bg-surface hover:bg-surface-3 border border-tint/[0.08] text-[11px] font-medium text-fg inline-flex items-center gap-1.5"
                   >
                     <Plus className="w-3 h-3" />
                     Add Task
@@ -992,7 +1105,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 </div>
 
                 {tasks.length === 0 ? (
-                  <p className="text-xs text-zinc-400 py-3">
+                  <p className="text-xs text-fg-3 py-3">
                     No follow-up tasks scheduled.
                   </p>
                 ) : (
@@ -1000,7 +1113,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                     {tasks.map((task) => (
                       <div
                         key={task.id}
-                        className="p-3 rounded-lg bg-[#141821] border border-white/[0.08] flex items-center justify-between gap-3"
+                        className="p-3 rounded-lg bg-surface border border-tint/[0.08] flex items-center justify-between gap-3"
                       >
                         <label className="flex items-center gap-2.5 min-w-0 cursor-pointer">
                           <Checkbox
@@ -1009,14 +1122,14 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                           />
                           <span
                             className={`text-xs truncate ${
-                              task.completed ? 'line-through text-zinc-500' : 'text-slate-100'
+                              task.completed ? 'line-through text-fg-3' : 'text-fg'
                             }`}
                           >
                             {task.title}
                           </span>
                         </label>
                         {task.due_at && (
-                          <span className="text-[11px] font-mono tabular-nums text-zinc-400 shrink-0">
+                          <span className="text-[11px] tabular-nums text-fg-3 shrink-0">
                             {new Date(task.due_at).toLocaleDateString()}
                           </span>
                         )}
@@ -1030,8 +1143,8 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
             /* Activity Timeline Section */
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-semibold text-slate-200">Activity Timeline</h3>
-                <div className="inline-flex items-center gap-1 rounded-lg bg-[#0E1117] border border-white/[0.08] p-0.5 text-[11px]">
+                <h3 className="text-xs font-semibold text-fg">Activity Timeline</h3>
+                <div className="inline-flex items-center gap-1 rounded-lg bg-surface border border-tint/[0.08] p-0.5 text-[11px]">
                   {[
                     { id: 'all', label: 'All' },
                     { id: 'email', label: 'Email' },
@@ -1044,8 +1157,8 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                       onClick={() => setTimelineFilter(tab.id as any)}
                       className={`px-2.5 py-1 rounded-md transition-colors ${
                         timelineFilter === tab.id
-                          ? 'bg-[#1C212C] text-white font-medium'
-                          : 'text-zinc-400 hover:text-zinc-200'
+                          ? 'bg-surface-3 text-fg font-medium'
+                          : 'text-fg-3 hover:text-fg'
                       }`}
                     >
                       {tab.label}
@@ -1055,7 +1168,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
               </div>
 
               {filteredTimeline.length === 0 ? (
-                <div className="py-10 text-center rounded-xl border border-dashed border-white/[0.08] text-xs text-zinc-400">
+                <div className="py-10 text-center rounded-xl border border-dashed border-tint/[0.08] text-xs text-fg-3">
                   No activity recorded in this channel yet.
                 </div>
               ) : (
@@ -1077,29 +1190,29 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                     return (
                       <div
                         key={item.id}
-                        className="p-3.5 rounded-xl bg-[#0E1117] border border-white/[0.08] space-y-1.5"
+                        className="p-3.5 rounded-xl bg-surface border border-tint/[0.08] space-y-1.5"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="p-1.5 rounded-lg bg-[#141821] border border-white/[0.08] text-blue-400 shrink-0">
+                            <span className="p-1.5 rounded-lg bg-surface border border-tint/[0.08] text-brand shrink-0">
                               <ChannelIcon className="w-3.5 h-3.5" />
                             </span>
                             <div className="min-w-0 flex items-center gap-1.5">
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-white/[0.05] border border-white/[0.08] text-zinc-300 capitalize">
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-tint/[0.05] border border-tint/[0.08] text-fg-2 capitalize">
                                 {item.channel}
                               </span>
-                              <span className="text-xs font-medium text-slate-100 truncate">
+                              <span className="text-xs font-medium text-fg truncate">
                                 {item.title}
                               </span>
                             </div>
                           </div>
-                          <span className="text-[10px] text-zinc-400 font-mono tabular-nums shrink-0 inline-flex items-center gap-1">
+                          <span className="text-[10px] text-fg-3 tabular-nums shrink-0 inline-flex items-center gap-1">
                             <Clock className="w-2.5 h-2.5" />
                             {new Date(item.timestamp).toLocaleDateString()}
                           </span>
                         </div>
                         {item.body && (
-                          <p className="text-[11px] text-zinc-400 leading-relaxed pl-9 line-clamp-3">
+                          <p className="text-[11px] text-fg-3 leading-relaxed pl-9 line-clamp-3">
                             {item.body}
                           </p>
                         )}

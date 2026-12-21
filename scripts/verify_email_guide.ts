@@ -4,7 +4,15 @@ import {
   EMAIL_GUIDE_STEPS,
   countCompletedEmailSteps,
   linkifyInternalDashboardRoutes,
+  getStepTasks,
+  VERIFY_CREDITS_LABEL,
 } from '../lib/email/guide/steps';
+import { creditsPerUnit } from '../lib/credits/pricing';
+import { readFileSync, readdirSync } from 'node:fs';
+
+const guideAttrSources = readdirSync('components/email')
+  .filter((f) => f.endsWith('.tsx'))
+  .map((f) => readFileSync(`components/email/${f}`, 'utf8'));
 import {
   clearEmailSetupStatusCache,
   getEmailSetupStatus,
@@ -48,12 +56,17 @@ async function run() {
     for (const slug of step.kbArticleSlugs) {
       assert.ok(kbSlugs.has(slug), `Step ${step.id} references unknown KB slug: ${slug}`);
     }
-    if (step.subSteps) {
-      const subIds = new Set<string>();
-      for (const sub of step.subSteps) {
-        assert.ok(sub.id && !subIds.has(sub.id), `Duplicate or empty subStep id: ${sub.id}`);
-        subIds.add(sub.id);
+    const allTasks = [...step.tasks, ...(step.paths ?? []).flatMap((p) => p.tasks)];
+    assert.ok(allTasks.length > 0, `Step ${step.id} must have tasks`);
+    for (const t of allTasks) {
+      assert.ok(!/next sub-step/i.test(t.text), 'No "Next Sub-Step" wording');
+      if (t.target) {
+        const found = guideAttrSources.some((src) => src.includes(`data-guide="${t.target}"`));
+        assert.ok(found, `Step ${step.id} points at missing data-guide="${t.target}"`);
       }
+    }
+    for (const link of (step.paths ?? []).flatMap((p) => p.links ?? [])) {
+      assert.ok(link.href.startsWith('https://') && link.external, `Path link "${link.label}" must be external https`);
     }
     if (step.resourceLinks) {
       for (const link of step.resourceLinks) {
@@ -83,10 +96,22 @@ async function run() {
   );
   const campaignStep = EMAIL_GUIDE_STEPS.find((s) => s.id === 'create-campaign');
   assert.ok(
-    campaignStep?.subSteps && campaignStep.subSteps.length >= 4,
-    'Step 4 (create-campaign) must include >= 4 guided subSteps'
+    campaignStep && campaignStep.tasks.filter((t) => t.target).length >= 3,
+    'Step 4 (create-campaign) must point at >= 3 places on the page'
   );
-  console.log('✓ Test 1 passed: All 6 steps have valid EmailApp tabs, verified KB slugs, and unique subSteps.');
+  const connect = EMAIL_GUIDE_STEPS[0];
+  assert.equal(connect.paths?.[0].id, 'google', 'Gmail / Google Workspace is the first choice');
+  assert.ok(
+    !connect.paths![0].tasks.some((t) => /smtp|imap/i.test(t.text)),
+    'Gmail path must not send people through SMTP / IMAP setup'
+  );
+  assert.deepEqual(getStepTasks(connect, 'other'), connect.paths!.find((p) => p.id === 'other')!.tasks);
+  assert.deepEqual(getStepTasks(connect, 'nope'), connect.paths![0].tasks, 'unknown choice falls back to first path');
+  const allText = JSON.stringify(EMAIL_GUIDE_STEPS.map((st) => [st.title, st.subtitle, st.tasks, st.paths, st.proTip]));
+  assert.ok(!/tracking domain|cname/i.test(allText), 'Custom tracking domains are off, so the guide must not ask for one');
+  assert.ok(allText.includes(`${VERIFY_CREDITS_LABEL} credits per email`), 'Verification price comes from the credit table');
+  assert.equal(VERIFY_CREDITS_LABEL, String(+creditsPerUnit('reoon_verify').toFixed(2)), 'label matches credit table');
+  console.log('✓ Test 1 passed: All 6 steps have valid EmailApp tabs, verified KB slugs, and tasks that point at real page elements.');
 
   // 2. Step completion logic across empty, partial, manual flags, and full workspace
   const empty = makeEmptyStatus();

@@ -9,7 +9,7 @@ export const EMAIL_TAB_LABELS: Record<string, string> = {
   agents: 'AI agents',
   copilot: 'AI copilot',
   'ai-settings': 'AI copilot',
-  settings: 'Settings',
+  settings: 'Email settings',
   blocklist: 'Settings',
   webhooks: 'Settings',
   team: 'Settings',

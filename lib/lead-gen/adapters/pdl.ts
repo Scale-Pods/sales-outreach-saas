@@ -15,6 +15,7 @@ import type {
   NormalizedLead,
   ProviderSearchResult,
 } from '@/lib/lead-gen/types';
+import { readProviderTotal } from '@/lib/lead-gen/types';
 
 export function mapPdlRecordToLead(
   r: Record<string, any>,
@@ -282,6 +283,7 @@ export const pdlLeadGenProvider: LeadGenProvider = {
         body: JSON.stringify({
           size: Math.min(Math.max(1, canonical.limit), 50),
           sql,
+          ...(canonical.pdlScrollToken ? { scroll_token: canonical.pdlScrollToken } : {}),
         }),
         signal: AbortSignal.timeout(15_000),
       });
@@ -296,6 +298,11 @@ export const pdlLeadGenProvider: LeadGenProvider = {
           quotaExceeded: res.status === 402,
           error: `PDL quota/auth error (${res.status})`,
         };
+      }
+
+      // PDL answers 404 when no matching people are left (no credits used).
+      if (res.status === 404) {
+        return { leads: [], rawStatus: 404, nextCursor: null };
       }
 
       const payload = await res.json().catch(() => ({}));
@@ -316,7 +323,11 @@ export const pdlLeadGenProvider: LeadGenProvider = {
         if (mapped) leads.push(mapped);
       }
 
-      return { leads, rawStatus: res.status };
+      const nextCursor =
+        typeof payload?.scroll_token === 'string' && payload.scroll_token && records.length > 0
+          ? payload.scroll_token
+          : null;
+      return { leads, rawStatus: res.status, nextCursor, totalAvailable: readProviderTotal(payload?.total) };
     } catch (err: any) {
       return {
         leads: [],

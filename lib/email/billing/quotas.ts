@@ -1,3 +1,4 @@
+import { syncWorkspaceAiCreditAllowance } from '@/lib/credits/charge';
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { BILLING_PLANS, BillingPlanConfig, BillingPlanSlug } from './plans';
@@ -120,6 +121,9 @@ export async function syncWorkspaceQuotasRow(
       },
       { onConflict: 'workspace_id' }
     );
+
+  // Plan credits (AI, lead generation, email checks) follow the plan too.
+  await syncWorkspaceAiCreditAllowance(workspaceId, plan.slug, admin);
 }
 
 export async function getWorkspaceEntitlements(
@@ -267,9 +271,10 @@ export async function assertCanImportLeads(
 }
 
 export async function canDispatchForWorkspace(
-  workspaceId: string
+  workspaceId: string,
+  preloaded?: WorkspaceEntitlements | Promise<WorkspaceEntitlements>
 ): Promise<{ allowed: boolean; code?: string; reason?: string }> {
-  const ent = await getWorkspaceEntitlements(workspaceId);
+  const ent = await (preloaded ?? getWorkspaceEntitlements(workspaceId));
   if (ent.subscription.subscription_status === 'halted') {
     return {
       allowed: false,
@@ -293,13 +298,16 @@ export async function canDispatchForWorkspace(
 /**
  * Returns null if all workspace inboxes are within plan limits, or the oldest allowed IDs + paused IDs when over limit.
  */
-export async function getDispatchInboxPolicyForWorkspace(workspaceId: string): Promise<{
+export async function getDispatchInboxPolicyForWorkspace(
+  workspaceId: string,
+  preloaded?: WorkspaceEntitlements | Promise<WorkspaceEntitlements>
+): Promise<{
   allowedAccountIds: Set<string> | null;
   pausedAccountIds: Set<string>;
   pausedEmails: string[];
   maxInboxes: number;
 }> {
-  const ent = await getWorkspaceEntitlements(workspaceId);
+  const ent = await (preloaded ?? getWorkspaceEntitlements(workspaceId));
   const maxInboxes = ent.usage.inboxes_max;
   if (isUnlimitedQuota(maxInboxes) || !ent.over_limit_inboxes.is_over_limit) {
     return {

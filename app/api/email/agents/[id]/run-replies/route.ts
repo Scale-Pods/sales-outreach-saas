@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { createAdminClient } from '@/lib/email/supabase/admin';
@@ -51,6 +52,16 @@ export async function POST(
       );
     }
 
+    // Each run can make up to 25 AI calls and send replies on autopilot: shared by the whole workspace, held in the database across server instances.
+    const limited = await enforcePersistentRateLimit({
+      namespace: 'agent_run_replies',
+      limit: 5,
+      windowMs: 600_000,
+      userId: `ws:${workspace.id}`,
+      request,
+    });
+    if (limited) return limited;
+
     if (agent.status !== 'active') {
       return NextResponse.json(
         {
@@ -100,6 +111,7 @@ export async function POST(
         subject,
         body_text,
         detected_intent,
+        received_at,
         campaigns ( id, name ),
         leads ( id, email, first_name, last_name, company )
       `)

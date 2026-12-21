@@ -129,7 +129,7 @@ export async function POST(
       name: v.name || v.label || `Variant ${String.fromCharCode(65 + idx)}`,
       subject: normalizeTemplateVariables(String(v.subject || ''), customKeys),
       body: normalizeTemplateVariables(String(v.body || ''), customKeys),
-      weight: v.weight || 100,
+      weight: v.weight === null || v.weight === undefined || v.weight === '' || !Number.isFinite(Number(v.weight)) ? 100 : Math.max(0, Math.min(100, Number(v.weight))),
     }));
 
     const { data: newStep, error: stepErr } = await supabase

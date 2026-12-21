@@ -1,11 +1,17 @@
+import { mergeWithStoredLeads, upsertLeadRows } from '@/lib/email/lead-merge';
+import { withLeadLocationFields } from '@/lib/email/lead-timezone';
+import { stepOneNextSendAtForLead } from '@/lib/email/lead-schedule';
 import { NextRequest, NextResponse } from 'next/server';
+import { orIlikeContains } from '@/lib/email/postgrest-filter';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { enforceLeadQuotaBeforeInsert, getWorkspaceLeadQuotaStatus } from '@/lib/email/quotas';
+import { acquireLeadImportLock, releaseLeadImportLock, leadImportMayProceed, LEAD_IMPORT_BUSY_MESSAGE } from '@/lib/email/lead-import-lock';
 import { findActiveSuppressions } from '@/lib/email/suppression';
 import { computeStepOneInitialNextSendAt } from '@/lib/email/scheduling';
 import {
   autoMapImportHeaders,
+  LOCATION_LEAD_FIELDS,
   MAX_CUSTOM_VARIABLES,
   parseDelimitedTextToTable,
 } from '@/lib/email/lead-importer';
@@ -31,6 +37,7 @@ function parseCsvLeads(csvText: string): any[] {
   const phoneIdx = headers.findIndex((h) => colMap[h] === 'phone');
   const titleIdx = headers.findIndex((h) => colMap[h] === 'job_title');
   const webIdx = headers.findIndex((h) => colMap[h] === 'website');
+  const locIdx = LOCATION_LEAD_FIELDS.map((f) => [f, headers.findIndex((h) => colMap[h] === f)] as const);
 
   const allRows = emailIdx === -1 && headers[0]?.includes('@') ? [headers, ...rows] : rows;
   if (emailIdx === -1 && headers[0]?.includes('@')) emailIdx = 0;
@@ -47,6 +54,7 @@ function parseCsvLeads(csvText: string): any[] {
       phone: phoneIdx >= 0 ? r[phoneIdx] || undefined : undefined,
       job_title: titleIdx >= 0 ? r[titleIdx] || undefined : undefined,
       website: webIdx >= 0 ? r[webIdx] || undefined : undefined,
+      ...Object.fromEntries(locIdx.filter(([, i]) => i >= 0).map(([f, i]) => [f, r[i] || undefined])),
     });
   }
   return leads;
@@ -146,7 +154,7 @@ export async function GET(
 
           if (search) {
             query = query.or(
-              `leads.email.ilike.%${search}%,leads.first_name.ilike.%${search}%,leads.last_name.ilike.%${search}%,leads.company.ilike.%${search}%`
+              orIlikeContains(['leads.email', 'leads.first_name', 'leads.last_name', 'leads.company'], search)
             );
           }
 
@@ -359,7 +367,7 @@ export async function POST(
 
         const { data: campaign } = await supabase
           .from('campaigns')
-          .select('id, name, timezone, send_days, send_window_start, send_window_end, skip_if_in_other_campaign')
+          .select('*')
           .eq('id', params.id)
           .eq('workspace_id', workspace.id)
           .single();
@@ -414,7 +422,7 @@ export async function POST(
             }
 
             if (!validLeadsMap.has(email)) {
-              validLeadsMap.set(email, {
+              validLeadsMap.set(email, withLeadLocationFields({
                 workspace_id: workspace.id,
                 email,
                 first_name: item.first_name?.trim() || null,
@@ -431,7 +439,7 @@ export async function POST(
                   typeof item.custom_variables === 'object' && item.custom_variables
                     ? item.custom_variables
                     : {},
-              });
+              }, item));
             }
           }
 
@@ -467,8 +475,18 @@ export async function POST(
           });
           const blockedCount = normalizedLeads.length - nonBlockedLeads.length;
 
+          // One import at a time per workspace, so two imports can't both use the same free slots.
+          const importLock = await acquireLeadImportLock(workspace.id);
+          if (!leadImportMayProceed(importLock)) {
+            return NextResponse.json(
+              { success: false, error: LEAD_IMPORT_BUSY_MESSAGE, code: 'LEAD_IMPORT_BUSY' },
+              { status: 409 }
+            );
+          }
+          let quotaCheck: Awaited<ReturnType<typeof enforceLeadQuotaBeforeInsert>>;
+          try {
           // Strictly enforce workspace net-new lead quota (already-stored leads don't consume new slots)
-          const quotaCheck = await enforceLeadQuotaBeforeInsert(
+          quotaCheck = await enforceLeadQuotaBeforeInsert(
             workspace.id,
             nonBlockedLeads.map((l) => l.email)
           );
@@ -487,39 +505,47 @@ export async function POST(
             );
           }
 
-          let imported = 0;
           if (nonBlockedLeads.length > 0) {
             // Upsert into leads directory in bounded 500-row batches
+            // Empty cells in the file must not blank out what's already stored.
+            const rowsToWrite = await mergeWithStoredLeads(supabase, workspace.id, nonBlockedLeads);
             await writeInChunks(
-              nonBlockedLeads,
+              rowsToWrite,
               async (chunk) => {
-                const { error: upsertErr } = await supabase.from('leads').upsert(chunk, {
-                  onConflict: 'workspace_id,email',
-                  ignoreDuplicates: false,
-                });
-                if (upsertErr) throw new Error(upsertErr.message);
+                await upsertLeadRows(supabase, chunk);
               },
               { chunkSize: 500, concurrency: 2 }
             );
+          }
+          } finally {
+            await releaseLeadImportLock(importLock);
+          }
+
+          let imported = 0;
+          if (nonBlockedLeads.length > 0) {
 
             // Fetch all lead IDs in chunks of 200 (zero 414 URI Too Long)
             const emailsList = nonBlockedLeads.map((l) => l.email);
+            const leadColumnsForEnroll: string = campaign.send_in_lead_timezone === true ? '*' : 'id, email';
             const allMatchedLeads = await queryInChunks(
               emailsList,
               async (chunk) => {
+                // Lead-timezone campaigns need each lead's location to schedule it.
                 const { data } = await supabase
                   .from('leads')
-                  .select('id, email')
+                  .select(leadColumnsForEnroll)
                   .eq('workspace_id', workspace.id)
                   .in('email', chunk);
-                return (data || []) as Array<{ id: string; email: string }>;
+                return (data || []) as unknown as Array<{ id: string; email: string } & Record<string, any>>;
               },
               { chunkSize: 200, concurrency: 4 }
             );
 
             const leadIdMap = new Map<string, string>();
+            const leadRowById = new Map<string, Record<string, any>>();
             for (const l of allMatchedLeads) {
               leadIdMap.set(l.email, l.id);
+              leadRowById.set(l.id, l);
             }
 
             const { data: step1 } = await supabase
@@ -529,12 +555,21 @@ export async function POST(
               .eq('step_order', 1)
               .maybeSingle();
 
+            const scheduleCampaign = {
+              ...campaign,
+              send_window_end: campaign.send_window_end || '18:00',
+            };
+            const enrollNow = new Date();
             const initialNextSendAt = computeStepOneInitialNextSendAt(step1, {
               timezone: campaign.timezone || 'Asia/Kolkata',
               send_days: campaign.send_days || ['mon', 'tue', 'wed', 'thu', 'fri'],
               send_window_start: campaign.send_window_start || '09:00',
               send_window_end: campaign.send_window_end || '18:00',
-            });
+            }, enrollNow);
+            const nextSendAtFor = (leadId: string) =>
+              campaign.send_in_lead_timezone === true
+                ? stepOneNextSendAtForLead(step1, scheduleCampaign, leadRowById.get(leadId), enrollNow)
+                : initialNextSendAt;
 
             let skippedOtherCampaign = 0;
             let otherCampaignLeadIds = new Set<string>();
@@ -575,7 +610,7 @@ export async function POST(
                   lead_id: leadId,
                   status: 'pending',
                   current_step_order: 1,
-                  next_send_at: initialNextSendAt,
+                  next_send_at: nextSendAtFor(leadId),
                 };
               })
               .filter(Boolean);
@@ -618,6 +653,7 @@ export async function POST(
                   if (unscored && unscored.length > 0) {
                     await mapWithConcurrency(unscored, 5, async (lead) => {
                       const res = await scoreLeadProfile({
+                        workspaceId: workspace.id,
                         email: lead.email,
                         firstName: lead.first_name,
                         lastName: lead.last_name,

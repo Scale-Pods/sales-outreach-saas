@@ -29,7 +29,11 @@ const config: Config = {
                     3: 'rgb(var(--fg-3) / <alpha-value>)',
                     4: 'rgb(var(--fg-4) / <alpha-value>)',
                 },
-                brand: 'rgb(var(--brand) / <alpha-value>)',
+                brand: {
+                    DEFAULT: 'rgb(var(--brand) / <alpha-value>)',
+                    solid: 'rgb(var(--brand-solid) / <alpha-value>)',
+                    'solid-hover': 'rgb(var(--brand-solid-hover) / <alpha-value>)',
+                },
                 success: 'rgb(var(--success) / <alpha-value>)',
                 warning: 'rgb(var(--warning) / <alpha-value>)',
                 danger: 'rgb(var(--danger) / <alpha-value>)',

@@ -20,6 +20,31 @@ interface AdminTicketRow {
   priority: string;
   assigned_admin_email: string | null;
   updated_at: string;
+  diagnosis_summary?: { critical: number; warning: number; info: number } | null;
+}
+
+/** Small marker from the health check taken when the ticket came in. */
+function DiagnosisMarker({ s }: { s: AdminTicketRow['diagnosis_summary'] }) {
+  if (!s) return null;
+  if (s.critical > 0) {
+    return (
+      <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-danger/10 text-danger">
+        {s.critical} urgent
+      </span>
+    );
+  }
+  if (s.warning > 0) {
+    return (
+      <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-warning/10 text-warning">
+        {s.warning} to check
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-tint/[0.06] text-fg-3">
+      Healthy
+    </span>
+  );
 }
 
 function formatTs(iso: string): string {
@@ -122,7 +147,7 @@ export function AdminTicketsView() {
       </div>
 
       {error && (
-        <div className="bg-red-500/10 border border-red-500/20 text-danger text-xs rounded-lg px-4 py-3">
+        <div className="bg-danger/10 border border-danger/20 text-danger text-xs rounded-lg px-4 py-3">
           {error}
         </div>
       )}
@@ -164,7 +189,10 @@ export function AdminTicketsView() {
                       <div className="font-medium text-fg truncate">
                         #{t.ticket_number} · {t.subject}
                       </div>
-                      <div className="text-[11px] font-mono text-fg-3 truncate">{t.id}</div>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <DiagnosisMarker s={t.diagnosis_summary} />
+                        <span className="text-[11px] font-mono text-fg-3 truncate">{t.id}</span>
+                      </div>
                     </td>
                     <td className="py-2.5 px-3 max-w-[200px]">
                       <div className="text-fg truncate">{t.workspace_name}</div>
@@ -178,10 +206,10 @@ export function AdminTicketsView() {
                       <span
                         className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded border ${
                           t.status === 'resolved'
-                            ? 'bg-emerald-500/10 text-success border-emerald-500/20'
+                            ? 'bg-success/10 text-success border-success/20'
                             : t.status === 'open'
-                            ? 'bg-blue-500/15 text-brand border-blue-500/30'
-                            : 'bg-amber-500/10 text-warning border-amber-500/20'
+                            ? 'bg-brand/15 text-brand border-brand/30'
+                            : 'bg-warning/10 text-warning border-warning/20'
                         }`}
                       >
                         {t.status}
@@ -193,7 +221,7 @@ export function AdminTicketsView() {
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <Link
                         href={`/admin/email/tickets/${t.id}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#2563EB] hover:bg-blue-500 text-xs font-medium text-white"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white"
                       >
                         Open Workbench
                         <ArrowUpRight className="w-3 h-3" />

@@ -6,6 +6,8 @@ import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace'
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { recordWorkspaceAuditLog } from '@/lib/email/workspace-audit';
 import { saveDiscoveredLeads } from '@/lib/lead-gen';
+import { getWorkspaceLeadQuotaStatus } from '@/lib/email/quotas';
+import { isUnlimitedQuota } from '@/lib/email/billing/format';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -58,6 +60,7 @@ const SaveLeadsSchema = z.object({
   jobId: z.string().uuid().optional().nullable(),
   campaignId: z.string().uuid().optional().nullable(),
   listTag: z.string().trim().max(120).optional().nullable(),
+  fieldMap: z.record(z.string().max(40), z.string().max(40)).optional().nullable(),
   leads: z.array(NormalizedLeadSchema).min(1).max(200),
 });
 
@@ -85,7 +88,11 @@ export async function POST(request: NextRequest) {
     }
 
     const adminDb = createAdminClient();
-    const { jobId, campaignId, listTag, leads } = parsed.data;
+    const { jobId, campaignId, listTag, leads, fieldMap } = parsed.data;
+
+    // The plan's lead limit: save only as many new leads as there is room for.
+    const quota = await getWorkspaceLeadQuotaStatus(workspace.id);
+    const maxNewLeads = isUnlimitedQuota(quota.max_leads) ? null : quota.remaining_leads;
 
     const saved = await saveDiscoveredLeads({
       supabase: adminDb,
@@ -94,6 +101,8 @@ export async function POST(request: NextRequest) {
       leads,
       campaignId,
       listTag,
+      fieldMap: campaignId ? fieldMap : null,
+      maxNewLeads,
     });
 
     void recordWorkspaceAuditLog({
@@ -107,8 +116,11 @@ export async function POST(request: NextRequest) {
       details: {
         submitted: leads.length,
         saved_new_leads: saved.savedCount,
+        skipped_plan_limit: saved.skippedLimitCount,
         enrolled_in_campaign: saved.enrolledCount,
         skipped_preview_from_campaign: saved.skippedPreviewCount,
+        skipped_blocklisted: saved.blockedCount,
+        skipped_in_other_campaign: saved.skippedOtherCampaignCount,
         list_tag: listTag || null,
       },
       affectedCount: saved.leadIds.length,
@@ -117,8 +129,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       ok: true,
       savedCount: saved.savedCount,
+      skippedLimitCount: saved.skippedLimitCount,
+      leadLimit: isUnlimitedQuota(quota.max_leads) ? null : quota.max_leads,
       enrolledCount: saved.enrolledCount,
       skippedPreviewCount: saved.skippedPreviewCount,
+      blockedCount: saved.blockedCount,
+      skippedOtherCampaignCount: saved.skippedOtherCampaignCount,
       leadIds: saved.leadIds,
     });
   } catch (err) {

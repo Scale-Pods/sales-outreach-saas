@@ -177,11 +177,11 @@ export function AccountSecurityModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
       <div className="w-full max-w-lg rounded-xl border border-line bg-surface shadow-2xl animate-modal-enter">
         <div className="flex items-center justify-between px-5 py-4 border-b border-line">
           <div className="flex items-center gap-2.5">
-            <div className="p-1.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-brand">
+            <div className="p-1.5 rounded-lg bg-brand/10 border border-brand/20 text-brand">
               <ShieldCheck className="w-4 h-4" />
             </div>
             <div>
@@ -203,8 +203,8 @@ export function AccountSecurityModal({
             <div
               className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
                 statusMsg.type === 'success'
-                  ? 'bg-success/10 border-emerald-500/30 text-success'
-                  : 'bg-danger/10 border-rose-500/30 text-danger'
+                  ? 'bg-success/10 border-success/30 text-success'
+                  : 'bg-danger/10 border-danger/30 text-danger'
               }`}
             >
               {statusMsg.type === 'success' ? (
@@ -231,7 +231,7 @@ export function AccountSecurityModal({
               <span
                 className={`px-2 py-0.5 rounded-full text-[11.5px] font-medium r shrink-0 ${
                   totpFactors.length > 0
-                    ? 'bg-emerald-500/10 text-success border border-emerald-500/30'
+                    ? 'bg-success/10 text-success border border-success/30'
                     : 'bg-surface-3 text-fg-3 border border-tint/[0.16]'
                 }`}
               >
@@ -295,12 +295,12 @@ export function AccountSecurityModal({
                     placeholder="Enter 6-digit code"
                     value={verifyCode}
                     onChange={(e) => setVerifyCode(e.target.value)}
-                    className="flex-1 px-3 py-1.5 rounded-lg bg-surface border border-line text-xs text-fg font-mono focus:outline-none focus:border-blue-500"
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-surface border border-line text-xs text-fg font-mono focus:outline-none focus:border-brand"
                   />
                   <button
                     type="submit"
                     disabled={loading || verifyCode.trim().length < 6}
-                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white disabled:opacity-50"
+                    className="px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white disabled:opacity-50"
                   >
                     {loading ? 'Verifying...' : 'Verify & Enable'}
                   </button>
@@ -311,7 +311,7 @@ export function AccountSecurityModal({
                 <button
                   onClick={handleStartEnroll}
                   disabled={loading}
-                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white transition-colors disabled:opacity-50 inline-flex items-center gap-1.5"
+                  className="px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white transition-colors disabled:opacity-50 inline-flex items-center gap-1.5"
                 >
                   {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   Enable Authenticator App (2FA)
@@ -331,7 +331,7 @@ export function AccountSecurityModal({
             <button
               onClick={handleSignOutAllDevices}
               disabled={signingOutAll}
-              className="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-xs font-medium text-danger transition-colors shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
+              className="px-3 py-1.5 rounded-lg bg-danger/10 hover:bg-danger/20 border border-danger/30 text-xs font-medium text-danger transition-colors shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               <LogOut className="w-3.5 h-3.5" />
               {signingOutAll ? 'Signing out...' : 'Log out all devices'}
@@ -395,7 +395,7 @@ export function AccountSecurityModal({
                     value={deleteConfirmText}
                     onChange={(e) => setDeleteConfirmText(e.target.value)}
                     placeholder={workspaceName}
-                    className="flex-1 px-3 py-1.5 rounded-lg bg-surface border border-rose-500/40 text-xs text-fg focus:outline-none"
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-surface border border-danger/40 text-xs text-fg focus:outline-none"
                   />
                   <button
                     type="button"

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { auditCampaignStepCopy } from '@/lib/email/decision-engine';
@@ -23,6 +24,15 @@ export async function POST(
     }
 
     const workspace = await getActiveWorkspace(supabase, user);
+    // Each check is an AI call: same limit as the other AI buttons.
+    const limited = await enforcePersistentRateLimit({
+      namespace: 'campaign_copy_check',
+      limit: 20,
+      windowMs: 60_000,
+      userId: user.id,
+      request,
+    });
+    if (limited) return limited;
 
     const { data: campaign, error: campErr } = await supabase
       .from('campaigns')
@@ -46,6 +56,7 @@ export async function POST(
     }
 
     const audit = await auditCampaignStepCopy({
+      workspaceId: workspace.id,
       campaignName: campaign.name,
       steps: steps || [],
     });

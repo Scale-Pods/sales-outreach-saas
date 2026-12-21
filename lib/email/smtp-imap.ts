@@ -1,4 +1,6 @@
-import nodemailer, { SendMailOptions } from 'nodemailer';
+import { htmlToPlainText } from './html-to-text';
+import nodemailer, { SendMailOptions, Transporter } from 'nodemailer';
+import { createHash } from 'crypto';
 import { ImapFlow } from 'imapflow';
 import { InternalAccountRecord, InboxMessageSummary, ThreadDetail } from './types';
 import {
@@ -6,6 +8,7 @@ import {
   resolveImapTransportSecurity,
   resolveSmtpTransportSecurity,
 } from './provider-presets';
+import { assertSafeMailServerHost, mailTlsRejectUnauthorized, validateMailServerHost } from './ssrf';
 
 export {
   formatTransportError,
@@ -22,7 +25,9 @@ export function createSafeImapClient(opts: {
   port: number;
   secure?: boolean;
   user: string;
-  pass: string;
+  pass?: string;
+  /** XOAUTH2 access token (Microsoft inboxes); used instead of a password when set. */
+  accessToken?: string;
   label?: string;
   connectionTimeout?: number;
   greetingTimeout?: number;
@@ -33,12 +38,11 @@ export function createSafeImapClient(opts: {
     host: opts.host.trim(),
     port: opts.port,
     secure: opts.secure !== undefined ? opts.secure : imapSec.secure,
-    auth: {
-      user: opts.user.trim(),
-      pass: opts.pass.trim(),
-    },
+    auth: opts.accessToken
+      ? { user: opts.user.trim(), accessToken: opts.accessToken.trim() }
+      : { user: opts.user.trim(), pass: (opts.pass || '').trim() },
     tls: {
-      rejectUnauthorized: false,
+      rejectUnauthorized: mailTlsRejectUnauthorized(),
     },
     clientInfo: {
       name: 'ScalePods-Outreach',
@@ -72,6 +76,11 @@ export async function verifySmtpCredentials({
   const cleanHost = host.trim();
   const { secure, requireTLS } = resolveSmtpTransportSecurity(port);
 
+  const hostCheck = await validateMailServerHost(cleanHost, port);
+  if (!hostCheck.safe) {
+    return { valid: false, error: hostCheck.error };
+  }
+
   const transporter = nodemailer.createTransport({
     host: cleanHost,
     port,
@@ -82,7 +91,7 @@ export async function verifySmtpCredentials({
       pass: cleanPassword,
     },
     tls: {
-      rejectUnauthorized: false, // Permit self-signed internal corporate test certs if needed
+      rejectUnauthorized: mailTlsRejectUnauthorized(),
     },
     connectionTimeout: 10_000,
     greetingTimeout: 12_000,
@@ -119,6 +128,11 @@ export async function verifyImapCredentials({
   const resolvedSecure =
     secure !== undefined ? secure : resolveImapTransportSecurity(port).secure;
 
+  const hostCheck = await validateMailServerHost(cleanHost, port);
+  if (!hostCheck.safe) {
+    return { valid: false, error: hostCheck.error };
+  }
+
   const client = createSafeImapClient({
     host: cleanHost,
     port,
@@ -149,6 +163,147 @@ export async function verifyImapCredentials({
   }
 }
 
+/**
+ * Mail connection reuse. A dispatch run sends several emails from the same
+ * mailbox, and each send used to open a new connection, start TLS and log in.
+ * One pooled connection per mailbox is now kept open while sends follow each
+ * other, and closed after SMTP_POOL_IDLE_MS of quiet, so nothing stays open
+ * between runs. Set SMTP_CONNECTION_REUSE=off to open a connection per send.
+ */
+const SMTP_POOL_IDLE_MS = 30_000;
+const SMTP_POOL_MAX_MAILBOXES = 25;
+const SMTP_POOL_MAX_MESSAGES_PER_CONNECTION = 50;
+
+type PooledSmtp = {
+  transporter: Transporter;
+  idleTimer: ReturnType<typeof setTimeout> | null;
+  lastUsedAt: number;
+};
+const smtpPool = new Map<string, PooledSmtp>();
+
+export function smtpConnectionReuseEnabled(): boolean {
+  return String(process.env.SMTP_CONNECTION_REUSE || '').trim().toLowerCase() !== 'off';
+}
+
+function smtpPoolKey(host: string, port: number, user: string, pass: string): string {
+  const passHash = createHash('sha256').update(pass).digest('hex').slice(0, 16);
+  return `${host.toLowerCase()}|${port}|${user.toLowerCase()}|${passHash}`;
+}
+
+function closePooledSmtp(key: string): void {
+  const entry = smtpPool.get(key);
+  if (!entry) return;
+  smtpPool.delete(key);
+  if (entry.idleTimer) clearTimeout(entry.idleTimer);
+  try {
+    entry.transporter.close();
+  } catch {
+    // already closed
+  }
+}
+
+function scheduleIdleClose(key: string): void {
+  const entry = smtpPool.get(key);
+  if (!entry) return;
+  if (entry.idleTimer) clearTimeout(entry.idleTimer);
+  entry.idleTimer = setTimeout(() => closePooledSmtp(key), SMTP_POOL_IDLE_MS);
+  (entry.idleTimer as any)?.unref?.();
+}
+
+/** Closes every pooled mail connection (tests, shutdown). */
+export function closeAllPooledSmtpTransports(): void {
+  for (const key of Array.from(smtpPool.keys())) closePooledSmtp(key);
+}
+
+export function pooledSmtpMailboxCount(): number {
+  return smtpPool.size;
+}
+
+type SmtpTransportOptions = {
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+  /** XOAUTH2 access token (Microsoft inboxes); used instead of the password when set. */
+  accessToken?: string;
+};
+
+function buildSmtpTransportConfig(opts: SmtpTransportOptions, pooled: boolean) {
+  const smtpSec = resolveSmtpTransportSecurity(opts.port);
+  return {
+    host: opts.host,
+    port: opts.port,
+    secure: smtpSec.secure,
+    requireTLS: smtpSec.requireTLS,
+    auth: opts.accessToken
+      ? { type: 'OAuth2' as const, user: opts.user, accessToken: opts.accessToken }
+      : { user: opts.user, pass: opts.pass },
+    tls: { rejectUnauthorized: mailTlsRejectUnauthorized() },
+    connectionTimeout: 10_000,
+    greetingTimeout: 12_000,
+    socketTimeout: 15_000,
+    ...(pooled
+      ? { pool: true, maxConnections: 1, maxMessages: SMTP_POOL_MAX_MESSAGES_PER_CONNECTION }
+      : {}),
+  };
+}
+
+/** Sends through a reused connection for this mailbox; drops it on any error. */
+async function sendMailReusingConnection(opts: SmtpTransportOptions, mail: SendMailOptions) {
+  if (!smtpConnectionReuseEnabled()) {
+    const transporter = nodemailer.createTransport(buildSmtpTransportConfig(opts, false));
+    try {
+      return await transporter.sendMail(mail);
+    } finally {
+      try {
+        transporter.close();
+      } catch {
+        // nothing open
+      }
+    }
+  }
+
+  const key = smtpPoolKey(opts.host, opts.port, opts.user, opts.accessToken ? `oauth:${opts.accessToken}` : opts.pass);
+  let entry = smtpPool.get(key);
+  // A paused serverless instance never ran the idle timer; its socket is stale.
+  if (entry && Date.now() - entry.lastUsedAt > SMTP_POOL_IDLE_MS) {
+    closePooledSmtp(key);
+    entry = undefined;
+  }
+  if (!entry) {
+    if (smtpPool.size >= SMTP_POOL_MAX_MAILBOXES) {
+      const oldest = smtpPool.keys().next().value;
+      if (oldest) closePooledSmtp(oldest);
+    }
+    entry = {
+      transporter: nodemailer.createTransport(buildSmtpTransportConfig(opts, true)),
+      idleTimer: null,
+      lastUsedAt: Date.now(),
+    };
+    smtpPool.set(key, entry);
+  } else {
+    // Keep recently used mailboxes at the end, so the oldest is evicted first.
+    smtpPool.delete(key);
+    smtpPool.set(key, entry);
+  }
+  if (entry.idleTimer) {
+    clearTimeout(entry.idleTimer);
+    entry.idleTimer = null;
+  }
+
+  try {
+    const info = await entry.transporter.sendMail(mail);
+    entry.lastUsedAt = Date.now();
+    scheduleIdleClose(key);
+    return info;
+  } catch (err) {
+    // Never retry here: the server may have taken the message. The next send
+    // opens a fresh connection.
+    closePooledSmtp(key);
+    throw err;
+  }
+}
+
 export async function sendEmailViaSmtp({
   account,
   to,
@@ -174,30 +329,15 @@ export async function sendEmailViaSmtp({
 }) {
   const user = account.smtp_user || account.email;
   const pass = (account.smtp_password || account.app_password || '').trim();
+  const accessToken =
+    account.auth_type === 'microsoft_oauth' ? (account.access_token || '').trim() : '';
   const host = account.smtp_host || 'smtp.gmail.com';
   const port = account.smtp_port || 465;
+  await assertSafeMailServerHost(host, port);
 
-  if (!pass) {
+  if (!pass && !accessToken) {
     throw new Error('No SMTP password configured for this account.');
   }
-
-  const smtpSec = resolveSmtpTransportSecurity(port);
-  const transporter = nodemailer.createTransport({
-    host,
-    port,
-    secure: smtpSec.secure,
-    requireTLS: smtpSec.requireTLS,
-    auth: {
-      user,
-      pass,
-    },
-    tls: {
-      rejectUnauthorized: false,
-    },
-    connectionTimeout: 10_000,
-    greetingTimeout: 12_000,
-    socketTimeout: 15_000,
-  });
 
   const fromHeader = account.name
     ? `"${account.name.replace(/["\r\n]/g, '')}" <${account.email}>`
@@ -217,13 +357,16 @@ export async function sendEmailViaSmtp({
     replyTo: replyTo ? replyTo.trim() : undefined,
     subject: subject.trim(),
     html: isHtml ? body : undefined,
-    text: !isHtml ? body : undefined,
+    text: isHtml ? htmlToPlainText(body) : body,
     inReplyTo,
     references,
     headers: Object.keys(headers).length > 0 ? headers : undefined,
   };
 
-  const info = await transporter.sendMail(mailOptions);
+  const info = await sendMailReusingConnection(
+    { host, port, user, pass, ...(accessToken ? { accessToken } : {}) },
+    mailOptions
+  );
 
   return {
     messageId: info.messageId,
@@ -247,6 +390,7 @@ export async function listInboxViaImap({
   if (!pass) {
     throw new Error('No IMAP password configured for this account.');
   }
+  await assertSafeMailServerHost(host, port);
 
   const client = createSafeImapClient({
     host,
@@ -330,6 +474,7 @@ export async function getMessageDetailsViaImap({
   const port = account.imap_port || 993;
 
   if (!pass) return null;
+  await assertSafeMailServerHost(host, port);
 
   const client = createSafeImapClient({
     host,

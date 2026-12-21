@@ -4,18 +4,19 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-    Activity, ArrowLeft, Bot, Building2, ClipboardList, ExternalLink, Inbox, KeyRound, LifeBuoy, Link2, LogIn, Mail, Megaphone, Pause, Pencil, Phone, Play, Receipt, RefreshCw, RotateCcw, Settings, Trash2, Users,
+    Activity, AlertTriangle, ArrowLeft, Bot, Building2, ClipboardList, ExternalLink, Inbox, KeyRound, LifeBuoy, Link2, LogIn, Mail, Megaphone, Pause, Pencil, Phone, Play, Receipt, RefreshCw, RotateCcw, Settings, Trash2, Users,
 } from "lucide-react";
 import { Badge, Button, Callout, Card, Checkbox, CopyField, EmptyState, Input, Modal, PageHeader, StatCard, Tabs, fmtDate, toast } from "@/components/saas/ui";
 import { SupportAdmin } from "@/components/admin/support-admin";
 import { PlanCard } from "./plan-card";
 import { MaqsamLineCard } from "./maqsam-line";
 import { WorkspaceCosts } from "./api-costs";
+import { WorkspaceProblems, voiceProblems } from "./workspace-problems";
 import { ACCENT, Err, LinkBtn, Loading, Mono, Row, STATUS_TONE, Section, Table, api, enterWorkspace, runAction, useAdminData } from "./kit";
 import { MARKETS, STACKS, stackFor, type VoiceStack } from "@/lib/voice/stack";
 
-type Tab = "overview" | "costs" | "voice" | "email" | "support" | "members" | "activity" | "danger";
-const TABS: Tab[] = ["overview", "costs", "voice", "email", "support", "members", "activity", "danger"];
+type Tab = "overview" | "problems" | "costs" | "voice" | "email" | "support" | "members" | "activity" | "danger";
+const TABS: Tab[] = ["overview", "problems", "costs", "voice", "email", "support", "members", "activity", "danger"];
 
 /** Pages of the customer app the admin can jump straight into, as this workspace. */
 const ENTER: { label: string; path: string; icon: typeof Phone }[] = [
@@ -24,6 +25,11 @@ const ENTER: { label: string; path: string; icon: typeof Phone }[] = [
     { label: "Voice setup", path: "/dashboard/voice/setup", icon: Settings },
     { label: "Campaigns", path: "/dashboard/voice/campaigns", icon: Megaphone },
     { label: "Call logs", path: "/dashboard/voice/logs", icon: Phone },
+    { label: "Email inboxes", path: "/dashboard/email?tab=fleet", icon: Inbox },
+    { label: "Email campaigns", path: "/dashboard/email?tab=campaigns", icon: Mail },
+    { label: "Leads", path: "/dashboard/email?tab=leads", icon: Users },
+    { label: "Unibox", path: "/dashboard/email?tab=unibox", icon: Inbox },
+    { label: "Email settings", path: "/dashboard/email?tab=settings", icon: Settings },
     { label: "Credentials", path: "/dashboard/credentials", icon: KeyRound },
     { label: "Help & support", path: "/dashboard/support", icon: LifeBuoy },
     { label: "Settings", path: "/dashboard/settings", icon: Settings },
@@ -115,6 +121,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                 onChange={changeTab}
                 tabs={[
                     { value: "overview", label: "Overview", icon: Building2 },
+                    { value: "problems", label: "Problems", icon: AlertTriangle, badge: voiceProblems(d).length || undefined },
                     { value: "costs", label: "Costs", icon: Receipt },
                     { value: "voice", label: "Voice", icon: Phone, badge: failed || undefined },
                     { value: "email", label: "Email", icon: Mail },
@@ -142,7 +149,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                                 </Button>
                             ))}
                         </div>
-                        <p className="mt-3 text-[11.5px]" style={{ color: "var(--text-3)" }}>Email pages use the client's own login, so for e-mail use the Email tab here (inboxes, queue, campaigns, billing).</p>
+                        <p className="mt-3 text-[11.5px]" style={{ color: "var(--text-3)" }}>Voice and email pages both open as this client, and you can change anything there. Each change is logged under your name in Activity.</p>
                     </Card>
                     <PlanCard workspaceId={w.id} onChanged={reload} />
                     <VoiceProfileCard value={(d.appSettings ?? []).find((r: any) => r.key === "voice.profile")?.value} />
@@ -189,6 +196,8 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                     </div>
                 </div>
             )}
+
+            {tab === "problems" && <WorkspaceProblems id={w.id} d={d} act={act} busy={busy} onEnter={() => enterWorkspace(ws)} onTab={changeTab} />}
 
             {tab === "costs" && <WorkspaceCosts id={w.id} />}
 

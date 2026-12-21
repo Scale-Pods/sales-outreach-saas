@@ -32,11 +32,22 @@ export interface RateLimitResult {
   retryAfterSeconds: number;
 }
 
+/**
+ * The client IP to rate limit on. Headers set by the hosting edge come first: on Vercel,
+ * x-vercel-forwarded-for and x-real-ip are written by the platform and can't be set by the
+ * caller, while the first x-forwarded-for entry is whatever the client sent.
+ */
+export function clientIpForRateLimit(headers: Headers): string {
+  const vercel = headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim();
+  if (vercel) return vercel;
+  const realIp = headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp;
+  return headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+}
+
 function getClientIpHash(request?: NextRequest): string {
   if (!request) return 'unknown';
-  const forwarded = request.headers.get('x-forwarded-for') || '';
-  const realIp = request.headers.get('x-real-ip') || '';
-  const rawIp = forwarded.split(',')[0]?.trim() || realIp.trim() || 'local';
+  const rawIp = clientIpForRateLimit(request.headers);
   return crypto.createHash('sha256').update(rawIp).digest('hex').slice(0, 16);
 }
 

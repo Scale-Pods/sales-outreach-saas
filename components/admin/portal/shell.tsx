@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import type { ComponentType, ReactNode } from "react";
-import { Activity, Building2, LogOut, ClipboardList, Eye, Inbox, LayoutDashboard, LifeBuoy, Lock, Mail, Menu, Phone, Receipt, ShieldCheck, Users, X } from "lucide-react";
+import { Activity, Building2, LogOut, ClipboardList, Eye, HeartPulse, Inbox, LayoutDashboard, LifeBuoy, Lock, Menu, Phone, Receipt, ShieldCheck, Users, X } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
 import { cx } from "@/components/saas/ui";
 import { ACCENT } from "./kit";
@@ -17,30 +17,36 @@ type Item = { href: string; label: string; icon: ComponentType<any>; exact?: boo
 export function PortalShell({ email, viewingAs, openTickets, children }: { email: string; viewingAs: string | null; openTickets: number; children: ReactNode }) {
     const path = usePathname() ?? "/admin";
     const [open, setOpen] = useState(false);
+    // One console for voice and email (the email pages still ask for the authenticator once per sign-in).
     const groups: { label: string; color: string; items: Item[] }[] = [
         {
-            label: "Platform",
+            label: "Console",
             color: ACCENT,
             items: [
                 { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
                 { href: "/admin/workspaces", label: "Workspaces", icon: Building2 },
+                { href: "/admin/email", label: "Health & problems", icon: HeartPulse, exact: true },
                 { href: "/admin/support", label: "Support tickets", icon: LifeBuoy, badge: openTickets },
-                { href: "/admin/users", label: "Logins", icon: Users },
-                { href: "/admin/audit", label: "Audit log", icon: ClipboardList },
-                { href: "/admin/costs", label: "API costs", icon: Receipt },
                 { href: "/admin/maqsam", label: "Maqsam rates", icon: Phone },
-                { href: "/admin/analytics", label: "Website insights", icon: Activity },
+                { href: "/admin/email/tickets", label: "Ticket workbench", icon: Inbox },
             ],
         },
-        { label: "Voice", color: "#8B5CF6", items: [{ href: "/admin/voice", label: "Voice operations", icon: Phone }] },
         {
-            label: "Email · 2FA",
-            color: "#3B82F6",
+            label: "Logs",
+            color: ACCENT,
             items: [
-                { href: "/admin/email", label: "Email operations", icon: Mail, exact: true },
-                { href: "/admin/email/workspaces", label: "Email workspaces", icon: Inbox },
-                { href: "/admin/email/tickets", label: "Ticket workbench", icon: LifeBuoy },
-                { href: "/admin/email/audit", label: "Email audit log", icon: Lock },
+                { href: "/admin/audit", label: "Activity log", icon: ClipboardList },
+                { href: "/admin/email/audit", label: "Fix history and undo", icon: Lock },
+                { href: "/admin/users", label: "Logins", icon: Users },
+            ],
+        },
+        {
+            label: "Channels and costs",
+            color: ACCENT,
+            items: [
+                { href: "/admin/voice", label: "Voice operations", icon: Phone },
+                { href: "/admin/costs", label: "API costs", icon: Receipt },
+                { href: "/admin/analytics", label: "Website insights", icon: Activity },
             ],
         },
     ];

@@ -1,18 +1,27 @@
 import crypto from 'node:crypto';
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { runDispatchPass } from '@/lib/email/supabase-dispatch';
+import { runWhatsAppTick } from '@/lib/whatsapp/tick';
 import { runSupabaseReplySync } from '@/lib/email/supabase-reply-sync';
 import { dispatchDueScheduledAutopilotReplies } from '@/lib/email/reply-agent-engine';
 import { retryDueNotificationDeliveries } from '@/lib/email/reply-notifications';
+import { retryDueWebhookDeliveries } from '@/lib/email/supabase-webhooks';
+import { reencryptStoredInboxLogins } from '@/lib/email/credential-rekey';
 import { runStoragePruning } from '@/lib/email/data-pruning';
+import { pollPendingVerificationJobs } from '@/lib/email/verification-jobs';
 import {
   computeTickBudgetMs,
+  computeTickLockTtlSeconds,
   deriveSchedulerCallerId,
   getEmailEngineHealth,
 } from '@/lib/email/health';
 import { logger } from '@/lib/email/logger';
 import { recordJobEvent, recordOpsWorkerHeartbeat } from '@/lib/email/ops-telemetry';
+import { acquireWorkerLock, releaseWorkerLock, type WorkerLock } from '@/lib/email/worker-lock';
+import { runDueDeliverabilityChecks } from '@/lib/email/deliverability-schedule';
+import { runScheduledLeadCleanup } from '@/lib/email/lead-retention-runner';
+import { runDailyAttentionDigest } from '@/lib/email/admin/attention-digest-runner';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -63,6 +72,7 @@ async function handleCronTick(request: NextRequest) {
   const syncSoftBudgetMs = Math.min(20_000, Math.floor(softBudgetMs * 0.5));
   const admin = createAdminClient();
   let lockAcquired = false;
+  let tickLock: WorkerLock = { acquired: false, token: null };
   let aborted = Boolean(request.signal?.aborted);
   const onAbort = () => {
     aborted = true;
@@ -73,7 +83,11 @@ async function handleCronTick(request: NextRequest) {
   let syncResult: any = null;
   let dispatchResult: any = null;
   let autopilotResult: any = null;
+  let whatsappResult: any = null;
   let notificationRetryResult: any = null;
+  let webhookRetryResult: any = null;
+  let credentialRekeyResult: any = null;
+  let verificationResult: any = null;
   let pruned: any = null;
   let endHeartbeatWritten = false;
 
@@ -81,10 +95,8 @@ async function handleCronTick(request: NextRequest) {
   await getEmailEngineHealth({ includeDetails: false, triggerDeadMansSwitch: true }).catch(() => {});
 
   try {
-    const { data: acquired, error: lockErr } = await admin.rpc('try_acquire_worker_lock', {
-      p_lock_key: GLOBAL_TICK_LOCK_KEY,
-      p_ttl_seconds: 120,
-    });
+    tickLock = await acquireWorkerLock(admin, GLOBAL_TICK_LOCK_KEY, computeTickLockTtlSeconds(maxDuration));
+    const lockErr = tickLock.error;
 
     if (lockErr) {
       logger.error({
@@ -100,7 +112,7 @@ async function handleCronTick(request: NextRequest) {
       );
     }
 
-    lockAcquired = Boolean(acquired);
+    lockAcquired = tickLock.acquired;
     if (!lockAcquired) {
       logger.info({
         service: 'cron_tick',
@@ -193,6 +205,15 @@ async function handleCronTick(request: NextRequest) {
       dispatchResult = { skipped: true, reason: aborted ? 'request_aborted' : 'soft_budget_exceeded' };
     }
 
+    // 2a. WhatsApp: campaign sends, template approvals and number health (lib/whatsapp/tick.ts)
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 5_000) {
+      try {
+        whatsappResult = await runWhatsAppTick({ deadlineMs: Math.min(startedAt + softBudgetMs - 3_000, Date.now() + 60_000) });
+      } catch (waErr: any) {
+        whatsappResult = { error: waErr?.message || 'whatsapp_tick_error' };
+      }
+    }
+
     // 2b. Dispatch due scheduled AI Reply Agent autopilot drafts (reply_delay_minutes)
     if (!aborted && Date.now() - startedAt < softBudgetMs - 3_000) {
       try {
@@ -211,6 +232,46 @@ async function handleCronTick(request: NextRequest) {
       }
     }
 
+    // 2c'. Send due webhook retries again (failed deliveries that may pass now)
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 8_000) {
+      try {
+        webhookRetryResult = await retryDueWebhookDeliveries({
+          admin,
+          limit: 25,
+          deadlineMs: startedAt + softBudgetMs - 5_000,
+        });
+      } catch (wrErr: any) {
+        webhookRetryResult = { error: wrErr?.message || 'webhook_retry_error' };
+      }
+    }
+
+    // 2c''. Re-encrypt old inbox logins that are still on the old built-in key or unencrypted (#7)
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 8_000) {
+      try {
+        credentialRekeyResult = await reencryptStoredInboxLogins({
+          admin,
+          limit: 25,
+          deadlineMs: startedAt + softBudgetMs - 5_000,
+        });
+      } catch (rkErr: any) {
+        credentialRekeyResult = { error: rkErr?.message || 'credential_rekey_error' };
+      }
+    }
+
+    // 2d. Move email verification jobs forward even when nobody has the page open (#27)
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 10_000) {
+      try {
+        const advanced = await pollPendingVerificationJobs(undefined, {
+          deadlineMs: startedAt + softBudgetMs - 5_000,
+          limit: 10,
+          maxSmallJobs: 2,
+        });
+        verificationResult = { advanced };
+      } catch (vErr: any) {
+        verificationResult = { error: vErr?.message || 'verification_poll_error' };
+      }
+    }
+
     // 3. Storage pruning at most once per 24 hours (if time budget permits)
     if (!aborted && Date.now() - startedAt < softBudgetMs - 5_000) {
       try {
@@ -224,6 +285,32 @@ async function handleCronTick(request: NextRequest) {
       } catch (pruneErr: any) {
         pruned = { error: pruneErr?.message || 'prune_error' };
       }
+    }
+
+    // 4. Daily attention digest to the ScalePods team: once a day after 9:00 India time,
+    // after the response so it never eats into the send budget. It has its own daily lock.
+    if (!aborted) {
+      after(() => runDailyAttentionDigest(admin).then(() => undefined).catch(() => undefined));
+    }
+
+    // 5. Daily deliverability checks (SPF, DKIM, DMARC, blocklists, alerts): each active
+    // deliverability agent once a day, two at a time, after the response.
+    if (!aborted) {
+      after(() =>
+        runDueDeliverabilityChecks(admin, { deadlineMs: Date.now() + 120_000 })
+          .then(() => undefined)
+          .catch(() => undefined)
+      );
+    }
+
+    // 6. Lead storage by plan: notices, then removal of leads that stayed out of every
+    // campaign past the plan's period. Off unless LEAD_CLEANUP_ENABLED=true.
+    if (!aborted) {
+      after(() =>
+        runScheduledLeadCleanup(admin, { deadlineMs: Date.now() + 120_000 })
+          .then(() => undefined)
+          .catch(() => undefined)
+      );
     }
 
     const durationMs = Date.now() - startedAt;
@@ -287,8 +374,12 @@ async function handleCronTick(request: NextRequest) {
         correlation_id: correlationId,
         duration_ms: durationMs,
         dispatch: dispatchResult,
+        whatsapp: whatsappResult,
         autopilot: autopilotResult,
         notifications_retry: notificationRetryResult,
+        webhook_retries: webhookRetryResult,
+        credential_rekey: credentialRekeyResult,
+        verification: verificationResult,
         sync: syncResult,
         pruned,
       },
@@ -311,7 +402,8 @@ async function handleCronTick(request: NextRequest) {
     }
     if (lockAcquired) {
       try {
-        await admin.rpc('release_worker_lock', { p_lock_key: GLOBAL_TICK_LOCK_KEY });
+        // Only frees the lock while this run still holds it (a newer run may have taken it).
+        await releaseWorkerLock(admin, GLOBAL_TICK_LOCK_KEY, tickLock);
       } catch {
         // Ignore lock release failure (TTL expires automatically)
       }

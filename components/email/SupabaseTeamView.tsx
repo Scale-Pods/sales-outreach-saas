@@ -132,8 +132,8 @@ export function SupabaseTeamView({
         <div
           className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
             notice.type === 'success'
-              ? 'bg-success/10 border-emerald-500/30 text-success'
-              : 'bg-danger/10 border-rose-500/30 text-danger'
+              ? 'bg-success/10 border-success/30 text-success'
+              : 'bg-danger/10 border-danger/30 text-danger'
           }`}
         >
           {notice.type === 'success' ? (
@@ -173,7 +173,7 @@ export function SupabaseTeamView({
             value={inviteEmail}
             onChange={(e) => setInviteEmail(e.target.value)}
             placeholder={canManageTeam ? 'teammate@company.com' : 'Only workspace admins or owners can invite members'}
-            className="flex-1 min-w-[220px] px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex-1 min-w-[220px] px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand disabled:opacity-50 disabled:cursor-not-allowed"
           />
           <div className="w-36">
             <Select
@@ -189,7 +189,7 @@ export function SupabaseTeamView({
           <button
             type="submit"
             disabled={!canManageTeam}
-            className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white disabled:opacity-45 disabled:cursor-not-allowed"
+            className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white disabled:opacity-45 disabled:cursor-not-allowed"
           >
             Send Invite
           </button>
@@ -240,7 +240,7 @@ export function SupabaseTeamView({
                     <button
                       type="button"
                       onClick={() => handleRemoveMember(m.user_id, m.email)}
-                      className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-danger hover:border-rose-500/40 transition-colors"
+                      className="p-1.5 rounded bg-surface-2 border border-line text-fg-3 hover:text-danger hover:border-danger/40 transition-colors"
                       title={`Remove ${m.email}`}
                       aria-label={`Remove ${m.email}`}
                     >

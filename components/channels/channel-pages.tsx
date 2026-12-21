@@ -7,11 +7,12 @@
  * do (Settings) and empty states.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import Link from "next/link";
-import { ArrowRight, BookOpen, Bot, Mail, CheckCircle2, Circle, Clock, Inbox, MailOpen, MessageSquare, RefreshCw, Reply, Search, Send, Settings2, TriangleAlert, Workflow } from "lucide-react";
+import { ArrowRight, BookOpen, Bot, Mail, CheckCircle2, Circle, Clock, Inbox, MailOpen, MessageSquare, RefreshCw, Reply, Search, Send, Settings2, TriangleAlert } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 
+import { WhatsAppReplyBox } from "@/components/whatsapp/reply-box";
 import { Badge, Button, Callout, Card, EmptyState, Input, Page, PageHeader, Select, StatCard, Tabs, fmtDate } from "@/components/saas/ui";
 
 export type ChannelKey = "email" | "whatsapp";
@@ -76,14 +77,15 @@ const STATUS_TONE: Record<string, "slate" | "blue" | "green" | "amber" | "red" |
 
 function SoonBanner({ channel }: { channel: ChannelKey }) {
     const m = META[channel];
+    if (channel === "whatsapp") return null; // WhatsApp sends from the app now
     return (
         <Callout tone="blue" icon={Clock} title={`${m.label} sending launches after voice`}>
-            You can already connect your {m.account}, and set up the knowledge base, AI prompts and automation on the Settings page. Everything is saved for your workspace. Messages and replies show up here as soon as the channel goes live.
+            You can already connect your {m.account}, and set up the knowledge base and AI replies on the Settings page. Everything is saved for your workspace. Messages and replies show up here as soon as the channel goes live.
         </Callout>
     );
 }
 
-export function ChannelOverview({ channel }: { channel: ChannelKey }) {
+export function ChannelOverview({ channel, top }: { channel: ChannelKey; top?: ReactNode }) {
     const m = META[channel];
     const [d, setD] = useState<Overview | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -105,7 +107,6 @@ export function ChannelOverview({ channel }: { channel: ChannelKey }) {
         { label: `Connect your ${m.account}`, done: !!d?.connection.connected, icon: channel === "email" ? Inbox : MessageSquare },
         { label: "Add your knowledge base (what the AI may say)", done: false, icon: BookOpen, optional: true },
         { label: "Set AI prompts and lead-stage triggers", done: false, icon: Bot, optional: true },
-        { label: "Optional: n8n automation webhooks", done: false, icon: Workflow, optional: true },
     ];
 
     return (
@@ -128,6 +129,7 @@ export function ChannelOverview({ channel }: { channel: ChannelKey }) {
                 }
             />
             <SoonBanner channel={channel} />
+            {top}
             {error && <Callout tone="red" icon={TriangleAlert} title="Could not load">{error}</Callout>}
             {d && !d.configured && <Callout tone="amber" title="One database step left">Run supabase/migrations/shared/20261203_channel_messages.sql in Supabase to store {m.label} messages for your workspace.</Callout>}
 
@@ -197,7 +199,7 @@ export function ChannelOverview({ channel }: { channel: ChannelKey }) {
     );
 }
 
-function MessageList({ channel, items }: { channel: ChannelKey; items: Msg[] }) {
+function MessageList({ channel, items, onChanged }: { channel: ChannelKey; items: Msg[]; onChanged?: () => void }) {
     const [open, setOpen] = useState<string | null>(null);
     return (
         <div className="divide-y" style={{ borderColor: "var(--line)" }}>
@@ -227,6 +229,7 @@ function MessageList({ channel, items }: { channel: ChannelKey; items: Msg[] }) 
                             {x.error && <p className="mt-2 text-[12px] text-danger">{x.error}</p>}
                         </div>
                     )}
+                    {open === x.id && channel === "whatsapp" && x.direction === "inbound" && x.contact && <WhatsAppReplyBox to={x.contact} onSent={onChanged} />}
                 </div>
             ))}
         </div>
@@ -308,7 +311,7 @@ export function ChannelMessages({ channel }: { channel: ChannelKey }) {
                 {d === null ? (
                     <p className="py-10 text-center text-[12.5px]" style={{ color: "var(--text-3)" }}>Loading…</p>
                 ) : d.messages.length ? (
-                    <MessageList channel={channel} items={d.messages} />
+                    <MessageList channel={channel} items={d.messages} onChanged={load} />
                 ) : (
                     <EmptyState icon={channel === "email" ? Inbox : MessageSquare} title="No messages" description={query || status || dir !== "all" ? "Nothing matches these filters." : `Nothing has been sent on ${m.label} yet.`} />
                 )}

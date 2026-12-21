@@ -1,5 +1,6 @@
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { OAUTH_SCOPES } from '@/lib/email/google';
+import { SAFE_EMAIL_ACCOUNT_COLUMNS } from '@/lib/email/safe-account-columns';
 
 export type SupportedChannel = 'email' | 'whatsapp' | 'voice';
 
@@ -61,36 +62,6 @@ export interface ChannelAdapter {
   getRecentErrors(workspaceId: string): Promise<ChannelErrorEvent[]>;
   getQuota(workspaceId: string): Promise<ChannelQuotaSummary>;
 }
-
-const SAFE_EMAIL_ACCOUNT_COLUMNS = [
-  'id',
-  'workspace_id',
-  'user_id',
-  'email',
-  'display_name',
-  'provider',
-  'esp_type',
-  'smtp_host',
-  'smtp_port',
-  'imap_host',
-  'imap_port',
-  'imap_enabled',
-  'daily_send_limit',
-  'emails_sent_today',
-  'consecutive_hard_bounces',
-  'is_active',
-  'status',
-  'connection_status',
-  'pause_reason',
-  'last_error',
-  'token_expires_at',
-  'oauth_scopes',
-  'dns_health',
-  'dkim_selector',
-  'last_sent_at',
-  'last_synced_at',
-  'updated_at',
-].join(', ');
 
 /**
  * Email Channel Adapter (Gmail OAuth + SMTP/IMAP).

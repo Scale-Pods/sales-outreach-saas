@@ -24,6 +24,7 @@ Every key must have a value before you import (Vercel rejects empty values and d
 | `NEXT_PUBLIC_APP_URL` | Already set | Same address. Used in email tracking links, unsubscribe links, team invites and Google sign-in. | Same value as `APP_PUBLIC_URL`. |
 | `JWT_SECRET` | Already set | Signs everyone's login session. | Generated. Keep it fixed: changing it signs everyone out. |
 | `PLATFORM_ADMIN_EMAILS` | Already set | Logins that can open the Developer admin console. | Comma-separated emails. |
+| `ADMIN_STEP_UP_MFA` | Optional | Set to `on` to ask for a fresh authenticator code before each admin fix. Off by default: the code at sign-in is enough. | `on` or unset. |
 
 ## Supabase (one project for voice and email)
 
@@ -47,10 +48,38 @@ Every key must have a value before you import (Vercel rejects empty values and d
 |---|---|---|---|
 | `CRON_SECRET` | Already set | Protects the email timer (`/api/email/cron/tick`). Separate from the voice secret. | Generated. Put the same value in `email_engine_settings.cron_secret` (script `email/042`, step 3). |
 | `ENCRYPTION_KEY` | **Fill** | Locks and unlocks stored inbox passwords and Google tokens. | **Must be the exact value from the old email app** (its Vercel settings). A new value breaks every connected inbox. |
+| `CREDENTIAL_LEGACY_KEY_FALLBACK` | Optional | Leave unset at first. Set to `off` once `scripts/sql/progress_073_rekey.sql` shows no inbox as "not checked yet": the app then stops trusting the old built-in key. | Old inbox logins are re-encrypted automatically by the cron tick after migration 073. |
 | `UNSUBSCRIBE_SECRET` | **Fill** | Signs unsubscribe links in sent emails. | **Must be the exact value from the old email app**, or links in already-sent emails stop working. |
 | `GCP_CLIENT_ID` | **Fill** | Google OAuth app used to connect Gmail / Workspace inboxes. | Google Cloud Console → APIs & Services → Credentials → your OAuth client. |
 | `GCP_CLIENT_SECRET` | **Fill** | Secret of the same OAuth client. | Same place. Also add the redirect URI `https://<your app>/api/email/auth/callback/google` to that client. |
+| `MICROSOFT_CLIENT_ID` | Optional | Microsoft app used to connect Outlook.com / Hotmail / Microsoft 365 inboxes. Without it the Microsoft tab says sign-in is not set up. | entra.microsoft.com → App registrations → your app → Overview → Application (client) ID. |
+| `MICROSOFT_CLIENT_SECRET` | Optional | Secret of the same app. | Same app → Certificates & secrets → New client secret → copy the **Value** (shown once). Note its expiry date. |
+| `MICROSOFT_REDIRECT_URI` | Optional | Exact callback registered on the app. Defaults to `https://<app>/api/email/auth/callback/microsoft`. | Same app → Authentication → Web → Redirect URIs. |
+| `MICROSOFT_TENANT` | Optional | `common` (default, personal and work accounts), `consumers` (personal only) or `organizations`. Must fit the app's supported account types. | Same app → Overview → Supported account types. |
 | `REOON_API_KEY` | **Fill** | Email verification before sending. | reoon.com → dashboard → API. |
+
+## WhatsApp (shared ScalePods Meta app)
+
+The sales app uses the same Meta app as the HR app. Copy the values from Aqib's WhatsApp integration guide (or the HR app's Vercel settings); never commit them.
+
+| Variable | Status | What it is | Where to get it |
+|---|---|---|---|
+| `NEXT_PUBLIC_META_APP_ID` / `META_APP_ID` | **Fill** | The shared Meta app id, for the Connect with Meta popup and the code exchange. | Aqib's guide, section 2. |
+| `NEXT_PUBLIC_META_CONFIG_ID` | **Fill** | Embedded Signup configuration id. | Aqib's guide, section 2 (or a sales-only configuration in the Meta app). |
+| `META_APP_SECRET` | **Fill** | Swaps the popup's code for the customer's token and checks Meta's webhook signatures. Server only. | Aqib's guide / HR app's Vercel settings. |
+| `META_GRAPH_VERSION` | Optional | Graph API version. Defaults to `v27.0`. | Aqib's guide. |
+| `WHATSAPP_VERIFY_TOKEN` | **Fill** | Meta checks it when each sales number's webhook address is set. Any long random string. | Generate one. |
+| `META_SYSTEM_USER_TOKEN` | Optional | Lets the sales app send from ScalePods' shared line when a workspace hasn't connected a number. Replies to that line go to the HR app. | Aqib's guide / HR app's Vercel settings. |
+| `META_FALLBACK_WABA_ID` | Optional | ScalePods' own WhatsApp account (the shared line's). Only for `scripts/whatsapp_platform_templates.ts`, which adds the `sales_` templates there so the shared line can send them. | Meta Business Suite → WhatsApp accounts, or ask Aqib. |
+| `WHATSAPP_PLATFORM_PHONE_NUMBER_ID` | Optional | The shared line's phone number id. Defaults to the one the HR app uses. | Aqib's guide. |
+| `WHATSAPP_WEBHOOK_BASE_URL` | Optional | Public base address for the webhook (`<base>/api/webhooks/whatsapp`). Defaults to `NEXT_PUBLIC_APP_URL`, then the request's address. | Your app's address. |
+| `WHATSAPP_DEFAULT_2FA_PIN` | Optional | Two-step PIN used to register a number. Without it a random PIN is made per number and stored encrypted. | Choose 6 digits. |
+
+WhatsApp runs entirely in the app; no n8n. Its scheduled work (campaign sends, hourly template and number checks) runs inside the existing email timer (`/api/email/cron/tick`, every minute), so no new schedule is needed; `/api/whatsapp/cron` with the same `CRON_SECRET` runs it on its own if wanted. Incoming messages, delivery statuses, opt-outs and AI replies are handled by `app/api/webhooks/whatsapp` and `lib/whatsapp/*`. AI replies use `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (already set for email AI).
+
+Each customer's Meta token and registration PIN are stored only encrypted (AES-256-GCM with `ENCRYPTION_KEY`), decrypted on the server for the one Meta call that needs them, and never logged or returned to the browser. Everything in this table stays server-side except the two `NEXT_PUBLIC_` ids, which are public by design.
+
+Also add the sales app's domain to the Meta app (App domains, allowed domains for the JavaScript SDK, Embedded Signup configuration). Each number connected in the sales app gets its own webhook address pointing here; the Meta app's main webhook stays with the HR app.
 
 ## Notifications (sent through n8n with Gmail)
 

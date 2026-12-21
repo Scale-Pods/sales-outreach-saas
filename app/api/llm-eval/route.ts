@@ -1,12 +1,28 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { HttpError, requireSession } from "@/lib/platform/api";
+import { enforceRateLimit } from "@/lib/email/rate-limit";
+
 import { llmFetch } from '@/lib/platform/llm-usage';
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
+    // Not covered by proxy.ts (its matcher skips /api outside /api/email), so this
+    // route must check the session itself.
+    try {
+        await requireSession();
+    } catch (e) {
+        const status = e instanceof HttpError ? e.status : 401;
+        return NextResponse.json({ error: e instanceof Error ? e.message : 'Not signed in' }, { status });
+    }
+    const limited = enforceRateLimit({ namespace: 'llm-eval', limit: 20, windowMs: 60_000, request: req });
+    if (limited) return limited;
     try {
         const { summaries } = await req.json();
         
         if (!summaries || !Array.isArray(summaries) || summaries.length === 0) {
             return NextResponse.json({ results: {} });
+        }
+        if (summaries.length > 50) {
+            return NextResponse.json({ error: 'At most 50 summaries per request.' }, { status: 413 });
         }
 
         const apiKey = process.env.OPENAI_API_KEY;
@@ -18,7 +34,10 @@ export async function POST(req: Request) {
             let text = item.text || "";
             let evalPassed = false;
             
-            if (!text && item.source === 'vapi' && vapiKey) {
+            // Only a plain call id may go into the provider's address, so a crafted id can't
+            // reach other provider endpoints with the platform key.
+            const callIdOk = typeof item.id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(item.id);
+            if (!text && item.source === 'vapi' && vapiKey && callIdOk) {
                 try {
                     const r = await fetch(`https://api.vapi.ai/call/${item.id}`, {
                         headers: { "Authorization": `Bearer ${vapiKey}` }

@@ -1,4 +1,5 @@
 import { readRange } from "@/lib/date-range";
+import { queryInChunks } from "@/lib/email/chunked-supabase";
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
@@ -149,7 +150,7 @@ export async function GET(request: NextRequest) {
       )
     );
 
-    const [latestMsgsRes, latestInboundRes, aiDraftsRes] = await Promise.all([
+    const [latestMsgsRes, aiDraftsRes] = await Promise.all([
       latestMsgIds.length > 0
         ? admin
             .from('messages')
@@ -176,15 +177,6 @@ export async function GET(request: NextRequest) {
             `)
             .in('id', latestMsgIds)
         : Promise.resolve({ data: [] as any[] }),
-      threadKeys.length > 0
-        ? admin
-            .from('messages')
-            .select('id, thread_key, direction, from_email, to_email, subject, body_text, is_read, received_at')
-            .eq('workspace_id', workspace.id)
-            .eq('direction', 'inbound')
-            .in('thread_key', threadKeys)
-            .order('received_at', { ascending: false })
-        : Promise.resolve({ data: [] as any[] }),
       admin
         .from('ai_reply_drafts')
         .select('thread_key, status, confidence_score')
@@ -194,7 +186,31 @@ export async function GET(request: NextRequest) {
     ]);
 
     const msgMap = new Map<string, any>((latestMsgsRes.data || []).map((m: any) => [m.id, m]));
+    const inboundLatestIds = new Set(
+      (latestMsgsRes.data || []).filter((m: any) => m.direction === 'inbound').map((m: any) => m.id as string)
+    );
+    // Threads whose newest message is a reply already have their latest inbound
+    // message; look up only the others, one row each, instead of every reply body
+    // of every thread on the page (which also stopped at 1,000 rows).
+    const latestInboundRes = await queryInChunks(
+      pageRows.filter((r) => !inboundLatestIds.has(r.latest_message_id)).map((r) => r.thread_key),
+      async ([threadKey]) => {
+        const { data } = await admin
+          .from('messages')
+          .select('id, thread_key, direction, from_email, to_email, subject, body_text, is_read, received_at')
+          .eq('workspace_id', workspace.id)
+          .eq('thread_key', threadKey)
+          .eq('direction', 'inbound')
+          .order('received_at', { ascending: false })
+          .limit(1);
+        return data || [];
+      },
+      { chunkSize: 1, concurrency: 8 }
+    ).then((rows) => ({ data: rows }));
     const latestInboundMap = new Map<string, any>();
+    for (const m of latestMsgsRes.data || []) {
+      if (m.direction === 'inbound' && m.thread_key) latestInboundMap.set(m.thread_key, m);
+    }
     for (const im of latestInboundRes.data || []) {
       if (!latestInboundMap.has(im.thread_key)) {
         latestInboundMap.set(im.thread_key, im);

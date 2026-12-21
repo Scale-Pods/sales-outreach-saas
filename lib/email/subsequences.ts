@@ -1,9 +1,11 @@
 import { createAdminClient } from '@/lib/email/supabase/admin';
+import { scheduleForLead } from '@/lib/email/lead-timezone';
 import {
   DEFAULT_BUSINESS_DAYS,
   DEFAULT_WINDOW_END,
   DEFAULT_WINDOW_START,
   nextValidGlobalWindowStart,
+  type CampaignScheduleConfig,
 } from '@/lib/email/schedule-engine';
 
 export interface SubsequenceEvalInput {
@@ -120,7 +122,7 @@ export async function evaluateAndEnrollSubsequences(
   // Idempotency guard across ALL trigger types: never double-enroll a lead in the same subsequence
   const { data: existingLeadSub } = await admin
     .from('campaign_leads')
-    .select('id, subsequence_id, status')
+    .select('id, subsequence_id, status, lead_id')
     .eq('id', input.campaignLeadId)
     .eq('workspace_id', input.workspaceId)
     .maybeSingle();
@@ -142,11 +144,11 @@ export async function evaluateAndEnrollSubsequences(
 
   const { data: parentCamp } = await admin
     .from('campaigns')
-    .select('timezone, send_days, send_window_start, send_window_end')
+    .select('*')
     .eq('id', input.campaignId)
     .maybeSingle();
 
-  const campaignSchedule = {
+  let campaignSchedule: CampaignScheduleConfig = {
     timezone: parentCamp?.timezone || 'Asia/Kolkata',
     send_days:
       Array.isArray(parentCamp?.send_days) && parentCamp.send_days.length > 0
@@ -155,6 +157,12 @@ export async function evaluateAndEnrollSubsequences(
     send_window_start: parentCamp?.send_window_start || DEFAULT_WINDOW_START,
     send_window_end: parentCamp?.send_window_end || DEFAULT_WINDOW_END,
   };
+  // Lead-timezone campaigns: follow-ups land in the lead's own window too.
+  if (parentCamp?.send_in_lead_timezone === true && existingLeadSub?.lead_id) {
+    const { data: leadRow } = await admin.from('leads').select('*').eq('id', existingLeadSub.lead_id).maybeSingle();
+    const { usesLeadTimezone: _uses, ...perLead } = scheduleForLead({ ...parentCamp, ...campaignSchedule }, leadRow);
+    campaignSchedule = perLead;
+  }
 
   const nextSendAt = nextValidGlobalWindowStart(rawTarget, campaignSchedule).toISOString();
 

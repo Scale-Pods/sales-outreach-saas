@@ -32,17 +32,13 @@ export async function recordWorkerStart(workerName: string): Promise<void> {
     const admin = createAdminClient();
     const nowIso = new Date().toISOString();
 
+    // One write per start. The ops heartbeat is written once, when the run finishes: health
+    // reads only its last_seen_at, and the extra read and write here ran on every minute's tick.
     await admin.from('worker_heartbeats').upsert({
       worker_name: workerName,
       last_started_at: nowIso,
       status: 'running',
       updated_at: nowIso,
-    });
-
-    await recordOpsWorkerHeartbeat({
-      workerName: normalizeOpsWorkerName(workerName),
-      status: 'running',
-      metadata: { last_started_at: nowIso },
     });
   } catch (err) {
     console.warn(`[heartbeat] failed to record start for ${workerName}:`, err);
@@ -71,14 +67,8 @@ export async function recordWorkerFinish(
       updated_at: nowIso,
     });
 
-    await admin.from('system_heartbeats').upsert({
-      service_name: workerName,
-      status: error ? 'degraded' : 'ok',
-      last_seen_at: nowIso,
-      updated_at: nowIso,
-      metadata: { items_processed: itemsProcessed, ...(extraMetadata || {}) },
-    });
-
+    // system_heartbeats is no longer written from here: nothing in the app reads it, and the
+    // write ran on every minute's tick.
     await recordOpsWorkerHeartbeat({
       workerName: normalizeOpsWorkerName(workerName),
       status: error ? 'error' : 'ok',

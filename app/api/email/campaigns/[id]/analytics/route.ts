@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
+import { fetchAllRows } from '@/lib/email/chunked-supabase';
+import { computeVariantStats } from '@/lib/email/variant-stats';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,42 +32,71 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
     }
 
-    // Fetch leads, steps, messages, tracking events, and bounce events in parallel
-    const [leadsRes, stepsRes, messagesRes, trackingRes, bounceEventsRes] = await Promise.all([
-      supabase
-        .from('campaign_leads')
-        .select('id, status, current_step_order, crm_status, sent_at, replied_at, bounced_at, unsubscribed_at, bounce_type, bounce_reason, smtp_code, last_error, leads(email)')
-        .eq('campaign_id', campaign.id)
-        .eq('workspace_id', workspace.id),
+    // Fetch every row, not the first 1,000 the API returns by default, so large
+    // campaigns show real numbers. Only the columns the maths needs are read.
+    const MAX_ANALYTICS_ROWS = 250_000;
+    const [leadsRes, stepsRes, messagesCountRes, trackingRes, bounceEventsRes, variantSendsRes] = await Promise.all([
+      fetchAllRows<any>(
+        () =>
+          supabase
+            .from('campaign_leads')
+            .select('id, lead_id, status, current_step_order, crm_status, sent_at, replied_at, bounced_at, unsubscribed_at, bounce_type, bounce_reason, smtp_code, last_error')
+            .eq('campaign_id', campaign.id)
+            .eq('workspace_id', workspace.id),
+        { maxRows: MAX_ANALYTICS_ROWS }
+      ),
       supabase
         .from('campaign_steps')
-        .select('*')
+        .select('step_order, schedule_mode, variants')
         .eq('campaign_id', campaign.id)
         .order('step_order', { ascending: true }),
       supabase
         .from('messages')
-        .select('id, direction, received_at')
+        .select('id', { count: 'exact', head: true })
         .eq('campaign_id', campaign.id)
         .eq('workspace_id', workspace.id),
-      supabase
-        .from('email_tracking_events')
-        .select('campaign_lead_id, event_type, occurred_at')
-        .eq('campaign_id', campaign.id)
-        .eq('workspace_id', workspace.id)
-        .eq('is_bot', false),
-      supabase
-        .from('campaign_bounce_events')
-        .select('id, occurred_at, lead_email, sender_email, step_order, bounce_type, bounce_reason, smtp_code, detail')
-        .eq('campaign_id', campaign.id)
-        .eq('workspace_id', workspace.id)
-        .order('occurred_at', { ascending: false })
-        .limit(100),
+      fetchAllRows<any>(
+        () =>
+          supabase
+            .from('email_tracking_events')
+            .select('id, campaign_lead_id, event_type, occurred_at')
+            .eq('campaign_id', campaign.id)
+            .eq('workspace_id', workspace.id)
+            .eq('is_bot', false)
+            .in('event_type', ['open', 'click']),
+        { maxRows: MAX_ANALYTICS_ROWS }
+      ),
+      fetchAllRows<any>(
+        () =>
+          supabase
+            .from('campaign_bounce_events')
+            .select('id, occurred_at, lead_email, sender_email, step_order, bounce_type, bounce_reason, smtp_code, detail')
+            .eq('campaign_id', campaign.id)
+            .eq('workspace_id', workspace.id),
+        { maxRows: MAX_ANALYTICS_ROWS }
+      ),
+      // Which A/B variant each lead got per step (#13b). Errors before migration 059 adds the
+      // columns; then the page just shows step totals.
+      fetchAllRows<any>(
+        () =>
+          supabase
+            .from('messages')
+            .select('campaign_lead_id, step_order, variant_id')
+            .eq('campaign_id', campaign.id)
+            .eq('workspace_id', workspace.id)
+            .eq('direction', 'outbound')
+            .not('variant_id', 'is', null),
+        { maxRows: MAX_ANALYTICS_ROWS }
+      ),
     ]);
 
-    const leads = leadsRes.data || [];
+    if (leadsRes.error) throw new Error(leadsRes.error.message || 'Failed to load campaign leads');
+
+    const leads = leadsRes.rows;
     const steps = stepsRes.data || [];
-    const messages = messagesRes.data || [];
-    const trackingEvents = trackingRes.data || [];
+    const messagesCount = messagesCountRes.count || 0;
+    const trackingEvents = trackingRes.rows;
+    const dataTruncated = leadsRes.truncated || trackingRes.truncated || bounceEventsRes.truncated;
 
     const totalEnrolled = leads.length;
     let totalSent = 0;
@@ -108,7 +139,7 @@ export async function GET(
     const positiveRate = totalReplied > 0 ? Math.min(100, (totalPositive / totalReplied) * 100).toFixed(1) : '0.0';
 
     // Structured Bounce Breakdown (Hard vs Soft vs Unknown + SMTP Reason Categories)
-    const rawBounceEvents = (bounceEventsRes.data || []) as Array<{
+    const rawBounceEvents = (bounceEventsRes.rows || []) as Array<{
       id: string;
       occurred_at: string;
       lead_email: string;
@@ -128,8 +159,9 @@ export async function GET(
             .filter((l: any) => l.status === 'bounced' || l.bounced_at)
             .map((l: any) => ({
               id: l.id,
+              lead_id: l.lead_id as string | null,
               occurred_at: l.bounced_at || new Date().toISOString(),
-              lead_email: (Array.isArray(l.leads) ? l.leads[0]?.email : l.leads?.email) || 'unknown',
+              lead_email: 'unknown',
               sender_email: null,
               step_order: l.current_step_order || 1,
               bounce_type: l.bounce_type || 'hard',
@@ -137,6 +169,26 @@ export async function GET(
               smtp_code: l.smtp_code || null,
               detail: l.last_error || null,
             }));
+
+    // The list shows the newest 100; the counts below use every bounce.
+    const bounceEventsForList = [...effectiveBounceEvents]
+      .sort((a, b) => String(b.occurred_at).localeCompare(String(a.occurred_at)))
+      .slice(0, 100);
+    const fallbackLeadIds = bounceEventsForList
+      .map((ev: any) => ev.lead_id)
+      .filter((id: unknown): id is string => typeof id === 'string' && id.length > 0);
+    if (rawBounceEvents.length === 0 && fallbackLeadIds.length > 0) {
+      const { data: emailRows } = await supabase
+        .from('leads')
+        .select('id, email')
+        .in('id', fallbackLeadIds)
+        .eq('workspace_id', workspace.id);
+      const emailById = new Map((emailRows || []).map((r: any) => [r.id, r.email]));
+      for (const ev of bounceEventsForList as any[]) {
+        if (ev.lead_id && emailById.has(ev.lead_id)) ev.lead_email = emailById.get(ev.lead_id);
+      }
+    }
+    const bounceEventsResponse = bounceEventsForList.map(({ lead_id: _leadId, ...rest }: any) => rest);
 
     let hardBounces = 0;
     let softBounces = 0;
@@ -188,6 +240,10 @@ export async function GET(
     const openRate = totalSent > 0 ? Math.min(100, (totalUniqueOpens / totalSent) * 100).toFixed(1) : '0.0';
     const clickRate = totalSent > 0 ? Math.min(100, (totalUniqueClicks / totalSent) * 100).toFixed(1) : '0.0';
 
+    const variantStats = variantSendsRes.error
+      ? new Map<number, null>()
+      : computeVariantStats(steps, leads, variantSendsRes.rows, uniqueOpenLeads);
+
     // Per-step breakdown
     const stepBreakdown = steps.map((s) => {
       // A lead has sent step s.step_order only if it advanced beyond s.step_order,
@@ -228,6 +284,7 @@ export async function GET(
         reply_rate: `${stepRate}%`,
         positive_replies: stepPositive,
         opportunities: stepOpps,
+        variants: variantStats.get(s.step_order) ?? null,
       };
     });
 
@@ -284,10 +341,11 @@ export async function GET(
         opportunities_count: totalOpportunities,
         opportunities_value: 0,
         click_rate_display: `${clickRate}%`,
-        messages_count: messages.length,
+        messages_count: messagesCount,
       },
       bounce_reasons: bounceReasons,
-      bounce_events: effectiveBounceEvents,
+      bounce_events: bounceEventsResponse,
+      data_truncated: dataTruncated,
       daily_series: Array.from(dayMap.values()),
       step_analytics: stepBreakdown,
     });

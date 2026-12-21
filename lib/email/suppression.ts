@@ -1,3 +1,4 @@
+import { escapeLikePattern } from './postgrest-filter';
 import { dispatchWebhookEvent } from './supabase-webhooks';
 import { recordAuditLog } from './audit-log';
 
@@ -184,7 +185,7 @@ export async function recordWorkspaceUnsubscribe(
       .from('leads')
       .select('id')
       .eq('workspace_id', workspaceId)
-      .ilike('email', normalizedEmail);
+      .ilike('email', escapeLikePattern(normalizedEmail));
     if (matchingLeads && matchingLeads.length > 0) {
       workspaceLeadIds = Array.from(
         new Set([...workspaceLeadIds, ...matchingLeads.map((l: any) => l.id)])

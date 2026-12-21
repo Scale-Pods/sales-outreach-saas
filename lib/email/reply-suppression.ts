@@ -1,6 +1,7 @@
 import { createAdminClient } from './supabase/admin';
 import { dispatchWebhookNonBlocking } from './supabase-webhooks';
 import { stripQuotedHistoryAndSignature } from './notification-template';
+import { removeListFooterText } from './system-mail';
 
 export function isPlatformSystemMailer(email: string | null | undefined): boolean {
   const clean = String(email || '').toLowerCase().trim();
@@ -75,7 +76,9 @@ export function hasExplicitOptOutPhrase(rawInboundBody: string | null | undefine
   matchedPhrase: string | null;
   strippedText: string;
 } {
-  const strippedText = stripQuotedHistoryAndSignature(rawInboundBody).excerpt;
+  // Footers of mailing lists and services ("unsubscribe here https://...") are
+  // not the sender asking to opt out.
+  const strippedText = removeListFooterText(stripQuotedHistoryAndSignature(rawInboundBody).excerpt);
   if (!strippedText) {
     return { matched: false, matchedPhrase: null, strippedText: '' };
   }
@@ -231,7 +234,9 @@ export async function enforceCampaignAutoSuppression(params: {
   const admin = createAdminClient();
   const nowIso = params.nowIso || new Date().toISOString();
   const cleanEmail = (params.prospectEmail || '').toLowerCase().trim();
-  const normalizedIntent = String(params.crmIntent || 'lead').toLowerCase().trim();
+  const rawIntent = String(params.crmIntent || 'lead').toLowerCase().trim();
+  // "No longer at company" is stored and suppressed as wrong_person.
+  const normalizedIntent = rawIntent === 'no_longer_at_company' ? 'wrong_person' : rawIntent;
 
   const { data: campaign } = await admin
     .from('campaigns')

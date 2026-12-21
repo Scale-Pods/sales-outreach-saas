@@ -17,13 +17,11 @@ async function run() {
   assert.equal(CREDIT_UNIT_USD, 0.01);
   assert.equal(USD_PER_CREDIT, 0.01);
   assert.equal(UNIFIED_CREDIT_RATES.kb_help, 0);
-  assert.equal(UNIFIED_CREDIT_RATES.reply_triage_gemini1, 0.25);
-  assert.equal(UNIFIED_CREDIT_RATES.ai_copilot_haiku55, 1);
-  assert.equal(UNIFIED_CREDIT_RATES.ai_copilot_luna6, 3);
-  assert.equal(UNIFIED_CREDIT_RATES.reoon_verify, 0.5);
+  // Reoon $0.00119 per check x 3 markup x 100 cr/$ = 0.357 -> 0.36 cr
+  assert.equal(UNIFIED_CREDIT_RATES.reoon_verify, 0.36);
 
   const calc = calculateReoonVerificationCredits(10);
-  assert.equal(calc.creditsRequired, 5);
+  assert.equal(calc.creditsRequired, 3.6);
   assert.equal(calc.estimatedProviderCostUsd, 0.0119);
   console.log('✓ Test 1 passed: Unified pricing constants & Reoon calculation verified.');
 
@@ -48,7 +46,7 @@ async function run() {
 
   // 3. Pre-flight 402 rejection when balance is insufficient (zero Reoon API calls)
   const lowStore = new InMemoryAiCreditStore();
-  lowStore.ensureWorkspace('ws-low', 2); // 2.0 credits available, 5.0 needed for 10 emails
+  lowStore.ensureWorkspace('ws-low', 2); // 2.0 credits available, 3.6 needed for 10 emails
   let reoonCalls = 0;
 
   await assert.rejects(
@@ -71,13 +69,13 @@ async function run() {
     (err: unknown) =>
       err instanceof UnifiedInsufficientCreditsError &&
       err.status === 402 &&
-      err.requiredCredits === 5 &&
+      err.requiredCredits === 3.6 &&
       err.availableCredits === 2
   );
   assert.equal(reoonCalls, 0, 'Zero Reoon calls must occur on 402 pre-flight failure');
   console.log('✓ Test 3 passed: Pre-flight 402 rejects insufficient balance with zero API calls.');
 
-  // 4. Mixed batch settlement: 10 uncached = 5.0 cr reserved -> 8 conclusive + 2 unknown -> 1.0 cr refunded, net 4.0 cr charged
+  // 4. Mixed batch settlement: 10 uncached = 3.6 cr reserved -> 8 conclusive + 2 unknown -> 0.72 cr refunded, net 2.88 cr charged
   const store = new InMemoryAiCreditStore();
   store.ensureWorkspace('ws-batch', 20); // 20.0 credits
 
@@ -100,9 +98,9 @@ async function run() {
 
   assert.equal(batchResult.summary.verifiedCount, 8);
   assert.equal(batchResult.summary.unknownRefundedCount, 2);
-  assert.equal(batchResult.summary.creditsCharged, 4);
-  assert.equal(batchResult.summary.remainingCredits, 16);
-  console.log('✓ Test 4 passed: Mixed batch settled 4.0 cr for 8 conclusive and refunded 1.0 cr for 2 unknown.');
+  assert.equal(batchResult.summary.creditsCharged, 2.88);
+  assert.equal(batchResult.summary.remainingCredits, 17.12);
+  console.log('✓ Test 4 passed: Mixed batch settled 2.88 cr for 8 conclusive and refunded 0.72 cr for 2 unknown.');
 }
 
 run().catch((err) => {

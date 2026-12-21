@@ -1,5 +1,8 @@
 import crypto from 'crypto';
+import { isMissingColumnError, withLeadLocationFields } from '@/lib/email/lead-timezone';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { findActiveSuppressions } from '@/lib/email/suppression';
+import { queryInChunks } from '@/lib/email/chunked-supabase';
 import {
   apolloLeadGenProvider,
   buildApolloMatchPayload,
@@ -8,12 +11,16 @@ import {
 } from '@/lib/lead-gen/adapters/apollo';
 import { expandHunterDomainContacts, hunterLeadGenProvider } from '@/lib/lead-gen/adapters/hunter';
 import { mockLeadGenProvider } from '@/lib/lead-gen/adapters/mock';
+import { mapProspeoResultToLead, prospeoLeadGenProvider } from '@/lib/lead-gen/adapters/prospeo';
 import { mapPdlRecordToLead, pdlLeadGenProvider } from '@/lib/lead-gen/adapters/pdl';
 import { sanitizeIcpFilters } from '@/lib/lead-gen/filter-resolver';
+import { postFilterRejection } from '@/lib/lead-gen/post-filters';
+import { mappedVariablesForLead, sanitizeFieldMap } from '@/lib/lead-gen/field-mapping';
 import { resolveLeadGenApiKey } from '@/lib/lead-gen/keys';
 import { buildPreviewLinks } from '@/lib/lead-gen/preview-links';
 import { asCleanString } from '@/lib/lead-gen/taxonomy';
 import type {
+  CanonicalIcpFilters,
   LeadGenFilters,
   LeadGenProvider,
   LeadGenProviderId,
@@ -67,11 +74,20 @@ const PROVIDER_REGISTRY: Record<LeadGenProviderId, LeadGenProvider> = {
   apollo: apolloLeadGenProvider,
   hunter: hunterLeadGenProvider,
   pdl: pdlLeadGenProvider,
+  prospeo: prospeoLeadGenProvider,
 };
 
 export interface LeadGenStore {
   persisted: boolean;
   loadExclusions(): Promise<{ existingEmails: Set<string>; blocklistedEmails: Set<string>; blocklistedDomains: Set<string> }>;
+  /**
+   * Optional: look up only the given candidates (saved leads, active blocklist).
+   * Used instead of loading whole tables, which the database caps at 1,000 rows.
+   */
+  checkCandidates?(
+    emails: string[],
+    domains: string[]
+  ): Promise<{ existingEmails: Set<string>; blocklistedEmails: Set<string>; blocklistedDomains: Set<string> }>;
   createJob(params: {
     createdBy?: string | null;
     icpFilters: LeadGenFilters;
@@ -81,7 +97,7 @@ export interface LeadGenStore {
   recordProviderRun(jobId: string, run: ProviderRunTelemetry): Promise<void>;
   completeJob(
     jobId: string,
-    stats: { status: 'completed' | 'partial' | 'failed'; leadsFound: number; duplicatesSkipped: number }
+    stats: { status: 'completed' | 'partial' | 'failed' | 'stopped'; leadsFound: number; duplicatesSkipped: number }
   ): Promise<void>;
 }
 
@@ -127,30 +143,46 @@ export function createSupabaseLeadGenStore(
   return {
     persisted: tablesReady,
     async loadExclusions() {
-      const [{ data: existingRows }, { data: blockRows }] = await Promise.all([
-        supabase.from('leads').select('email').eq('workspace_id', workspaceId).limit(5000),
-        supabase.from('global_blocklist').select('value').eq('workspace_id', workspaceId).limit(5000),
+      // Nothing is loaded up front; checkCandidates looks up each batch instead.
+      return { existingEmails: new Set<string>(), blocklistedEmails: new Set<string>(), blocklistedDomains: new Set<string>() };
+    },
+
+    async checkCandidates(emails, domains) {
+      const cleanEmails = Array.from(new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean)));
+      const cleanDomains = Array.from(new Set(domains.map((d) => d.trim().toLowerCase().replace(/^@/, '')).filter(Boolean)));
+      const [existingRows, blockRows] = await Promise.all([
+        queryInChunks(
+          cleanEmails,
+          async (chunk) => {
+            const { data, error } = await supabase
+              .from('leads')
+              .select('email')
+              .eq('workspace_id', workspaceId)
+              .in('email', chunk);
+            if (error) throw new Error(error.message);
+            return data || [];
+          },
+          { chunkSize: 200, concurrency: 4 }
+        ),
+        queryInChunks(
+          [...cleanEmails, ...cleanDomains],
+          async (chunk) => findActiveSuppressions(supabase, workspaceId, chunk),
+          { chunkSize: 200, concurrency: 4 }
+        ),
       ]);
 
       const existingEmails = new Set<string>();
-      for (const r of existingRows || []) {
-        if (typeof r?.email === 'string' && r.email.trim()) {
-          existingEmails.add(r.email.trim().toLowerCase());
-        }
+      for (const r of existingRows as any[]) {
+        if (typeof r?.email === 'string' && r.email.trim()) existingEmails.add(r.email.trim().toLowerCase());
       }
-
       const blocklistedEmails = new Set<string>();
       const blocklistedDomains = new Set<string>();
-      for (const b of blockRows || []) {
+      for (const b of blockRows as any[]) {
         const val = typeof b?.value === 'string' ? b.value.trim().toLowerCase() : '';
         if (!val) continue;
-        if (val.includes('@')) {
-          blocklistedEmails.add(val.replace(/^@/, ''));
-        } else {
-          blocklistedDomains.add(val);
-        }
+        if (val.includes('@') && !val.startsWith('@')) blocklistedEmails.add(val);
+        else blocklistedDomains.add(val.replace(/^@/, ''));
       }
-
       return { existingEmails, blocklistedEmails, blocklistedDomains };
     },
 
@@ -257,6 +289,16 @@ export interface RunLeadGenWaterfallOptions {
   byokOverrides?: Partial<Record<LeadGenProviderId, string | null | undefined>>;
   store?: LeadGenStore;
   circuitBreaker?: LeadGenCircuitBreaker;
+  /** When aborted (e.g. the user pressed Stop and the request closed), no further providers are asked. */
+  signal?: AbortSignal;
+  /** Checked before each provider; true stops the search (paid searches use the job's stop flag). */
+  shouldStop?: () => Promise<boolean>;
+  /** Called after each provider with every lead found so far, so they can be stored as the search runs. */
+  onProgress?: (p: { leads: NormalizedLead[]; providerId: string; run: ProviderRunTelemetry }) => Promise<void>;
+  /** Resuming: the job already exists. */
+  existingJobId?: string;
+  /** Resuming: leads found before. They count toward the target and are never returned twice. */
+  seedLeads?: NormalizedLead[];
 }
 
 export async function runLeadGenWaterfall(
@@ -272,9 +314,9 @@ export async function runLeadGenWaterfall(
   const canonicalFilters = sanitizeIcpFilters({ ...options.icpFilters, limit: targetCount });
   const previewLinks = buildPreviewLinks(canonicalFilters, 'all');
 
-  const jobId = await store.createJob({
+  const jobId = options.existingJobId || await store.createJob({
     createdBy: options.createdBy,
-    icpFilters: canonicalFilters,
+    icpFilters: (({ pdlScrollToken: _bookmark, ...rest }) => rest)(canonicalFilters) as CanonicalIcpFilters,
     providerOrder: providers.map((p) => p.id),
     targetCount,
   });
@@ -286,10 +328,26 @@ export async function runLeadGenWaterfall(
   const uniqueLeads: NormalizedLead[] = [];
   const providerRuns: ProviderRunTelemetry[] = [];
   let totalDuplicatesSkipped = 0;
+  const nextCursors: { pdl?: string | null } = {};
+  let stopped = false;
+
+  for (const seed of options.seedLeads || []) {
+    if (seed.email) seenEmails.add(seed.email.trim().toLowerCase());
+    const li = normalizeLinkedIn(seed.linkedin_url);
+    if (li) seenLinkedIn.add(li);
+    const nd = normalizeNameDomainKey(seed.full_name || '', seed.domain || '');
+    if (nd) seenNameDomain.add(nd);
+    uniqueLeads.push(seed);
+  }
 
   try {
     for (const provider of providers) {
       if (uniqueLeads.length >= targetCount) break;
+      if (options.signal?.aborted) break;
+      if (options.shouldStop && (await options.shouldStop().catch(() => false))) {
+        stopped = true;
+        break;
+      }
 
       const needed = targetCount - uniqueLeads.length;
 
@@ -365,13 +423,35 @@ export async function runLeadGenWaterfall(
       }
 
       breaker.recordSuccess(provider.id);
+      if (provider.id === 'pdl') nextCursors.pdl = res.nextCursor ?? null;
       let accepted = 0;
       let dupes = 0;
+      let filteredOut = 0;
+
+      if (store.checkCandidates && res.leads.length > 0) {
+        const batchEmails: string[] = [];
+        const batchDomains: string[] = [];
+        for (const raw of res.leads) {
+          const n = normalizeLead(raw, provider.id);
+          if (n?.email) batchEmails.push(n.email);
+          if (n?.domain) batchDomains.push(n.domain);
+        }
+        const hits = await store.checkCandidates(batchEmails, batchDomains);
+        hits.existingEmails.forEach((e) => existingEmails.add(e));
+        hits.blocklistedEmails.forEach((e) => blocklistedEmails.add(e));
+        hits.blocklistedDomains.forEach((d) => blocklistedDomains.add(d));
+      }
 
       for (const rawLead of res.leads) {
         if (uniqueLeads.length >= targetCount) break;
         const normalized = normalizeLead(rawLead, provider.id);
         if (!normalized) continue;
+
+        // Filters no provider applies in its request (excluded keywords, has phone).
+        if (postFilterRejection(normalized, canonicalFilters)) {
+          filteredOut += 1;
+          continue;
+        }
 
         const liKey = normalizeLinkedIn(normalized.linkedin_url);
         const ndKey = normalizeNameDomainKey(normalized.full_name, normalized.domain);
@@ -408,15 +488,24 @@ export async function runLeadGenWaterfall(
         latency_ms: latencyMs,
         status: runStatus,
         error_message: res.error || null,
-        adaptation_note: res.adaptationNote || null,
+        total_available: res.totalAvailable ?? null,
+        adaptation_note:
+          [res.adaptationNote, filteredOut > 0 ? `${filteredOut} left out by your excluded keywords or phone filter` : null]
+            .filter(Boolean)
+            .join(' · ') || null,
       };
       providerRuns.push(run);
       await store.recordProviderRun(jobId, run);
+      if (options.onProgress) {
+        await options.onProgress({ leads: uniqueLeads.slice(), providerId: provider.id, run }).catch(() => {});
+      }
     }
 
-    const finalStatus: 'completed' | 'partial' | 'failed' =
+    const finalStatus: 'completed' | 'partial' | 'failed' | 'stopped' =
       uniqueLeads.length >= targetCount
         ? 'completed'
+        : stopped
+        ? 'stopped'
         : uniqueLeads.length > 0
         ? 'partial'
         : providerRuns.some((r) => r.status === 'error' || r.status === 'rate_limited')
@@ -440,6 +529,7 @@ export async function runLeadGenWaterfall(
       provider_runs: providerRuns,
       sanitized_filters: canonicalFilters,
       preview_links: previewLinks,
+      next_cursors: nextCursors,
     };
   } catch (err) {
     await store
@@ -467,10 +557,25 @@ export async function saveDiscoveredLeads(params: {
   leads: NormalizedLead[];
   campaignId?: string | null;
   listTag?: string | null;
-}): Promise<{ savedCount: number; enrolledCount: number; skippedPreviewCount: number; leadIds: string[] }> {
+  /** Campaign {{variable}} name -> Lead Discovery field, added to custom_variables. */
+  fieldMap?: Record<string, string> | null;
+  /** New leads the workspace's plan still has room for. Leads past it are not saved. */
+  maxNewLeads?: number | null;
+}): Promise<{
+  savedCount: number;
+  /** New leads left out because the plan's lead limit was reached. */
+  skippedLimitCount: number;
+  enrolledCount: number;
+  skippedPreviewCount: number;
+  blockedCount: number;
+  skippedOtherCampaignCount: number;
+  leadIds: string[];
+}> {
   const { supabase, workspaceId, jobId, leads, campaignId, listTag } = params;
+  const fieldMap = sanitizeFieldMap(params.fieldMap);
+  const hasFieldMap = Object.keys(fieldMap).length > 0;
   if (leads.length === 0) {
-    return { savedCount: 0, enrolledCount: 0, skippedPreviewCount: 0, leadIds: [] };
+    return { savedCount: 0, skippedLimitCount: 0, enrolledCount: 0, skippedPreviewCount: 0, blockedCount: 0, skippedOtherCampaignCount: 0, leadIds: [] };
   }
 
   const normalizedForDb = leads.map((l) => {
@@ -482,18 +587,70 @@ export async function saveDiscoveredLeads(params: {
   const allDbEmails = Array.from(new Set(normalizedForDb.map((x) => x.dbEmail)));
   const { data: existing } = await supabase
     .from('leads')
-    .select('id, email')
+    .select(hasFieldMap ? 'id, email, custom_variables' : 'id, email')
     .eq('workspace_id', workspaceId)
     .in('email', allDbEmails);
 
   const existingByEmail = new Map<string, string>();
-  for (const row of existing || []) {
+  const existingVarsById = new Map<string, Record<string, any>>();
+  for (const row of (existing || []) as any[]) {
     if (row?.email && row?.id) {
       existingByEmail.set(String(row.email).toLowerCase(), String(row.id));
+      if (hasFieldMap) {
+        existingVarsById.set(
+          String(row.id),
+          row.custom_variables && typeof row.custom_variables === 'object' ? row.custom_variables : {}
+        );
+      }
     }
   }
 
-  const toInsert = normalizedForDb.filter((x) => !existingByEmail.has(x.dbEmail));
+  // Leads already saved: fill the mapped variables they don't have yet (never overwrite).
+  if (hasFieldMap && existingVarsById.size > 0) {
+    const updates: Array<{ id: string; custom_variables: Record<string, any> }> = [];
+    for (const x of normalizedForDb) {
+      const id = existingByEmail.get(x.dbEmail);
+      const current = id ? existingVarsById.get(id) : undefined;
+      if (!id || !current) continue;
+      const additions = Object.fromEntries(
+        Object.entries(mappedVariablesForLead(x.lead, fieldMap)).filter(
+          ([k]) => current[k] === undefined || current[k] === null || String(current[k]).trim() === ''
+        )
+      );
+      if (Object.keys(additions).length > 0) {
+        updates.push({ id, custom_variables: { ...current, ...additions } });
+        existingVarsById.delete(id);
+      }
+    }
+    await queryInChunks(
+      updates,
+      async (chunk) => {
+        for (const u of chunk) {
+          await supabase
+            .from('leads')
+            .update({ custom_variables: u.custom_variables })
+            .eq('id', u.id)
+            .eq('workspace_id', workspaceId);
+        }
+        return [];
+      },
+      { chunkSize: 10, concurrency: 4 }
+    );
+  }
+
+  // One row per address, then cut to the room the plan has left.
+  const seenNew = new Set<string>();
+  const newLeads = normalizedForDb.filter((x) => {
+    if (existingByEmail.has(x.dbEmail) || seenNew.has(x.dbEmail)) return false;
+    seenNew.add(x.dbEmail);
+    return true;
+  });
+  const room =
+    params.maxNewLeads === undefined || params.maxNewLeads === null
+      ? newLeads.length
+      : Math.max(0, Math.floor(params.maxNewLeads));
+  const toInsert = newLeads.slice(0, room);
+  const skippedLimitCount = newLeads.length - toInsert.length;
   const insertedIds: string[] = [];
 
   if (toInsert.length > 0) {
@@ -550,6 +707,7 @@ export async function saveDiscoveredLeads(params: {
         source_provider: l.source_provider,
         enriched_by: l.enriched_by || '',
         list_tag: cleanTag || '',
+        ...(hasFieldMap ? mappedVariablesForLead(l, fieldMap) : {}),
       },
     }));
 
@@ -559,8 +717,21 @@ export async function saveDiscoveredLeads(params: {
       source_provider: toInsert[idx].lead.source_provider,
       lead_gen_job_id: jobId || null,
     }));
+    // Country / state / city and the timezone they imply (migration 064).
+    const rowsWithLocation = rowsWithProvenance.map((row, idx) =>
+      withLeadLocationFields(row, {
+        country: toInsert[idx].lead.country,
+        state: toInsert[idx].lead.state,
+        city: toInsert[idx].lead.city,
+        location: toInsert[idx].lead.location,
+        phone: row.phone,
+      })
+    );
 
-    let insertRes = await supabase.from('leads').insert(rowsWithProvenance).select('id, email');
+    let insertRes = await supabase.from('leads').insert(rowsWithLocation).select('id, email');
+    if (insertRes.error && isMissingColumnError(insertRes.error)) {
+      insertRes = await supabase.from('leads').insert(rowsWithProvenance).select('id, email');
+    }
     if (insertRes.error && /column .* does not exist/i.test(insertRes.error.message)) {
       insertRes = await supabase.from('leads').insert(baseRows).select('id, email');
     }
@@ -586,10 +757,13 @@ export async function saveDiscoveredLeads(params: {
   const skippedPreviewCount = normalizedForDb.filter((x) => !x.hasRealEmail).length;
   let enrolledCount = 0;
 
+  let blockedCount = 0;
+  let skippedOtherCampaignCount = 0;
+
   if (campaignId && realEmailLeadIds.length > 0) {
     const { data: camp } = await supabase
       .from('campaigns')
-      .select('id')
+      .select('id, skip_if_in_other_campaign')
       .eq('id', campaignId)
       .eq('workspace_id', workspaceId)
       .maybeSingle();
@@ -598,34 +772,76 @@ export async function saveDiscoveredLeads(params: {
       throw new Error('Target campaign not found in workspace');
     }
 
-    const { data: existingCampLeads } = await supabase
-      .from('campaign_leads')
-      .select('lead_id')
-      .eq('campaign_id', campaignId)
-      .in('lead_id', realEmailLeadIds);
+    // Never enroll someone on the blocklist or who unsubscribed (by address or domain).
+    const emailById = new Map<string, string>();
+    for (const x of normalizedForDb) {
+      const id = existingByEmail.get(x.dbEmail);
+      if (id && x.hasRealEmail) emailById.set(id, x.dbEmail);
+    }
+    const lookupKeys = Array.from(
+      new Set(
+        Array.from(emailById.values()).flatMap((e) => {
+          const domain = e.split('@')[1] || '';
+          return domain ? [e, domain] : [e];
+        })
+      )
+    );
+    const suppressed = await queryInChunks(
+      lookupKeys,
+      async (chunk) => findActiveSuppressions(supabase, workspaceId, chunk),
+      { chunkSize: 200, concurrency: 4 }
+    );
+    const blocked = new Set(suppressed.map((b: any) => String(b.value || '').toLowerCase().trim()));
+    const allowedIds = realEmailLeadIds.filter((id) => {
+      const email = emailById.get(id) || '';
+      return !blocked.has(email) && !blocked.has(email.split('@')[1] || '');
+    });
+    blockedCount = realEmailLeadIds.length - allowedIds.length;
 
-    const alreadyInCampaign = new Set((existingCampLeads || []).map((r: any) => String(r.lead_id)));
-    const newEnrollments = realEmailLeadIds
-      .filter((id) => !alreadyInCampaign.has(id))
-      .map((lead_id) => ({
-        campaign_id: campaignId,
-        lead_id,
-        status: 'pending',
-        current_step_order: 1,
-        next_send_at: new Date().toISOString(),
-      }));
+    let otherCampaignIds = new Set<string>();
+    if ((camp as any).skip_if_in_other_campaign && allowedIds.length > 0) {
+      const { data: inOther } = await supabase
+        .from('campaign_leads')
+        .select('lead_id')
+        .eq('workspace_id', workspaceId)
+        .neq('campaign_id', campaignId)
+        .in('lead_id', allowedIds)
+        .in('status', ['pending', 'queued', 'sent']);
+      otherCampaignIds = new Set((inOther || []).map((r: any) => String(r.lead_id)));
+    }
+    const toEnroll = allowedIds.filter((id) => !otherCampaignIds.has(id));
+    skippedOtherCampaignCount = allowedIds.length - toEnroll.length;
 
-    if (newEnrollments.length > 0) {
-      const { error: enrollErr } = await supabase.from('campaign_leads').insert(newEnrollments);
+    if (toEnroll.length > 0) {
+      const nowIso = new Date().toISOString();
+      // workspace_id is required (NOT NULL); without it every enrollment failed.
+      // ignoreDuplicates: leads already in this campaign are left as they are.
+      const { data: enrolled, error: enrollErr } = await supabase
+        .from('campaign_leads')
+        .upsert(
+          toEnroll.map((lead_id) => ({
+            workspace_id: workspaceId,
+            campaign_id: campaignId,
+            lead_id,
+            status: 'pending',
+            current_step_order: 1,
+            next_send_at: nowIso,
+          })),
+          { onConflict: 'campaign_id,lead_id', ignoreDuplicates: true }
+        )
+        .select('id');
       if (enrollErr) throw new Error(enrollErr.message);
-      enrolledCount = newEnrollments.length;
+      enrolledCount = enrolled?.length || 0;
     }
   }
 
   return {
     savedCount: insertedIds.length,
+    skippedLimitCount,
     enrolledCount,
     skippedPreviewCount: campaignId ? skippedPreviewCount : 0,
+    blockedCount,
+    skippedOtherCampaignCount,
     leadIds: allLeadIds,
   };
 }
@@ -698,7 +914,7 @@ function mergeEnrichedLead(base: NormalizedLead, incoming: NormalizedLead, enric
     enriched_at: enrichedFlag ? incoming.enriched_at || base.enriched_at || new Date().toISOString() : null,
     preview_only: !hasRealEmail && !phone,
     access_tier: enrichedFlag ? 'enriched' : base.access_tier,
-    is_obfuscated_contact: base.is_obfuscated_contact && !phone,
+    is_obfuscated_contact: Boolean(base.is_obfuscated_contact && !hasRealEmail && !phone),
     availability: { ...(base.availability || {}), ...(incoming.availability || {}) },
     raw_metadata: { ...(base.raw_metadata || {}), ...(incoming.raw_metadata || {}) },
     raw_payload: { ...(base.raw_payload || {}), ...(incoming.raw_payload || {}) },
@@ -736,6 +952,10 @@ export async function enrichPreviewLeads(params: {
   const apolloKey = resolveLeadGenApiKey('apollo', byokOverrides);
   const hunterKey = resolveLeadGenApiKey('hunter', byokOverrides);
   const pdlKey = resolveLeadGenApiKey('pdl', byokOverrides);
+  const prospeoKey = resolveLeadGenApiKey('prospeo', byokOverrides);
+  // Set once Prospeo says the key is bad, credits are gone or it is rate limiting, so the
+  // rest of the batch doesn't keep calling it.
+  let prospeoStopped: string | null = null;
 
   const enrichedLeads: NormalizedLead[] = [];
   const errors: Array<{ lead: string; provider: string; error: string }> = [];
@@ -812,6 +1032,74 @@ export async function enrichPreviewLeads(params: {
     }
 
     return { lead: merged, didEnrich };
+  }
+
+  /**
+   * Prospeo enrich-person (https://prospeo.io/api-docs/enrich-person), by the person_id its
+   * search returned. 1 credit for an email, 10 for a mobile (email included); a repeat within
+   * 90 days is free.
+   */
+  async function runProspeoEnrich(
+    lead: NormalizedLead,
+    reqEmail: boolean,
+    reqPhone: boolean
+  ): Promise<{ lead: NormalizedLead; didEnrich: boolean; credits: number; error?: string; noMatch?: boolean }> {
+    if (!prospeoKey) return { lead, didEnrich: false, credits: 0, error: 'Missing PROSPEO_API_KEY' };
+    if (prospeoStopped) return { lead, didEnrich: false, credits: 0, error: prospeoStopped };
+
+    const personId = asCleanString(lead.reveal_handle || lead.raw_metadata?.reveal_handle || lead.provider_person_id);
+    const data: Record<string, string> = {};
+    if (personId) data.person_id = personId;
+    else {
+      if (lead.linkedin_url) data.linkedin_url = lead.linkedin_url;
+      if (lead.full_name) data.full_name = lead.full_name;
+      if (lead.domain) data.company_website = lead.domain;
+      else if (lead.company) data.company_name = lead.company;
+    }
+    if (!data.person_id && !data.linkedin_url && !(data.full_name && (data.company_website || data.company_name))) {
+      return { lead, didEnrich: false, credits: 0, error: 'Prospeo needs the person id, a LinkedIn URL or a name and company' };
+    }
+
+    const res = await fetchFn('https://api.prospeo.io/enrich-person', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-KEY': prospeoKey },
+      body: JSON.stringify({
+        data,
+        // Asking for a verified email when only a phone is wanted would turn away people with a phone.
+        only_verified_email: reqEmail,
+        enrich_mobile: reqPhone,
+        only_verified_mobile: reqPhone && !reqEmail,
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const json: any = await res.json().catch(() => ({}));
+    const code = String(json?.error_code || '');
+
+    if (res.status === 429) {
+      prospeoStopped = 'Prospeo rate limit (429)';
+      return { lead, didEnrich: false, credits: 0, error: prospeoStopped };
+    }
+    if (code === 'NO_MATCH') return { lead, didEnrich: false, credits: 0, noMatch: true, error: 'Prospeo found no contact' };
+    if (code === 'INSUFFICIENT_CREDITS') {
+      prospeoStopped = 'Prospeo credits used up';
+      return { lead, didEnrich: false, credits: 0, error: prospeoStopped };
+    }
+    if (code === 'INVALID_API_KEY') {
+      prospeoStopped = 'Prospeo API key is invalid';
+      return { lead, didEnrich: false, credits: 0, error: prospeoStopped };
+    }
+    if (!res.ok || json?.error) {
+      return { lead, didEnrich: false, credits: 0, error: `Prospeo error ${code || res.status}` };
+    }
+
+    const mapped = mapProspeoResultToLead({ person: json?.person, company: json?.company });
+    if (!mapped) return { lead, didEnrich: false, credits: 0, noMatch: true, error: 'Prospeo found no contact' };
+    const merged = mergeEnrichedLead(lead, { ...mapped, source_provider: lead.source_provider }, 'prospeo');
+    const gotEmail = Boolean(mapped.email);
+    const gotPhone = Boolean(mapped.phone);
+    const didEnrich = (reqEmail && gotEmail) || (reqPhone && gotPhone);
+    const credits = json?.free_enrichment ? 0 : gotPhone && reqPhone ? 10 : gotEmail ? 1 : 0;
+    return { lead: merged, didEnrich, credits };
   }
 
   for (const rawLead of leads) {
@@ -1068,7 +1356,46 @@ export async function enrichPreviewLeads(params: {
       continue;
     }
 
-    // 3. Apollo reveal via people/match + async poll_only=true phone support
+    // 3. Prospeo leads reveal through Prospeo first; Apollo is the fallback when Prospeo can't.
+    if (provider === 'prospeo') {
+      let current = lead;
+      let unlocked = false;
+      const missingEmail = () => stillNeedsEmail && !(current.email && !current.email.startsWith('preview+'));
+      const missingPhone = () => stillNeedsPhone && !current.phone;
+      if (prospeoKey) {
+        try {
+          const pr = await runProspeoEnrich(lead, stillNeedsEmail, stillNeedsPhone);
+          current = pr.lead;
+          creditsUsed += pr.credits;
+          if (pr.didEnrich) unlocked = true;
+          if (pr.error && !pr.noMatch) errors.push({ lead: lead.full_name, provider: 'prospeo', error: pr.error });
+        } catch (err: any) {
+          errors.push({ lead: lead.full_name, provider: 'prospeo', error: err?.message || 'Prospeo enrich failed' });
+        }
+      }
+      if ((missingEmail() || missingPhone()) && apolloKey) {
+        try {
+          const apolloRes = await runApolloEnrich(current, missingEmail(), missingPhone());
+          current = apolloRes.lead;
+          if (apolloRes.didEnrich) unlocked = true;
+          else if (apolloRes.error) errors.push({ lead: lead.full_name, provider: 'apollo', error: apolloRes.error });
+        } catch (err: any) {
+          errors.push({ lead: lead.full_name, provider: 'apollo', error: err?.message || 'Apollo enrich failed' });
+        }
+      }
+      if (unlocked) enrichedCount += 1;
+      if (!unlocked && !errors.some((e) => e.lead === lead.full_name)) {
+        errors.push({
+          lead: lead.full_name,
+          provider: prospeoKey ? 'prospeo' : 'apollo',
+          error: prospeoKey ? 'Prospeo found no contact' : 'Missing PROSPEO_API_KEY',
+        });
+      }
+      enrichedLeads.push(current);
+      continue;
+    }
+
+    // 4. Apollo reveal via people/match + async poll_only=true phone support
     if (provider === 'apollo' || (apolloKey && provider !== 'pdl')) {
       try {
         const apolloRes = await runApolloEnrich(lead, stillNeedsEmail, stillNeedsPhone);
@@ -1084,7 +1411,7 @@ export async function enrichPreviewLeads(params: {
       continue;
     }
 
-    // 4. Unmasked / Paid PDL enrich
+    // 5. Unmasked / Paid PDL enrich
     const hasValidPdlMinimum =
       Boolean(lead.linkedin_url) ||
       (Boolean(lead.first_name) &&

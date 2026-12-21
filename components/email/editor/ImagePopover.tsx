@@ -1,11 +1,16 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Image as ImageIcon } from 'lucide-react';
+import { AlertTriangle, Image as ImageIcon, Loader2, Upload } from 'lucide-react';
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/email/ui/Popover';
 import { ScalePodsTooltip } from '@/components/email/ui/Tooltip';
 import { formatImageSnippet, sanitizeUrl } from '@/lib/email/body-composer';
 import { usePopoverFocusRestore } from './editor-utils';
+import { compressImageForUpload } from '@/lib/email/compress-image';
+import { EMAIL_IMAGE_MAX_BYTES, EMAIL_IMAGE_MAX_WIDTH } from '@/lib/email/email-image-upload';
+
+/** Email body width; larger images are shown at this width so they don't overflow on phones. */
+const EMAIL_DISPLAY_WIDTH = 600;
 
 export interface ImagePopoverProps {
   open: boolean;
@@ -36,7 +41,11 @@ export function ImagePopover({
   const [altText, setAltText] = useState('');
   const [widthInput, setWidthInput] = useState('');
   const [touched, setTouched] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadNote, setUploadNote] = useState<string | null>(null);
   const urlRef = useRef<HTMLInputElement | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
   const { closeAndRestoreField, markActionInsert, popoverFocusProps } = usePopoverFocusRestore(
     open,
     onOpenChange,
@@ -49,6 +58,9 @@ export function ImagePopover({
     setAltText(initialAlt.replace(/[\r\n]+/g, ' ').trim());
     setWidthInput('');
     setTouched(false);
+    setUploading(false);
+    setUploadError(null);
+    setUploadNote(null);
     const raf = requestAnimationFrame(() => {
       urlRef.current?.focus();
     });
@@ -75,6 +87,55 @@ export function ImagePopover({
 
   const urlInvalid = (touched || url.trim().length > 0) && !sanitizedSrc;
   const altInvalid = touched && !altValid;
+
+  const handleFileChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = e.target.files?.[0];
+    e.target.value = '';
+    if (!picked) return;
+    setUploadError(null);
+    setUploadNote(null);
+    if (!picked.type.startsWith('image/') || picked.type === 'image/svg+xml') {
+      setUploadError('Choose a PNG, JPG or GIF image.');
+      return;
+    }
+    if (picked.size > 20 * 1024 * 1024) {
+      setUploadError('That file is over 20 MB. Choose a smaller image.');
+      return;
+    }
+    setUploading(true);
+    try {
+      const compressed = await compressImageForUpload(picked, { maxWidth: EMAIL_IMAGE_MAX_WIDTH, quality: 0.82 });
+      if (compressed.file.size > EMAIL_IMAGE_MAX_BYTES) {
+        throw new Error(
+          picked.type === 'image/gif'
+            ? 'GIFs must be 2 MB or smaller. Try a shorter or smaller GIF.'
+            : 'This image is still over 2 MB after compression. Try a smaller image.'
+        );
+      }
+      const fd = new FormData();
+      fd.append('file', compressed.file);
+      const res = await fetch('/api/email/images', { method: 'POST', body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success || !data.url) {
+        throw new Error(data?.error || 'Upload failed. Please try again.');
+      }
+      setUrl(data.url);
+      setTouched(true);
+      if (!altText.trim()) {
+        const guess = picked.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
+        if (guess) setAltText(guess.slice(0, 80));
+      }
+      if (!widthInput.trim() && compressed.width > EMAIL_DISPLAY_WIDTH) {
+        setWidthInput(String(EMAIL_DISPLAY_WIDTH));
+      }
+      const kb = Math.max(1, Math.round((data.bytes || compressed.file.size) / 1024));
+      setUploadNote(`Uploaded (${kb} KB). Check the alt text, then insert.`);
+    } catch (err: any) {
+      setUploadError(err?.message || 'Upload failed. Please try again.');
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const handleClose = () => {
     closeAndRestoreField();
@@ -103,14 +164,14 @@ export function ImagePopover({
           <span className="inline-block w-0 h-6 pointer-events-none" aria-hidden="true" />
         </PopoverAnchor>
       ) : (
-        <ScalePodsTooltip content="Insert hosted image">
+        <ScalePodsTooltip content="Insert image">
           <PopoverTrigger asChild>
             <button
               type="button"
               data-toolbar-item="true"
               tabIndex={triggerTabIndex}
               onKeyDown={onTriggerKeyDown}
-              aria-label="Insert hosted image"
+              aria-label="Insert image"
               className="inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded-md bg-transparent hover:bg-tint/[0.06] text-xs font-medium text-fg-2 hover:text-fg transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
             >
               <ImageIcon className="w-3.5 h-3.5 text-brand shrink-0" />
@@ -139,13 +200,31 @@ export function ImagePopover({
         >
           <div className="flex items-start gap-2 p-2.5 rounded-lg bg-warning/10 border border-warning/30 text-[11px] text-warning leading-relaxed">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            <span>Images can reduce deliverability in cold emails. Hosted https:// URLs only.</span>
+            <span>Images can lower inbox placement in cold emails. Keep it to one small image with real text around it.</span>
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="editor-img-url" className="block text-xs font-medium text-fg">
-              Image URL
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="editor-img-url" className="block text-xs font-medium text-fg">
+                Image URL
+              </label>
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                disabled={uploading}
+                className="inline-flex items-center gap-1 h-6 px-2 rounded-md bg-surface-2 border border-line hover:border-brand/50 text-[11px] font-medium text-fg-2 hover:text-fg transition-colors disabled:opacity-60"
+              >
+                {uploading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3 text-brand" />}
+                {uploading ? 'Uploading…' : 'Upload image'}
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/gif,image/webp"
+                className="hidden"
+                onChange={handleFileChosen}
+              />
+            </div>
             <input
               id="editor-img-url"
               ref={urlRef}
@@ -167,6 +246,15 @@ export function ImagePopover({
                 Enter a valid https:// or http:// image URL.
               </p>
             )}
+            {uploadError && (
+              <p className="text-[11px] text-danger" role="alert">
+                {uploadError}
+              </p>
+            )}
+            {uploadNote && !uploadError && <p className="text-[11px] text-success">{uploadNote}</p>}
+            <p className="text-[11px] text-fg-3">
+              Paste a link, or upload a PNG, JPG or GIF. Uploads are resized to {EMAIL_IMAGE_MAX_WIDTH}px wide at most and stored for your workspace.
+            </p>
           </div>
 
           <div className="grid grid-cols-3 gap-2">
@@ -231,7 +319,7 @@ export function ImagePopover({
             <button
               type="submit"
               disabled={!canInsert}
-              className="h-8 px-3 rounded-lg bg-brand hover:bg-brand-hover disabled:opacity-45 text-xs font-semibold text-white transition-colors"
+              className="h-8 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-45 text-xs font-semibold text-white transition-colors"
             >
               Insert
             </button>

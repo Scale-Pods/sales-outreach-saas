@@ -1,233 +1,248 @@
 "use client";
 
-import { useState } from "react";
-import type { CSSProperties } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
+    Activity,
     ArrowRight,
     ArrowUpRight,
     BookOpen,
+    ChevronRight,
     CreditCard,
     LifeBuoy,
-    PlugZap,
-    Rocket,
+    Mail,
+    MessageCircleQuestion,
+    Phone,
+    Plus,
     Search,
-    Wrench,
+    Settings,
+    Sparkles,
     X,
 } from "lucide-react";
-import { FaEnvelope } from "react-icons/fa";
 import type { LucideIcon } from "lucide-react";
 import { MyTickets } from "@/components/support/my-tickets";
+import { openHelp } from "@/components/support/open-help";
+import { HELP_CATALOG_ARTICLES, HELP_CATALOG_COLLECTIONS } from "@/lib/help/catalog";
+import { rankHelpDocs } from "@/lib/email/help-search";
 
-const BLUE = "#0066FF";
-const GREEN = "#00C48C";
-
-type HelpCard = {
-    title: string;
-    description: string;
-    href: string;
-    icon: LucideIcon;
-    color: string;
-    tag: string;
-    keywords: string;
-};
-
-const HELP_CARDS: HelpCard[] = [
-    {
-        title: "Getting started",
-        description: "Set up your workspace, connect a channel and send your first campaign.",
-        href: "/docs",
-        icon: Rocket,
-        color: BLUE,
-        tag: "GUIDES",
-        keywords: "setup onboarding first campaign account login workspace email whatsapp voice",
-    },
-    {
-        title: "Integrations",
-        description: "Connect email, WhatsApp, voice and your CRM without writing any code.",
-        href: "/docs",
-        icon: PlugZap,
-        color: GREEN,
-        tag: "SETUP",
-        keywords: "integrations api webhook meta google workspace vapi maqsam crm credentials channels",
-    },
-    {
-        title: "Billing",
-        description: "Plans, invoices, usage limits and everything about your subscription.",
-        href: "/pricing",
-        icon: CreditCard,
-        color: "#8B5CF6",
-        tag: "ACCOUNT",
-        keywords: "billing invoice payment plan pricing growth upgrade seats renewal card refund",
-    },
-    {
-        title: "Troubleshooting",
-        description: "Check your voice provider connections, phone numbers and agents.",
-        href: "/dashboard/voice/setup#setup",
-        icon: Wrench,
-        color: "#0EA5E9",
-        tag: "STATUS",
-        keywords: "troubleshooting status outage down error delayed delivery bounces latency broken",
-    },
+/** Places in the app people most often need when they are stuck. */
+const QUICK_LINKS: { title: string; description: string; href: string; icon: LucideIcon; tone: string }[] = [
+    { title: "Email accounts", description: "Connect an inbox and run the DNS check", href: "/dashboard/email", icon: Mail, tone: "bg-brand/10 text-brand" },
+    { title: "Voice setup", description: "Vapi, Twilio, numbers and agents", href: "/dashboard/voice/setup#setup", icon: Phone, tone: "bg-violet2/10 text-violet2" },
+    { title: "Billing", description: "Plan, invoices and usage limits", href: "/dashboard/billing", icon: CreditCard, tone: "bg-warning/10 text-warning" },
+    { title: "Settings", description: "Profile, team, notifications, webhooks", href: "/dashboard/settings", icon: Settings, tone: "bg-success/10 text-success" },
 ];
 
-const cardSurface: CSSProperties = {
-    background: "rgb(var(--surface))",
-    border: "1px solid rgb(var(--tint) / 0.08)",
-    boxShadow: "",
-};
+const POPULAR = ["spam", "Gmail", "campaign not sending", "replies", "Twilio"];
 
 export default function SupportPage() {
     const [query, setQuery] = useState("");
+    const q = query.trim();
 
-    const normalizedQuery = query.trim().toLowerCase();
-    const visibleCards = HELP_CARDS.filter((card) => {
-        if (!normalizedQuery) return true;
-        return `${card.title} ${card.description} ${card.keywords}`.toLowerCase().includes(normalizedQuery);
-    });
+    const results = useMemo(() => (q ? rankHelpDocs(HELP_CATALOG_ARTICLES, q.toLowerCase()).slice(0, 8) : []), [q]);
+    const collections = useMemo(
+        () =>
+            HELP_CATALOG_COLLECTIONS.map((c) => ({ ...c, articles: HELP_CATALOG_ARTICLES.filter((a) => a.collectionId === c.id) })).filter(
+                (c) => c.articles.length > 0,
+            ),
+        [],
+    );
 
     return (
-        <>
-            {/* Hero + search */}
-            <section className="relative mx-auto w-full max-w-6xl pb-10 pt-2">
-                <div className="mx-auto max-w-2xl text-center">
-                    <div
-                        className="inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-medium "
-                        style={{
-                            color: "rgb(var(--brand))",
-                            background: "rgba(0,102,255,0.10)",
-                            border: "1px solid rgba(0,102,255,0.22)",
-                        }}
-                    >
-                        <LifeBuoy size={13} /> ScalePods help center
-                    </div>
-
-                    <h1 className="mt-5 text-[34px] font-semibold leading-[1.1] tracking-[-0.04em] sm:text-[48px]">
-                        How can we help?
-                    </h1>
-                    <p className="mx-auto mt-3 max-w-xl text-[13px] leading-relaxed sm:text-[14px]" style={{ color: "rgb(var(--fg-3))" }}>
-                        Find an answer in our guides, check system status, or open a ticket and talk to a real person.
-                    </p>
-
-                    <div className="relative mx-auto mt-7 max-w-xl">
-                        <Search
-                            size={17}
-                            className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2"
-                            style={{ color: "rgb(var(--fg-3))" }}
-                        />
-                        <input
-                            type="search"
-                            value={query}
-                            onChange={(event) => setQuery(event.target.value)}
-                            placeholder="Search billing, integrations, troubleshooting…"
-                            aria-label="Search help topics"
-                            className="h-12 w-full rounded-xl border border-tint/[0.10] bg-surface pl-11 pr-11 text-[13px] text-fg outline-none transition-colors placeholder:text-fg-4 focus:border-[#0066FF]"
-                        />
-                        {query && (
-                            <button
-                                type="button"
-                                onClick={() => setQuery("")}
-                                aria-label="Clear search"
-                                className="absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg transition-colors hover:bg-tint/[0.08]"
-                                style={{ color: "rgb(var(--fg-3))" }}
-                            >
-                                <X size={14} />
-                            </button>
-                        )}
-                    </div>
-                    <p className="mt-3 text-[11px]" style={{ color: "rgb(var(--fg-4))" }}>
-                        Popular: billing, WhatsApp, invoices, API, status
-                    </p>
-                </div>
-
-                {/* Quick help cards */}
-                <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    {visibleCards.map((card) => {
-                        const Icon = card.icon;
-                        return (
-                            <Link
-                                key={card.title}
-                                href={card.href}
-                                className="group flex flex-col rounded-2xl p-5 transition-transform duration-200 hover:-translate-y-1"
-                                style={cardSurface}
-                            >
-                                <div className="flex items-start justify-between gap-3">
-                                    <span
-                                        className="flex h-10 w-10 items-center justify-center rounded-xl"
-                                        style={{ background: `${card.color}18`, color: card.color, border: `1px solid ${card.color}30` }}
-                                    >
-                                        <Icon size={19} />
-                                    </span>
-                                    <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.12em", color: "rgb(var(--fg-4))" }}>
-                                        {card.tag}
-                                    </span>
-                                </div>
-                                <h2 className="mt-4 text-[14px] font-semibold text-fg">{card.title}</h2>
-                                <p className="mt-1.5 flex-1 text-[12px] leading-relaxed" style={{ color: "rgb(var(--fg-3))" }}>
-                                    {card.description}
-                                </p>
-                                <span className="mt-4 inline-flex items-center gap-1.5 text-[11px] font-semibold transition-colors group-hover:text-fg" style={{ color: card.color }}>
-                                    Explore <ArrowUpRight size={13} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                                </span>
-                            </Link>
-                        );
-                    })}
-                </div>
-
-                {visibleCards.length === 0 && (
-                    <div className="mt-6 rounded-2xl px-5 py-8 text-center" style={cardSurface}>
-                        <BookOpen size={20} className="mx-auto" style={{ color: "rgb(var(--fg-3))" }} />
-                        <p className="mt-2 text-[13px] text-fg">No guide matched “{query.trim()}”</p>
-                        <p className="mt-1 text-[11px]" style={{ color: "rgb(var(--fg-3))" }}>
-                            Try a different term, or open a ticket below and we&apos;ll point you in the right direction.
+        <div className="mx-auto w-full max-w-6xl space-y-6 pb-16">
+            {/* Header */}
+            <div className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5 md:flex-row md:items-center md:justify-between">
+                <div className="flex min-w-0 items-start gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
+                        <LifeBuoy size={20} />
+                    </span>
+                    <div className="min-w-0">
+                        <h1 className="text-[18px] font-semibold tracking-tight text-fg">Help &amp; support</h1>
+                        <p className="mt-0.5 text-[12.5px] leading-relaxed text-fg-3">
+                            Search the guides, ask ScalePods AI, or open a ticket and a developer answers here.
                         </p>
                     </div>
-                )}
-
-                {/* Direct contact strip */}
-                <div
-                    className="mt-6 flex flex-col gap-3 rounded-2xl px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
-                    style={{ background: "rgba(0,102,255,0.06)", border: "1px solid rgba(0,102,255,0.18)" }}
-                >
-                    <div className="flex items-center gap-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" style={{ background: "rgba(0,102,255,0.14)", color: "rgb(var(--brand))" }}>
-                            <FaEnvelope size={16} />
-                        </span>
-                        <div>
-                            <p className="text-[13px] font-semibold text-fg">Prefer email?</p>
-                            <a href="mailto:support@scalepods.co" className="text-[12px] transition-colors hover:text-fg" style={{ color: "rgb(var(--brand))" }}>
-                                support@scalepods.co
-                            </a>
-                        </div>
-                    </div>
-                    <Link
-                        href="#new-ticket"
-                        className="inline-flex w-fit items-center gap-1.5 rounded-lg px-3.5 py-2 text-[12px] font-semibold text-white transition-opacity hover:opacity-90"
-                        style={{ background: BLUE }}
+                </div>
+                <div className="flex shrink-0 flex-wrap gap-2">
+                    <button
+                        type="button"
+                        onClick={() => openHelp({ tab: "chat" })}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] font-medium text-fg transition-colors hover:border-tint/[0.18]"
                     >
-                        Open a ticket <ArrowRight size={13} />
+                        <Sparkles size={14} className="text-brand" /> Ask ScalePods AI
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => openHelp({ tab: "ticket" })}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-brand-solid px-3 py-2 text-[12.5px] font-semibold text-white transition-colors hover:bg-brand-solid-hover"
+                    >
+                        <Plus size={14} /> New ticket
+                    </button>
+                </div>
+            </div>
+
+            {/* Search the help center */}
+            <section className="rounded-xl border border-line bg-surface p-5">
+                <div className="relative">
+                    <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-fg-3" />
+                    <input
+                        type="search"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        placeholder="Search the help center, e.g. emails going to spam, connect Gmail"
+                        aria-label="Search help articles"
+                        className="h-11 w-full rounded-lg border border-line bg-surface-2 pl-10 pr-10 text-[13px] text-fg outline-none transition-colors placeholder:text-fg-4 focus:border-brand focus:ring-2 focus:ring-brand/20"
+                    />
+                    {query && (
+                        <button
+                            type="button"
+                            onClick={() => setQuery("")}
+                            aria-label="Clear search"
+                            className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-fg-3 transition-colors hover:bg-tint/[0.08] hover:text-fg"
+                        >
+                            <X size={14} />
+                        </button>
+                    )}
+                </div>
+
+                {!q ? (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11.5px] text-fg-3">
+                        <span>Popular:</span>
+                        {POPULAR.map((p) => (
+                            <button
+                                key={p}
+                                type="button"
+                                onClick={() => setQuery(p)}
+                                className="rounded-full border border-line bg-surface-2 px-2.5 py-0.5 text-fg-2 transition-colors hover:border-brand/40 hover:text-brand"
+                            >
+                                {p}
+                            </button>
+                        ))}
+                    </div>
+                ) : results.length === 0 ? (
+                    <div className="mt-4 rounded-lg border border-dashed border-line px-4 py-6 text-center">
+                        <BookOpen size={18} className="mx-auto text-fg-3" />
+                        <p className="mt-2 text-[13px] text-fg">No guide matched &ldquo;{q}&rdquo;</p>
+                        <p className="mt-1 text-[12px] text-fg-3">Try simpler words, ask ScalePods AI, or open a ticket below.</p>
+                    </div>
+                ) : (
+                    <ul className="mt-4 divide-y divide-line overflow-hidden rounded-lg border border-line">
+                        {results.map((a) => (
+                            <li key={a.slug}>
+                                <Link href={`/help/${a.slug}`} className="flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-surface-2">
+                                    <div className="min-w-0">
+                                        <p className="text-[11px] font-medium text-brand">{a.collection}</p>
+                                        <p className="mt-0.5 truncate text-[13px] font-semibold text-fg">{a.title}</p>
+                                        <p className="mt-0.5 line-clamp-1 text-[12px] text-fg-3">{a.summary}</p>
+                                    </div>
+                                    <ChevronRight size={15} className="shrink-0 text-fg-3" />
+                                </Link>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </section>
+
+            {/* Quick links into the app */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {QUICK_LINKS.map((l) => {
+                    const Icon = l.icon;
+                    return (
+                        <Link
+                            key={l.title}
+                            href={l.href}
+                            className="group flex items-start gap-3 rounded-xl border border-line bg-surface p-4 transition-colors hover:border-tint/[0.18] hover:bg-surface-2"
+                        >
+                            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${l.tone}`}>
+                                <Icon size={17} />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                                <span className="flex items-center gap-1 text-[13px] font-semibold text-fg">
+                                    {l.title}
+                                    <ArrowRight size={13} className="text-fg-4 transition-transform group-hover:translate-x-0.5 group-hover:text-fg-2" />
+                                </span>
+                                <span className="mt-0.5 block text-[12px] leading-relaxed text-fg-3">{l.description}</span>
+                            </span>
+                        </Link>
+                    );
+                })}
+            </div>
+
+            {/* Guides by topic, from the help center */}
+            <section className="space-y-3">
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                    <div>
+                        <h2 className="text-[15px] font-semibold text-fg">Guides by topic</h2>
+                        <p className="text-[12px] text-fg-3">Step-by-step articles from the ScalePods help center.</p>
+                    </div>
+                    <Link href="/help" className="inline-flex items-center gap-1 text-[12px] font-medium text-brand hover:underline">
+                        Open the full help center <ArrowUpRight size={13} />
                     </Link>
+                </div>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    {collections.map((c) => (
+                        <div key={c.id} className="flex flex-col rounded-xl border border-line bg-surface">
+                            <div className="flex items-start gap-3 border-b border-line px-4 py-3.5">
+                                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand">
+                                    <BookOpen size={15} />
+                                </span>
+                                <div className="min-w-0">
+                                    <h3 className="text-[13px] font-semibold text-fg">{c.title}</h3>
+                                    <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-relaxed text-fg-3">{c.description}</p>
+                                </div>
+                            </div>
+                            <ul className="flex-1 py-1">
+                                {c.articles.slice(0, 3).map((a) => (
+                                    <li key={a.slug}>
+                                        <Link href={`/help/${a.slug}`} className="flex items-center justify-between gap-3 px-4 py-2 text-[12.5px] text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg">
+                                            <span className="truncate">{a.title}</span>
+                                            <ChevronRight size={13} className="shrink-0 text-fg-4" />
+                                        </Link>
+                                    </li>
+                                ))}
+                            </ul>
+                            <Link href={`/help#${c.id}`} className="border-t border-line px-4 py-2.5 text-[11.5px] font-medium text-fg-3 transition-colors hover:text-brand">
+                                {c.articles.length > 3 ? `All ${c.articles.length} guides` : "Open in help center"}
+                            </Link>
+                        </div>
+                    ))}
                 </div>
             </section>
 
-            {/* Ticket center */}
-            <section id="new-ticket" className="relative mx-auto max-w-7xl scroll-mt-20 px-4 pb-20 sm:px-6">
-                <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+            {/* Contact */}
+            <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand">
+                        <MessageCircleQuestion size={17} />
+                    </span>
                     <div>
-                        <div className="flex items-center gap-2 text-[11px] font-medium " style={{ color: GREEN }}>
-                            <LifeBuoy size={13} /> We&apos;re here to help
-                        </div>
-                        <p className="mt-1.5 text-[12px]" style={{ color: "rgb(var(--fg-3))" }}>
-                            Tickets are saved to your workspace and e-mailed to our developer team.
+                        <p className="text-[13px] font-semibold text-fg">Still stuck?</p>
+                        <p className="text-[12px] text-fg-3">
+                            Email{" "}
+                            <a href="mailto:support@scalepods.co" className="font-medium text-brand hover:underline">
+                                support@scalepods.co
+                            </a>{" "}
+                            or check{" "}
+                            <Link href="/status" className="inline-flex items-center gap-0.5 font-medium text-brand hover:underline">
+                                <Activity size={12} /> system status
+                            </Link>
+                            .
                         </p>
                     </div>
-                    <Link href="/docs" className="inline-flex w-fit items-center gap-1.5 text-[12px] font-medium transition-colors hover:text-fg" style={{ color: "rgb(var(--fg-3))" }}>
-                        Browse all documentation <ArrowUpRight size={13} />
-                    </Link>
                 </div>
+                <button
+                    type="button"
+                    onClick={() => openHelp({ tab: "ticket" })}
+                    className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] font-medium text-fg transition-colors hover:border-tint/[0.18]"
+                >
+                    Open a ticket <ArrowRight size={13} />
+                </button>
+            </div>
 
+            {/* Tickets */}
+            <section id="new-ticket" className="scroll-mt-20 rounded-xl border border-line bg-surface p-5">
                 <MyTickets />
             </section>
-        </>
+        </div>
     );
 }

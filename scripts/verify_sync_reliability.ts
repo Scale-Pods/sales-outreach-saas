@@ -13,6 +13,8 @@ import {
   computeTickBudgetMs,
   deriveSchedulerCallerId,
   detectMultipleSchedulers,
+  describeSchedulers,
+  engineStatusFromHeartbeat,
   getProductionEnvAudit,
   maybeSendDeadMansSwitchAlert,
 } from '../lib/email/health';
@@ -128,6 +130,10 @@ async function main() {
   assert.equal(cfId1, 'cloudflare-email-scheduler');
   assert.equal(legacyId, 'cloudflare-legacy-pinger');
   assert.equal(vercelId, 'vercel-cron');
+  const pgCronId = deriveSchedulerCallerId(
+    new Headers({ 'user-agent': 'ScalePods-Supabase-Email-Scheduler/1.0' })
+  );
+  assert.equal(pgCronId, 'supabase-pg-cron');
 
   // Same caller across deploy overlap -> only 1 distinct ID (no multiple_schedulers)
   assert.equal(
@@ -161,6 +167,28 @@ async function main() {
     ).length,
     1
   );
+
+  // Supabase pg_net's default agent also counts as the Supabase scheduler.
+  assert.equal(
+    deriveSchedulerCallerId(new Headers({ 'user-agent': 'pg_net/0.10.0' })),
+    'supabase-pg-cron'
+  );
+  // Supabase primary + Cloudflare backup within 2m: both listed, engine stays ok.
+  const primaryAndBackup = detectMultipleSchedulers(
+    [
+      { id: pgCronId, seen_at: '2026-12-14T11:59:30.000Z' },
+      { id: legacyId, seen_at: '2026-12-14T11:59:10.000Z' },
+    ],
+    now
+  );
+  assert.equal(primaryAndBackup.length, 2);
+  assert.equal(engineStatusFromHeartbeat('ok', primaryAndBackup), 'ok');
+  assert.equal(engineStatusFromHeartbeat('degraded', primaryAndBackup), 'degraded');
+  assert.equal(engineStatusFromHeartbeat('down', primaryAndBackup), 'down');
+  const described = describeSchedulers(primaryAndBackup);
+  assert.deepEqual(described.unknown, []);
+  assert.equal(described.overlap_safe, true);
+  assert.deepEqual(describeSchedulers(['dpl_abc', 'mystery-bot']).unknown, ['mystery-bot']);
 
   // 4e. Tick budget clamping (never > 80% of maxDuration)
   assert.equal(computeTickBudgetMs(undefined, 300), 45_000);

@@ -24,9 +24,6 @@ import {
   ExternalLink,
   Loader2,
   Maximize2,
-  Minus,
-  PanelLeft,
-  PanelRight,
   RefreshCw,
   RotateCcw,
   Scan,
@@ -66,6 +63,9 @@ import {
   getEmailGuideStep,
   linkifyInternalDashboardRoutes,
   type EmailAppTab,
+  getEmailGuidePrimaryLabel,
+  getStepTasks,
+  getNextIncompleteEmailStep,
 } from '@/lib/email/guide/steps';
 import {
   type EmailGuideState,
@@ -74,6 +74,7 @@ import {
   type EmailSetupManualFlags,
   type EmailSetupStatus,
 } from '@/lib/email/guide/types';
+import { computeCoachAnchor, type CoachAnchor } from '@/lib/email/guide/anchor';
 
 interface EmailGuideContextValue {
   guideState: EmailGuideState | null;
@@ -97,6 +98,8 @@ interface EmailGuideContextValue {
 }
 
 const EmailGuideContext = createContext<EmailGuideContextValue | null>(null);
+
+const SETUP_STATUS_TIMEOUT_MS = 15_000;
 
 export function useEmailGuide(): EmailGuideContextValue {
   const ctx = useContext(EmailGuideContext);
@@ -148,22 +151,63 @@ export function EmailGuideProvider({ children, onNavigateTab }: EmailGuideProvid
     []
   );
 
+  // Guards so the footer can never get stuck on "Checking...":
+  // - only one request at a time (background polls skip while one is running)
+  // - every request times out after SETUP_STATUS_TIMEOUT_MS
+  // - a response older than the newest request is ignored
+  // - background polls (fresh=false) never show the spinner
+  const statusSeqRef = useRef(0);
+  const inFlightRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      inFlightRef.current?.abort();
+    };
+  }, []);
+
   const refreshStatus = useCallback(async (fresh = false) => {
-    setIsRefreshing(true);
+    if (inFlightRef.current) {
+      if (!fresh) return; // a check is already running; skip this background poll
+      inFlightRef.current.abort();
+    }
+    const seq = ++statusSeqRef.current;
+    const controller = new AbortController();
+    inFlightRef.current = controller;
+    const timer = window.setTimeout(() => controller.abort(), SETUP_STATUS_TIMEOUT_MS);
+    if (fresh) setIsRefreshing(true);
     try {
       const res = await fetch(`/api/email/setup-status${fresh ? '?fresh=1' : ''}`, {
         cache: 'no-store',
+        signal: controller.signal,
       });
       const data = await res.json().catch(() => null);
+      if (!mountedRef.current || seq !== statusSeqRef.current) return;
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || 'Unable to load setup readiness');
       }
       setSetupStatus(data.status);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load setup readiness');
+      if (!mountedRef.current || seq !== statusSeqRef.current) return;
+      const timedOut = err instanceof DOMException && err.name === 'AbortError';
+      // A silent background poll that fails keeps the last good status.
+      if (fresh || timedOut) {
+        setError(
+          timedOut
+            ? 'Setup check is taking too long. Try again in a moment.'
+            : err instanceof Error
+              ? err.message
+              : 'Unable to load setup readiness'
+        );
+      }
     } finally {
-      setIsRefreshing(false);
+      window.clearTimeout(timer);
+      if (seq === statusSeqRef.current) {
+        inFlightRef.current = null;
+        if (mountedRef.current) setIsRefreshing(false);
+      }
     }
   }, []);
 
@@ -173,8 +217,14 @@ export function EmailGuideProvider({ children, onNavigateTab }: EmailGuideProvid
       setIsLoading(true);
       try {
         const [guideRes, statusRes] = await Promise.all([
-          fetch('/api/email/guide', { cache: 'no-store' }),
-          fetch('/api/email/setup-status', { cache: 'no-store' }),
+          fetch('/api/email/guide', {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(SETUP_STATUS_TIMEOUT_MS),
+          }),
+          fetch('/api/email/setup-status', {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(SETUP_STATUS_TIMEOUT_MS),
+          }),
         ]);
         const guideData = await guideRes.json().catch(() => null);
         const statusData = await statusRes.json().catch(() => null);
@@ -403,7 +453,7 @@ export function EmailSetupGuideHeaderPill() {
   } = useEmailGuide();
 
   if (isLoading) {
-    return <Skeleton className="h-7 w-24 rounded-lg bg-white/[0.06]" />;
+    return <Skeleton className="h-7 w-24 rounded-lg bg-tint/[0.06]" />;
   }
 
   const allDone = completedCount >= totalSteps;
@@ -419,10 +469,10 @@ export function EmailSetupGuideHeaderPill() {
             aria-label="Toggle Email Setup Guide"
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors shrink-0 tabular-nums ${
               isCoachOpen
-                ? 'bg-blue-600/20 border-blue-500/40 text-blue-200'
+                ? 'bg-brand/20 border-brand/40 text-brand'
                 : allDone
-                  ? 'bg-[#111113] border-[#27272A] hover:border-zinc-600 text-zinc-300 hover:text-white'
-                  : 'bg-emerald-500/10 border-emerald-500/30 hover:border-emerald-400/50 text-emerald-300'
+                  ? 'bg-surface-2 border-tint/[0.1] hover:border-tint/[0.2] text-fg-2 hover:text-fg'
+                  : 'bg-success/10 border-success/30 hover:border-success/50 text-success'
             }`}
           >
             <Compass className="w-3.5 h-3.5 shrink-0" />
@@ -436,7 +486,7 @@ export function EmailSetupGuideHeaderPill() {
             )}
           </button>
         </TooltipTrigger>
-        <TooltipContent className="bg-[#141821] text-slate-100 border border-white/[0.08] shadow-2xl text-xs">
+        <TooltipContent className="sp-solid bg-surface text-fg border border-tint/[0.08] shadow-2xl text-xs">
           {allDone
             ? 'Reopen Email Setup Guide & KB walkthroughs'
             : `Email Setup Guide (${completedCount} of ${totalSteps} completed)`}
@@ -469,11 +519,20 @@ export function EmailSetupGuide() {
 
   const { openCopilot, navigateInApp, isOpen: isAiOpen } = useAiCopilot();
   const [expandedKb, setExpandedKb] = useState(false);
-  const [activeSubStepIndex, setActiveSubStepIndex] = useState(0);
+  const [activeTaskIndex, setActiveTaskIndex] = useState<number | null>(null);
+  const [pathChoice, setPathChoice] = useState<Record<string, string>>(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      return JSON.parse(window.localStorage.getItem('sp.emailGuide.paths') || '{}') || {};
+    } catch {
+      return {};
+    }
+  });
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const [dockSide, setDockSide] = useState<'right' | 'left'>('right');
   const [hasOpenModal, setHasOpenModal] = useState(false);
   const [spotlightEnabled, setSpotlightEnabled] = useState(true);
+  const [anchor, setAnchor] = useState<CoachAnchor | null>(null);
+  const [moreHelpOpen, setMoreHelpOpen] = useState(false);
   const [spotRect, setSpotRect] = useState<{ x: number; y: number; w: number; h: number } | null>(
     null
   );
@@ -484,9 +543,30 @@ export function EmailSetupGuide() {
   const currentStepId = guideState?.stepId ?? 'connect-inbox';
   const currentStep = useMemo(() => getEmailGuideStep(currentStepId), [currentStepId]);
   const currentIndex = EMAIL_GUIDE_STEPS.findIndex((s) => s.id === currentStep.id);
-  const subSteps = currentStep.subSteps ?? [];
-  const activeSubStep = subSteps[activeSubStepIndex] ?? null;
-  const effectiveGuideAttr = activeSubStep?.targetGuideAttr ?? currentStep.targetGuideAttr;
+  const activePathId = currentStep.paths ? pathChoice[currentStep.id] ?? currentStep.paths[0].id : null;
+  const activePath = currentStep.paths?.find((p) => p.id === activePathId) ?? null;
+  const stepTasks = getStepTasks(currentStep, activePathId);
+  const activeTask = activeTaskIndex !== null ? stepTasks[activeTaskIndex] ?? null : null;
+  const effectiveGuideAttr = activeTask?.target ?? currentStep.targetGuideAttr;
+  const choosePath = (id: string) => {
+    setPathChoice((prev) => {
+      const next = { ...prev, [currentStep.id]: id };
+      try {
+        window.localStorage.setItem('sp.emailGuide.paths', JSON.stringify(next));
+      } catch {
+        /* storage full or blocked: the choice just isn't remembered */
+      }
+      return next;
+    });
+    setActiveTaskIndex(null);
+  };
+  const showTask = (idx: number) => {
+    const task = stepTasks[idx];
+    if (!task) return;
+    setActiveTaskIndex(idx);
+    if (task.subTab) emitCampaignSubTab(task.subTab);
+    navigateToStepTarget(currentStep.targetTab, task.target ?? currentStep.targetGuideAttr);
+  };
 
   const isCurrentComplete = useMemo(
     () => (setupStatus ? currentStep.isComplete(setupStatus) : false),
@@ -497,6 +577,13 @@ export function EmailSetupGuide() {
     () => (setupStatus && currentStep.needsAttention ? currentStep.needsAttention(setupStatus) : null),
     [currentStep, setupStatus]
   );
+
+  const nextStep = useMemo(
+    () => (setupStatus && isCurrentComplete ? getNextIncompleteEmailStep(currentStep.id, setupStatus) : null),
+    [currentStep.id, isCurrentComplete, setupStatus]
+  );
+
+  const primaryLabel = getEmailGuidePrimaryLabel(currentStep, setupStatus ?? null);
 
   // Toast when active step flips from incomplete -> complete
   const prevCompleteRef = useRef<boolean | null>(null);
@@ -514,7 +601,8 @@ export function EmailSetupGuide() {
   // Reset expanded KB drawer & sub-step index when changing steps
   useEffect(() => {
     setExpandedKb(false);
-    setActiveSubStepIndex(0);
+    setActiveTaskIndex(null);
+    setMoreHelpOpen(false);
   }, [currentStep.id]);
 
   // Close/minimize on Escape while Coach is open
@@ -561,24 +649,41 @@ export function EmailSetupGuide() {
     return () => observer.disconnect();
   }, [isWelcomeOpen]);
 
-  // Auto-shift dockSide away from [data-guide] target bounding boxes when not manually dragged
+  // Keep the card beside the highlighted element (never on top of it); fall back to the corner.
   useEffect(() => {
-    if (!isCoachOpen || hasOpenModal || pos !== null || typeof window === 'undefined') return;
-    const timer = window.setTimeout(() => {
-      const targetEl = document.querySelector<HTMLElement>(
-        `[data-guide~="${effectiveGuideAttr}"]`
-      );
-      if (!targetEl) return;
-      const rect = targetEl.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) return;
-      const centerX = rect.left + rect.width / 2;
-      if (centerX > window.innerWidth * 0.55) {
-        setDockSide('left');
-      } else if (centerX < window.innerWidth * 0.45) {
-        setDockSide('right');
+    if (!isCoachOpen || hasOpenModal || pos !== null || typeof window === 'undefined') {
+      setAnchor(null);
+      return;
+    }
+    let last = '';
+    const measure = () => {
+      const targetEl = document.querySelector<HTMLElement>(`[data-guide~="${effectiveGuideAttr}"]`);
+      const panel = panelRef.current?.getBoundingClientRect();
+      let next: CoachAnchor | null = null;
+      if (targetEl && panel) {
+        const r = targetEl.getBoundingClientRect();
+        next = computeCoachAnchor(
+          { left: r.left, top: r.top, width: r.width, height: r.height },
+          { width: panel.width || 340, height: panel.height || 320 },
+          { width: window.innerWidth, height: window.innerHeight }
+        );
       }
-    }, 240);
-    return () => window.clearTimeout(timer);
+      const key = next ? `${Math.round(next.left)},${Math.round(next.top)}` : 'none';
+      if (key !== last) {
+        last = key;
+        setAnchor(next);
+      }
+    };
+    const first = window.setTimeout(measure, 60);
+    const timer = window.setInterval(measure, 300);
+    window.addEventListener('resize', measure);
+    window.addEventListener('scroll', measure, true);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure, true);
+    };
   }, [effectiveGuideAttr, isCoachOpen, hasOpenModal, pos]);
 
   const linkedArticles = useMemo(
@@ -626,11 +731,6 @@ export function EmailSetupGuide() {
         })
       );
     }, 80);
-  };
-
-  const toggleDockSide = () => {
-    setPos(null);
-    setDockSide((prev) => (prev === 'right' ? 'left' : 'right'));
   };
 
   const allDone = completedCount >= totalSteps;
@@ -701,16 +801,16 @@ export function EmailSetupGuide() {
       <Dialog open={isWelcomeOpen} onOpenChange={(open) => !open && dismissWelcome()}>
         <DialogContent
           data-email-guide-welcome="true"
-          className="bg-[#141821] text-slate-100 border border-white/[0.08] shadow-2xl z-[120] max-w-lg p-6"
+          className="sp-solid bg-surface text-fg border border-tint/[0.08] shadow-2xl z-[120] max-w-lg p-6"
         >
           <DialogHeader>
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600/20 border border-blue-500/30 text-blue-300">
+            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-brand/20 border border-brand/30 text-brand">
               <Sparkles className="w-5 h-5" />
             </div>
-            <DialogTitle className="text-lg font-semibold text-white tracking-tight">
+            <DialogTitle className="text-lg font-semibold text-fg tracking-tight">
               Welcome to ScalePods Email
             </DialogTitle>
-            <DialogDescription className="text-xs text-zinc-400 leading-relaxed">
+            <DialogDescription className="text-xs text-fg-3 leading-relaxed">
               Launch your first cold email campaign in ~10 minutes. Follow the 6-step guided setup
               anytime — nothing is locked, and you can jump between steps freely.
             </DialogDescription>
@@ -720,16 +820,16 @@ export function EmailSetupGuide() {
             {EMAIL_GUIDE_STEPS.map((step) => (
               <li
                 key={step.id}
-                className="flex items-center gap-3 rounded-xl bg-[#0E1117] border border-white/[0.08] px-3 py-2"
+                className="flex items-center gap-3 rounded-xl bg-surface border border-tint/[0.08] px-3 py-2"
               >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600/20 text-[11px] font-semibold text-blue-300 tabular-nums">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand/20 text-[11px] font-semibold text-brand tabular-nums">
                   {step.order}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-medium text-white truncate">{step.title}</p>
-                  <p className="text-[11px] text-zinc-400 truncate">{step.subtitle}</p>
+                  <p className="text-xs font-medium text-fg truncate">{step.title}</p>
+                  <p className="text-[11px] text-fg-3 truncate">{step.subtitle}</p>
                 </div>
-                <span className="text-[11px] text-zinc-500 tabular-nums shrink-0">
+                <span className="text-[11px] text-fg-3 tabular-nums shrink-0">
                   {step.estimatedMinutes}m
                 </span>
               </li>
@@ -740,7 +840,7 @@ export function EmailSetupGuide() {
             <button
               type="button"
               onClick={dismissWelcome}
-              className="text-xs font-medium text-zinc-400 hover:text-white transition-colors py-1.5"
+              className="text-xs font-medium text-fg-3 hover:text-fg transition-colors py-1.5"
             >
               Skip for now — reopen anytime via Setup Guide
             </button>
@@ -750,7 +850,7 @@ export function EmailSetupGuide() {
                 setSpotlightEnabled(true);
                 startGuidedSetup();
               }}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#0A84FF] hover:bg-blue-500 text-xs font-semibold text-white transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white transition-colors"
             >
               Start Guided Setup with Spotlight
               <ArrowRight className="w-3.5 h-3.5" />
@@ -812,38 +912,40 @@ export function EmailSetupGuide() {
           style={
             pos
               ? { left: pos.x, top: pos.y, right: 'auto', bottom: 'auto' }
-              : undefined
+              : anchor
+                ? { left: anchor.left, top: anchor.top, right: 'auto', bottom: 'auto' }
+                : undefined
           }
-          className={`fixed bottom-4 left-3 right-3 md:bottom-auto md:top-[124px] md:w-[360px] z-[35] max-h-[calc(100vh-220px)] flex flex-col rounded-2xl bg-[#141821] text-slate-100 border border-white/[0.08] shadow-2xl overflow-hidden ${
-            dockSide === 'left'
-              ? 'md:left-[272px] md:right-auto'
-              : 'md:left-auto md:right-6'
-          }`}
+          data-anchor-side={anchor?.side ?? 'corner'}
+          className="fixed inset-x-0 bottom-0 z-[35] flex max-h-[85dvh] flex-col overflow-hidden rounded-t-2xl border border-line bg-surface pb-[env(safe-area-inset-bottom)] text-fg shadow-xl transition-[left,top] duration-200 ease-out sm:inset-x-auto sm:bottom-5 sm:right-5 sm:w-[360px] sm:max-h-[min(80vh,620px)] sm:rounded-2xl sm:pb-0 lg:w-[380px]"
         >
+          <div className="flex justify-center pt-2 sm:hidden" aria-hidden="true">
+            <span className="h-1 w-9 rounded-full bg-tint/[0.15]" />
+          </div>
           {/* Sticky Draggable Header */}
           <div
             onPointerDown={handleDragStart}
             onDoubleClick={() => setPos(null)}
-            title="Drag to move · Double-click to reset position"
-            className="flex items-center justify-between gap-2 px-4 py-3 bg-[#0E1117] border-b border-white/[0.08] select-none md:cursor-grab active:md:cursor-grabbing shrink-0"
+            title="Drag to move · double-click to put it back"
+            className="flex items-center justify-between gap-2 px-4 py-3 bg-surface border-b border-tint/[0.08] select-none md:cursor-grab active:md:cursor-grabbing shrink-0"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600/20 border border-blue-500/30 text-blue-300">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand">
                 <Compass className="w-4 h-4" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-xs font-semibold text-white truncate">
-                    Email Setup Guide
+                  <h2 className="text-xs font-semibold text-fg truncate">
+                    Setup guide
                   </h2>
                   <Badge
                     variant="outline"
-                    className="h-5 px-1.5 text-[10px] font-mono tabular-nums border-white/[0.08] bg-white/[0.05] text-zinc-200"
+                    className="h-5 px-1.5 text-[10px] tabular-nums border-line bg-tint/[0.05] text-fg-2"
                   >
                     {completedCount}/{totalSteps}
                   </Badge>
                 </div>
-                <p className="text-[11px] text-zinc-400 truncate">
+                <p className="text-[11px] text-fg-3 truncate">
                   Step {currentStep.order} of {totalSteps} · ~{currentStep.estimatedMinutes} min
                 </p>
               </div>
@@ -858,24 +960,11 @@ export function EmailSetupGuide() {
                 title={spotlightEnabled ? 'Spotlight focus: ON' : 'Spotlight focus: OFF'}
                 className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
                   spotlightEnabled
-                    ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                    : 'text-zinc-400 hover:bg-white/[0.06] hover:text-white'
+                    ? 'bg-brand/10 text-brand'
+                    : 'text-fg-3 hover:bg-tint/[0.06] hover:text-fg'
                 }`}
               >
                 <Scan className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={toggleDockSide}
-                aria-label={dockSide === 'right' ? 'Dock guide left' : 'Dock guide right'}
-                title={dockSide === 'right' ? 'Dock left' : 'Dock right'}
-                className="hidden md:inline-flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 hover:bg-white/[0.06] hover:text-white transition-colors"
-              >
-                {dockSide === 'right' ? (
-                  <PanelLeft className="w-3.5 h-3.5" />
-                ) : (
-                  <PanelRight className="w-3.5 h-3.5" />
-                )}
               </button>
               <button
                 type="button"
@@ -883,34 +972,25 @@ export function EmailSetupGuide() {
                 disabled={isRefreshing}
                 aria-label="Refresh setup status"
                 title="Run live check"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 hover:bg-white/[0.06] hover:text-white transition-colors disabled:opacity-50"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-fg-3 hover:bg-tint/[0.06] hover:text-fg transition-colors disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
               </button>
               <button
                 type="button"
                 onClick={minimizeCoach}
-                aria-label="Minimize setup guide"
-                title="Minimize"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 hover:bg-white/[0.06] hover:text-white transition-colors"
-              >
-                <Minus className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={minimizeCoach}
                 aria-label="Close setup guide"
                 title="Close (reopen anytime from header)"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 hover:bg-white/[0.06] hover:text-white transition-colors"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-fg-3 hover:bg-tint/[0.06] hover:text-fg transition-colors"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
 
-          {/* 6-Step Clickable Progress Rail */}
-          <div className="px-4 py-2.5 bg-[#0E1117]/70 border-b border-white/[0.08] shrink-0">
-            <div className="grid grid-cols-6 gap-1.5">
+          {/* Slim progress: one segment per step, click to jump */}
+          <div className="px-4 pt-2.5 pb-1 shrink-0" role="list" aria-label="Setup steps">
+            <div className="flex items-center gap-1">
               {EMAIL_GUIDE_STEPS.map((step) => {
                 const done = setupStatus ? step.isComplete(setupStatus) : false;
                 const active = step.id === currentStep.id;
@@ -918,21 +998,18 @@ export function EmailSetupGuide() {
                   <button
                     key={step.id}
                     type="button"
+                    role="listitem"
                     onClick={() => selectStep(step.id)}
-                    title={`${step.order}. ${step.title}`}
-                    className={`flex items-center justify-center gap-1 h-7 rounded-md border text-[11px] font-medium tabular-nums transition-colors ${
-                      active
-                        ? 'bg-blue-600/20 border-blue-500/50 text-blue-200'
-                        : done
-                          ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
-                          : 'bg-white/[0.03] border-white/[0.08] text-zinc-400 hover:text-white hover:bg-white/[0.06]'
-                    }`}
+                    title={`${step.order}. ${step.title}${done ? ' (done)' : ''}`}
+                    aria-label={`Step ${step.order}: ${step.title}${done ? ', done' : ''}`}
+                    aria-current={active ? 'step' : undefined}
+                    className="flex-1 py-1.5 group"
                   >
-                    {done ? (
-                      <Check className="w-3 h-3 shrink-0" />
-                    ) : (
-                      <span>{step.order}</span>
-                    )}
+                    <span
+                      className={`block h-1.5 rounded-full transition-colors ${
+                        active ? 'bg-brand' : done ? 'bg-success' : 'bg-tint/[0.12] group-hover:bg-tint/[0.2]'
+                      }`}
+                    />
                   </button>
                 );
               })}
@@ -943,21 +1020,21 @@ export function EmailSetupGuide() {
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             {isLoading && !setupStatus ? (
               <div className="space-y-3">
-                <Skeleton className="h-5 w-48 bg-white/[0.06]" />
-                <Skeleton className="h-16 w-full bg-white/[0.06]" />
-                <Skeleton className="h-10 w-full bg-white/[0.06]" />
+                <Skeleton className="h-5 w-48 bg-tint/[0.06]" />
+                <Skeleton className="h-16 w-full bg-tint/[0.06]" />
+                <Skeleton className="h-10 w-full bg-tint/[0.06]" />
               </div>
             ) : (
               <>
                 {error && (
-                  <div className="flex items-start gap-2 rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-200">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+                  <div className="flex items-start gap-2 rounded-xl bg-danger/10 border border-danger/30 px-3 py-2 text-xs text-danger">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-danger" />
                     <div className="flex-1 min-w-0">
                       <p>{error}</p>
                       <button
                         type="button"
                         onClick={() => void refreshStatus(true)}
-                        className="mt-1 font-medium text-rose-300 underline hover:text-white"
+                        className="mt-1 font-medium text-danger underline hover:text-fg"
                       >
                         Retry check
                       </button>
@@ -968,22 +1045,22 @@ export function EmailSetupGuide() {
                 {/* Step Header & Live Status Badge */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h3 className="text-sm font-semibold text-white leading-snug">
+                    <h3 className="text-sm font-semibold text-fg leading-snug">
                       {currentStep.order}. {currentStep.title}
                     </h3>
-                    <p className="text-xs text-zinc-400 mt-0.5">{currentStep.subtitle}</p>
+                    <p className="text-xs text-fg-3 mt-0.5">{currentStep.subtitle}</p>
                   </div>
                   {attentionWarning ? (
                     <Badge
                       variant="outline"
-                      className="shrink-0 bg-rose-500/15 text-rose-300 border-rose-500/30 text-[10px]"
+                      className="shrink-0 bg-danger/15 text-danger border-danger/30 text-[10px]"
                     >
-                      {currentStep.id === 'connect-inbox' ? 'Needs Reconnect' : 'Needs Inbox'}
+                      {currentStep.id === 'connect-inbox' ? 'Needs reconnect' : 'Needs inbox'}
                     </Badge>
                   ) : isCurrentComplete ? (
                     <Badge
                       variant="outline"
-                      className="shrink-0 bg-emerald-500/15 text-emerald-300 border-emerald-500/30 text-[10px] gap-1"
+                      className="shrink-0 bg-success/15 text-success border-success/30 text-[10px] gap-1"
                     >
                       <CheckCircle2 className="w-3 h-3" />
                       Completed
@@ -991,99 +1068,117 @@ export function EmailSetupGuide() {
                   ) : (
                     <Badge
                       variant="outline"
-                      className="shrink-0 bg-amber-500/15 text-amber-300 border-amber-500/30 text-[10px] gap-1"
+                      className="shrink-0 bg-warning/15 text-warning border-warning/30 text-[10px] gap-1"
                     >
                       <Circle className="w-2.5 h-2.5" />
-                      Needs Action
+                      Needs action
                     </Badge>
                   )}
                 </div>
 
                 {attentionWarning && (
-                  <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-200">
+                  <div className="rounded-xl bg-danger/10 border border-danger/30 px-3 py-2 text-xs text-danger">
                     {attentionWarning}
-                    {currentStep.id === 'connect-inbox' ? ' — open Email Accounts to re-authorize.' : ''}
+                    {currentStep.id === 'connect-inbox' ? '. Use Reconnect inbox below to sign in to them again.' : ''}
                   </div>
                 )}
 
-                {/* Interactive Sub-Step Navigator */}
-                {subSteps.length > 0 && activeSubStep && (
-                  <div className="rounded-xl bg-[#0E1117] border border-white/[0.08] p-3 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                        Sub-Steps
-                      </span>
-                      <span className="text-[10px] font-mono text-zinc-400 tabular-nums">
-                        {activeSubStepIndex + 1}/{subSteps.length}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {subSteps.map((sub, idx) => {
-                        const isSubActive = idx === activeSubStepIndex;
+                {/* Choose a path (e.g. Gmail vs another provider): only that path's steps show */}
+                {currentStep.paths && currentStep.paths.length > 0 && (
+                  <div role="radiogroup" aria-label="Which email do you use?" className="space-y-1.5">
+                    <p className="text-[11px] font-medium text-fg-3">Which email do you use?</p>
+                    <div className="grid gap-1.5">
+                      {currentStep.paths.map((path) => {
+                        const selected = path.id === activePathId;
                         return (
                           <button
-                            key={sub.id}
+                            key={path.id}
                             type="button"
-                            onClick={() => {
-                              setActiveSubStepIndex(idx);
-                              if (sub.targetSubTab) {
-                                emitCampaignSubTab(sub.targetSubTab);
-                              }
-                            }}
-                            className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors ${
-                              isSubActive
-                                ? 'bg-blue-600/20 border-blue-500/50 text-blue-200'
-                                : 'bg-white/[0.03] border-white/[0.08] text-zinc-400 hover:text-white hover:bg-white/[0.06]'
+                            role="radio"
+                            aria-checked={selected}
+                            onClick={() => choosePath(path.id)}
+                            className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors ${
+                              selected ? 'border-brand bg-brand/[0.06]' : 'border-line hover:bg-tint/[0.04]'
                             }`}
                           >
-                            {sub.title}
+                            <span
+                              className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border ${
+                                selected ? 'border-brand' : 'border-fg-3/50'
+                              }`}
+                            >
+                              {selected && <span className="h-1.5 w-1.5 rounded-full bg-brand" />}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="flex items-center gap-1.5 text-xs font-medium text-fg">
+                                {path.label}
+                                {path.badge && !path.comingSoon && (
+                                  <span className="rounded bg-success/10 px-1.5 py-px text-[10px] font-medium text-success">{path.badge}</span>
+                                )}
+                                {path.comingSoon && (
+                                  <span className="rounded bg-tint/[0.08] px-1.5 py-px text-[10px] font-medium text-fg-3">Coming soon</span>
+                                )}
+                              </span>
+                              <span className="block truncate text-[11px] text-fg-3">{path.hint}</span>
+                            </span>
                           </button>
                         );
                       })}
                     </div>
-                    <div className="rounded-lg bg-[#141821] border border-white/[0.08] p-2.5 space-y-2">
-                      <p className="text-xs font-medium text-white">{activeSubStep.title}</p>
-                      <p className="text-[11px] text-zinc-300 leading-relaxed">
-                        {activeSubStep.detail}
-                      </p>
-                      {activeSubStepIndex < subSteps.length - 1 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextIdx = activeSubStepIndex + 1;
-                            const nextSub = subSteps[nextIdx];
-                            setActiveSubStepIndex(nextIdx);
-                            if (nextSub?.targetSubTab) {
-                              emitCampaignSubTab(nextSub.targetSubTab);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-300 hover:text-blue-200 transition-colors"
-                        >
-                          Next Sub-Step
-                          <ArrowRight className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
                   </div>
                 )}
 
-                {/* Action Instructions */}
-                <ol className="space-y-1.5 rounded-xl bg-[#0E1117] border border-white/[0.08] p-3">
-                  {currentStep.instructions.map((line, i) => (
-                    <li key={line} className="flex items-start gap-2 text-xs text-zinc-200 leading-relaxed">
-                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-[10px] font-mono text-zinc-400 tabular-nums">
-                        {i + 1}
-                      </span>
-                      <span>{line}</span>
-                    </li>
-                  ))}
-                </ol>
+                {/* What to do: one numbered list; "Show me" points at the thing on the page */}
+                {stepTasks.length > 0 && (
+                  <ol className="space-y-2" aria-label="What to do">
+                    {stepTasks.map((task, i) => {
+                      const canShow = Boolean(task.target || task.subTab);
+                      const isShown = activeTaskIndex === i;
+                      return (
+                        <li key={`${currentStep.id}-${activePathId ?? ''}-${i}`} className="flex items-start gap-2.5">
+                          <span
+                            className={`mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10.5px] font-semibold tabular-nums ${
+                              isShown ? 'bg-brand-solid text-white' : 'bg-tint/[0.07] text-fg-2'
+                            }`}
+                          >
+                            {i + 1}
+                          </span>
+                          <div className="min-w-0 flex-1 text-[12.5px] leading-relaxed text-fg">
+                            {task.text}
+                            {canShow && (
+                              <button
+                                type="button"
+                                onClick={() => showTask(i)}
+                                className="ml-1.5 inline-flex items-center gap-0.5 whitespace-nowrap text-[11.5px] font-medium text-brand hover:underline"
+                              >
+                                Show me
+                                <ArrowRight className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
 
-                {/* Pro Tip */}
-                <div className="rounded-xl bg-blue-500/10 border border-blue-500/25 px-3 py-2 text-xs text-blue-200 leading-relaxed">
-                  <span className="font-semibold text-blue-300">Tip: </span>
-                  {currentStep.proTip}
-                </div>
+                {/* Links for the chosen path (e.g. Google app passwords) */}
+                {activePath?.links && activePath.links.length > 0 && (
+                  <ul className="space-y-1 rounded-lg bg-tint/[0.03] px-3 py-2">
+                    {activePath.links.map((l) => (
+                      <li key={l.href}>
+                        <a
+                          href={l.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-start gap-1 text-[11.5px] text-brand hover:underline"
+                        >
+                          <span>{l.label}</span>
+                          <ExternalLink className="mt-0.5 w-3 h-3 shrink-0" />
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
 
                 {/* Hybrid Manual Confirmation Checkbox (Steps 2 & 6) */}
                 {currentStep.manualConfirm && setupStatus && (() => {
@@ -1094,10 +1189,10 @@ export function EmailSetupGuide() {
                   return (
                     <div className="space-y-1.5">
                       <label
-                        className={`flex items-center gap-2.5 rounded-xl bg-[#0E1117] border border-white/[0.08] px-3 py-2.5 transition-colors ${
+                        className={`flex items-center gap-2.5 rounded-xl bg-surface border border-tint/[0.08] px-3 py-2.5 transition-colors ${
                           isUniboxLocked
                             ? 'opacity-50 cursor-not-allowed'
-                            : 'cursor-pointer hover:border-white/15'
+                            : 'cursor-pointer hover:border-tint/15'
                         }`}
                       >
                         <Checkbox
@@ -1111,12 +1206,12 @@ export function EmailSetupGuide() {
                             );
                           }}
                         />
-                        <span className="text-xs text-zinc-200">
+                        <span className="text-xs text-fg">
                           {currentStep.manualConfirm.label}
                         </span>
                       </label>
                       {isUniboxLocked && (
-                        <p className="text-[11px] text-amber-300/90 px-1">
+                        <p className="text-[11px] text-warning px-1">
                           Launch your first campaign in Step 5 to unlock final Unibox sign-off.
                         </p>
                       )}
@@ -1129,29 +1224,50 @@ export function EmailSetupGuide() {
                   <button
                     type="button"
                     onClick={() => {
-                      if (activeSubStep?.targetSubTab) {
-                        emitCampaignSubTab(activeSubStep.targetSubTab);
+                      if (activeTask?.subTab) {
+                        emitCampaignSubTab(activeTask.subTab);
                       }
                       navigateToStepTarget(
                         currentStep.targetTab,
                         effectiveGuideAttr
                       );
                     }}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[#0A84FF] hover:bg-blue-500 text-xs font-semibold text-white transition-colors"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white transition-colors"
                   >
-                    {activeSubStep?.actionLabel || currentStep.actionLabel}
+                    {primaryLabel}
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
 
-                  {currentStep.secondaryRoute && (
-                    <Link
-                      href={currentStep.secondaryRoute.href}
-                      className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[#1C212C] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-medium text-zinc-200 transition-colors"
+                  {nextStep && (
+                    <button
+                      type="button"
+                      onClick={() => selectStep(nextStep.id)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-success hover:opacity-90 text-xs font-semibold text-white transition-colors"
                     >
-                      {currentStep.secondaryRoute.label}
-                      <ExternalLink className="w-3 h-3" />
-                    </Link>
+                      Next step: {nextStep.title}
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
                   )}
+
+                </div>
+
+                {/* Tips, links, full article and AI help stay folded away until asked for */}
+                <div className="border-t border-line pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setMoreHelpOpen((v) => !v)}
+                    aria-expanded={moreHelpOpen}
+                    className="w-full flex items-center justify-between text-[11.5px] font-medium text-fg-3 hover:text-fg py-1"
+                  >
+                    <span>More help</span>
+                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${moreHelpOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  {moreHelpOpen && (
+                    <div className="pt-2 space-y-3">
+                {/* Pro Tip */}
+                <div className="rounded-xl bg-brand/10 border border-brand/25 px-3 py-2 text-xs text-brand leading-relaxed">
+                  <span className="font-semibold text-brand">Tip: </span>
+                  {currentStep.proTip}
                 </div>
 
                 {/* Resource Quick Links (In-App Tabs & External Consoles) */}
@@ -1164,17 +1280,17 @@ export function EmailSetupGuide() {
                           href={resLink.href}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-medium text-zinc-200 transition-colors"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-tint/[0.04] hover:bg-tint/[0.08] border border-tint/[0.08] text-[11px] font-medium text-fg transition-colors"
                         >
                           <span>{resLink.label}</span>
-                          <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" />
+                          <ExternalLink className="w-3 h-3 text-fg-3 shrink-0" />
                         </a>
                       ) : (
                         <button
                           key={`${resLink.label}-${resLink.href}`}
                           type="button"
                           onClick={() => navigateInApp(resLink.href)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/25 text-[11px] font-medium text-blue-200 transition-colors"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-brand/10 hover:bg-brand/20 border border-brand/25 text-[11px] font-medium text-brand transition-colors"
                         >
                           <span>{resLink.label}</span>
                           <ArrowRight className="w-3 h-3 shrink-0" />
@@ -1190,9 +1306,9 @@ export function EmailSetupGuide() {
                     <button
                       type="button"
                       onClick={() => setExpandedKb((prev) => !prev)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-medium text-zinc-200 transition-colors"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg bg-tint/[0.04] hover:bg-tint/[0.08] border border-tint/[0.08] text-[11px] font-medium text-fg transition-colors"
                     >
-                      <BookOpen className="w-3.5 h-3.5 text-blue-400" />
+                      <BookOpen className="w-3.5 h-3.5 text-brand" />
                       {expandedKb ? 'Hide full guide' : 'Read full guide'}
                       {expandedKb ? (
                         <ChevronUp className="w-3 h-3" />
@@ -1204,20 +1320,20 @@ export function EmailSetupGuide() {
                   <button
                     type="button"
                     onClick={handleAskAi}
-                    className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-medium text-zinc-200 transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg bg-tint/[0.04] hover:bg-tint/[0.08] border border-tint/[0.08] text-[11px] font-medium text-fg transition-colors"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                    <Sparkles className="w-3.5 h-3.5 text-success" />
                     Ask ScalePods AI
                   </button>
                 </div>
 
                 {/* Expandable KB Article Reader rendered via SafeAiMarkdown */}
                 {expandedKb && linkedArticles.length > 0 && (
-                  <div className="rounded-xl bg-[#0E1117] border border-white/[0.08] p-3 space-y-3 max-h-64 overflow-y-auto">
+                  <div className="rounded-xl bg-surface border border-tint/[0.08] p-3 space-y-3 max-h-64 overflow-y-auto">
                     {linkedArticles.map((article) => (
                       <div key={article.slug} className="space-y-1.5">
-                        <p className="text-xs font-semibold text-white">{article.title}</p>
-                        <div className="text-xs text-zinc-300 leading-relaxed">
+                        <p className="text-xs font-semibold text-fg">{article.title}</p>
+                        <div className="text-xs text-fg-2 leading-relaxed">
                           <SafeAiMarkdown
                             content={linkifyInternalDashboardRoutes(article.content_md)}
                             onNavigateInternal={(route: string) => navigateInApp(route)}
@@ -1228,13 +1344,17 @@ export function EmailSetupGuide() {
                   </div>
                 )}
 
+                    </div>
+                  )}
+                </div>
+
                 {allDone && (
-                  <div className="flex items-center justify-between gap-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-200">
-                    <span className="font-medium">All 6 setup steps complete!</span>
+                  <div className="flex items-center justify-between gap-2 rounded-xl bg-success/10 border border-success/30 px-3 py-2 text-xs text-success">
+                    <span className="font-medium">You're all set up. Your first campaign is ready to go.</span>
                     <button
                       type="button"
                       onClick={replayGuide}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300 hover:text-white"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-success hover:text-fg"
                     >
                       <RotateCcw className="w-3 h-3" />
                       Replay
@@ -1246,20 +1366,20 @@ export function EmailSetupGuide() {
           </div>
 
           {/* Sticky Footer Navigation */}
-          <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-[#0E1117] border-t border-white/[0.08] shrink-0">
+          <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-surface border-t border-tint/[0.08] shrink-0">
             <button
               type="button"
               disabled={currentIndex <= 0}
               onClick={() =>
                 currentIndex > 0 && selectStep(EMAIL_GUIDE_STEPS[currentIndex - 1].id)
               }
-              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-zinc-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-tint/[0.04] hover:bg-tint/[0.08] border border-tint/[0.08] text-xs font-medium text-fg disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               Prev
             </button>
 
-            <span className="text-[11px] text-zinc-400 tabular-nums">
+            <span className="text-[11px] text-fg-3 tabular-nums">
               {isRefreshing ? (
                 <span className="inline-flex items-center gap-1">
                   <Loader2 className="w-3 h-3 animate-spin" /> Checking...
@@ -1275,8 +1395,8 @@ export function EmailSetupGuide() {
                 onClick={() => selectStep(EMAIL_GUIDE_STEPS[currentIndex + 1].id)}
                 className={`inline-flex items-center gap-1 h-8 px-3 rounded-lg text-xs font-semibold transition-colors ${
                   isCurrentComplete
-                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                    : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-100 border border-white/[0.08]'
+                    ? 'bg-success text-white hover:opacity-90'
+                    : 'bg-tint/[0.06] hover:bg-tint/[0.12] text-fg border border-tint/[0.08]'
                 }`}
               >
                 Next
@@ -1286,7 +1406,7 @@ export function EmailSetupGuide() {
               <button
                 type="button"
                 onClick={minimizeCoach}
-                className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-[#0A84FF] hover:bg-blue-500 text-xs font-semibold text-white transition-colors"
+                className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white transition-colors"
               >
                 Done
                 <Check className="w-3.5 h-3.5" />
@@ -1298,16 +1418,16 @@ export function EmailSetupGuide() {
 
       {/* Compact Minimized Dock Chip */}
       {showMinimizedDock && (
-        <div className="fixed bottom-20 left-4 md:bottom-5 md:left-[272px] z-30 flex items-center gap-2 rounded-full bg-[#141821] text-slate-100 border border-white/[0.08] px-3 py-1.5 shadow-xl">
-          <Compass className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-          <span className="text-xs font-medium text-white truncate max-w-[200px] tabular-nums">
+        <div className="fixed bottom-20 left-4 md:bottom-5 md:left-[240px] z-30 flex items-center gap-2 rounded-full bg-surface text-fg border border-tint/[0.08] px-3 py-1.5 shadow-xl">
+          <Compass className="w-3.5 h-3.5 text-brand shrink-0" />
+          <span className="text-xs font-medium text-fg truncate max-w-[200px] tabular-nums">
             Step {currentStep.order}/{totalSteps}: {currentStep.title}
           </span>
           <button
             type="button"
             onClick={() => selectStep(currentStep.id)}
             aria-label="Expand setup guide"
-            className="inline-flex items-center gap-1 rounded-full bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 px-2 py-0.5 text-[11px] font-medium text-blue-200 transition-colors"
+            className="inline-flex items-center gap-1 rounded-full bg-brand/20 hover:bg-brand/30 border border-brand/30 px-2 py-0.5 text-[11px] font-medium text-brand transition-colors"
           >
             <Maximize2 className="w-3 h-3" />
             Expand

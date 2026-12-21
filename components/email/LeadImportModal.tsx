@@ -100,6 +100,8 @@ export function LeadImportModal({
   const [isImporting, setIsImporting] = useState(false);
   const [verifyOnUpload, setVerifyOnUpload] = useState(false);
   const [creditBalance, setCreditBalance] = useState<number | null>(initialCreditBalance);
+  // Credits per email check, from the server's price list ($0.00119 per check x markup x 100).
+  const [verifyRate, setVerifyRate] = useState<number>(0.36);
 
   const [quotaInfo, setQuotaInfo] = useState<LeadQuotaInfo | null>(null);
   const [quotaPreview, setQuotaPreview] = useState<LeadQuotaPreviewInfo | null>(null);
@@ -151,6 +153,7 @@ export function LeadImportModal({
       .then((r) => r.json())
       .then((d) => {
         if (d.success && d.wallet) setCreditBalance(d.wallet.balance);
+        if (d.success && typeof d.rates?.email_verification === 'number') setVerifyRate(d.rates.email_verification);
       })
       .catch(() => {});
   }, [open, fetchQuotaStatus]);
@@ -348,21 +351,26 @@ export function LeadImportModal({
     }
 
     const emailIdx = csvHeaders.findIndex((h) => csvColumnMap[h] === 'email');
-    if (emailIdx === -1) return out;
+    const phoneIdx = csvHeaders.findIndex((h) => csvColumnMap[h] === 'phone');
+    if (emailIdx === -1 && phoneIdx === -1) return out;
 
     for (const parts of parsedImportRows) {
-      const email = String(parts[emailIdx] || '').toLowerCase().trim();
-      if (!email || !email.includes('@') || seen.has(email)) continue;
-      seen.add(email);
+      const email = emailIdx === -1 ? '' : String(parts[emailIdx] || '').toLowerCase().trim();
+      const phone = phoneIdx === -1 ? '' : String(parts[phoneIdx] || '').trim();
+      const hasEmail = !!email && email.includes('@');
+      // WhatsApp-only lead: no email, but a phone number (the server checks the number)
+      const key = hasEmail ? email : phone.replace(/[^\d+]/g, '');
+      if (!key || (!hasEmail && key.replace(/\D/g, '').length < 8) || seen.has(key)) continue;
+      seen.add(key);
 
-      const leadObj: Record<string, any> = { email };
+      const leadObj: Record<string, any> = hasEmail ? { email } : {};
       const customVars: Record<string, string> = {};
 
       csvHeaders.forEach((h, idx) => {
         const target = csvColumnMap[h] || 'skip';
         const val = parts[idx] ?? '';
         if (!val || target === 'skip' || target === 'email') return;
-        if (['first_name', 'last_name', 'company', 'job_title', 'phone', 'website'].includes(target)) {
+        if (['first_name', 'last_name', 'company', 'job_title', 'phone', 'website', 'country', 'state', 'city', 'timezone'].includes(target)) {
           leadObj[target] = val;
         } else if (target === 'custom') {
           const cleanKey = h
@@ -676,7 +684,7 @@ export function LeadImportModal({
               }}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                 tab === 'csv'
-                  ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                  ? 'bg-brand/15 text-brand border border-brand/30'
                   : 'text-fg-3 hover:text-fg'
               }`}
             >
@@ -690,7 +698,7 @@ export function LeadImportModal({
               }}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                 tab === 'sheets'
-                  ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                  ? 'bg-brand/15 text-brand border border-brand/30'
                   : 'text-fg-3 hover:text-fg'
               }`}
             >
@@ -704,7 +712,7 @@ export function LeadImportModal({
               }}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                 tab === 'manual'
-                  ? 'bg-blue-600/15 text-brand border border-blue-500/30'
+                  ? 'bg-brand/15 text-brand border border-brand/30'
                   : 'text-fg-3 hover:text-fg'
               }`}
             >
@@ -758,7 +766,7 @@ export function LeadImportModal({
                       ? 'bg-rose-500'
                       : quotaUsedPct >= 85
                       ? 'bg-amber-500'
-                      : 'bg-blue-500'
+                      : 'bg-brand'
                   }`}
                   style={{ width: `${quotaUsedPct}%` }}
                 />
@@ -778,28 +786,28 @@ export function LeadImportModal({
                     placeholder="email@company.com"
                     value={singleEmail}
                     onChange={(e) => setSingleEmail(e.target.value)}
-                    className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg focus:outline-none focus:border-blue-500"
+                    className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg focus:outline-none focus:border-brand"
                   />
                   <input
                     type="text"
                     placeholder="First Name"
                     value={singleFirstName}
                     onChange={(e) => setSingleFirstName(e.target.value)}
-                    className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg focus:outline-none focus:border-blue-500"
+                    className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg focus:outline-none focus:border-brand"
                   />
                   <input
                     type="text"
                     placeholder="Last Name"
                     value={singleLastName}
                     onChange={(e) => setSingleLastName(e.target.value)}
-                    className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg focus:outline-none focus:border-blue-500"
+                    className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg focus:outline-none focus:border-brand"
                   />
                   <input
                     type="text"
                     placeholder="Company"
                     value={singleCompany}
                     onChange={(e) => setSingleCompany(e.target.value)}
-                    className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg focus:outline-none focus:border-blue-500"
+                    className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg focus:outline-none focus:border-brand"
                   />
                 </div>
               </div>
@@ -816,7 +824,7 @@ export function LeadImportModal({
                   placeholder={
                     'alex.rivera@acme.io, Alex, Rivera, Acme Corp\npriya.nair@northstar.in, Priya, Nair, Northstar Labs\nhttps://linkedin.com/in/dev-patel, Dev, Patel, CloudScale'
                   }
-                  className="w-full bg-surface-2 border border-tint/[0.08] rounded-lg p-3 text-xs text-fg focus:outline-none focus:border-blue-500 leading-relaxed"
+                  className="w-full bg-surface-2 border border-tint/[0.08] rounded-lg p-3 text-xs text-fg focus:outline-none focus:border-brand leading-relaxed"
                 />
               </div>
             </div>
@@ -837,13 +845,13 @@ export function LeadImportModal({
                       if (parseError) setParseError(null);
                     }}
                     placeholder="https://docs.google.com/spreadsheets/d/..."
-                    className="flex-1 bg-canvas border border-tint/[0.08] rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-blue-500"
+                    className="flex-1 bg-canvas border border-tint/[0.08] rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand"
                   />
                   <button
                     type="button"
                     disabled={isFetchingSheet || !sheetUrl.trim()}
                     onClick={handleLoadGoogleSheet}
-                    className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                    className="px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white inline-flex items-center gap-1.5 disabled:opacity-50"
                   >
                     {isFetchingSheet ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -853,18 +861,18 @@ export function LeadImportModal({
                     Load Sheet
                   </button>
                 </div>
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-[11px] text-fg-3">
                   In Google Sheets: Share &rarr; General access &rarr; Anyone with the link (Viewer)
                 </p>
 
                 {parseError && (
                   <div
                     role="alert"
-                    className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-start gap-2"
+                    className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-xs text-danger flex items-start gap-2"
                   >
-                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                     <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="font-semibold text-rose-300">Could not load Google Sheet</div>
+                      <div className="font-semibold text-danger">Could not load Google Sheet</div>
                       <div className="leading-relaxed">{parseError}</div>
                     </div>
                   </div>
@@ -892,8 +900,8 @@ export function LeadImportModal({
                 onDrop={handleDrop}
                 className={`group relative rounded-xl border-2 border-dashed p-6 text-center cursor-pointer select-none transition-all duration-200 will-change-transform ${
                   isDragOver
-                    ? 'border-blue-500 bg-blue-500/10 scale-[1.01]'
-                    : 'border-tint/[0.14] bg-surface hover:bg-surface-2 hover:border-blue-500/50'
+                    ? 'border-brand bg-brand/10 scale-[1.01]'
+                    : 'border-tint/[0.14] bg-surface hover:bg-surface-2 hover:border-brand/50'
                 }`}
               >
                 <input
@@ -908,7 +916,7 @@ export function LeadImportModal({
                 <div
                   className={`mx-auto mb-2.5 w-11 h-11 rounded-xl flex items-center justify-center border transition-transform duration-200 will-change-transform ${
                     isDragOver
-                      ? 'bg-blue-600/20 border-blue-400/50 -translate-y-1.5 scale-105 text-brand'
+                      ? 'bg-brand/20 border-brand/50 -translate-y-1.5 scale-105 text-brand'
                       : 'bg-surface-2 border-tint/[0.08] group-hover:-translate-y-0.5 text-brand'
                   }`}
                 >
@@ -936,10 +944,10 @@ export function LeadImportModal({
 
               {/* Validated Loaded File Chip */}
               {importFileName && parsedImportRows.length > 0 && (
-                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-surface-2 border border-emerald-500/25 text-xs">
+                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-surface-2 border border-success/25 text-xs">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <FileCheck2 className="w-4 h-4 text-success shrink-0" />
-                    <span className="px-1.5 py-0.5 rounded bg-blue-600/20 border border-blue-500/30 text-[10px] font-mono font-semibold text-brand shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-brand/20 border border-brand/30 text-[10px] font-mono font-semibold text-brand shrink-0">
                       {importFileFormat || 'FILE'}
                     </span>
                     <span className="font-medium text-fg truncate">{importFileName}</span>
@@ -972,7 +980,7 @@ export function LeadImportModal({
               {parseError && (
                 <div
                   role="alert"
-                  className="p-3.5 rounded-xl bg-danger/10 border border-rose-500/40 text-xs text-danger flex items-start gap-2.5"
+                  className="p-3.5 rounded-xl bg-danger/10 border border-danger/40 text-xs text-danger flex items-start gap-2.5"
                 >
                   <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                   <div className="space-y-0.5">
@@ -996,7 +1004,7 @@ export function LeadImportModal({
                   <span
                     className={`px-2.5 py-1 rounded-full border text-[11px] tabular-nums font-medium ${
                       customCount >= MAX_CUSTOM_VARIABLES
-                        ? 'bg-amber-500/15 border-amber-500/30 text-warning'
+                        ? 'bg-warning/15 border-warning/30 text-warning'
                         : 'bg-surface-2 border-tint/[0.08] text-fg-2'
                     }`}
                   >
@@ -1037,6 +1045,10 @@ export function LeadImportModal({
                                   { value: 'job_title', label: 'Job Title' },
                                   { value: 'phone', label: 'Phone' },
                                   { value: 'website', label: 'Website' },
+                                  { value: 'country', label: 'Country' },
+                                  { value: 'state', label: 'State / Region' },
+                                  { value: 'city', label: 'City' },
+                                  { value: 'timezone', label: 'Timezone' },
                                   { value: 'custom', label: 'Custom Variable' },
                                   { value: 'skip', label: 'Do Not Import' },
                                 ]}
@@ -1048,7 +1060,7 @@ export function LeadImportModal({
                                   type="button"
                                   disabled={customCount >= MAX_CUSTOM_VARIABLES}
                                   onClick={() => handleColumnMapChange(header, 'custom')}
-                                  className="px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-blue-500/40 text-[11px] text-fg-2 hover:text-fg disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                                  className="px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] hover:border-brand/40 text-[11px] text-fg-2 hover:text-fg disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
                                 >
                                   + Custom Var
                                 </button>
@@ -1080,8 +1092,8 @@ export function LeadImportModal({
               role="alert"
               className={`p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ${
                 quotaPreview.remaining_leads === 0
-                  ? 'bg-danger/10 border-rose-500/40 text-danger'
-                  : 'bg-warning/10 border-amber-500/40 text-warning'
+                  ? 'bg-danger/10 border-danger/40 text-danger'
+                  : 'bg-warning/10 border-warning/40 text-warning'
               }`}
             >
               <AlertTriangle
@@ -1120,7 +1132,7 @@ export function LeadImportModal({
 
           {/* Verify Emails Before Sending Card */}
           {!(uploadSummary && !uploadSummary.error) && tab !== 'manual' && parsedImportRows.length > 0 && (() => {
-            const cost = parsedImportRows.length;
+            const cost = Math.round(parsedImportRows.length * verifyRate * 100) / 100;
             const avail = creditBalance ?? 0;
             const hasEnough = creditBalance === null || avail >= cost;
             return (
@@ -1130,7 +1142,7 @@ export function LeadImportModal({
                     <ShieldCheck className="w-4 h-4 text-success mt-0.5 shrink-0" />
                     <div>
                       <div className="text-xs font-semibold text-fg">
-                        Verify Emails Before Sending (Reoon Power)
+                        Check emails on upload
                       </div>
                       <ul className="mt-1 space-y-0.5 text-[11px] text-fg-3">
                         <li>• Prevents high bounce rates &amp; protects domain reputation</li>
@@ -1147,7 +1159,8 @@ export function LeadImportModal({
                 </div>
                 <div className="flex items-center justify-between pt-1.5 border-t border-tint/[0.06] text-[11px] tabular-nums">
                   <span className="text-fg-2">
-                    Cost: <strong className="text-fg">{cost} credits</strong>{' '}
+                    {verifyRate.toLocaleString()} credits per lead · Total:{' '}
+                    <strong className="text-fg">{cost.toLocaleString()} credits</strong>{' '}
                     <span className="text-fg-3">
                       (Available: {creditBalance !== null ? creditBalance.toLocaleString() : '...'} credits)
                     </span>
@@ -1177,7 +1190,7 @@ export function LeadImportModal({
               <div className="w-full h-1.5 rounded-full bg-canvas border border-line overflow-hidden">
                 <div
                   className={`h-full transition-all duration-300 ${
-                    uploadProgress.percent === 100 ? 'bg-emerald-500' : 'bg-[#2563EB]'
+                    uploadProgress.percent === 100 ? 'bg-emerald-500' : 'bg-brand-solid'
                   }`}
                   style={{ width: `${uploadProgress.percent}%` }}
                 />
@@ -1189,8 +1202,8 @@ export function LeadImportModal({
             <div
               className={`p-3.5 rounded-xl border text-xs ${
                 uploadSummary.error
-                  ? 'bg-danger/10 border-rose-500/30 text-danger'
-                  : 'bg-success/10 border-emerald-500/30 text-success'
+                  ? 'bg-danger/10 border-danger/30 text-danger'
+                  : 'bg-success/10 border-success/30 text-success'
               }`}
             >
               {uploadSummary.error ? (
@@ -1202,14 +1215,14 @@ export function LeadImportModal({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-fg">Upload Complete:</span>
                   <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
-                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-success border border-emerald-500/30 whitespace-nowrap">
+                    <span className="px-2 py-0.5 rounded bg-success/15 text-success border border-success/30 whitespace-nowrap">
                       Added: {uploadSummary.imported.toLocaleString()}
                     </span>
                     <span className="px-2 py-0.5 rounded bg-surface-3 text-fg-2 border border-line whitespace-nowrap">
                       Skipped Duplicates: {uploadSummary.duplicates.toLocaleString()}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-rose-500/15 text-danger border border-rose-500/30 whitespace-nowrap">
-                      Blocked (DNC): {uploadSummary.blocked_dnc.toLocaleString()}
+                    <span className="px-2 py-0.5 rounded bg-danger/15 text-danger border border-danger/30 whitespace-nowrap">
+                      On your blocklist: {uploadSummary.blocked_dnc.toLocaleString()}
                     </span>
                   </div>
                 </div>
@@ -1234,7 +1247,7 @@ export function LeadImportModal({
                 setUploadProgress(null);
                 setUploadSummary(null);
               }}
-              className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors"
+              className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium transition-colors"
             >
               Add More Leads
             </button>
@@ -1259,7 +1272,7 @@ export function LeadImportModal({
                 candidateLeads.length === 0 ||
                 (tab !== 'manual' && !Object.values(csvColumnMap).includes('email'))
               }
-              className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isImporting && <ScalePodsMicroLoader variant="thinking" size={14} />}
               <span>

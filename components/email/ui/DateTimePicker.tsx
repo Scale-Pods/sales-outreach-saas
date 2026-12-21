@@ -318,7 +318,7 @@ export function DateTimePicker({
             data-testid="exact-datetime-trigger"
             className={`w-full sm:w-80 flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-lg text-xs tabular-nums bg-surface-2 border transition-colors ${
               open
-                ? 'border-blue-500 text-fg'
+                ? 'border-brand text-fg'
                 : 'border-tint/[0.08] hover:border-tint/[0.16] text-fg'
             }`}
           >
@@ -409,9 +409,9 @@ export function DateTimePicker({
                         isPastDay
                           ? 'text-fg-4 opacity-35 cursor-not-allowed'
                           : isSelected
-                          ? 'bg-blue-600 text-white font-semibold'
+                          ? 'bg-brand-solid text-white font-semibold'
                           : isToday
-                          ? 'bg-surface-2 border border-blue-500/60 text-brand font-medium'
+                          ? 'bg-surface-2 border border-brand/60 text-brand font-medium'
                           : cell.inMonth
                           ? 'text-fg hover:bg-surface-2'
                           : 'text-fg-4 hover:bg-surface-2/60'
@@ -474,7 +474,7 @@ export function DateTimePicker({
                             periodDisabled
                               ? 'text-fg-4 opacity-40 cursor-not-allowed'
                               : draftPeriod === p
-                              ? 'bg-blue-600 text-white'
+                              ? 'bg-brand-solid text-white'
                               : 'text-fg-3 hover:text-fg'
                           }`}
                         >
@@ -487,7 +487,7 @@ export function DateTimePicker({
               </div>
 
               {isDraftPast && (
-                <div className="flex items-center gap-1.5 text-[11px] text-warning bg-warning/10 border border-amber-500/30 rounded-md px-2.5 py-1.5">
+                <div className="flex items-center gap-1.5 text-[11px] text-warning bg-warning/10 border border-warning/30 rounded-md px-2.5 py-1.5">
                   <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0" />
                   <span>Choose a time at least 2 minutes ahead in {tz}.</span>
                 </div>
@@ -523,7 +523,7 @@ export function DateTimePicker({
                   onValueChange(wallToInstant(draftWall).toISOString());
                   setOpen(false);
                 }}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-brand-solid hover:bg-brand-solid-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Apply
               </button>

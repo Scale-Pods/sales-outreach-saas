@@ -1,7 +1,7 @@
 "use client";
 
-import { ChannelMessages } from "@/components/channels/channel-pages";
+import { WhatsAppConversations } from "@/components/whatsapp/conversations";
 
 export default function WhatsAppMessagesPage() {
-    return <ChannelMessages channel="whatsapp" />;
+    return <WhatsAppConversations />;
 }

@@ -193,7 +193,7 @@ export function UnsubscribeLinkPopover({
             </button>
             <button
               type="submit"
-              className="h-8 px-3 rounded-lg bg-brand hover:bg-brand-hover text-xs font-semibold text-white transition-colors"
+              className="h-8 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white transition-colors"
             >
               Insert
             </button>

@@ -53,6 +53,7 @@ export async function GET(request: NextRequest) {
         last_dispatched_at,
         reply_to_email,
         last_error,
+        last_synced_at,
         created_at,
         updated_at
       `;
@@ -61,13 +62,13 @@ export async function GET(request: NextRequest) {
     // Query safe public columns only — NEVER select credentials_encrypted
     let { data: accounts, error: dbErr } = await supabase
       .from('email_accounts')
-      .select(`${baseSelectCols}, sync_scope`)
+      .select(`${baseSelectCols}, sync_scope, last_sync_error`)
       .eq('workspace_id', workspace.id)
       .order('created_at', { ascending: false });
 
     if (
       dbErr &&
-      (dbErr.code === '42703' || dbErr.code === 'PGRST204' || /sync_scope/i.test(dbErr.message || ''))
+      (dbErr.code === '42703' || dbErr.code === 'PGRST204' || /sync_scope|last_sync_error/i.test(dbErr.message || ''))
     ) {
       syncScopeSupported = false;
       const retry = await supabase

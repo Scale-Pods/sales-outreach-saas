@@ -85,12 +85,12 @@ export function Slider({
     >
       <div className="w-full h-1.5 rounded-full bg-surface-2 border border-line overflow-hidden">
         <div
-          className="h-full bg-[#2563EB] transition-all duration-75"
+          className="h-full bg-brand-solid transition-all duration-75"
           style={{ width: `${percent}%` }}
         />
       </div>
       <div
-        className="absolute w-3.5 h-3.5 rounded-full bg-white border-2 border-[#2563EB] shadow-sm -translate-x-1/2 transition-transform group-focus-visible:ring-2 group-focus-visible:ring-blue-500/60 group-hover:scale-110"
+        className="absolute w-3.5 h-3.5 rounded-full bg-white border-2 border-brand shadow-sm -translate-x-1/2 transition-transform group-focus-visible:ring-2 group-focus-visible:ring-brand/60 group-hover:scale-110"
         style={{ left: `${percent}%` }}
       />
     </div>

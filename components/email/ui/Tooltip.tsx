@@ -52,7 +52,7 @@ export function ScalePodsTooltip({
           className={`z-[330] max-w-[260px] rounded-md border border-tint/10 bg-surface-2 px-2.5 py-1.5 text-[11px] leading-relaxed text-fg shadow-xl animate-popover-enter select-none ${className}`}
         >
           {content}
-          <TooltipPrimitive.Arrow className="fill-[#16161A]" width={10} height={5} />
+          <TooltipPrimitive.Arrow className="fill-surface-2" width={10} height={5} />
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>
     </TooltipPrimitive.Root>

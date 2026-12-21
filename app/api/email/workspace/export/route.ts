@@ -7,6 +7,7 @@ import {
   requireWorkspaceRole,
 } from '@/lib/email/workspace';
 import { recordAuditLog } from '@/lib/email/audit-log';
+import { fetchAllRows } from '@/lib/email/chunked-supabase';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,23 +32,25 @@ export async function GET(request: NextRequest) {
     );
     if (!guard.authorized) return guard.response;
 
+    // Paged reads: a single select returns at most 1,000 rows (PostgREST max-rows),
+    // so exports of larger workspaces were silently missing leads and blocklist entries.
     const [
-      { data: campaigns },
-      { data: leads },
+      { data: campaigns, truncated: campaignsTruncated },
+      { data: leads, truncated: leadsTruncated },
       { data: emailAccounts },
-      { data: blocklist },
+      { data: blocklist, truncated: blocklistTruncated },
       { data: webhooks },
       { data: auditLogs },
     ] = await Promise.all([
-      supabase.from('campaigns').select('*').eq('workspace_id', workspace.id),
-      supabase.from('leads').select('*').eq('workspace_id', workspace.id),
+      fetchAllRows(() => supabase.from('campaigns').select('*').eq('workspace_id', workspace.id), { maxRows: 250_000 }).then((r) => ({ data: r.rows, truncated: r.truncated })),
+      fetchAllRows(() => supabase.from('leads').select('*').eq('workspace_id', workspace.id), { maxRows: 250_000 }).then((r) => ({ data: r.rows, truncated: r.truncated })),
       supabase
         .from('email_accounts')
         .select(
           'id, email, display_name, provider, esp_type, daily_send_limit, is_active, status, connection_status, key_version, created_at, updated_at'
         )
         .eq('workspace_id', workspace.id),
-      supabase.from('global_blocklist').select('*').eq('workspace_id', workspace.id),
+      fetchAllRows(() => supabase.from('global_blocklist').select('*').eq('workspace_id', workspace.id), { maxRows: 250_000 }).then((r) => ({ data: r.rows, truncated: r.truncated })),
       supabase
         .from('webhooks')
         .select('id, name, url, events, is_active, created_at, updated_at')
@@ -72,6 +75,8 @@ export async function GET(request: NextRequest) {
 
     const bundle = {
       exported_at: new Date().toISOString(),
+      // True when a table had more rows than one export includes (250,000).
+      truncated: Boolean(campaignsTruncated || leadsTruncated || blocklistTruncated),
       workspace: {
         id: workspace.id,
         name: workspace.name,

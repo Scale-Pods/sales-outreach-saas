@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { mailboxDeliverabilityRows, healthScoreTrend } from '@/lib/email/deliverability-mailboxes';
+import { BOUNCE_WINDOW_DAYS } from '@/lib/email/deliverability-agent';
+import { fetchAllRows } from '@/lib/email/chunked-supabase';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
-import { getActiveWorkspace } from '@/lib/email/workspace';
+import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
 import { findOverlappingActiveReplyAgent } from '@/lib/email/reply-agent-engine';
 import {
   AgentAudiencePatchSchema,
   normalizeAndValidateExcludedDomains,
 } from '@/lib/email/agent-audience';
+import { checkLegacyGuidanceLength, parseReplyAgentSettingsPatch } from '@/lib/email/reply-agent-settings';
+import { parseSlackWebhookPatch, publicAgentRow } from '@/lib/email/slack-alerts';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,7 +38,9 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Agent not found' }, { status: 404 });
     }
 
-    const [{ data: kbFiles }, { data: runs }, { data: delivCycles }, { data: delivRecs }] =
+    const isDeliv = agent.agent_type === 'deliverability_agent';
+    const bounceSince = new Date(Date.now() - BOUNCE_WINDOW_DAYS * 86_400_000).toISOString();
+    const [{ data: kbFiles }, { data: runs }, { data: delivCycles }, { data: delivRecs }, { data: mailAccounts }, contactedRes] =
       await Promise.all([
         supabase
           .from('agent_knowledge_files')
@@ -65,6 +72,26 @@ export async function GET(
               .order('created_at', { ascending: false })
               .limit(30)
           : Promise.resolve({ data: [] as any[] }),
+        isDeliv
+          ? supabase
+              .from('email_accounts')
+              .select('id, email, is_active')
+              .eq('workspace_id', workspace.id)
+              .order('email', { ascending: true })
+              .limit(500)
+          : Promise.resolve({ data: [] as any[] }),
+        isDeliv
+          ? fetchAllRows(
+              () =>
+                supabase
+                  .from('campaign_leads')
+                  .select('assigned_account_id, status, bounced_at')
+                  .eq('workspace_id', workspace.id)
+                  .not('assigned_account_id', 'is', null)
+                  .or(`sent_at.gte.${bounceSince},bounced_at.gte.${bounceSince}`),
+              { maxRows: 100_000 }
+            ).catch(() => ({ rows: [] as any[] }))
+          : Promise.resolve({ rows: [] as any[] }),
       ]);
 
     const leadIds = Array.from(
@@ -84,7 +111,7 @@ export async function GET(
 
     return NextResponse.json({
       success: true,
-      agent,
+      agent: publicAgentRow(agent),
       knowledge_files: (kbFiles || []).map((f: any) => ({
         id: f.id,
         filename: f.filename,
@@ -100,6 +127,8 @@ export async function GET(
       })),
       deliverability_cycles: delivCycles || [],
       deliverability_recommendations: delivRecs || [],
+      deliverability_mailboxes: isDeliv ? mailboxDeliverabilityRows(contactedRes.rows || [], mailAccounts || []) : [],
+      deliverability_trend: isDeliv ? healthScoreTrend(delivCycles || []) : null,
     });
   } catch (err: any) {
     console.error('GET /api/agents/[id] error:', err);
@@ -118,7 +147,28 @@ export async function PATCH(
     }
     const workspace = await getActiveWorkspace(supabase, user);
     const agentId = (await context.params).id;
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ success: false, error: 'Invalid request body' }, { status: 400 });
+    }
+
+    const legacyLengthError = checkLegacyGuidanceLength(body);
+    if (legacyLengthError) {
+      return NextResponse.json({ success: false, error: legacyLengthError }, { status: 400 });
+    }
+    const settingsParsed = parseReplyAgentSettingsPatch(body);
+    if (!settingsParsed.ok) {
+      return NextResponse.json({ success: false, error: settingsParsed.error }, { status: 400 });
+    }
+    // Tone, length, guidance and business days (migration 066). Saved separately so an
+    // older database without those columns still saves everything else.
+    const settingsUpdates = settingsParsed.value;
+    // Slack alert link (migration 067), stored encrypted.
+    const slackParsed = parseSlackWebhookPatch(body);
+    if (!slackParsed.ok) {
+      return NextResponse.json({ success: false, error: slackParsed.error }, { status: 400 });
+    }
+    const slackUpdates = slackParsed.value;
 
     const updates: Record<string, any> = {
       updated_at: new Date().toISOString(),
@@ -205,7 +255,7 @@ export async function PATCH(
 
     let { data: existingAgent, error: existingErr } = await supabase
       .from('workspace_agents')
-      .select('id, agent_type, status, campaign_scope, campaign_ids, audience')
+      .select('id, agent_type, status, mode, campaign_scope, campaign_ids, audience')
       .eq('id', agentId)
       .eq('workspace_id', workspace.id)
       .maybeSingle();
@@ -213,7 +263,7 @@ export async function PATCH(
     if (existingErr && (existingErr.code === '42703' || existingErr.code === 'PGRST204' || /column/i.test(existingErr.message || ''))) {
       const fallback = await supabase
         .from('workspace_agents')
-        .select('id, agent_type, status, campaign_scope, campaign_ids')
+        .select('id, agent_type, status, mode, campaign_scope, campaign_ids')
         .eq('id', agentId)
         .eq('workspace_id', workspace.id)
         .maybeSingle();
@@ -222,6 +272,19 @@ export async function PATCH(
 
     if (!existingAgent) {
       return NextResponse.json({ success: false, error: 'Agent not found' }, { status: 404 });
+    }
+
+    // Autopilot sends emails in the customer's name with no human check, so only
+    // owners and admins may switch an agent to it (same rule as AI settings).
+    if (updates.mode === 'autopilot' && (existingAgent as any).mode !== 'autopilot') {
+      const guard = await requireWorkspaceRole(
+        supabase,
+        workspace,
+        user.id,
+        ['owner', 'admin'],
+        'Turning on autopilot replies'
+      );
+      if (!guard.authorized) return guard.response;
     }
 
     const nextStatus = updates.status ?? existingAgent.status;
@@ -247,24 +310,35 @@ export async function PATCH(
       );
     }
 
-    let { data: updated, error } = await supabase
-      .from('workspace_agents')
-      .update({ ...updates, ...audienceUpdates })
-      .eq('id', agentId)
-      .eq('workspace_id', workspace.id)
-      .select('*')
-      .maybeSingle();
+    const isColumnError = (e: any) =>
+      Boolean(e && (e.code === '42703' || e.code === 'PGRST204' || /column/i.test(e.message || '')));
+    const hasSettings = Object.keys(settingsUpdates).length > 0;
+    const hasSlack = Object.keys(slackUpdates).length > 0;
+    // Newest columns first; on an older database drop them one migration at a time.
+    const attempts: Array<{ payload: Record<string, any>; settings: boolean; slack: boolean }> = [
+      { payload: { ...updates, ...audienceUpdates, ...settingsUpdates, ...slackUpdates }, settings: hasSettings, slack: hasSlack },
+    ];
+    if (hasSlack) attempts.push({ payload: { ...updates, ...audienceUpdates, ...settingsUpdates }, settings: hasSettings, slack: false });
+    if (hasSettings) attempts.push({ payload: { ...updates, ...audienceUpdates }, settings: false, slack: false });
+    attempts.push({ payload: updates, settings: false, slack: false });
 
-    if (error && (error.code === '42703' || error.code === 'PGRST204' || /column/i.test(error.message || ''))) {
-      const retry = await supabase
+    let updated: any = null;
+    let error: any = null;
+    let settingsSaved = hasSettings;
+    let slackSaved = hasSlack;
+    for (let i = 0; i < attempts.length; i++) {
+      const res = await supabase
         .from('workspace_agents')
-        .update(updates)
+        .update(attempts[i].payload)
         .eq('id', agentId)
         .eq('workspace_id', workspace.id)
         .select('*')
         .maybeSingle();
-      updated = retry.data;
-      error = retry.error;
+      updated = res.data;
+      error = res.error;
+      settingsSaved = attempts[i].settings;
+      slackSaved = attempts[i].slack;
+      if (!isColumnError(error)) break;
     }
 
     if (error) {
@@ -274,7 +348,17 @@ export async function PATCH(
       return NextResponse.json({ success: false, error: 'Agent not found' }, { status: 404 });
     }
 
-    return NextResponse.json({ success: true, agent: updated });
+    const notSaved = [
+      ...(hasSettings && !settingsSaved ? ['tone, length, guidance and business days'] : []),
+      ...(hasSlack && !slackSaved ? ['the Slack alert link'] : []),
+    ];
+    return NextResponse.json({
+      success: true,
+      agent: publicAgentRow(updated),
+      ...(notSaved.length
+        ? { warning: `Saved, except ${notSaved.join(' and ')}: ${notSaved.length > 1 || (hasSettings && !settingsSaved) ? 'those need' : 'that needs'} a database update first.` }
+        : {}),
+    });
   } catch (err: any) {
     console.error('PATCH /api/agents/[id] error:', err);
     return safeApiError(err, { service: 'agents:[id]', action: 'handler_error', fallbackMessage: 'Failed updating agent', request });

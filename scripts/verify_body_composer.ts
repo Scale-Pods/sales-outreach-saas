@@ -309,8 +309,8 @@ async function main() {
   const mockAdminTrack = {
     from() {
       return {
-        async insert(row: any) {
-          insertedUrls.push(row.destination_url);
+        async insert(rowOrRows: any) {
+          for (const row of Array.isArray(rowOrRows) ? rowOrRows : [rowOrRows]) insertedUrls.push(row.destination_url);
           return { error: null };
         },
       };

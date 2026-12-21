@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import {
   Sparkles,
   Sliders,
@@ -8,17 +8,17 @@ import {
   Bot,
   Calendar,
   Building2,
-  FileText,
   Save,
   CheckCircle2,
   AlertCircle,
   RefreshCw,
   Info,
   Power,
+  Brain,
 } from 'lucide-react';
 import { WorkspaceAiSettings, DEFAULT_AI_SETTINGS } from '@/lib/email/supabase-ai-copilot';
 import { Slider, Select } from '@/components/email/ui';
-import { ScalePodsOrbitalLoader, ScalePodsMicroLoader, ScalePodsStatusBeacon } from '@/components/email/ui/animations';
+import { ScalePodsOrbitalLoader, ScalePodsStatusBeacon } from '@/components/email/ui/animations';
 
 export default function SupabaseAiSettingsView() {
   const [settings, setSettings] = useState<WorkspaceAiSettings>({
@@ -35,6 +35,9 @@ export default function SupabaseAiSettingsView() {
     caseStudiesText: '',
   });
   const [isSavingMemory, setIsSavingMemory] = useState(false);
+  // last saved copies, so the save bar knows what changed
+  const [savedSettings, setSavedSettings] = useState<string>('');
+  const [savedMemory, setSavedMemory] = useState<string>('');
 
   // Load settings & workspace AI memory on mount
   useEffect(() => {
@@ -48,16 +51,21 @@ export default function SupabaseAiSettingsView() {
         const [data, memData] = await Promise.all([res.json(), memRes.json()]);
         if (data.success && data.settings) {
           setSettings(data.settings);
+          setSavedSettings(settingsKey(data.settings));
         }
         if (memData.success && memData.memory) {
-          setMemoryForm({
+          const nextMemory = {
             business_description: memData.memory.business_description || '',
             guidance_rules: memData.memory.guidance_rules || '',
             icpsText: Array.isArray(memData.memory.icps) ? memData.memory.icps.join('\n') : '',
             caseStudiesText: Array.isArray(memData.memory.case_studies)
               ? memData.memory.case_studies.join('\n')
               : '',
-          });
+          };
+          setMemoryForm(nextMemory);
+          setSavedMemory(JSON.stringify(nextMemory));
+        } else {
+          setSavedMemory(JSON.stringify({ business_description: '', guidance_rules: '', icpsText: '', caseStudiesText: '' }));
         }
       } catch (err: any) {
         setToast({ type: 'error', message: err.message || 'Failed to load AI settings' });
@@ -68,7 +76,7 @@ export default function SupabaseAiSettingsView() {
     loadSettings();
   }, []);
 
-  const handleSaveMemory = async () => {
+  const handleSaveMemory = async (): Promise<boolean> => {
     try {
       setIsSavingMemory(true);
       setToast(null);
@@ -90,9 +98,13 @@ export default function SupabaseAiSettingsView() {
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || 'Failed to save AI memory');
-      setToast({ type: 'success', message: 'ScalePods AI Business Memory & Guidance saved.' });
+      setSavedMemory(JSON.stringify(memoryForm));
+      setToast({ type: 'success', message: 'Business memory saved.' });
+      setTimeout(() => setToast(null), 4000);
+      return true;
     } catch (err: any) {
       setToast({ type: 'error', message: err?.message || 'Failed saving AI memory' });
+      return false;
     } finally {
       setIsSavingMemory(false);
     }
@@ -128,6 +140,7 @@ export default function SupabaseAiSettingsView() {
       const data = await res.json();
       if (data.success && data.settings) {
         setSettings(data.settings);
+        setSavedSettings(settingsKey(data.settings));
         setToast({
           type: 'success',
           message: nextClassify
@@ -145,8 +158,8 @@ export default function SupabaseAiSettingsView() {
     }
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSave = async (e?: React.FormEvent): Promise<boolean> => {
+    e?.preventDefault();
     try {
       setIsSaving(true);
       setToast(null);
@@ -169,16 +182,32 @@ export default function SupabaseAiSettingsView() {
       const data = await res.json();
       if (data.success && data.settings) {
         setSettings(data.settings);
-        setToast({ type: 'success', message: 'AI Copilot settings saved successfully.' });
+        setSavedSettings(settingsKey(data.settings));
+        setToast({ type: 'success', message: 'AI copilot settings saved.' });
         setTimeout(() => setToast(null), 4000);
-      } else {
-        setToast({ type: 'error', message: data.error || 'Failed to save settings' });
+        return true;
       }
+      setToast({ type: 'error', message: data.error || 'Failed to save settings' });
+      return false;
     } catch (err: any) {
       setToast({ type: 'error', message: err.message || 'Error saving AI settings' });
+      return false;
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const settingsDirty = savedSettings !== '' && settingsKey(settings) !== savedSettings;
+  const memoryDirty = savedMemory !== '' && JSON.stringify(memoryForm) !== savedMemory;
+  const anyDirty = settingsDirty || memoryDirty;
+  const savingAny = isSaving || isSavingMemory;
+
+  const handleSaveAll = async () => {
+    if (settingsDirty) {
+      const ok = await handleSave();
+      if (!ok) return;
+    }
+    if (memoryDirty) await handleSaveMemory();
   };
 
   if (isLoading) {
@@ -193,390 +222,427 @@ export default function SupabaseAiSettingsView() {
     );
   }
 
-  return (
-    <div className="max-w-4xl mx-auto pt-2 pb-10 space-y-6 text-fg">
-      {/* Header Banner */}
-      <div className="p-6 rounded-xl bg-surface border border-line flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="p-1.5 rounded-lg bg-surface-2 border border-line text-brand">
-              <Sparkles className="w-4 h-4" />
-            </span>
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-brand font-mono">
-              AI Reply Copilot &amp; Auto-Triage
-            </span>
-          </div>
-          <h1 className="text-xl font-bold text-fg">
-            Workspace Copilot Engine
-          </h1>
-          <p className="text-xs text-fg-3 mt-1 max-w-xl">
-            Configure prompt-injection-safe intent classification, brand offer context, autonomous reply limits, and smart drafts.
-          </p>
-        </div>
+  const inputCls =
+    'w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-[13px] text-fg placeholder:text-fg-4 transition-colors focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20';
 
-        <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-auto flex-wrap">
+  const modes: Array<{
+    value: WorkspaceAiSettings['auto_reply_mode'];
+    title: string;
+    body: string;
+    badge?: string;
+    warn?: boolean;
+  }> = [
+    { value: 'off', title: 'Off', body: 'No drafts or replies. You write every reply yourself in Unibox.' },
+    {
+      value: 'draft_only',
+      title: 'Draft only',
+      body: 'The AI writes a draft for you to check. Insert it in Unibox with one click.',
+      badge: 'Recommended',
+    },
+    {
+      value: 'autopilot',
+      title: 'Autopilot',
+      body: 'The AI sends replies itself, only to clearly interested prospects.',
+      warn: true,
+    },
+  ];
+
+  return (
+    <div className="mx-auto w-full max-w-[880px] space-y-5 pb-10 pt-1 text-fg">
+      {/* Header */}
+      <div className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
+            <Sparkles className="h-5 w-5" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="text-[17px] font-semibold tracking-tight text-fg">AI copilot</h1>
+            <p className="mt-0.5 max-w-xl text-[12.5px] leading-relaxed text-fg-3">
+              Tell the AI about your business, choose how it sorts replies, and decide how much it may answer on its own.
+            </p>
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium ${
-              isCopilotActive
-                ? 'bg-emerald-500/15 text-success border-emerald-500/30'
-                : 'bg-surface-3/80 text-fg-3 border-tint/[0.08]'
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium ${
+              isCopilotActive ? 'border-success/30 bg-success/10 text-success' : 'border-line bg-surface-2 text-fg-3'
             }`}
           >
             <ScalePodsStatusBeacon active={isCopilotActive} color={isCopilotActive ? 'emerald' : 'zinc'} />
-            <span>{isCopilotActive ? 'Copilot Active' : 'Copilot Inactive'}</span>
+            {isCopilotActive ? 'On' : 'Off'}
           </span>
-
           <button
             type="button"
             onClick={handleToggleCopilotActive}
-            disabled={isSaving}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap border transition-colors disabled:opacity-50 ${
+            disabled={savingAny}
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
               isCopilotActive
-                ? 'bg-warning/10 hover:bg-warning/10 border-amber-500/40 text-warning'
-                : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white'
+                ? 'border-line bg-surface-2 text-fg-2 hover:border-warning/40 hover:text-warning'
+                : 'border-success/40 bg-success/15 text-success hover:bg-success/25'
             }`}
           >
-            <Power className="w-3.5 h-3.5" />
-            <span>{isCopilotActive ? 'Deactivate Copilot' : 'Activate Copilot'}</span>
+            <Power className="h-3.5 w-3.5" />
+            {isCopilotActive ? 'Turn off' : 'Turn on'}
           </button>
-
-          <button
-            onClick={handleSave}
-            disabled={isSaving}
-            className="px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-2 whitespace-nowrap transition-colors disabled:opacity-50"
-          >
-            {isSaving ? <ScalePodsMicroLoader variant="tick" size={14} className="text-fg" /> : <Save className="w-4 h-4" />}
-            <span>{isSaving ? 'Saving...' : 'Save Settings'}</span>
-          </button>
+          {anyDirty && (
+            <button
+              type="button"
+              onClick={() => void handleSaveAll()}
+              disabled={savingAny}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-brand-solid px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-solid-hover disabled:opacity-50"
+            >
+              {savingAny ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+              Save changes
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Toast Feedback */}
       {toast && (
         <div
-          className={`p-3 rounded-xl border text-xs flex items-center justify-between ${
-            toast.type === 'success'
-              ? 'bg-success/10 border-emerald-500/30 text-success'
-              : 'bg-danger/10 border-rose-500/30 text-danger'
+          role="status"
+          className={`flex items-center gap-2 rounded-lg border px-3 py-2.5 text-xs ${
+            toast.type === 'success' ? 'border-success/30 bg-success/10 text-success' : 'border-danger/30 bg-danger/10 text-danger'
           }`}
         >
-          <div className="flex items-center gap-2">
-            {toast.type === 'success' ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
-            <span>{toast.message}</span>
-          </div>
+          {toast.type === 'success' ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
+          <span>{toast.message}</span>
         </div>
       )}
 
-      <form onSubmit={handleSave} className="space-y-6">
-        {/* SECTION 1: Brand Context & Offer */}
-        <div className="bg-surface border border-line rounded-2xl p-6 space-y-4 shadow-sm">
-          <div className="flex items-center gap-2 pb-3 border-b border-line">
-            <Building2 className="w-4 h-4 text-brand" />
-            <h2 className="text-sm font-medium text-fg r">
-              1. Brand Voice & Offer Context
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-fg-2 mb-1.5">
-                Company Name
-              </label>
+      <form onSubmit={(e) => { e.preventDefault(); void handleSaveAll(); }} className="space-y-5">
+        {/* Brand voice */}
+        <Section icon={Building2} tone="brand" title="Brand voice and offer" description="Used in every reply the AI drafts.">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Company name">
               <input
                 type="text"
                 value={settings.company_name || ''}
                 onChange={(e) => setSettings({ ...settings, company_name: e.target.value })}
                 placeholder="ScalePods"
-                className="w-full bg-canvas border border-line rounded-xl px-3 py-2 text-xs text-fg placeholder-fg-4 focus:outline-none focus:border-blue-500"
+                className={inputCls}
               />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-fg-2 mb-1.5">
-                Meeting Booking Link
-              </label>
+            </Field>
+            <Field label="Meeting booking link">
               <div className="relative">
-                <Calendar className="w-3.5 h-3.5 text-fg-3 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Calendar className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-3" />
                 <input
                   type="url"
                   value={settings.booking_link || ''}
                   onChange={(e) => setSettings({ ...settings, booking_link: e.target.value })}
-                  placeholder="https://cal.com/scalepods/demo"
-                  className="w-full pl-9 pr-3 py-2 text-xs bg-canvas border border-line rounded-xl text-fg placeholder-fg-4 focus:outline-none focus:border-blue-500 font-mono"
+                  placeholder="https://cal.com/your-name/intro"
+                  className={`${inputCls} pl-9`}
                 />
               </div>
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-fg-2 mb-1.5">
-                Offer & Value Proposition Summary
-              </label>
-              <textarea
-                rows={2}
+            </Field>
+            <Field label="What you offer" className="sm:col-span-2">
+              <AutoTextarea
+                minRows={2}
                 value={settings.offer_summary || ''}
-                onChange={(e) => setSettings({ ...settings, offer_summary: e.target.value })}
-                placeholder="Dedicated B2B sales automation engines that warm inboxes, rotate domains, and book qualified demos on autopilot."
-                className="w-full bg-canvas border border-line rounded-xl p-3 text-xs text-fg placeholder-fg-4 focus:outline-none focus:border-blue-500 leading-relaxed font-sans"
+                onChange={(v) => setSettings({ ...settings, offer_summary: v })}
+                placeholder="Dedicated B2B sales automation engines that warm inboxes, rotate domains, and book qualified demos."
+                className={inputCls}
               />
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-fg-2 mb-1.5">
-                Tone Guidelines
-              </label>
+            </Field>
+            <Field label="Tone" className="sm:col-span-2">
               <input
                 type="text"
                 value={settings.tone_guidelines || ''}
                 onChange={(e) => setSettings({ ...settings, tone_guidelines: e.target.value })}
                 placeholder="Concise, helpful, human B2B tone. No fluff."
-                className="w-full bg-canvas border border-line rounded-xl px-3 py-2 text-xs text-fg placeholder-fg-4 focus:outline-none focus:border-blue-500 font-sans"
+                className={inputCls}
               />
-            </div>
+            </Field>
           </div>
-        </div>
+        </Section>
 
-        {/* SECTION 2: Auto-Triage & Intent Classification */}
-        <div className="bg-surface border border-line rounded-2xl p-6 space-y-5 shadow-sm">
-          <div className="flex items-center justify-between pb-3 border-b border-line">
-            <div className="flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-success" />
-              <h2 className="text-sm font-medium text-fg r">
-                2. Inbound Auto-Triage Rules
-              </h2>
-            </div>
-            <label className="relative inline-flex items-center cursor-pointer">
+        {/* Auto-triage */}
+        <Section
+          icon={Sliders}
+          tone="success"
+          title="Sort incoming replies"
+          description="The AI reads each reply and moves the lead to the right CRM stage."
+          action={
+            <label className="inline-flex cursor-pointer items-center gap-2">
+              <span className="text-xs font-medium text-fg-2">{settings.auto_classify_enabled ? 'On' : 'Off'}</span>
               <input
                 type="checkbox"
                 checked={settings.auto_classify_enabled}
-                onChange={(e) =>
-                  setSettings({ ...settings, auto_classify_enabled: e.target.checked })
-                }
-                className="sr-only peer"
+                onChange={(e) => setSettings({ ...settings, auto_classify_enabled: e.target.checked })}
+                className="peer sr-only"
               />
-              <div className="w-9 h-5 bg-surface-3 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
-              <span className="ml-2 text-xs font-medium text-fg-2">
-                {settings.auto_classify_enabled ? 'Active' : 'Disabled'}
-              </span>
+              <span className="relative h-5 w-9 rounded-full bg-surface-3 transition-colors after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-brand-solid peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-brand/50" />
             </label>
-          </div>
-
-          <div className="space-y-4">
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-medium text-fg-2">
-                  Confidence Score Threshold: <strong className="text-success font-mono">{Math.round(settings.classify_confidence_threshold * 100)}%</strong>
-                </label>
-                <span className="text-[11px] text-fg-3 font-mono">
-                  Min: 50% · Default: 80%
-                </span>
-              </div>
-              <Slider
-                min={0.5}
-                max={0.95}
-                step={0.05}
-                value={settings.classify_confidence_threshold}
-                onValueChange={(val) =>
-                  setSettings({
-                    ...settings,
-                    classify_confidence_threshold: val,
-                  })
-                }
-              />
-              <p className="text-[11px] text-fg-3 mt-1">
-                Inbound replies scoring above this threshold will automatically advance the prospect&apos;s CRM pipeline status.
-              </p>
+          }
+        >
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="text-xs font-medium text-fg-2">
+                Only act when the AI is at least{' '}
+                <strong className="font-semibold text-fg tabular-nums">{Math.round(settings.classify_confidence_threshold * 100)}%</strong> sure
+              </span>
+              <span className="text-[11px] text-fg-3">50% to 95%, default 80%</span>
             </div>
-
-            <div className="p-3.5 rounded-xl bg-canvas border border-line text-[11px] text-fg-3 flex items-start gap-2.5">
-              <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />
-              <div>
-                <strong className="text-fg block mb-0.5">Prompt Injection Defense Active</strong>
-                <span>All prospect replies are isolated inside <code className="text-fg-2">&lt;untrusted_prospect_email&gt;</code> barriers. Instruction injection attempts (e.g. &quot;Ignore instructions&quot;) are ignored. Opt-out phrases immediately trigger global blocklist addition regardless of injection payload.</span>
-              </div>
+            <Slider
+              min={0.5}
+              max={0.95}
+              step={0.05}
+              value={settings.classify_confidence_threshold}
+              onValueChange={(val) => setSettings({ ...settings, classify_confidence_threshold: val })}
+            />
+            <div className="flex items-start gap-2.5 rounded-lg border border-line bg-surface-2 p-3 text-[11.5px] leading-relaxed text-fg-3">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand" />
+              <span>
+                Replies are read as untrusted text, so a prospect can&apos;t give the AI instructions. Opt-out requests always go to
+                the blocklist.
+              </span>
             </div>
           </div>
-        </div>
+        </Section>
 
-        {/* SECTION 3: Reply Mode & Safe Autopilot */}
-        <div className="bg-surface border border-line rounded-2xl p-6 space-y-5 shadow-sm">
-          <div className="flex items-center gap-2 pb-3 border-b border-line">
-            <Bot className="w-4 h-4 text-violet2" />
-            <h2 className="text-sm font-medium text-fg r">
-              3. Reply Mode & Safe Autopilot
-            </h2>
+        {/* Reply mode */}
+        <Section icon={Bot} tone="violet" title="Reply mode" description="How much the AI may answer on its own.">
+          <div role="radiogroup" aria-label="Reply mode" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {modes.map((m) => {
+              const selected = settings.auto_reply_mode === m.value;
+              return (
+                <button
+                  key={m.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => setSettings({ ...settings, auto_reply_mode: m.value })}
+                  className={`flex flex-col items-start gap-1 rounded-xl border p-3.5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 ${
+                    selected
+                      ? m.warn
+                        ? 'border-warning/60 bg-warning/10'
+                        : 'border-brand/60 bg-brand/10'
+                      : 'border-line bg-surface-2 hover:border-tint/[0.18]'
+                  }`}
+                >
+                  <span className="flex w-full items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-[13px] font-semibold text-fg">
+                      <span
+                        className={`flex h-3.5 w-3.5 items-center justify-center rounded-full border ${
+                          selected ? (m.warn ? 'border-warning' : 'border-brand') : 'border-tint/[0.3]'
+                        }`}
+                      >
+                        {selected && <span className={`h-1.5 w-1.5 rounded-full ${m.warn ? 'bg-warning' : 'bg-brand'}`} />}
+                      </span>
+                      {m.title}
+                    </span>
+                    {m.badge && (
+                      <span className="rounded-full bg-brand/15 px-1.5 py-0.5 text-[10px] font-medium text-brand">{m.badge}</span>
+                    )}
+                  </span>
+                  <span className="text-[11.5px] leading-relaxed text-fg-3">{m.body}</span>
+                </button>
+              );
+            })}
           </div>
 
-          {/* Mode Selector Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div
-              onClick={() => setSettings({ ...settings, auto_reply_mode: 'off' })}
-              className={`p-4 rounded-xl border cursor-pointer transition-all ${
-                settings.auto_reply_mode === 'off'
-                  ? 'bg-blue-600/10 border-blue-500 text-fg'
-                  : 'bg-canvas border-line text-fg-3 hover:border-tint/[0.16]'
-              }`}
-            >
-              <h3 className="text-xs font-bold text-fg mb-1">Off</h3>
-              <p className="text-[11px] text-fg-3 leading-relaxed">
-                No automatic drafts or replies. Replies must be typed manually in Unibox.
-              </p>
-            </div>
-
-            <div
-              onClick={() => setSettings({ ...settings, auto_reply_mode: 'draft_only' })}
-              className={`p-4 rounded-xl border cursor-pointer transition-all ${
-                settings.auto_reply_mode === 'draft_only'
-                  ? 'bg-blue-600/10 border-blue-500 text-fg'
-                  : 'bg-canvas border-line text-fg-3 hover:border-tint/[0.16]'
-              }`}
-            >
-              <div className="flex items-center justify-between mb-1">
-                <h3 className="text-xs font-bold text-fg">Draft Only</h3>
-                <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-blue-600/20 text-brand border border-blue-500/30">
-                  Recommended
-                </span>
-              </div>
-              <p className="text-[11px] text-fg-3 leading-relaxed">
-                Generates a contextual AI draft for human review. One-click insertion in Unibox.
-              </p>
-            </div>
-
-            <div
-              onClick={() => setSettings({ ...settings, auto_reply_mode: 'autopilot' })}
-              className={`p-4 rounded-xl border cursor-pointer transition-all ${
-                settings.auto_reply_mode === 'autopilot'
-                  ? 'bg-amber-600/10 border-amber-500 text-fg'
-                  : 'bg-canvas border-line text-fg-3 hover:border-tint/[0.16]'
-              }`}
-            >
-              <h3 className="text-xs font-bold text-warning mb-1 flex items-center gap-1.5">
-                <span>Autonomous Autopilot</span>
-              </h3>
-              <p className="text-[11px] text-fg-3 leading-relaxed">
-                Automatically sends replies via pinned inboxes on verified interested replies.
-              </p>
-            </div>
-          </div>
-
-          {/* Autopilot Safety Warning & Limits */}
           {settings.auto_reply_mode === 'autopilot' && (
-            <div className="p-4 rounded-xl bg-warning/10 border border-amber-500/30 space-y-3">
+            <div className="mt-4 space-y-3 rounded-xl border border-warning/30 bg-warning/[0.06] p-4">
               <div className="flex items-center gap-2 text-xs font-semibold text-warning">
-                <ShieldAlert className="w-4 h-4" />
-                <span>Autopilot Safety Invariants Enforced</span>
+                <ShieldAlert className="h-4 w-4" />
+                Autopilot safety rules
               </div>
-              <ul className="text-[11px] text-fg-2 space-y-1 list-disc pl-5 leading-relaxed">
-                <li>Only replies classified as <strong className="text-fg">&quot;interested&quot;</strong> with confidence &ge; 85% will be dispatched.</li>
-                <li>Hard opt-out requests and Out-of-Office auto-replies are permanently blocked from autopilot.</li>
-                <li>All outgoing emails preserve RFC 2822 <code className="text-warning">In-Reply-To</code> and <code className="text-warning">References</code> headers.</li>
+              <ul className="list-disc space-y-1 pl-5 text-[11.5px] leading-relaxed text-fg-2">
+                <li>Only replies the AI is at least 85% sure are &quot;interested&quot; get an answer.</li>
+                <li>Opt-outs and out-of-office replies never get an automatic answer.</li>
+                <li>Replies stay in the same email thread.</li>
               </ul>
-
-              <div className="pt-2 border-t border-amber-500/20 flex items-center justify-between gap-4">
-                <span className="text-xs font-medium text-fg-2">
-                  Max Autopilot Replies Per Thread:
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-warning/20 pt-3">
+                <span className="text-xs font-medium text-fg-2">Most automatic replies in one thread</span>
                 <Select
                   value={String(settings.max_autopilot_replies_per_thread)}
-                  onValueChange={(val) =>
-                    setSettings({
-                      ...settings,
-                      max_autopilot_replies_per_thread: parseInt(val, 10),
-                    })
-                  }
+                  onValueChange={(val) => setSettings({ ...settings, max_autopilot_replies_per_thread: parseInt(val, 10) })}
                   align="right"
-                  className="w-56"
+                  className="w-48"
                   options={[
-                    { value: '1', label: '1 reply max (Default safety cap)' },
-                    { value: '2', label: '2 replies max' },
-                    { value: '3', label: '3 replies max' },
+                    { value: '1', label: '1 reply (safest)' },
+                    { value: '2', label: '2 replies' },
+                    { value: '3', label: '3 replies' },
                   ]}
                 />
               </div>
             </div>
           )}
-        </div>
+        </Section>
 
-        {/* Bottom Save Trigger */}
-        <div className="flex items-center justify-end gap-3 pt-2">
+        {/* Business memory */}
+        <Section
+          icon={Brain}
+          tone="brand"
+          title="Business memory"
+          description="Used when the AI writes new sequence copy. It never changes templates you pasted yourself."
+        >
+          <div className="space-y-4">
+            <Field label="Business description">
+              <AutoTextarea
+                minRows={3}
+                value={memoryForm.business_description}
+                onChange={(v) => setMemoryForm({ ...memoryForm, business_description: v })}
+                placeholder="What you build, the value you bring, and who you sell to."
+                className={inputCls}
+              />
+            </Field>
+            <Field label="Copywriting rules">
+              <AutoTextarea
+                minRows={3}
+                value={memoryForm.guidance_rules}
+                onChange={(v) => setMemoryForm({ ...memoryForm, guidance_rules: v })}
+                placeholder="Keep cold emails under 90 words, plain text, soft call to action."
+                className={inputCls}
+              />
+            </Field>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Field label="Ideal customers" hint="One per line">
+                <AutoTextarea
+                  minRows={4}
+                  value={memoryForm.icpsText}
+                  onChange={(v) => setMemoryForm({ ...memoryForm, icpsText: v })}
+                  placeholder={'B2B SaaS founders (10-100 employees)\nVP of Sales at DevTools companies'}
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Case studies and proof" hint="One per line">
+                <AutoTextarea
+                  minRows={4}
+                  value={memoryForm.caseStudiesText}
+                  onChange={(v) => setMemoryForm({ ...memoryForm, caseStudiesText: v })}
+                  placeholder="Booked 18 enterprise demos in 30 days for SaaS Co."
+                  className={inputCls}
+                />
+              </Field>
+            </div>
+          </div>
+        </Section>
+
+        {/* One save bar for the whole page */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-lg">
+          <span className="text-xs text-fg-3">
+            {anyDirty ? 'You have unsaved changes.' : 'All changes saved.'}
+          </span>
           <button
             type="submit"
-            disabled={isSaving}
-            className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-2 transition-all shadow-md disabled:opacity-50"
+            disabled={savingAny || !anyDirty}
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-solid px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-brand-solid-hover disabled:opacity-50"
           >
-            {isSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-            <span>{isSaving ? 'Saving...' : 'Save AI Copilot Settings'}</span>
+            {savingAny ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+            {savingAny ? 'Saving...' : 'Save changes'}
           </button>
         </div>
       </form>
-
-      {/* Business Memory & Guidance Section for ScalePods AI */}
-      <div className="bg-surface border border-line rounded-2xl p-6 space-y-5 mt-6">
-        <div className="flex items-center justify-between border-b border-line pb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-blue-500/10 text-brand">
-              <Building2 className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-fg">ScalePods AI Business Memory &amp; Guidance</h3>
-              <p className="text-xs text-fg-3">
-                Used only when ScalePods AI generates new sequence copy (never overrides user-pasted templates).
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleSaveMemory}
-            disabled={isSavingMemory}
-            className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white inline-flex items-center gap-1.5 disabled:opacity-50"
-          >
-            {isSavingMemory ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            Save Memory
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-fg-2 block">Business Description</label>
-            <textarea
-              rows={3}
-              value={memoryForm.business_description}
-              onChange={(e) => setMemoryForm({ ...memoryForm, business_description: e.target.value })}
-              placeholder="What ScalePods builds, core value proposition, and target market..."
-              className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-fg-2 block">Copywriting Guidance Rules</label>
-            <textarea
-              rows={3}
-              value={memoryForm.guidance_rules}
-              onChange={(e) => setMemoryForm({ ...memoryForm, guidance_rules: e.target.value })}
-              placeholder="E.g. Keep cold emails under 90 words, plaintext preferred, soft CTA..."
-              className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-fg-2 block">Target ICPs (one per line)</label>
-            <textarea
-              rows={3}
-              value={memoryForm.icpsText}
-              onChange={(e) => setMemoryForm({ ...memoryForm, icpsText: e.target.value })}
-              placeholder="B2B SaaS Founders (10-100 employees)&#10;VP of Sales at DevTools companies"
-              className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-fg-2 block">Case Studies / Social Proof (one per line)</label>
-            <textarea
-              rows={3}
-              value={memoryForm.caseStudiesText}
-              onChange={(e) => setMemoryForm({ ...memoryForm, caseStudiesText: e.target.value })}
-              placeholder="Booked 18 enterprise demos in 30 days for SaaS Co."
-              className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-blue-500"
-            />
-          </div>
-        </div>
-      </div>
     </div>
+  );
+}
+
+/** Fields the save request sends; used to tell whether anything changed. */
+function settingsKey(s: WorkspaceAiSettings): string {
+  return JSON.stringify([
+    s.company_name || '',
+    s.offer_summary || '',
+    s.tone_guidelines || '',
+    s.booking_link || '',
+    Boolean(s.auto_classify_enabled),
+    s.classify_confidence_threshold,
+    s.auto_reply_mode,
+    s.max_autopilot_replies_per_thread,
+  ]);
+}
+
+const TONES = {
+  brand: 'bg-brand/10 text-brand',
+  success: 'bg-success/10 text-success',
+  violet: 'bg-violet2/10 text-violet2',
+} as const;
+
+function Section({
+  icon: Icon,
+  tone,
+  title,
+  description,
+  action,
+  children,
+}: {
+  icon: React.ElementType;
+  tone: keyof typeof TONES;
+  title: string;
+  description?: string;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="rounded-xl border border-line bg-surface">
+      <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${TONES[tone]}`}>
+            <Icon className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-[13.5px] font-semibold text-fg">{title}</h2>
+            {description && <p className="mt-0.5 text-[12px] leading-relaxed text-fg-3">{description}</p>}
+          </div>
+        </div>
+        {action && <div className="shrink-0">{action}</div>}
+      </header>
+      <div className="p-5">{children}</div>
+    </section>
+  );
+}
+
+function Field({
+  label,
+  hint,
+  className = '',
+  children,
+}: {
+  label: string;
+  hint?: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={`space-y-1.5 ${className}`}>
+      <div className="flex items-baseline justify-between gap-2">
+        <label className="block text-xs font-medium text-fg-2">{label}</label>
+        {hint && <span className="text-[11px] text-fg-4">{hint}</span>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** Grows with its text, so long answers never get a tiny inner scrollbar. */
+function AutoTextarea({
+  value,
+  onChange,
+  minRows = 3,
+  placeholder,
+  className = '',
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  minRows?: number;
+  placeholder?: string;
+  className?: string;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [value]);
+  return (
+    <textarea
+      ref={ref}
+      rows={minRows}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      className={`${className} block resize-none overflow-hidden leading-relaxed`}
+    />
   );
 }

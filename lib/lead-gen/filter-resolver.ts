@@ -1,3 +1,12 @@
+import {
+  parseFundingStages,
+  parseRevenueRange,
+  toApolloRevenueRange,
+  toHunterFundingSeries,
+  toPdlRevenueRanges,
+  toProspeoFundingStages,
+  toProspeoRevenue,
+} from '@/lib/lead-gen/revenue-funding';
 import { resolveHunterIndustriesSync } from '@/lib/lead-gen/hunter-taxonomy';
 import { mapLocationToCountryCode } from '@/lib/lead-gen/taxonomy';
 import type {
@@ -158,6 +167,11 @@ export function normalizeRevealMode(raw?: LeadGenFilters): RevealMode {
 /**
  * Pure deterministic normalizer applied to both manual form inputs and AI-generated filters.
  */
+/** Highest "Find more" batch we allow, to keep spend bounded. */
+export const MAX_SEARCH_PAGE = 50;
+/** Providers whose search can skip ahead to a later batch. */
+export const PAGEABLE_PROVIDERS: readonly string[] = ['apollo', 'prospeo', 'mock'];
+
 export function sanitizeIcpFilters(raw: Partial<LeadGenFilters>): CanonicalIcpFilters {
   const titles = splitAndNormalizeList(raw.titles);
   const excludeTitles = splitAndNormalizeList(raw.excludeTitles);
@@ -189,6 +203,9 @@ export function sanitizeIcpFilters(raw: Partial<LeadGenFilters>): CanonicalIcpFi
 
   const rawLimit = Number(raw.limit ?? 5);
   const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, Math.floor(rawLimit))) : 5;
+  const rawPage = Number(raw.page ?? 1);
+  const page = Number.isFinite(rawPage) ? Math.min(MAX_SEARCH_PAGE, Math.max(1, Math.floor(rawPage))) : 1;
+  const pdlScrollToken = page > 1 ? cleanPdlScrollToken(raw.pdlScrollToken) : undefined;
 
   const yearMin =
     typeof raw.yearFoundedMin === 'number' && raw.yearFoundedMin >= 1800 && raw.yearFoundedMin <= 2100
@@ -222,7 +239,16 @@ export function sanitizeIcpFilters(raw: Partial<LeadGenFilters>): CanonicalIcpFi
     hasPhone: raw.hasPhone,
     revealMode,
     limit,
+    ...(page > 1 ? { page } : {}),
+    ...(pdlScrollToken ? { pdlScrollToken } : {}),
   };
+}
+
+/** PDL's next-batch bookmark: an opaque token; kept only when it looks like one. */
+export function cleanPdlScrollToken(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const t = raw.trim();
+  return t && t.length <= 2000 && /^[A-Za-z0-9_\-=+/.:]+$/.test(t) ? t : undefined;
 }
 
 export function mapCompanySizeToApolloRange(size?: string): string[] | undefined {
@@ -239,9 +265,10 @@ export function toApolloSearchPayload(filters: CanonicalIcpFilters): Record<stri
   const emailStatuses = filters.emailStatus?.map((s) =>
     s === 'likely_to_engage' ? 'likely to engage' : s
   );
+  const revenueRange = toApolloRevenueRange(parseRevenueRange(filters.revenueRange));
 
   return {
-    page: 1,
+    page: Math.max(1, filters.page ?? 1),
     per_page: Math.min(Math.max(1, filters.limit), 100),
     ...(filters.titles.length > 0 ? { person_titles: filters.titles } : {}),
     ...(filters.excludeTitles?.length ? { person_not_titles: filters.excludeTitles } : {}),
@@ -253,6 +280,7 @@ export function toApolloSearchPayload(filters: CanonicalIcpFilters): Record<stri
     ...(filters.companyDomains?.length ? { q_organization_domains_list: filters.companyDomains } : {}),
     ...(employeeRanges ? { organization_num_employees_ranges: employeeRanges } : {}),
     ...(emailStatuses?.length ? { contact_email_status: emailStatuses } : {}),
+    ...(revenueRange ? { revenue_range: revenueRange } : {}),
   };
 }
 
@@ -276,8 +304,10 @@ export function toHunterDiscoverPayload(
   filters: CanonicalIcpFilters,
   taxonomyMap?: Map<string, string>
 ): Record<string, any> {
+  const discoverLimit = Math.min(Math.max(filters.limit, 10), 100);
   const body: Record<string, any> = {
-    limit: Math.min(Math.max(filters.limit, 10), 100),
+    limit: discoverLimit,
+    ...((filters.page ?? 1) > 1 ? { offset: ((filters.page as number) - 1) * discoverLimit } : {}),
   };
 
   const resolvedIndustries = resolveHunterIndustriesSync(filters.industries, taxonomyMap);
@@ -312,6 +342,11 @@ export function toHunterDiscoverPayload(
 
   if (filters.technologies?.length) {
     body.technology = { include: filters.technologies, match: 'any' };
+  }
+
+  const fundingSeries = toHunterFundingSeries(parseFundingStages(filters.fundingStage).stages);
+  if (fundingSeries.length > 0) {
+    body.funding = { series: fundingSeries };
   }
 
   if (filters.yearFoundedMin || filters.yearFoundedMax) {
@@ -477,10 +512,144 @@ export function toPdlSqlQuery(filters: CanonicalIcpFilters): string {
     conditions.push(`(${domOrs.join(' OR ')})`);
   }
 
+  const pdlRevenue = toPdlRevenueRanges(parseRevenueRange(filters.revenueRange));
+  if (pdlRevenue?.length) {
+    const list = pdlRevenue.map((r) => `'${escapeSqlString(r)}'`).join(', ');
+    conditions.push(`job_company_inferred_revenue IN (${list})`);
+  }
+
   if (filters.revealMode === 'email_only' || filters.revealMode === 'email_and_phone') {
     conditions.push('work_email IS NOT NULL');
   }
 
   const whereClause = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '';
   return `SELECT * FROM person${whereClause}`;
+}
+
+// ─── Prospeo ──────────────────────────────────────────────────────────────────
+// Docs: https://prospeo.io/api-docs/filters-documentation
+
+const PROSPEO_SENIORITY: Record<SeniorityLevel, string> = {
+  owner: 'Founder/Owner',
+  founder: 'Founder/Owner',
+  c_suite: 'C-Suite',
+  vp: 'Vice President',
+  director: 'Director',
+  manager: 'Manager',
+  senior: 'Senior',
+};
+
+const PROSPEO_HEADCOUNT: Record<string, string[]> = {
+  '1-10': ['1-10'],
+  '11-50': ['11-20', '21-50'],
+  '51-200': ['51-100', '101-200'],
+  '201-500': ['201-500'],
+  '501-1000': ['501-1000'],
+  '1001-5000': ['1001-2000', '2001-5000'],
+  '5001+': ['5001-10000', '10000+'],
+};
+
+const PROSPEO_COMPANY_STATUS: Partial<Record<CanonicalCompanyType, string>> = {
+  private: 'Private',
+  public: 'Public',
+  non_profit: 'Non Profit',
+};
+
+export interface ProspeoPayloadOptions {
+  /** Location strings already resolved to Prospeo's own suggestion values. */
+  personLocations?: string[];
+  companyLocations?: string[];
+  /** Leave out filters that need a paid Prospeo plan (technology, etc.). */
+  basicOnly?: boolean;
+}
+
+/**
+ * Maps canonical ICP filters to Prospeo /search-person `filters`.
+ * Industries go in as company keywords (Prospeo's industry list uses its own exact names),
+ * which matches how the Apollo mapping treats them.
+ */
+export function toProspeoSearchFilters(
+  filters: CanonicalIcpFilters,
+  options: ProspeoPayloadOptions = {}
+): Record<string, any> {
+  const out: Record<string, any> = {};
+  const uniq = (xs: string[]) => Array.from(new Set(xs.map((x) => x.trim()).filter(Boolean)));
+
+  const titles = uniq(filters.titles || []);
+  const excludeTitles = uniq(filters.excludeTitles || []);
+  if (titles.length || excludeTitles.length) {
+    out.person_job_title = {
+      ...(titles.length ? { include: titles.slice(0, 100) } : {}),
+      ...(excludeTitles.length ? { exclude: excludeTitles.slice(0, 100) } : {}),
+      match_mode: 'CONTAINS',
+    };
+  }
+
+  const seniorities = uniq((filters.seniorities || []).map((s) => PROSPEO_SENIORITY[s]).filter(Boolean));
+  if (seniorities.length) out.person_seniority = { include: seniorities };
+
+  const personLocs = uniq(options.personLocations ?? []);
+  if (personLocs.length) out.person_location_search = { include: personLocs.slice(0, 100) };
+  const companyLocs = uniq(options.companyLocations ?? []);
+  if (companyLocs.length) out.company_location_search = { include: companyLocs.slice(0, 100) };
+
+  const keywords = uniq([...(filters.keywords || []), ...(filters.industries || [])]);
+  const excludeKeywords = uniq(filters.excludeKeywords || []);
+  if (keywords.length || excludeKeywords.length) {
+    out.company_keywords = {
+      ...(keywords.length ? { include: keywords.slice(0, 100) } : {}),
+      ...(excludeKeywords.length ? { exclude: excludeKeywords.slice(0, 100) } : {}),
+    };
+  }
+
+  const names = uniq(filters.companyNames || []);
+  const websites = uniq(filters.companyDomains || []);
+  if (names.length || websites.length) {
+    out.company = {
+      ...(names.length ? { names: { include: names.slice(0, 500) } } : {}),
+      ...(websites.length ? { websites: { include: websites.slice(0, 500) } } : {}),
+    };
+  }
+
+  const headcount = filters.companySize ? PROSPEO_HEADCOUNT[filters.companySize] : undefined;
+  if (headcount) out.company_headcount_range = headcount;
+
+  const status = filters.companyType ? PROSPEO_COMPANY_STATUS[filters.companyType] : undefined;
+  if (status) out.company_type = { status };
+
+  if (filters.yearFoundedMin || filters.yearFoundedMax) {
+    out.company_founded = {
+      ...(filters.yearFoundedMin ? { min: filters.yearFoundedMin } : {}),
+      ...(filters.yearFoundedMax ? { max: filters.yearFoundedMax } : {}),
+      include_unknown_founded: false,
+    };
+  }
+
+  if (!options.basicOnly) {
+    const tech = uniq(filters.technologies || []);
+    if (tech.length) out.company_technology = { include: tech.slice(0, 100) };
+
+    // Revenue and funding need Prospeo's Starter plan; a basic retry leaves them out.
+    const revenue = toProspeoRevenue(parseRevenueRange(filters.revenueRange));
+    if (revenue) out.company_revenue = revenue;
+    const stages = toProspeoFundingStages(parseFundingStages(filters.fundingStage).stages);
+    if (stages.length) out.company_funding = { stage: stages };
+  }
+
+  return out;
+}
+
+/** Prospeo rejects searches made only of exclude filters. */
+export function prospeoFiltersHaveInclude(filters: Record<string, any>): boolean {
+  return Object.values(filters).some((value) => {
+    if (Array.isArray(value)) return value.length > 0;
+    if (!value || typeof value !== 'object') return false;
+    if (Array.isArray(value.include) && value.include.length > 0) return true;
+    if (typeof value.status === 'string') return true;
+    if (Array.isArray(value.stage) && value.stage.length > 0) return true;
+    if (value.min !== undefined || value.max !== undefined) return true;
+    return Object.values(value).some(
+      (inner: any) => inner && typeof inner === 'object' && Array.isArray(inner.include) && inner.include.length > 0
+    );
+  });
 }

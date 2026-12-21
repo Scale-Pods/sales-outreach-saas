@@ -1,0 +1,125 @@
+import { z } from "zod";
+import { HttpError, handle } from "@/lib/platform/api";
+import { db, eq } from "@/lib/supabase/admin";
+import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
+import { activeConnectionWithToken } from "@/lib/whatsapp/connections";
+import { submitBuiltTemplate } from "@/lib/whatsapp/template-builder";
+import { saveTemplates } from "@/lib/whatsapp/connect";
+import {
+    SALES_TEMPLATE_PREFIX,
+    createCustomWhatsAppTemplate,
+    fetchWabaTemplateStatuses,
+    provisionWhatsAppTemplates,
+    validateCustomTemplateInput,
+} from "@/lib/whatsapp/templates";
+
+/**
+ * Sales templates on the connected WABA. Template approvals go to the shared Meta app's main webhook
+ * (the HR app's), so this app reads their status from Meta instead.
+ *   GET ?refresh=1                → stored list; refresh=1 reads Meta first
+ *   POST { action: "provision" }  → creates any missing default sales templates
+ *   POST { name, category, language, bodyText, exampleValues } → a custom template (name gets "sales_")
+ */
+export const dynamic = "force-dynamic";
+
+async function connWithToken(workspaceId: string) {
+    const found = await activeConnectionWithToken(workspaceId);
+    if (!found) throw new HttpError(409, "Connect a WhatsApp number first, or connect it again if its login can't be read.");
+    return found;
+}
+
+const list = (workspaceId: string) =>
+    db.get<any[]>(`whatsapp_templates?workspace_id=${eq(workspaceId)}&select=*&order=name.asc`).then((rows) =>
+        rows.map((r) => ({
+            id: r.id,
+            name: r.name,
+            language: r.language,
+            category: r.category,
+            status: r.status,
+            rejected_reason: r.rejected_reason,
+            is_custom: r.is_custom,
+            body_text: r.body_text,
+            header_format: r.header_format ?? null,
+            components: r.components ?? null,
+            synced_at: r.synced_at,
+        })),
+    );
+
+export const GET = handle(async (req) => {
+    const s = await requireWhatsAppAccess();
+    if (new URL(req.url).searchParams.get("refresh")) {
+        const { conn, token } = await connWithToken(s.workspaceId);
+        const live = await fetchWabaTemplateStatuses({ wabaId: conn.waba_id, accessToken: token });
+        await saveTemplates(s.workspaceId, conn.id, live.templates);
+    }
+    return { templates: await list(s.workspaceId) };
+});
+
+const Custom = z.object({
+    name: z.string().min(3).max(60),
+    category: z.enum(["MARKETING", "UTILITY"]),
+    language: z.string().min(2).max(10).default("en"),
+    bodyText: z.string().min(1).max(1024),
+    exampleValues: z.array(z.string()).max(10).default([]),
+});
+
+const Button = z.discriminatedUnion("type", [
+    z.object({ type: z.literal("QUICK_REPLY"), text: z.string().max(25) }),
+    z.object({ type: z.literal("URL"), text: z.string().max(25), url: z.string().max(2000) }),
+    z.object({ type: z.literal("PHONE_NUMBER"), text: z.string().max(25), phone_number: z.string().max(20) }),
+]);
+const Built = z.object({
+    builder: z.literal(true),
+    name: z.string().min(1).max(60),
+    category: z.enum(["MARKETING", "UTILITY"]),
+    language: z.string().min(2).max(10).default("en"),
+    headerFormat: z.enum(["NONE", "TEXT", "IMAGE", "VIDEO", "DOCUMENT"]).default("NONE"),
+    headerText: z.string().max(60).optional(),
+    headerMedia: z.object({ handle: z.string().min(1), path: z.string().min(1), mime: z.string().min(1) }).nullable().optional(),
+    body: z.string().min(1).max(1024),
+    samples: z.array(z.string().max(1000)).max(20).default([]),
+    footer: z.string().max(60).optional(),
+    buttons: z.array(Button).max(10).default([]),
+});
+
+export const POST = handle(async (req) => {
+    const s = await requireWhatsAppAccess({ admin: true });
+    const { conn, token } = await connWithToken(s.workspaceId);
+    const body = await req.json().catch(() => null);
+    if (body?.builder === true) {
+        const parsed = Built.safeParse(body);
+        if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Check the template.");
+        const d = parsed.data;
+        let name = d.name.toLowerCase().replace(/[^a-z0-9_]/g, "_");
+        if (!name.startsWith(SALES_TEMPLATE_PREFIX)) name = SALES_TEMPLATE_PREFIX + name;
+        if (d.headerMedia && !d.headerMedia.path.startsWith(`${s.workspaceId}/`)) throw new HttpError(400, "Upload the header file again.");
+        const draft = { ...d, name, headerMediaHandle: d.headerMedia?.handle ?? null };
+        const out = await submitBuiltTemplate({ wabaId: conn.waba_id, token, draft });
+        await saveTemplates(s.workspaceId, conn.id, {
+            [name]: { name, language: d.language, status: out.status as any, category: out.category, meta_id: out.metaId ?? undefined, is_custom: true, body_text: d.body, updated_at: new Date().toISOString() },
+        });
+        await db
+            .update(`whatsapp_templates?connection_id=${eq(conn.id)}&name=${eq(name)}&language=${eq(d.language)}`, {
+                components: out.components,
+                header_format: d.headerFormat,
+                header_media_path: d.headerMedia?.path ?? null,
+                header_media_mime: d.headerMedia?.mime ?? null,
+            })
+            .catch(() => undefined); // before the template-builder migration runs, the layout isn't stored
+        return { template: { name, status: out.status }, templates: await list(s.workspaceId) };
+    }
+    if (body?.action === "provision") {
+        const out = await provisionWhatsAppTemplates({ wabaId: conn.waba_id, accessToken: token });
+        await saveTemplates(s.workspaceId, conn.id, out.templates);
+        return { created: out.created_count, templates: await list(s.workspaceId) };
+    }
+    const parsed = Custom.safeParse(body);
+    if (!parsed.success) throw new HttpError(400, "Name, category and body are required.");
+    const input = { ...parsed.data, name: parsed.data.name.toLowerCase().replace(/[^a-z0-9_]/g, "_") };
+    if (!input.name.startsWith(SALES_TEMPLATE_PREFIX)) input.name = SALES_TEMPLATE_PREFIX + input.name;
+    const invalid = validateCustomTemplateInput(input);
+    if (invalid) throw new HttpError(400, invalid);
+    const created = await createCustomWhatsAppTemplate({ wabaId: conn.waba_id, accessToken: token, input });
+    await saveTemplates(s.workspaceId, conn.id, { [input.name]: { ...created, is_custom: true } });
+    return { template: created, templates: await list(s.workspaceId) };
+});

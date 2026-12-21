@@ -1,4 +1,4 @@
-export type LeadGenProviderId = 'mock' | 'apollo' | 'hunter' | 'pdl';
+export type LeadGenProviderId = 'mock' | 'apollo' | 'hunter' | 'pdl' | 'prospeo';
 
 export type EnrichPreference = 'preview_only' | 'email_only' | 'phone_only' | 'email_and_phone';
 export type RevealMode = 'preview' | 'email_only' | 'phone_only' | 'email_and_phone';
@@ -50,6 +50,10 @@ export interface CanonicalIcpFilters {
   hasPhone?: boolean;
   revealMode: RevealMode;
   limit: number;
+  /** 1-based batch number for "Find more"; batch N skips the first (N-1) x limit results. */
+  page?: number;
+  /** People Data Labs pages with a bookmark from the previous batch, not a page number. */
+  pdlScrollToken?: string;
 }
 
 export interface LeadGenFilters {
@@ -75,6 +79,8 @@ export interface LeadGenFilters {
   hasPhone?: boolean;
   revealMode?: RevealMode;
   limit: number;
+  page?: number;
+  pdlScrollToken?: string;
 
   // Backward-compatible aliases
   locations?: string[] | string;
@@ -102,6 +108,7 @@ export type LeadAccessTier =
   | 'hunter_preview'
   | 'pdl_starter_masked'
   | 'pdl_unlocked'
+  | 'prospeo_preview'
   | 'enriched';
 
 export interface LeadPhoneEntry {
@@ -217,6 +224,12 @@ export type ProviderRunStatus =
   | 'error'
   | 'skipped';
 
+/** A provider's match count as a whole number, or null when it is missing or not a number. */
+export function readProviderTotal(value: unknown): number | null {
+  const n = typeof value === 'string' ? Number(value) : value;
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+}
+
 export interface ProviderSearchResult {
   leads: NormalizedLead[];
   rawStatus: number;
@@ -224,6 +237,10 @@ export interface ProviderSearchResult {
   quotaExceeded?: boolean;
   error?: string;
   adaptationNote?: string;
+  /** Bookmark for the next batch, for providers that page that way (PDL). */
+  nextCursor?: string | null;
+  /** How many people the provider says match these filters (its own estimate), when it says. */
+  totalAvailable?: number | null;
 }
 
 export interface LeadGenProvider {
@@ -241,6 +258,8 @@ export interface ProviderRunTelemetry {
   status: ProviderRunStatus;
   error_message?: string | null;
   adaptation_note?: string | null;
+  /** The provider's own count of people matching the filters, when it gives one. */
+  total_available?: number | null;
 }
 
 export interface PreviewLinksBundle {
@@ -261,7 +280,8 @@ export interface PreviewLinksBundle {
 export interface WaterfallDiscoveryResult {
   job_id: string;
   persisted: boolean;
-  status: 'completed' | 'partial' | 'failed';
+  /** stopped: the user pressed Stop before the target was reached. */
+  status: 'completed' | 'partial' | 'failed' | 'stopped';
   target_count: number;
   leads_found: number;
   duplicates_skipped: number;
@@ -269,4 +289,6 @@ export interface WaterfallDiscoveryResult {
   provider_runs: ProviderRunTelemetry[];
   sanitized_filters?: CanonicalIcpFilters;
   preview_links?: PreviewLinksBundle;
+  /** Bookmarks for "Find more", by provider (only PDL uses one). */
+  next_cursors?: { pdl?: string | null };
 }

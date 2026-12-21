@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { fetchAllRows } from '@/lib/email/chunked-supabase';
 import { createAdminClient } from './supabase/admin';
 import { getZonedParts } from './scheduling';
 import {
@@ -102,7 +103,7 @@ export const SCALEPODS_UI_MAP = [
   },
   {
     feature: 'Master Leads CRM, Reusable Lists & DNC Blocklist',
-    path: 'Master Leads sidebar view (or Blocklist / DNC sidebar view)',
+    path: 'Master Leads sidebar view (or Settings > Blocklist)',
     viewTab: 'leads',
   },
   {
@@ -377,7 +378,16 @@ export async function runElevenPointDiagnostics(
   ] = await Promise.all([
     admin.from('campaign_steps').select('*').eq('campaign_id', campaignId).order('step_order', { ascending: true }),
     admin.from('campaign_accounts').select('email_account_id, email_accounts(*)').eq('campaign_id', campaignId),
-    admin.from('campaign_leads').select('id, status, next_send_at, leads(esp_type)').eq('campaign_id', campaignId),
+    // Every enrolment, not the first 1,000, so counts and checks are right on big campaigns.
+    fetchAllRows<any>(
+      () =>
+        admin
+          .from('campaign_leads')
+          .select('id, status, next_send_at, leads(esp_type)')
+          .eq('campaign_id', campaignId)
+          .eq('workspace_id', workspaceId),
+      { maxRows: 200_000 }
+    ).then((r) => ({ data: r.rows })),
     getWorkspaceQuota(workspaceId),
   ]);
 
@@ -2046,7 +2056,7 @@ export async function runAiOpsTurn(params: {
     activeStepsRes,
     activeSubseqRes,
   ] = await Promise.all([
-    routeCopilotIntent(params.message, tabHint).catch(() => ({
+    routeCopilotIntent(params.message, tabHint, params.workspaceId).catch(() => ({
       intent_domain: 'campaign_ops' as CopilotIntentDomain,
       confidence: 0.7,
       model: 'heuristic' as DecisionModelUsed,

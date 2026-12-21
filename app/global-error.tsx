@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { reportClientError } from "@/lib/email/client-telemetry";
+import { reloadOnceForStaleBuild, reportClientError } from "@/lib/email/client-telemetry";
 
 /**
  * Last resort: the root layout itself failed, so no app styles or components can be trusted here.
@@ -11,6 +11,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
     useEffect(() => {
         console.error("[global error]", error);
         reportClientError(error, { boundary: "app/global-error.tsx", errorCode: "GLOBAL_ERROR_BOUNDARY" });
+        reloadOnceForStaleBuild(error); // an old tab after a deploy: one fresh load fixes it
     }, [error]);
     const btn = { padding: "10px 18px", borderRadius: 10, fontSize: 14, fontWeight: 600, cursor: "pointer", textDecoration: "none", display: "inline-block" } as const;
     return (

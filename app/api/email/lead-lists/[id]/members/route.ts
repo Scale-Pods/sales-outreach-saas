@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
-import { getActiveWorkspace } from '@/lib/email/workspace';
+import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +16,7 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const workspace = await getActiveWorkspace(supabase, user);
+    const workspace = await getActiveWorkspace(supabase, user, request);
     const { data: list } = await supabase
       .from('lead_lists')
       .select('id')
@@ -29,12 +29,37 @@ export async function POST(
     }
 
     const body = await request.json();
-    const leadIds = Array.isArray(body.leadIds)
-      ? body.leadIds.map((x: any) => String(x)).filter(Boolean)
+    const requestedIds: string[] = Array.isArray(body.leadIds)
+      ? Array.from(new Set<string>(body.leadIds.map((x: any) => String(x)).filter(Boolean)))
       : [];
 
-    if (leadIds.length === 0) {
+    if (requestedIds.length === 0) {
       return NextResponse.json({ success: false, error: 'leadIds array is required' }, { status: 400 });
+    }
+    if (requestedIds.length > 5000) {
+      return NextResponse.json(
+        { success: false, error: 'Add at most 5,000 leads per request.' },
+        { status: 400 }
+      );
+    }
+
+    // Only add leads that belong to this workspace.
+    const leadIds: string[] = [];
+    for (let i = 0; i < requestedIds.length; i += 500) {
+      const chunk = requestedIds.slice(i, i + 500);
+      const { data: owned, error: ownErr } = await supabase
+        .from('leads')
+        .select('id')
+        .eq('workspace_id', workspace.id)
+        .in('id', chunk);
+      if (ownErr) {
+        return safeApiError(ownErr, { service: 'lead-lists:[id]:members', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+      }
+      for (const row of owned || []) leadIds.push(String(row.id));
+    }
+
+    if (leadIds.length === 0) {
+      return NextResponse.json({ success: false, error: 'None of these leads are in this workspace.' }, { status: 400 });
     }
 
     const { error } = await supabase.from('lead_list_members').upsert(
@@ -48,6 +73,8 @@ export async function POST(
 
     return NextResponse.json({ success: true, added: leadIds.length });
   } catch (err: any) {
+    const wsResponse = handleWorkspaceError(err);
+    if (wsResponse) return wsResponse;
     return safeApiError(err, { service: 'lead-lists:[id]:members', action: 'handler_error', fallbackMessage: 'Failed to add leads to list', request });
   }
 }

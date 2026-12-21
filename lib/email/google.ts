@@ -1,4 +1,6 @@
 import { google } from 'googleapis';
+import nodemailer from 'nodemailer';
+import { htmlToPlainText } from './html-to-text';
 import { InternalAccountRecord, InboxMessageSummary, ThreadDetail, ThreadMessageItem, MailboxProfile } from './types';
 import { resolveGoogleRedirectUri } from './config';
 import type { OriginRequestLike } from './app-url';
@@ -62,7 +64,7 @@ export function getAuthenticatedGmailClient(account: InternalAccountRecord) {
   return { gmail, oauth2Client };
 }
 
-export function encodeMimeEmail({
+export async function encodeMimeEmail({
   fromName,
   fromEmail,
   to,
@@ -86,45 +88,31 @@ export function encodeMimeEmail({
   listUnsubscribe?: string;
   listUnsubscribePost?: string;
   replyTo?: string;
-}): string {
-  const cleanSubject = subject.replace(/[\r\n]+/g, ' ');
-  const cleanTo = to.trim();
-  const fromHeader = fromName
-    ? `"${fromName.replace(/["\r\n]/g, '')}" <${fromEmail}>`
-    : fromEmail;
-  const contentType = isHtml ? 'text/html; charset="UTF-8"' : 'text/plain; charset="UTF-8"';
+}): Promise<string> {
+  // Build the message with nodemailer's composer (stream transport, nothing is sent):
+  // proper multipart/alternative (text + html), UTF-8 safe transfer encodings and
+  // CR/LF-safe headers. Gmail's API then takes the raw RFC 2822 bytes.
+  const composer = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' });
+  const headers: Record<string, string> = {};
+  if (listUnsubscribe) headers['List-Unsubscribe'] = listUnsubscribe.replace(/[\r\n]+/g, ' ');
+  if (listUnsubscribePost) headers['List-Unsubscribe-Post'] = listUnsubscribePost.replace(/[\r\n]+/g, ' ');
 
-  const messageLines = [
-    `From: ${fromHeader}`,
-    `To: ${cleanTo}`,
-    `Subject: =?UTF-8?B?${Buffer.from(cleanSubject, 'utf-8').toString('base64')}?=`,
-    `Date: ${new Date().toUTCString()}`,
-    `MIME-Version: 1.0`,
-    `Content-Type: ${contentType}`,
-    `Content-Transfer-Encoding: 7bit`,
-  ];
+  const info = await composer.sendMail({
+    from: fromName
+      ? { name: fromName.replace(/["\r\n]/g, ''), address: fromEmail }
+      : fromEmail,
+    to: to.trim(),
+    subject: subject.replace(/[\r\n]+/g, ' '),
+    replyTo: replyTo && replyTo.trim() ? replyTo.replace(/[\r\n]/g, '').trim() : undefined,
+    inReplyTo: inReplyTo ? inReplyTo.replace(/[\r\n]+/g, ' ') : undefined,
+    references: references ? references.replace(/[\r\n]+/g, ' ') : undefined,
+    html: isHtml ? body : undefined,
+    text: isHtml ? htmlToPlainText(body) : body,
+    headers: Object.keys(headers).length > 0 ? headers : undefined,
+  });
 
-  if (replyTo && replyTo.trim()) {
-    messageLines.push(`Reply-To: ${replyTo.replace(/[\r\n]/g, '').trim()}`);
-  }
-  if (inReplyTo) {
-    messageLines.push(`In-Reply-To: ${inReplyTo}`);
-  }
-  if (references) {
-    messageLines.push(`References: ${references}`);
-  }
-  if (listUnsubscribe) {
-    messageLines.push(`List-Unsubscribe: ${listUnsubscribe}`);
-  }
-  if (listUnsubscribePost) {
-    messageLines.push(`List-Unsubscribe-Post: ${listUnsubscribePost}`);
-  }
-
-  messageLines.push(``);
-  messageLines.push(body);
-
-  const raw = messageLines.join('\r\n');
-  return Buffer.from(raw)
+  const raw = info.message as Buffer;
+  return raw
     .toString('base64')
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
@@ -157,7 +145,7 @@ export async function sendEmailViaGmail({
   replyTo?: string | null;
 }) {
   const { gmail } = getAuthenticatedGmailClient(account);
-  const rawMessage = encodeMimeEmail({
+  const rawMessage = await encodeMimeEmail({
     fromName: account.name,
     fromEmail: account.email,
     to,
@@ -401,7 +389,7 @@ export async function sendThreadReply({
 
   const normalizedSubject = subject.toLowerCase().startsWith('re:') ? subject : `Re: ${subject}`;
 
-  const rawMessage = encodeMimeEmail({
+  const rawMessage = await encodeMimeEmail({
     fromName: account.name,
     fromEmail: account.email,
     to,

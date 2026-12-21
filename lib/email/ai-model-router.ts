@@ -1,4 +1,5 @@
 import { recordLlm } from '@/lib/platform/llm-usage';
+import { isWorkspaceOverAiBudget } from './ai-budget';
 /**
  * Multi-Provider AI Operations Model Router (Slice 25C)
  *
@@ -505,6 +506,18 @@ async function callOpenAiOnce(params: {
 export async function runRoutedAgentTurn(
   params: Parameters<typeof routeAgentTurn>[0] & { workspaceId?: string; feature?: string }
 ): Promise<RoutedTurnResult> {
+  // Same monthly cap as every other email AI feature: no model call once it's reached.
+  if (await isWorkspaceOverAiBudget(params.workspaceId)) {
+    return {
+      text: "This workspace has used its AI budget for this month, so I can't answer right now. It resets on the 1st of next month.",
+      toolCalls: [],
+      modelUsed: params.selection.model,
+      provider: params.selection.provider,
+      fallbackUsed: true,
+      fallbackReason: 'ai_budget_reached',
+      usage: { prompt: 0, completion: 0, total: 0 },
+    };
+  }
   const turn = await routeAgentTurn(params);
   const u = turn.usage;
   await recordLlm({

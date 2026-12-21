@@ -30,8 +30,19 @@ export const GET = handle(async (req, ctx: { params: Promise<{ channel: string }
         .get<{ value: any }[]>(`workspace_settings?workspace_id=${eq(s.workspaceId)}&key=eq.${settingKey}&select=value`)
         .then((r) => r[0]?.value ?? null)
         .catch(() => null);
+    // WhatsApp numbers connected through Meta (table whatsapp_connections, migration whatsapp/20261221)
+    const waNumbers =
+        channel === "whatsapp"
+            ? await db
+                  .get<{ display_phone_number: string | null; verified_name: string | null; phone_number_id: string; status: string }[]>(
+                      `whatsapp_connections?workspace_id=${eq(s.workspaceId)}&select=display_phone_number,verified_name,phone_number_id,status`,
+                  )
+                  .catch(() => [])
+            : [];
     const accounts =
-        channel === "email"
+        channel === "whatsapp" && waNumbers.length
+            ? waNumbers.map((n) => ({ provider: "meta_whatsapp", label: n.verified_name || n.display_phone_number || n.phone_number_id, paused: n.status !== "active" }))
+            : channel === "email"
             ? ((setting?.items ?? []) as { provider: string; email: string; paused?: boolean }[]).map((m) => ({ provider: m.provider, label: m.email, paused: !!m.paused }))
             : setting?.status === "connected"
               ? [{ provider: "meta_whatsapp", label: setting.displayName || setting.phone || "WhatsApp Business", paused: false }]

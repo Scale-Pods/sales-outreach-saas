@@ -72,8 +72,11 @@ export function stripQuotedHistoryAndSignature(rawText: string | null | undefine
 
     // Stop at explicit signature delimiter "-- " or "--"
     if (/^--\s*$/.test(line)) break;
-    // Stop at appended unsubscribe footers (plain text or markdown)
+    // Stop at appended unsubscribe footers (plain text or markdown). A footer
+    // follows other text: a reply that opens with "Unsubscribe" is the person
+    // asking to opt out, so it is kept.
     if (
+      kept.some((l) => l.trim()) &&
       /^\s*(?:to\s+unsubscribe(?:\s*,?\s*click\s+here)?|unsubscribe(?:\s+from\s+this\s+list)?|click\s+here\s+to\s+unsubscribe|\[(?:click\s+here\s+to\s+)?unsubscribe[^\]]*\]\([^)]*\)|opt[\s-]?out(?:\s+here)?|manage\s+(?:email\s+)?preferences)\s*(?::|-|—)?\s*(?:https?:\/\/\S+|<https?:\/\/[^>]+>)?\s*$/i.test(
         trimmed
       )

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { describeError } from './error-message';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { HttpError } from '@/lib/platform/api';
 import {
@@ -119,10 +120,55 @@ export async function withAdminAction<T extends Record<string, unknown>>(
   const publicDb = createAdminClient();
   const opsDb = publicDb.schema('ops');
 
+  // Write actions (step-up) record their intent before anything changes. If that row cannot be
+  // written we stop here, so no change can ever happen without a trace in the audit log.
+  if (opts.stepUp) {
+    const { error: intentErr } = await opsDb.from('admin_audit_logs').insert({
+      admin_user_id: adminCtx.userId,
+      admin_email: adminCtx.email,
+      target_workspace_id: opts.workspaceId ?? null,
+      action: `${opts.action}.intent`,
+      ticket_id: opts.ticketId ?? null,
+      reason: opts.reason ?? null,
+      before_state: null,
+      after_state: null,
+      ip_address: getClientIp(opts.req),
+      user_agent: opts.req.headers.get('user-agent')?.slice(0, 500) || null,
+    });
+    if (intentErr) {
+      console.error(`[withAdminAction:${opts.action}] Audit intent insert failed:`, intentErr);
+      return NextResponse.json(
+        {
+          ok: false,
+          code: 'AUDIT_LOG_FAILED',
+          error: 'Failed to record mandatory audit log; nothing was changed.',
+        },
+        { status: 500, headers: ADMIN_NO_STORE_HEADERS }
+      );
+    }
+  }
+
   let handlerOutput: AdminActionHandlerOutput<T>;
   try {
     handlerOutput = await handler(opsDb, publicDb, adminCtx);
   } catch (err) {
+    if (opts.stepUp) {
+      // Best effort: pair the intent row with its outcome. The intent row already exists.
+      await Promise.resolve(
+        opsDb.from('admin_audit_logs').insert({
+          admin_user_id: adminCtx.userId,
+          admin_email: adminCtx.email,
+          target_workspace_id: opts.workspaceId ?? null,
+          action: `${opts.action}.failed`,
+          ticket_id: opts.ticketId ?? null,
+          reason: opts.reason ?? null,
+          before_state: null,
+          after_state: { error: describeError(err, 'Admin handler failed').slice(0, 300) },
+          ip_address: getClientIp(opts.req),
+          user_agent: opts.req.headers.get('user-agent')?.slice(0, 500) || null,
+        })
+      ).catch(() => {});
+    }
     if (err instanceof AdminAuthError) {
       return NextResponse.json(
         { ok: false, code: err.code, error: err.message },
@@ -135,7 +181,7 @@ export async function withAdminAction<T extends Record<string, unknown>>(
         { status: err.status, headers: ADMIN_NO_STORE_HEADERS }
       );
     }
-    const msg = err instanceof Error ? err.message : 'Admin handler failed';
+    const msg = describeError(err, 'Admin handler failed');
     console.error(`[withAdminAction:${opts.action}] handler error:`, err);
     return NextResponse.json(
       { ok: false, code: 'INTERNAL_ERROR', error: msg },

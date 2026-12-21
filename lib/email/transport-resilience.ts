@@ -38,6 +38,28 @@ export function sanitizeTransportError(errOrMsg: any): string {
   );
 }
 
+const GOOGLE_RATE_LIMIT_REASONS = new Set([
+  'ratelimitexceeded',
+  'userratelimitexceeded',
+  'dailylimitexceeded',
+  'quotaexceeded',
+  'resource_exhausted',
+]);
+
+function collectGoogleErrorReasons(err: any): string[] {
+  const out: string[] = [];
+  const data = err?.response?.data?.error;
+  const lists = [err?.errors, data?.errors, data?.details];
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (item?.reason) out.push(String(item.reason).toLowerCase());
+    }
+  }
+  if (data?.status) out.push(String(data.status).toLowerCase());
+  return out;
+}
+
 export function classifyTransportError(err: any): TransportErrorCategory {
   if (!err) return 'other_permanent';
 
@@ -49,9 +71,49 @@ export function classifyTransportError(err: any): TransportErrorCategory {
   const msg = `${err?.message || ''} ${err?.response?.data?.error?.message || ''} ${err?.response || ''}`.toLowerCase();
   const combined = `${codeStr.toLowerCase()} ${status} ${responseCode} ${dataErr} ${dataDesc} ${msg}`;
 
+  const reasons = collectGoogleErrorReasons(err);
+  const isSmtpReply = responseCode >= 400;
+
+  // 0. Gmail API answers quota / rate-limit problems with HTTP 403. These are
+  // temporary and must never be treated as a revoked mailbox (which pauses the inbox).
+  if (
+    reasons.some((r) => GOOGLE_RATE_LIMIT_REASONS.has(r)) ||
+    (status === 403 &&
+      /rate ?limit|quota exceeded|daily limit|sending limit|too many requests/.test(combined))
+  ) {
+    return 'transient';
+  }
+
+  // 0b. Microsoft (Outlook.com / Microsoft 365) daily sending limit reached: the mailbox
+  // is fine and the lead is fine, so retry later. Without this, "5.2.0" would read as a
+  // hard bounce and wrongly mark the lead.
+  if (
+    combined.includes('submissionquotaexceeded') ||
+    combined.includes('erroroutboundsubmissionquota') ||
+    combined.includes('exceeded the sending limit') ||
+    combined.includes('messagesubmissionquota') ||
+    combined.includes('errorexceededmessagelimit')
+  ) {
+    return 'transient';
+  }
+
+  // 0c. Microsoft has blocked the mailbox from sending (flagged as spam, or the account
+  // needs to be verified on outlook.com). This is about the inbox, not the recipient:
+  // pause the inbox instead of marking the lead as bounced.
+  if (
+    combined.includes('outboundspamexception') ||
+    combined.includes('5.7.520') ||
+    combined.includes('erroraccountsuspend') ||
+    combined.includes('mailboxnotenabledforrestapi')
+  ) {
+    return 'auth_permanent';
+  }
+
   // 1. Permanent OAuth / SMTP / IMAP auth failures (must reconnect)
   if (
+    err?.code === 'MAIL_HOST_BLOCKED' ||
     err?.name === 'GoogleReconnectRequiredError' ||
+    err?.name === 'MicrosoftReconnectRequiredError' ||
     err?.code === 'needs_reconnect' ||
     dataErr === 'invalid_grant' ||
     dataErr === 'invalid_client' ||
@@ -75,12 +137,13 @@ export function classifyTransportError(err: any): TransportErrorCategory {
     return 'auth_permanent';
   }
 
-  // 2. Unexpected 401 from Gmail API (triggers single forced token refresh before failing)
+  // 2. Unexpected 401 from Gmail API (triggers single forced token refresh before failing).
+  // Text matches only count when this is not an SMTP reply: a recipient server saying
+  // "550 5.7.1 unauthorized sender" is about that message, not about our mailbox login.
   if (
     status === 401 ||
     /\b401\b/.test(String(err?.status || '')) ||
-    combined.includes('unauthorized') ||
-    combined.includes('invalid credentials')
+    (!isSmtpReply && (combined.includes('unauthorized') || combined.includes('invalid credentials')))
   ) {
     return 'oauth_unauthorized_401';
   }
@@ -99,10 +162,16 @@ export function classifyTransportError(err: any): TransportErrorCategory {
     return 'transient';
   }
 
-  // 4. Permanent SMTP 5xx hard recipient rejections (550/551/552/553/554 or 5.x.x)
+  // 4a. Recipient mailbox full (552 / 5.2.2) is not a bad address: fail this send
+  // without marking the lead as hard-bounced.
+  if (responseCode === 552 || /\b5\.2\.2\b/.test(combined) || /mailbox (is )?full|over quota|exceeded storage/.test(combined)) {
+    return 'other_permanent';
+  }
+
+  // 4. Permanent SMTP 5xx hard recipient rejections (550/551/553/554 or 5.x.x)
   if (
-    [550, 551, 552, 553, 554].includes(responseCode) ||
-    /\b55[0-4]\b|\b5\.[0-7]\.\d+\b/.test(combined) ||
+    [550, 551, 553, 554].includes(responseCode) ||
+    /\b55[0134]\b|\b5\.[0-7]\.\d+\b/.test(combined) ||
     /user unknown|mailbox unavailable|no such user|does not exist|recipient address rejected|address not found/.test(
       combined
     )

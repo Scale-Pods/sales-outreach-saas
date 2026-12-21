@@ -90,7 +90,7 @@ export function StepEditorToolbar({
       role="toolbar"
       aria-label="Email body formatting and personalization toolbar"
       onKeyDown={(e) => handleToolbarRovingKeyDown(e, toolbarRef.current)}
-      className="sticky top-0 z-20 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-t-lg border border-b-0 border-line bg-surface-2/95 backdrop-blur-sm"
+      className="sticky top-0 z-20 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-t-lg border border-b-0 border-line bg-surface-2"
     >
       {/* Left: Visual | HTML segmented toggle */}
       <div className="flex items-center gap-1.5 shrink-0">
@@ -106,7 +106,7 @@ export function StepEditorToolbar({
             aria-pressed={editorMode === 'visual'}
             onClick={() => onModeChange('visual')}
             className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand ${
-              editorMode === 'visual' ? 'bg-brand text-white' : 'text-fg-3 hover:text-fg'
+              editorMode === 'visual' ? 'bg-brand-solid text-white' : 'text-fg-3 hover:text-fg'
             }`}
           >
             Visual
@@ -118,7 +118,7 @@ export function StepEditorToolbar({
             aria-pressed={editorMode === 'html'}
             onClick={() => onModeChange('html')}
             className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand ${
-              editorMode === 'html' ? 'bg-brand text-white' : 'text-fg-3 hover:text-fg'
+              editorMode === 'html' ? 'bg-brand-solid text-white' : 'text-fg-3 hover:text-fg'
             }`}
           >
             HTML

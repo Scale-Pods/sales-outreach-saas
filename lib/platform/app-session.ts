@@ -1,5 +1,5 @@
 import { SignJWT } from "jose";
-import { authSecret } from "@/lib/demo-auth";
+import { getAuthSecret } from "@/lib/demo-auth";
 
 const HOURS = 60 * 60;
 /** Without "keep me signed in" the session lasts a working day; with it, 30 days. */
@@ -13,6 +13,6 @@ export async function appSessionCookie(p: { userId: string; email: string; name:
         .setProtectedHeader({ alg: "HS256" })
         .setIssuedAt()
         .setExpirationTime(`${seconds}s`)
-        .sign(authSecret);
+        .sign(getAuthSecret());
     return { name: "auth_token", value, options: { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, maxAge: seconds, path: "/" } };
 }

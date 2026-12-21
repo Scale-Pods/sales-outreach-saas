@@ -4,20 +4,14 @@ import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { requirePlanFeature } from '@/lib/email/billing/quotas';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
+import { orIlikeContains } from '@/lib/email/postgrest-filter';
+import { fetchAllRows } from '@/lib/email/chunked-supabase';
+
+import { CRM_DEAL_STAGES, type CrmDealStage, MAX_DEAL_VALUE_CENTS, summarizePipeline, winChancePercents } from '@/lib/email/crm-pipeline';
+import { loadWinChances } from '@/lib/email/crm-win-chances';
 
 export const dynamic = 'force-dynamic';
 
-export const CRM_DEAL_STAGES = [
-  'lead',
-  'interested',
-  'meeting_booked',
-  'meeting_completed',
-  'proposal_sent',
-  'won',
-  'lost',
-] as const;
-
-export type CrmDealStage = (typeof CRM_DEAL_STAGES)[number];
 
 export async function GET(request: NextRequest) {
   try {
@@ -36,13 +30,30 @@ export async function GET(request: NextRequest) {
     const sort = request.nextUrl.searchParams.get('sort')?.trim() || 'newest';
     const includeExtras = request.nextUrl.searchParams.get('include') === 'all';
 
+    // Owner: 'me', 'unassigned' or a teammate's user id. Campaign: a campaign id;
+    // deals link to a campaign through the campaign lead they came from.
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const ownerParam = request.nextUrl.searchParams.get('owner')?.trim() || 'all';
+    const campaignParam = request.nextUrl.searchParams.get('campaign')?.trim() || 'all';
+    const campaignFilter = UUID_RE.test(campaignParam) ? campaignParam : null;
+
     let dealsQuery = admin
       .from('crm_deals')
-      .select('*')
+      .select(campaignFilter ? '*, campaign_leads!inner(campaign_id)' : '*')
       .eq('workspace_id', workspace.id);
 
     if (stage !== 'all' && CRM_DEAL_STAGES.includes(stage as CrmDealStage)) {
       dealsQuery = dealsQuery.eq('stage', stage);
+    }
+    if (ownerParam === 'me') {
+      dealsQuery = dealsQuery.eq('owner_user_id', user.id);
+    } else if (ownerParam === 'unassigned') {
+      dealsQuery = dealsQuery.is('owner_user_id', null);
+    } else if (UUID_RE.test(ownerParam)) {
+      dealsQuery = dealsQuery.eq('owner_user_id', ownerParam);
+    }
+    if (campaignFilter) {
+      dealsQuery = dealsQuery.eq('campaign_leads.campaign_id', campaignFilter);
     }
 
     if (sort === 'oldest') {
@@ -55,9 +66,15 @@ export async function GET(request: NextRequest) {
       dealsQuery = dealsQuery.order('updated_at', { ascending: false });
     }
 
+    // Search in the database: filtering after .limit(500) only ever searched the
+    // 500 most recent deals.
+    if (search) {
+      dealsQuery = dealsQuery.or(orIlikeContains(['title', 'company', 'contact_name', 'contact_email'], search));
+    }
+
     dealsQuery = dealsQuery.limit(500);
 
-    const [dealsRes, allTasksRes, leadsRes] = await Promise.all([
+    const [dealsRes, allTasksRes, leadsRes, campaignsRes] = await Promise.all([
       dealsQuery,
       admin
         .from('crm_tasks')
@@ -79,6 +96,14 @@ export async function GET(request: NextRequest) {
             .order('created_at', { ascending: false })
             .limit(200)
         : Promise.resolve({ data: [] as any[] }),
+      includeExtras
+        ? admin
+            .from('campaigns')
+            .select('id, name')
+            .eq('workspace_id', workspace.id)
+            .order('created_at', { ascending: false })
+            .limit(200)
+        : Promise.resolve({ data: [] as any[] }),
     ]);
 
     if (dealsRes.error) {
@@ -91,7 +116,7 @@ export async function GET(request: NextRequest) {
       openTaskCountByDeal.set(t.deal_id, (openTaskCountByDeal.get(t.deal_id) || 0) + 1);
     }
 
-    let deals = (dealsRes.data || []).map((d: any) => ({
+    let deals = (dealsRes.data || []).map(({ campaign_leads: _joined, ...d }: any) => ({
       ...d,
       value_cents: Number(d.value_cents || 0),
       open_tasks_count: openTaskCountByDeal.get(d.id) || 0,
@@ -152,27 +177,8 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    const STAGE_WEIGHTS: Record<string, number> = {
-      lead: 0.1,
-      interested: 0.25,
-      meeting_booked: 0.5,
-      meeting_completed: 0.65,
-      proposal_sent: 0.8,
-      won: 1,
-      lost: 0,
-    };
-    const openStages = new Set(['lead', 'interested', 'meeting_booked', 'meeting_completed', 'proposal_sent']);
-    const openPipelineCents = deals
-      .filter((d: any) => openStages.has(d.stage))
-      .reduce((sum: number, d: any) => sum + Number(d.value_cents || 0), 0);
-    const weightedForecastCents = deals
-      .filter((d: any) => openStages.has(d.stage) || d.stage === 'won')
-      .reduce((sum: number, d: any) => sum + Math.round(Number(d.value_cents || 0) * (STAGE_WEIGHTS[d.stage] ?? 0.2)), 0);
-    const wonValueCents = deals
-      .filter((d: any) => d.stage === 'won')
-      .reduce((sum: number, d: any) => sum + Number(d.value_cents || 0), 0);
-    const closedCount = deals.filter((d: any) => d.stage === 'won' || d.stage === 'lost').length;
-    const wonCount = deals.filter((d: any) => d.stage === 'won').length;
+    const winChances = await loadWinChances(admin, workspace.id).catch(() => null);
+    const pipeline = summarizePipeline(deals as any[], winChances?.chances);
     const nowMs = Date.now();
     const overdueTasksCount = openTasks.filter(
       (t: any) => t.due_at && new Date(t.due_at).getTime() < nowMs
@@ -183,16 +189,13 @@ export async function GET(request: NextRequest) {
       deals,
       tasks,
       crm_leads: crmLeads,
+      campaign_options: (campaignsRes.data || []).map((c: any) => ({ id: c.id, name: c.name || 'Untitled campaign' })),
       summary: {
-        total_deals: deals.length,
-        open_deals: deals.filter((d: any) => openStages.has(d.stage)).length,
-        open_pipeline_cents: openPipelineCents,
-        weighted_forecast_cents: weightedForecastCents,
-        won_value_cents: wonValueCents,
-        win_rate: closedCount > 0 ? Math.round((wonCount / closedCount) * 100) : 0,
+        ...pipeline,
         open_tasks: openTasks.length,
         overdue_tasks: overdueTasksCount,
       },
+      win_chances: winChances ? winChancePercents(winChances.chances) : undefined,
     });
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
@@ -228,10 +231,12 @@ export async function POST(request: NextRequest) {
           .in('crm_status', qualifiedStatuses)
           .order('updated_at', { ascending: false })
           .limit(200),
-        admin
-          .from('crm_deals')
-          .select('lead_id, campaign_lead_id, contact_email')
-          .eq('workspace_id', workspace.id),
+        // Paged: with more than 1,000 deals a single select missed some, and the
+        // import created duplicate deals for them.
+        fetchAllRows(
+          () => admin.from('crm_deals').select('id, lead_id, campaign_lead_id, contact_email').eq('workspace_id', workspace.id),
+          { maxRows: 200_000 }
+        ).then((r) => ({ data: r.rows })),
       ]);
 
       if (clErr) {
@@ -338,6 +343,12 @@ export async function POST(request: NextRequest) {
       : Number.isFinite(rawValueDollars)
       ? Math.max(0, Math.round(rawValueDollars * 100))
       : 0;
+    if (valueCents > MAX_DEAL_VALUE_CENTS) {
+      return NextResponse.json(
+        { success: false, error: 'Deal value must be 10,000,000,000 or less' },
+        { status: 400 }
+      );
+    }
 
     const normalizedTitle = title.slice(0, 180);
     const contactEmailNormalized = body.contact_email

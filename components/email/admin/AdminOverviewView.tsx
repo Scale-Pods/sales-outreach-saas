@@ -13,10 +13,13 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Mail,
   RefreshCw,
   Search,
 } from 'lucide-react';
 import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
+import { AdminAttentionPanel } from './AdminAttentionPanel';
+import { AdminGlobalSearch } from './AdminGlobalSearch';
 
 interface PlatformDailyMetrics {
   metric_date: string;
@@ -58,6 +61,9 @@ interface WorkspaceDirectoryRow {
   inboxes_connected: number;
   inboxes_needs_reconnect: number;
   error_count_24h?: number;
+  credits_available?: number | null;
+  credits_allowance?: number | null;
+  credits_used_month?: number;
   last_error_at?: string | null;
 }
 
@@ -111,6 +117,8 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
   const [activeQuery, setActiveQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshingRollup, setRefreshingRollup] = useState(false);
+  const [sendingSamples, setSendingSamples] = useState(false);
+  const [samplesNote, setSamplesNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<PlatformDailyMetrics | null>(null);
   const [heartbeats, setHeartbeats] = useState<WorkerHeartbeat[]>([]);
@@ -160,6 +168,29 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
       setError(err?.message || 'Failed to refresh metrics rollup');
     } finally {
       setRefreshingRollup(false);
+    }
+  };
+
+  // Sends one "[Sample]" copy of every ScalePods e-mail to the signed-in admin's own address.
+  const handleSendSamples = async () => {
+    try {
+      setSendingSamples(true);
+      setSamplesNote(null);
+      setError(null);
+      const res = await fetch('/api/email/admin/samples', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Could not send the sample e-mails');
+      }
+      const failed = (data.results || []).filter((r: any) => !r.sent).map((r: any) => r.label);
+      setSamplesNote(
+        `Sent ${data.sent} of ${data.total} sample e-mails to ${data.to}.` +
+          (failed.length ? ` Not sent: ${failed.join(', ')}.` : '')
+      );
+    } catch (err: any) {
+      setError(err?.message || 'Could not send the sample e-mails');
+    } finally {
+      setSendingSamples(false);
     }
   };
 
@@ -229,20 +260,36 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
               type="button"
               onClick={handleRefreshRollup}
               disabled={refreshingRollup}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white transition-colors"
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-xs font-medium text-white transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshingRollup ? 'animate-spin' : ''}`} />
               Refresh Rollup
+            </button>
+            <button
+              type="button"
+              onClick={handleSendSamples}
+              disabled={sendingSamples}
+              title="Sends one [Sample] copy of each ScalePods e-mail to your own address"
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-brand/50 disabled:opacity-50 text-xs font-medium text-fg transition-colors"
+            >
+              <Mail className={`w-3.5 h-3.5 text-brand ${sendingSamples ? 'animate-pulse' : ''}`} />
+              {sendingSamples ? 'Sending…' : 'Email me samples'}
             </button>
           </div>
         )}
       </div>
 
+      {samplesNote && (
+        <div className="bg-surface border border-success/40 text-fg-2 text-xs rounded-lg px-4 py-3">{samplesNote}</div>
+      )}
+
       {error && (
-        <div className="bg-red-500/10 border border-red-500/20 text-danger text-xs rounded-lg px-4 py-3">
+        <div className="bg-danger/10 border border-danger/20 text-danger text-xs rounded-lg px-4 py-3">
           {error}
         </div>
       )}
+
+      {!directoryOnly && <AdminGlobalSearch />}
 
       {!directoryOnly && (
         <>
@@ -340,6 +387,8 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
             </div>
           )}
 
+          <AdminAttentionPanel />
+
           {/* Live Worker Heartbeat Strip */}
           <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
             <div className="flex items-center justify-between gap-2 min-w-0">
@@ -383,10 +432,10 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                     <span
                       className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded border shrink-0 ${
                         isHealthy
-                          ? 'bg-emerald-500/10 text-success border-emerald-500/20'
+                          ? 'bg-success/10 text-success border-success/20'
                           : isError
-                          ? 'bg-red-500/10 text-danger border-red-500/20'
-                          : 'bg-amber-500/10 text-warning border-amber-500/20'
+                          ? 'bg-danger/10 text-danger border-danger/20'
+                          : 'bg-warning/10 text-warning border-warning/20'
                       }`}
                     >
                       {hb.health}
@@ -417,7 +466,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                     <div className="flex items-start justify-between gap-2.5 min-w-0">
                       <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-red-500/10 text-danger border border-red-500/20 shrink-0">
+                          <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-danger/10 text-danger border border-danger/20 shrink-0">
                             {ev.source} {ev.status_code ?? ''}
                           </span>
                           <span className="text-xs font-medium text-fg truncate">
@@ -433,7 +482,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                     <Link
                       key={ev.id}
                       href={`/admin/email/workspaces/${ev.workspace_id}?tab=errors`}
-                      className="bg-surface-2 hover:border-red-500/40 border border-tint/[0.08] rounded-lg px-3 py-2.5 transition-colors min-w-0 block"
+                      className="bg-surface-2 hover:border-danger/40 border border-tint/[0.08] rounded-lg px-3 py-2.5 transition-colors min-w-0 block"
                     >
                       {inner}
                     </Link>
@@ -474,7 +523,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                   onClick={() => setStatusFilter(pill.id)}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors tabular-nums ${
                     statusFilter === pill.id
-                      ? 'bg-[#2563EB] text-white border-blue-500/40'
+                      ? 'bg-brand-solid text-white border-brand/40'
                       : 'bg-surface-2 text-fg-3 border-tint/[0.08] hover:text-fg'
                   }`}
                 >
@@ -491,8 +540,8 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search workspace, UUID, email, sub_..."
-                className="w-full bg-surface-2 border border-tint/[0.08] focus:border-blue-500 rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg placeholder:text-fg-3 outline-none"
+                placeholder="Search name, workspace ID, mailbox email or sub_..."
+                className="w-full bg-surface-2 border border-tint/[0.08] focus:border-brand rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg placeholder:text-fg-3 outline-none"
               />
             </div>
             <button
@@ -514,6 +563,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                 <th className="py-2.5 px-3 whitespace-nowrap">Errors (24h)</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Country</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Inboxes</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Credits used / left</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Razorpay Sub ID</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Created</th>
                 <th className="py-2.5 px-3 whitespace-nowrap text-right">Action</th>
@@ -523,7 +573,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
               {loading ? (
                 Array.from({ length: 5 }).map((_, idx) => (
                   <tr key={idx} className="animate-pulse">
-                    {Array.from({ length: 9 }).map((__, colIdx) => (
+                    {Array.from({ length: 10 }).map((__, colIdx) => (
                       <td key={colIdx} className="py-3 px-3">
                         <div className="h-3.5 w-20 bg-surface-2 rounded" />
                       </td>
@@ -532,7 +582,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                 ))
               ) : filteredWorkspaces.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-fg-3">
+                  <td colSpan={10} className="py-10 text-center text-fg-3">
                     No matching workspaces found.
                   </td>
                 </tr>
@@ -581,7 +631,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                       {Number(ws.error_count_24h || 0) > 0 ? (
                         <Link
                           href={`/admin/email/workspaces/${ws.id}?tab=errors`}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/10 text-danger border border-red-500/20 font-mono text-[11px] hover:bg-red-500/20 transition-colors"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-danger/10 text-danger border border-danger/20 font-mono text-[11px] hover:bg-danger/20 transition-colors"
                         >
                           {ws.error_count_24h}
                         </Link>
@@ -597,10 +647,19 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                         {ws.inboxes_connected}/{ws.inboxes_total}
                       </span>
                       {ws.inboxes_needs_reconnect > 0 && (
-                        <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-warning border border-amber-500/20">
+                        <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-warning/10 text-warning border border-warning/20">
                           {ws.inboxes_needs_reconnect} reconnect
                         </span>
                       )}
+                    </td>
+                    <td className="py-2.5 px-3 tabular-nums whitespace-nowrap">
+                      <span className="text-fg">{Number(ws.credits_used_month || 0).toLocaleString()}</span>
+                      <span className="text-fg-3">
+                        {' / '}
+                        {ws.credits_available === null || ws.credits_available === undefined
+                          ? '—'
+                          : `${ws.credits_available.toLocaleString()}${ws.credits_allowance ? ` of ${ws.credits_allowance.toLocaleString()}` : ''}`}
+                      </span>
                     </td>
                     <td className="py-2.5 px-3 font-mono text-[11px] text-fg-3 whitespace-nowrap">
                       {ws.razorpay_subscription_id || '—'}
@@ -611,7 +670,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <Link
                         href={`/admin/email/workspaces/${ws.id}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-surface-2 hover:bg-[#2563EB] hover:text-fg border border-tint/[0.08] text-xs font-medium text-fg transition-colors"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-surface-2 hover:bg-brand-solid hover:text-fg border border-tint/[0.08] text-xs font-medium text-fg transition-colors"
                       >
                         Inspect
                         <ArrowUpRight className="w-3 h-3" />

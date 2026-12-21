@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
-import { getActiveWorkspace } from '@/lib/email/workspace';
+import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
 import { ensureDefaultDeliverabilityAgent } from '@/lib/email/deliverability-agent';
 import { findOverlappingActiveReplyAgent } from '@/lib/email/reply-agent-engine';
 import {
@@ -9,6 +9,8 @@ import {
   DEFAULT_AGENT_AUDIENCE_SETTINGS,
   normalizeAndValidateExcludedDomains,
 } from '@/lib/email/agent-audience';
+import { checkLegacyGuidanceLength, parseReplyAgentSettingsPatch } from '@/lib/email/reply-agent-settings';
+import { publicAgentRow } from '@/lib/email/slack-alerts';
 
 export const dynamic = 'force-dynamic';
 
@@ -132,7 +134,7 @@ export async function GET(request: NextRequest) {
       }));
 
       return {
-        ...agent,
+        ...publicAgentRow(agent),
         knowledge_count: kbCount,
         replies_count: repliesCount,
         conversations_count: distinctThreads.size,
@@ -162,6 +164,17 @@ export async function POST(request: NextRequest) {
     const agentType = body.agent_type === 'deliverability_agent' ? 'deliverability_agent' : 'reply_agent';
     const status = ['draft', 'active', 'paused'].includes(body.status) ? body.status : 'draft';
     const mode = body.mode === 'autopilot' ? 'autopilot' : 'review';
+    if (mode === 'autopilot') {
+      // Autopilot sends without a human check: owners and admins only.
+      const guard = await requireWorkspaceRole(
+        supabase,
+        workspace,
+        user.id,
+        ['owner', 'admin'],
+        'Turning on autopilot replies'
+      );
+      if (!guard.authorized) return guard.response;
+    }
     const campaignScope = body.campaign_scope === 'all' ? 'all' : 'selected';
     const campaignIds = Array.isArray(body.campaign_ids)
       ? body.campaign_ids.filter((id: any) => typeof id === 'string' && id.trim())
@@ -183,6 +196,15 @@ export async function POST(request: NextRequest) {
         { success: false, error: audienceParsed.error.issues[0]?.message || 'Invalid audience settings' },
         { status: 400 }
       );
+    }
+
+    const legacyLengthError = checkLegacyGuidanceLength(body);
+    if (legacyLengthError) {
+      return NextResponse.json({ success: false, error: legacyLengthError }, { status: 400 });
+    }
+    const settingsParsed = parseReplyAgentSettingsPatch(body);
+    if (!settingsParsed.ok) {
+      return NextResponse.json({ success: false, error: settingsParsed.error }, { status: 400 });
     }
 
     const conflict = await findOverlappingActiveReplyAgent(supabase as any, {
@@ -253,9 +275,24 @@ export async function POST(request: NextRequest) {
 
     let { data: created, error } = await supabase
       .from('workspace_agents')
-      .insert({ ...baseInsert, ...audienceFields })
+      .insert({ ...baseInsert, ...audienceFields, ...settingsParsed.value })
       .select('*')
       .single();
+
+    if (
+      Object.keys(settingsParsed.value).length > 0 &&
+      error &&
+      (error.code === '42703' || error.code === 'PGRST204' || /column/i.test(error.message || ''))
+    ) {
+      // Writing settings columns not there yet (066 not applied): create with the rest.
+      const retry = await supabase
+        .from('workspace_agents')
+        .insert({ ...baseInsert, ...audienceFields })
+        .select('*')
+        .single();
+      created = retry.data;
+      error = retry.error;
+    }
 
     if (error && (error.code === '42703' || error.code === 'PGRST204' || /column/i.test(error.message || ''))) {
       const retry = await supabase.from('workspace_agents').insert(baseInsert).select('*').single();
@@ -269,7 +306,7 @@ export async function POST(request: NextRequest) {
       return safeApiError(error, { service: 'agents', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
-    return NextResponse.json({ success: true, agent: created }, { status: 201 });
+    return NextResponse.json({ success: true, agent: publicAgentRow(created) }, { status: 201 });
   } catch (err: any) {
     console.error('POST /api/agents error:', err);
     return safeApiError(err, { service: 'agents', action: 'handler_error', fallbackMessage: 'Failed creating agent', request });

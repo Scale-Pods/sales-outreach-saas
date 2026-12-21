@@ -102,10 +102,6 @@ export function AdminCampaignDrawer({
   };
 
   const executeSave = async () => {
-    if (!ticketId.trim() || !reason.trim()) {
-      setError('Both Ticket ID and Reason are required for audited campaign edits.');
-      return;
-    }
     try {
       setSaving(true);
       setError(null);
@@ -159,7 +155,7 @@ export function AdminCampaignDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/65 backdrop-blur-xs flex justify-end">
+    <div className="fixed inset-0 z-40 bg-scrim flex justify-end">
       <div className="w-full max-w-2xl bg-surface border-l border-tint/[0.1] h-full flex flex-col">
         <header className="px-5 py-4 border-b border-tint/[0.08] flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
@@ -186,12 +182,12 @@ export function AdminCampaignDrawer({
           ) : (
             <>
               {error && (
-                <div className="bg-red-500/10 border border-red-500/20 text-danger rounded-lg px-3 py-2">
+                <div className="bg-danger/10 border border-danger/20 text-danger rounded-lg px-3 py-2">
                   {error}
                 </div>
               )}
               {successMsg && (
-                <div className="bg-emerald-500/10 border border-emerald-500/20 text-success rounded-lg px-3 py-2 flex items-center gap-2">
+                <div className="bg-success/10 border border-success/20 text-success rounded-lg px-3 py-2 flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>{successMsg}</span>
                 </div>
@@ -222,16 +218,16 @@ export function AdminCampaignDrawer({
                   <div className="font-semibold text-fg truncate">
                     Schedule & Transport Settings
                   </div>
-                  <span className="text-[10px] font-mono text-warning bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded shrink-0">
-                    Step-Up MFA · Active launch blocked
+                  <span className="text-[10px] font-mono text-warning bg-warning/10 border border-warning/20 px-2 py-0.5 rounded shrink-0">
+                    Logged · start it from the Start button
                   </span>
                 </div>
 
                 {campaign?.status === 'active' && (
-                  <div className="text-[11px] text-warning bg-amber-500/10 border border-amber-500/20 rounded px-3 py-2 flex items-center gap-2">
+                  <div className="text-[11px] text-warning bg-warning/10 border border-warning/20 rounded px-3 py-2 flex items-center gap-2">
                     <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                     <span>
-                      Campaign is currently active. Saving changes can pause it or adjust schedule safely, but admins cannot force-start active sends.
+                      Campaign is sending. Saving here can pause it or change its schedule. To start a paused campaign, use Start or Resume in the campaigns list, which runs the launch checks.
                     </span>
                   </div>
                 )}
@@ -239,7 +235,7 @@ export function AdminCampaignDrawer({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="min-w-0">
                     <label className="block text-[11px] text-fg-3 mb-1">
-                      Target Status (active blocked)
+                      Target status (use Start to send)
                     </label>
                     <select
                       value={status}
@@ -338,7 +334,7 @@ export function AdminCampaignDrawer({
                           onClick={() => toggleDay(d)}
                           className={`px-2 py-1 rounded text-[11px] font-mono uppercase border ${
                             active
-                              ? 'bg-[#2563EB] text-white border-blue-500'
+                              ? 'bg-brand-solid text-white border-brand'
                               : 'bg-surface text-fg-3 border-tint/[0.08]'
                           }`}
                         >
@@ -374,7 +370,7 @@ export function AdminCampaignDrawer({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-tint/[0.06]">
                   <div>
                     <label className="block text-[11px] text-fg-3 mb-1">
-                      Ticket ID (Required)
+                      Ticket ID (optional)
                     </label>
                     <input
                       type="text"
@@ -386,7 +382,7 @@ export function AdminCampaignDrawer({
                   </div>
                   <div>
                     <label className="block text-[11px] text-fg-3 mb-1">
-                      Audit Reason (Required)
+                      Reason (optional)
                     </label>
                     <input
                       type="text"
@@ -403,7 +399,7 @@ export function AdminCampaignDrawer({
                     type="button"
                     onClick={executeSave}
                     disabled={saving}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-xs font-medium text-white"
                   >
                     {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                     Save Campaign Changes

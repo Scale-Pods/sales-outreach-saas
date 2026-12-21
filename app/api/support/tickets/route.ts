@@ -7,7 +7,16 @@ import { createTicket } from "@/lib/support/server";
 export const GET = handle(async (req) => {
     const s = await requireRealWorkspace();
     try {
-        const tickets = await db.get<any[]>(`support_tickets?workspace_id=${eq(s.workspaceId)}${rangeFilter("updated_at", readRange(new URL(req.url).searchParams))}&select=id,ticket_number,subject,message,category,priority,status,source,page,replies,created_at,updated_at&order=created_at.desc&limit=100`);
+        const base = `support_tickets?workspace_id=${eq(s.workspaceId)}&select=id,ticket_number,subject,message,category,priority,status,source,page,replies,created_at,updated_at`;
+        const dates = rangeFilter("updated_at", readRange(new URL(req.url).searchParams));
+        // Unresolved tickets always show, however old; the date range only trims resolved ones.
+        const [inRange, open] = await Promise.all([
+            db.get<any[]>(`${base}${dates}&order=created_at.desc&limit=100`),
+            dates ? db.get<any[]>(`${base}&status=neq.resolved&order=created_at.desc&limit=100`) : Promise.resolve([] as any[]),
+        ]);
+        const byId = new Map<string, any>();
+        for (const t of [...open, ...inRange]) byId.set(t.id, t);
+        const tickets = [...byId.values()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
         return { configured: true, tickets };
     } catch (e) {
         if (e instanceof SupabaseError && (e.status === 404 || e.code === "PGRST205")) return { configured: false, tickets: [] };

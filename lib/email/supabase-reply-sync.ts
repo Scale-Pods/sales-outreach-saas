@@ -8,6 +8,7 @@
  */
 
 import { simpleParser } from 'mailparser';
+import { escapeLikePattern, quotePostgrestValue } from './postgrest-filter';
 import { createAdminClient } from './supabase/admin';
 import { createSafeImapClient } from './smtp-imap';
 import { buildInternalAccountRecord } from './supabase-dispatch';
@@ -18,6 +19,7 @@ import {
   isInvalidGrantError,
   markAccountNeedsReconnect,
 } from './google-auth';
+import { ensureFreshMicrosoftToken } from './microsoft';
 import { dispatchWebhookEvent, dispatchWebhookNonBlocking } from './supabase-webhooks';
 import {
   classifyTransportError,
@@ -34,8 +36,9 @@ import {
   getWorkspaceAiSettings,
   classifyInboundReply,
   generateReplyDraft,
+  workspaceAutopilotBlocker,
+  workspaceAutopilotSendAt,
 } from './supabase-ai-copilot';
-import { sendUniboxReply } from './supabase-unibox';
 import { evaluateAndEnrollSubsequences } from './subsequences';
 import { evaluateAndNotifyInboundReply } from './reply-notifications';
 import { executeReplyAgentForInbound, findMatchingReplyAgent } from './reply-agent-engine';
@@ -50,15 +53,22 @@ import {
   detectRfcAutoReply,
   enforceCampaignAutoSuppression,
   extractMinimalHeadersSubset,
+  hasExplicitOptOutPhrase,
   isMachineGeneratedInbound,
   isPlatformSystemMailer,
 } from './reply-suppression';
 import { classifyUniboxMessage } from './decision-engine';
+import { detectSystemMail } from './system-mail';
+import { assertSafeMailServerHost } from './ssrf';
 import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
 import { logger } from './logger';
 import { recordConnectionEvent, recordJobEvent } from './ops-telemetry';
 
 const GLOBAL_SYNC_LOCK_KEY = '__scalepods_supabase_sync_lock__';
+
+
+// Message-ID headers come from external senders: quotePostgrestValue keeps
+// `,` `(` `)` in them from adding extra filter conditions.
 
 export interface SyncPipelineStats {
   messages_seen: number;
@@ -137,6 +147,36 @@ export function parseBackfillCursor(rawCursor: string | null | undefined): Backf
     return null;
   }
   return null;
+}
+
+/** IMAP sync position: the mailbox's UIDVALIDITY and the last UID already synced. */
+export function parseImapUidCursor(
+  rawCursor: string | null | undefined
+): { uidValidity: string; lastUid: number } | null {
+  if (!rawCursor || typeof rawCursor !== 'string' || !rawCursor.startsWith('imap_uid:')) return null;
+  const [, uidValidity, lastStr] = rawCursor.split(':');
+  const lastUid = Number(lastStr);
+  if (!uidValidity || !Number.isInteger(lastUid) || lastUid < 0) return null;
+  return { uidValidity, lastUid };
+}
+
+/**
+ * Picks the next IMAP messages to sync: the oldest UIDs after the cursor, up to the
+ * limit. The cursor moves to the last UID taken, so the rest come next time.
+ * (A search for "N:*" also returns the newest message even when its UID is below N.)
+ */
+export function planImapUidBatch(params: {
+  uidValidity: string;
+  lastUid: number;
+  pendingUids: number[];
+  limit: number;
+}): { batch: number[]; nextCursor: string; hasMore: boolean } {
+  const fresh = Array.from(new Set(params.pendingUids.filter((u) => Number.isInteger(u) && u > params.lastUid))).sort(
+    (a, b) => a - b
+  );
+  const batch = fresh.slice(0, Math.max(1, params.limit));
+  const last = batch.length ? batch[batch.length - 1] : params.lastUid;
+  return { batch, nextCursor: `imap_uid:${params.uidValidity}:${last}`, hasMore: fresh.length > batch.length };
 }
 
 export function prioritizeInitialBatch<T extends { threadId?: string | null }>(
@@ -296,6 +336,131 @@ function normalizeReplySubject(subject: string | undefined | null): string {
   return s.replace(/\s+/g, ' ');
 }
 
+function wasContacted(row: any): boolean {
+  return Boolean(row?.root_message_id || row?.last_message_id || row?.sent_at);
+}
+
+function sentTime(row: any): number {
+  const t = Date.parse(row?.sent_at || '');
+  return Number.isFinite(t) ? t : 0;
+}
+
+/**
+ * Picks the campaign_lead a message from this address most likely answers.
+ * Ignores campaigns that never sent to the lead.
+ */
+export function pickContactedCandidate(
+  candidates: any[],
+  opts: { subject?: string | null; receivingAccountId?: string | null } = {}
+): any | null {
+  const contacted = (candidates || []).filter(wasContacted);
+  if (contacted.length === 0) return null;
+  const byRecent = [...contacted].sort((a, b) => sentTime(b) - sentTime(a));
+
+  const normSub = normalizeReplySubject(opts.subject);
+  if (normSub) {
+    const subjectMatches = byRecent.filter((c) => normalizeReplySubject(c.last_subject) === normSub);
+    if (subjectMatches.length > 0) {
+      return (
+        subjectMatches.find((c) => opts.receivingAccountId && c.assigned_account_id === opts.receivingAccountId) ||
+        subjectMatches[0]
+      );
+    }
+  }
+  if (opts.receivingAccountId) {
+    const sameInbox = byRecent.find((c) => c.assigned_account_id === opts.receivingAccountId);
+    if (sameInbox) return sameInbox;
+  }
+  return byRecent[0];
+}
+
+async function findContactedCampaignLeadByEmail(
+  admin: any,
+  workspaceId: string,
+  email: string,
+  opts: { subject?: string | null; receivingAccountId?: string | null }
+): Promise<any | null> {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!clean) return null;
+  // Lead emails may be stored with capitals, so match case-insensitively.
+  const { data: leadRows } = await admin
+    .from('leads')
+    .select('id, email')
+    .eq('workspace_id', workspaceId)
+    .ilike('email', escapeLikePattern(clean))
+    .limit(5);
+  const leadIds = (leadRows || []).map((r: any) => r.id).filter(Boolean);
+  if (leadIds.length === 0) return null;
+
+  const { data: candidates } = await admin
+    .from('campaign_leads')
+    .select('*, leads(*), campaigns(*)')
+    .eq('workspace_id', workspaceId)
+    .in('lead_id', leadIds)
+    .order('created_at', { ascending: false })
+    .limit(25);
+
+  return pickContactedCandidate(candidates || [], opts);
+}
+
+export const GMAIL_HISTORY_MAX_PAGES = 5;
+
+export interface GmailHistoryRecord {
+  id: string;
+  messageIds: string[];
+}
+
+/**
+ * Picks which new Gmail messages to process this sync and where the next sync
+ * should start. Whole history records are taken in order until the cap; when
+ * anything is left (more records here or more pages on the server) the cursor
+ * stops at the last record taken, so nothing is skipped.
+ */
+export function selectGmailHistoryBatch(
+  records: GmailHistoryRecord[],
+  opts: { maxMessages: number; moreOnServer: boolean; mailboxHistoryId?: string | null }
+): { messageIds: string[]; resumeHistoryId: string | null; truncated: boolean } {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  let lastTaken: string | null = null;
+  let taken = 0;
+  for (const rec of records) {
+    const fresh = rec.messageIds.filter((id) => !seen.has(id));
+    if (ids.length > 0 && ids.length + fresh.length > opts.maxMessages) break;
+    for (const id of fresh) {
+      seen.add(id);
+      ids.push(id);
+    }
+    lastTaken = rec.id;
+    taken++;
+  }
+  const truncated = opts.moreOnServer || taken < records.length;
+  if (truncated) return { messageIds: ids, resumeHistoryId: lastTaken, truncated };
+  return { messageIds: ids, resumeHistoryId: opts.mailboxHistoryId || lastTaken, truncated };
+}
+
+// The workspace's own sender addresses, reused for 30 seconds so a sync of many
+// messages reads them once rather than once per message.
+const SENDER_ADDRESS_TTL_MS = 30_000;
+const senderAddressCache = new Map<string, { at: number; rows: Array<{ email: string | null; reply_to_email: string | null }> }>();
+
+async function loadWorkspaceSenderAddresses(admin: any, workspaceId: string) {
+  const hit = senderAddressCache.get(workspaceId);
+  if (hit && Date.now() - hit.at < SENDER_ADDRESS_TTL_MS) return hit.rows;
+  const { data, error } = await admin
+    .from('email_accounts')
+    .select('email, reply_to_email')
+    .eq('workspace_id', workspaceId);
+  const rows = data || [];
+  if (!error) senderAddressCache.set(workspaceId, { at: Date.now(), rows });
+  return rows;
+}
+
+/** Test hook: forget cached sender addresses. */
+export function __resetSenderAddressCacheForTests() {
+  senderAddressCache.clear();
+}
+
 /**
  * Finds a matching campaign_lead row in the workspace for incoming message headers.
  * Priority: 1) In-Reply-To / References Message-ID, 2) Thread-ID, 3) Normalized Subject + Prospect Email, 4) Bounce snippet email.
@@ -313,33 +478,37 @@ export async function findMatchingSupabaseLead(
     recipientHint?: string | null;
     bodyText?: string | null;
     isBounce?: boolean;
+    /** Inbox that received the message; a campaign that emailed the lead from it is preferred. */
+    receivingAccountId?: string | null;
   }
 ) {
   const { fromEmail, subject, inReplyTo, references, threadId, snippet, recipientHint, bodyText } = options;
 
-  // 1. Match by RFC Message-ID headers
-  if (inReplyTo) {
-    const { data: matched } = await admin
+  // 1. Match by RFC Message-ID headers: In-Reply-To first, then References newest
+  // first (capped at 20). One query for all of them instead of one per header.
+  const headerIds: string[] = [];
+  const pushId = (v: string) => {
+    const t = v.trim();
+    if (t && !headerIds.includes(t)) headerIds.push(t);
+  };
+  if (inReplyTo) pushId(inReplyTo);
+  if (references) {
+    for (const token of references.split(/\s+/).filter(Boolean).slice(-20).reverse()) pushId(token);
+  }
+  if (headerIds.length > 0) {
+    const list = headerIds.map(quotePostgrestValue).join(',');
+    const { data: matchedRows } = await admin
       .from('campaign_leads')
       .select('*, leads(*), campaigns(*)')
       .eq('workspace_id', workspaceId)
-      .or(`root_message_id.eq.${inReplyTo},last_message_id.eq.${inReplyTo}`)
-      .limit(1);
-
-    if (matched && matched.length > 0) return matched[0];
-  }
-
-  if (references) {
-    const tokens = references.split(/\s+/).filter(Boolean);
-    for (const token of tokens) {
-      const { data: matched } = await admin
-        .from('campaign_leads')
-        .select('*, leads(*), campaigns(*)')
-        .eq('workspace_id', workspaceId)
-        .or(`root_message_id.eq.${token},last_message_id.eq.${token}`)
-        .limit(1);
-
-      if (matched && matched.length > 0) return matched[0];
+      .or(`root_message_id.in.(${list}),last_message_id.in.(${list})`)
+      .limit(50);
+    if (matchedRows && matchedRows.length > 0) {
+      for (const id of headerIds) {
+        const hit = matchedRows.find((r: any) => r.root_message_id === id || r.last_message_id === id);
+        if (hit) return hit;
+      }
+      return matchedRows[0];
     }
   }
 
@@ -355,36 +524,16 @@ export async function findMatchingSupabaseLead(
     if (matched && matched.length > 0) return matched[0];
   }
 
-  // 3. Match by sender email in leads directory (prioritizing normalized subject match across campaigns)
+  // 3. Match by sender email. Only campaigns that have actually emailed this lead
+  // count, so a reply can't stop a campaign that never reached them (it stays
+  // unassigned in the Unibox instead). Prefers the same subject, then the inbox
+  // that received it, then the most recent send.
   if (fromEmail) {
-    const { data: matchedLeadRecords } = await admin
-      .from('leads')
-      .select('id, email')
-      .eq('workspace_id', workspaceId)
-      .eq('email', fromEmail)
-      .limit(1);
-
-    if (matchedLeadRecords && matchedLeadRecords.length > 0) {
-      const leadId = matchedLeadRecords[0].id;
-      const { data: candidates } = await admin
-        .from('campaign_leads')
-        .select('*, leads(*), campaigns(*)')
-        .eq('workspace_id', workspaceId)
-        .eq('lead_id', leadId)
-        .order('created_at', { ascending: false })
-        .limit(10);
-
-      if (candidates && candidates.length > 0) {
-        const normSub = normalizeReplySubject(subject);
-        if (normSub) {
-          const subjectMatch = candidates.find(
-            (c: any) => normalizeReplySubject(c.last_subject) === normSub
-          );
-          if (subjectMatch) return subjectMatch;
-        }
-        return candidates[0];
-      }
-    }
+    const matched = await findContactedCampaignLeadByEmail(admin, workspaceId, fromEmail, {
+      subject,
+      receivingAccountId: options.receivingAccountId,
+    });
+    if (matched) return matched;
   }
 
   // 4. ONLY for DSN bounce notices, extract recipient from DSN Recipient hint, bodyText, or snippet.
@@ -396,32 +545,29 @@ export async function findMatchingSupabaseLead(
   if (bounceScanText) {
     const emailMatches = bounceScanText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g);
     if (emailMatches && emailMatches.length > 0) {
-      for (const email of emailMatches) {
-        const clean = email.toLowerCase().trim();
-        const { data: matchedLeadRecords } = await admin
-          .from('leads')
-          .select('id, email')
-          .eq('workspace_id', workspaceId)
-          .eq('email', clean)
-          .limit(1);
-
-        if (matchedLeadRecords && matchedLeadRecords.length > 0) {
-          const leadId = matchedLeadRecords[0].id;
-          const { data: matched } = await admin
-            .from('campaign_leads')
-            .select('*, leads(*), campaigns(*)')
-            .eq('workspace_id', workspaceId)
-            .eq('lead_id', leadId)
-            .order('created_at', { ascending: false })
-            .limit(1);
-
-          if (matched && matched.length > 0) return matched[0];
-        }
+      // A bounce notice can quote many addresses; check each distinct one once, at most 10.
+      const distinct = Array.from(new Set(emailMatches.map((e) => e.toLowerCase().trim()))).slice(0, 10);
+      for (const clean of distinct) {
+        const matched = await findContactedCampaignLeadByEmail(admin, workspaceId, clean, {
+          receivingAccountId: options.receivingAccountId,
+        });
+        if (matched) return matched;
       }
     }
   }
 
   return null;
+}
+
+/**
+ * Confidence the background triage needs before it moves a lead's CRM stage.
+ * An open, reversible stage (interested, question, meeting booked, out of
+ * office) moves from 0.5: short replies like "What are your pricing tiers?"
+ * score 0.5 to 0.7 and were left as "lead". A closing stage keeps 0.7.
+ */
+export function presyncCrmMinConfidence(nextStatus: string | null | undefined): number {
+  const s = String(nextStatus || '').toLowerCase().trim();
+  return ['interested', 'question', 'meeting_booked', 'out_of_office'].includes(s) ? 0.5 : 0.7;
 }
 
 const CRM_STATUS_RANK: Record<string, number> = {
@@ -458,6 +604,21 @@ export function resolveNextCrmStatus(
   const currRank = CRM_STATUS_RANK[curr] ?? 10;
   const nextRank = CRM_STATUS_RANK[next] ?? 10;
   return nextRank >= currRank ? next : curr;
+}
+
+/**
+ * For a message that is already stored: the lead/campaign link columns to fill in, only where the
+ * stored row has none and this pass matched one. Returns null when nothing needs writing.
+ */
+export function buildMissingLeadLinkUpdate(
+  existing: { campaign_id?: string | null; campaign_lead_id?: string | null; lead_id?: string | null },
+  incoming: { campaign_id?: string | null; campaign_lead_id?: string | null; lead_id?: string | null }
+): Record<string, string> | null {
+  const update: Record<string, string> = {};
+  for (const key of ['campaign_id', 'campaign_lead_id', 'lead_id'] as const) {
+    if (!existing[key] && incoming[key]) update[key] = incoming[key] as string;
+  }
+  return Object.keys(update).length ? update : null;
 }
 
 /**
@@ -504,10 +665,7 @@ export async function processIncomingSupabaseMessage(params: {
   const fromEmail = extractCleanEmail(from);
 
   // Ignore self-sent messages & internal echoes from ANY connected sending account / alias in this workspace
-  const { data: wsAccounts } = await admin
-    .from('email_accounts')
-    .select('email, reply_to_email')
-    .eq('workspace_id', account.workspace_id);
+  const wsAccounts = await loadWorkspaceSenderAddresses(admin, account.workspace_id);
 
   const internalEmails = new Set<string>([account.email.toLowerCase().trim()]);
   if (account.reply_to_email) internalEmails.add(String(account.reply_to_email).toLowerCase().trim());
@@ -536,6 +694,12 @@ export async function processIncomingSupabaseMessage(params: {
     bodyHtml: bodyHtml || '',
   });
   const isBounce = bounceInfo.isBounce;
+  // Account/security notices and no-reply mail are not prospect replies: they
+  // get no AI triage, no draft, no suppression and no status change.
+  const systemMail = isBounce
+    ? null
+    : detectSystemMail({ fromEmail, subject, body: bodyText || snippet || '' });
+  const isSystemMail = Boolean(systemMail?.isSystem);
 
   const matchedLead = await findMatchingSupabaseLead(admin, account.workspace_id, {
     fromEmail,
@@ -547,6 +711,7 @@ export async function processIncomingSupabaseMessage(params: {
     bodyText,
     recipientHint: bounceInfo.recipientEmail,
     isBounce,
+    receivingAccountId: account.id,
   });
 
   const nowIso = receivedAt || new Date().toISOString();
@@ -624,7 +789,29 @@ export async function processIncomingSupabaseMessage(params: {
       received_at: nowIso,
     };
 
-    let { data: upsertedMsg, error: msgUpsertErr } = await admin
+    // A message we already stored (a sync that saw it again) is not written again: rewriting
+    // its whole body on every pass was the project's biggest disk-write cost, and it also
+    // marked already-read replies as unread. Only a lead/campaign link found since is added.
+    const { data: existingMsg } = await admin
+      .from('messages')
+      .select('id, triaged_at, campaign_id, campaign_lead_id, lead_id')
+      .eq('email_account_id', account.id)
+      .eq('message_id', messageId)
+      .maybeSingle();
+
+    if (existingMsg?.id) {
+      const linkUpdate = buildMissingLeadLinkUpdate(existingMsg, baseMsgRow);
+      if (linkUpdate) {
+        await admin.from('messages').update(linkUpdate).eq('id', existingMsg.id);
+      }
+      insertedMsgId = existingMsg.id;
+      existingTriagedAt = existingMsg.triaged_at || null;
+      if (syncStats) syncStats.ingested++;
+    }
+
+    let { data: upsertedMsg, error: msgUpsertErr } = existingMsg?.id
+      ? { data: null as any, error: null as any }
+      : await admin
       .from('messages')
       .upsert(
         {
@@ -650,9 +837,11 @@ export async function processIncomingSupabaseMessage(params: {
       upsertedMsg = retry.data;
     }
 
-    insertedMsgId = upsertedMsg?.id || null;
-    existingTriagedAt = upsertedMsg?.triaged_at || null;
-    if (syncStats && insertedMsgId) syncStats.ingested++;
+    if (!existingMsg?.id) {
+      insertedMsgId = upsertedMsg?.id || null;
+      existingTriagedAt = upsertedMsg?.triaged_at || null;
+      if (syncStats && insertedMsgId) syncStats.ingested++;
+    }
   } catch (msgErr) {
     console.error('Failed to upsert inbound message into messages table:', msgErr);
   }
@@ -689,7 +878,7 @@ export async function processIncomingSupabaseMessage(params: {
           .from('leads')
           .select('id, email, first_name, last_name, company')
           .eq('workspace_id', account.workspace_id)
-          .ilike('email', fromEmail)
+          .ilike('email', escapeLikePattern(fromEmail))
           .limit(1)
           .maybeSingle()
       : { data: null };
@@ -698,7 +887,7 @@ export async function processIncomingSupabaseMessage(params: {
       ? await findMatchingReplyAgent(account.workspace_id, null)
       : null;
 
-    if (leadBaseRow && leadBaseAgent && !isBounce) {
+    if (leadBaseRow && leadBaseAgent && !isBounce && !isSystemMail) {
       const { count: outCount } = await admin
         .from('messages')
         .select('id', { count: 'exact', head: true })
@@ -765,9 +954,11 @@ export async function processIncomingSupabaseMessage(params: {
   // (active, paused, or completed) that have not already been triaged (`triaged_at IS NULL`),
   // while excluding purely organic / non-campaign emails.
   let preSyncTriage: Awaited<ReturnType<typeof classifyUniboxMessage>> | null = null;
-  if (!isBounce && insertedMsgId && !existingTriagedAt && matchedLead.campaign_id) {
+  if (!isBounce && !isSystemMail && insertedMsgId && !existingTriagedAt && matchedLead.campaign_id) {
     try {
       preSyncTriage = await classifyUniboxMessage({
+        workspaceId: account.workspace_id,
+        fromEmail,
         prospectEmail: matchedLead.leads?.email || fromEmail,
         subject,
         body: safeBodyText || snippet || subject || '',
@@ -792,7 +983,7 @@ export async function processIncomingSupabaseMessage(params: {
       if (
         preSyncTriage.legacy_crm_status !== 'unsubscribe' &&
         resolvedPreSyncCrm !== matchedLead.crm_status &&
-        preSyncTriage.confidence >= 0.7
+        preSyncTriage.confidence >= presyncCrmMinConfidence(preSyncTriage.legacy_crm_status)
       ) {
         await admin
           .from('campaign_leads')
@@ -810,6 +1001,19 @@ export async function processIncomingSupabaseMessage(params: {
 
   // 2. Handle BOUNCE (Hard 5.x.x vs Soft 4.x.x DSN classification)
   if (isBounce) {
+    // Label the notice so it doesn't sit in the Unibox as an unsorted reply.
+    if (insertedMsgId && !existingTriagedAt) {
+      await admin
+        .from('messages')
+        .update({
+          detected_intent: 'newsletter_or_system',
+          ai_confidence: 0.99,
+          classifier_model: 'heuristic',
+          triaged_at: nowIso,
+          ai_triage_reason: 'Delivery failure notice',
+        })
+        .eq('id', insertedMsgId);
+    }
     if (bounceInfo.severity === 'soft') {
       const softMsg = sanitizeTransportError(bounceInfo.reason || 'Soft bounce (4.x.x deferred)');
       await admin
@@ -878,6 +1082,33 @@ export async function processIncomingSupabaseMessage(params: {
       leadId: matchedLead.id,
       campaignId: matchedLead.campaign_id,
       reason: bounceInfo.reason || 'DSN Hard Bounce recorded',
+    };
+  }
+
+  // 2b. System notice (account/security alert, no-reply notification): keep it
+  // in the Unibox, label it, and stop here.
+  if (isSystemMail) {
+    if (insertedMsgId) {
+      await admin
+        .from('messages')
+        .update({
+          detected_intent: 'newsletter_or_system',
+          ai_confidence: 0.99,
+          classifier_model: 'heuristic',
+          triaged_at: nowIso,
+          ai_triage_reason: systemMail?.reason || 'System notice',
+        })
+        .eq('id', insertedMsgId);
+    }
+    if (syncStats) {
+      syncStats.prefiltered_by_reason.system_notice =
+        (syncStats.prefiltered_by_reason.system_notice || 0) + 1;
+    }
+    return {
+      type: 'ignored',
+      leadId: matchedLead.id,
+      campaignId: matchedLead.campaign_id,
+      reason: systemMail?.reason || 'System notice',
     };
   }
 
@@ -1021,11 +1252,7 @@ export async function processIncomingSupabaseMessage(params: {
               is_auto_reply_prob: preSyncTriage.is_auto_reply_prob,
               needs_escalation_prob: preSyncTriage.needs_escalation_prob,
               urgency_score: preSyncTriage.urgency_score,
-              classifier_model: (preSyncTriage.classifier_model === 'gpt-6-luna' ||
-              preSyncTriage.classifier_model === 'google/gemini-decision-1' ||
-              preSyncTriage.classifier_model === 'heuristic'
-                ? preSyncTriage.classifier_model
-                : 'gemini-decision-1') as any,
+              classifier_model: preSyncTriage.classifier_model as any,
               input_tokens: preSyncTriage.input_tokens,
               detected_intent: (preSyncTriage.legacy_crm_status === 'unsubscribe'
                 ? 'not_interested'
@@ -1038,6 +1265,7 @@ export async function processIncomingSupabaseMessage(params: {
               workspaceId: account.workspace_id,
               inboundBody: bodyText || snippet || subject || '',
               subject,
+              fromEmail,
               lastOutboundTouch,
               prospectEmail: matchedLead.leads?.email || fromEmail,
             });
@@ -1267,18 +1495,21 @@ export async function processIncomingSupabaseMessage(params: {
             triage: classification,
           });
         } else if (!customAgentRes.handled && isActionableForDraft && aiSettings.auto_reply_mode === 'autopilot') {
+          // Scheduled sends count toward the per-thread cap too, so two quick replies
+          // from the prospect can't queue two automatic answers.
           const { count: autoSentCount } = await admin
             .from('ai_reply_drafts')
             .select('id', { count: 'exact', head: true })
+            .eq('workspace_id', account.workspace_id)
             .eq('thread_key', threadKey)
-            .eq('status', 'auto_sent');
+            .in('status', ['auto_sent', 'scheduled']);
 
           const canAutopilot =
             classification.detected_intent === 'interested' &&
             classification.confidence >= 0.8 &&
             (autoSentCount || 0) < aiSettings.max_autopilot_replies_per_thread;
 
-          if (canAutopilot) {
+          if (canAutopilot || ['interested', 'meeting_booked', 'question', 'objection'].includes(classification.crm_intent)) {
             const draft = await generateReplyDraft({
               workspaceId: account.workspace_id,
               threadKey,
@@ -1287,29 +1518,52 @@ export async function processIncomingSupabaseMessage(params: {
               triage: classification,
             });
 
-            const replyRes = await sendUniboxReply({
-              workspaceId: account.workspace_id,
-              threadKey,
-              bodyText: draft.suggested_body,
-            });
+            const blocker = canAutopilot
+              ? workspaceAutopilotBlocker({
+                  inboundBody: bodyText || snippet || '',
+                  draftBody: draft.suggested_body,
+                  draftModel: (draft as any).draft_model || draft.model_used,
+                  bookingLink: aiSettings.booking_link,
+                  leadEmail: matchedLead.leads?.email || fromEmail,
+                  senderEmail: account.email,
+                })
+              : 'not_eligible';
 
-            if (replyRes.success) {
-              await admin
+            if (!blocker) {
+              // Never send instantly: queue it. The scheduled-reply worker re-checks for a
+              // human reply, a newer message, an opt-out or the blocklist before it sends.
+              const { error: schedErr } = await admin
                 .from('ai_reply_drafts')
-                .update({ status: 'auto_sent' })
-                .eq('id', draft.id);
+                .update({ status: 'scheduled', scheduled_send_at: workspaceAutopilotSendAt() })
+                .eq('id', draft.id)
+                .eq('status', 'pending');
+              if (schedErr) {
+                console.warn('[autopilot] could not schedule draft, leaving it for review:', schedErr.message);
+              }
+            } else if (blocker !== 'not_eligible') {
+              console.info(`[autopilot] kept draft ${draft.id} for review: ${blocker}`);
             }
-          } else if (['interested', 'meeting_booked', 'question', 'objection'].includes(classification.crm_intent)) {
-            // Downgrade low-confidence (< 0.80) or capped replies to pending review draft
-            await generateReplyDraft({
-              workspaceId: account.workspace_id,
-              threadKey,
-              tone: 'concise',
-              triggerMessageId: insertedMsgId || undefined,
-              triage: classification,
-            });
           }
         }
+      } else if (
+        !isHeaderAutoReply &&
+        !isOooText &&
+        hasExplicitOptOutPhrase(bodyText || snippet || '').matched
+      ) {
+        // AI triage is off for this workspace, but an explicit "unsubscribe / remove me"
+        // reply must still be honoured: suppress the lead and add them to the blocklist.
+        await enforceCampaignAutoSuppression({
+          workspaceId: account.workspace_id,
+          campaignId: matchedLead.campaign_id,
+          campaignLeadId: matchedLead.id,
+          prospectEmail: matchedLead.leads?.email || fromEmail,
+          crmIntent: 'unsubscribe',
+          isUnsubscribeIntent: true,
+          confidence: 1,
+          inboundBody: bodyText || snippet || '',
+          isHeaderAutoReply: false,
+          nowIso,
+        });
       }
     } catch (aiErr) {
       console.error('Error during AI auto-triage in reply sync:', aiErr);
@@ -1465,6 +1719,14 @@ export async function runSupabaseReplySync(options?: {
             const { gmail } = await getFreshGmailClientForAccount(account);
             const messageIdsSet = new Set<string>();
             let activeHistoryId = account.gmail_history_id as string | null;
+            // A cursor left by IMAP sync (the account was reconnected with Google) means
+            // nothing to Gmail: start from the time window instead of stalling on it.
+            if (
+              parseImapUidCursor(activeHistoryId) ||
+              parseBackfillCursor(activeHistoryId)?.kind === 'imap'
+            ) {
+              activeHistoryId = null;
+            }
             const parsedBackfill = parseBackfillCursor(activeHistoryId);
             const gmailBackfill = parsedBackfill?.kind === 'gmail' ? parsedBackfill : null;
             const historyCursorToCheck = gmailBackfill
@@ -1478,6 +1740,8 @@ export async function runSupabaseReplySync(options?: {
               try {
                 let pageToken: string | undefined = undefined;
                 let pagesFetched = 0;
+                let mailboxHistoryId: string | undefined = undefined;
+                const records: GmailHistoryRecord[] = [];
                 do {
                   const histRes: any = await gmail.users.history.list({
                     userId: 'me',
@@ -1486,22 +1750,27 @@ export async function runSupabaseReplySync(options?: {
                     maxResults: 100,
                     pageToken,
                   });
-                  if (histRes.data.historyId) {
-                    latestHistoryIdFromHistory = histRes.data.historyId;
-                    if (!gmailBackfill) newHistoryId = histRes.data.historyId;
-                  }
-                  if (histRes.data.history) {
-                    for (const h of histRes.data.history) {
-                      if (h.messagesAdded) {
-                        for (const ma of h.messagesAdded) {
-                          if (ma.message?.id) messageIdsSet.add(ma.message.id);
-                        }
-                      }
-                    }
+                  if (histRes.data.historyId) mailboxHistoryId = histRes.data.historyId;
+                  for (const h of histRes.data.history || []) {
+                    const ids = (h.messagesAdded || [])
+                      .map((ma: any) => ma.message?.id)
+                      .filter(Boolean) as string[];
+                    if (h.id) records.push({ id: String(h.id), messageIds: ids });
                   }
                   pageToken = histRes.data.nextPageToken || undefined;
                   pagesFetched++;
-                } while (pageToken && pagesFetched < 5);
+                } while (pageToken && pagesFetched < GMAIL_HISTORY_MAX_PAGES);
+
+                // Busy inboxes: take a bounded batch and remember where it stopped, so
+                // the next sync picks up the rest instead of jumping past it.
+                const batch = selectGmailHistoryBatch(records, {
+                  maxMessages: Math.max(limit * 4, 100),
+                  moreOnServer: Boolean(pageToken),
+                  mailboxHistoryId,
+                });
+                for (const id of batch.messageIds) messageIdsSet.add(id);
+                latestHistoryIdFromHistory = batch.resumeHistoryId || undefined;
+                if (!gmailBackfill && batch.resumeHistoryId) newHistoryId = batch.resumeHistoryId;
               } catch (histErr: any) {
                 if (classifyTransportError(histErr) === 'oauth_unauthorized_401') {
                   throw histErr;
@@ -1639,14 +1908,20 @@ export async function runSupabaseReplySync(options?: {
           const imapHost = internalAccount.imap_host || 'imap.gmail.com';
           const imapPort = internalAccount.imap_port || 993;
           const imapUser = internalAccount.imap_user || account.email;
-          const imapPass = internalAccount.imap_password || internalAccount.app_password;
+          // Microsoft inboxes sign in to IMAP with an XOAUTH2 access token, not a password.
+          const imapAccessToken =
+            internalAccount.auth_type === 'microsoft_oauth'
+              ? (await ensureFreshMicrosoftToken(account, 'outlook')).accessToken
+              : null;
+          const imapPass = imapAccessToken ? null : internalAccount.imap_password || internalAccount.app_password;
 
-          if (imapUser && imapPass) {
+          if (imapUser && (imapPass || imapAccessToken)) {
+            await assertSafeMailServerHost(imapHost, imapPort);
             const client = createSafeImapClient({
               host: imapHost,
               port: imapPort,
               user: imapUser,
-              pass: imapPass,
+              ...(imapAccessToken ? { accessToken: imapAccessToken } : { pass: imapPass || '' }),
               label: account.email,
             });
 
@@ -1665,15 +1940,59 @@ export async function runSupabaseReplySync(options?: {
                     : Math.floor(lastSyncedTs.getTime() / 1000);
                   const endSeq = imapBackfill ? Math.min(total, imapBackfill.nextEndSeq) : total;
                   const startSeq = Math.max(1, endSeq - limit + 1);
-                  const range = `${startSeq}:${endSeq}`;
+                  let range = `${startSeq}:${endSeq}`;
                   let sawInWindowMessage = false;
 
-                  for await (const msg of client.fetch(range, {
-                    envelope: true,
-                    flags: true,
-                    internalDate: true,
-                    source: true,
-                  })) {
+                  // UID mode: read every message after the last one synced, oldest first,
+                  // a batch at a time. Mail that lands while older mail is still being
+                  // caught up on can't be skipped, unlike the newest-N window below.
+                  const uidValidity =
+                    mailbox.uidValidity !== undefined && mailbox.uidValidity !== null
+                      ? String(mailbox.uidValidity)
+                      : '';
+                  let uidBatch: number[] | null = null;
+                  let uidCursorAfter: string | null = null;
+                  if (uidValidity) {
+                    const uidCursor = parseImapUidCursor(account.gmail_history_id);
+                    let lastUid: number;
+                    if (uidCursor && uidCursor.uidValidity === uidValidity) {
+                      lastUid = uidCursor.lastUid;
+                    } else {
+                      // First run, an older cursor, or the server renumbered the mailbox:
+                      // start from the first message inside the sync window.
+                      const inWindow = await client.search(
+                        { since: new Date(minEpochSec * 1000) },
+                        { uid: true }
+                      );
+                      const uids = Array.isArray(inWindow) ? inWindow : [];
+                      lastUid = uids.length
+                        ? Math.min(...uids) - 1
+                        : Math.max(0, Number(mailbox.uidNext || 1) - 1);
+                    }
+                    const pendingRaw = await client.search({ uid: `${lastUid + 1}:*` }, { uid: true });
+                    const plan = planImapUidBatch({
+                      uidValidity,
+                      lastUid,
+                      pendingUids: Array.isArray(pendingRaw) ? pendingRaw : [],
+                      limit,
+                    });
+                    uidBatch = plan.batch;
+                    uidCursorAfter = plan.nextCursor;
+                    range = plan.batch.join(',');
+                  }
+
+                  const fetchIterable =
+                    uidBatch === null
+                      ? client.fetch(range, { envelope: true, flags: true, internalDate: true, source: true })
+                      : uidBatch.length > 0
+                      ? client.fetch(
+                          range,
+                          { envelope: true, flags: true, internalDate: true, source: true },
+                          { uid: true }
+                        )
+                      : ([] as any[]);
+
+                  for await (const msg of fetchIterable as AsyncIterable<any>) {
                     const envelope = msg.envelope;
                     if (!envelope) continue;
 
@@ -1686,6 +2005,7 @@ export async function runSupabaseReplySync(options?: {
                         ? envelope.date
                         : null;
                     if (
+                      uidBatch === null &&
                       rawMsgDate &&
                       Number.isFinite(rawMsgDate.getTime()) &&
                       rawMsgDate.getTime() < minEpochSec * 1000
@@ -1760,7 +2080,9 @@ export async function runSupabaseReplySync(options?: {
                     }
                   }
 
-                  if (startSeq > 1 && sawInWindowMessage) {
+                  if (uidCursorAfter) {
+                    newHistoryId = uidCursorAfter;
+                  } else if (startSeq > 1 && sawInWindowMessage) {
                     newHistoryId = `imap_backfill:${startSeq - 1}:${minEpochSec}`;
                   } else if (imapBackfill) {
                     newHistoryId = null;

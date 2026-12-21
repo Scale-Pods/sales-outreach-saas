@@ -90,7 +90,7 @@ export function ActivityLog({
             <button
               onClick={() => setSubTab('security')}
               className={`px-3 py-1 rounded-md font-medium transition-colors inline-flex items-center gap-1.5 ${
-                subTab === 'security' ? 'bg-blue-600 text-white' : 'text-fg-3 hover:text-fg'
+                subTab === 'security' ? 'bg-brand-solid text-white' : 'text-fg-3 hover:text-fg'
               }`}
             >
               <Shield className="w-3.5 h-3.5" />
@@ -99,7 +99,7 @@ export function ActivityLog({
             <button
               onClick={() => setSubTab('outbound')}
               className={`px-3 py-1 rounded-md font-medium transition-colors inline-flex items-center gap-1.5 ${
-                subTab === 'outbound' ? 'bg-blue-600 text-white' : 'text-fg-3 hover:text-fg'
+                subTab === 'outbound' ? 'bg-brand-solid text-white' : 'text-fg-3 hover:text-fg'
               }`}
             >
               <Mail className="w-3.5 h-3.5" />
@@ -131,7 +131,7 @@ export function ActivityLog({
       {subTab === 'security' ? (
         <div className="mt-4 space-y-3">
           {!auditTableReady && (
-            <div className="p-3 rounded-lg bg-warning/10 border border-amber-500/30 text-warning text-xs">
+            <div className="p-3 rounded-lg bg-warning/10 border border-warning/30 text-warning text-xs">
               Run <code className="font-mono">supabase/migrations/email/011_security_audit_logs.sql</code> in your Supabase SQL Editor to persist security audit events.
             </div>
           )}
@@ -175,7 +175,7 @@ export function ActivityLog({
                         {formatDate(entry.created_at)}
                       </td>
                       <td className="px-4 py-2.5">
-                        <span className="px-2 py-0.5 rounded bg-blue-500/10 text-brand border border-blue-500/20 font-mono text-[11px]">
+                        <span className="px-2 py-0.5 rounded bg-brand/10 text-brand border border-brand/20 font-mono text-[11px]">
                           {entry.action}
                         </span>
                       </td>
@@ -212,11 +212,11 @@ export function ActivityLog({
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     {log.status === 'sent' ? (
-                      <div className="p-1 rounded-lg bg-emerald-500/10 text-success shrink-0 mt-0.5">
+                      <div className="p-1 rounded-lg bg-success/10 text-success shrink-0 mt-0.5">
                         <CheckCircle2 className="h-4 w-4" />
                       </div>
                     ) : (
-                      <div className="p-1 rounded-lg bg-rose-500/10 text-danger shrink-0 mt-0.5">
+                      <div className="p-1 rounded-lg bg-danger/10 text-danger shrink-0 mt-0.5">
                         <XCircle className="h-4 w-4" />
                       </div>
                     )}
@@ -237,7 +237,7 @@ export function ActivityLog({
                         {log.gmail_message_id && (
                           <>
                             <span>•</span>
-                            <span className="font-mono text-success bg-canvas px-1.5 py-0.5 rounded border border-emerald-500/20">
+                            <span className="font-mono text-success bg-canvas px-1.5 py-0.5 rounded border border-success/20">
                               ID: {log.gmail_message_id.substring(0, 16)}...
                             </span>
                           </>
@@ -254,8 +254,8 @@ export function ActivityLog({
                     <span
                       className={`px-2 py-0.5 rounded-full text-[11.5px] font-medium r ${
                         log.status === 'sent'
-                          ? 'bg-emerald-500/10 text-success border border-emerald-500/30'
-                          : 'bg-rose-500/10 text-danger border border-rose-500/30'
+                          ? 'bg-success/10 text-success border border-success/30'
+                          : 'bg-danger/10 text-danger border border-danger/30'
                       }`}
                     >
                       {log.status}

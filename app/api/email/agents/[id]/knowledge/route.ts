@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import zlib from 'node:zlib';
+import { extractDocxText } from '@/lib/email/docx-text';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 
@@ -9,7 +10,30 @@ export const runtime = 'nodejs';
 
 const MAX_KB_FILES_PER_AGENT = 5;
 const MAX_KB_FILE_BYTES = 2 * 1024 * 1024; // 2 MB
-const MAX_KB_CHARS = 50_000;
+// Retrieval sends only the relevant passages per reply, so documents can be longer.
+const MAX_KB_CHARS = 120_000;
+
+/** Full PDF text via pdf.js (unpdf); keeps page breaks as paragraph breaks. */
+async function extractPdfText(buffer: Buffer): Promise<string> {
+  try {
+    const { extractText } = await import('unpdf');
+    const { text } = await extractText(new Uint8Array(buffer), { mergePages: false });
+    const joined = (text || []).map((page) => page.replace(/[ \t]+\n/g, '\n').trim()).join('\n\n').trim();
+    if (joined.length >= 20) return joined;
+  } catch (err: any) {
+    console.warn('[kb] unpdf extraction failed, using fallback:', err?.message || err);
+  }
+  return extractPdfTextLightweight(buffer);
+}
+
+function normalizeKbText(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .replace(/\u0000/g, '')
+    .replace(/[ \t]+$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
 
 /**
  * Lightweight zero-dependency PDF text extractor handling uncompressed and FlateDecode streams.
@@ -120,21 +144,38 @@ export async function POST(
       sizeBytes = file.size;
 
       const ext = filename.split('.').pop()?.toLowerCase() || '';
-      if (!['txt', 'md', 'csv', 'pdf'].includes(ext)) {
+      if (!['txt', 'md', 'csv', 'pdf', 'docx'].includes(ext)) {
         return NextResponse.json(
-          { success: false, error: 'Only .txt, .md, .csv, and .pdf files are supported.' },
+          { success: false, error: 'Only .txt, .md, .csv, .pdf and .docx (Word) files are supported. For an older .doc file, save it as .docx first.' },
           { status: 400 }
         );
       }
 
       const buf = Buffer.from(await file.arrayBuffer());
       if (ext === 'pdf' || mimeType === 'application/pdf') {
-        extractedText = extractPdfTextLightweight(buf);
+        extractedText = await extractPdfText(buf);
+      } else if (ext === 'docx') {
+        extractedText = extractDocxText(buf);
+        if (!extractedText) {
+          return NextResponse.json(
+            { success: false, error: "We couldn't read text from this Word file. Try saving it again as .docx, or upload it as PDF." },
+            { status: 400 }
+          );
+        }
       } else {
         extractedText = buf.toString('utf8');
       }
     } else {
-      const body = await request.json();
+      const raw = await request.text();
+      if (raw.length > 1_000_000) {
+        return NextResponse.json({ success: false, error: 'Pasted text is too large (max about 1 MB).' }, { status: 413 });
+      }
+      let body: any = {};
+      try {
+        body = JSON.parse(raw || '{}');
+      } catch {
+        return NextResponse.json({ success: false, error: 'Invalid JSON body.' }, { status: 400 });
+      }
       filename =
         typeof body.filename === 'string' && body.filename.trim()
           ? body.filename.trim()
@@ -144,7 +185,9 @@ export async function POST(
       sizeBytes = Buffer.byteLength(extractedText, 'utf8');
     }
 
-    const cleanText = extractedText.trim().slice(0, MAX_KB_CHARS);
+    const normalized = normalizeKbText(extractedText);
+    const truncated = normalized.length > MAX_KB_CHARS;
+    const cleanText = normalized.slice(0, MAX_KB_CHARS);
     if (!cleanText) {
       return NextResponse.json(
         { success: false, error: 'Could not extract readable text from the knowledge source.' },
@@ -181,6 +224,10 @@ export async function POST(
           preview: inserted.extracted_text.slice(0, 180),
           created_at: inserted.created_at,
         },
+        truncated,
+        ...(truncated
+          ? { warning: `Only the first ${MAX_KB_CHARS.toLocaleString('en-US')} characters were kept. Split the document to keep the rest.` }
+          : {}),
       },
       { status: 201 }
     );

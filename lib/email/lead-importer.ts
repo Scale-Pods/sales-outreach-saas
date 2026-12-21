@@ -13,7 +13,14 @@ export const STANDARD_LEAD_FIELDS = [
   'job_title',
   'phone',
   'website',
+  'country',
+  'state',
+  'city',
+  'timezone',
 ] as const;
+
+/** Lead fields that describe where the lead is (used for their timezone). */
+export const LOCATION_LEAD_FIELDS = ['country', 'state', 'city', 'timezone'] as const;
 
 export type StandardLeadField = (typeof STANDARD_LEAD_FIELDS)[number];
 export type ImportTargetField = StandardLeadField | 'custom' | 'skip';
@@ -353,7 +360,34 @@ function scoreHeaderForField(header: string, field: StandardLeadField): number {
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
 
-  if (!slug || isExcludedHeader(slug)) return 0;
+  if (!slug) return 0;
+
+  // Location fields are matched before the exclusion list (which contains "state").
+  if (field === 'country') {
+    if (slug === 'country' || slug === 'country_name' || slug === 'country_code') return 100;
+    if (slug === 'person_country' || slug === 'lead_country' || slug === 'contact_country') return 95;
+    if (slug === 'company_country' || slug === 'hq_country') return 70;
+    return 0;
+  }
+  if (field === 'state') {
+    if (slug === 'state' || slug === 'province' || slug === 'state_province' || slug === 'state_or_province') return 100;
+    if (slug === 'region' || slug === 'person_state' || slug === 'lead_state' || slug === 'contact_state') return 90;
+    if (slug === 'company_state' || slug === 'hq_state') return 65;
+    return 0;
+  }
+  if (field === 'city') {
+    if (slug === 'city' || slug === 'town') return 100;
+    if (slug === 'person_city' || slug === 'lead_city' || slug === 'contact_city') return 95;
+    if (slug === 'company_city' || slug === 'hq_city') return 65;
+    return 0;
+  }
+  if (field === 'timezone') {
+    if (slug === 'timezone' || slug === 'time_zone' || slug === 'tz') return 100;
+    if (slug === 'lead_timezone' || slug === 'local_timezone' || slug === 'contact_timezone') return 95;
+    return 0;
+  }
+
+  if (isExcludedHeader(slug)) return 0;
 
   // Phone must win over Company for `company_phone_number`
   const looksLikePhone =
@@ -436,6 +470,10 @@ export function autoMapImportHeaders(headers: string[]): Record<string, ImportTa
     'company',
     'job_title',
     'website',
+    'timezone',
+    'country',
+    'city',
+    'state',
   ];
 
   for (const field of priorityOrder) {

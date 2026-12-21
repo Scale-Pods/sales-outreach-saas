@@ -71,10 +71,11 @@ export async function calculatePlanChangePreview(
       .eq('workspace_id', workspaceId)
       .maybeSingle(),
     admin
-      .from('credit_transactions')
-      .select('amount')
+      .from('ai_credit_ledger')
+      .select('credits_delta')
       .eq('workspace_id', workspaceId)
-      .eq('type', 'deduct')
+      .eq('status', 'settled')
+      .lt('credits_delta', 0)
       .gte('created_at', usageWindowStartIso),
     admin
       .from('workspace_billing_profiles')
@@ -85,7 +86,7 @@ export async function calculatePlanChangePreview(
 
   const emailsUsed = Number(quotaRes.data?.monthly_sends_used || 0);
   const creditsUsed = (creditRes.data || []).reduce(
-    (sum: number, row: any) => sum + Math.max(0, Number(row.amount || 0)),
+    (sum: number, row: any) => sum + Math.max(0, -Number(row.credits_delta || 0)),
     0
   );
   const existingCreditBalancePaise = Math.max(0, Number(profileRes.data?.credit_balance_paise || 0));

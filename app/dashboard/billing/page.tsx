@@ -24,8 +24,8 @@ export default function BillingPage() {
     const usage: [string, number, number][] =
         l && u
             ? [
-                  [l.period === "total" ? "Campaigns" : "Campaigns running", u.campaigns, l.campaigns],
-                  [l.period === "total" ? "Leads uploaded" : "Leads this month", u.leads, l.leads],
+                  [l.period === "total" ? "Voice campaigns" : "Voice campaigns running", u.campaigns, l.campaigns],
+                  [l.period === "total" ? "Voice leads uploaded" : "Voice leads this month", u.leads, l.leads],
                   [l.period === "total" ? "Outgoing calls" : "Outgoing calls this month", u.calls, l.calls],
                   [l.period === "total" ? "Incoming calls" : "Incoming calls this month", u.inboundCalls, l.inboundCalls],
                   ["Voice agents", u.agents, l.agents],
@@ -51,9 +51,9 @@ export default function BillingPage() {
 
             {l && (
                 <section className="space-y-3">
-                    <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-fg">Your usage · {l.name} plan</h2>
+                    <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-fg">Voice usage · {l.name} plan</h2>
                     <p className="text-[12.5px] text-fg-3">
-                        Call minutes are billed by your own Vapi and Twilio accounts.
+                        Email usage is shown with your plan below. Call minutes are billed by your own Vapi and Twilio accounts.
                     </p>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                         {usage.map(([label, used, max]) => {
