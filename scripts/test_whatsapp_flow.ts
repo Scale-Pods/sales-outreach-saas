@@ -177,9 +177,13 @@ async function meta(url: URL, init: RequestInit) {
 
 /* ── fake OpenAI (AI replies) ── */
 const aiCalls: any[] = [];
+let aiDown = false;
+let aiText = "";
 function openai(init: RequestInit) {
     const body = JSON.parse(String(init.body));
     aiCalls.push(body);
+    if (aiDown) return new Response(JSON.stringify({ error: { message: "overloaded" } }), { status: 503 });
+    if (aiText) return new Response(JSON.stringify({ choices: [{ message: { content: aiText } }], usage: { prompt_tokens: 50, completion_tokens: 12, total_tokens: 62 } }), { status: 200 });
     return new Response(JSON.stringify({ choices: [{ message: { content: "Happy to help, Priya. Would a quick call on Thursday work?" } }], usage: { prompt_tokens: 50, completion_tokens: 12, total_tokens: 62 } }), { status: 200 });
 }
 
@@ -446,6 +450,29 @@ async function main() {
     ok(renderParam("Hi {{ first_name }}\n", { first_name: "Asha" }) === "Hi Asha" && renderParam("{{company}}", {}) === "there", "merge tags fill from the lead and are never blank");
     T("campaigns").push({ id: "email-camp", workspace_id: WS, name: "Email one", status: "active" });
     ok(!(await runWhatsAppCampaignPass()).skipped.some((x) => x.startsWith("email-camp")), "email campaigns are left to the email engine");
+
+    // AI-written variable: one line per lead from its data, cleaned for Meta; a failed AI call waits, never sends half
+    T("whatsapp_templates").find((t) => t.name === "sales_intro_v1")!.body_text = "Hi {{1}}, I noticed {{2}} and thought we could help.";
+    T("leads").push({ id: "lead-ai", workspace_id: WS, phone_e164: "+919811100011", first_name: "Meera", company: "Zen Pay", custom_fields: { industry: "Fintech", "Pain Point": "manual KYC follow-ups" } });
+    T("campaigns").push({ id: "wa-ai", workspace_id: WS, channel: "whatsapp", name: "AI lines", status: "draft", timezone: "UTC", send_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], send_window_start: "00:00", send_window_end: "23:59", stop_on_reply: true });
+    await replaceSteps(WS, "wa-ai", [{ template: "sales_intro_v1", language: "en", params: ["{{first_name}}", "ai:why we fit, from their pain point"], delay_days: 0, delay_hours: 0 }]);
+    ok((await enrolLeads(WS, "wa-ai", { lead_ids: ["lead-ai"] })).added === 1, "AI campaign lead added");
+    T("campaigns").find((c) => c.id === "wa-ai")!.status = "active";
+    aiDown = true;
+    const aiCallsBefore = aiCalls.length;
+    const pa = await runWhatsAppCampaignPass({ workspaceId: WS });
+    const enAi = T("campaign_leads").find((c) => c.campaign_id === "wa-ai")!;
+    ok(pa.retrying === 1 && enAi.status === "pending" && Date.parse(enAi.next_send_at) > Date.now() + 50 * 60_000 && /AI/.test(enAi.last_error), "when the AI can't write the line, nothing is sent and the lead is tried again in an hour");
+    aiDown = false;
+    aiText = "- your team's manual KYC follow-ups\n  slowing onboarding";
+    enAi.next_send_at = new Date(Date.now() - 1000).toISOString();
+    const pb = await runWhatsAppCampaignPass({ workspaceId: WS });
+    const aiSend = metaCalls.filter((c) => c.path === "PHONE_1/messages").at(-1);
+    const aiParams = aiSend?.body.template.components.find((c: any) => c.type === "body").parameters.map((x: any) => x.text);
+    ok(pb.sent === 1 && aiParams?.[0] === "Meera" && aiParams?.[1] === "your team's manual KYC follow-ups slowing onboarding", `the AI line is sent as one clean line (${JSON.stringify(aiParams)})`);
+    const aiPrompt = JSON.stringify(aiCalls.slice(aiCallsBefore).at(-1));
+    ok(/manual KYC/.test(aiPrompt) && /I noticed \[\[WRITE THIS\]\]/.test(aiPrompt) && !/919811100011/.test(aiPrompt), "the AI sees the lead's upload columns and the template around its line, never the phone number");
+    aiText = "";
 
     // 12. hourly check: templates, quality and whether replies still come here
     const { runWhatsAppTick } = await import("../lib/whatsapp/tick");

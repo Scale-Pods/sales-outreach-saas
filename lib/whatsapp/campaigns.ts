@@ -10,6 +10,9 @@
  * so two ticks can't send it twice, and leaves replies, opt-outs and stop-on-reply to the webhook,
  * which already sets those enrolments to replied or unsubscribed.
  */
+import { cleanValue, isAiParam, renderText } from "./variables";
+import { stepValuesForLead } from "./ai-variables";
+import { loadAiSetup } from "./ai-reply";
 import { db, eq } from "@/lib/supabase/admin";
 import { sendWhatsApp } from "./send";
 import { describeFailure, type FailureInfo } from "./failures";
@@ -84,24 +87,9 @@ type LeadRow = {
 
 export const MERGE_FIELDS = ["first_name", "last_name", "full_name", "company", "job_title", "email"] as const;
 
-/** Fills {{first_name}}-style tags from the lead. Unknown tags use the lead's custom fields, else "". */
+/** Fills {{first_name}}-style tags (and upload columns, by any name) from the lead. Never blank for Meta. */
 export function renderParam(template: string, lead: Partial<LeadRow>): string {
-    const fields: Record<string, string> = {
-        first_name: lead.first_name || "",
-        last_name: lead.last_name || "",
-        full_name: [lead.first_name, lead.last_name].filter(Boolean).join(" "),
-        company: lead.company || "",
-        job_title: lead.job_title || "",
-        email: lead.email || "",
-    };
-    const out = String(template ?? "").replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (_m, key: string) => {
-        const k = key.toLowerCase();
-        if (k in fields) return fields[k];
-        const custom = lead.custom_fields?.[key] ?? lead.custom_fields?.[k];
-        return custom === undefined || custom === null ? "" : String(custom);
-    });
-    // Meta refuses empty or whitespace-only values, and newlines/tabs in body parameters
-    return out.replace(/[\n\t]+/g, " ").replace(/ {4,}/g, "   ").trim().slice(0, 1000) || "there";
+    return cleanValue(renderText(template, lead)) || "there";
 }
 
 const DAY = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -204,6 +192,16 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
         );
         const leadById = new Map(leads.map((l) => [l.id, l]));
         const holds = await activeHolds(campaign.workspace_id, leads.map((l) => l.phone_e164 || ""));
+        // AI-written values need the template's text around them
+        const needsAi = steps.some((st) => (st.whatsapp_params ?? []).some(isAiParam));
+        const bodies = new Map<string, string>();
+        if (needsAi) {
+            const rows = await db
+                .get<{ name: string; language: string; body_text: string | null }[]>(`whatsapp_templates?workspace_id=${eq(campaign.workspace_id)}&select=name,language,body_text`)
+                .catch(() => []);
+            for (const r of rows) if (r.body_text) bodies.set(`${r.name}|${r.language}`, r.body_text);
+        }
+        const aiSetup = needsAi ? await loadAiSetup(campaign.workspace_id) : undefined;
 
         for (const en of due) {
             if (Date.now() > deadline || budget <= 0 || left <= 0) break;
@@ -246,13 +244,26 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                 continue;
             }
 
+            const stepParams = step.whatsapp_params ?? [];
+            let bodyParams: string[];
+            if (stepParams.some(isAiParam)) {
+                const vals = await stepValuesForLead({ workspaceId: campaign.workspace_id, lead, params: stepParams, templateBody: bodies.get(`${step.whatsapp_template}|${step.whatsapp_language || "en"}`) ?? null, setup: aiSetup });
+                if (!vals.ok) {
+                    // nothing half-written goes out: try this lead again in an hour
+                    await updateEnrolment(`id=${eq(en.id)}`, { status: en.status, next_send_at: new Date(Date.now() + 3600_000).toISOString(), last_error: vals.error, updated_at: now });
+                    result.retrying = (result.retrying ?? 0) + 1;
+                    continue;
+                }
+                bodyParams = vals.values;
+            } else bodyParams = stepParams.map((p) => renderParam(p, lead));
+
             const res = await sendWhatsApp({
                 workspaceId: campaign.workspace_id,
                 to: lead.phone_e164,
                 template: {
                     name: step.whatsapp_template,
                     language: step.whatsapp_language || "en",
-                    bodyParams: (step.whatsapp_params ?? []).map((p) => renderParam(p, lead)),
+                    bodyParams,
                 },
                 leadId: lead.id,
                 campaignId: campaign.id,

@@ -2,6 +2,7 @@
 // Run: npx tsx scripts/test_whatsapp_templates.ts
 import { autofillVariable, checkTemplate, fillVariables, previewHtml, renumberVariables, type TemplateDraft } from "../lib/whatsapp/template-rules";
 import { buildComponents } from "../lib/whatsapp/template-builder";
+import { cleanValue, fieldKey, layoutHints, leadFacts, leadValue, parseParam, renderText } from "../lib/whatsapp/variables";
 let pass = 0, fail = 0;
 const ok = (c: boolean, n: string) => { c ? pass++ : (fail++, console.log("FAIL", n)); };
 const base: TemplateDraft = { name: "sales_intro", category: "MARKETING", language: "en", headerFormat: "NONE", body: "", samples: [], footer: "Reply STOP to opt out", buttons: [] };
@@ -46,5 +47,18 @@ ok((c[0] as any).type === "HEADER" && (c[0] as any).example.header_handle[0] ===
 ok(JSON.stringify((c[1] as any).example.body_text) === JSON.stringify([["Priya", "your new Pune office"]]), "body samples");
 ok((c[2] as any).type === "FOOTER", "footer");
 ok((c[3] as any).buttons[0].type === "QUICK_REPLY", "quick replies grouped first");
+
+// per-lead values
+const lead = { first_name: "Asha", company: "Northline", custom_fields: { "Pain Point": "slow follow-ups", industry: "SaaS", phone: "+91999" } };
+ok(parseParam("ai: why we fit").kind === "ai" && (parseParam("ai: why we fit") as any).instruction === "why we fit", "ai param parsed");
+ok(parseParam("{{company}}").kind === "text", "text param parsed");
+ok(leadValue(lead, "pain_point") === "slow follow-ups" && leadValue(lead, "Pain Point") === "slow follow-ups", "upload column by either name");
+ok(renderText("{{first_name}} at {{company}} ({{industry}})", lead) === "Asha at Northline (SaaS)", "fields and columns in fixed text");
+ok(fieldKey("custom_fields.Pain Point") === "pain_point", "field key normalised");
+ok(cleanValue("- First point\n- Second\twith  gaps") === "First point Second with gaps", "AI bullets and line breaks flattened");
+ok(cleanValue('"Quoted line."') === "Quoted line.", "quotes stripped");
+ok(!("phone" in leadFacts(lead)) && leadFacts(lead).industry === "SaaS", "the AI never sees the phone number");
+ok(layoutHints("Hi {{1}},\n{{2}}\nThanks", ["{{first_name}}", "ai:why"]).length === 1, "AI value alone on a line gets a hint");
+ok(layoutHints("Hi {{1}}, I noticed {{2}} and wanted to reach out.", ["{{first_name}}", "ai:why"]).length === 0, "inline AI value has no hint");
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
