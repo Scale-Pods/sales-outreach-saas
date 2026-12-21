@@ -65,7 +65,9 @@ export async function graph<T = any>(path: string, token: string, init: { method
     });
     const json = (await res.json().catch(() => ({}))) as any;
     if (!res.ok || json?.error) {
-        throw new MetaApiError(res.status || 502, String(json?.error?.message || `Meta HTTP ${res.status}`), json?.error?.code);
+        // error_user_msg is Meta's own explanation for people (e.g. why a template was refused)
+        const msg = [json?.error?.error_user_title, json?.error?.error_user_msg].filter(Boolean).join(": ") || json?.error?.message || `Meta HTTP ${res.status}`;
+        throw new MetaApiError(res.status || 502, String(msg), json?.error?.code);
     }
     return json as T;
 }
