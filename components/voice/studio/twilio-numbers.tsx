@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Trash2 } from "lucide-react";
 import { Button, Callout, Field, Input, Modal, toast } from "@/components/saas/ui";
+import { Pager, usePaged } from "@/components/ui/pager";
 import { useVoiceApi } from "@/lib/voice/vapi/client";
 
 type Owned = { sid: string; number: string; friendlyName: string };
@@ -68,6 +69,7 @@ export function TwilioOwnedNumbers() {
         }
     };
 
+    const pagedNums = usePaged(numbers, 6);
     if (!numbers.length) return null;
     const blocked = !!usage?.activeCampaigns.length;
     const last4 = target?.number.slice(-4) ?? "";
@@ -76,7 +78,7 @@ export function TwilioOwnedNumbers() {
         <div>
             <p className="mb-2 text-[12.5px] font-semibold text-fg">Your Twilio numbers</p>
             <ul className="glass-inset divide-y divide-line rounded-xl">
-                {numbers.map((n) => (
+                {pagedNums.rows.map((n) => (
                     <li key={n.sid} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
                         <div className="min-w-0">
                             <p className="font-mono text-[13px] font-semibold text-fg">{n.number}</p>
@@ -88,6 +90,7 @@ export function TwilioOwnedNumbers() {
                     </li>
                 ))}
             </ul>
+            <Pager {...pagedNums.pager} />
 
             <Modal
                 open={!!target}

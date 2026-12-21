@@ -13,6 +13,8 @@ export function keepWithinPlan(limits: TierLimits, current: AgentRow, patch: Rec
     if (config && !limits.advancedSettings) {
         const kept = config as unknown as Record<string, unknown>;
         for (const k of ADVANCED) kept[k] = (current.config as unknown as Record<string, unknown>)[k] ?? kept[k];
+        // a Dialnexa agent's model is the same kind of setting
+        if (config.dialnexa) config.dialnexa = { ...config.dialnexa, llmId: current.config.dialnexa?.llmId, llmName: current.config.dialnexa?.llmName };
     }
     // handing a call to a human is a paid feature: on Free it is always off, whatever was sent
     if (config && !limits.callTransfer) config.tools = { ...config.tools, transfer: false };

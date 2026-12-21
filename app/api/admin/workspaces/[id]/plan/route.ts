@@ -1,3 +1,5 @@
+import { linesCeiling } from "@/lib/platform/plan-limits";
+import { getStack } from "@/lib/voice/profile";
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { createAdminClient } from "@/lib/email/supabase/admin";
@@ -60,8 +62,9 @@ export const PUT = handle(async (req, ctx: Ctx) => {
     await syncCompanyTierOfWorkspace(id);
     // e-mail channel quotas and calls-at-once follow the new plan immediately
     await syncWorkspaceQuotasRow(id, SLUG_OF_TIER[now.tier] as BillingPlanSlug).catch((e) => console.error("[plan] quota sync", e));
-    const lines = Math.min(4, PLAN_LIMITS[now.tier].linesAtOnce);
-    await db.update(`workspace_voice_settings?workspace_id=${eq(id)}&max_concurrent=gt.${now.limits.linesAtOnce}`, { max_concurrent: now.limits.linesAtOnce });
+    const ceiling = linesCeiling(now.limits, await getStack(id));
+    const lines = Math.min(4, ceiling);
+    await db.update(`workspace_voice_settings?workspace_id=${eq(id)}&max_concurrent=gt.${ceiling}`, { max_concurrent: ceiling });
     await db.update(`workspace_voice_settings?workspace_id=${eq(id)}&max_concurrent=lt.${lines}`, { max_concurrent: lines });
     await auditAdmin(admin, id, "admin.plan.set", { type: "workspace", id, metadata: { from: before, to: now.tier, days: b.tier ? (b.days ?? null) : null, note: b.note ?? null } });
     return { plan: await planSummary(id) };

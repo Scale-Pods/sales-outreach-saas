@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { PhoneIncoming } from "lucide-react";
 import { Button, Callout, Card, Checkbox, Field, Select, Textarea, TimeSelect, toast } from "@/components/saas/ui";
 import { defaultInboundHours, type InboundHours } from "@/lib/voice/campaigns/inbound-hours";
+import { useVoiceProfile } from "@/lib/voice/use-profile";
 
 export type InboundChoice = { assistantId: string; hours: InboundHours };
 
@@ -20,6 +21,7 @@ export async function saveInbound(campaignId: string, value: InboundChoice) {
 
 /** Which agent answers calls to the campaign's number, and its own hours (independent of the calling schedule). */
 export function InboundFields({ value, onChange, agents }: { value: InboundChoice; onChange: (v: InboundChoice) => void; agents: { id: string; name: string }[] }) {
+    const { stack } = useVoiceProfile();
     const h = value.hours;
     const set = (p: Partial<InboundHours>) => onChange({ ...value, hours: { ...h, ...p } });
     const zones = ZONES.includes(h.timezone) ? ZONES : [h.timezone, ...ZONES];
@@ -36,7 +38,7 @@ export function InboundFields({ value, onChange, agents }: { value: InboundChoic
             {!agents.length && <Callout tone="slate">No incoming agent is deployed yet. Create one in Agent studio with direction Inbound or Both.</Callout>}
             {value.assistantId && (
                 <>
-                    <Field label="When it answers">
+                    <Field label="When it answers" hint={stack === "dialnexa" && h.mode === "hours" ? "Outside these hours the agent is taken off the number, so no message is played." : undefined}>
                         <Select value={h.mode} onChange={(e) => set({ mode: e.target.value as InboundHours["mode"] })} options={[{ value: "always", label: "24 hours a day, every day" }, { value: "hours", label: "Only during set hours" }]} />
                     </Field>
                     {h.mode === "hours" && (
@@ -57,9 +59,11 @@ export function InboundFields({ value, onChange, agents }: { value: InboundChoic
                                     <Select value={h.timezone} onChange={(e) => set({ timezone: e.target.value })} options={zones.map((z) => ({ value: z, label: z.replace(/_/g, " ") }))} />
                                 </Field>
                             </div>
-                            <Field label="Said outside these hours" hint="Then the call ends.">
-                                <Textarea rows={2} value={h.closedMessage} onChange={(e) => set({ closedMessage: e.target.value })} />
-                            </Field>
+                            {stack !== "dialnexa" && (
+                                <Field label="Said outside these hours" hint="Then the call ends.">
+                                    <Textarea rows={2} value={h.closedMessage} onChange={(e) => set({ closedMessage: e.target.value })} />
+                                </Field>
+                            )}
                         </>
                     )}
                 </>

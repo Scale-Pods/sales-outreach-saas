@@ -9,8 +9,10 @@ import {
 import { Badge, Button, Callout, Card, Checkbox, CopyField, EmptyState, Input, Modal, PageHeader, StatCard, Tabs, fmtDate, toast } from "@/components/saas/ui";
 import { SupportAdmin } from "@/components/admin/support-admin";
 import { PlanCard } from "./plan-card";
+import { MaqsamLineCard } from "./maqsam-line";
 import { WorkspaceCosts } from "./api-costs";
 import { ACCENT, Err, LinkBtn, Loading, Mono, Row, STATUS_TONE, Section, Table, api, enterWorkspace, runAction, useAdminData } from "./kit";
+import { MARKETS, STACKS, stackFor, type VoiceStack } from "@/lib/voice/stack";
 
 type Tab = "overview" | "costs" | "voice" | "email" | "support" | "members" | "activity" | "danger";
 const TABS: Tab[] = ["overview", "costs", "voice", "email", "support", "members", "activity", "danger"];
@@ -39,6 +41,8 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
     const [del, setDel] = useState(false);
     const [confirm, setConfirm] = useState("");
     const [alsoUsers, setAlsoUsers] = useState(true);
+    const [wipe, setWipe] = useState(false);
+    const [wipeText, setWipeText] = useState("");
     const [busy, setBusy] = useState<string | null>(null);
 
     const act = async (key: string, body: Record<string, unknown>) => {
@@ -83,6 +87,12 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
     const failed = (d.attempts ?? []).filter((a: any) => a.status === "failed").length;
     const openTickets = (d.tickets ?? []).filter((t: any) => t.status !== "resolved").length;
     const ws = { id: w.id, name: w.name };
+    const setting = (key: string) => (d.appSettings ?? []).find((r: any) => r.key === key)?.value ?? null;
+    const maqsamRequest = setting("voice.maqsam_request");
+    const profileMarket = setting("voice.profile")?.market;
+    const profileStack = setting("voice.profile")?.stack;
+    const showMaqsam = !!maqsamRequest || (profileStack === "maqsam_vapi" || (!profileStack && profileMarket ? stackFor(profileMarket) === "maqsam_vapi" : false));
+    const maqsamConnected = d.credentials.some((c: any) => c.provider === "maqsam" && c.status === "connected");
 
     return (
         <div className="space-y-6">
@@ -135,6 +145,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                         <p className="mt-3 text-[11.5px]" style={{ color: "var(--text-3)" }}>Email pages use the client's own login, so for e-mail use the Email tab here (inboxes, queue, campaigns, billing).</p>
                     </Card>
                     <PlanCard workspaceId={w.id} onChanged={reload} />
+                    <VoiceProfileCard value={(d.appSettings ?? []).find((r: any) => r.key === "voice.profile")?.value} />
                     <div className="grid gap-5 lg:grid-cols-2">
                         <Card title="Calling" description="Pause stops new calls at once; live calls finish." icon={Phone} accent="#8B5CF6">
                             {!s ? (
@@ -225,6 +236,8 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                             )}
                         </Card>
                     </div>
+
+                    {showMaqsam && <MaqsamLineCard id={w.id} request={maqsamRequest} connected={maqsamConnected} onChanged={reload} />}
 
                     <Section title={`Agents (${d.agents.length})`}>
                         <Table head={["Agent", "Status", "Vapi assistant", "Phone number", "Variables", "Deployed", "Error", ""]} empty="No agents yet.">
@@ -401,6 +414,30 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
             )}
 
             {tab === "danger" && (
+                <Card title="Reset to a fresh account" description="Erases all the workspace's data and saved API keys (voice, e-mail campaigns and inboxes, leads, settings) and restarts the voice guide. The workspace, its members, its plan and billing records and support tickets stay. Assistants and numbers in the client's own provider accounts are not touched." icon={Trash2} accent="#EF4444">
+                    <Button variant="danger" icon={Trash2} onClick={() => setWipe(true)}>Reset workspace…</Button>
+                </Card>
+            )}
+
+            <Modal
+                open={wipe}
+                onClose={() => setWipe(false)}
+                title={`Reset “${w.name}”?`}
+                description="Everything in it is erased. This cannot be undone."
+                footer={
+                    <>
+                        <Button variant="ghost" onClick={() => setWipe(false)}>Cancel</Button>
+                        <Button variant="danger" icon={Trash2} loading={busy === "reset"} disabled={wipeText !== w.name} onClick={async () => { await act("reset", { action: "reset_workspace" }); setWipe(false); setWipeText(""); }}>Erase everything</Button>
+                    </>
+                }
+            >
+                <div className="space-y-3">
+                    <Callout tone="red">Type the workspace name <b>{w.name}</b> to confirm.</Callout>
+                    <Input value={wipeText} onChange={(e) => setWipeText(e.target.value)} placeholder={w.name} />
+                </div>
+            </Modal>
+
+            {tab === "danger" && (
                 <Card title="Delete this workspace" description="Permanently deletes the workspace and everything in it: agents, knowledge base, campaigns, leads, calls, recordings and saved API keys. Assistants and numbers in the client's own Vapi / Twilio accounts are not touched." icon={Trash2} accent="#EF4444">
                     <Button variant="danger" icon={Trash2} onClick={() => setDel(true)}>Delete workspace…</Button>
                 </Card>
@@ -425,5 +462,38 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                 </div>
             </Modal>
         </div>
+    );
+}
+
+/** The answers to the voice panel's qualifying questions, and the setup they led to. */
+function VoiceProfileCard({ value }: { value?: Record<string, string> }) {
+    const rows = value
+        ? [
+              ["Setup", STACKS[value.stack as VoiceStack]?.name],
+              ["Company", value.company],
+              ["Contact", [value.contactName, value.contactPhone].filter(Boolean).join(" · ")],
+              ["Website", value.website],
+              ["Industry", value.industry],
+              ["Calls to", MARKETS.find((m) => m.value === value.market)?.label],
+              ["Used for", value.useCase],
+              ["Calls per month", value.volume],
+              ["Direction", value.direction],
+          ]
+        : [];
+    return (
+        <Card title="Voice profile" description="Answers to the qualifying questions." icon={Phone} accent="#8B5CF6">
+            {!value ? (
+                <p className="text-[12.5px] text-fg-3">Not answered yet.</p>
+            ) : (
+                <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {rows.map(([k, v]) => (
+                        <div key={k} className="min-w-0">
+                            <dt className="text-[11.5px] text-fg-3">{k}</dt>
+                            <dd className="break-words text-[13px] text-fg">{v || "—"}</dd>
+                        </div>
+                    ))}
+                </dl>
+            )}
+        </Card>
     );
 }

@@ -1,7 +1,10 @@
 import { db } from "@/lib/supabase/admin";
 import { ENGINE_TIMING } from "./config";
-import { normalizeVapiCall, processEndedCall } from "./call-events";
+import { fromDialnexa, normalizeVapiCall, processEndedCall } from "./call-events";
+import { dialnexaEnded, dialnexaKey, dialnexaStore, getDialnexaCall } from "@/lib/voice/dialnexa/server";
+import { isDialnexaCall } from "@/lib/voice/stack";
 import { httpJson, mapLimit, reportEngineError } from "./shared";
+import { storedCredential } from "@/lib/voice/vapi/server";
 
 /**
  * Live-call monitor (was the n8n "fetch live calls from vapi saas" workflow, every 5 s).
@@ -29,6 +32,10 @@ export async function runCallMonitor(defer: Defer = fireAndForget): Promise<{ in
 
     await mapLimit(inflight, ENGINE_TIMING.monitorConcurrency, async (a) => {
         try {
+            if (isDialnexaCall(a.call_id)) {
+                if (await followDialnexa(a, defer)) counts.ended++;
+                return;
+            }
             const r = await httpJson(`https://api.vapi.ai/call/${encodeURIComponent(a.call_id)}`, { headers: { Authorization: `Bearer ${a.vapi_api_key ?? ""}` }, timeoutMs: 15_000 });
             const call = r.body && typeof r.body === "object" ? r.body : null;
             if (!call?.id || call.id !== a.call_id) return; // Vapi unreachable / not found → the sweeper handles it
@@ -67,6 +74,29 @@ export async function runCallMonitor(defer: Defer = fireAndForget): Promise<{ in
         }
     });
     return counts;
+}
+
+const lastAsked = new Map<string, number>();
+
+/**
+ * A Dialnexa call: the status is polled; the transcript only arrives by webhook. So an answered
+ * call is closed here and analysed by the webhook (or, if that never comes, by the recovery pass).
+ */
+async function followDialnexa(a: InFlight, defer: Defer): Promise<boolean> {
+    // Dialnexa allows 150 requests a minute per account: no need to ask every 5 seconds
+    if (Date.now() - (lastAsked.get(a.call_id) ?? 0) < 14_000) return false;
+    if (lastAsked.size > 5000) lastAsked.clear();
+    lastAsked.set(a.call_id, Date.now());
+    const key = await dialnexaKey(a.workspace_id);
+    const call = key ? await getDialnexaCall(key, a.call_id) : null;
+    if (!call || !dialnexaEnded(call)) return false; // a call that never ends is freed by the sweeper
+    const store = dialnexaStore(call, { workspaceId: a.workspace_id, attemptId: a.attempt_id });
+    const saved = await db.rpc<{ workspace_id?: string }>("voice_complete_call", { p: store });
+    const webhook = !!(await storedCredential(a.workspace_id, "dialnexa"))?.webhookId;
+    const n = fromDialnexa(store);
+    // no webhook (no public address): analyse now with whatever Dialnexa gives us
+    if (saved?.workspace_id && !webhook) defer(() => processEndedCall(n));
+    return true;
 }
 
 function decideAction(a: InFlight, call: any): "ended" | "ring_timeout" | "live" | null {

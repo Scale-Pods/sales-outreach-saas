@@ -446,6 +446,21 @@ function ApiTab() {
 
 function DangerTab() {
     const [confirm, setConfirm] = useState("");
+    const [wipe, setWipe] = useState("");
+    const [wiping, setWiping] = useState(false);
+    const erase = async () => {
+        setWiping(true);
+        try {
+            const r = await fetch("/api/workspace/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: wipe }) });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || "Could not erase the workspace");
+            toast("Workspace erased", { description: "Everything was removed. You start fresh.", tone: "info" });
+            setTimeout(() => window.location.assign("/dashboard"), 800);
+        } catch (e) {
+            toast("Could not erase", { description: (e as Error).message, tone: "error" });
+            setWiping(false);
+        }
+    };
     return (
         <Card title="Danger zone" icon={AlertTriangle} accent="#EF4444">
             <div className="space-y-4">
@@ -480,6 +495,18 @@ function DangerTab() {
                         }}
                     >
                         Reset settings
+                    </Button>
+                </div>
+                <div className="flex flex-col gap-3 rounded-xl p-4 sm:flex-row sm:items-end sm:justify-between" style={{ background: "rgba(239,68,68,0.06)", border: "1px solid rgba(239,68,68,0.22)" }}>
+                    <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-semibold text-fg">Erase everything and start fresh</p>
+                        <p className="mb-3 text-[12px]" style={{ color: "var(--text-3)" }}>
+                            Permanently erases this workspace&apos;s agents, campaigns, leads, calls and recordings, knowledge base, e-mail accounts and sequences, settings and every saved API key (Vapi, Twilio, Dialnexa, Maqsam, AI keys). The voice guide starts again from the first question. Your plan, billing history and support tickets are kept. Assistants and numbers in your own provider accounts are not touched. Only the workspace owner can do this. Type ERASE EVERYTHING to confirm.
+                        </p>
+                        <Input className="max-w-[260px]" value={wipe} onChange={(e) => setWipe(e.target.value)} placeholder="ERASE EVERYTHING" />
+                    </div>
+                    <Button variant="danger" size="sm" icon={Trash2} loading={wiping} disabled={wipe !== "ERASE EVERYTHING"} onClick={erase}>
+                        Erase everything
                     </Button>
                 </div>
             </div>

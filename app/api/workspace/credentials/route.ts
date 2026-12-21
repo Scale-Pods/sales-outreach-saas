@@ -1,7 +1,7 @@
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import Anthropic from "@anthropic-ai/sdk";
 import { SupabaseError, db, eq } from "@/lib/supabase/admin";
-import { POST as voicePOST } from "@/app/api/voice/credentials/route";
+import { DELETE as voiceDELETE, POST as voicePOST } from "@/app/api/voice/credentials/route";
 
 /**
  * Every integration key of the workspace (SMTP, OpenAI, Meta WhatsApp, Vapi, Twilio…), encrypted in
@@ -51,7 +51,15 @@ function view(r: Row) {
     const m = r.public_meta ?? {};
     const account =
         m.account ??
-        (r.provider === "vapi" && m.assistants !== undefined ? `${m.assistants} assistants · ${m.phoneNumbers} numbers` : r.provider === "twilio" ? m.friendlyName ?? m.accountType : undefined);
+        (r.provider === "vapi" && m.assistants !== undefined
+            ? `${m.assistants} assistants · ${m.phoneNumbers} numbers`
+            : r.provider === "twilio"
+              ? m.friendlyName ?? m.accountType
+              : r.provider === "dialnexa" && m.phoneNumbers !== undefined
+                ? `${m.phoneNumbers} numbers`
+                : r.provider === "maqsam"
+                  ? m.phoneNumber
+                  : undefined);
     return {
         provider: r.provider,
         label: r.label,
@@ -78,8 +86,8 @@ export const POST = handle(async (req) => {
     const provider = String(body.provider || "");
     if (!PROVIDER.test(provider)) throw new HttpError(400, "Unknown integration");
 
-    // Vapi / Twilio are verified with the provider and stored in the format the n8n workflows read
-    if (provider === "vapi" || provider === "twilio") {
+    // Vapi / Twilio / Dialnexa / Maqsam are verified with the provider and stored in the format the n8n workflows read
+    if (["vapi", "twilio", "dialnexa", "maqsam"].includes(provider)) {
         return voicePOST(new Request(req.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider, values: body.values ?? {} }) }), undefined as never);
     }
 
@@ -130,6 +138,8 @@ export const DELETE = handle(async (req) => {
     const sp = new URL(req.url).searchParams;
     const provider = sp.get("provider") || "";
     if (!PROVIDER.test(provider)) throw new HttpError(400, "Unknown integration");
+    // these also remove what was set up with the provider (webhook, SIP trunk)
+    if (provider === "dialnexa" || provider === "maqsam") return voiceDELETE(req, undefined as never);
     await db.rpc("voice_delete_credential", { p_workspace_id: s.workspaceId, p_provider: provider, p_label: cleanLabel(sp.get("label")) });
     return { ok: true };
 });

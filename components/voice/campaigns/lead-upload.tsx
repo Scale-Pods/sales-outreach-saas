@@ -249,19 +249,28 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
     // one click from the sheet: once its columns are matched, add the leads without another step
     useEffect(() => {
         if (!auto || !header.length) return;
+        // the columns are matched in a moment: wait for the phone column instead of giving up on the first pass
+        if (!map.phone) return;
         setAuto(false);
-        if (map.phone && body.length && !busy) void upload();
+        if (body.length && !busy) void upload();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [auto, map, text]);
+    // never leave the one-click mode on (a file chosen later must not be added by surprise)
+    useEffect(() => {
+        if (!auto) return;
+        const t = setTimeout(() => setAuto(false), 6000);
+        return () => clearTimeout(t);
+    }, [auto]);
     // the "Add leads from the sheet" button in the Google Sheet card
     useEffect(() => {
+        // no need to wait for the sheet's details to load (that call can take a few seconds): the server knows the sheet
         const go = () => {
-            if (sheet) void importFromSheet();
+            if (!sheetBusy) void importFromSheet();
         };
         window.addEventListener("sp:import-sheet", go);
         return () => window.removeEventListener("sp:import-sheet", go);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [sheet, campaignId]);
+    }, [sheet, sheetBusy, campaignId]);
 
     return (
         <div className="space-y-4">

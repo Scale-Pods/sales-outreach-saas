@@ -51,9 +51,17 @@ export function NetworkGuard() {
             const ours = url.startsWith("/api/") || url.startsWith(`${window.location.origin}/api/`);
             const email = ours && url.includes("/api/email/");
             const background = init?.method === undefined || init.method === "GET";
+            // voice and workspace calls ask for "soft" errors: the server answers 200 and names the real status in a header
+            const soft = ours && (typeof input === "string" || input instanceof URL) && /\/api\/(voice|workspace)\//.test(url);
             let res: Response;
             try {
-                res = await original(input, init);
+                res = await original(input, soft ? { ...init, headers: { ...(init?.headers instanceof Headers ? Object.fromEntries(init.headers.entries()) : (init?.headers as Record<string, string> | undefined)), "x-sp-soft": "1" } } : init);
+                const real = soft ? Number(res.headers.get("x-sp-status")) : 0;
+                if (real >= 400 && real <= 599) {
+                    const headers = new Headers(res.headers);
+                    headers.delete("x-sp-status");
+                    res = new Response(await res.arrayBuffer(), { status: real, statusText: res.statusText, headers });
+                }
             } catch (e) {
                 if (ours && !(e instanceof DOMException && e.name === "AbortError")) {
                     if (navigator.onLine === false) onOffline();
@@ -75,10 +83,20 @@ export function NetworkGuard() {
             return res;
         };
         window.fetch = wrapped;
+        // a promise nobody caught (a lookup that failed in the background) must not print a red error for the user.
+        // The last few are kept on window.__spErrors for developers.
+        const onRejection = (ev: PromiseRejectionEvent) => {
+            ev.preventDefault();
+            const w = window as unknown as { __spErrors?: string[] };
+            (w.__spErrors ??= []).push(String((ev.reason as Error)?.message ?? ev.reason).slice(0, 300));
+            if (w.__spErrors.length > 20) w.__spErrors.shift();
+        };
+        window.addEventListener("unhandledrejection", onRejection);
 
         return () => {
             window.removeEventListener("offline", onOffline);
             window.removeEventListener("online", onOnline);
+            window.removeEventListener("unhandledrejection", onRejection);
             if (window.fetch === wrapped) window.fetch = original;
         };
     }, []);

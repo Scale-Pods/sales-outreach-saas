@@ -86,7 +86,6 @@ const CHANNELS: { icon: any; color: string; name: string; steps: string[]; note:
         steps: [
             "Create an AI agent in Settings → Voice and choose its goal.",
             "Attach a phone number and a short script with qualifying questions.",
-            "Add a booking link so the agent can schedule meetings live.",
             "Review call logs and transcripts from Voice → Logs.",
         ],
         note: "Voice agents use Vapi under the hood, so calls, transcripts and outcomes sync to the lead record.",

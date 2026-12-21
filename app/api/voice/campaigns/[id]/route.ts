@@ -5,6 +5,8 @@ import { db, eq } from "@/lib/supabase/admin";
 import { assertCanLaunch } from "@/lib/platform/plan";
 import { trashSheet } from "@/lib/voice/sheets/google";
 import { restoreNumber } from "@/lib/voice/campaigns/inbound";
+import { getStack } from "@/lib/voice/profile";
+import { isDialnexaAgent } from "@/lib/voice/stack";
 import { getCampaign, parseSchedule, planLimits, toScheduleView, writeSteps } from "@/lib/voice/campaigns/campaigns";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -91,9 +93,18 @@ export const PATCH = handle(async (req, ctx: Ctx) => {
     const b = (await req.json().catch(() => ({}))) as any;
 
     if (b.action === "launch") {
-        if (!(await storedCredential(s.workspaceId, "vapi"))?.apiKey) throw new HttpError(400, "Connect your Vapi key first (Agent studio → Vapi setup).");
+        const dialnexa = (await getStack(s.workspaceId)) === "dialnexa";
+        if (!(await storedCredential(s.workspaceId, dialnexa ? "dialnexa" : "vapi"))?.apiKey) throw new HttpError(400, `Connect your ${dialnexa ? "Dialnexa" : "Vapi"} key first (Agent studio → Setup).`);
+        // an agent deployed before the setup was changed still lives at the other provider
+        if (c.voice_assistant_id && isDialnexaAgent(c.voice_assistant_id) !== dialnexa) throw new HttpError(400, "This campaign's agent was deployed with a different voice setup. Deploy the agent again and select it here.");
         const aiKeys = await db.get<{ provider: string }[]>(`workspace_credentials?workspace_id=${eq(s.workspaceId)}&provider=in.(anthropic,openai)&status=eq.connected&select=provider&limit=1`);
         if (!aiKeys.length) throw new HttpError(400, "Connect your Anthropic or OpenAI key first (Agent studio → Setup → “Connect your AI key for call analysis”). Every call is analysed with it.");
+        if (!c.voice_phone_number_id) {
+            const [st] = await db.get<{ default_phone_number_id: string | null }[]>(`workspace_voice_settings?workspace_id=${eq(s.workspaceId)}&select=default_phone_number_id`).catch(() => []);
+            if (!st?.default_phone_number_id) {
+                throw new HttpError(400, (await getStack(s.workspaceId)) === "maqsam_vapi" ? "Your Maqsam number is not connected yet. Everything else is ready. As soon as our team connects the number it is attached to this campaign automatically, and then you can press Launch." : "This campaign has no phone number. Pick one in the campaign settings, then launch.");
+            }
+        }
         const leads = await db.get<any[]>(`campaign_leads?campaign_id=${eq(id)}&select=id&limit=1`);
         if (!leads.length) throw new HttpError(400, "Upload leads before launching.");
         const steps = await db.get<any[]>(`campaign_call_steps?campaign_id=${eq(id)}&select=call_no`);

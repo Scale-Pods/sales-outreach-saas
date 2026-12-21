@@ -28,9 +28,11 @@ import { Checkbox, toast } from "@/components/saas/ui";
 import { openHelp } from "@/components/support/open-help";
 import { setGuideStep, useSetupFlags } from "@/lib/voice/setup/guide-bus";
 import type { SetupFlags } from "@/lib/voice/setup/guide-bus";
+import { useVoiceProfile } from "@/lib/voice/use-profile";
+import { STACKS, type VoiceStack } from "@/lib/voice/stack";
 
 /** null = could not be detected from the provider's API */
-type Live = { aiKey: boolean; vapi: boolean; twilio: boolean; numbers: number; agents: number; deployed: number; campaigns: number; vapiCard: boolean | null; vapiAutoReload: boolean | null; twilioUpgraded: boolean | null; twilioNumbers: number; notInVapi: string[]; approvedBundles: number; pendingBundles: number; hasLeads: boolean; liveCampaigns: number };
+type Live = { aiKey: boolean; vapi: boolean; twilio: boolean; numbers: number; agents: number; deployed: number; campaigns: number; vapiCard: boolean | null; vapiAutoReload: boolean | null; twilioUpgraded: boolean | null; twilioNumbers: number; notInVapi: string[]; approvedBundles: number; pendingBundles: number; hasLeads: boolean; liveCampaigns: number; maqsamRequested: boolean };
 type Step = {
     id: string;
     phase: "Welcome" | "Tour" | "Setup" | "Launch";
@@ -46,6 +48,8 @@ type Step = {
     checkLabel?: string;
     /** several detected conditions, all must be true (null = not detectable → user confirms) */
     checks?: { label: string; ok: (l: Live) => boolean | null }[];
+    /** pick-one buttons: each jumps to the step it names (the guide then follows that path) */
+    choices?: { label: string; hint: string; to: string }[];
     /** highlighted instruction box */
     callout?: { title: string; body: string };
     /** the user confirms it themselves (things no API can tell us, e.g. a card on Vapi) */
@@ -64,12 +68,16 @@ type Step = {
     /** do not move on by itself when the check passes */
     manualNext?: boolean;
     /** highlighted "we can do it for you" box that opens a support ticket */
-    support?: { title: string; body: string; subject: string; category: string };
+    support?: { title: string; body: string; subject: string; category: string; message?: string };
 };
 
 const STUDIO = "/dashboard/voice/setup";
 
-export const VOICE_GUIDE_STEPS: Step[] = [
+/** The Google Sheet steps belong to Option B; the Excel step to Option A. The one not chosen is skipped everywhere. */
+const SHEET_STEPS = new Set(["leads-upload", "sheet-fill", "sheet-import", "sheet-results"]);
+const hiddenStep = (id: string, viaSheet: boolean) => (viaSheet ? id === "leads-fill" : SHEET_STEPS.has(id));
+
+const TWILIO_STEPS: Step[] = [
     {
         id: "welcome",
         phase: "Welcome",
@@ -306,8 +314,16 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         lines: [
             "Inside your campaign there are two ways to add leads, both highlighted now. Pick whichever you prefer:",
             "Option A: download the Excel template, fill it in and upload it. Option B: get a ready-made Google Sheet, add your leads there and import them. With the sheet, every call's result (status, sentiment, notes) is also written back into it.",
-            "Not inside the campaign? Click it in the Campaigns list first. The next two steps cover each option; do one of them and skip the other.",
+            "Not inside the campaign? Click it in the Campaigns list first. Choose your option below and the guide follows it. Leads already added? Press Next to go straight to launch.",
         ],
+        choices: [
+            { label: "Option A: Excel or CSV file", hint: "Download the template, fill it in and upload it.", to: "leads-fill" },
+            { label: "Option B: Google Sheet", hint: "Get a ready-made sheet, add leads there, and see every call's result in it.", to: "leads-upload" },
+        ],
+        check: (l) => l.hasLeads,
+        checkLabel: "Leads added",
+        manualNext: true,
+        nextWhenDone: "launch",
     },
     {
         id: "leads-fill",
@@ -318,7 +334,7 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         lines: [
             "Press “Download template”, open it in Excel or Google Sheets and add one lead per row. Replace the example row. At least the phone number and first name; the other columns make the call more personal.",
             "Drop the saved file onto “Drop your Excel (.xlsx) or CSV file here” (or click it), check that each column is matched, pick the country for numbers without +, then press Upload. We show how many leads were added and why any row was skipped.",
-            "Prefer the Google Sheet? Press “Skip this step” and use the next one.",
+            "Prefer the Google Sheet? Press Back and choose Option B.",
         ],
         callout: {
             title: "Phone numbers: always + and the country code",
@@ -326,7 +342,6 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         },
         check: (l) => l.hasLeads,
         checkLabel: "Leads uploaded",
-        optional: true,
         manualNext: true,
         nextWhenDone: "launch",
     },
@@ -339,7 +354,7 @@ export const VOICE_GUIDE_STEPS: Step[] = [
         lines: [
             "In the “Google Sheet” card, check your Google e-mail (it's filled in for you) and press “Create my Google Sheet”. We build a sheet with the right columns and share it with you as an editor. It appears in “Shared with me” in your Google Drive and opens from the card.",
             "Already have your own sheet? Choose “Use your own sheet” in the same card: share it with the e-mail shown, type back the confirmation code we write into it, then pick the tab and the phone column.",
-            "Using Excel or CSV instead? Press “Skip this step”.",
+            "Using Excel or CSV instead? Press Back and choose Option A.",
         ],
         optional: true,
         skipTo: "launch",
@@ -434,6 +449,138 @@ export const VOICE_GUIDE_STEPS: Step[] = [
     },
 ];
 
+/* ───────── Setup steps for the other two voice setups ───────── */
+
+const studioStep = (s: Omit<Step, "phase" | "href" | "hash" | "nav">): Step => ({ phase: "Setup", href: STUDIO, hash: "setup", nav: STUDIO, ...s });
+
+const MAQSAM_HELP = {
+    title: "Questions about the Maqsam number?",
+    body: "Maqsam asks for your UAE trade licence and has to switch on the line for Vapi, so our team does this with you. Ask here if you are unsure what to send, or if something changed.",
+    subject: "Maqsam setup: question about my number",
+    category: "phone_numbers",
+    message: "Setup: Maqsam + Vapi\nWhat do you need to know or change? (please do not write passwords or API keys here):",
+};
+
+const MAQSAM_REQUEST_STEPS: Step[] = [
+    studioStep({
+        id: "maqsam-request",
+        title: "3. Ask for your Maqsam number",
+        lines: [
+            "In the UAE your number comes from Maqsam. Maqsam asks for your company's UAE trade licence (KYC) and has to switch on the line for Vapi, so we do this part for you.",
+            "Fill in “Get my Maqsam number” on this page and send it. We e-mail you for a copy of your trade licence and for your Vapi details, get the number from Maqsam and connect it to your Vapi account ourselves. You never type SIP details. Never write a password or API key in a ticket; reply to our e-mail instead.",
+        ],
+        callout: { title: "Send it early", body: "Getting a number can take some time. Send the request now and carry on building and deploying your agent while we work on it. You do not need the number for that. Once we connect it, it shows up in your account and you can create your campaign." },
+        check: (l) => l.maqsamRequested || l.twilio,
+        checkLabel: "Request sent to ScalePods",
+        support: MAQSAM_HELP,
+    }),
+];
+
+const DIALNEXA_HELP = {
+    title: "Stuck on KYC or getting a number?",
+    body: "KYC and Indian number compliance are handled by Dialnexa. Our team can follow it up with them with you.",
+    subject: "Please help me with Dialnexa KYC or my phone number",
+    category: "phone_numbers",
+};
+
+const DIALNEXA_STEPS: Step[] = [
+    studioStep({
+        id: "dialnexa-account",
+        title: "1. Create your Dialnexa account and start KYC",
+        lines: [
+            "Dialnexa runs both the AI agent and the phone line in India, so this is the only voice account you need. You pay Dialnexa directly, in rupees.",
+            "Sign up and start KYC right away, because approval usually takes one business day. Have your company's legal name, a registration proof (certificate of incorporation or Udyam) and a tax proof (GST certificate or business PAN) ready, each as a PDF, PNG or JPG up to 5 MB. Then add balance to the wallet.",
+        ],
+        callout: { title: "Why on Dialnexa's site?", body: "Dialnexa does not let other apps create accounts, send KYC documents or add money. Everything after these three things is done in ScalePods." },
+        links: [{ label: "Sign up on Dialnexa", href: "https://app.dialnexa.com" }],
+        confirms: [{ label: "I've created my Dialnexa account and started KYC", flag: "dialnexaCreated", auto: (l) => l.vapi }],
+        support: DIALNEXA_HELP,
+    }),
+    studioStep({
+        id: "dialnexa-key",
+        title: "2. Connect your Dialnexa API key",
+        lines: ["In Dialnexa open Settings → API Keys, create a key and copy it (it looks like key_id:secret).", "Paste it into “Connect Dialnexa” on this page and press Verify & connect."],
+        links: [{ label: "Dialnexa docs", href: "https://dialnexa.com/docs/introduction" }],
+        check: (l) => l.vapi,
+        checkLabel: "Dialnexa connected",
+        support: {
+            title: "Can't find or connect the key?",
+            body: "Our team can walk you through creating the API key in Dialnexa.",
+            subject: "Dialnexa setup: help with my API key",
+            category: "setup",
+            message: "Setup: Dialnexa\nStep: API key\nWhat went wrong (please do not paste the key here):",
+        },
+    }),
+    studioStep({
+        id: "dialnexa-wallet",
+        title: "3. Check your balance and KYC",
+        lines: [
+            "We read your Dialnexa wallet and show the balance on this page. If it is empty, add balance in Dialnexa and press Check again.",
+            "Dialnexa does not share KYC status with other apps. When Dialnexa shows your KYC as approved on its Phone Numbers page, confirm it here.",
+        ],
+        confirms: [{ label: "My Dialnexa KYC is approved", flag: "dialnexaKyc", auto: (l) => l.numbers > 0 }],
+        support: DIALNEXA_HELP,
+    }),
+    studioStep({
+        id: "dialnexa-number",
+        title: "4. Get your phone number",
+        lines: [
+            "Pick a country (India or another one Dialnexa sells in), search for a number and buy it right here in “Get your phone number”. It is charged to your Dialnexa wallet, and Dialnexa activates it in a moment. You do not need Twilio.",
+            "Pick a number of your own rather than a shared one if the agent should also answer calls: shared numbers can only call out.",
+        ],
+        check: (l) => l.numbers > 0,
+        checkLabel: "Phone number found",
+        support: DIALNEXA_HELP,
+    }),
+];
+
+const patch = (s: Step, over: Partial<Step>): Step => ({ ...s, ...over });
+
+/** The guide for a workspace's voice setup: the same tour and campaign steps, its own accounts. */
+function buildSteps(stack: VoiceStack): Step[] {
+    if (stack === "twilio_vapi") return TWILIO_STEPS;
+    const names = STACKS[stack];
+    const byId = new Map(TWILIO_STEPS.map((s) => [s.id, s]));
+    const accounts = stack === "maqsam_vapi" ? [byId.get("vapi-account")!, byId.get("vapi-key")!, ...MAQSAM_REQUEST_STEPS] : DIALNEXA_STEPS;
+    const before = TWILIO_STEPS.filter((s) => s.phase === "Welcome" || s.phase === "Tour").map((s) =>
+        s.id === "studio" ? patch(s, { lines: [`Everything for your AI caller is built here: connecting ${names.voice === names.telephony ? names.voice : `${names.voice} and ${names.telephony}`}, phone numbers, and your agents.`, s.lines[1]] }) : s,
+    );
+    // from the AI key onwards the steps are shared. Maqsam: the agent is built and deployed while we arrange the number; the number is attached by us later
+    const tail = TWILIO_STEPS.slice(TWILIO_STEPS.findIndex((s) => s.id === "ai-key")).map((s) => s);
+    // one running number over all the numbered steps
+    let n = 0;
+    const number = (s: Step) => (/^\d+\. /.test(s.title) ? patch(s, { title: s.title.replace(/^\d+/, String(++n)) }) : s);
+    const numbered = [...accounts, ...tail].map(number).map((s) =>
+        s.id === "launch" && stack === "maqsam_vapi"
+            ? patch(s, {
+                  title: s.title.replace(/Launch the campaign/, "Launch when your number is connected"),
+                  lines: [
+                      "Everything is ready. If our team has already connected your Maqsam number, press the green “Launch” button at the top of your campaign. Calls start within a minute inside your calling days and hours.",
+                      "If the number is not connected yet, Launch tells you so. Nothing is lost: as soon as we connect it, the number is attached to your agent and campaign automatically and you can press Launch. You can finish this guide now.",
+                  ],
+                  // not a task: Next is always open, because the number may not be connected yet
+                  check: undefined,
+                  checkLabel: undefined,
+              })
+            : s.id !== "deploy"
+            ? s
+            : patch(s, {
+                  lines: [
+                      stack === "dialnexa"
+                          ? "Go through the builder steps: your company name, the script, a voice, your knowledge base and your phone number. Then press “Deploy to Dialnexa” on the last step."
+                          : s.lines[0],
+                      stack === "maqsam_vapi"
+                          ? "Your Maqsam number is attached by us later, so the phone number step can stay empty for now. Deploy the agent, then test how it talks with “Talk to assistant” in your Vapi dashboard (Assistants → your agent). When the number is connected, a phone test call and your campaigns work too."
+                          : s.lines[1],
+                  ],
+                  checkLabel: `Agent deployed to ${names.voice}`,
+              }),
+    );
+    return [...before, ...numbered];
+}
+
+const STEPS: Record<VoiceStack, Step[]> = { twilio_vapi: buildSteps("twilio_vapi"), maqsam_vapi: buildSteps("maqsam_vapi"), dialnexa: buildSteps("dialnexa") };
+
 /** Pages that never lock. */
 const ALWAYS_OPEN = ["/dashboard/support", "/dashboard/email"];
 
@@ -451,22 +598,36 @@ const save = (body: Record<string, unknown>) =>
 /** progress is stored by step id, so adding / removing steps never shifts anyone's place */
 /** steps that were merged away → where saved progress continues */
 const RENAMED: Record<string, string> = { test: "deploy" };
-const indexOf = (id: unknown) => Math.max(0, VOICE_GUIDE_STEPS.findIndex((x) => x.id === (RENAMED[String(id)] ?? id)));
+const indexOf = (steps: Step[], id: unknown) => {
+    const i = steps.findIndex((x) => x.id === (RENAMED[String(id)] ?? id));
+    if (i >= 0) return i;
+    // saved on a step another voice setup has (the answers were changed): start that setup's account steps
+    return id && id !== "welcome" ? Math.max(0, steps.findIndex((x) => x.phase === "Setup")) : 0;
+};
+
+type GuideState = { active: boolean; step: number; maxStep: number; name: string };
 
 const pathMatches = (pathname: string, href: string) => pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
 
 export function VoiceGuideProvider({ children }: { children: ReactNode }) {
-    const [state, setState] = useState<{ active: boolean; step: number; maxStep: number; name: string } | null>(null);
+    const [saved, setSaved] = useState<{ active: boolean; stepId: string; maxStepId: string; name: string } | null>(null);
     useEffect(() => {
         fetch("/api/voice/guide", { cache: "no-store" })
             .then((r) => (r.ok ? r.json() : null))
-            .then((d) => {
-                if (!d?.show) return setState({ active: false, step: 0, maxStep: 0, name: "" });
-                const step = indexOf(d.stepId);
-                setState({ active: true, step, maxStep: Math.max(step, indexOf(d.maxStepId)), name: d.name ?? "" });
-            })
-            .catch(() => setState({ active: false, step: 0, maxStep: 0, name: "" }));
+            .then((d) => setSaved(d?.show ? { active: true, stepId: d.stepId, maxStepId: d.maxStepId, name: d.name ?? "" } : { active: false, stepId: "welcome", maxStepId: "welcome", name: "" }))
+            .catch(() => setSaved({ active: false, stepId: "welcome", maxStepId: "welcome", name: "" }));
     }, []);
+
+    // the guide waits for the qualifying questions: their answers decide which accounts it sets up
+    const voice = useVoiceProfile();
+    const steps = STEPS[voice.stack];
+    const answered = voice.loaded && (!!voice.profile || voice.existing || voice.failed);
+    const state = useMemo<GuideState | null>(() => {
+        if (!saved) return null;
+        const step = indexOf(steps, saved.stepId);
+        return { active: saved.active && answered, step, maxStep: Math.max(step, indexOf(steps, saved.maxStepId)), name: saved.name };
+    }, [saved, steps, answered]);
+    const setState = useCallback((s: GuideState) => setSaved({ active: s.active, stepId: steps[s.step].id, maxStepId: steps[s.maxStep].id, name: s.name }), [steps]);
 
     // Start only from the Voice section: before "Start" is pressed the guide waits until the user opens
     // /dashboard/voice…; once started it continues on every page except the email channel.
@@ -475,14 +636,14 @@ export function VoiceGuideProvider({ children }: { children: ReactNode }) {
     const onEmail = pathname === "/dashboard/email" || pathname.startsWith("/dashboard/email/");
     const started = !!state && (state.step > 0 || state.maxStep > 0);
     const active = !!state?.active && (started || inVoice) && !onEmail;
-    const step = state ? VOICE_GUIDE_STEPS[state.step] : null;
+    const step = state ? steps[state.step] : null;
 
     const unlocked = useMemo(() => {
         if (!state) return new Set<string>();
         const s = new Set<string>(ALWAYS_OPEN);
-        VOICE_GUIDE_STEPS.slice(0, Math.max(state.step, state.maxStep) + 1).forEach((x) => s.add(x.href));
+        steps.slice(0, Math.max(state.step, state.maxStep) + 1).forEach((x) => s.add(x.href));
         return s;
-    }, [state]);
+    }, [state, steps]);
 
     const isLocked = useCallback((href: string) => active && ![...unlocked].some((u) => pathMatches(href, u) || href === u), [active, unlocked]);
 
@@ -491,20 +652,26 @@ export function VoiceGuideProvider({ children }: { children: ReactNode }) {
     return (
         <VoiceGuideCtx.Provider value={ctx}>
             {children}
-            {active && state && <Coach state={state} setState={setState} unlocked={unlocked} />}
+            {active && state && <Coach steps={steps} stack={voice.stack} state={state} setState={setState} unlocked={unlocked} />}
         </VoiceGuideCtx.Provider>
     );
 }
 
 /** Real setup progress for the workspace — read on the server from Supabase, Vapi and Twilio (polled while a setup step is open). */
-const EMPTY: Live = { aiKey: false, vapi: false, twilio: false, numbers: 0, agents: 0, deployed: 0, campaigns: 0, vapiCard: null, vapiAutoReload: null, twilioUpgraded: null, twilioNumbers: 0, notInVapi: [], approvedBundles: 0, pendingBundles: 0, hasLeads: false, liveCampaigns: 0 };
+const EMPTY: Live = { aiKey: false, vapi: false, twilio: false, numbers: 0, agents: 0, deployed: 0, campaigns: 0, vapiCard: null, vapiAutoReload: null, twilioUpgraded: null, twilioNumbers: 0, notInVapi: [], approvedBundles: 0, pendingBundles: 0, hasLeads: false, liveCampaigns: 0, maqsamRequested: false };
 function useLive(enabled: boolean) {
     const [live, setLive] = useState<Live>(EMPTY);
     const [checking, setChecking] = useState(false);
     const [ready, setReady] = useState(false);
     const busy = useRef(false);
-    const refresh = useCallback(async (fresh = false) => {
-        if (busy.current || (!fresh && document.hidden)) return;
+    const again = useRef(false);
+    const refresh = useCallback(async (fresh = false): Promise<void> => {
+        if (busy.current) {
+            // a key was just saved while a check was running: that check may predate it, so check again right after
+            if (fresh) again.current = true;
+            return;
+        }
+        if (!fresh && document.hidden) return;
         busy.current = true;
         setChecking(true);
         const d = await fetch(`/api/voice/setup-status${fresh ? "?fresh=1" : ""}`, { cache: "no-store", signal: AbortSignal.timeout(25_000) })
@@ -515,8 +682,9 @@ function useLive(enabled: boolean) {
             const ar = b?.autoReload;
             setLive({
                 aiKey: !!d.aiKey,
-                vapi: !!d.vapi?.connected,
-                twilio: !!d.twilio?.connected,
+                // "vapi" = the AI voice account, "twilio" = the phone line of this workspace's setup
+                vapi: d.stack === "dialnexa" ? !!d.dialnexa?.connected : !!d.vapi?.connected,
+                twilio: d.stack === "dialnexa" ? !!d.dialnexa?.connected : d.stack === "maqsam_vapi" ? !!d.maqsam?.connected : !!d.twilio?.connected,
                 numbers: d.numbers ?? 0,
                 agents: d.agents ?? 0,
                 deployed: d.deployed ?? 0,
@@ -530,11 +698,16 @@ function useLive(enabled: boolean) {
                 pendingBundles: d.twilio?.pendingBundles ?? 0,
                 hasLeads: !!d.hasLeads,
                 liveCampaigns: d.liveCampaigns ?? 0,
+                maqsamRequested: !!d.maqsam?.requested,
             });
             setReady(true);
         }
         setChecking(false);
         busy.current = false;
+        if (again.current) {
+            again.current = false;
+            void refresh(true);
+        }
     }, []);
     useEffect(() => {
         if (!enabled) return;
@@ -556,18 +729,22 @@ const onHelpToggle = (changed: () => void) => {
 };
 
 function Coach({
+    steps,
+    stack,
     state,
     setState,
     unlocked,
 }: {
-    state: { active: boolean; step: number; maxStep: number; name: string };
-    setState: (s: { active: boolean; step: number; maxStep: number; name: string }) => void;
+    steps: Step[];
+    stack: VoiceStack;
+    state: GuideState;
+    setState: (s: GuideState) => void;
     unlocked: Set<string>;
 }) {
     const router = useRouter();
     const pathname = usePathname();
     const idx = state.step;
-    const step = VOICE_GUIDE_STEPS[idx];
+    const step = steps[idx];
     const confirms = step.confirms ?? (step.confirm && step.flag ? [{ label: step.confirm, flag: step.flag }] : []);
     const isTask = !!(step.check || step.checks || confirms.length);
     const { live, checking, ready } = useLive(isTask);
@@ -641,11 +818,15 @@ function Coach({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [pathname]);
 
-    const go = (i: number) => {
-        const n = Math.max(0, Math.min(VOICE_GUIDE_STEPS.length - 1, i));
+    const go = (i: number, opts?: { viaSheet?: boolean }) => {
+        const vs = opts?.viaSheet ?? !!flags.leadsViaSheet;
+        let n = Math.max(0, Math.min(steps.length - 1, i));
+        // walk past the steps of the leads option that was not chosen, in the direction we are moving
+        const dir = n >= state.step ? 1 : -1;
+        while (hiddenStep(steps[n].id, vs) && n + dir >= 0 && n + dir < steps.length) n += dir;
         const next = { ...state, step: n, maxStep: Math.max(state.maxStep, n) };
         setState(next);
-        save({ stepId: VOICE_GUIDE_STEPS[n].id, maxStepId: VOICE_GUIDE_STEPS[next.maxStep].id });
+        save({ stepId: steps[n].id, maxStepId: steps[next.maxStep].id });
     };
     const finish = (status: "done" | "skipped") => {
         setState({ ...state, active: false });
@@ -653,7 +834,13 @@ function Coach({
         void save({ status, stepId: step.id });
     };
 
-    const tourSteps = VOICE_GUIDE_STEPS.filter((s) => !s.modal);
+    const tourSteps = steps.filter((s) => !s.modal && !hiddenStep(s.id, !!flags.leadsViaSheet));
+    // the numbers in the titles follow the steps that are actually shown
+    const shownTitle = (s: Step) => {
+        if (!/^\d+\. /.test(s.title)) return s.title;
+        const n = steps.filter((x) => /^\d+\. /.test(x.title) && !hiddenStep(x.id, !!flags.leadsViaSheet)).indexOf(s) + 1;
+        return n > 0 ? s.title.replace(/^\d+/, String(n)) : s.title;
+    };
     const pos = tourSteps.indexOf(step) + 1;
     const pct = Math.round((Math.max(0, pos) / tourSteps.length) * 100);
 
@@ -666,7 +853,7 @@ function Coach({
                         {welcome ? <Sparkles size={22} className="text-fg" /> : <PartyPopper size={22} className="text-fg" />}
                     </div>
                     <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-fg">
-                        {welcome && state.name ? `Welcome, ${state.name.split(" ")[0]}!` : step.title}
+                        {welcome && state.name ? `Welcome, ${state.name.split(" ")[0]}!` : shownTitle(step)}
                     </h2>
                     {step.lines.map((l) => (
                         <p key={l} className="mt-2 text-[14px] leading-relaxed" style={{ color: "var(--text-2)" }}>
@@ -677,7 +864,7 @@ function Coach({
                         <ol className="mt-5 space-y-2">
                             {[
                                 ["Quick tour", "what every page is for", "2 min"],
-                                ["Connect Vapi + Twilio", "accounts, billing and keys", "6 min"],
+                                [`Connect ${STACKS[stack].name}`, "accounts, numbers and keys", "6 min"],
                                 ["Build your agent", "from a ready template, then a test call", "5 min"],
                                 ["Launch a campaign", "upload leads and start calling", "2 min"],
                             ].map(([t, d, m], i) => (
@@ -787,7 +974,7 @@ function Coach({
                             </div>
                         ) : (
                             <>
-                                <p className="text-[15px] font-semibold tracking-[-0.01em] text-fg">{step.title}</p>
+                                <p className="text-[15px] font-semibold tracking-[-0.01em] text-fg">{shownTitle(step)}</p>
                                 <div className="mt-2.5 space-y-2">
                                     {step.lines.map((l) => (
                                         <div key={l} className="rounded-2xl rounded-tl-md px-3.5 py-2.5 text-[13px] leading-relaxed text-fg" style={{ background: "rgba(139,92,246,0.10)", border: "1px solid rgba(139,92,246,0.18)" }}>
@@ -804,7 +991,7 @@ function Coach({
                                         ))}
                                     </div>
                                 )}
-                                {step.id === "number" && !done && <NumberHelper live={live} />}
+                                {step.id === "number" && stack === "twilio_vapi" && !done && <NumberHelper live={live} />}
                                 {step.support && (
                                     <div className="mt-3 rounded-xl px-3.5 py-3" style={{ background: "rgba(56,189,248,0.10)", border: "1px solid rgba(56,189,248,0.45)", boxShadow: "0 0 18px rgba(56,189,248,0.12)" }}>
                                         <p className="text-[12.5px] font-bold text-success">{step.support.title}</p>
@@ -816,7 +1003,7 @@ function Coach({
                                                     tab: "ticket",
                                                     subject: step.support!.subject,
                                                     category: step.support!.category,
-                                                    message: "Country you need a number in:\nNumber type (local / mobile / toll-free):\nBusiness or individual:\nAnything else we should know:",
+                                                    message: step.support!.message ?? "Country you need a number in:\nNumber type (local / mobile / toll-free):\nBusiness or individual:\nAnything else we should know:",
                                                 })
                                             }
                                             className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-semibold text-white"
@@ -824,6 +1011,25 @@ function Coach({
                                         >
                                             <LifeBuoy size={13} /> Ask ScalePods to help
                                         </button>
+                                    </div>
+                                )}
+                                {step.choices && (
+                                    <div className="mt-3 grid gap-2" role="group" aria-label="How to add your leads">
+                                        {step.choices.map((c) => (
+                                            <button
+                                                key={c.to}
+                                                type="button"
+                                                onClick={() => {
+                                                    const viaSheet = c.to === "leads-upload";
+                                                    patchFlags({ leadsViaSheet: viaSheet });
+                                                    go(steps.findIndex((x) => x.id === c.to), { viaSheet });
+                                                }}
+                                                className="rounded-xl border border-brand/40 bg-brand/10 p-3 text-left transition-colors hover:bg-brand/15"
+                                            >
+                                                <span className="block text-[13px] font-semibold text-fg">{c.label}</span>
+                                                <span className="block text-[12px] text-fg-3">{c.hint}</span>
+                                            </button>
+                                        ))}
                                     </div>
                                 )}
                                 {step.callout && (
@@ -873,28 +1079,26 @@ function Coach({
                                     )}
                                     <div className="flex-1" />
                                     {step.optional && (!canNext || (!!step.skipTo && !done)) && (
-                                        <button type="button" onClick={() => go(step.skipTo ? Math.max(idx + 1, VOICE_GUIDE_STEPS.findIndex((x) => x.id === step.skipTo)) : idx + 1)} className="text-[12px] font-medium text-fg-3 hover:text-fg">
+                                        <button type="button" onClick={() => go(step.skipTo ? Math.max(idx + 1, steps.findIndex((x) => x.id === step.skipTo)) : idx + 1)} className="text-[12px] font-medium text-fg-3 hover:text-fg">
                                             Skip this step
                                         </button>
                                     )}
                                     <button
                                         type="button"
                                         disabled={!canNext}
-                                        onClick={() => go(step.nextWhenDone && done ? Math.max(idx + 1, VOICE_GUIDE_STEPS.findIndex((x) => x.id === step.nextWhenDone)) : idx + 1)}
+                                        onClick={() => go(step.nextWhenDone && done ? Math.max(idx + 1, steps.findIndex((x) => x.id === step.nextWhenDone)) : idx + 1)}
                                         title={canNext ? undefined : "Finish this step first"}
                                         className="sp-btn sp-btn-primary sp-btn-sm disabled:cursor-not-allowed disabled:opacity-40"
                                     >
                                         Next <ArrowRight size={14} />
                                     </button>
                                 </div>
-                                {!canNext && (
-                                    <p className="mt-2 flex items-center justify-between text-[11px] text-fg-3">
-                                        <button type="button" className="font-semibold text-violet2 hover:underline" onClick={() => openHelp({ tab: "ticket", subject: `Stuck on setup: ${step.title}` })}>
-                                            Stuck? Contact support
-                                        </button>
-                                        <span>Next unlocks when this step is done.</span>
-                                    </p>
-                                )}
+                                <p className="mt-2 flex items-center justify-between text-[11px] text-fg-3">
+                                    <button type="button" className="font-semibold text-violet2 hover:underline" onClick={() => openHelp({ tab: "ticket", subject: `Stuck on setup: ${step.title}` })}>
+                                        Stuck? Contact support
+                                    </button>
+                                    {!canNext && <span>Next unlocks when this step is done.</span>}
+                                </p>
                             </>
                         )}
                     </div>

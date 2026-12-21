@@ -235,14 +235,22 @@ export function SheetSync({ campaignId }: { campaignId: string }) {
                 </div>
             ) : (
                 <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex min-w-0 items-center gap-2">
-                            <CheckCircle2 size={16} className="shrink-0 text-success" />
-                            <a href={c.url} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1 truncate text-[13.5px] font-semibold text-fg hover:underline">
-                                {c.title} <ExternalLink size={12} className="shrink-0" />
-                            </a>
-                            <Badge tone={c.writeback ? "green" : "slate"}>{c.writeback ? "Writing results" : "Import only"}</Badge>
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success/40 bg-success/10 p-3.5">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                            <CheckCircle2 size={18} className="shrink-0 text-success" />
+                            <div className="min-w-0">
+                                <p className="text-[12px] font-semibold text-success">Your Google Sheet is ready</p>
+                                <p className="truncate text-[13.5px] font-semibold text-fg">{c.title}</p>
+                                <Badge tone={c.writeback ? "green" : "slate"}>{c.writeback ? "Writing results" : "Import only"}</Badge>
+                            </div>
                         </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <a href={c.url} target="_blank" rel="noreferrer">
+                                <Button size="sm" variant="success" icon={ExternalLink}>Open Google Sheet</Button>
+                            </a>
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-3">
                         <div className="flex flex-wrap gap-1.5">
                             <Button size="sm" variant="ghost" icon={Unplug} loading={busy === "disconnect"} onClick={disconnect}>Disconnect</Button>
                             {c.managed && <Button size="sm" variant="ghost" icon={Trash2} loading={busy === "delete"} onClick={removeSheet}>Delete sheet</Button>}

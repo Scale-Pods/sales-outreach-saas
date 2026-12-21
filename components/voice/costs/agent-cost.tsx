@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { Receipt } from "lucide-react";
 import { Card, Field, Select } from "@/components/saas/ui";
 import { TWILIO_PER_MIN, usd } from "@/lib/voice/setup/cost-estimates";
+import { AED_PER_USD, MAQSAM_CONNECT_USD } from "@/lib/voice/maqsam/rates-shared";
+import type { VoiceStack } from "@/lib/voice/stack";
 import { useCosts } from "./cost-panel";
 
 const range = (a: number, b: number) => (a === b ? usd(a) : `${usd(a)} – ${usd(b)}`);
@@ -21,7 +23,8 @@ const VAPI_HIGH = VAPI_ROWS.reduce((n, r) => n + r.high, 0);
 type Rates = { country?: string; low: number | null; high: number | null; items: { name: string; price: number }[] };
 
 /** What one call by this agent costs, per minute: Vapi, Twilio by country, and all together. Real calls show the measured figure. */
-export function AgentCost({ agentId }: { agentId: string }) {
+export function AgentCost({ agentId, stack = "twilio_vapi" }: { agentId: string; stack?: VoiceStack }) {
+    const maqsam = stack === "maqsam_vapi";
     const [round, setRound] = useState(0);
     useEffect(() => {
         const timer = setInterval(() => !document.hidden && setRound((r) => r + 1), 30_000); // follows new calls
@@ -36,7 +39,23 @@ export function AgentCost({ agentId }: { agentId: string }) {
     const [country, setCountry] = useState("IN");
     const [rates, setRates] = useState<Rates | null>(null);
     const [twilioNote, setTwilioNote] = useState<string | null>(null);
+    // Maqsam: its rate card by country, plus the $0.02 a minute for connecting the number to the voice agent
+    type MqLine = { country: string; prefix: string; rate: number; min: number; max: number };
+    const [mq, setMq] = useState<{ currency: "USD" | "AED"; countries: MqLine[] } | null>(null);
+    const [mqCountry, setMqCountry] = useState("India");
     useEffect(() => {
+        if (!maqsam) return;
+        fetch("/api/voice/maqsam/rates", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((j) => j?.countries && setMq({ currency: j.currency, countries: j.countries }))
+            .catch(() => undefined);
+    }, [maqsam]);
+    const mqLine = mq?.countries.find((c) => c.country === mqCountry) ?? mq?.countries[0] ?? null;
+    const toUsd = (n: number) => (mq?.currency === "AED" ? n / AED_PER_USD : n);
+    const mqLow = mqLine ? toUsd(mqLine.min) + MAQSAM_CONNECT_USD : null;
+    const mqHigh = mqLine ? toUsd(mqLine.max) + MAQSAM_CONNECT_USD : null;
+    useEffect(() => {
+        if (maqsam) return;
         fetch("/api/voice/costs/twilio-rates", { cache: "no-store" })
             .then(async (r) => {
                 const j = await r.json();
@@ -71,8 +90,10 @@ export function AgentCost({ agentId }: { agentId: string }) {
     const mins = t?.minutes ?? 0;
     const vapiPerMin = t && t.calls > 0 && mins > 0 ? t.vapi / mins : null;
     const lastPerMin = last && last.seconds >= 5 ? last.vapi / (last.seconds / 60) : null;
+    const lineLow = maqsam ? mqLow : twLow;
+    const lineHigh = maqsam ? mqHigh : twHigh;
     const total =
-        twLow === null ? null : vapiPerMin !== null ? { low: vapiPerMin + twLow, high: vapiPerMin + (twHigh ?? twLow) } : { low: VAPI_LOW + twLow, high: VAPI_HIGH + (twHigh ?? twLow) };
+        lineLow === null ? null : vapiPerMin !== null ? { low: vapiPerMin + lineLow, high: vapiPerMin + (lineHigh ?? lineLow) } : { low: VAPI_LOW + lineLow, high: VAPI_HIGH + (lineHigh ?? lineLow) };
 
     const line = (label: string, value: string, bold = false) => (
         <div className={`flex items-center justify-between gap-3 text-[13px] ${bold ? "border-t border-line pt-1.5 font-semibold" : ""}`}>
@@ -82,7 +103,7 @@ export function AgentCost({ agentId }: { agentId: string }) {
     );
 
     return (
-        <Card title="Cost of this agent" description="What a minute of calling costs you: Vapi (from your real calls) and Twilio." icon={Receipt} accent="#8B5CF6">
+        <Card title="Cost of this agent" description={`What a minute of calling costs you: Vapi (from your real calls) and ${maqsam ? "Maqsam" : "Twilio"}.`} icon={Receipt} accent="#8B5CF6">
             <div className="space-y-4">
                 <div>
                     <p className="mb-1.5 text-[12px] font-semibold uppercase tracking-wide text-fg-3">Vapi · per minute</p>
@@ -107,6 +128,28 @@ export function AgentCost({ agentId }: { agentId: string }) {
                     </p>
                 </div>
 
+                {maqsam ? (
+                    <div>
+                        <div className="mb-1.5 flex items-end justify-between gap-3">
+                            <p className="text-[12px] font-semibold uppercase tracking-wide text-fg-3">Maqsam · per minute</p>
+                            <Field label="Calling to" className="w-52">
+                                <Select value={mqLine?.country ?? mqCountry} onChange={(e) => setMqCountry(e.target.value)} options={(mq?.countries ?? [{ country: "India" } as MqLine]).map((x) => ({ value: x.country, label: x.country }))} />
+                            </Field>
+                        </div>
+                        <div className="glass-inset space-y-1.5 rounded-xl p-3">
+                            {!mq || !mqLine ? (
+                                <p className="text-[13px] text-fg-3">Loading Maqsam&apos;s rates…</p>
+                            ) : (
+                                <>
+                                    {line(`Call rate to ${mqLine.country} (+${mqLine.prefix})`, mqLine.min === mqLine.max ? usd(toUsd(mqLine.rate)) : `${usd(toUsd(mqLine.min))} – ${usd(toUsd(mqLine.max))}`)}
+                                    {line("Connecting the number to the voice agent", usd(MAQSAM_CONNECT_USD))}
+                                    {line("Maqsam per minute", range(mqLow ?? 0, mqHigh ?? mqLow ?? 0), true)}
+                                </>
+                            )}
+                        </div>
+                        <p className="mt-1.5 text-[11px] text-fg-3">From Maqsam&apos;s rate list, plus $0.02 a minute that Maqsam charges for connecting the number to the voice agent. Besides this, Maqsam charges $50 for each number and has a $300 minimum commitment. Maqsam&apos;s invoice is the final word.</p>
+                    </div>
+                ) : (
                 <div>
                     <div className="mb-1.5 flex items-end justify-between gap-3">
                         <p className="text-[12px] font-semibold uppercase tracking-wide text-fg-3">Twilio · per minute</p>
@@ -129,11 +172,12 @@ export function AgentCost({ agentId }: { agentId: string }) {
                         {countries ? "Twilio's own rate for your connected account." : `Approximate. ${twilioNote ?? "Connect Twilio"} to see Twilio's exact price for every country.`}
                     </p>
                 </div>
+                )}
 
                 <div>
                     <p className="mb-1.5 text-[12px] font-semibold uppercase tracking-wide text-fg-3">Per minute together</p>
                     <div className="glass-inset space-y-1.5 rounded-xl p-3">
-                        {line("Vapi + Twilio", total === null ? "—" : range(total.low, total.high), true)}
+                        {line(maqsam ? "Vapi + Maqsam" : "Vapi + Twilio", total === null ? "—" : range(total.low, total.high), true)}
                     </div>
                 </div>
             </div>

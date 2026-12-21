@@ -62,6 +62,8 @@ export type AgentConfig = {
         bookingLink: string;
     };
     testVariables: Record<string, string>;
+    /** Dialnexa agents only: ids from that account's catalogue (empty = Dialnexa's default) */
+    dialnexa?: { voiceId?: string; voiceName?: string; llmId?: string; llmName?: string; languageId?: string; languageName?: string };
     /**
      * What the prompt was last written against: ready knowledge sources + variables used.
      * When either changes, the builder highlights "update your prompt". null = not recorded yet.
@@ -368,6 +370,8 @@ export type DeployContext = {
     /** which assistant is being built: the one that places calls, or the one that answers them */
     leg: "outbound" | "inbound";
     webhook?: { url: string; timeoutSeconds: number; headers?: Record<string, string> };
+    /** the number is on a SIP trunk (Maqsam), so Twilio-only settings are left out */
+    sip?: boolean;
 };
 
 /** The script used for incoming calls. */
@@ -404,9 +408,6 @@ export function buildVapiAssistant(name: string, c: AgentConfig, ctx: DeployCont
             messages: [{ type: "request-start", content: "One moment, let me check that." }],
         });
         rules.push("For factual questions about the company, its products, pricing or policies, answer from the reference facts; if they are not covered there, call search_knowledge_base. If neither has it, say you will check with the team — never guess.");
-    }
-    if (c.tools.bookMeeting && c.tools.bookingLink.trim()) {
-        rules.push(`When the person agrees to a meeting, offer two time slots and say you will send the booking link: ${c.tools.bookingLink.trim()}`);
     }
 
     const inbound = ctx.leg === "inbound";
@@ -445,7 +446,7 @@ export function buildVapiAssistant(name: string, c: AgentConfig, ctx: DeployCont
         stopSpeakingPlan: { voiceSeconds: Math.round((0.5 - c.interruption * 0.4) * 100) / 100 },
         artifactPlan: { recordingEnabled: c.recording },
         // Twilio stops ringing after this many seconds -> Vapi ends the call as "customer-did-not-answer"
-        transportConfigurations: [{ provider: "twilio", timeout: ctx.ringTimeoutSeconds }],
+        ...(ctx.sip ? {} : { transportConfigurations: [{ provider: "twilio", timeout: ctx.ringTimeoutSeconds }] }),
         serverMessages: ["end-of-call-report"],
         metadata: {
             sp_source: "scalepods",

@@ -17,6 +17,8 @@ import { CampaignDetail, STATUS_TONE } from "@/components/voice/campaigns/campai
 import { InboundFields, newInboundChoice, saveInbound } from "@/components/voice/campaigns/inbound-agent";
 import { useVoiceApi } from "@/lib/voice/vapi/client";
 import type { VapiNumber } from "@/lib/voice/vapi/client";
+import { STACKS, isDialnexaAgent } from "@/lib/voice/stack";
+import { useVoiceProfile } from "@/lib/voice/use-profile";
 
 const ACCENT = "#8B5CF6";
 
@@ -88,7 +90,8 @@ export default function VoiceCampaignsPage() {
         try {
             // Agents built in Agent studio (voice_agents) that are deployed to Vapi
             const [a, n] = await Promise.all([getJson<{ agents: { name: string; vapi_assistant_id: string | null; phone_number_id: string | null; variables: string[]; config?: { direction?: string; inboundAssistantId?: string | null } }[] }>("/api/voice/agents"), api.listNumbers()]);
-            setAssistants(a.agents.filter((x) => x.vapi_assistant_id).map((x) => ({ id: x.vapi_assistant_id!, name: x.name, numberId: x.phone_number_id, variables: x.variables, direction: x.config?.direction ?? "outbound", inboundId: x.config?.direction === "inbound" ? x.vapi_assistant_id : x.config?.direction === "both" ? (x.config.inboundAssistantId ?? null) : null })));
+            // only agents deployed to the setup in use (old ones have to be deployed again)
+            setAssistants(a.agents.filter((x) => x.vapi_assistant_id && isDialnexaAgent(x.vapi_assistant_id) === (api.stack === "dialnexa")).map((x) => ({ id: x.vapi_assistant_id!, name: x.name, numberId: x.phone_number_id, variables: x.variables, direction: x.config?.direction ?? "outbound", inboundId: x.config?.direction === "inbound" ? x.vapi_assistant_id : x.config?.direction === "both" ? (x.config.inboundAssistantId ?? null) : null })));
             setNumbers(n.numbers);
             setVapiError(null);
         } catch (e) {
@@ -96,7 +99,7 @@ export default function VoiceCampaignsPage() {
             setAssistants([]);
             setNumbers([]);
         }
-    }, [api.listNumbers]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [api.listNumbers, api.stack]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
         loadWs();
@@ -268,6 +271,7 @@ function Checklist({
     const [syncing, setSyncing] = useState(false);
     const dbOk = ws.configured && ws.signedInWithWorkspace;
     const vapiOk = api.vapiSavedForWorkspace;
+    const stack = STACKS[api.stack];
     const numOk = (numbers ?? []).length > 0;
     const agentOk = (assistants ?? []).length > 0;
     const campOk = (campaigns ?? []).some((c) => (c.stats?.leads ?? 0) > 0);
@@ -275,9 +279,9 @@ function Checklist({
     const firstCall = !!ws.hasCalls;
     const steps = [
         { ok: dbOk, title: "Workspace database", icon: Database, text: dbOk ? `Signed in to ${ws.workspace?.name}` : !ws.configured ? "Server is missing SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY." : "Sign out and sign in again to load your workspace." },
-        { ok: vapiOk, title: "Vapi key saved", icon: KeyRound, text: vapiOk ? "Stored encrypted for your workspace" : "Create a Vapi account, add billing, paste the PRIVATE key.", href: "/dashboard/voice/setup#setup" },
-        { ok: numOk, title: "Phone number", icon: Phone, text: numOk ? `${numbers!.length} number${numbers!.length === 1 ? "" : "s"} in Vapi` : "Connect Twilio and import or buy a number.", href: "/dashboard/voice/setup#numbers" },
-        { ok: agentOk, title: "Voice agent", icon: Bot, text: agentOk ? `${assistants!.length} agent${assistants!.length === 1 ? "" : "s"} in Vapi` : "Build an agent from a template and deploy it.", href: "/dashboard/voice/setup#agents" },
+        { ok: vapiOk, title: `${stack.voice} key saved`, icon: KeyRound, text: vapiOk ? "Stored encrypted for your workspace" : `Create a ${stack.voice} account, add balance and paste the API key.`, href: "/dashboard/voice/setup#setup" },
+        { ok: numOk || (api.stack === "maqsam_vapi" && (campaigns ?? []).length > 0), title: "Phone number", icon: Phone, text: numOk ? `${numbers!.length} number${numbers!.length === 1 ? "" : "s"} in ${stack.voice}` : api.stack === "dialnexa" ? "Buy a number in Dialnexa." : api.stack === "maqsam_vapi" ? "Connect your Maqsam line." : "Connect Twilio and import or buy a number.", href: "/dashboard/voice/setup#numbers" },
+        { ok: agentOk, title: "Voice agent", icon: Bot, text: agentOk ? `${assistants!.length} agent${assistants!.length === 1 ? "" : "s"} in ${stack.voice}` : "Build an agent from a template and deploy it.", href: "/dashboard/voice/setup#agents" },
         { ok: campOk, title: "Campaign + leads", icon: Upload, text: campOk ? "Leads uploaded" : "Create a campaign, set the call schedule, upload a CSV." },
         { ok: launched && firstCall, title: "First call", icon: PhoneCall, text: firstCall ? "Calls are flowing" : launched ? "Launched — waiting for calling hours / the scheduler" : "Launch the campaign." },
     ];
@@ -333,7 +337,7 @@ function Checklist({
             </div>
             {vapiError && api.vapiConnected && (
                 <div className="mt-3">
-                    <Callout tone="amber" title="Vapi">{vapiError}</Callout>
+                    <Callout tone="amber" title={stack.voice}>{vapiError}</Callout>
                 </div>
             )}
         </Card>
@@ -417,6 +421,7 @@ function LivePanel({ live }: { live: Live }) {
 /* ───────────────────────── Workspace calling settings ───────────────────────── */
 
 function SettingsCard({ settings, limits, onSaved }: { settings: Record<string, any>; limits: NonNullable<Workspace["limits"]>; onSaved: () => void }) {
+    const provider = STACKS[useVoiceProfile().stack].voice;
     const pick = (s: Record<string, any>) => ({
         max_concurrent: s.max_concurrent,
         ring_timeout_seconds: s.ring_timeout_seconds,
@@ -472,10 +477,10 @@ function SettingsCard({ settings, limits, onSaved }: { settings: Record<string, 
                     }
                     hint={
                         settings.max_concurrent > 4
-                            ? `4 come with Vapi, ${settings.max_concurrent - 4} added from your Vapi account. The next call starts when one ends.`
+                            ? `4 are included, ${settings.max_concurrent - 4} added from your ${provider} account. The next call starts when one ends.`
                             : locked
                             ? "The next call starts when one ends. To run more at once, get more call lines."
-                            : "The next call starts when one ends. Extra lines are bought from Vapi."
+                            : `The next call starts when one ends. Extra lines come from ${provider}.`
                     }
                 >
                     <NumberStepper min={1} max={Math.max(limits.max_concurrent_calls, d.max_concurrent)} value={d.max_concurrent} onChange={(v) => setD({ ...d, max_concurrent: v })} disabled={locked} />
@@ -514,6 +519,8 @@ function CreateCampaign({
     limits: NonNullable<Workspace["limits"]>;
     onCreated: (id: string) => void;
 }) {
+    const { stack: setupStack } = useVoiceApi();
+    const waitingForNumber = setupStack === "maqsam_vapi" && !!numbers && numbers.length === 0;
     const [step, setStep] = useState(0);
     const [name, setName] = useState("");
     const [assistantId, setAssistantId] = useState("");
@@ -543,7 +550,7 @@ function CreateCampaign({
         if (!numberId && numbers?.length) setNumberId(numbers[0].id);
     }, [numbers, numberId]);
 
-    const canNext = step === 0 ? !!name.trim() && !!assistantId && !!numberId : schedule.days.length > 0 && schedule.calls.length > 0;
+    const canNext = step === 0 ? !!name.trim() && !!assistantId && (!!numberId || waitingForNumber) : schedule.days.length > 0 && schedule.calls.length > 0;
 
     const create = async () => {
         setSaving(true);
@@ -588,19 +595,21 @@ function CreateCampaign({
                         <Field label="Campaign name" required>
                             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Dubai realtors — Q4" autoFocus />
                         </Field>
-                        {vapiError && <Callout tone="amber" title="Could not read your Vapi account">{vapiError}</Callout>}
+                        {vapiError && <Callout tone="amber" title="Could not read your voice account">{vapiError}</Callout>}
                         <Field label="Outbound agent" hint="Calls your leads. Agents you built and deployed in Agent studio.">
                             {callers.length ? (
                                 <Select value={assistantId} onChange={(e) => setAssistantId(e.target.value)} options={callers.map((a) => ({ value: a.id, label: a.name }))} />
                             ) : (
-                                <Callout tone="amber" icon={AlertTriangle}>No deployed agent yet — build one in Agent studio → Agents and press “Deploy to Vapi” on the last step.</Callout>
+                                <Callout tone="amber" icon={AlertTriangle}>No deployed agent yet — build one in Agent studio → Agents and deploy it on the last step.</Callout>
                             )}
                         </Field>
-                        <Field label="Call from" hint="One number per campaign. Numbers come from your Vapi account (Agent studio → Phone numbers).">
+                        <Field label="Call from" hint="One number per campaign. Numbers come from your voice setup (Agent studio → Phone numbers).">
                             {numbers && numbers.length ? (
                                 <Select value={numberId} onChange={(e) => setNumberId(e.target.value)} options={numbers.map((n) => ({ value: n.id, label: `${n.number}${n.name ? ` · ${n.name}` : ""}` }))} />
+                            ) : waitingForNumber ? (
+                                <Callout tone="blue">Your Maqsam number is being arranged by ScalePods. Set the campaign up and add your leads now. When we connect the number it is attached to this campaign automatically, and then you can press Launch.</Callout>
                             ) : (
-                                <Callout tone="amber" icon={AlertTriangle}>No phone number yet — connect one in Agent studio → Setup → step 4.</Callout>
+                                <Callout tone="amber" icon={AlertTriangle}>No phone number yet — connect one in Agent studio → Setup.</Callout>
                             )}
                         </Field>
                         <InboundFields value={inbound} onChange={setInbound} agents={inboundAgentsOf(assistants)} />

@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 import { Button, Page, PageHeader, StatCard, cx } from "@/components/saas/ui";
 import { VoiceStats } from "@/components/voice/campaigns/voice-stats";
+import { STACKS, type VoiceStack } from "@/lib/voice/stack";
+import { useVoiceProfile } from "@/lib/voice/use-profile";
 
 /**
  * Home: every channel at a glance.
@@ -20,7 +22,10 @@ import { VoiceStats } from "@/components/voice/campaigns/voice-stats";
  * Data: /api/voice/setup-status, /api/voice/stats, /api/dashboard/overview (email + WhatsApp), all per workspace on the server.
  */
 type VoiceStatus = {
+    stack: VoiceStack;
     vapi: { connected: boolean };
+    dialnexa: { connected: boolean };
+    maqsam: { connected: boolean };
     flags: { billingConfirmed?: boolean };
     aiKey: string | null;
     vapiBillingIssue: { error: string; updated_at: string } | null;
@@ -98,15 +103,38 @@ export default function DashboardPage() {
     }, [query]);
 
     const e = ov?.email;
-    const voiceSetup = st
+    const prof = useVoiceProfile();
+    // a new (or freshly reset) account has not picked its calling setup yet: show no Vapi steps until it does
+    const choosing = prof.loaded && !prof.profile && !prof.existing;
+    const stack = st?.stack ?? "twilio_vapi";
+    const provider = choosing ? "Voice" : STACKS[stack].voice;
+    const toSetup = "/dashboard/voice/setup#setup";
+    // the accounts to connect differ per calling setup; the rest of the list is the same for everyone
+    const accounts = !st
+        ? []
+        : stack === "dialnexa"
+          ? [
+                { label: "Connect Dialnexa", ok: st.dialnexa.connected, href: toSetup },
+                { label: "Phone number in Dialnexa", ok: st.numbers > 0, href: toSetup },
+            ]
+          : [
+                { label: "Connect Vapi", ok: st.vapi.connected, href: toSetup },
+                // Vapi does not expose billing to API keys — this is the user's confirmation (setup guide / Agent studio)
+                { label: "Card + auto-recharge on Vapi ($5 → $10)", ok: !!st.flags?.billingConfirmed, href: toSetup },
+                ...(stack === "maqsam_vapi"
+                    ? [{ label: "Connect your Maqsam line", ok: st.maqsam.connected, href: toSetup }]
+                    : [
+                          { label: "Connect Twilio", ok: st.twilio.connected, href: toSetup },
+                          { label: "Upgrade Twilio (card added)", ok: st.twilio.connected ? st.twilio.upgraded ?? null : false, href: "https://console.twilio.com/us1/billing/manage-billing/upgrade", external: true },
+                          { label: "Phone number in Vapi", ok: st.numbers > 0, href: toSetup },
+                      ]),
+            ];
+    const voiceSetup = choosing
+        ? [{ label: "Choose your calling setup (answer a few questions)", ok: false as boolean | null, href: "/dashboard/voice" }]
+        : st
         ? [
-              { label: "Connect Vapi", ok: st.vapi.connected, href: "/dashboard/voice/setup#setup" },
-              // Vapi does not expose billing to API keys — this is the user's confirmation (setup guide / Agent studio)
-              { label: "Card + auto-recharge on Vapi ($5 → $10)", ok: !!st.flags?.billingConfirmed, href: "/dashboard/voice/setup#setup" },
-              { label: "Connect Twilio", ok: st.twilio.connected, href: "/dashboard/voice/setup#setup" },
-              { label: "Upgrade Twilio (card added)", ok: st.twilio.connected ? st.twilio.upgraded ?? null : false, href: "https://console.twilio.com/us1/billing/manage-billing/upgrade", external: true },
-              { label: "Phone number in Vapi", ok: st.numbers > 0, href: "/dashboard/voice/setup#setup" },
-              { label: "AI key for call analysis", ok: !!st.aiKey, href: "/dashboard/voice/setup#setup" },
+              ...accounts,
+              { label: "AI key for call analysis", ok: !!st.aiKey, href: toSetup },
               { label: "Agent built and deployed", ok: st.deployed > 0, href: st.agents ? "/dashboard/voice/setup#agents" : "/dashboard/voice/setup#templates" },
               { label: "First voice campaign", ok: st.campaigns > 0, href: "/dashboard/voice/campaigns" },
           ]
@@ -152,11 +180,11 @@ export default function DashboardPage() {
             {st?.vapiBillingIssue && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4" style={{ background: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.45)" }}>
                     <div>
-                        <p className="text-[14px] font-semibold text-danger">Vapi stopped a call for a billing reason</p>
-                        <p className="mt-0.5 text-[12.5px] text-fg-2">“{st.vapiBillingIssue.error.slice(0, 160)}”. Add credits or a card in Vapi and turn on auto-recharge ($5 → $10), otherwise campaign calls keep failing.</p>
+                        <p className="text-[14px] font-semibold text-danger">{provider} stopped a call for a billing reason</p>
+                        <p className="mt-0.5 text-[12.5px] text-fg-2">“{st.vapiBillingIssue.error.slice(0, 160)}”. {stack === "dialnexa" ? "Add balance in Dialnexa" : "Add credits or a card in Vapi and turn on auto-recharge ($5 → $10)"}, otherwise campaign calls keep failing.</p>
                     </div>
-                    <a href="https://dashboard.vapi.ai/org/billing" target="_blank" rel="noreferrer" className="sp-btn sp-btn-primary sp-btn-sm">
-                        Open Vapi billing
+                    <a href={stack === "dialnexa" ? "https://app.dialnexa.com" : "https://dashboard.vapi.ai/org/billing"} target="_blank" rel="noreferrer" className="sp-btn sp-btn-primary sp-btn-sm">
+                        Open {provider} billing
                     </a>
                 </div>
             )}
@@ -199,7 +227,7 @@ export default function DashboardPage() {
                         ["Real conversations", n(voice?.replyTracked)],
                         ["Positive", n(voice?.positive)],
                         ["Talk minutes", n(voice?.talkMinutes)],
-                        ["Vapi cost", `$${(voice?.cost ?? 0).toFixed(2)}`],
+                        [`${provider} cost`, `$${(voice?.cost ?? 0).toFixed(2)}`],
                     ]}
                 />
                 <ChannelCard

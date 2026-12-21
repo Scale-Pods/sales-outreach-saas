@@ -24,6 +24,7 @@ const ROWS: Record<Channel, Row[]> = {
         voice("Calls per lead (follow-up sequence)", (l) => `Up to ${l.callsPerLead}`),
         voice("Follow-up window", (l) => `${l.followUpDays} days`),
         voice("Voice agents", (l) => fmtLimit(l.agents)),
+        voice("Calls at once on Dialnexa (Vapi: you buy lines)", (l) => String(l.dialnexaLinesAtOnce)),
         voice("Users", (l) => fmtLimit(l.users)),
         voice("Ask AI script writing", (l) => `${fmtLimit(l.aiRewrites)} / month`),
         voice("Ask AI call analysis setup", (l) => yes(l.aiAnalysis)),

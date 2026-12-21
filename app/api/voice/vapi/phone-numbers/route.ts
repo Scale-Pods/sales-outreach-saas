@@ -2,10 +2,14 @@ import { HttpError, handle, requireSession, requireWorkspace } from "@/lib/platf
 import { vapi, resolveVapiKey, storedCredential } from "@/lib/voice/vapi/server";
 import { db, eq } from "@/lib/supabase/admin";
 import { assertCanAddNumber } from "@/lib/platform/plan";
+import { listDialnexaNumbers, requireDialnexaKey } from "@/lib/voice/dialnexa/server";
+import { getStack } from "@/lib/voice/profile";
 
-/** Phone numbers registered in the tenant's Vapi account. */
+/** Phone numbers registered in the tenant's Vapi account (or Dialnexa account, for that stack). */
 export const GET = handle(async (req) => {
     await requireSession();
+    const { workspaceId } = await requireWorkspace();
+    if ((await getStack(workspaceId)) === "dialnexa") return { numbers: await listDialnexaNumbers(await requireDialnexaKey(workspaceId)) };
     const list = await vapi<any[]>((await resolveVapiKey(req)), "/phone-number", { query: { limit: 100 } });
     return {
         numbers: list.map((n) => ({

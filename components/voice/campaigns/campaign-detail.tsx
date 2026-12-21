@@ -191,7 +191,10 @@ export function CampaignDetail({ id, limits, inboundAgents, onBack }: { id: stri
                             setShowUpload(false);
                             load();
                             // the new leads are in the list further down: bring it into view once the page has settled
-                            setTimeout(() => document.getElementById("sp-leads-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 700);
+                            const toList = () => document.getElementById("sp-leads-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                            setTimeout(toList, 700);
+                            setTimeout(toList, 2200); // again once the list has loaded and the page has settled
+                            setTimeout(() => window.dispatchEvent(new Event("sp:server-creds")), 2500); // and once more for the guide
                             window.dispatchEvent(new Event("sp:server-creds")); // the setup guide re-checks now
                         }}
                     />

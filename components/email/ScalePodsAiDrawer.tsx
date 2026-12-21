@@ -902,9 +902,9 @@ export function ScalePodsAiDrawer({
       return [
         {
           icon: Phone,
-          title: 'Set up Vapi & Twilio',
+          title: 'Set up voice calling',
           description: 'Guides you through connecting voice keys and phone numbers',
-          prompt: 'How do I set up Vapi & Twilio credentials?',
+          prompt: 'How do I set up voice calling for my workspace?',
           sendImmediately: true,
         },
         {

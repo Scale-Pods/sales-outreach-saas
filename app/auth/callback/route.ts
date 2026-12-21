@@ -5,7 +5,8 @@ import { setWorkspaceCookie } from '@/lib/email/cookies';
 import { sanitizeLocalRedirectPath } from '@/lib/email/url-safety';
 import { appSessionCookie } from '@/lib/platform/app-session';
 import { checkAdmission } from '@/lib/platform/domain-admission';
-import { acceptedTerms, saveConsents } from '@/lib/platform/consent';
+import { acceptedTerms, rememberBrowserCookieChoice, saveConsents } from '@/lib/platform/consent';
+import { CONSENT_COOKIE } from '@/lib/analytics/shared';
 import { auth, ensureWorkspace } from '@/lib/supabase/admin';
 
 export const runtime = 'nodejs';
@@ -91,7 +92,8 @@ export async function GET(request: NextRequest) {
       const { domain: _omit, ...rest } = options || {};
       response.cookies.set(cookie, value, { ...rest, path: rest.path || '/', sameSite: (rest.sameSite as 'lax') || 'lax', secure: process.env.NODE_ENV === 'production' ? true : rest.secure });
     }
-    const session = await appSessionCookie({ userId: user.id, email, name, workspaceId });
+    const session = await appSessionCookie({ userId: user.id, email, name, workspaceId, remember: params.get('remember') === '1' });
+    await rememberBrowserCookieChoice(user.id, request.cookies.get(CONSENT_COOKIE)?.value);
     response.cookies.set(session.name, session.value, session.options);
     setWorkspaceCookie(response, workspaceId);
     return response;

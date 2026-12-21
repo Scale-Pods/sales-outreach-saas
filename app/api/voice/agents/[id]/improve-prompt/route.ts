@@ -78,7 +78,6 @@ export const POST = handle(async (req, ctx: { params: Promise<{ id: string }> })
         "search_knowledge_base (looks up facts in the knowledge base during the call)",
         c.tools.endCall && "endCall (hangs up when the conversation is done)",
         c.tools.transfer && `transferCall (forwards the call to a human${c.tools.transferMessage ? `; says: "${c.tools.transferMessage}"` : ""})`,
-        c.tools.bookMeeting && `booking (offers two slots and says it will send the booking link${c.tools.bookingLink ? ` ${c.tools.bookingLink}` : ""})`,
     ].filter(Boolean);
 
     const context = [

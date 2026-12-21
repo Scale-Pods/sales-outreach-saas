@@ -25,6 +25,8 @@ export type TierLimits = {
     followUpDays: number;
     /** most calls at once; everyone starts with 4 and buys more lines from Vapi */
     linesAtOnce: number;
+    /** most calls at once on the Dialnexa setup: Dialnexa has no line limit of its own, so the plan sets the ceiling */
+    dialnexaLinesAtOnce: number;
     agents: number;
     numbers: number;
     users: number;
@@ -47,10 +49,10 @@ export type TierLimits = {
 const EVERY_PLAN = { linesAtOnce: 50, numbers: -1, advancedSettings: true, customAnalysis: true, integrations: true };
 
 export const PLAN_LIMITS: Record<Tier, TierLimits> = {
-    free: { ...EVERY_PLAN, callsPerLead: 3, followUpDays: 7, callTransfer: false, name: "Free", period: "total", campaigns: 1, leads: 100, calls: 100, inboundCalls: 100, testCalls: 10, agents: 2, users: 3, aiRewrites: 10, aiAnalysis: false, knowledgeSources: 1 },
-    basic: { ...EVERY_PLAN, callsPerLead: 6, followUpDays: 14, callTransfer: true, name: "Basic", period: "month", campaigns: 3, leads: 1200, calls: 1200, inboundCalls: 1200, testCalls: -1, agents: 6, users: 5, aiRewrites: 30, aiAnalysis: true, knowledgeSources: 3 },
-    growth: { ...EVERY_PLAN, callsPerLead: 12, followUpDays: 30, callTransfer: true, name: "Growth", period: "month", campaigns: 15, leads: 30000, calls: 30000, inboundCalls: 30000, testCalls: -1, agents: 30, users: 8, aiRewrites: 200, aiAnalysis: true, knowledgeSources: 10 },
-    enterprise: { ...EVERY_PLAN, callsPerLead: 30, followUpDays: 60, callTransfer: true, name: "Enterprise", period: "month", campaigns: -1, leads: 150000, calls: 150000, inboundCalls: 150000, testCalls: -1, agents: -1, users: 10, aiRewrites: 2000, aiAnalysis: true, knowledgeSources: -1 },
+    free: { ...EVERY_PLAN, dialnexaLinesAtOnce: 4, callsPerLead: 3, followUpDays: 7, callTransfer: false, name: "Free", period: "total", campaigns: 1, leads: 100, calls: 100, inboundCalls: 100, testCalls: 10, agents: 2, users: 3, aiRewrites: 10, aiAnalysis: false, knowledgeSources: 1 },
+    basic: { ...EVERY_PLAN, dialnexaLinesAtOnce: 10, callsPerLead: 6, followUpDays: 14, callTransfer: true, name: "Basic", period: "month", campaigns: 3, leads: 1200, calls: 1200, inboundCalls: 1200, testCalls: -1, agents: 6, users: 5, aiRewrites: 30, aiAnalysis: true, knowledgeSources: 3 },
+    growth: { ...EVERY_PLAN, dialnexaLinesAtOnce: 25, callsPerLead: 12, followUpDays: 30, callTransfer: true, name: "Growth", period: "month", campaigns: 15, leads: 30000, calls: 30000, inboundCalls: 30000, testCalls: -1, agents: 30, users: 8, aiRewrites: 200, aiAnalysis: true, knowledgeSources: 10 },
+    enterprise: { ...EVERY_PLAN, dialnexaLinesAtOnce: 50, callsPerLead: 30, followUpDays: 60, callTransfer: true, name: "Enterprise", period: "month", campaigns: -1, leads: 150000, calls: 150000, inboundCalls: 150000, testCalls: -1, agents: -1, users: 10, aiRewrites: 2000, aiAnalysis: true, knowledgeSources: -1 },
 };
 
 /** Billing and developer overrides store these slugs. */
@@ -58,3 +60,6 @@ export const TIER_OF_SLUG: Record<string, Tier> = { free: "free", basic_monthly:
 export const SLUG_OF_TIER: Record<Tier, string> = { free: "free", basic: "basic_monthly", growth: "pro_monthly", enterprise: "enterprise_monthly" };
 
 export const fmtLimit = (n: number) => (n < 0 ? "Unlimited" : n.toLocaleString("en-IN"));
+
+/** Most calls at once for a workspace: Vapi setups follow the lines bought on Vapi (up to linesAtOnce); Dialnexa follows the plan. */
+export const linesCeiling = (limits: Pick<TierLimits, "linesAtOnce" | "dialnexaLinesAtOnce">, stack: string) => (stack === "dialnexa" ? limits.dialnexaLinesAtOnce : limits.linesAtOnce);

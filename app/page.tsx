@@ -14,6 +14,7 @@ import { FaEnvelope, FaPhoneAlt, FaRobot, FaWhatsapp } from "react-icons/fa";
 import { HowItWorks, ProductTour } from "@/components/landing/product-tour";
 import { FooterLegal } from "@/components/legal/footer-legal";
 import { LandingPricing } from "@/components/marketing/landing-pricing";
+import { CallingSetups } from "@/components/marketing/calling-setups";
 import { AuthForms } from "@/components/auth/auth-forms";
 import { ThemeToggle } from "@/components/platform/theme";
 
@@ -52,7 +53,7 @@ const features = [
         tag: "03 / VOICE",
         title: "AI agents that call",
         description:
-            "Build an AI voice agent on your own knowledge base, call lead lists on a schedule, and get every call recorded, transcribed and scored for interest.",
+            "Build an AI voice agent on your own knowledge base, call lead lists on a schedule, and get every call recorded, transcribed and scored for interest. Runs on the phone setup that fits your country: Vapi with Twilio or Maqsam, or Dialnexa for India.",
     },
     {
         icon: FaRobot,
@@ -299,6 +300,8 @@ export default function LandingPage() {
                     </div>
                 </div>
             </section>
+
+            <CallingSetups />
 
             <HowItWorks />
 

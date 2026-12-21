@@ -62,7 +62,7 @@ const HELP_CARDS: HelpCard[] = [
     },
     {
         title: "Troubleshooting",
-        description: "Check your Vapi and Twilio connection, phone numbers and agents.",
+        description: "Check your voice provider connections, phone numbers and agents.",
         href: "/dashboard/voice/setup#setup",
         icon: Wrench,
         color: "#0EA5E9",

@@ -112,6 +112,18 @@ const SYNONYM_MAP: Record<string, string[]> = {
   pdl: ['lead discovery', 'waterfall'],
   unibox: ['unibox', 'reply agent', 'crm', 'internal notes'],
   copilot: ['ai credits', 'reply agent', 'unibox'],
+  dialnexa: ['dialnexa'],
+  indian: ['india', 'dialnexa'],
+  dubai: ['uae', 'maqsam'],
+  emirates: ['uae', 'maqsam'],
+  abu: ['uae', 'maqsam'],
+  maqsam: ['maqsam'],
+  listen: ['preview', 'sample', 'audio', 'play'],
+  hear: ['preview', 'sample', 'audio', 'play'],
+  scheduler: ['schedule', 'calling days', 'hours'],
+  erase: ['reset', 'danger zone', 'fresh'],
+  wipe: ['reset', 'danger zone', 'fresh'],
+  switch: ['change answers', 'which setup', 'provider'],
   limit: ['daily_limit', 'daily_send_limit', 'credits', 'free chat'],
   limits: ['daily_limit', 'daily_send_limit', 'credits', 'free chat'],
 };
@@ -155,6 +167,9 @@ export function tokenizeWithSynonyms(text: string, expandSynonyms = true): strin
 
   const tokens: string[] = [];
   const seen = new Set<string>();
+  // a question about Dialnexa or Maqsam must not be pulled toward the Vapi / Twilio articles by their synonyms
+  const otherProvider = /dialnexa|maqsam/i.test(String(text || ''));
+  const VAPI_FAMILY = new Set(['vapi', 'voice', 'twilio', 'credentials']);
 
   const pushToken = (t: string) => {
     const clean = t.trim().toLowerCase();
@@ -173,7 +188,7 @@ export function tokenizeWithSynonyms(text: string, expandSynonyms = true): strin
   for (const w of rawWords) {
     if (STOPWORDS.has(w)) continue;
     pushToken(w);
-    if (expandSynonyms) {
+    if (expandSynonyms && !(otherProvider && VAPI_FAMILY.has(w))) {
       const syns = SYNONYM_MAP[w] || SYNONYM_MAP[stemToken(w)];
       if (syns) {
         for (const s of syns) {
@@ -186,7 +201,7 @@ export function tokenizeWithSynonyms(text: string, expandSynonyms = true): strin
   if (expandSynonyms) {
     for (const rule of PHRASE_EXPANSIONS) {
       if (rule.pattern.test(text)) {
-        for (const t of rule.tokens) pushToken(t);
+        for (const t of rule.tokens) if (!(otherProvider && VAPI_FAMILY.has(t))) pushToken(t);
       }
     }
   }

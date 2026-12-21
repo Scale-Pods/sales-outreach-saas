@@ -100,7 +100,7 @@ More: https://docs.vapi.ai/billing/manage-billing-and-credits`),
 More: https://www.twilio.com/docs/usage/trials`),
 
   voice('phone-numbers', 'Get, import, assign and release phone numbers', 'Buy a number, use one you already have, attach it to an agent, or give it back.', SETUP,
-    'phone number, buy number, import, caller id, release, delete number, rent, assign, inbound, plivo, sip, exotel, needs address, address required, not showing in vapi, number missing',
+    'phone number, buy a twilio number, buy number, twilio number, import, caller id, release, delete number, rent, assign, inbound, plivo, sip, exotel, needs address, address required, not showing in vapi, number missing',
     `Open **Agent studio → Phone numbers**.
 
 - **Buy:** choose a country and number. It is bought on your Twilio account and added to Vapi automatically. Numbers that need documents show "address required".
@@ -339,7 +339,7 @@ More: https://docs.vapi.ai/calls/call-ended-reason and https://www.twilio.com/do
 - Only call people you are allowed to call, and honour do-not-call requests. Rules differ by country, so check yours.`),
 
   voice('call-lines', 'How many calls run at once (concurrency and buying more lines)', 'Call lines, plan limits and buying extra lines in Vapi.', CAMPAIGNS,
-    'concurrency, call lines, simultaneous, parallel, at once, speed, more calls, reserved concurrency, buy lines, one at a time, one by one, concurrency limit, calls going one at a time',
+    'concurrency, call lines, balance low, campaigns paused, wallet low, campaign paused dialnexa, dialnexa lines, dialnexa concurrency, simultaneous, parallel, at once, speed, more calls, reserved concurrency, buy lines, one at a time, one by one, concurrency limit, calls going one at a time',
     `One **line** is one call at a time, shared by all campaigns and incoming calls. Every account has **4 lines**, on every ScalePods plan.
 
 **To buy more:**
@@ -351,6 +351,10 @@ More: https://docs.vapi.ai/calls/call-ended-reason and https://www.twilio.com/do
 ScalePods cannot buy lines for you (Vapi has no way to do that from outside). It checks Vapi's real limit on the next calls and lowers the setting if the lines are not there. You can lower the number at any time.
 
 The same window shows what Twilio is doing right now (calls in progress, ringing, queued). Twilio starts about 1 new call per second by default, and up to 5 with an approved Business Profile.
+
+**On the Dialnexa setup there is nothing to buy.** Dialnexa does not sell call lines, so ScalePods sets the ceiling by your plan: **Free 4, Basic 10, Growth 25, Enterprise 50** calls at once. In **Get more call lines** choose any number up to your plan's ceiling; there is no confirmation step. Start low and raise it while you watch your Dialnexa balance, because every call is paid from your wallet.
+
+Two safety nets protect you on Dialnexa. If Dialnexa turns calls away for being too many at once, ScalePods **halves the number** (never below 1) and tells you in the activity log; raise it again when you are ready. If your **Dialnexa balance falls under about ₹50**, or Dialnexa says the balance is too low, your **campaigns pause** (the lead's call is kept, not marked failed) until you add balance in Dialnexa and resume them.
 
 More: https://docs.vapi.ai/billing/purchase-call-concurrency`),
 
@@ -377,7 +381,7 @@ A plan's **voice agents** number is how many different agents you can save. A hi
 - **Automation runs:** what the scheduler and call analysis did, useful when something fails.`),
 
   voice('costs', 'What calls cost, roughly', 'Vapi minutes, Twilio minutes, number rent and analysis. Estimates, not quotes.', '/dashboard/voice/setup',
-    'cost, price, how much, expensive, per minute, charges, budget, billing, bill high, vapi bill, why expensive, total spent',
+    'cost, what do calls cost, vapi twilio cost, price, how much, expensive, per minute, charges, budget, billing, bill high, vapi bill, why expensive, total spent',
     `**Where to see your real spend**
 - **Voice → Analytics → What calling cost you:** total, average per call and per minute, split into Vapi, Twilio and AI call analysis, a table per agent and the latest calls one by one. Pick the dates at the top.
 - **One agent:** open it in Agent studio and go to the last step. The "Cost of this agent" card shows **Vapi per minute** (measured from your real calls, with the split between speech-to-text, model, voice and platform; before any call it shows Vapi's published range of about $0.08–0.13), **Twilio per minute** with a country dropdown (exact rates once your Twilio account is connected, approximate otherwise) and **per minute together**. It refreshes every 30 seconds. Place a test call to get a real figure.
@@ -398,7 +402,7 @@ So a 2-minute call to India is roughly $0.25–0.40.
 The ScalePods plan price is separate and is in rupees. Check https://vapi.ai/pricing and https://www.twilio.com/voice/pricing`),
 
   voice('plans', 'Voice limits by ScalePods plan', 'Leads, calls, attempts, lines, agents, numbers and features per plan.', '/dashboard/billing',
-    'plan, limit, upgrade, free, basic, growth, enterprise, quota, how many, locked, incoming calls allowed, how many agents can I create, agent limit, how many agents, agents allowed, price, upgrade plan, per month',
+    'plan, limit, free plan limit, free plan limit for calls, upgrade, free, basic, growth, enterprise, quota, how many, locked, incoming calls allowed, how many agents can I create, agent limit, how many agents, agents allowed, price, upgrade plan, per month',
     `| | Free | Basic | Growth | Enterprise |
 |---|---|---|---|---|
 | Price per month | ₹0 | ${priceCell('basic')} | ${priceCell('growth')} | ${priceCell('enterprise')} |
@@ -452,4 +456,334 @@ If you believe a limit is wrong (for example you just upgraded and it still says
     `Paste API keys only into ScalePods' own key fields, never into chat or tickets. If a key was exposed, create a new one in Vapi, Twilio or your AI provider and reconnect.
 
 For help, ask ScalePods AI to open a ticket, or go to **Help & Support**. Include the campaign or agent name, the time of the call and the exact error text.`),
+
+  voice('which-setup', 'Which voice setup you get: Twilio, Maqsam or Dialnexa', 'The questions asked when you first open Voice, and the setup recommended for your country.', '/dashboard/voice',
+    'can a us company use dialnexa, us company use dialnexa, use dialnexa in the us, qualifying questions, guide, pdf, guides, is it worth it, profile, recommended, recommendation, choose, pick, us company dialnexa, indian company vapi, setup, country, india, uae, dubai, us, uk, twilio, maqsam, dialnexa, change answers, which provider',
+    `The first time you open **Voice** we ask a few questions: company, your name and phone, industry, **the country you will call**, what the calls are for, how many per month, and whether the agent calls out, answers, or both.
+
+| Country you call | **Recommended** setup: AI agent | Phone numbers |
+|---|---|---|
+| United States, United Kingdom, other countries | Vapi | Twilio |
+| United Arab Emirates | Vapi | Maqsam |
+| India | Dialnexa | Dialnexa |
+
+**It is a recommendation, not a rule.** After you pick the country, the three setups are shown as cards with the recommended one tagged, and you choose. For example, a US company can pick Dialnexa (Dialnexa sells numbers in other countries too), and an Indian company can pick Vapi + Twilio. Whatever you choose, plans, limits and features are the same.
+
+To change your answers, open **Agent studio** and press **Change answers** next to your setup. If the setup changes, connect the new accounts and **deploy your agents again** before launching campaigns. Mixing providers inside one setup (for example Dialnexa agents on a Twilio number) is not available yet: a setup is the agent and its phone numbers together. See **Who does what in each voice setup** for what you do and what we do in each one.
+
+**Guides to read before you choose (PDF):** Vapi + Twilio at /guides/scalepods-guide-vapi-twilio.pdf, Vapi + Maqsam at /guides/scalepods-guide-maqsam-vapi.pdf, and Dialnexa at /guides/scalepods-guide-dialnexa.pdf. Each one says who the setup is for, how it is set up, who bills what, and when it is or is not worth it. They are also linked from the setup cards, the landing page and the pricing page.`),
+
+  voice('setup-uae-maqsam', 'UAE setup: Vapi with a Maqsam number (we arrange the number)', 'How a UAE number is set up: you send a request with your trade licence details and we connect the Maqsam number to your Vapi account.', SETUP,
+    'maqsam, uae, dubai, abu dhabi, sharjah, scheduler, schedule, calling hours, trade licence, kyc, sip, sip trunk, vapi, number, telephony, setup, request, connect',
+    `In the UAE the phone number comes from **Maqsam**. Maqsam asks for your company's **UAE trade licence** (KYC) before it gives out a number, and it has to switch on the line for Vapi. A customer cannot do that alone, so **ScalePods arranges the number for you** and connects it to your Vapi account.
+
+**What you do**
+1. Create your **Vapi** account, add credits, and connect your Vapi **private** key in **Agent studio → Setup** (steps 1 and 2).
+2. In step 3, **Get my Maqsam number**, fill in the request once: company legal name (as on the licence), trade licence number, who issued it (for example Dubai Economy and Tourism, or your free zone), a contact person and phone, the city, the number type (landline, mobile, toll-free or any), and whether the agent calls out, answers, or both. Press **Send request to ScalePods**.
+3. Reply to our e-mail with a **copy of your trade licence** (a PDF or a photo). Do not paste it into the form or a ticket.
+4. Carry on while you wait: connect your AI key, then build and deploy your agent. You do not need the number for that. To hear the agent before the number is ready, open your Vapi dashboard, go to Assistants, pick the agent and press **Talk to assistant**. The phone test call and your campaigns need the number.
+
+**What we do**
+1. Get the number from Maqsam and ask them to switch on the line for Vapi.
+2. Connect the number to **your own Vapi account** from our developer portal, using the Vapi details you send us by e-mail (never in a ticket). **We never ask for your Vapi password in ScalePods**, and you never type SIP details.
+3. The Maqsam card turns green on its own. The number is **attached automatically** to your agents that have no number yet, so you do not have to redo the agent. Then make a phone test call and create your campaign.
+
+You never have to wait for the number to build your agent: the **Phone number** step can be skipped on this setup, and you can test the agent in your browser through the Vapi dashboard (Test the agent in your browser).
+
+**Costs.** Your ScalePods plan covers the platform. Maqsam charges **$50 for each number**, asks for a **$300 minimum commitment**, and adds **$0.02 per minute** to connect the number to the voice agent, on top of the per-minute call rate. Vapi is separate and pay as you go. See the article on Maqsam pricing for details. By sending the request you agree to these charges.
+
+
+**Plans, schedules and features are the same as on the other setups.**
+
+If something changes (a different city, number type, or licence), press **Message us about this request** or open a ticket from **Help & Support**. Never write passwords or API keys in a ticket.`),
+
+  voice('maqsam-pricing', 'UAE (Maqsam): what it costs, $50 per number, $300 minimum, $0.02 per minute', 'The fixed Maqsam charges (number, minimum commitment, connection fee), how calls are priced, and how Vapi billing differs.', '/dashboard/voice/setup',
+    'maqsam, pricing, price, cost, charges, $50, 50 dollars, number cost, $300, minimum, minimum commitment, commitment, recharge, carry forward, $0.02, 0.02, connection fee, connect number to agent, uae, vapi, pay as you go, per minute, how much, expensive',
+    `On the UAE setup you pay three parties. ScalePods only bills your plan.
+
+**Maqsam (the phone line), paid to Maqsam**
+| Charge | Amount |
+|---|---|
+| Each phone number | **$50** |
+| Minimum commitment | **$300** |
+| Connecting the number to the voice agent | **$0.02 per minute**, added to the call rate. Maqsam keeps it |
+| Calls | Per minute by country, from the Maqsam rate table in the guide and under Costs |
+
+- If you ask for several numbers (for example one for each team or kind of lead), each one is $50.
+- Money left over in a month is **not carried to the next month** unless the balance is above $300, so size your usage to the commitment.
+- The rate table in ScalePods shows the call rate plus the $0.02, as a total per minute. You can also download the full Maqsam rate list as a PDF from the table.
+- Maqsam sets these terms and can change them. Your Maqsam agreement and invoice are the final word.
+
+**Vapi (the AI agent), paid to Vapi.** Vapi is pay as you go: the more calls and minutes your agent makes, the more you pay. It is separate from Maqsam.
+
+**ScalePods plan.** The same as on every setup.
+
+**When this setup is not a good fit.** If you do not want the $300 minimum commitment and $50 for each number, the Vapi + Twilio setup may suit you better. Read the guide (PDF) for each setup on the pricing page. Pressing **Send request to ScalePods** means you agree to the Maqsam charges. If you would rather talk it through first, open a support ticket from **Help & Support**.`),
+
+  voice('maqsam-number-request', 'UAE: what we need for your Maqsam number request', 'The details and documents asked for when you request a UAE number, and what happens next.', SETUP,
+    'maqsam, uae, request, trade licence, licence, license, kyc, documents, number, free zone, dubai economy, contact person',
+    `Maqsam verifies your company before it gives out a number. This is what the **Get my Maqsam number** form asks for, and why.
+
+| Field | Why |
+|---|---|
+| Company legal name | Must match the trade licence |
+| Trade licence number | Used for Maqsam's KYC |
+| Issued by | The authority or free zone that issued the licence |
+| Contact person and phone | Maqsam may need to reach someone at your company |
+| City for the number | Dubai, Abu Dhabi, Sharjah or another emirate |
+| Number type | Landline, mobile, toll-free, or any |
+| Calls | Outbound, inbound, or both |
+
+After you send it:
+1. We e-mail you for a **copy of the trade licence** (PDF or photo). Check your spam folder too.
+2. We get the number from Maqsam. How long this takes depends on Maqsam's checks.
+3. We connect it to your Vapi account. The step turns green on its own.
+
+You can keep building your agent while you wait. Your agent can be created and deployed to Vapi, but choosing the number, the test call and campaigns wait for the number.
+
+You can send the request only once. To change something, press **Message us about this request** or open a ticket.`),
+
+  voice('setup-india-dialnexa', 'India setup: Dialnexa for the agent and the number', 'One Dialnexa account runs both the AI agent and the phone line. KYC happens on Dialnexa, the rest is done in ScalePods.', SETUP,
+    'dialnexa, set up dialnexa, from scratch, getting started, how to start, steps, india, api key, number, kyc, balance, wallet, setup, connect, inr, rupees, transcript, gst, pan, udyam, documents',
+    `Dialnexa does not let other apps create accounts, send KYC documents or add money, so step 1 happens on their site. Everything after it is done in ScalePods, and you can ask for help at every step.
+
+1. Sign up at https://app.dialnexa.com and start **KYC** straight away (usually approved within one business day). Have ready your company's legal name, a registration proof (certificate of incorporation or Udyam) and a tax proof (GST certificate or business PAN), each as a PDF, PNG or JPG up to 5 MB, and accept their terms. Add balance to the wallet. Calls stop at zero balance.
+2. In Dialnexa open **Settings → API Keys**, copy the key and paste it in **Agent studio → Setup**.
+3. **Check your balance and KYC.** ScalePods reads your wallet and shows the balance (a warning shows when it is empty or under ₹500). Dialnexa does not share KYC status, so press **My KYC is approved** once Dialnexa shows it approved.
+4. **Get your phone number.** Search and buy it in ScalePods: choose the country, type (mobile, local or toll-free) and an optional city, then press **Buy**. The number is charged to your Dialnexa wallet. **Shared numbers can only call out**; use your own number if the agent should answer calls.
+5. Connect your AI key for call analysis.
+6. Build an agent, choose a Dialnexa voice and language, press **Deploy to Dialnexa**, then **Call me**.
+7. Create a campaign and launch it.
+
+If buying a number fails, the message says why: KYC not approved yet, balance too low, a monthly spend cap in Dialnexa, or (for Indian numbers) a compliance ID that Dialnexa support has to attach to your account. Fix that in Dialnexa and try again. If Dialnexa's answer is lost, check **Phone Numbers** in Dialnexa before buying again, so you are not charged twice. Until KYC is approved, Dialnexa only lets a number call your own registered phone.
+
+**Schedules, plan limits and features are the same as on the Vapi setups.** Two things work a little differently: outside your incoming-call hours the agent is taken off the number, so no closed message is played; and calls at once follow your plan (4, 10, 25 or 50) instead of lines you buy. Costs are billed in rupees (shown in dollars in reports, at an approximate rate). Transcripts arrive just after each call ends.`),
+
+  voice('setup-who-does-what', 'Who does what in each voice setup', 'A side-by-side of the three setups: what you do, what ScalePods does, and who you pay.', SETUP,
+    'twilio, maqsam, dialnexa, vapi, who does what, kyc, documents, number, billing, setup comparison, trade licence, compliance',
+    `| | US, UK, other countries | United Arab Emirates | India |
+|---|---|---|---|
+| AI agent | Vapi | Vapi | Dialnexa |
+| Phone numbers | Twilio | Maqsam | Dialnexa |
+| Documents for the number | Twilio compliance wizard in ScalePods (some countries) | UAE trade licence, sent to us by e-mail | Company documents sent to Dialnexa on their site |
+| Who gets the number | You buy or import it in ScalePods | We get it from Maqsam and connect it to your Vapi | You search and buy it in ScalePods once KYC is approved |
+| Wallet and billing | Vapi and Twilio, paid by you directly | Vapi and Maqsam, paid separately from your plan | Dialnexa wallet, in rupees |
+| Help | Ticket at any step | Ticket at any step | Ticket at any step |
+
+**Your ScalePods plan** covers the platform: campaigns, calls counted against your plan, agents, analysis and logs. It is the same on all three setups.
+
+**Your keys.** ScalePods uses the API keys you connect only to do the setup you ask for (for example creating your agent, or connecting your Maqsam number to your Vapi account). They are stored encrypted. We never ask for your Vapi, Twilio or Dialnexa passwords, and you should never write keys or passwords in a ticket or in chat.`),
+
+  voice('faq-maqsam-dialnexa', 'Questions about the UAE (Maqsam) and India (Dialnexa) setups', 'Quick answers: licences, KYC, who connects the number, timing, and why a step needs your confirmation.', SETUP,
+    'faq, maqsam, dialnexa, twilio number, mix providers, cross connect, kyc, trade licence, compliance id, wallet, balance, password, vapi login, own number, switch provider',
+    `**Why can't I buy a Maqsam number myself in ScalePods?**
+Maqsam asks for your company's UAE trade licence and has to switch on the line for Vapi, and it offers no way for other apps to do either. So you send us a request and we arrange it.
+
+**Do I have to give you my Vapi login?**
+No. We use the Vapi key you already connected in ScalePods. We never ask for passwords.
+
+**How long does the Maqsam number take?**
+It depends on Maqsam's checks. Send the request early and build your agent meanwhile. We e-mail you if we need anything.
+
+**What do I send for the trade licence?**
+A copy (PDF or photo) as a reply to our e-mail. Do not paste it into the form or a ticket.
+
+**Can I use a Maqsam number I already have?**
+No. Maqsam numbers are arranged by the ScalePods team from your UAE trade licence, so send the request on the Maqsam card. If you already hold a Maqsam number, mention it in the notes or open a support ticket and we will see how to connect it.
+
+**Why does ScalePods ask me to confirm my Dialnexa KYC?**
+Dialnexa does not share KYC status with other apps, so only you can see it on their Phone Numbers page. Press **My KYC is approved** once it is.
+
+**Why did buying a Dialnexa number fail?**
+The message says why: KYC not approved, balance too low, monthly spend cap, or a compliance ID that Dialnexa support has to attach for Indian numbers. Fix it in Dialnexa and try again.
+
+**Can I use Dialnexa agents with a Twilio or Maqsam number?**
+Not yet. Mixing providers is planned. Today each country uses one setup.
+
+**Who do I pay?**
+Your ScalePods plan covers the platform. Vapi, Twilio, Maqsam and Dialnexa charge for their own services (minutes, numbers, wallet) separately.
+
+**Where do I get help?**
+At every step there is an **Ask ScalePods for help** button that opens a ticket with the step filled in. You can also ask the ScalePods AI chat.`),
+
+  voice('dialnexa-voices-models', 'Dialnexa: choose the language, voice and AI model', 'The voice picker: language first, then voice cards, then the model. Filters, recommended tags, quick setups, and why there is no play button.', SETUP,
+    'dialnexa voice, choose a voice for my dialnexa agent, dialnexa, choose voice, pick voice, select voice, voice for agent, voice, voices, model, llm, language, hindi, hinglish, english, accent, gender, filter, recommended, preview, listen, sample, play, audio, cards, quick setup, picker',
+    `On the Dialnexa setup, **Step 2 of the agent builder** is one picker with three parts, in this order, so the voice and the model always fit the language:
+
+1. **Language.** Pick the language the agent speaks, for example English, Hindi or Hinglish. The voice list below shows only voices that speak it. The language is also added to the agent's instructions, so the model and the voice agree.
+2. **Voice.** Each voice is a card with its name, gender, accent and provider. Use the **search box** and the **gender, accent and provider** filters to narrow the list (24 voices per page). Cards tagged **Recommended** are the best two per gender for your language, with Indian accents first for Indian languages.
+3. **AI model.** Cards for the models Dialnexa offers. **Recommended** is fast and low cost and suits most calls. **Best quality** handles harder conversations but is slower and costs more.
+
+**Quick setup** buttons (English, Hindi, Hinglish) choose the language, a recommended voice and the recommended model in one click. You can change any of them afterwards.
+
+**Why is there no play button to hear a voice?** Dialnexa's API gives us each voice's name, gender and accent, but no sample audio, so ScalePods cannot play one. Use the link on the picker to open Dialnexa and listen there, or press **Call me** after deploying to hear it on a real call. (Vapi voices on the other setups do have previews.)`),
+
+  voice('dialnexa-numbers-countries', 'Dialnexa: buy a number in India or another country (no Twilio needed)', 'How the country list works, KYC for India, other countries, shared numbers, and what to do if the country list is empty.', SETUP,
+    'dialnexa, number, buy, country, countries, dropdown, empty, india, other country, us, uk, uae, kyc, shared number, own number, twilio, search, local, mobile, toll-free',
+    `**Number cost.** Pick a country and search; every number shows its list rate (monthly and setup) before you buy. The country box also shows Dialnexa's reference rental. The amount charged is the rental rate in your Dialnexa billing plan, in rupees, taken from your Dialnexa wallet, and it renews monthly. You can buy the number here, in ScalePods, and attach it to your agent. No Twilio is needed.
+
+Dialnexa sells phone numbers itself, so on the India setup you **never need Twilio**. Using a Dialnexa agent with a Twilio or Maqsam number (or a Vapi agent with a Dialnexa number) is **not available yet**; each country uses one setup for now. In **Step 4, Get your phone number**:
+
+1. Pick the **country**. The list comes live from Dialnexa's price list, with **India first**. Dialnexa also sells numbers in other countries, so you can buy one there if your leads are abroad.
+2. Pick the **type** (mobile, local or toll-free) and, if you like, a city, then press **Search**.
+3. Press **Buy** on the number you want. The price is charged to your **Dialnexa wallet**.
+
+**KYC.** The KYC warning shows for **India**: Dialnexa has to approve your company before an Indian number can be bought. For other countries a blue note says rules differ by country and Dialnexa may ask for more documents. Do the KYC on Dialnexa's site (their Workspace settings → Telephony → KYC).
+
+**Shared numbers can only call out.** If the agent should also answer calls, use your own number.
+
+**The country list is empty, or only India shows.** ScalePods falls back to India and shows a message saying what Dialnexa answered (field names only, never your key). Check that the API key is correct and that your Dialnexa account is active, then press **Search** again. If it stays empty, press **Ask ScalePods for help**: the ticket includes the step.
+
+**Buying failed.** The message says why: KYC not approved yet, balance too low, a monthly spend cap, or a compliance ID for Indian numbers that Dialnexa support must attach. Fix it in Dialnexa and try again. If Dialnexa's answer was lost, look at **Phone Numbers** in Dialnexa before buying again, so you are not charged twice.`),
+
+  voice('dialnexa-call-data', 'Dialnexa: call data, transcripts and sentiment (the call data link)', 'How finished calls come back from Dialnexa, why transcripts can be missing, and the Set up call data button.', SETUP,
+    'dialnexa, webhook, call data, transcript, summary, sentiment, analysis, post call, missing transcript, not coming, call data link, set up call data, APP_PUBLIC_URL, extracted data',
+    `When a Dialnexa call ends, Dialnexa sends the result to ScalePods (a **webhook**). That is where the **transcript, summary and extracted answers** come from, and it is what feeds **sentiment and lead analysis** in your call logs.
+
+**It sets itself up** when you connect your key (Setup → **Verify and connect**) and again when you press **Deploy to Dialnexa**. The Dialnexa setup card shows **Call data link is on** when it works.
+
+**Transcripts or sentiment are missing**
+- If you connected before the link existed, or removed the webhook in Dialnexa, press **Set up call data** on the Dialnexa setup card. It registers the link again.
+- The link needs ScalePods to have a public https address. If the card says it could not set it up, ask ScalePods for help: the app address must be set on the server.
+- Without the link ScalePods still follows each call by checking Dialnexa, so the call, its length and its cost appear, but **without a transcript**, and sentiment cannot be worked out.
+- Calls nobody answered (no answer, busy, voicemail) are marked as such and are not analysed, because there is nothing to read.
+- Dialnexa sends each call's data **once, with no retry**, so a call that ended while the link was down will keep no transcript. Fix the link first; later calls are fine.
+
+Analysis uses your connected **AI key** (Anthropic or OpenAI), the same as on Vapi. Connect it in Setup or the call analysis step.`),
+
+  voice('dialnexa-behaviour', 'Dialnexa: ring time, call length, silence and background sound', 'The ranges Dialnexa accepts for ringing, talking, silence and background sound, and what ScalePods does with other values.', SETUP,
+    'dialnexa, schedule, calling hours, calling days, campaign schedule, work on dialnexa, ring, ring timeout, duration, max call duration, silence, hang up, end call on silence, background, office, sound, behaviour, range, limits, seconds, minutes',
+    `The same behaviour settings exist on the Dialnexa setup as on Vapi, but Dialnexa accepts narrower ranges. ScalePods keeps your value inside what Dialnexa accepts, so a deploy never fails because of one number.
+
+| Setting | What it does | Dialnexa range |
+|---|---|---|
+| Ring time | How long it rings before giving up | 10 to 60 seconds |
+| Maximum call length | The agent ends the call at this length | 1 minute up to 60 minutes in ScalePods (Dialnexa allows up to 90) |
+| End call on silence | Hangs up when nobody speaks for this long | 15 to 30 seconds. The slider shows this range on Dialnexa |
+| Background sound | Sound behind the agent | **None** or **Office** |
+
+On the **last step** of the agent builder, the cost card shows Dialnexa's **rupees per minute** (not Vapi and Twilio prices), and the number step explains that numbers are bought on Dialnexa, in India or other countries.
+
+**Schedules and limits are the same.** Campaign days, hours and time zone, attempts per lead, follow-up days and every plan limit work as on Vapi. Two small differences: outside your incoming-call hours the agent is taken off the number, so no closed message is played; and calls at once are limited by your plan (4, 10, 25 or 50), with nothing to buy.`),
+
+  voice('dialnexa-costs', 'Dialnexa: what each call costs, your balance and the cost cards', 'Per-call cost pulled live from Dialnexa, the wallet balance, spent, average per call, and how it shows for you and for ScalePods staff.', '/dashboard/voice/campaigns',
+    'dialnexa, cost, costs, price, per call, per minute, rupees, inr, balance, wallet, spent, average, estimate, billing, how much, call cost, cost card',
+    `**What Dialnexa charges, in short.** Everything comes from your one Dialnexa wallet in rupees. (1) **Number rental:** a monthly rental at the rate in your Dialnexa billing plan. Dialnexa lists a reference rental price per country, and each number in the search shows its list rate before you buy. (2) **Calls:** billed per minute by Dialnexa. Dialnexa shares no per-minute rate through its API, so ScalePods cannot quote it in advance; check your Dialnexa plan. After each call ScalePods reads the exact cost from Dialnexa and shows it in Costs. (3) KYC is done inside ScalePods and has no ScalePods charge.
+
+Dialnexa bills in **rupees** from your own wallet, and it tells ScalePods exactly what each call cost, so Dialnexa costs are **measured, not estimated**.
+
+**Where to see it**
+- **Call logs / Costs:** each call shows its cost in ₹ and in dollars. ScalePods re-reads Dialnexa for calls with no cost yet and for calls from the last 24 hours, because Dialnexa can take a short while to finish billing a call.
+- **Cost cards:** your **live wallet balance**, **spent in this period**, **average per call** and **per minute**.
+- **Last step of the agent builder:** *Cost of this agent* with the measured ₹ and $ per minute from your own calls, the last call, and a note about number rent.
+
+**Dollars** are shown at a fixed approximate rate (₹85 to $1 unless ScalePods changed it), so dollar figures are approximate. The rupee figure is exact.
+
+**Number rent** is charged by Dialnexa to your wallet when you buy and renew a number. It is not part of the per-call cost.
+
+**Your ScalePods plan** covers the platform and is separate from Dialnexa's charges.
+
+**ScalePods staff** see the same cost cards for any workspace in the developer portal (Costs), including the Dialnexa balance, spent and per-call table.
+
+If a call shows no cost, wait a minute and reload: Dialnexa had not finished billing it. If you connected no key, there is nothing to pull.`),
+
+  voice('dialnexa-troubleshooting', 'Dialnexa: the guide does not move on, and other common problems', 'Verify and connect not advancing, empty country list, missing transcripts, failed purchase, and what to check first.', SETUP,
+    'dialnexa, call does not start, not calling, deployed but no call, troubleshoot, not working, stuck, guide not moving, verify and connect, step not advancing, rejected, invalid key, 401, empty, error, fix, problem, step 7, step 9',
+    `**I pasted the key, pressed Verify and connect, and the guide stays on the same step.**
+The guide re-checks your accounts as soon as you connect, and again every few seconds. If it still does not move: reload the page once, then check that the Dialnexa card shows **connected** with the last four characters of your key. If it says **Dialnexa rejected the API key**, copy the key again from Dialnexa → **Settings → API Keys** (no spaces before or after). If it says the key was verified but **could not be saved**, try again and then ask ScalePods for help.
+
+**The country list is empty.** See *Dialnexa: buy a number in India or another country*. India is the fallback.
+
+**I have no transcripts.** See *Dialnexa: call data, transcripts and sentiment*. Press **Set up call data**.
+
+**Buying a number fails.** KYC not approved, balance too low, spend cap, or compliance ID for Indian numbers. The message names which.
+
+**The agent deploys but the call does not start.** Check that the agent has a number chosen, your Dialnexa **balance is above zero**, and, until KYC is approved, that you are calling your own registered phone.
+
+**Test call works, campaign does not call.** Same checks as on the other setups: campaign is live, within calling days and hours, leads have valid phone numbers, and your plan limits are not reached. Open **My campaign is live but no calls are going out**.
+
+**Cost shows ₹0 for a call.** Dialnexa finishes billing a little after the call. Reload after a minute.
+
+At any step press **Ask ScalePods for help**: the ticket already knows which step you are on. Never put an API key or password in a ticket.`),
+
+  voice('maqsam-rates', 'UAE (Maqsam): calling rates per minute', 'The Maqsam rate table in your Maqsam panel, how to read it, what currency it is in, and how costs are estimated from it.', '/dashboard/voice/campaigns',
+    'maqsam, rates, rate card, price, pricing, per minute, tariff, cost, calling rates, country, prefix, dial code, aed, usd, billing plan, how much, cheaper, outbound',
+    `Maqsam charges per minute, and the price depends on the country and the **dial code (prefix)** you call. ScalePods shows Maqsam's rate sheet to you in two places on the UAE setup:
+
+- **Agent studio → Setup**, under step 3 (**Get your Maqsam number**), so you can see prices before you commit.
+- **Costs**, under the Maqsam phone line card.
+
+**How to read the table.** Each line is a country with its main dial code and rate per minute. Where a country has cheaper or dearer ranges (for example mobile prefixes), the **Range** column shows the lowest and highest. The **About** column shows the same rate in the other currency (UAE dirham or US dollar) at 3.6725 dirhams per dollar. Use the search box for a country name or a dial code such as 91 or 971.
+
+Examples from the current sheet: UAE (971) 0.14, Saudi Arabia (966) 0.14, India (91) 0.0602 with some prefixes cheaper, United Kingdom (44) 0.05 per minute. The table on your screen is always the latest one.
+
+**Currency.** The rate sheet does not state its currency. ScalePods shows it as **US dollars** unless the team has set it to dirhams, and the table header always says which. Your **Maqsam contract and invoice are the final word**.
+
+**Estimated, not billed.** Maqsam does not share its bill with other apps, so ScalePods **estimates** each call from this table: the minutes talked times the rate for the country dialled (the longest matching dial code wins). For numbers the table does not list, your own **rate per minute** (set on the Maqsam card in Costs) is used instead. The sheet covers **outbound** calls; incoming calls on your Maqsam number are not on it, so they use your own rate if you set one.
+
+**Who keeps it up to date?** ScalePods staff upload Maqsam's latest price list in the developer portal (**Maqsam rates**: PDF, Excel, CSV or JSON). The table then updates for everyone. If you think a rate is out of date, open a ticket.`),
+
+  voice('maqsam-costs', 'UAE (Maqsam): what calls cost and the Maqsam cost card', 'The Maqsam phone line card: estimated line cost, rent, minutes, and what is measured and what is estimated.', '/dashboard/voice/campaigns',
+    'maqsam, cost, costs, vapi, estimate, rent, monthly rent, line cost, minutes, aed, dirham, how much, bill, who pays, invoice, per call',
+    `On the UAE setup a call has two costs, paid to two companies:
+
+| Part | Who bills | In ScalePods |
+|---|---|---|
+| AI agent (speech, model, voice) | **Vapi**, from your Vapi credits | **Measured** from Vapi for every call |
+| Phone line (the minutes and the number) | **Maqsam** | **Estimated** from the Maqsam rate table |
+| ScalePods plan | ScalePods | Your plan price. Same on every setup |
+
+Maqsam also charges **$50 for each number**, asks for a **$300 minimum commitment**, and adds **$0.02 per minute** for connecting the number to the voice agent. The estimate includes the $0.02. See the Maqsam pricing article.
+
+The **Maqsam phone line** card in **Costs** shows:
+- **Rate per minute** and **number rent per month** in dirhams. You can type your contract's numbers. They are used for any call whose country is not in the rate table, and for the monthly rent.
+- **Estimated line cost in this period** in dollars and dirhams, the number of **talk minutes**, and how many calls were **priced from the rate table**.
+
+Calls that nobody answered, and web test calls, add no phone minutes.
+
+ScalePods staff see the same card for each workspace in the developer portal, read-only.
+
+Your Maqsam invoice is always the real figure. The estimate is to help you plan, and it should be close if the rate table matches your contract.`),
+
+  voice('reset-workspace', 'Erase everything and start fresh (reset your workspace)', 'What the reset removes, what it keeps, who can do it, and how the voice guide restarts.', '/dashboard/settings',
+    'reset, erase, delete everything, start over, fresh, clean, wipe, remove data, remove api keys, new account, clear, danger zone, restart guide',
+    `If you want the account to look brand new, go to **Settings → Danger zone → Erase everything and start fresh**, type **ERASE EVERYTHING** and confirm. Only the **workspace owner** can do this.
+
+**What is erased**
+- Voice: agents, campaigns, leads, calls, recordings, transcripts and analysis, numbers saved in ScalePods, and every saved key (**Vapi, Twilio, Dialnexa, Maqsam, AI keys**). The Dialnexa call data link is removed.
+- Email: connected accounts, sequences, campaigns and their data.
+- Knowledge base sources, Google Sheet links, settings and saved choices.
+- The **voice guide starts again from the first question**, as for a new customer, for everyone in the workspace.
+
+**What is kept**
+- Your **plan, payments and invoices**, so you are not dropped to Free.
+- Team members and invites, **support tickets** and audit records.
+
+**Not touched:** assistants, numbers and accounts in your own Vapi, Twilio, Dialnexa or Maqsam accounts. Those stay there; delete them in those dashboards if you want them gone (and any numbers keep renting until you release them).
+
+**This cannot be undone.** ScalePods staff can also reset a workspace for you from the developer portal if you ask in a ticket.`),
+
+  voice('plans-all-setups', 'Plans and limits: the same on Twilio, Maqsam and Dialnexa', 'Which plan limits apply to the Vapi + Twilio, Vapi + Maqsam and Dialnexa setups. They are identical, only the phone company and costs differ.', '/dashboard/billing',
+    'plan, plans, limits, free, basic, growth, enterprise, dialnexa, maqsam, twilio, same, difference, features, compare, upgrade, restrictions, agents, campaigns, calls',
+    `**Your ScalePods plan limits are exactly the same on all three setups** (Vapi + Twilio, Vapi + Maqsam, Dialnexa). Agents, campaigns, outgoing and incoming call allowances, leads, test calls, follow-up sequence, knowledge sources, transfers and Ask AI uses are counted and enforced the same way, whichever telephony you use. See **Voice limits by ScalePods plan** for the full table.
+
+| | Free | Basic | Growth | Enterprise |
+|---|---|---|---|---|
+| Outgoing AI calls | 100 in total | 1,200/month | 30,000/month | 150,000/month |
+| Incoming AI calls | 100 in total | 1,200/month | 30,000/month | 150,000/month |
+| Voice agents | 2 | 6 | 30 | Unlimited |
+| Campaigns | 1 in total | 3 | 15 | Unlimited |
+| Test calls | 10 | Unlimited | Unlimited | Unlimited |
+| Calls per lead / follow-up window | 3 / 7 days | 6 / 14 days | 12 / 30 days | 30 / 60 days |
+| Transfer to a human | No | Yes | Yes | Yes |
+| Calls at once on Dialnexa (ceiling) | 4 | 10 | 25 | 50 |
+
+On Vapi setups, calls at once follow the lines you buy on Vapi (everyone starts at 4). On Dialnexa there is nothing to buy, so the plan sets the ceiling shown above.
+
+**What differs by setup is not your plan, but the provider:**
+- **Who bills the calls:** Twilio and Vapi (US, UK, other), Maqsam and Vapi (UAE), or Dialnexa's rupee wallet (India).
+- **Phone numbers:** bought by you in ScalePods (Twilio, Dialnexa) or arranged by ScalePods (Maqsam).
+- **Dialnexa details:** narrower ranges for ring time, silence and call length, no custom background sounds beyond None and Office, no voice sample playback, and calls at once are set by your plan instead of lines bought elsewhere.
+
+When you reach a limit, the page says which one and offers an upgrade. Upgrading changes your limits straight away on every setup.`),
 ];

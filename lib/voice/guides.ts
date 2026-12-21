@@ -1,0 +1,41 @@
+import type { VoiceStack } from "./stack";
+
+/**
+ * The calling-setup guides (PDFs in public/guides, built by scripts/guides/build.mjs) and the short
+ * "is it worth it" notes shown next to them in the app, on the landing page and on the pricing page.
+ * Provider prices are never quoted here: they change, and the guides say where to read them.
+ */
+export type SetupGuide = {
+    pdf: string;
+    recommendedFor: string;
+    pay: string;
+    /** Maqsam only: the fixed charges to read before choosing */
+    charges?: string[];
+    fit: string[];
+    think: string[];
+};
+
+export const GUIDES: Record<VoiceStack, SetupGuide> = {
+    twilio_vapi: {
+        pdf: "/guides/scalepods-guide-vapi-twilio.pdf",
+        recommendedFor: "United States, United Kingdom and most other countries",
+        pay: "Vapi and Twilio bill you directly (minutes, number rent, extra call lines).",
+        fit: ["You call the US, UK or most other countries", "You want the widest choice of voices and AI models", "You are fine owning two vendor accounts"],
+        think: ["You call mainly in the UAE or India, where the other setups fit better", "You want a single bill", "Your country needs Twilio's document checks and you want to avoid them"],
+    },
+    maqsam_vapi: {
+        pdf: "/guides/scalepods-guide-maqsam-vapi.pdf",
+        recommendedFor: "United Arab Emirates",
+        pay: "Vapi bills the AI agent; Maqsam bills the line. ScalePods estimates the Maqsam part from its rate table.",
+        charges: ["$50 for each phone number", "$300 minimum commitment with Maqsam", "$0.02 per minute on top of the call rate, to connect the number to the voice agent (Maqsam keeps it)"],
+        fit: ["Your business is in the UAE", "You want a local UAE number", "You have a UAE trade licence and want us to connect the number for you"],
+        think: ["You need a number today: it depends on Maqsam's checks", "You do not want a $300 minimum commitment and $50 per number", "You have no UAE trade licence", "You call only in other countries"],
+    },
+    dialnexa: {
+        pdf: "/guides/scalepods-guide-dialnexa.pdf",
+        recommendedFor: "India",
+        pay: "One Dialnexa wallet in rupees covers the agent, the calls and the number rental. You see each number's list rate before buying, and the exact cost of every call is read from Dialnexa.",
+        fit: ["Your leads are in India", "You want Hindi or Hinglish voices from one vendor", "You want rupee billing and one wallet"],
+        think: ["You need to hear voice samples inside ScalePods (Dialnexa gives none)", "You cannot wait for KYC (about one business day)", "You need many calls at once: your plan sets a ceiling of 4, 10, 25 or 50"],
+    },
+};

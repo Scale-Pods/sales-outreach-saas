@@ -5,7 +5,7 @@ import {
     ArrowLeft, ArrowRight, Bot, Brain, CalendarCheck, Check, CheckCircle2, CloudUpload, ExternalLink, Loader2, PhoneCall, PhoneForwarded, PhoneOff, RefreshCw, Rocket, Search,
     Plus, Settings2, Sparkles, Timer, UserCog, XCircle,
 } from "lucide-react";
-import { Badge, Button, Callout, Card, ChoiceCard, Field, Input, Select, Slider, Stepper, Textarea, Toggle, ToggleRow, fmtDate, toast, Checkbox } from "@/components/saas/ui";
+import { Badge, Button, Callout, Card, ChoiceCard, Field, Input, Select, Slider, Stepper, Textarea, Toggle, ToggleRow, fmtDate, toast, Checkbox, cx } from "@/components/saas/ui";
 import { VAPI_BACKGROUND, VAPI_LANGUAGES, VAPI_MODELS } from "@/lib/voice/vapi/catalog";
 import { useVoiceApi } from "@/lib/voice/vapi/client";
 import type { VapiNumber } from "@/lib/voice/vapi/client";
@@ -16,12 +16,17 @@ import { agentApi } from "@/lib/voice/agents/client";
 import { ANALYSIS_PRESETS, presetAnalysis, presetById, customAnalysis } from "@/lib/voice/agents/analysis-presets";
 import { VariableLegend, VariableTextarea } from "./variable-picker";
 import { VoiceLibrary } from "./voice-library";
+import { DialnexaVoice } from "./dialnexa-voice";
+import { STACKS } from "@/lib/voice/stack";
 import { KnowledgePanel } from "./knowledge-panel";
 import { AskAiPrompt } from "./ask-ai-prompt";
 import { CustomPresetModal, PresetDetailsModal } from "./preset-details";
 import { PlanLock } from "./plan-lock";
 import { StepGuide } from "./step-guide";
+import { Pager, usePaged } from "@/components/ui/pager";
 import { AgentCost } from "@/components/voice/costs/agent-cost";
+import { MaqsamRates } from "@/components/voice/costs/maqsam-rates";
+import { DialnexaCost } from "@/components/voice/costs/dialnexa-cost";
 import { AskAiAnalysis } from "./ask-ai-analysis";
 import { useVoicePlan } from "@/lib/platform/use-voice-plan";
 import { useSetupFlags } from "@/lib/voice/setup/guide-bus";
@@ -48,6 +53,9 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
     const locked = plan?.limits.advancedSettings === false;
     const transferLocked = plan?.limits.callTransfer === false;
     const [step, setStep] = useState(Math.min(initial.step ?? 0, WIZARD_STEPS.length - 1));
+    const { stack } = useVoiceApi();
+    const dialnexa = stack === "dialnexa"; // Dialnexa agents have their own voices and fewer switches
+    const provider = STACKS[stack].voice;
     const [saving, setSaving] = useState<"idle" | "saving" | "saved" | "error">("idle");
     // ready knowledge sources (null until the panel has loaded); the step needs at least one
     const [kbReady, setKbReady] = useState<number | null>(initial.kb?.ready ?? null);
@@ -134,14 +142,32 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
             if (c.direction !== "inbound" && !c.firstMessage.trim()) return "Write the first message";
             if (c.direction !== "outbound" && !c.inboundFirstMessage.trim()) return "Write the greeting for incoming calls";
         }
-        if (i === 1 && !c.voice?.voiceId) return "Pick a voice";
+        if (i === 1 && !dialnexa && !c.voice?.voiceId) return "Pick a voice"; // Dialnexa has a default voice
         if (i === 2 && !kbReady) return "Add at least one knowledge source (website, FAQs, a document or text) and wait until it shows ready";
         if (i === 2 && c.direction !== "inbound" && c.systemPrompt.trim().length < 40) return "Write a system prompt (at least 40 characters), or use Ask AI";
-        if (i === 4 && !row.phone_number_id) return "Pick the phone number this agent calls from";
+        if (i === 4 && !row.phone_number_id && stack !== "maqsam_vapi") return "Pick the phone number this agent calls from";
         if (i === ANALYSIS_STEP && (!row.analysis.sentiment_labels?.length || !row.analysis.lead_statuses?.length)) return "Add at least one sentiment and one lead status";
         return null;
     };
+    // Leaving "Prompt & knowledge" after the knowledge base changed: highlight the prompt once and ask if it was updated
+    const [promptNudge, setPromptNudge] = useState(false);
+    const nudged = useRef(false);
+    useEffect(() => {
+        if (!promptStale.length) {
+            nudged.current = false;
+            setPromptNudge(false);
+        }
+    }, [promptStale.length]);
     const go = async (to: number) => {
+        if (step === 2 && to > 2 && promptStale.length && !nudged.current && c.direction !== "inbound") {
+            nudged.current = true;
+            setPromptNudge(true);
+            document.getElementById("sp-prompt-box")?.scrollIntoView({ behavior: "smooth", block: "center" });
+            return toast("Did you update the prompt after changing the knowledge base?", {
+                description: "Your knowledge base changed since the prompt was written. Update the prompt (Ask AI can do it), or press Next again to continue as it is.",
+                tone: "warning",
+            });
+        }
         if (to > step) {
             for (let i = step; i < to; i++) {
                 const err = validate(i);
@@ -166,7 +192,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                     <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                             <h1 className="truncate text-[20px] font-semibold tracking-[-0.025em] text-fg">{row.name || "Untitled agent"}</h1>
-                            {row.vapi_assistant_id ? <Badge tone="green" dot>Live in Vapi</Badge> : <Badge tone="slate" dot>Draft</Badge>}
+                            {row.vapi_assistant_id ? <Badge tone="green" dot>Live in {provider}</Badge> : <Badge tone="slate" dot>Draft</Badge>}
                         </div>
                         <p className="text-[12.5px]" style={{ color: "var(--text-3)" }}>
                             Step {step + 1} of {WIZARD_STEPS.length} · {WIZARD_STEPS[step]}
@@ -189,7 +215,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
             {step === 0 && (
                 <Card title="Who is calling?" description="The agent's identity and how every call starts." icon={UserCog} accent={ACCENT}>
                     <div className="grid gap-4 md:grid-cols-2">
-                        <Field label="Agent name (internal)" required hint="Shown in ScalePods and Vapi. Max 40 characters.">
+                        <Field label="Agent name (internal)" required hint={`Shown in ScalePods and ${provider}. Max 40 characters.`}>
                             <Input maxLength={40} value={row.name} onChange={(e) => upRow({ name: e.target.value })} />
                         </Field>
                         <Field label="Use case">
@@ -227,9 +253,11 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                         >
                             <Select value={c.direction} onChange={(e) => up({ direction: e.target.value as AgentConfig["direction"] })} options={[{ value: "outbound", label: "Outbound — the agent calls leads" }, { value: "inbound", label: "Inbound — answers calls" }, { value: "both", label: "Both — calls leads and answers calls" }]} />
                         </Field>
-                        <Field label="Conversation language">
-                            <Select value={c.language} onChange={(e) => up({ language: e.target.value })} options={VAPI_LANGUAGES.map((l) => l.label)} />
-                        </Field>
+                        {!dialnexa && (
+                            <Field label="Conversation language">
+                                <Select value={c.language} onChange={(e) => up({ language: e.target.value })} options={VAPI_LANGUAGES.map((l) => l.label)} />
+                            </Field>
+                        )}
                         {c.direction !== "inbound" && (
                             <>
                                 <Field label={c.direction === "both" ? "First message on outgoing calls" : "First message"} className="md:col-span-2" hint="What the agent says the moment the lead picks up. Lead details like {{first_name}} come from your campaign sheet.">
@@ -263,12 +291,14 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                 </Card>
             )}
 
-            {step === 1 && <VoiceLibrary c={c} up={up} />}
+            {step === 1 && (dialnexa ? <DialnexaVoice c={c} up={up} locked={!!locked} /> : <VoiceLibrary c={c} up={up} />)}
 
             {step === 2 && (
                 <div className="space-y-5">
                     <Card title="Prompt" description="How the agent thinks and talks. Identity (name + company) and tool rules are added automatically." icon={Brain} accent={ACCENT}>
                         <div className="grid gap-4 md:grid-cols-3">
+                            {!dialnexa && (
+                                <>
                             {locked && <div className="md:col-span-3"><PlanLock>Model and temperature settings are on paid plans. Your agent uses the recommended ones.</PlanLock></div>}
                             <fieldset disabled={locked} className="contents [&:disabled>*]:opacity-60">
                             <Field label="LLM provider">
@@ -288,9 +318,12 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                                 <Slider value={c.temperature} min={0} max={1} step={0.1} onChange={(v) => up({ temperature: v })} format={(v) => v.toFixed(1)} />
                             </Field>
                             </fieldset>
+                                </>
+                            )}
                             {c.direction !== "inbound" && (
                                 <>
-                            <div className="md:col-span-3">
+                            <div id="sp-prompt-box" className={cx("md:col-span-3 rounded-xl transition-shadow", promptNudge && "ring-2 ring-amber-400/70 ring-offset-2 ring-offset-transparent")}>
+                                {promptNudge && <p className="mb-2 text-[12.5px] font-semibold text-amber-500">Still to do: did you update the prompt after changing the knowledge base? Update it here, or press Next again to continue as it is.</p>}
                                 <AskAiPrompt
                                     agentId={row.id}
                                     current={c.systemPrompt}
@@ -320,7 +353,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                                         <p className="text-[14px] font-semibold text-fg">Inbound script (when someone calls you)</p>
                                         <p className="mt-0.5 text-[12px] leading-relaxed text-fg-3">
                                             {c.direction === "both"
-                                                ? "Deploy creates a second assistant in Vapi for incoming calls with this script, and attaches your number to it. Campaigns keep calling with the outbound script."
+                                                ? `Deploy creates a second agent in ${provider} for incoming calls with this script, and attaches your number to it. Campaigns keep calling with the outbound script.`
                                                 : "The caller is unknown, so this script asks for their name, number, e-mail and details before helping."}
                                         </p>
                                     </div>
@@ -350,27 +383,29 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                 <div className="grid gap-5 lg:grid-cols-2">
                     <Card title="Call behaviour" icon={Settings2} accent={ACCENT}>
                         <div className="space-y-5">
-                            <Field label="Ring timeout" hint="Twilio stops ringing after this many seconds and the call is saved as “no answer”. Used for campaign and test calls.">
+                            <Field label="Ring timeout" hint="After this many seconds of ringing the call is saved as “no answer”. Used for campaign and test calls.">
                                 <Slider value={row.ring_timeout_seconds} min={10} max={60} onChange={(v) => upRow({ ring_timeout_seconds: v })} format={(v) => `${v}s`} />
                             </Field>
                             <Field label="Maximum call length">
-                                <Slider value={c.maxDurationMinutes} min={1} max={30} onChange={(v) => up({ maxDurationMinutes: v })} format={(v) => `${v} min`} />
+                                <Slider value={c.maxDurationMinutes} min={1} max={dialnexa ? 30 : 30} onChange={(v) => up({ maxDurationMinutes: v })} format={(v) => `${v} min`} />
                             </Field>
                             <Field label="Hang up after silence" hint="Ends the call when nobody speaks for this long.">
-                                <Slider value={c.silenceTimeoutSeconds} min={10} max={60} onChange={(v) => up({ silenceTimeoutSeconds: v })} format={(v) => `${v}s`} />
+                                <Slider value={dialnexa ? Math.min(30, Math.max(15, c.silenceTimeoutSeconds)) : c.silenceTimeoutSeconds} min={dialnexa ? 15 : 10} max={dialnexa ? 30 : 60} onChange={(v) => up({ silenceTimeoutSeconds: v })} format={(v) => `${v}s`} />
                             </Field>
                             {locked && <PlanLock>Interruption and background sound are on paid plans.</PlanLock>}
                             <fieldset disabled={locked} className="space-y-5 disabled:opacity-60">
-                            <Field label="Interruption sensitivity" hint="Higher = the agent stops talking sooner when the lead speaks.">
+                            {!dialnexa && <Field label="Interruption sensitivity" hint="Higher = the agent stops talking sooner when the lead speaks.">
                                 <Slider value={c.interruption} min={0} max={1} step={0.1} onChange={(v) => up({ interruption: v })} format={(v) => v.toFixed(1)} />
-                            </Field>
+                            </Field>}
                             <Field label="Background sound">
-                                <Select value={c.backgroundSound} onChange={(e) => up({ backgroundSound: e.target.value })} options={VAPI_BACKGROUND} />
+                                <Select value={c.backgroundSound} onChange={(e) => up({ backgroundSound: e.target.value })} options={dialnexa ? VAPI_BACKGROUND.filter((b) => b.value === "off" || b.value === "office") : VAPI_BACKGROUND} />
                             </Field>
                             </fieldset>
-                            <Field label="End-call phrases" hint="Comma-separated. The call ends when the agent says one of these.">
-                                <Input value={c.endCallPhrases} onChange={(e) => up({ endCallPhrases: e.target.value })} />
-                            </Field>
+                            {!dialnexa && (
+                                <Field label="End-call phrases" hint="Comma-separated. The call ends when the agent says one of these.">
+                                    <Input value={c.endCallPhrases} onChange={(e) => up({ endCallPhrases: e.target.value })} />
+                                </Field>
+                            )}
                         </div>
                         <div className="mt-4 border-t" style={{ borderColor: "var(--line)" }}>
                             <ToggleRow title="Voicemail detection" description="Detect answering machines." checked={c.voicemail} onChange={(v) => up({ voicemail: v })} />
@@ -379,16 +414,15 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                                     <Input value={c.voicemailMessage} placeholder="Hi {{first_name}}, it's {{agent_name}} from {{business_name}} — I'll try you again later." onChange={(e) => up({ voicemailMessage: e.target.value })} />
                                 </Field>
                             )}
-                            <ToggleRow title="Record calls" description="Needed to play calls back in Call logs." checked={c.recording} onChange={(v) => up({ recording: v })} />
+                            {!dialnexa && <ToggleRow title="Record calls" description="Needed to play calls back in Call logs." checked={c.recording} onChange={(v) => up({ recording: v })} />}
                         </div>
                     </Card>
-                    <Card title="Tools & actions" description="Real Vapi tools added to the assistant on deploy." icon={Sparkles} accent="#F59E0B">
+                    <Card title="Tools & actions" description={`Real ${provider} tools added to the agent on deploy.`} icon={Sparkles} accent="#F59E0B">
                         <div className="space-y-2.5">
                             {[
-                                { k: "endCall" as const, icon: PhoneOff, t: "End call", d: "Vapi endCall tool — the agent hangs up when the conversation is done." },
-                                { k: "transfer" as const, icon: PhoneForwarded, t: transferLocked ? "Transfer to a human · Basic plan and above" : "Transfer to a human", d: "Vapi transferCall tool — forwards the live call to your number." },
+                                { k: "endCall" as const, icon: PhoneOff, t: "End call", d: "The agent hangs up when the conversation is done." },
+                                { k: "transfer" as const, icon: PhoneForwarded, t: transferLocked ? "Transfer to a human · Basic plan and above" : "Transfer to a human", d: "Forwards the live call to your number." },
                                 { k: "knowledgeBase" as const, icon: Search, t: "Search knowledge base", d: "Always on: the agent looks up your website, FAQs and documents during the call." },
-                                { k: "bookMeeting" as const, icon: CalendarCheck, t: "Offer a booking link", d: "The agent offers two slots and says it will send your booking link." },
                             ].map((tool) => (
                                 <div key={tool.k} className="glass-inset flex items-center gap-3 rounded-xl px-3.5 py-3">
                                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ background: "rgba(245,158,11,0.12)", color: "rgb(var(--warning))" }}>
@@ -410,11 +444,6 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                                         <Input value={c.tools.transferMessage} onChange={(e) => upTools({ transferMessage: e.target.value })} />
                                     </Field>
                                 </div>
-                            )}
-                            {c.tools.bookMeeting && (
-                                <Field label="Booking link" className="pt-1">
-                                    <Input value={c.tools.bookingLink} placeholder="https://cal.com/your-team/intro" onChange={(e) => upTools({ bookingLink: e.target.value })} />
-                                </Field>
                             )}
                             <Callout tone="slate">Sentiment, lead status and the call note are created after every call — you set them up in the <b>Call analysis</b> step.</Callout>
                         </div>
@@ -449,7 +478,9 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
 
 function NumberStep({ row, upRow, onOpenSetup }: { row: Row; upRow: (p: { phone_number_id: string | null }) => void; onOpenSetup: () => void }) {
     const api = useVoiceApi();
+    const account = STACKS[api.stack].voice;
     const [numbers, setNumbers] = useState<VapiNumber[] | null>(null);
+    const pagedNumbers = usePaged(numbers ?? [], 6);
     const [loading, setLoading] = useState(false);
     const load = async () => {
         setLoading(true);
@@ -471,7 +502,7 @@ function NumberStep({ row, upRow, onOpenSetup }: { row: Row; upRow: (p: { phone_
     return (
         <Card
             title="Phone number"
-            description="The number this agent calls leads from (and answers, for inbound). It is attached to the agent in Vapi when you deploy."
+            description={`The number this agent calls leads from (and answers, for inbound). It is attached to the agent in ${account} when you deploy.`}
             icon={PhoneCall}
             accent={ACCENT}
             actions={
@@ -481,17 +512,25 @@ function NumberStep({ row, upRow, onOpenSetup }: { row: Row; upRow: (p: { phone_
             }
         >
             {numbers === null ? (
-                <p className="py-6 text-center text-[13px]" style={{ color: "var(--text-3)" }}>Loading numbers from your Vapi account…</p>
+                <p className="py-6 text-center text-[13px]" style={{ color: "var(--text-3)" }}>Loading numbers from your {account} account…</p>
             ) : numbers.length === 0 ? (
-                <Callout tone="amber" title="No phone number in your Vapi account yet">
-                    Connect a number first in <b>Setup → step 4</b>: we import your Twilio number into Vapi for you (no SIP trunk needed). Then come back and press Refresh.{" "}
-                    <button type="button" className="font-semibold text-violet2 hover:underline" onClick={onOpenSetup}>
-                        Open Setup →
-                    </button>
+                <Callout tone="amber" title={`No phone number in your ${account} account yet`}>
+                    {api.stack === "dialnexa"
+                        ? "Buy a number in Setup, in India or another country (Dialnexa sells them directly, no Twilio needed), then come back and press Refresh."
+                        : api.stack === "maqsam_vapi"
+                          ? "Your Maqsam number is being arranged by ScalePods, so you can continue without it. When we connect it, it is attached to this agent automatically."
+                          : "Connect a number first in Setup → step 4: we import your Twilio number into Vapi for you. Then come back and press Refresh."}{api.stack !== "maqsam_vapi" && (
+                        <>
+                            {" "}
+                            <button type="button" className="font-semibold text-violet2 hover:underline" onClick={onOpenSetup}>
+                                Open Setup →
+                            </button>
+                        </>
+                    )}
                 </Callout>
             ) : (
                 <div className="grid gap-3 md:grid-cols-2">
-                    {numbers.map((n) => (
+                    {pagedNumbers.rows.map((n) => (
                         <ChoiceCard key={n.id} accent={ACCENT} selected={row.phone_number_id === n.id} onClick={() => upRow({ phone_number_id: n.id })}>
                             <p className="font-mono text-[15px] font-semibold text-fg">{n.number}</p>
                             <p className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>
@@ -502,6 +541,7 @@ function NumberStep({ row, upRow, onOpenSetup }: { row: Row; upRow: (p: { phone_
                     ))}
                 </div>
             )}
+            {numbers && numbers.length > 0 && <Pager {...pagedNumbers.pager} />}
         </Card>
     );
 }
@@ -720,6 +760,9 @@ function AnalysisEditor({ a, edit, advanced, setAdvanced }: { a: AgentAnalysis; 
 
 function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row; setRow: (f: (r: Row) => Row) => void; flush: () => Promise<boolean>; onChanged: () => void; up: (p: Partial<AgentConfig>) => void; onFinish: () => void }) {
     const [, patchFlags] = useSetupFlags();
+    const { stack } = useVoiceApi();
+    const dialnexa = stack === "dialnexa";
+    const provider = STACKS[stack].voice;
     const c = row.config;
     const [deploying, setDeploying] = useState(false);
     const [calling, setCalling] = useState(false);
@@ -732,9 +775,9 @@ function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row;
 
     const checks: { ok: boolean; t: string; optional?: boolean }[] = [
         { ok: !!(row.name.trim() && c.personaName.trim() && c.businessName.trim() && (c.direction === "inbound" || c.firstMessage.trim())), t: "Basics: names + first message" },
-        { ok: !!c.voice?.voiceId, t: `Voice: ${c.voice?.name ?? "—"} (${c.voice?.provider ?? ""})` },
+        { ok: dialnexa || !!c.voice?.voiceId, t: dialnexa ? `Voice: ${c.dialnexa?.voiceName || "Dialnexa default"}` : `Voice: ${c.voice?.name ?? "—"} (${c.voice?.provider ?? ""})` },
         { ok: c.direction === "inbound" || c.systemPrompt.trim().length >= 40, t: c.direction === "both" ? "Outbound and inbound scripts written" : "System prompt written" },
-        { ok: !!row.phone_number_id, t: "Phone number chosen" },
+        { ok: !!row.phone_number_id, t: stack === "maqsam_vapi" ? "Phone number: we attach your Maqsam number later" : "Phone number chosen", optional: stack === "maqsam_vapi" },
         { ok: !!(row.analysis.sentiment_labels?.length && row.analysis.lead_statuses?.length), t: "Call analysis configured" },
         { ok: (row.kb?.ready ?? 0) > 0, t: `Knowledge base: ${row.kb?.ready ?? 0} source${row.kb?.ready === 1 ? "" : "s"} ready` },
     ];
@@ -747,7 +790,7 @@ function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row;
             const r = await agentApi.deploy(row.id);
             setRow((x) => ({ ...x, vapi_assistant_id: r.assistantId, deployed_at: r.agent.deployed_at, status: "live", last_error: null }));
             onChanged();
-            toast(row.vapi_assistant_id ? "Agent updated in Vapi" : "Agent created in Vapi", {
+            toast(row.vapi_assistant_id ? `Agent updated in ${provider}` : `Agent created in ${provider}`, {
                 description: `Number attached${r.knowledgeBase ? ", knowledge base connected" : ""}${r.sentimentWebhook ? ", call analysis connected" : ""}.`,
             });
         } catch (e) {
@@ -772,7 +815,7 @@ function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row;
 
     return (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_400px]">
-            <Card title="Deploy to Vapi" description="Creates (or updates) the assistant in your Vapi account with everything above." icon={Rocket} accent={ACCENT}>
+            <Card title={`Deploy to ${provider}`} description={`Creates (or updates) the agent in your ${provider} account with everything above.`} icon={Rocket} accent={ACCENT}>
                 <div className="space-y-2">
                     {checks.map((x) => (
                         <div key={x.t} className="flex items-center gap-2.5 text-[13px]">
@@ -788,22 +831,38 @@ function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row;
                 )}
                 <div className="mt-5 flex flex-wrap gap-2">
                     <Button variant="success" icon={Rocket} disabled={!ready} loading={deploying} onClick={deploy}>
-                        {row.vapi_assistant_id ? "Update in Vapi" : "Deploy to Vapi"}
+                        {row.vapi_assistant_id ? `Update in ${provider}` : `Deploy to ${provider}`}
                     </Button>
                     {row.vapi_assistant_id && (
-                        <Button variant="ghost" icon={ExternalLink} onClick={() => window.open(`https://dashboard.vapi.ai/assistants/${row.vapi_assistant_id}`, "_blank")}>
-                            Open in Vapi
+                        <Button variant="ghost" icon={ExternalLink} onClick={() => window.open(dialnexa ? "https://app.dialnexa.com" : `https://dashboard.vapi.ai/assistants/${row.vapi_assistant_id}`, "_blank", "noopener")}>
+                            Open in {provider}
                         </Button>
                     )}
                 </div>
-                {row.vapi_assistant_id && <p className="sp-hint mt-2">Changed something later? Edit any step, then press “Update in Vapi”.</p>}
+                {row.vapi_assistant_id && <p className="sp-hint mt-2">Changed something later? Edit any step, then press “Update in {provider}”.</p>}
             </Card>
 
-            <AgentCost agentId={row.id} />
+            {dialnexa ? <DialnexaCost agentId={row.id} /> : <AgentCost agentId={row.id} stack={stack} />}
+            {stack === "maqsam_vapi" && (
+                <div className="lg:col-span-2">
+                    <MaqsamRates title="Maqsam calling rates" compact />
+                </div>
+            )}
 
             <Card title="Test call" description="Your phone rings from the agent's number — exactly like a campaign call." icon={PhoneCall} accent={ACCENT}>
                 {!row.vapi_assistant_id ? (
                     <Callout tone="slate">Deploy first, then test.</Callout>
+                ) : stack === "maqsam_vapi" && !row.phone_number_id ? (
+                    <div className="space-y-3">
+                        <Callout tone="blue">Your Maqsam number is not connected yet, so a phone test call is not possible. Only the number is pending: the agent itself is ready. Test it now in your browser. When we connect your number it is attached to this agent automatically and “Call me” appears here.</Callout>
+                        <a href={`https://dashboard.vapi.ai/assistants/${row.vapi_assistant_id}`} target="_blank" rel="noopener noreferrer">
+                            <Button className="w-full" variant="primary" icon={PhoneCall}>Test the agent in your browser (Vapi)</Button>
+                        </a>
+                        <p className="sp-hint">Opens your Vapi dashboard on this agent. Press “Talk to assistant” there and speak with it.</p>
+                        <Button className="w-full" variant="success" icon={Check} onClick={onFinish}>
+                            Finish setup: back to my agents
+                        </Button>
+                    </div>
                 ) : (
                     <div className="space-y-3">
                         {needed.length > 0 && (
@@ -846,7 +905,7 @@ function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row;
                         ) : (
                             testsLeft !== null && <p className="sp-hint">{testsLeft} of {plan!.limits.testCalls} test calls left on the {plan!.limits.name} plan.</p>
                         )}
-                        <p className="sp-hint">Twilio trial accounts can only call numbers verified in Twilio. Ring timeout: {row.ring_timeout_seconds}s.</p>
+                        <p className="sp-hint">{stack === "twilio_vapi" ? "Twilio trial accounts can only call numbers verified in Twilio. " : ""}Ring timeout: {row.ring_timeout_seconds}s.</p>
                     </div>
                 )}
             </Card>

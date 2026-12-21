@@ -8,7 +8,7 @@ import type { SessionWorkspace } from "@/lib/platform/api";
 import { vapiEventsUrl, webhookSecret } from "@/lib/voice/engine/config";
 
 /** Credential saved for the workspace in Supabase Vault (null when none / no Supabase). */
-export async function storedCredential(workspaceId: string, provider: "vapi" | "twilio"): Promise<Record<string, string> | null> {
+export async function storedCredential(workspaceId: string, provider: "vapi" | "twilio" | "dialnexa" | "maqsam"): Promise<Record<string, string> | null> {
     if (!supabaseConfigured() || !UUID.test(workspaceId)) return null;
     try {
         return (await db.rpc<Record<string, string> | null>("voice_get_credential", { p_workspace_id: workspaceId, p_provider: provider })) ?? null;

@@ -1,3 +1,5 @@
+import { linesCeiling } from "@/lib/platform/plan-limits";
+import { getStack } from "@/lib/voice/profile";
 import { HttpError } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { planFor } from "@/lib/platform/plan";
@@ -17,7 +19,7 @@ export type ScheduleInput = {
 
 export async function planLimits(workspaceId: string) {
     const { tier, limits: l } = await planFor(workspaceId);
-    return { plan: tier, limits: { max_calls_per_lead: l.callsPerLead, max_cadence_days: l.followUpDays, max_concurrent_calls: l.linesAtOnce } };
+    return { plan: tier, limits: { max_calls_per_lead: l.callsPerLead, max_cadence_days: l.followUpDays, max_concurrent_calls: linesCeiling(l, await getStack(workspaceId)) } };
 }
 
 export function validTimezone(tz: string) {

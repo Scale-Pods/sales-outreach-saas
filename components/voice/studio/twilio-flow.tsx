@@ -1,5 +1,6 @@
 "use client";
 
+import { MaqsamRates } from "@/components/voice/costs/maqsam-rates";
 import { confirmDialog } from "@/components/platform/dialogs";
 import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowRight, Check, Download, Globe2, LifeBuoy, Phone, PhoneCall, RefreshCw, Search, ShoppingCart, Trash2, ShieldCheck } from "lucide-react";
@@ -12,6 +13,7 @@ import type { VoiceAgent } from "@/lib/voice/agents/templates";
 import { ComplianceBundles, ComplianceWizard, bundleStatus } from "./compliance-wizard";
 import type { Bundle, TwAddress } from "./compliance-wizard";
 import { TwilioOwnedNumbers, numbersChanged, useNumbersChanged } from "./twilio-numbers";
+import { MaqsamConnect } from "./maqsam-setup";
 
 const ACCENT = "#8B5CF6";
 
@@ -432,8 +434,12 @@ export function VapiNumbersPanel({ agents }: { agents: VoiceAgent[] }) {
     }, [api.vapiConnected]);
     useNumbersChanged(load);
 
+    const dialnexa = api.stack === "dialnexa";
+    const maqsam = api.stack === "maqsam_vapi";
+    const account = dialnexa ? "Dialnexa" : "Vapi";
+
     if (!api.vapiConnected) {
-        return <EmptyState icon={PhoneCall} title="Connect Vapi first" description="Phone numbers live in your Vapi account. Finish step 2 of Vapi setup, then come back here." />;
+        return <EmptyState icon={PhoneCall} title={`Connect ${account} first`} description={`Phone numbers live in your ${account} account. Connect it on the Setup tab, then come back here.`} />;
     }
 
     const imported = new Set((numbers ?? []).map((n) => n.number));
@@ -441,7 +447,7 @@ export function VapiNumbersPanel({ agents }: { agents: VoiceAgent[] }) {
     return (
         <div className="space-y-5">
             <Card
-                title="Numbers in your Vapi account"
+                title={`Numbers in your ${account} account`}
                 description="Assign the agent that answers inbound calls and places outbound calls on each number."
                 icon={Phone}
                 accent={ACCENT}
@@ -454,7 +460,7 @@ export function VapiNumbersPanel({ agents }: { agents: VoiceAgent[] }) {
                 {numbers === null ? (
                     <p className="py-6 text-center text-[13px]" style={{ color: "var(--text-3)" }}>Loading…</p>
                 ) : numbers.length === 0 ? (
-                    <EmptyState icon={PhoneCall} title="No numbers yet" description="Connect Twilio below and import a US number." />
+                    <EmptyState icon={PhoneCall} title="No numbers yet" description={dialnexa ? "Buy a number in Dialnexa, then press Refresh." : maqsam ? "Connect your Maqsam line below." : "Connect Twilio below and import a number."} />
                 ) : (
                     <div className="glass-inset overflow-x-auto rounded-xl">
                         <table className="w-full min-w-[640px] text-left">
@@ -501,9 +507,14 @@ export function VapiNumbersPanel({ agents }: { agents: VoiceAgent[] }) {
                                                 variant="ghost"
                                                 size="sm"
                                                 icon={Trash2}
-                                                aria-label="Remove from Vapi"
+                                                aria-label={dialnexa ? "Unlink the agent" : `Remove from Vapi`}
                                                 onClick={async () => {
-                                                    if (!(await confirmDialog({ title: `Remove ${n.number} from Vapi?`, description: "It stays in your Twilio account and keeps billing there. To stop paying, use Release under Your Twilio numbers below.", confirmLabel: "Remove", danger: true }))) return;
+                                                    if (!(await confirmDialog({
+                                                        title: dialnexa ? `Unlink the agent from ${n.number}?` : `Remove ${n.number} from Vapi?`,
+                                                        description: dialnexa ? "The number stays in your Dialnexa account." : maqsam ? "It stays in your Maqsam account. Connect the line again to use it." : "It stays in your Twilio account and keeps billing there. To stop paying, use Release under Your Twilio numbers below.",
+                                                        confirmLabel: dialnexa ? "Unlink" : "Remove",
+                                                        danger: true,
+                                                    }))) return;
                                                     try {
                                                         await api.removeNumber(n.id);
                                                         load();
@@ -521,6 +532,14 @@ export function VapiNumbersPanel({ agents }: { agents: VoiceAgent[] }) {
                 )}
             </Card>
 
+            {maqsam && (
+                <Card title="Maqsam" description="Your UAE line, connected to Vapi over a SIP trunk." icon={PhoneCall} accent="#3B82F6">
+                    <MaqsamConnect />
+                </Card>
+            )}
+            {maqsam && <MaqsamRates compact />}
+
+            {api.stack === "twilio_vapi" && (
             <Card title="Twilio" description="Connect your Twilio account, buy a number in any country if you need one, then import it into Vapi." icon={PhoneCall} accent="#F22F46">
                 <div className="space-y-5">
                     <TwilioConnect onVerified={(s) => setTwilioNums(s.numbers.map((n) => n.number))} />
@@ -547,6 +566,7 @@ export function VapiNumbersPanel({ agents }: { agents: VoiceAgent[] }) {
                     )}
                 </div>
             </Card>
+            )}
         </div>
     );
 }

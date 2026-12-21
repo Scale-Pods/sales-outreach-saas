@@ -70,20 +70,31 @@ export async function requireRealWorkspace(): Promise<SessionWorkspace & { userI
     return s as SessionWorkspace & { userId: string };
 }
 
-/** Wraps a route handler with consistent JSON errors. */
+/**
+ * Wraps a route handler with consistent JSON errors.
+ *
+ * The dashboard's own fetch wrapper (components/platform/network-guard.tsx) sends `x-sp-soft: 1` on voice and
+ * workspace calls. For those the error goes out as a normal 200 with the real status in `x-sp-status`, and the
+ * wrapper turns it back into the real status for the screen's own code. The screens see exactly what they saw
+ * before, and the browser console does not fill with red "Failed to load resource" lines for things like a
+ * wrong API key or a KYC that is still pending.
+ */
 export function handle(fn: (req: Request, ctx: any) => Promise<unknown>) {
     return async (req: Request, ctx: any) => {
+        const soft = req.headers.get("x-sp-soft") === "1";
+        const fail = (body: Record<string, unknown>, status: number) =>
+            soft ? NextResponse.json(body, { status: 200, headers: { "x-sp-status": String(status) } }) : NextResponse.json(body, { status });
         try {
             const out = await fn(req, ctx);
             return out instanceof Response ? out : NextResponse.json(out ?? { ok: true });
         } catch (e) {
-            if (e instanceof HttpError) return NextResponse.json({ error: e.message }, { status: e.status });
+            if (e instanceof HttpError) return fail({ error: e.message }, e.status);
             if (e instanceof SupabaseError) {
                 console.error("[supabase]", e.status, e.code, e.message);
-                return NextResponse.json({ error: `Database: ${e.message}` }, { status: e.status >= 500 ? 502 : 400 });
+                return fail({ error: `Database: ${e.message}` }, e.status >= 500 ? 502 : 400);
             }
             console.error("[api]", e);
-            return NextResponse.json({ error: "Unexpected server error" }, { status: 500 });
+            return fail({ error: "Unexpected server error" }, 500);
         }
     };
 }

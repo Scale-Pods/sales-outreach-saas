@@ -163,7 +163,7 @@ async function main() {
   // -------------------------------------------------------------------------
   // 4. KB Search, Synonym Expansion, Route Validation & DB Merge
   // -------------------------------------------------------------------------
-  assert.equal(BUNDLED_HELP_ARTICLES.length, 38, 'Expected 11 general and 27 voice bundled Help Center articles');
+  assert.equal(BUNDLED_HELP_ARTICLES.length, 58, 'Expected 11 general and 47 voice bundled Help Center articles');
 
   const vapiHits = await searchHelpCenterKb('how to setup vapi', { skipDb: true });
   assert.ok(vapiHits[0]?.slug.startsWith('voice-'), 'Vapi setup question must land on a voice article');

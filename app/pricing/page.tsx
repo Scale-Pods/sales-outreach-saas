@@ -5,6 +5,7 @@ import Link from "next/link";
 import { PublicShell } from "@/components/marketing/public-shell";
 import { PLANS as SAAS_PLANS } from "@/lib/saas/plans";
 import { ChannelPlans } from "@/components/marketing/channel-plans";
+import { CallingGuides } from "@/components/marketing/calling-guides";
 import {
     ArrowRight,
     Check,
@@ -73,7 +74,7 @@ const FAQS = [
     },
     {
         q: "Do I pay for call minutes?",
-        a: "Calls run on your own Vapi and Twilio accounts, so you pay them directly for minutes and phone numbers. Your ScalePods plan sets how many leads, calls, agents and campaigns you can run.",
+        a: "Calls run on your own provider accounts (Vapi with Twilio, Vapi with Maqsam in the UAE, or Dialnexa in India), so you pay them directly for minutes and phone numbers. In the UAE we arrange your Maqsam number with you (Maqsam needs your trade licence), and in India you buy your Dialnexa number inside ScalePods once your KYC is approved. Your ScalePods plan sets how many leads, calls, agents and campaigns you can run.",
     },
     {
         q: "Can I change plans or cancel later?",
@@ -285,9 +286,11 @@ export default function PricingPage() {
 
             <section className="mt-24">
                 <h2 className="text-[26px] font-semibold tracking-[-0.035em] sm:text-[32px]">What&apos;s in each plan</h2>
-                <p className="mb-6 mt-2 text-[13px] text-fg-3">Pick a channel to see what you get. Call minutes are billed by your own Vapi and Twilio accounts.</p>
+                <p className="mb-6 mt-2 text-[13px] text-fg-3">Pick a channel to see what you get. Call minutes are billed to your own calling provider accounts.</p>
                 <ChannelPlans />
             </section>
+
+            <CallingGuides />
 
             {/* Comparison table */}
             <section className="mt-24">

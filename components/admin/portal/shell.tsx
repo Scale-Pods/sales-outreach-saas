@@ -28,6 +28,7 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
                 { href: "/admin/users", label: "Logins", icon: Users },
                 { href: "/admin/audit", label: "Audit log", icon: ClipboardList },
                 { href: "/admin/costs", label: "API costs", icon: Receipt },
+                { href: "/admin/maqsam", label: "Maqsam rates", icon: Phone },
                 { href: "/admin/analytics", label: "Website insights", icon: Activity },
             ],
         },

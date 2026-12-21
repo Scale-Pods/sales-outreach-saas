@@ -3,6 +3,8 @@ import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { storedCredential, vapi } from "@/lib/voice/vapi/server";
 import { db, eq, storage } from "@/lib/supabase/admin";
 import { recordingPublicUrl } from "@/lib/voice/engine/config";
+import { archiveRecording } from "@/lib/voice/engine/recording-archive";
+import { isDialnexaCall } from "@/lib/voice/stack";
 
 const BUCKET = "voice-recordings";
 
@@ -21,6 +23,11 @@ export const GET = handle(async (_req, ctx: { params: Promise<{ callId: string }
 
     const path = row.recording_path || `${s.workspaceId}/${callId}.wav`;
     if (row.recording_path) return NextResponse.redirect(await storage.signedUrl(BUCKET, path), 302);
+
+    if (isDialnexaCall(callId)) {
+        if (!(await archiveRecording({ callId, workspaceId: s.workspaceId }))) throw new HttpError(404, "No recording for this call (not answered, or not ready yet).");
+        return NextResponse.redirect(await storage.signedUrl(BUCKET, path), 302);
+    }
 
     const key = (await storedCredential(s.workspaceId, "vapi"))?.apiKey;
     if (!key) throw new HttpError(400, "Connect Vapi to load recordings");

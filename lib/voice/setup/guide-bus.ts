@@ -37,8 +37,16 @@ export type SetupFlags = {
     testCallPlaced: boolean;
     leadsTemplateDownloaded: boolean;
     leadsFilled: boolean;
+    /** the customer chose "Option B: Google Sheet" for adding leads, so the Excel step is hidden (and the other way round) */
+    leadsViaSheet: boolean;
+    /** Maqsam: support enabled the SIP trunk. Dialnexa: account created / number bought. */
+    maqsamEnabled: boolean;
+    dialnexaCreated: boolean;
+    dialnexaNumber: boolean;
+    /** Dialnexa has no API to read KYC, so the customer confirms it once Dialnexa has approved it. */
+    dialnexaKyc: boolean;
 };
-export const DEFAULT_FLAGS: SetupFlags = { accountCreated: false, billingConfirmed: false, twilioCreated: false, twilioBillingConfirmed: false, testCallPlaced: false, leadsTemplateDownloaded: false, leadsFilled: false };
+export const DEFAULT_FLAGS: SetupFlags = { accountCreated: false, billingConfirmed: false, twilioCreated: false, twilioBillingConfirmed: false, testCallPlaced: false, leadsTemplateDownloaded: false, leadsFilled: false, leadsViaSheet: false, maqsamEnabled: false, dialnexaCreated: false, dialnexaNumber: false, dialnexaKyc: false };
 
 /** Setup confirmations the user ticks (things no API can tell us), stored for the workspace. */
 export function useSetupFlags() {

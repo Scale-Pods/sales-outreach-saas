@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useCredentials } from "@/lib/saas/integrations";
+import { useVoiceProfile } from "@/lib/voice/use-profile";
 import { usePersistentState } from "@/lib/saas/store";
 import { DEFAULT_ANALYSIS, VAPI_BACKGROUND, VAPI_LANGUAGES, VAPI_VOICES } from "./catalog";
 import type { AnalysisSettings, DeployableAgent } from "./catalog";
@@ -86,8 +87,10 @@ export function useVoiceApi() {
     const vapiKey = "";
     const twilioSid = "";
     const twilioToken = "";
-    const serverVapi = records.vapi?.status === "connected";
-    const serverTwilio = records.twilio?.status === "connected";
+    // "vapi" = the AI voice account and "twilio" = the phone line of the workspace's setup
+    const { stack, loaded: profileLoaded } = useVoiceProfile();
+    const serverVapi = records[stack === "dialnexa" ? "dialnexa" : "vapi"]?.status === "connected";
+    const serverTwilio = records[stack === "dialnexa" ? "dialnexa" : stack === "maqsam_vapi" ? "maqsam" : "twilio"]?.status === "connected";
 
     /** Verifies with the provider and saves the key for the workspace (Supabase Vault). */
     const connect = useCallback(
@@ -159,7 +162,8 @@ export function useVoiceApi() {
         vapiConnected: serverVapi,
         twilioConnected: serverTwilio,
         /** false until the workspace's saved keys have been checked */
-        credsLoaded: loaded,
+        credsLoaded: loaded && profileLoaded,
+        stack,
         /** keys are saved for the workspace, so scheduled calls can be placed */
         vapiSavedForWorkspace: serverVapi,
         twilioSavedForWorkspace: serverTwilio,

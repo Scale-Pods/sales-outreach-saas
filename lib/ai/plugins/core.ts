@@ -33,7 +33,7 @@ export const corePlugin: AgentDomainPlugin = {
     {
       route: '/dashboard/credentials',
       label: 'Credentials & Integrations',
-      description: 'Connect Vapi Voice AI and Twilio Telephony API keys',
+      description: 'Connect your calling setup: Vapi + Twilio, Vapi + Maqsam or Dialnexa',
     },
     {
       route: '/dashboard/billing',
@@ -55,7 +55,7 @@ export const corePlugin: AgentDomainPlugin = {
     {
       name: 'search_help_center',
       description:
-        'Search verified ScalePods Help Center articles (setup, deliverability, DNS, campaigns, Vapi/Twilio, AI credits, billing) and return grounded citations.',
+        'Search verified ScalePods Help Center articles (setup, deliverability, DNS, campaigns, Vapi/Twilio/Maqsam/Dialnexa, AI credits, billing) and return grounded citations.',
       parameters: {
         type: 'object',
         properties: {

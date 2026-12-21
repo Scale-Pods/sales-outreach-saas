@@ -69,7 +69,7 @@ export const INTEGRATIONS: Integration[] = [
     /* Voice AI platforms */
     { id: "vapi", name: "Vapi", category: "voice", description: "Import Vapi assistants and run them on your numbers.", icon: Waves, color: "#5EEAD4", auth: "apikey", popular: true, fields: [secret("apiKey", "Private API key"), text("orgId", "Org ID (optional)", "", "", false)] },
     { id: "sarvam", name: "Sarvam AI", category: "voice", description: "Indic-language voice agents, STT and TTS.", icon: AudioLines, color: "#F97316", auth: "apikey", popular: true, fields: [secret("apiKey", "API subscription key")] },
-    { id: "dialnexa", name: "DialNexa", category: "voice", description: "Import DialNexa voice agents and campaigns.", icon: Radio, color: "#A78BFA", auth: "apikey", fields: [secret("apiKey", "API key"), text("workspaceId", "Workspace ID")] },
+    { id: "dialnexa", name: "DialNexa", category: "voice", description: "AI voice agents and Indian phone numbers in one account.", icon: Radio, color: "#A78BFA", auth: "apikey", fields: [secret("apiKey", "API key", "key_id:secret", "Dialnexa → Settings → API Keys")] },
     { id: "elevenlabs", name: "ElevenLabs", category: "voice", description: "Premium neural voices and voice cloning.", icon: SiElevenlabs, color: "#E2E8F0", auth: "apikey", fields: [secret("apiKey", "API key")] },
     { id: "deepgram", name: "Deepgram", category: "voice", description: "Low-latency speech-to-text and Aura voices.", icon: SiDeepgram, color: "#13EF93", auth: "apikey", fields: [secret("apiKey", "API key")] },
 
@@ -77,6 +77,21 @@ export const INTEGRATIONS: Integration[] = [
     { id: "twilio", name: "Twilio", category: "telephony", description: "Buy or import numbers worldwide, Elastic SIP.", icon: TbBrandTwilio, color: "#F22F46", auth: "apikey", popular: true, fields: [text("accountSid", "Account SID", "AC…"), secret("authToken", "Auth token")] },
     { id: "plivo", name: "Plivo", category: "telephony", description: "Voice numbers and SIP trunking with Plivo.", icon: PhoneCall, color: "#22C55E", auth: "apikey", fields: [text("authId", "Auth ID", "MA…"), secret("authToken", "Auth token")] },
     { id: "vobiz", name: "Vobiz", category: "telephony", description: "Indian DIDs and SIP trunks via Vobiz.", icon: PhoneCall, color: "#38BDF8", auth: "apikey", fields: [text("accountId", "Account ID"), secret("apiKey", "API key"), text("sipDomain", "SIP domain", "sip.vobiz.ai", "", false)] },
+
+    {
+        id: "maqsam", name: "Maqsam", category: "telephony", description: "UAE numbers over a SIP trunk, used with Vapi. Connect Vapi first.", icon: PhoneCall, color: "#60A5FA", auth: "apikey",
+        fields: [
+            text("phoneNumber", "Maqsam number", "+971…"),
+            text("sipServer", "SIP server", "From Maqsam support"),
+            text("sipPort", "SIP port", "5060", "", false),
+            text("protocol", "Protocol", "udp, tcp, tls or tls/srtp", "", false),
+            text("username", "SIP user name", "", "", false),
+            { ...secret("password", "SIP password"), required: false },
+            text("accessKeyId", "API access key ID", "", "Optional", false),
+            { ...secret("accessSecret", "API access secret"), required: false },
+            text("baseUrl", "Maqsam domain", "maqsam.com", "", false),
+        ],
+    },
 
     /* AI */
     { id: "openai", name: "OpenAI", category: "ai", description: "GPT models for replies and classification.", icon: TbBrandOpenai, color: "#10A37F", auth: "apikey", popular: true, fields: [secret("apiKey", "API key", "sk-…"), text("model", "Model", "gpt-4o-mini", "", false)] },

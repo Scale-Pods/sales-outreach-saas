@@ -2,6 +2,7 @@ import { db } from "@/lib/supabase/admin";
 import { getRuntime } from "./call-events";
 import { knowledgeSearchUrl, vapiEventsUrl, webhookSecret } from "./config";
 import { httpJson, mapLimit } from "./shared";
+import { isDialnexaAgent } from "@/lib/voice/stack";
 
 /**
  * Moves every deployed assistant over to this app (one-time cutover from n8n, safe to repeat):
@@ -18,7 +19,9 @@ export async function relinkAssistants(onlyWorkspace?: string) {
         `voice_agents?vapi_assistant_id=not.is.null${onlyWorkspace ? `&workspace_id=eq.${onlyWorkspace}` : ""}&select=id,workspace_id,vapi_assistant_id,config`,
     );
     // a "both" agent has a second assistant for incoming calls
-    const agents = rows.flatMap((a) => (a.config?.inboundAssistantId ? [a, { ...a, vapi_assistant_id: a.config.inboundAssistantId }] : [a]));
+    const agents = rows
+        .flatMap((a) => (a.config?.inboundAssistantId ? [a, { ...a, vapi_assistant_id: a.config.inboundAssistantId }] : [a]))
+        .filter((a) => !isDialnexaAgent(a.vapi_assistant_id));
     const keys = new Map<string, Promise<string | undefined>>();
     const keyFor = (ws: string) => {
         if (!keys.has(ws)) keys.set(ws, getRuntime(ws, null).then((r) => r?.vapi?.apiKey).catch(() => undefined));

@@ -4,6 +4,9 @@ import { db, eq } from "@/lib/supabase/admin";
 import { getAgent } from "@/lib/voice/agents/server";
 import { leadVariables } from "@/lib/voice/agents/agent";
 import { assertCanTestCall } from "@/lib/platform/plan";
+import { placeDialnexaCall, requireDialnexaKey } from "@/lib/voice/dialnexa/server";
+import { isDialnexaAgent } from "@/lib/voice/stack";
+import { getStack } from "@/lib/voice/profile";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -28,19 +31,27 @@ export const POST = handle(async (req, ctx: Ctx) => {
     if (vars.first_name && !vars.name) vars.name = [vars.first_name, vars.last_name].filter(Boolean).join(" ");
 
     await assertCanTestCall(s.workspaceId);
-    const call = await vapi<any>(await resolveVapiKey(req, s), "/call", {
-        method: "POST",
-        body: {
-            assistantId: agent.vapi_assistant_id,
-            phoneNumberId: agent.phone_number_id,
-            customer: { number: to, ...(vars.name ? { name: vars.name.slice(0, 40) } : {}) },
-            assistantOverrides: {
-                variableValues: vars,
-                metadata: { sp_workspace_id: s.workspaceId, sp_agent_id: agent.id, sp_test_call: "true" },
-                transportConfigurations: [{ provider: "twilio", timeout: agent.ring_timeout_seconds }],
+    let call: { id: string; status?: string };
+    if (isDialnexaAgent(agent.vapi_assistant_id)) {
+        const r = await placeDialnexaCall(await requireDialnexaKey(s.workspaceId), { agentId: agent.vapi_assistant_id, phoneNumberId: agent.phone_number_id, to, variables: vars, notes: { sp_test_call: "true" } });
+        if (!r.ok) throw new HttpError(400, `Dialnexa: ${r.reason}`);
+        call = { id: r.callId };
+    } else {
+        const sip = (await getStack(s.workspaceId)) === "maqsam_vapi";
+        call = await vapi<any>(await resolveVapiKey(req, s), "/call", {
+            method: "POST",
+            body: {
+                assistantId: agent.vapi_assistant_id,
+                phoneNumberId: agent.phone_number_id,
+                customer: { number: to, ...(vars.name ? { name: vars.name.slice(0, 40) } : {}) },
+                assistantOverrides: {
+                    variableValues: vars,
+                    metadata: { sp_workspace_id: s.workspaceId, sp_agent_id: agent.id, sp_test_call: "true" },
+                    ...(sip ? {} : { transportConfigurations: [{ provider: "twilio", timeout: agent.ring_timeout_seconds }] }),
+                },
             },
-        },
-    });
+        });
+    }
 
     // Remember the values for next time + log the call so it shows in Call logs.
     await db.update(`voice_agents?id=${eq(agent.id)}`, { config: { ...agent.config, testVariables: vars } });

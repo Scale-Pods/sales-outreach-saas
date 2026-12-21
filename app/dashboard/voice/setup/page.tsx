@@ -8,6 +8,9 @@ import { Bot, Copy, ExternalLink, LayoutTemplate, ListChecks, Phone, PhoneCall, 
 import { Badge, Button, ChoiceCard, Page, PageHeader, ProviderTile, StatCard, Tabs, toast } from "@/components/saas/ui";
 import { AgentWizard } from "@/components/voice/studio/agent-wizard";
 import { VapiSetup } from "@/components/voice/studio/vapi-setup";
+import { DialnexaSetup } from "@/components/voice/studio/dialnexa-setup";
+import { openQualify } from "@/components/voice/onboarding/qualify-dialog";
+import { STACKS } from "@/lib/voice/stack";
 import { VapiNumbersPanel } from "@/components/voice/studio/twilio-flow";
 import { useVoiceApi } from "@/lib/voice/vapi/client";
 import type { VoiceAgent } from "@/lib/voice/agents/templates";
@@ -30,6 +33,8 @@ const asLegacy = (rows: AgentRow[]) => rows.map((r) => ({ id: r.id, name: r.name
 export default function VoiceStudioPage() {
     const api = useVoiceApi();
     const { agents, error, reload } = useAgents();
+    const stack = STACKS[api.stack];
+    const dialnexa = api.stack === "dialnexa";
     const [tab, setTab] = useState<TabKey>("agents");
     const [editing, setEditing] = useState<AgentRow | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
@@ -76,14 +81,14 @@ export default function VoiceStudioPage() {
             const r = await agentApi.create({ name: `${a.name} (copy)`.slice(0, 40) });
             await agentApi.save(r.agent.id, { config: a.config, analysis: a.analysis, ring_timeout_seconds: a.ring_timeout_seconds, phone_number_id: a.phone_number_id, step: a.step });
             reload();
-            toast("Agent duplicated", { description: "The copy is a draft — deploy it to create it in Vapi." });
+            toast("Agent duplicated", { description: `The copy is a draft. Deploy it to create it in ${stack.voice}.` });
         } catch (e) {
             toast("Could not duplicate", { description: (e as Error).message, tone: "error" });
         }
     };
     const remove = async (a: AgentRow) => {
         if (!(await confirmDialog({ title: `Delete “${a.name}”?`, description: "The agent and its knowledge base are removed.", confirmLabel: "Delete agent", danger: true }))) return;
-        const alsoVapi = !!a.vapi_assistant_id && (await confirmDialog({ title: "Also delete it from Vapi?", description: "Removes the assistant from your Vapi account too.", confirmLabel: "Delete in Vapi", cancelLabel: "Keep in Vapi", danger: true }));
+        const alsoVapi = !!a.vapi_assistant_id && (await confirmDialog({ title: `Also delete it from ${stack.voice}?`, description: `Removes the agent from your ${stack.voice} account too.`, confirmLabel: `Delete in ${stack.voice}`, cancelLabel: `Keep in ${stack.voice}`, danger: true }));
         try {
             await agentApi.remove(a.id, alsoVapi);
             reload();
@@ -122,7 +127,7 @@ export default function VoiceStudioPage() {
                 accent={ACCENT}
                 eyebrow="Voice · Agent studio"
                 title="Voice agents"
-                description="1) Connect Vapi, Twilio and a phone number. 2) Build an agent step by step — voice, prompt, knowledge, tools, call analysis — and deploy it to your Vapi account. 3) Use it in a campaign."
+                description={`1) Connect ${dialnexa ? "Dialnexa and a phone number" : `${stack.voice}, ${stack.telephony} and a phone number`}. 2) Build an agent step by step (voice, prompt, knowledge, tools, call analysis) and deploy it to your ${stack.voice} account. 3) Use it in a campaign.`}
                 actions={
                     <Button variant="primary" icon={Plus} loading={busy === "new"} disabled={full} onClick={() => create()}>
                         Build from scratch
@@ -130,10 +135,19 @@ export default function VoiceStudioPage() {
                 }
             />
 
+            <div className="flex flex-wrap items-center gap-2 text-[13px] text-fg-2">
+                <span>
+                    Your setup: <b className="text-fg">{stack.name}</b>
+                </span>
+                <Button size="sm" variant="ghost" onClick={openQualify}>
+                    Change answers
+                </Button>
+            </div>
+
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatCard label="Vapi" value={!api.credsLoaded ? "Checking…" : api.vapiConnected ? "Connected" : "Not connected"} hint={api.vapiSavedForWorkspace ? "Key saved for the workspace" : "Finish Setup"} icon={Waves} accent={api.vapiConnected ? "#10B981" : "#F59E0B"} />
-                <StatCard label="Twilio" value={!api.credsLoaded ? "Checking…" : api.twilioConnected ? "Connected" : "Not connected"} hint="Your phone numbers" icon={Phone} accent={api.twilioConnected ? "#10B981" : "#F59E0B"} />
-                <StatCard label="Agents" value={list.length} hint={`${live.length} live in Vapi`} icon={Bot} accent={ACCENT} />
+                <StatCard label={stack.voice} value={!api.credsLoaded ? "Checking…" : api.vapiConnected ? "Connected" : "Not connected"} hint={api.vapiSavedForWorkspace ? "Key saved for the workspace" : "Finish Setup"} icon={Waves} accent={api.vapiConnected ? "#10B981" : "#F59E0B"} />
+                <StatCard label={dialnexa ? "Phone line" : stack.telephony} value={!api.credsLoaded ? "Checking…" : api.twilioConnected ? "Connected" : "Not connected"} hint="Your phone numbers" icon={Phone} accent={api.twilioConnected ? "#10B981" : "#F59E0B"} />
+                <StatCard label="Agents" value={list.length} hint={`${live.length} live in ${stack.voice}`} icon={Bot} accent={ACCENT} />
                 <StatCard label="Templates" value={TEMPLATES.length} hint="Ready to customise" icon={LayoutTemplate} accent="#3B82F6" />
             </div>
 
@@ -156,7 +170,8 @@ export default function VoiceStudioPage() {
                 </PlanLock>
             )}
 
-            {tab === "setup" && <VapiSetup agents={asLegacy(list)} onGoToBuilder={() => go("agents")} />}
+            {tab === "setup" &&
+                (dialnexa ? <DialnexaSetup deployed={live.length} onGoToBuilder={() => go("agents")} /> : <VapiSetup agents={asLegacy(list)} onGoToBuilder={() => go("agents")} />)}
             {tab === "numbers" && <VapiNumbersPanel agents={asLegacy(list)} />}
 
             {tab === "agents" && (
@@ -193,14 +208,14 @@ export default function VoiceStudioPage() {
                                     </div>
                                 </div>
                                 <div className="mt-4 grid grid-cols-2 gap-2">
-                                    <Info k="Voice" v={`${a.config.voice.name} · ${a.config.voice.provider}`} />
+                                    <Info k="Voice" v={dialnexa ? a.config.dialnexa?.voiceName || "Dialnexa default" : `${a.config.voice.name} · ${a.config.voice.provider}`} />
                                     <Info k="Knowledge" v={a.kb?.ready ? `${a.kb.ready} sources · ${a.kb.chunks} passages` : "None"} />
                                     <Info k="Variables" v={a.variables.length ? a.variables.map((v) => `{{${v}}}`).join(" ") : "None"} />
                                     <Info k="Ring timeout" v={`${a.ring_timeout_seconds}s`} />
                                 </div>
                                 <div className="mt-4 flex items-center justify-between gap-2 border-t pt-3" style={{ borderColor: "var(--line)" }}>
                                     <div className="flex gap-1">
-                                        {a.vapi_assistant_id && <Button variant="ghost" size="sm" icon={ExternalLink} aria-label="Open in Vapi" onClick={() => window.open(`https://dashboard.vapi.ai/assistants/${a.vapi_assistant_id}`, "_blank")} />}
+                                        {a.vapi_assistant_id && <Button variant="ghost" size="sm" icon={ExternalLink} aria-label={`Open in ${stack.voice}`} onClick={() => window.open(dialnexa ? "https://app.dialnexa.com" : `https://dashboard.vapi.ai/assistants/${a.vapi_assistant_id}`, "_blank", "noopener")} />}
                                         <Button variant="ghost" size="sm" icon={Copy} aria-label="Duplicate" disabled={full} onClick={() => duplicate(a)} />
                                         <Button variant="ghost" size="sm" icon={Trash2} aria-label="Delete agent" onClick={() => remove(a)} />
                                     </div>

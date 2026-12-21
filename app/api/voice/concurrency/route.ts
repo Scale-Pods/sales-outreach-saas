@@ -2,6 +2,9 @@ import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { logRun } from "@/lib/voice/engine/shared";
 import { planFor } from "@/lib/platform/plan";
+import { getStack } from "@/lib/voice/profile";
+import { linesCeiling } from "@/lib/platform/plan-limits";
+import { STACKS } from "@/lib/voice/stack";
 
 /** Most lines the app will run for one workspace (the database allows 100). */
 const MAX_LINES = 50;
@@ -13,8 +16,10 @@ export const GET = handle(async () => {
         db.get<{ max_concurrent: number }[]>(`workspace_voice_settings?workspace_id=${eq(s.workspaceId)}&select=max_concurrent`),
         db.get<{ public_meta: Record<string, any> | null }[]>(`workspace_credentials?workspace_id=${eq(s.workspaceId)}&provider=eq.vapi&select=public_meta`),
     ]);
-    const max = Math.min(MAX_LINES, (await planFor(s.workspaceId)).limits.linesAtOnce);
-    return { lines: Math.min(settings[0]?.max_concurrent ?? 4, max), vapi: creds[0]?.public_meta?.lines ?? null, max };
+    const stack = await getStack(s.workspaceId);
+    const max = Math.min(MAX_LINES, linesCeiling((await planFor(s.workspaceId)).limits, stack));
+    // Dialnexa has no line limit of its own: the plan's ceiling is the only one, and nothing is bought elsewhere
+    return { lines: Math.min(settings[0]?.max_concurrent ?? 4, max), vapi: stack === "dialnexa" ? null : (creds[0]?.public_meta?.lines ?? null), max, stack, planSetsLimit: stack === "dialnexa" };
 });
 
 /**
@@ -27,10 +32,13 @@ export const PUT = handle(async (req) => {
     const lines = Math.round(Number(b.lines));
     if (!Number.isFinite(lines) || lines < 1 || lines > MAX_LINES) throw new HttpError(400, `Choose between 1 and ${MAX_LINES} lines.`);
     const { limits } = await planFor(s.workspaceId);
-    if (lines > limits.linesAtOnce) throw new HttpError(402, `The ${limits.name} plan runs ${limits.linesAtOnce} call(s) at the same time. Upgrade your plan in Billing to get more.`);
+    const stack = await getStack(s.workspaceId);
+    const ceiling = linesCeiling(limits, stack);
+    if (lines > ceiling) throw new HttpError(402, `The ${limits.name} plan runs ${ceiling} call(s) at the same time${stack === "dialnexa" ? " on Dialnexa" : ""}. Upgrade your plan in Billing to get more.`);
     await db.insert("workspace_voice_settings", { workspace_id: s.workspaceId }, { upsert: "workspace_id", ignoreDuplicates: true });
     const now = (await db.get<{ max_concurrent: number }[]>(`workspace_voice_settings?workspace_id=${eq(s.workspaceId)}&select=max_concurrent`))[0]?.max_concurrent ?? 4;
-    if (lines > now && b.confirmed !== true) throw new HttpError(400, "Confirm that your Vapi account has these lines.");
+    // Vapi lines are bought on Vapi, so the customer confirms them; Dialnexa has none to buy
+    if (stack !== "dialnexa" && lines > now && b.confirmed !== true) throw new HttpError(400, `Confirm that your ${STACKS[stack].voice} account has these lines.`);
     await db.update(`workspace_voice_settings?workspace_id=${eq(s.workspaceId)}`, { max_concurrent: lines });
     await logRun({
         workspace_id: s.workspaceId,

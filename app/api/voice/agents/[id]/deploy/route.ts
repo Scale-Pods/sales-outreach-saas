@@ -5,9 +5,14 @@ import { db, eq } from "@/lib/supabase/admin";
 import { buildVapiAssistant } from "@/lib/voice/agents/agent";
 import { loadKnowledge } from "@/lib/voice/agents/knowledge";
 import { getAgent, workspaceToken } from "@/lib/voice/agents/server";
-import { knowledgeSearchUrl } from "@/lib/voice/engine/config";
-import { numberHasInboundAgent } from "@/lib/voice/campaigns/inbound";
+import { knowledgeSearchUrl, publicAppUrl } from "@/lib/voice/engine/config";
+import { numberHasInboundAgent, syncDialnexaInbound } from "@/lib/voice/campaigns/inbound";
+import { deleteDialnexaKnowledgeBase, syncDialnexaKnowledge } from "@/lib/voice/dialnexa/knowledge";
 import { planFor } from "@/lib/platform/plan";
+import { assertDialnexaNumberAllowed, attachNumber, deleteDialnexaAgent, dialnexaAgentBody, ensureDialnexaWebhook, listDialnexaNumbers, replaceAgentId, requireDialnexaKey, upsertDialnexaAgent } from "@/lib/voice/dialnexa/server";
+import { getStack } from "@/lib/voice/profile";
+import { isDialnexaAgent } from "@/lib/voice/stack";
+import type { AgentRow } from "@/lib/voice/agents/agent";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -17,7 +22,7 @@ const CALL_KB_CHARS = 24_000;
 /**
  * Creates / updates the agent's assistant in the workspace's Vapi account from what is saved
  * in voice_agents, attaches its phone number and knowledge-base tool, and wires the
- * end-of-call report to the n8n sentiment workflow.
+ * end-of-call report. Workspaces on Dialnexa get a Dialnexa agent instead.
  */
 export const POST = handle(async (req, ctx: Ctx) => {
     const s = await requireRealWorkspace();
@@ -30,7 +35,8 @@ export const POST = handle(async (req, ctx: Ctx) => {
     if (!c.businessName.trim()) missing.push("your company name (Basics)");
     if (c.direction !== "inbound" && !c.firstMessage.trim()) missing.push("first message");
     if (c.direction !== "inbound" && c.systemPrompt.trim().length < 40) missing.push("a system prompt of at least 40 characters");
-    if (!c.voice?.voiceId) missing.push("a voice");
+    const dialnexaStack = (await getStack(s.workspaceId)) === "dialnexa";
+    if (!dialnexaStack && !c.voice?.voiceId) missing.push("a voice"); // Dialnexa has a default voice
     if (!agent.analysis?.sentiment_labels?.length || !agent.analysis?.lead_statuses?.length) missing.push("call analysis labels and lead statuses");
     const ws = s.workspaceId;
     const kb = await db
@@ -42,11 +48,14 @@ export const POST = handle(async (req, ctx: Ctx) => {
     const allowTransfer = (await planFor(s.workspaceId)).limits.callTransfer;
     c.tools = { ...c.tools, knowledgeBase: true, ...(allowTransfer ? {} : { transfer: false }) }; // the knowledge base is required, so its search tool is always attached
 
+    if (dialnexaStack) return deployToDialnexa(agent, ws);
+
     const key = await resolveVapiKey(req, s);
     const token = await workspaceToken(ws);
     const searchBase = knowledgeSearchUrl();
     const kbSearchUrl = searchBase && token ? `${searchBase}?ws=${ws}&agent=${agent.id}&t=${token}` : null;
 
+    const sip = (await getStack(ws)) === "maqsam_vapi"; // no Twilio settings for a SIP trunk
     const knowledge = await loadKnowledge(ws, agent.id, CALL_KB_CHARS);
     const upsert = async (id: string | null, leg: "outbound" | "inbound") => {
         const body = buildVapiAssistant(agent.name, c, {
@@ -59,8 +68,9 @@ export const POST = handle(async (req, ctx: Ctx) => {
             knowledge: knowledge.text,
             leg,
             webhook: webhookServer(voiceWebhook.url, voiceWebhook.secret, ws),
+            sip,
         });
-        if (id) {
+        if (id && !isDialnexaAgent(id)) {
             try {
                 await vapi(key, `/assistant/${id}`, { method: "PATCH", body });
                 return id;
@@ -90,6 +100,17 @@ export const POST = handle(async (req, ctx: Ctx) => {
         throw e;
     }
 
+    const row = await saveDeployed(agent, ws, assistantId!, inboundId);
+
+    return {
+        agent: row,
+        assistantId,
+        knowledgeBase: kb.length > 0 && !!kbSearchUrl && c.tools.knowledgeBase,
+        sentimentWebhook: !!voiceWebhook.url,
+    };
+});
+
+async function saveDeployed(agent: AgentRow, ws: string, assistantId: string, inboundId: string | null) {
     const [row] = await db.update<any[]>(`voice_agents?id=${eq(agent.id)}&workspace_id=${eq(ws)}`, {
         vapi_assistant_id: assistantId,
         config: { ...agent.config, inboundAssistantId: inboundId },
@@ -106,11 +127,49 @@ export const POST = handle(async (req, ctx: Ctx) => {
             default_phone_number_id: settings.default_phone_number_id || agent.phone_number_id,
         });
     }
+    return row;
+}
 
-    return {
-        agent: row,
-        assistantId,
-        knowledgeBase: kb.length > 0 && !!kbSearchUrl && c.tools.knowledgeBase,
-        sentimentWebhook: !!voiceWebhook.url,
-    };
-});
+/** The same deploy on Dialnexa: the knowledge goes into the prompt (and a knowledge base when it is long), and the number is linked there. */
+async function deployToDialnexa(agent: AgentRow, ws: string) {
+    const c = agent.config;
+    const key = await requireDialnexaKey(ws);
+    const knowledge = await loadKnowledge(ws, agent.id, CALL_KB_CHARS);
+    const oldId = agent.vapi_assistant_id;
+    const oldInbound = c.inboundAssistantId ?? null;
+    let assistantId = oldId;
+    let inboundId = oldInbound;
+    const kb = await syncDialnexaKnowledge(key, ws, agent.id, knowledge.truncated);
+    const attach = kb.ids ? { knowledge_base_ids: kb.ids } : {};
+    try {
+        const leg = c.direction === "inbound" ? "inbound" : "outbound";
+        assistantId = await upsertDialnexaAgent(key, oldId, { ...dialnexaAgentBody(agent, c, leg, knowledge.text), ...attach });
+        if (c.direction === "both") inboundId = await upsertDialnexaAgent(key, oldInbound, { ...dialnexaAgentBody({ ...agent, name: `${agent.name} (incoming)` }, c, "inbound", knowledge.text), ...attach });
+
+        if (agent.phone_number_id) {
+            const number = await assertDialnexaNumberAllowed(ws, await listDialnexaNumbers(key), agent.phone_number_id);
+            if (c.direction === "inbound" && number.shared) throw new HttpError(400, "Shared numbers cannot take incoming calls. Choose a number that is not shared.");
+            if (c.direction !== "inbound") await attachNumber(key, assistantId, number.id, "outbound");
+            // a campaign with its own incoming agent decides who answers the number
+            if (!number.shared && !(await numberHasInboundAgent(ws, number.id))) await attachNumber(key, c.direction === "both" ? inboundId! : assistantId, number.id, "inbound");
+        }
+
+        if (isDialnexaAgent(oldId) && oldId !== assistantId) await replaceAgentId(key, ws, oldId!, assistantId);
+        if (isDialnexaAgent(oldInbound) && oldInbound !== inboundId) await replaceAgentId(key, ws, oldInbound!, inboundId!);
+        if (c.direction !== "both" && inboundId) {
+            if (isDialnexaAgent(inboundId)) await deleteDialnexaAgent(key, inboundId).catch(() => undefined);
+            inboundId = null;
+        }
+    } catch (e) {
+        await db.update(`voice_agents?id=${eq(agent.id)}`, { last_error: (e as Error).message.slice(0, 500), vapi_assistant_id: assistantId, config: { ...c, inboundAssistantId: inboundId } });
+        throw e;
+    }
+    const row = await saveDeployed(agent, ws, assistantId!, inboundId);
+    // the old knowledge base is free to delete once the published agents point elsewhere
+    if (kb.replaced) await deleteDialnexaKnowledgeBase(key, kb.replaced);
+    // a re-created incoming agent has to be put back on its campaign's number
+    await syncDialnexaInbound({ workspaceId: ws, force: true });
+    // the call webhook brings the transcript back for the sentiment analysis; set it up now if it is missing
+    const webhook = publicAppUrl() ? await ensureDialnexaWebhook(ws).catch(() => false) : false;
+    return { agent: row, assistantId, knowledgeBase: kb.ok, sentimentWebhook: webhook };
+}

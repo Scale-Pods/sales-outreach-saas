@@ -7,7 +7,23 @@ import { logRun } from "./shared";
  */
 export type VapiLines = { limit: number; remaining: number | null; at: string };
 
-export const isConcurrencyBlock = (body: any, reason: unknown) => !!body?.subscriptionLimits?.concurrencyBlocked || /concurrency/i.test(String(JSON.stringify(reason ?? "")));
+export const isConcurrencyBlock = (body: any, reason: unknown) => !!body?.subscriptionLimits?.concurrencyBlocked || /concurren|simultaneous|too many (active |concurrent |parallel )?calls/i.test(String(JSON.stringify(reason ?? "")));
+
+/**
+ * Dialnexa reports no line limit. If it turns calls away for being too many at once, halve what we run
+ * (never below 1) so the queue stops hammering it; the customer can raise it again in Call lines.
+ */
+export async function lowerDialnexaLines(workspaceId: string): Promise<void> {
+    try {
+        const now = (await db.get<{ max_concurrent: number }[]>(`workspace_voice_settings?workspace_id=${eq(workspaceId)}&select=max_concurrent`))[0]?.max_concurrent ?? 4;
+        const next = Math.max(1, Math.floor(now / 2));
+        if (next >= now) return;
+        await db.update(`workspace_voice_settings?workspace_id=${eq(workspaceId)}`, { max_concurrent: next });
+        await logRun({ workspace_id: workspaceId, workflow: "scheduler", event: "lines_lowered", status: "warning", summary: `Dialnexa turned calls away for being too many at once, so calling was lowered from ${now} to ${next}. You can raise it again in Call lines.`, details: { from: now, to: next, provider: "dialnexa" } });
+    } catch (e) {
+        console.error("[voice] could not lower Dialnexa lines", e);
+    }
+}
 
 export async function recordVapiLines(workspaceId: string, body: any): Promise<void> {
     const limit = Number(body?.subscriptionLimits?.concurrencyLimit);

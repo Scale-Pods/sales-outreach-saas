@@ -7,7 +7,8 @@ import { emailSignInConfigured, endSupabaseSession, serverClient, startSupabaseS
 import { appSessionCookie } from '@/lib/platform/app-session';
 import { canDeliverLinks, readLink, sendLink, signLink } from '@/lib/platform/auth-mail';
 import { checkAdmission } from '@/lib/platform/domain-admission';
-import { acceptedTerms, saveConsents } from '@/lib/platform/consent';
+import { acceptedTerms, rememberBrowserCookieChoice, saveConsents } from '@/lib/platform/consent';
+import { CONSENT_COOKIE } from '@/lib/analytics/shared';
 import { checkPersistentRateLimit } from '@/lib/email/rate-limit';
 import { getAppOrigin } from '@/lib/email/app-url';
 import { sanitizeLocalRedirectPath } from '@/lib/email/url-safety';
@@ -47,7 +48,7 @@ async function allowed(namespace: string, limit: number, minutes: number, email 
     return results.every((r) => r.allowed);
 }
 
-async function startSession(p: { userId: string; email: string; name: string; workspaceId?: string }) {
+async function startSession(p: { userId: string; email: string; name: string; workspaceId?: string; remember?: boolean }) {
     const c = await appSessionCookie(p);
     (await cookies()).set(c.name, c.value, c.options);
 }
@@ -102,8 +103,9 @@ export async function login(prevState: any, formData: FormData) {
         const access = await checkAdmission(user.email, user.id);
         if (!access.allowed) return { error: access.reason || 'This account cannot sign in.' };
         const workspaceId = await ensureWorkspace(user.id, `${user.name}'s workspace`);
-        await startSession({ userId: user.id, email: user.email, name: user.name, workspaceId });
+        await startSession({ userId: user.id, email: user.email, name: user.name, workspaceId, remember: formData.get('remember') === 'on' });
         await startSupabaseSession(email, password, workspaceId); // email channel (Supabase Auth)
+        await rememberBrowserCookieChoice(user.id, (await cookies()).get(CONSENT_COOKIE)?.value);
         return { success: true };
     } catch (err) {
         console.error('Login error:', err);
@@ -196,7 +198,7 @@ export async function googleSignInAvailable(): Promise<boolean> {
 }
 
 /** Returns Google's sign-in address; Google sends the user back to /auth/callback. */
-export async function googleSignIn(next: string, intent: 'login' | 'signup' = 'login'): Promise<{ url?: string; error?: string }> {
+export async function googleSignIn(next: string, intent: 'login' | 'signup' = 'login', remember = false): Promise<{ url?: string; error?: string }> {
     if (!(await allowed('google', 20, 5))) return { error: TOO_MANY };
     const sb = await serverClient();
     if (!sb) return { error: 'Google sign-in is not set up.' };
@@ -207,7 +209,7 @@ export async function googleSignIn(next: string, intent: 'login' | 'signup' = 'l
     const returnTo = sanitizeLocalRedirectPath(next, '/dashboard');
     const { data, error } = await sb.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: `${proto}://${host}/auth/callback?returnTo=${encodeURIComponent(returnTo)}${intent === 'signup' ? '&intent=signup' : ''}`, skipBrowserRedirect: true, queryParams: { prompt: 'select_account' } },
+        options: { redirectTo: `${proto}://${host}/auth/callback?returnTo=${encodeURIComponent(returnTo)}${intent === 'signup' ? '&intent=signup' : ''}${remember === true ? '&remember=1' : ''}`, skipBrowserRedirect: true, queryParams: { prompt: 'select_account' } },
     });
     return error || !data.url ? { error: 'Could not start Google sign-in.' } : { url: data.url };
 }
