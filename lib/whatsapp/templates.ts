@@ -44,6 +44,8 @@ export interface WhatsAppTemplateStatusRecord {
   rejected_reason?: string;
   error?: string;
   is_custom?: boolean;
+  /** The template's body with {{1}}…{{n}} placeholders, for previews and parameter counts. */
+  body_text?: string;
   updated_at: string;
 }
 
@@ -101,6 +103,11 @@ interface MetaTemplateApiItem {
   category?: string;
   rejected_reason?: string;
   components?: Array<Record<string, unknown>>;
+}
+
+function bodyOf(item: MetaTemplateApiItem | undefined): string | undefined {
+  const body = item?.components?.find((c) => String(c?.type || "").toUpperCase() === "BODY");
+  return typeof body?.text === "string" ? body.text : undefined;
 }
 
 function normalizeStatus(raw?: string): WhatsAppTemplateStatus {
@@ -241,6 +248,7 @@ function buildCreatePayload(
   if (override?.components && override.components.length > 0 && override.status === "APPROVED") {
     return {
       name: def.name,
+      body_text: def.bodyText,
       language: override.language || def.language,
       category: override.category || def.category,
       components: override.components,
@@ -260,6 +268,7 @@ function buildCreatePayload(
 
   return {
     name: def.name,
+      body_text: def.bodyText,
     language: def.language,
     category: def.category,
     components: [bodyComponent],
@@ -293,6 +302,7 @@ export async function fetchWabaTemplateStatuses({
     const item = existing.get(def.name);
     templates[def.name] = {
       name: def.name,
+      body_text: def.bodyText,
       language: item?.language || def.language,
       status: item ? normalizeStatus(item.status) : "MISSING",
       category: item?.category || def.category,
@@ -307,6 +317,7 @@ export async function fetchWabaTemplateStatuses({
     if (templates[name] || !name.startsWith(SALES_TEMPLATE_PREFIX)) continue;
     templates[name] = {
       name,
+      body_text: bodyOf(item),
       language: item.language || "en",
       status: normalizeStatus(item.status),
       category: item.category || "UTILITY",
@@ -381,6 +392,7 @@ export async function provisionWhatsAppTemplates({
     if (current) {
       templates[def.name] = {
         name: def.name,
+      body_text: def.bodyText,
         language: current.language || def.language,
         status: normalizeStatus(current.status),
         category: current.category || def.category,
@@ -404,6 +416,7 @@ export async function provisionWhatsAppTemplates({
         createdCount += 1;
         templates[def.name] = {
           name: def.name,
+      body_text: def.bodyText,
           language: def.language,
           status: normalizeStatus(created.status || "PENDING"),
           category: def.category,
@@ -422,6 +435,7 @@ export async function provisionWhatsAppTemplates({
           );
           templates[def.name] = {
             name: def.name,
+      body_text: def.bodyText,
             language: existingItem?.language || def.language,
             status: existingItem ? normalizeStatus(existingItem.status) : "PENDING",
             category: existingItem?.category || def.category,
@@ -434,6 +448,7 @@ export async function provisionWhatsAppTemplates({
         }
         templates[def.name] = {
           name: def.name,
+      body_text: def.bodyText,
           language: def.language,
           status: "ERROR",
           category: def.category,
@@ -445,6 +460,7 @@ export async function provisionWhatsAppTemplates({
     } catch (err) {
       templates[def.name] = {
         name: def.name,
+      body_text: def.bodyText,
         language: def.language,
         status: "ERROR",
         category: def.category,
@@ -459,6 +475,7 @@ export async function provisionWhatsAppTemplates({
     if (templates[name] || !name.startsWith(SALES_TEMPLATE_PREFIX)) continue;
     templates[name] = {
       name,
+      body_text: bodyOf(item),
       language: item.language || "en",
       status: normalizeStatus(item.status),
       category: item.category || "UTILITY",

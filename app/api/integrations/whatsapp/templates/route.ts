@@ -28,7 +28,7 @@ async function connWithToken(workspaceId: string) {
 }
 
 const list = (workspaceId: string) =>
-    db.get<any[]>(`whatsapp_templates?workspace_id=${eq(workspaceId)}&order=name.asc&select=id,name,language,category,status,rejected_reason,is_custom,synced_at`);
+    db.get<any[]>(`whatsapp_templates?workspace_id=${eq(workspaceId)}&order=name.asc&select=id,name,language,category,status,rejected_reason,is_custom,body_text,synced_at`);
 
 export const GET = handle(async (req) => {
     const s = await requireWhatsAppAccess();

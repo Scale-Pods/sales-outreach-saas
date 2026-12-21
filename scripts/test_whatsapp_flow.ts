@@ -41,6 +41,9 @@ function matches(row: Row, sp: URLSearchParams) {
         if (op === "eq" && String(cell) !== String(parseVal(val))) return false;
         if (op === "neq" && String(cell) === String(parseVal(val))) return false;
         if (op === "gte" && !(cell !== null && String(cell) >= val)) return false;
+        if (op === "lte" && !(cell !== null && String(cell) <= val)) return false;
+        if (op === "lt" && !(cell !== null && String(cell) < val)) return false;
+        if (op === "not" && val === "is.null" && cell === null) return false;
         if (op === "is" && !((val === "null" && cell === null) || (val === "true" && cell === true))) return false;
         if (op === "in") {
             const list = val.replace(/^\(|\)$/g, "").split(",").map((x) => x.replace(/^"|"$/g, ""));
@@ -119,7 +122,7 @@ function rest(url: URL, init: RequestInit) {
     }
     if (method === "DELETE") {
         tables[table] = T(table).filter((r) => !matches(r, sp));
-        return json(204, undefined);
+        return new Response(null, { status: 204 });
     }
     return json(405, { message: "unsupported" });
 }
@@ -379,6 +382,66 @@ async function main() {
     ok(/^enc:gcm:/.test(oldRow.access_token_encrypted) && /^enc:gcm:/.test(oldRow.register_pin_encrypted), "and is encrypted with the current key on first use");
     ok((await connectionToken(oldRow as any)) === "old-plain-token", "re-encrypted token opens");
     ok(redactSecrets("x?access_token=EAAB123&y=1 Bearer abc.def EAABBBBBBBBBBBBBBBBBBBBBBBBB") === "x?access_token=[redacted]&y=1 Bearer [redacted] [redacted]", "Meta errors are scrubbed of tokens");
+
+    // 11. WhatsApp campaigns on the shared campaign tables
+    const { replaceSteps, enrolLeads, templateProblems } = await import("../lib/whatsapp/campaign-admin");
+    const { runWhatsAppCampaignPass, renderParam, dailyLimitForTier, inSendWindow } = await import("../lib/whatsapp/campaigns");
+    T("leads").push({ id: "lead-2", workspace_id: WS, email: "ravi@acme.com", phone_e164: "+919811122233", first_name: "Ravi", company: "Acme" });
+    T("leads").push({ id: "lead-3", workspace_id: WS, email: "nophone@acme.com", phone_e164: null, first_name: "No phone" });
+    T("campaigns").push({ id: "wa-camp", workspace_id: WS, channel: "whatsapp", name: "Dec outreach", status: "draft", timezone: "UTC", send_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], send_window_start: "00:00", send_window_end: "23:59", stop_on_reply: true });
+    await replaceSteps(WS, "wa-camp", [
+        { template: "sales_intro_v1", language: "en", params: ["{{first_name}}", "{{company}}"], delay_days: 0, delay_hours: 0 },
+        { template: "sales_follow_up_v1", language: "en", params: ["{{first_name}}", "{{unknown_field}}"], delay_days: 2, delay_hours: 0 },
+    ]);
+    ok(T("campaign_steps").filter((st) => st.campaign_id === "wa-camp" && st.channel === "whatsapp").length === 2, "campaign steps saved as WhatsApp steps");
+    const problems = await templateProblems(WS, [{ whatsapp_template: "sales_follow_up_v1", whatsapp_language: "en" }]);
+    ok(problems.length === 1 && /pending/.test(problems[0]), "a step whose template isn't approved can't start");
+    for (const t of T("whatsapp_templates")) t.status = "APPROVED";
+    ok((await templateProblems(WS, [{ whatsapp_template: "sales_follow_up_v1", whatsapp_language: "en" }])).length === 0, "approved templates pass the launch check");
+    const enrol = await enrolLeads(WS, "wa-camp", { all: true });
+    ok(enrol.added === 1 && enrol.opted_out === 1, `only leads with a number who haven't opted out are added (${JSON.stringify(enrol)})`);
+    const again = await enrolLeads(WS, "wa-camp", { lead_ids: ["lead-2", "lead-3"] });
+    ok(again.added === 0 && again.already_in === 1 && again.no_whatsapp_number === 1, "re-adding skips leads already in it and leads without a number");
+    T("campaigns").find((c) => c.id === "wa-camp")!.status = "active";
+    const callsBefore = metaCalls.filter((c) => c.path === "PHONE_1/messages").length;
+    const p1 = await runWhatsAppCampaignPass();
+    const campCall = metaCalls.filter((c) => c.path === "PHONE_1/messages").at(-1);
+    ok(p1.sent === 1 && metaCalls.filter((c) => c.path === "PHONE_1/messages").length === callsBefore + 1, "the pass sends step 1 once");
+    ok(campCall?.body.to === "919811122233" && campCall.body.template.name === "sales_intro_v1" && campCall.body.template.components[0].parameters.map((x: any) => x.text).join("|") === "Ravi|Acme", "step 1 is the template with the lead's name and company");
+    const en = T("campaign_leads").find((c) => c.campaign_id === "wa-camp" && c.lead_id === "lead-2")!;
+    ok(en.status === "sent" && en.current_step_order === 2 && Date.parse(en.next_send_at) > Date.now() + 47 * 3600_000, "the lead moves to step 2, due in 2 days");
+    ok(T("channel_messages").some((m) => m.campaign_lead_id === en.id && m.campaign_id === "wa-camp"), "the message is logged against the campaign");
+    const p2 = await runWhatsAppCampaignPass();
+    ok(p2.sent === 0, "nothing goes out before the next step is due");
+    en.next_send_at = new Date(Date.now() - 1000).toISOString();
+    const p3 = await runWhatsAppCampaignPass();
+    const call2 = metaCalls.filter((c) => c.path === "PHONE_1/messages").at(-1);
+    ok(p3.sent === 1 && call2?.body.template.name === "sales_follow_up_v1" && call2.body.template.components[0].parameters[1].text === "there", "step 2 goes out; an empty merge value never reaches Meta empty");
+    ok(en.next_send_at === null, "after the last step nothing more is due");
+    const p4 = await runWhatsAppCampaignPass();
+    ok(p4.completed === 1 && T("campaigns").find((c) => c.id === "wa-camp")?.status === "completed", "the campaign completes when every lead is done");
+    T("campaigns").push({ id: "wa-closed", workspace_id: WS, channel: "whatsapp", name: "Weekend only", status: "active", timezone: "UTC", send_days: [], send_window_start: "00:00", send_window_end: "00:01", stop_on_reply: true });
+    const p5 = await runWhatsAppCampaignPass();
+    ok(p5.skipped.includes("wa-closed:outside_window"), "nothing is sent outside a campaign's hours");
+    ok(!inSendWindow({ timezone: "UTC", send_days: ["mon"], send_window_start: "09:00", send_window_end: "18:00" }, new Date("2026-12-20T10:00:00Z")), "Sunday is outside a Monday-only window");
+    ok(dailyLimitForTier("TIER_1K") === 1000 && dailyLimitForTier("TIER_250") === 250 && dailyLimitForTier(null) === 250, "daily limits follow Meta's messaging tier");
+    ok(renderParam("Hi {{ first_name }}\n", { first_name: "Asha" }) === "Hi Asha" && renderParam("{{company}}", {}) === "there", "merge tags fill from the lead and are never blank");
+    T("campaigns").push({ id: "email-camp", workspace_id: WS, name: "Email one", status: "active" });
+    ok(!(await runWhatsAppCampaignPass()).skipped.some((x) => x.startsWith("email-camp")), "email campaigns are left to the email engine");
+
+    // 12. hourly check: templates, quality and whether replies still come here
+    const { runWhatsAppTick } = await import("../lib/whatsapp/tick");
+    const { setNumberWebhookOverride } = await import("../lib/whatsapp/meta");
+    const conn1 = T("whatsapp_connections").find((c) => c.phone_number_id === "PHONE_1")!;
+    conn1.status = "active";
+    conn1.checked_at = null;
+    await runWhatsAppTick();
+    ok(conn1.status === "error" && /no longer come/.test(conn1.last_error), "a number whose webhook was moved away is flagged, not taken back");
+    ok(conn1.quality_rating === "GREEN" && conn1.checked_at, "quality rating refreshed from Meta");
+    await setNumberWebhookOverride("PHONE_1", "customer-token", "https://sales.example.com/api/webhooks/whatsapp", "verify-me");
+    conn1.checked_at = null;
+    await runWhatsAppTick();
+    ok(conn1.status === "active" && !conn1.last_error, "once the webhook points here again the number is live");
 
     console.log(`${pass} passed, ${fail} failed`);
     process.exit(fail ? 1 : 0);

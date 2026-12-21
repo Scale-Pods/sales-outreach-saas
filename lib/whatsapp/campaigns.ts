@@ -1,0 +1,261 @@
+/**
+ * WhatsApp sequences, on the shared campaign tables (campaigns.channel = 'whatsapp').
+ *
+ * A step is an approved template plus the values for its {{1}}…{{n}} placeholders, which may use the
+ * lead's fields ({{first_name}}, {{company}}…). Each enrolment (campaign_leads) carries the step it is
+ * on and when it is due (next_send_at); null next_send_at means it has nothing more to send.
+ *
+ * runWhatsAppCampaignPass() is called by the scheduled tick. It sends due steps inside each campaign's
+ * days and hours, never more than the number's daily Meta limit, claims each enrolment before sending
+ * so two ticks can't send it twice, and leaves replies, opt-outs and stop-on-reply to the webhook,
+ * which already sets those enrolments to replied or unsubscribed.
+ */
+import { db, eq } from "@/lib/supabase/admin";
+import { sendWhatsApp } from "./send";
+
+export type WhatsAppStep = {
+    id: string;
+    campaign_id: string;
+    step_order: number;
+    delay_days: number;
+    delay_hours: number;
+    whatsapp_template: string | null;
+    whatsapp_language: string | null;
+    whatsapp_params: string[] | null;
+};
+
+export type WhatsAppCampaign = {
+    id: string;
+    workspace_id: string;
+    name: string;
+    status: string;
+    timezone: string | null;
+    send_days: string[] | null;
+    send_window_start: string | null;
+    send_window_end: string | null;
+};
+
+type LeadRow = {
+    id: string;
+    first_name: string | null;
+    last_name: string | null;
+    company: string | null;
+    job_title: string | null;
+    email: string | null;
+    phone_e164: string | null;
+    custom_fields: Record<string, unknown> | null;
+};
+
+export const MERGE_FIELDS = ["first_name", "last_name", "full_name", "company", "job_title", "email"] as const;
+
+/** Fills {{first_name}}-style tags from the lead. Unknown tags use the lead's custom fields, else "". */
+export function renderParam(template: string, lead: Partial<LeadRow>): string {
+    const fields: Record<string, string> = {
+        first_name: lead.first_name || "",
+        last_name: lead.last_name || "",
+        full_name: [lead.first_name, lead.last_name].filter(Boolean).join(" "),
+        company: lead.company || "",
+        job_title: lead.job_title || "",
+        email: lead.email || "",
+    };
+    const out = String(template ?? "").replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (_m, key: string) => {
+        const k = key.toLowerCase();
+        if (k in fields) return fields[k];
+        const custom = lead.custom_fields?.[key] ?? lead.custom_fields?.[k];
+        return custom === undefined || custom === null ? "" : String(custom);
+    });
+    // Meta refuses empty or whitespace-only values, and newlines/tabs in body parameters
+    return out.replace(/[\n\t]+/g, " ").replace(/ {4,}/g, "   ").trim().slice(0, 1000) || "there";
+}
+
+const DAY = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+/** Is the campaign allowed to send now, by its own time zone, days and hours? */
+export function inSendWindow(c: Pick<WhatsAppCampaign, "timezone" | "send_days" | "send_window_start" | "send_window_end">, now = new Date()): boolean {
+    try {
+        const parts = new Intl.DateTimeFormat("en-GB", { timeZone: c.timezone || "UTC", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(now);
+        const wd = (parts.find((p) => p.type === "weekday")?.value || "").slice(0, 3).toLowerCase();
+        const hm = `${parts.find((p) => p.type === "hour")?.value}:${parts.find((p) => p.type === "minute")?.value}`.replace(/^24/, "00");
+        const days = (c.send_days?.length ? c.send_days : DAY).map((d) => d.slice(0, 3).toLowerCase());
+        if (!days.includes(wd)) return false;
+        const start = c.send_window_start || "00:00";
+        const end = c.send_window_end || "23:59";
+        return hm >= start && hm < end;
+    } catch {
+        return true;
+    }
+}
+
+/** Business-initiated conversations Meta allows the number per 24 hours, from its messaging tier. */
+export function dailyLimitForTier(tier: string | null | undefined): number {
+    const t = String(tier || "").toUpperCase();
+    if (t.includes("UNLIMITED")) return 100_000;
+    const m = t.match(/(\d+)\s*(K)?/);
+    if (!m) return 250;
+    return Number(m[1]) * (m[2] ? 1000 : 1);
+}
+
+const nextAt = (step: Pick<WhatsAppStep, "delay_days" | "delay_hours">, from = Date.now()) =>
+    new Date(from + ((step.delay_days || 0) * 24 + (step.delay_hours || 0)) * 3600_000).toISOString();
+
+export type CampaignPassResult = { campaigns: number; sent: number; failed: number; held: number; completed: number; skipped: string[] };
+
+export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSends?: number; workspaceId?: string } = {}): Promise<CampaignPassResult> {
+    const result: CampaignPassResult = { campaigns: 0, sent: 0, failed: 0, held: 0, completed: 0, skipped: [] };
+    const deadline = opts.deadlineMs ?? Date.now() + 60_000;
+    let budget = opts.maxSends ?? 300;
+
+    const campaigns = await db
+        .get<WhatsAppCampaign[]>(
+            `campaigns?channel=eq.whatsapp&status=eq.active${opts.workspaceId ? `&workspace_id=${eq(opts.workspaceId)}` : ""}&select=id,workspace_id,name,status,timezone,send_days,send_window_start,send_window_end&limit=500`,
+        )
+        .catch((e) => {
+            // before the migration runs there is no channel column: nothing to send
+            if (/channel/.test(String(e?.message))) return [] as WhatsAppCampaign[];
+            throw e;
+        });
+    result.campaigns = campaigns.length;
+    if (campaigns.length) await releaseStuckClaims(campaigns.map((c) => c.id));
+
+    // the daily limit is per sending number, so per workspace
+    const remainingByWorkspace = new Map<string, number>();
+    const remainingFor = async (workspaceId: string) => {
+        if (remainingByWorkspace.has(workspaceId)) return remainingByWorkspace.get(workspaceId)!;
+        const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+        const [conn] = await db.get<{ messaging_limit_tier: string | null }[]>(
+            `whatsapp_connections?workspace_id=${eq(workspaceId)}&status=eq.active&select=messaging_limit_tier&limit=1`,
+        );
+        const used = await db.count(
+            `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.outbound&message_type=eq.template&sent_at=gte.${encodeURIComponent(since)}`,
+        );
+        const left = Math.max(0, dailyLimitForTier(conn?.messaging_limit_tier) - used);
+        remainingByWorkspace.set(workspaceId, left);
+        return left;
+    };
+
+    for (const campaign of campaigns) {
+        if (Date.now() > deadline || budget <= 0) break;
+        if (!inSendWindow(campaign)) {
+            result.skipped.push(`${campaign.id}:outside_window`);
+            continue;
+        }
+        let left = await remainingFor(campaign.workspace_id);
+        if (left <= 0) {
+            result.skipped.push(`${campaign.id}:daily_limit`);
+            continue;
+        }
+
+        const steps = await db.get<WhatsAppStep[]>(
+            `campaign_steps?campaign_id=${eq(campaign.id)}&channel=eq.whatsapp&select=id,campaign_id,step_order,delay_days,delay_hours,whatsapp_template,whatsapp_language,whatsapp_params&order=step_order.asc`,
+        );
+        if (!steps.length) continue;
+
+        const nowIso = new Date().toISOString();
+        const due = await db.get<{ id: string; lead_id: string; status: string; current_step_order: number }[]>(
+            `campaign_leads?campaign_id=${eq(campaign.id)}&status=in.(pending,sent)&next_send_at=lte.${encodeURIComponent(nowIso)}&select=id,lead_id,status,current_step_order&order=next_send_at.asc&limit=${Math.min(100, budget, left)}`,
+        );
+        if (!due.length) {
+            if (await finishIfDone(campaign.id)) result.completed++;
+            continue;
+        }
+
+        const leadIds = [...new Set(due.map((d) => d.lead_id))];
+        const leads = await db.get<LeadRow[]>(
+            `leads?id=in.(${leadIds.map(encodeURIComponent).join(",")})&select=id,first_name,last_name,company,job_title,email,phone_e164,custom_fields`,
+        );
+        const leadById = new Map(leads.map((l) => [l.id, l]));
+
+        for (const en of due) {
+            if (Date.now() > deadline || budget <= 0 || left <= 0) break;
+            const step = steps.find((s) => s.step_order === en.current_step_order);
+            const now = new Date().toISOString();
+            if (!step || !step.whatsapp_template) {
+                await db.update(`campaign_leads?id=${eq(en.id)}`, { next_send_at: null, updated_at: now });
+                continue;
+            }
+            // claim: only one tick moves an enrolment from its current state
+            const claimed = await db.update<{ id: string }[]>(`campaign_leads?id=${eq(en.id)}&status=eq.${en.status}&next_send_at=lte.${encodeURIComponent(now)}`, {
+                status: "queued",
+                updated_at: now,
+            });
+            if (!claimed.length) continue;
+
+            const lead = leadById.get(en.lead_id);
+            if (!lead?.phone_e164) {
+                await db.update(`campaign_leads?id=${eq(en.id)}`, { status: "failed", next_send_at: null, last_error: "Lead has no WhatsApp number", updated_at: now });
+                result.failed++;
+                continue;
+            }
+
+            const res = await sendWhatsApp({
+                workspaceId: campaign.workspace_id,
+                to: lead.phone_e164,
+                template: {
+                    name: step.whatsapp_template,
+                    language: step.whatsapp_language || "en",
+                    bodyParams: (step.whatsapp_params ?? []).map((p) => renderParam(p, lead)),
+                },
+                leadId: lead.id,
+                campaignId: campaign.id,
+                campaignLeadId: en.id,
+                contactName: [lead.first_name, lead.last_name].filter(Boolean).join(" ") || null,
+                meta: { step_order: step.step_order },
+            });
+            budget--;
+
+            if (res.ok) {
+                left--;
+                result.sent++;
+                const next = steps.find((s) => s.step_order === step.step_order + 1);
+                await db.update(`campaign_leads?id=${eq(en.id)}`, {
+                    status: "sent",
+                    sent_at: now,
+                    last_error: null,
+                    current_step_order: step.step_order + 1,
+                    next_send_at: next ? nextAt(next) : null,
+                    updated_at: now,
+                });
+            } else if (res.code === "opted_out") {
+                await db.update(`campaign_leads?id=${eq(en.id)}`, { status: "unsubscribed", next_send_at: null, last_error: res.error, updated_at: now });
+                result.failed++;
+            } else if (res.code === "not_configured") {
+                // the number needs attention: put it back and try again in an hour
+                await db.update(`campaign_leads?id=${eq(en.id)}`, { status: en.status, next_send_at: new Date(Date.now() + 3600_000).toISOString(), last_error: res.error, updated_at: now });
+                result.held++;
+                break;
+            } else {
+                await db.update(`campaign_leads?id=${eq(en.id)}`, { status: "failed", next_send_at: null, last_error: res.error.slice(0, 500), updated_at: now });
+                result.failed++;
+            }
+        }
+        remainingByWorkspace.set(campaign.workspace_id, left);
+    }
+    return result;
+}
+
+/**
+ * An enrolment claimed by a tick that died before recording the result. Whether its message went out
+ * can't be known, so it isn't sent again: it is marked failed with a note for a person to check.
+ */
+async function releaseStuckClaims(campaignIds: string[]) {
+    const before = new Date(Date.now() - 30 * 60_000).toISOString();
+    await db
+        .update(`campaign_leads?campaign_id=in.(${campaignIds.map(encodeURIComponent).join(",")})&status=eq.queued&updated_at=lt.${encodeURIComponent(before)}`, {
+            status: "failed",
+            next_send_at: null,
+            last_error: "Sending was interrupted. Check the conversation before sending again.",
+            updated_at: new Date().toISOString(),
+        })
+        .catch(() => undefined);
+}
+
+/** Marks a campaign completed once no enrolment has anything left to send. */
+async function finishIfDone(campaignId: string): Promise<boolean> {
+    const [total, open] = await Promise.all([
+        db.count(`campaign_leads?campaign_id=${eq(campaignId)}`),
+        db.count(`campaign_leads?campaign_id=${eq(campaignId)}&next_send_at=not.is.null&status=in.(pending,queued,sent)`),
+    ]);
+    if (!total || open) return false;
+    await db.update(`campaigns?id=${eq(campaignId)}&status=eq.active`, { status: "completed", updated_at: new Date().toISOString() });
+    return true;
+}

@@ -49,6 +49,7 @@ export async function saveTemplates(workspaceId: string, connectionId: string, t
         meta_template_id: t.meta_id ?? null,
         rejected_reason: t.rejected_reason ?? null,
         is_custom: !!t.is_custom,
+        body_text: t.body_text ?? null,
         synced_at: new Date().toISOString(),
     }));
     if (rows.length) await db.insert("whatsapp_templates", rows, { upsert: "connection_id,name,language" });

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { runDispatchPass } from '@/lib/email/supabase-dispatch';
+import { runWhatsAppTick } from '@/lib/whatsapp/tick';
 import { runSupabaseReplySync } from '@/lib/email/supabase-reply-sync';
 import { dispatchDueScheduledAutopilotReplies } from '@/lib/email/reply-agent-engine';
 import { retryDueNotificationDeliveries } from '@/lib/email/reply-notifications';
@@ -82,6 +83,7 @@ async function handleCronTick(request: NextRequest) {
   let syncResult: any = null;
   let dispatchResult: any = null;
   let autopilotResult: any = null;
+  let whatsappResult: any = null;
   let notificationRetryResult: any = null;
   let webhookRetryResult: any = null;
   let credentialRekeyResult: any = null;
@@ -201,6 +203,15 @@ async function handleCronTick(request: NextRequest) {
       }
     } else {
       dispatchResult = { skipped: true, reason: aborted ? 'request_aborted' : 'soft_budget_exceeded' };
+    }
+
+    // 2a. WhatsApp: campaign sends, template approvals and number health (lib/whatsapp/tick.ts)
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 5_000) {
+      try {
+        whatsappResult = await runWhatsAppTick({ deadlineMs: Math.min(startedAt + softBudgetMs - 3_000, Date.now() + 60_000) });
+      } catch (waErr: any) {
+        whatsappResult = { error: waErr?.message || 'whatsapp_tick_error' };
+      }
     }
 
     // 2b. Dispatch due scheduled AI Reply Agent autopilot drafts (reply_delay_minutes)
@@ -363,6 +374,7 @@ async function handleCronTick(request: NextRequest) {
         correlation_id: correlationId,
         duration_ms: durationMs,
         dispatch: dispatchResult,
+        whatsapp: whatsappResult,
         autopilot: autopilotResult,
         notifications_retry: notificationRetryResult,
         webhook_retries: webhookRetryResult,
