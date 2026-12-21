@@ -137,12 +137,13 @@ export async function POST(request: NextRequest) {
     }
 
     const hasEmailColumn = table.headers.some((h) => /e-?mail/i.test(h));
-    if (!hasEmailColumn) {
+    const hasPhoneColumn = table.headers.some((h) => /phone|mobile|whats ?app|cell/i.test(h));
+    if (!hasEmailColumn && !hasPhoneColumn) {
       return NextResponse.json(
         {
           success: false,
           error:
-            'No email column header found in this sheet. Add an "email" column header in row 1 and click Load Sheet again.',
+            'No email or phone column header found in this sheet. Add an "email" or "phone" column header in row 1 and click Load Sheet again.',
         },
         { status: 422 }
       );

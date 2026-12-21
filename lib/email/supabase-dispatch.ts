@@ -788,6 +788,21 @@ export async function runDispatchPass(
           continue;
         }
 
+        // WhatsApp-only leads (a phone number, no email) can't get an email step.
+        if (!leadData.email || !String(leadData.email).includes('@')) {
+          await admin
+            .from('campaign_leads')
+            .update({
+              status: 'failed',
+              dispatch_lock_until: null,
+              last_error: 'Lead has no email address (WhatsApp-only lead)',
+              updated_at: nowIso,
+            })
+            .eq('id', claimedLead.id);
+          result.failed++;
+          continue;
+        }
+
         const leadEmail = leadData.email.toLowerCase().trim();
         const leadDomain = leadEmail.split('@')[1] || '';
 

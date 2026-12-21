@@ -351,14 +351,19 @@ export function LeadImportModal({
     }
 
     const emailIdx = csvHeaders.findIndex((h) => csvColumnMap[h] === 'email');
-    if (emailIdx === -1) return out;
+    const phoneIdx = csvHeaders.findIndex((h) => csvColumnMap[h] === 'phone');
+    if (emailIdx === -1 && phoneIdx === -1) return out;
 
     for (const parts of parsedImportRows) {
-      const email = String(parts[emailIdx] || '').toLowerCase().trim();
-      if (!email || !email.includes('@') || seen.has(email)) continue;
-      seen.add(email);
+      const email = emailIdx === -1 ? '' : String(parts[emailIdx] || '').toLowerCase().trim();
+      const phone = phoneIdx === -1 ? '' : String(parts[phoneIdx] || '').trim();
+      const hasEmail = !!email && email.includes('@');
+      // WhatsApp-only lead: no email, but a phone number (the server checks the number)
+      const key = hasEmail ? email : phone.replace(/[^\d+]/g, '');
+      if (!key || (!hasEmail && key.replace(/\D/g, '').length < 8) || seen.has(key)) continue;
+      seen.add(key);
 
-      const leadObj: Record<string, any> = { email };
+      const leadObj: Record<string, any> = hasEmail ? { email } : {};
       const customVars: Record<string, string> = {};
 
       csvHeaders.forEach((h, idx) => {
