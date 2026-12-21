@@ -1,0 +1,117 @@
+/**
+ * Sends one WhatsApp message (template or free text) and logs it to channel_messages.
+ * Free text only inside Meta's 24-hour window after the contact's last message; templates any time.
+ * Opted-out numbers (global_blocklist type 'phone') are never messaged.
+ */
+import { db, eq } from "@/lib/supabase/admin";
+import { computeWhatsAppWindow, type WhatsAppWindowStatus } from "./inbound";
+import { graph, MetaApiError, toE164, toWhatsAppDigits } from "./meta";
+import { resolveSender } from "./connections";
+
+export type SendWhatsAppInput = {
+    workspaceId: string;
+    to: string;
+    text?: string;
+    template?: { name: string; language?: string; bodyParams?: string[] };
+    leadId?: string | null;
+    campaignId?: string | null;
+    campaignLeadId?: string | null;
+    contactName?: string | null;
+};
+
+export type SendWhatsAppResult =
+    | { ok: true; wamid: string | null; fallbackUsed: boolean; messageId: string | null }
+    | { ok: false; status: number; code: string; error: string; window?: WhatsAppWindowStatus };
+
+/** Last message the contact sent us, for the 24-hour window. */
+export async function lastInboundAt(workspaceId: string, contactE164: string): Promise<string | null> {
+    const rows = await db.get<{ sent_at: string }[]>(
+        `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.inbound&contact=${eq(contactE164)}&select=sent_at&order=sent_at.desc&limit=1`,
+    );
+    return rows[0]?.sent_at ?? null;
+}
+
+export async function isPhoneOptedOut(workspaceId: string, contactE164: string): Promise<boolean> {
+    const rows = await db.get<{ id: string; resubscribed_at: string | null }[]>(
+        `global_blocklist?workspace_id=${eq(workspaceId)}&type=eq.phone&value=${eq(contactE164)}&select=id,resubscribed_at&limit=1`,
+    );
+    return !!rows[0] && !rows[0].resubscribed_at;
+}
+
+export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsAppResult> {
+    const digits = toWhatsAppDigits(input.to);
+    const contact = toE164(input.to);
+    if (!digits || !contact) return { ok: false, status: 400, code: "invalid_number", error: "That isn't a valid WhatsApp number." };
+    if (!input.text && !input.template) return { ok: false, status: 400, code: "empty", error: "Nothing to send." };
+
+    if (await isPhoneOptedOut(input.workspaceId, contact)) {
+        return { ok: false, status: 409, code: "opted_out", error: "This number opted out of WhatsApp messages." };
+    }
+
+    if (input.text && !input.template) {
+        const window = computeWhatsAppWindow(await lastInboundAt(input.workspaceId, contact));
+        if (!window.windowOpen) {
+            return {
+                ok: false,
+                status: 409,
+                code: "whatsapp_window_closed",
+                error: "Free-text replies can only go out within 24 hours of the contact's last message. Use an approved template instead.",
+                window,
+            };
+        }
+    }
+
+    const sender = await resolveSender(input.workspaceId);
+    if (!sender) return { ok: false, status: 503, code: "not_configured", error: "WhatsApp isn't connected and no ScalePods line is configured." };
+
+    const payload: Record<string, unknown> = { messaging_product: "whatsapp", recipient_type: "individual", to: digits };
+    if (input.template) {
+        const params = (input.template.bodyParams ?? []).map((t) => ({ type: "text", text: String(t ?? "").slice(0, 1000) || "-" }));
+        payload.type = "template";
+        payload.template = {
+            name: input.template.name,
+            language: { code: input.template.language || "en" },
+            ...(params.length ? { components: [{ type: "body", parameters: params }] } : {}),
+        };
+    } else {
+        payload.type = "text";
+        payload.text = { preview_url: false, body: String(input.text).slice(0, 4096) };
+    }
+
+    let wamid: string | null = null;
+    let error: string | null = null;
+    try {
+        const res = await graph<{ messages?: { id?: string }[] }>(`${encodeURIComponent(sender.phoneNumberId)}/messages`, sender.token, { method: "POST", body: payload });
+        wamid = res.messages?.[0]?.id ?? null;
+    } catch (e) {
+        error = e instanceof MetaApiError ? e.message : "Could not reach Meta.";
+    }
+
+    const row = {
+        workspace_id: input.workspaceId,
+        channel: "whatsapp",
+        direction: "outbound",
+        status: error ? "failed" : "sent",
+        lead_id: input.leadId ?? null,
+        campaign_id: input.campaignId ?? null,
+        campaign_lead_id: input.campaignLeadId ?? null,
+        contact,
+        contact_name: input.contactName ?? null,
+        sender: sender.displayPhoneNumber || sender.phoneNumberId,
+        body: input.template ? `[template ${input.template.name}] ${(input.template.bodyParams ?? []).join(" | ")}` : input.text,
+        thread_id: contact,
+        provider_message_id: wamid,
+        error,
+        message_type: input.template ? "template" : "text",
+        connection_id: sender.connection?.id ?? null,
+        fallback_used: sender.isFallback,
+        meta: { phone_number_id: sender.phoneNumberId, ...(input.template ? { template: input.template.name } : {}) },
+    };
+    const inserted = await db.insert<{ id: string }[]>("channel_messages", row).catch((e) => {
+        console.error("[whatsapp/send] log failed:", e?.message);
+        return [] as { id: string }[];
+    });
+
+    if (error) return { ok: false, status: 502, code: "meta_error", error };
+    return { ok: true, wamid, fallbackUsed: sender.isFallback, messageId: inserted[0]?.id ?? null };
+}

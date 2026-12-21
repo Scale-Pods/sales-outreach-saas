@@ -58,6 +58,25 @@ Every key must have a value before you import (Vercel rejects empty values and d
 | `MICROSOFT_TENANT` | Optional | `common` (default, personal and work accounts), `consumers` (personal only) or `organizations`. Must fit the app's supported account types. | Same app → Overview → Supported account types. |
 | `REOON_API_KEY` | **Fill** | Email verification before sending. | reoon.com → dashboard → API. |
 
+## WhatsApp (shared ScalePods Meta app)
+
+The sales app uses the same Meta app as the HR app. Copy the values from Aqib's WhatsApp integration guide (or the HR app's Vercel settings); never commit them.
+
+| Variable | Status | What it is | Where to get it |
+|---|---|---|---|
+| `NEXT_PUBLIC_META_APP_ID` / `META_APP_ID` | **Fill** | The shared Meta app id, for the Connect with Meta popup and the code exchange. | Aqib's guide, section 2. |
+| `NEXT_PUBLIC_META_CONFIG_ID` | **Fill** | Embedded Signup configuration id. | Aqib's guide, section 2 (or a sales-only configuration in the Meta app). |
+| `META_APP_SECRET` | **Fill** | Swaps the popup's code for the customer's token and checks Meta's webhook signatures. Server only. | Aqib's guide / HR app's Vercel settings. |
+| `META_GRAPH_VERSION` | Optional | Graph API version. Defaults to `v27.0`. | Aqib's guide. |
+| `WHATSAPP_VERIFY_TOKEN` | **Fill** | Meta checks it when each sales number's webhook address is set. Any long random string. | Generate one. |
+| `META_SYSTEM_USER_TOKEN` | Optional | Lets the sales app send from ScalePods' shared line when a workspace hasn't connected a number. Replies to that line go to the HR app. | Aqib's guide / HR app's Vercel settings. |
+| `META_FALLBACK_WABA_ID` | Optional | ScalePods' own WhatsApp account (the shared line's). Only for `scripts/whatsapp_platform_templates.ts`, which adds the `sales_` templates there so the shared line can send them. | Meta Business Suite → WhatsApp accounts, or ask Aqib. |
+| `WHATSAPP_PLATFORM_PHONE_NUMBER_ID` | Optional | The shared line's phone number id. Defaults to the one the HR app uses. | Aqib's guide. |
+| `WHATSAPP_WEBHOOK_BASE_URL` | Optional | Public base address for the webhook (`<base>/api/webhooks/whatsapp`). Defaults to `NEXT_PUBLIC_APP_URL`, then the request's address. | Your app's address. |
+| `WHATSAPP_DEFAULT_2FA_PIN` | Optional | Two-step PIN used to register a number. Without it a random PIN is made per number and stored encrypted. | Choose 6 digits. |
+
+Also add the sales app's domain to the Meta app (App domains, allowed domains for the JavaScript SDK, Embedded Signup configuration). Each number connected in the sales app gets its own webhook address pointing here; the Meta app's main webhook stays with the HR app.
+
 ## Notifications (sent through n8n with Gmail)
 
 | Variable | Status | What it is | Where to get it |

@@ -1,0 +1,321 @@
+// End-to-end check of the WhatsApp flow with no real Meta or Supabase:
+// an in-memory stand-in for Supabase's REST API and a fake Meta Graph API, both behind a patched fetch.
+// Covers: connect (number check, subscribe, register, per-number webhook, templates), webhook signature,
+// statuses, inbound reply stopping a sequence, STOP opt-out, duplicate delivery, other tools' numbers,
+// the 24-hour window and template sends, ScalePods' shared line, and disconnect.
+// Run: npx tsx scripts/test_whatsapp_flow.ts
+import crypto from "node:crypto";
+
+process.env.SUPABASE_URL = "http://supabase.test";
+process.env.SUPABASE_SERVICE_ROLE_KEY = "service-key";
+process.env.META_APP_ID = "app-1";
+process.env.META_CONFIG_ID = "cfg-1";
+process.env.META_APP_SECRET = "test-app-secret";
+process.env.WHATSAPP_VERIFY_TOKEN = "verify-me";
+process.env.META_SYSTEM_USER_TOKEN = "system-token";
+process.env.WHATSAPP_PLATFORM_PHONE_NUMBER_ID = "PLATFORM_PHONE";
+process.env.ENCRYPTION_KEY = crypto.randomBytes(32).toString("hex");
+process.env.NEXT_PUBLIC_APP_URL = "https://sales.example.com";
+
+/* ── in-memory PostgREST ── */
+type Row = Record<string, any>;
+const tables: Record<string, Row[]> = {};
+const T = (n: string) => (tables[n] ??= []);
+const UNIQUE: Record<string, string[][]> = {
+    whatsapp_connections: [["phone_number_id"]],
+    whatsapp_templates: [["connection_id", "name", "language"]],
+    channel_messages: [["workspace_id", "channel", "provider_message_id"]],
+    global_blocklist: [["workspace_id", "value"]],
+    leads: [["workspace_id", "email"]],
+};
+const parseVal = (v: string) => (v === "null" ? null : v === "true" ? true : v === "false" ? false : v);
+function matches(row: Row, sp: URLSearchParams) {
+    for (const [k, raw] of sp) {
+        if (["select", "order", "limit", "on_conflict", "offset"].includes(k)) continue;
+        const [op, ...rest] = raw.split(".");
+        const val = rest.join(".");
+        const cell = row[k] ?? null;
+        if (op === "eq" && String(cell) !== String(parseVal(val))) return false;
+        if (op === "neq" && String(cell) === String(parseVal(val))) return false;
+        if (op === "is" && !((val === "null" && cell === null) || (val === "true" && cell === true))) return false;
+        if (op === "in") {
+            const list = val.replace(/^\(|\)$/g, "").split(",").map((x) => x.replace(/^"|"$/g, ""));
+            if (!list.includes(String(cell))) return false;
+        }
+    }
+    return true;
+}
+function project(row: Row, select: string | null) {
+    if (!select || select === "*") return { ...row };
+    const out: Row = {};
+    for (const c of select.split(",")) out[c.trim()] = row[c.trim()] ?? null;
+    return out;
+}
+function uniqueClash(table: string, row: Row, except?: Row) {
+    for (const cols of UNIQUE[table] ?? []) {
+        if (cols.some((c) => row[c] === null || row[c] === undefined)) continue;
+        const hit = T(table).find((r) => r !== except && cols.every((c) => r[c] === row[c]));
+        if (hit) return { hit, cols };
+    }
+    return null;
+}
+function rest(url: URL, init: RequestInit) {
+    const table = url.pathname.replace("/rest/v1/", "");
+    if (table.startsWith("rpc/")) {
+        // import lock: always free in this test
+        const fn = table.slice(4);
+        const body = fn === "try_acquire_worker_lock_owned" ? JSON.stringify("lock-token") : "null";
+        return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+    }
+    const sp = url.searchParams;
+    const method = (init.method || "GET").toUpperCase();
+    const prefer = String((init.headers as any)?.Prefer || (init.headers as any)?.prefer || "");
+    const json = (status: number, body: unknown) => new Response(body === undefined ? "" : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    if (method === "GET" || method === "HEAD") {
+        let rows = T(table).filter((r) => matches(r, sp));
+        if (method === "HEAD") return new Response(null, { status: 200, headers: { "content-range": `0-${Math.max(0, rows.length - 1)}/${rows.length}` } });
+        const order = sp.get("order");
+        if (order) {
+            const [col, dir] = order.split(".");
+            rows = [...rows].sort((a, b) => (a[col] > b[col] ? 1 : -1) * (dir === "desc" ? -1 : 1));
+        }
+        if (sp.get("limit")) rows = rows.slice(0, Number(sp.get("limit")));
+        const accept = String((init.headers as any)?.Accept || (init.headers as any)?.accept || "");
+        const out = rows.map((r) => project(r, sp.get("select")));
+        if (accept.includes("vnd.pgrst.object")) return out.length === 1 ? json(200, out[0]) : json(406, { code: "PGRST116", message: "not one row" });
+        return new Response(JSON.stringify(out), { status: 200, headers: { "content-type": "application/json", "content-range": `0-${Math.max(0, out.length - 1)}/${out.length}` } });
+    }
+    if (method === "POST") {
+        const body = JSON.parse(String(init.body));
+        const rows: Row[] = Array.isArray(body) ? body : [body];
+        const out: Row[] = [];
+        for (const r of rows) {
+            const row: Row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), sent_at: new Date().toISOString(), ...r };
+            const clash = uniqueClash(table, row);
+            if (clash) {
+                if (prefer.includes("merge-duplicates")) {
+                    Object.assign(clash.hit, r);
+                    out.push(clash.hit);
+                    continue;
+                }
+                if (prefer.includes("ignore-duplicates")) continue;
+                return json(409, { code: "23505", message: `duplicate key on ${table} (${clash.cols.join(",")})` });
+            }
+            if (table === "leads" && !row.email && !row.phone_e164) return json(400, { code: "23514", message: "leads_email_or_phone_check" });
+            T(table).push(row);
+            out.push(row);
+        }
+        return json(201, out);
+    }
+    if (method === "PATCH") {
+        const patch = JSON.parse(String(init.body));
+        const rows = T(table).filter((r) => matches(r, sp));
+        for (const r of rows) Object.assign(r, patch);
+        return json(200, rows);
+    }
+    if (method === "DELETE") {
+        tables[table] = T(table).filter((r) => !matches(r, sp));
+        return json(204, undefined);
+    }
+    return json(405, { message: "unsupported" });
+}
+
+/* ── fake Meta Graph API ── */
+const metaCalls: { method: string; path: string; body: any; auth: string }[] = [];
+const numberWebhook: Record<string, string> = { OTHER_TOOL_PHONE: "https://hr.example.com/api/webhooks/whatsapp" };
+const wabaTemplates: Record<string, any[]> = {};
+async function meta(url: URL, init: RequestInit) {
+    const path = url.pathname.replace(/^\/v[\d.]+\//, "");
+    const method = (init.method || "GET").toUpperCase();
+    const ct = String((init.headers as any)?.["Content-Type"] || "");
+    const body = init.body ? (ct.includes("json") ? JSON.parse(String(init.body)) : Object.fromEntries(new URLSearchParams(String(init.body)))) : null;
+    metaCalls.push({ method, path, body, auth: String((init.headers as any)?.Authorization || "") });
+    const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+    if (path === "oauth/access_token") return body?.code === "good-code" && body?.client_secret === "test-app-secret" ? ok({ access_token: "customer-token" }) : new Response(JSON.stringify({ error: { message: "Invalid code" } }), { status: 400 });
+    const [id, edge] = path.split("/");
+    if (method === "GET" && !edge && url.searchParams.get("fields") === "webhook_configuration") {
+        return ok({ webhook_configuration: { ...(numberWebhook[id] ? { phone_number: numberWebhook[id] } : {}), application: "https://hr.example.com/api/webhooks/whatsapp" }, id });
+    }
+    if (method === "GET" && !edge) return ok({ id, display_phone_number: `+91 90000 ${id.slice(-5)}`, verified_name: "Acme Sales", quality_rating: "GREEN", name: "Acme WABA" });
+    if (method === "POST" && !edge && body?.webhook_configuration) {
+        const uri = body.webhook_configuration.override_callback_uri;
+        if (uri) {
+            // Meta checks the new address with the verify token before saving it
+            const { GET } = await import("../app/api/webhooks/whatsapp/route");
+            const res = await GET(new Request(`${uri}?hub.mode=subscribe&hub.verify_token=${encodeURIComponent(body.webhook_configuration.verify_token)}&hub.challenge=42`));
+            if ((await res.text()) !== "42") return new Response(JSON.stringify({ error: { message: "Callback verification failed" } }), { status: 400 });
+            numberWebhook[id] = uri;
+        } else delete numberWebhook[id];
+        return ok({ success: true });
+    }
+    if (edge === "subscribed_apps") return ok({ success: true });
+    if (edge === "register") return ok({ success: true });
+    if (edge === "activities") return ok({ data: [] });
+    if (edge === "message_templates" && method === "GET") return ok({ data: wabaTemplates[id] ?? [] });
+    if (edge === "message_templates" && method === "POST") {
+        (wabaTemplates[id] ??= []).push({ id: `tpl-${body.name}`, name: body.name, language: body.language, category: body.category, status: "PENDING" });
+        return ok({ id: `tpl-${body.name}`, status: "PENDING", category: body.category });
+    }
+    if (edge === "messages") return ok({ messaging_product: "whatsapp", messages: [{ id: `wamid.${crypto.randomUUID()}` }] });
+    return new Response(JSON.stringify({ error: { message: `unmocked ${method} ${path}` } }), { status: 400 });
+}
+
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: any, init: RequestInit = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.host === "supabase.test") return rest(url, init);
+    if (url.host === "graph.facebook.com") return meta(url, init);
+    return realFetch(input, init);
+}) as typeof fetch;
+
+/* ── checks ── */
+let pass = 0;
+let fail = 0;
+const ok = (c: unknown, name: string) => (c ? pass++ : (fail++, console.log("FAIL:", name)));
+const sign = (raw: string) => "sha256=" + crypto.createHmac("sha256", "test-app-secret").update(raw).digest("hex");
+const WS = "11111111-1111-4111-8111-111111111111";
+const WS2 = "22222222-2222-4222-8222-222222222222";
+
+async function main() {
+    const { connectWhatsAppNumber, exchangeSignupCode } = await import("../lib/whatsapp/connect");
+    const { sendWhatsApp } = await import("../lib/whatsapp/send");
+    const { decryptSecret } = await import("../lib/whatsapp/connections");
+    const webhook = await import("../app/api/webhooks/whatsapp/route");
+    const post = (payload: unknown, sig?: string) => {
+        const raw = JSON.stringify(payload);
+        return webhook.POST(new Request("https://sales.example.com/api/webhooks/whatsapp", { method: "POST", body: raw, headers: { "x-hub-signature-256": sig ?? sign(raw) } }));
+    };
+
+    // 1. connect
+    let refused = false;
+    try {
+        await exchangeSignupCode("bad-code");
+    } catch {
+        refused = true;
+    }
+    ok(refused, "a bad sign-up code is refused");
+    const token = await exchangeSignupCode("good-code");
+    ok(token === "customer-token", "code swapped for the customer's token with the app secret");
+
+    let otherTool = "";
+    try {
+        await connectWhatsAppNumber({ workspaceId: WS, userId: WS, origin: "https://sales.example.com", provider: "meta_embedded", accessToken: token, wabaId: "WABA_X", phoneNumberId: "OTHER_TOOL_PHONE" });
+    } catch (e: any) {
+        otherTool = `${e.status} ${e.message}`;
+    }
+    ok(otherTool.startsWith("409") && /another ScalePods tool/.test(otherTool), "a number pointed at another tool (HR) is refused");
+
+    const { connection, warnings } = await connectWhatsAppNumber({ workspaceId: WS, userId: WS, origin: "https://sales.example.com", provider: "meta_embedded", accessToken: token, wabaId: "WABA_1", phoneNumberId: "PHONE_1", businessId: "BIZ_1" });
+    ok(connection.status === "active" && !connection.last_error, "connection saved as active");
+    ok(warnings.length === 0, `no warnings (${warnings.join("; ")})`);
+    ok(numberWebhook.PHONE_1 === "https://sales.example.com/api/webhooks/whatsapp", "number's own webhook points at the sales app");
+    ok(connection.access_token_encrypted && connection.access_token_encrypted !== token && decryptSecret(connection.access_token_encrypted) === token, "token stored encrypted");
+    ok(metaCalls.some((c) => c.path === "WABA_1/subscribed_apps" && c.method === "POST" && !c.body), "app subscribed to the WABA with no body (no account-level webhook)");
+    ok(!metaCalls.some((c) => c.path.endsWith("subscribed_apps") && c.body?.override_callback_uri), "no WABA-level override ever set");
+    ok(metaCalls.some((c) => c.path === "PHONE_1/register" && /^\d{6}$/.test(String(c.body?.pin))), "number registered with a 6-digit PIN");
+    const tpls = T("whatsapp_templates").filter((t) => t.connection_id === connection.id);
+    ok(tpls.length === 3 && tpls.every((t) => t.name.startsWith("sales_") && t.status === "PENDING"), "3 sales_ templates created and saved as pending");
+
+    let taken = "";
+    try {
+        await connectWhatsAppNumber({ workspaceId: WS2, userId: WS2, origin: "https://sales.example.com", provider: "meta_embedded", accessToken: token, wabaId: "WABA_1", phoneNumberId: "PHONE_1" });
+    } catch (e: any) {
+        taken = `${e.status}`;
+    }
+    ok(taken === "409", "the same number can't join a second workspace");
+
+    // 2. a lead, enrolled in a campaign
+    T("leads").push({ id: "lead-1", workspace_id: WS, email: null, phone_e164: "+919876543210", first_name: "Priya" });
+    T("campaigns").push({ id: "camp-1", stop_on_reply: true });
+    T("campaign_leads").push({ id: "cl-1", workspace_id: WS, campaign_id: "camp-1", lead_id: "lead-1", status: "sent" });
+
+    // 3. sending: free text outside 24h refused, template goes
+    const closed = await sendWhatsApp({ workspaceId: WS, to: "98765 43210", text: "hello" });
+    ok(!closed.ok && closed.code === "whatsapp_window_closed", "free text refused outside the 24-hour window");
+    const sent = await sendWhatsApp({ workspaceId: WS, to: "98765 43210", template: { name: "sales_intro_v1", bodyParams: ["Priya", "Acme"] }, leadId: "lead-1", campaignId: "camp-1", campaignLeadId: "cl-1" });
+    ok(sent.ok && !sent.fallbackUsed, "template sent from the workspace's own number");
+    const sendCall = metaCalls.filter((c) => c.path === "PHONE_1/messages").at(-1);
+    ok(sendCall?.auth === "Bearer customer-token" && sendCall.body.to === "919876543210" && sendCall.body.template.components[0].parameters.length === 2, "Meta got the customer token, digits-only number and 2 body values");
+    const outRow = T("channel_messages").find((m) => m.direction === "outbound" && m.provider_message_id);
+    ok(outRow?.contact === "+919876543210" && outRow.status === "sent" && outRow.campaign_lead_id === "cl-1", "outbound message logged with its wamid");
+    const wamid = outRow?.provider_message_id;
+
+    // 4. webhook
+    const GET = await webhook.GET(new Request("https://x/api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=1"));
+    ok(GET.status === 403, "wrong verify token refused");
+    const bad = await post({ entry: [] }, "sha256=deadbeef");
+    ok(bad.status === 401, "bad signature refused");
+    const statusEvt = (s: string) => ({ entry: [{ id: "WABA_1", changes: [{ field: "messages", value: { metadata: { phone_number_id: "PHONE_1" }, statuses: [{ id: wamid, status: s, recipient_id: "919876543210", pricing: { billable: true, category: "marketing" } }] } }] }] });
+    await post(statusEvt("delivered"));
+    await post(statusEvt("read"));
+    await post(statusEvt("delivered")); // late, out of order
+    ok(T("channel_messages").find((m) => m.provider_message_id === wamid)?.status === "read", "statuses move forward only (sent → delivered → read)");
+
+    const reply = { entry: [{ id: "WABA_1", changes: [{ field: "messages", value: { metadata: { phone_number_id: "PHONE_1" }, contacts: [{ wa_id: "919876543210", profile: { name: "Priya S" } }], messages: [{ id: "wamid.in1", from: "919876543210", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "Yes, tell me more" }, context: { id: wamid } }] } }] }] };
+    const r1 = await post(reply);
+    ok(r1.status === 200, "webhook answers 200");
+    await post(reply); // Meta retries the same message
+    const inbound = T("channel_messages").filter((m) => m.direction === "inbound");
+    ok(inbound.length === 1 && inbound[0].lead_id === "lead-1" && inbound[0].campaign_lead_id === "cl-1" && inbound[0].contact_name === "Priya S", "reply logged once, matched to the lead and the campaign");
+    ok(T("campaign_leads").find((c) => c.id === "cl-1")?.status === "replied", "reply stops the sequence (stop_on_reply)");
+    ok(T("channel_messages").find((m) => m.provider_message_id === wamid)?.status === "replied", "quoted outbound marked replied");
+
+    const textNow = await sendWhatsApp({ workspaceId: WS, to: "+919876543210", text: "Great, here's a link" });
+    ok(textNow.ok, "free text allowed inside the 24-hour window");
+
+    const before = T("channel_messages").length;
+    await post({ entry: [{ id: "WABA_HR", changes: [{ field: "messages", value: { metadata: { phone_number_id: "OTHER_TOOL_PHONE" }, messages: [{ id: "wamid.hr", from: "911111111111", type: "text", text: { body: "hi" } }] } }] }] });
+    ok(T("channel_messages").length === before, "events for another tool's number are ignored");
+
+    // 5. opt-out
+    T("campaign_leads").push({ id: "cl-2", workspace_id: WS, campaign_id: "camp-1", lead_id: "lead-1", status: "pending" });
+    await post({ entry: [{ id: "WABA_1", changes: [{ field: "messages", value: { metadata: { phone_number_id: "PHONE_1" }, messages: [{ id: "wamid.stop", from: "919876543210", type: "text", text: { body: "STOP" } }] } }] }] });
+    const block = T("global_blocklist").find((b) => b.value === "+919876543210");
+    ok(block?.type === "phone" && block.source === "whatsapp_keyword", "STOP adds the number to the blocklist");
+    ok(T("campaign_leads").find((c) => c.id === "cl-2")?.status === "unsubscribed", "STOP unsubscribes the lead's active enrolments");
+    ok(T("channel_messages").some((m) => m.direction === "outbound" && /won't get any more/.test(m.body || "")), "one confirmation sent");
+    const afterStop = await sendWhatsApp({ workspaceId: WS, to: "+919876543210", template: { name: "sales_follow_up_v1", bodyParams: ["Priya", "Acme"] } });
+    ok(!afterStop.ok && afterStop.code === "opted_out", "nothing more goes to an opted-out number");
+
+    // 6. template approval arriving (only if Meta ever sends it here; normally it goes to the HR app)
+    await post({ entry: [{ id: "WABA_1", changes: [{ field: "message_template_status_update", value: { event: "APPROVED", message_template_name: "sales_intro_v1", message_template_language: "en" } }] }] });
+    ok(T("whatsapp_templates").find((t) => t.name === "sales_intro_v1")?.status === "APPROVED", "template approval updates the stored status");
+
+    // 7. ScalePods' shared line when a workspace has no number
+    const shared = await sendWhatsApp({ workspaceId: WS2, to: "+919812345678", template: { name: "sales_intro_v1", bodyParams: ["A", "B"] } });
+    const sharedCall = metaCalls.filter((c) => c.path === "PLATFORM_PHONE/messages").at(-1);
+    ok(shared.ok && shared.fallbackUsed && sharedCall?.auth === "Bearer system-token", "no number connected: sends from the shared line with the system token");
+
+    // 8. disconnect clears only the number's webhook
+    const { clearNumberWebhookOverride } = await import("../lib/whatsapp/meta");
+    await clearNumberWebhookOverride("PHONE_1", token);
+    ok(!numberWebhook.PHONE_1, "disconnect removes the number's webhook address");
+    ok(!metaCalls.some((c) => c.method === "DELETE"), "the app is never unsubscribed from the customer's WABA");
+
+    // 9. lead import: WhatsApp-only rows next to email rows
+    const { importLeadsIntoWorkspace } = await import("../lib/email/lead-import-core");
+    const { createAdminClient } = await import("../lib/email/supabase/admin");
+    T("global_blocklist").push({ id: "b-2", workspace_id: WS2, value: "+919800000003", type: "phone", reason: "unsubscribed", resubscribed_at: null });
+    const imp = await importLeadsIntoWorkspace(createAdminClient(), WS2, [
+        { email: "ravi@acme.com", phone: "98000 00001", first_name: "Ravi" },
+        { phone: "+91 98000 00002", first_name: "Asha" },
+        { phone: "09800000002", first_name: "Asha again" },
+        { phone: "98000 00003", first_name: "Opted out" },
+        { first_name: "No contact" },
+    ]);
+    const leads2 = T("leads").filter((l) => l.workspace_id === WS2);
+    ok(imp.status === 200, `import accepted (${imp.status} ${JSON.stringify(imp.body).slice(0, 160)})`);
+    ok(leads2.some((l) => l.email === "ravi@acme.com"), "email lead imported");
+    ok(leads2.filter((l) => !l.email && l.phone_e164 === "+919800000002").length === 1, "WhatsApp-only lead imported once (duplicate number merged)");
+    ok(!leads2.some((l) => l.phone_e164 === "+919800000003"), "opted-out number not imported");
+    ok(imp.body.invalid === 1 && imp.body.whatsapp_only === 1 && imp.body.blocked_dnc === 1, "counts: 1 invalid, 1 WhatsApp-only, 1 blocked");
+    const onlyPhones = await importLeadsIntoWorkspace(createAdminClient(), WS2, [{ phone: "98000 00004" }]);
+    ok(onlyPhones.status === 200 && T("leads").some((l) => l.phone_e164 === "+919800000004"), "a file of only phone numbers imports");
+
+    console.log(`${pass} passed, ${fail} failed`);
+    process.exit(fail ? 1 : 0);
+}
+main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+});
