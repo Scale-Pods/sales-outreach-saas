@@ -131,7 +131,16 @@ function MediaDrop({ format, media, busy, onFile, onClear }: { format: MediaForm
     );
 }
 
-export function TemplateBuilder({ existing = [], onSubmitted }: { existing?: TemplateDraft["existing"]; onSubmitted: (templates: any[]) => void }) {
+export function TemplateBuilder({
+    existing = [],
+    connectionId = null,
+    onSubmitted,
+}: {
+    existing?: TemplateDraft["existing"];
+    /** the number whose WhatsApp Business account gets the template; null means the default number */
+    connectionId?: string | null;
+    onSubmitted: (templates: any[]) => void;
+}) {
     const [t, setT] = useState<State>(blank);
     const [busy, setBusy] = useState<"" | "upload" | "submit">("");
     const [touched, setTouched] = useState(false);
@@ -178,7 +187,7 @@ export function TemplateBuilder({ existing = [], onSubmitted }: { existing?: Tem
             const { path, uploadUrl } = await postJson<{ path: string; uploadUrl: string }>("/api/integrations/whatsapp/templates/media", { action: "start", format, type: file.type, size: file.size });
             const put = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Type": file.type, "x-upsert": "true" }, body: file });
             if (!put.ok) throw new Error(`The upload stopped (HTTP ${put.status}). Try again.`);
-            const done = await postJson<Media>("/api/integrations/whatsapp/templates/media", { action: "finish", format, path, filename: file.name });
+            const done = await postJson<Media>("/api/integrations/whatsapp/templates/media", { action: "finish", format, path, filename: file.name, connection_id: connectionId ?? undefined });
             set({ media: { ...done, previewUrl: URL.createObjectURL(file) } });
         } catch (e: any) {
             toast("Couldn't upload the sample", { description: e.message, tone: "error" });
@@ -198,6 +207,7 @@ export function TemplateBuilder({ existing = [], onSubmitted }: { existing?: Tem
                 "/api/integrations/whatsapp/templates",
                 {
                     builder: true,
+                    connection_id: connectionId ?? undefined,
                     name: fullName,
                     category: t.category,
                     language: t.language,

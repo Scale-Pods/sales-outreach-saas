@@ -21,6 +21,8 @@ type Conversation = {
     last_status: string;
     unanswered: number;
     window_open: boolean;
+    /** which of the workspace's numbers this chat is on, when it has several */
+    number?: string | null;
 };
 type Message = {
     id: string;
@@ -142,6 +144,7 @@ export function WhatsAppConversations() {
                                             </span>
                                             {c.unanswered > 0 && <Badge tone="green">{c.unanswered}</Badge>}
                                         </span>
+                                        {c.number && <span className="block truncate text-[11px] text-fg-3">on {c.number}</span>}
                                     </span>
                                 </button>
                             ))}

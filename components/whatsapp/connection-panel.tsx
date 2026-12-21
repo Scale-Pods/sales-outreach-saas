@@ -25,6 +25,7 @@ type Connection = {
     last_error: string | null;
     connected_at: string;
     checked_at: string | null;
+    is_default?: boolean;
 };
 type Config = { app_id: string; config_id: string; graph_version: string; is_configured: boolean; platform_line_configured: boolean };
 type TemplateRow = {
@@ -37,6 +38,7 @@ type TemplateRow = {
     is_custom: boolean;
     body_text?: string | null;
     components?: Array<Record<string, any>> | null;
+    connection_id?: string | null;
     synced_at: string;
 };
 const footerOf = (t: TemplateRow) => String(t.components?.find((c) => String(c?.type).toUpperCase() === "FOOTER")?.text ?? "");
@@ -279,7 +281,17 @@ export function WhatsAppConnectionPanel() {
         }
     };
 
-    const numberAction = async (c: Connection, action: "check" | "repair") => {
+    const numberAction = async (c: Connection, action: "check" | "repair" | "default") => {
+        if (action === "default") {
+            try {
+                await api("/api/integrations/whatsapp", { method: "POST", body: JSON.stringify({ id: c.id, action }) });
+                toast(`${c.display_phone_number || "This number"} is now the default`, { description: "Replies keep going out from the number each contact wrote to." });
+                await load();
+            } catch (e: any) {
+                toast("Couldn't change the default", { description: e.message, tone: "error" });
+            }
+            return;
+        }
         if (action === "repair" && !confirm("Point this number's messages back at the sales app? If another ScalePods tool uses this number, it will stop getting its replies.")) return;
         try {
             const out = await api<{ ok: boolean; issue: string | null }>("/api/integrations/whatsapp", { method: "POST", body: JSON.stringify({ id: c.id, action }) });
@@ -294,7 +306,7 @@ export function WhatsAppConnectionPanel() {
         return (
             <div className="space-y-5">
                 <ConnectProgress job={job} onClose={job.status === "failed" ? () => setJob(null) : undefined} />
-                {conns?.map((c) => <ConnectedNumber key={c.id} c={c} onDisconnect={() => disconnect(c)} onAction={(a) => numberAction(c, a)} />)}
+                {conns?.map((c) => <ConnectedNumber key={c.id} c={c} onDisconnect={() => disconnect(c)} onAction={(a) => numberAction(c, a)} several={conns.length > 1} />)}
             </div>
         );
     }
@@ -304,8 +316,22 @@ export function WhatsAppConnectionPanel() {
     return (
         <div className="space-y-5">
             {conns.map((c) => (
-                <ConnectedNumber key={c.id} c={c} onDisconnect={() => disconnect(c)} onAction={(a) => numberAction(c, a)} />
+                <ConnectedNumber key={c.id} c={c} several={conns.length > 1} onDisconnect={() => disconnect(c)} onAction={(a) => numberAction(c, a)} />
             ))}
+
+            {conns.length > 0 && (
+                <div className="glass-inset flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <p className="text-[13.5px] font-semibold text-fg">Add another number</p>
+                        <p className="text-[12.5px] text-fg-3">
+                            For another team, country or brand. Campaigns can pick their number, and replies go out from the number each contact wrote to.
+                        </p>
+                    </div>
+                    <Button variant="secondary" icon={SiMeta} loading={busy} disabled={!config?.is_configured} onClick={connectWithMeta}>
+                        Connect another
+                    </Button>
+                </div>
+            )}
 
             {conns.length === 0 && (
                 <Card title="Connect your WhatsApp Business number" description="Customers see your business name and number. Replies come straight back into ScalePods." icon={Plug} accent={ACCENT}>
@@ -329,9 +355,9 @@ export function WhatsAppConnectionPanel() {
     );
 }
 
-function ConnectedNumber({ c, onDisconnect, onAction }: { c: Connection; onDisconnect: () => void; onAction: (a: "check" | "repair") => Promise<void> }) {
+function ConnectedNumber({ c, several, onDisconnect, onAction }: { c: Connection; several?: boolean; onDisconnect: () => void; onAction: (a: "check" | "repair" | "default") => Promise<void> }) {
     const [busy, setBusy] = useState<string | null>(null);
-    const run = async (a: "check" | "repair") => {
+    const run = async (a: "check" | "repair" | "default") => {
         setBusy(a);
         await onAction(a).finally(() => setBusy(null));
     };
@@ -351,6 +377,12 @@ function ConnectedNumber({ c, onDisconnect, onAction }: { c: Connection; onDisco
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                         <Badge tone={live ? "green" : "red"} dot>{live ? "Live" : "Needs attention"}</Badge>
+                        {several && c.is_default && <Badge tone="blue">Default</Badge>}
+                        {several && !c.is_default && live && (
+                            <Button variant="ghost" size="sm" loading={busy === "default"} disabled={!!busy} onClick={() => run("default")}>
+                                Make default
+                            </Button>
+                        )}
                         <Button variant="secondary" size="sm" icon={RefreshCw} loading={busy === "check"} disabled={!!busy} onClick={() => run("check")}>
                             Check now
                         </Button>
@@ -468,18 +500,36 @@ const REJECT_TEXT: Record<string, string> = {
 };
 
 export function WhatsAppTemplatesPanel() {
-    const [rows, setRows] = useState<TemplateRow[] | null>(null);
+    const [all, setAll] = useState<TemplateRow[] | null>(null);
+    const [numbers, setNumbers] = useState<Connection[]>([]);
+    const [numberId, setNumberId] = useState<string>("");
     const [busy, setBusy] = useState<"" | "refresh" | "provision">("");
 
-    const load = useCallback(async (refresh = false) => {
-        try {
-            const out = await api<{ templates: TemplateRow[] }>(`/api/integrations/whatsapp/templates${refresh ? "?refresh=1" : ""}`);
-            setRows(out.templates);
-        } catch (e: any) {
-            setRows([]);
-            if (refresh) toast("Couldn't refresh templates", { description: e.message, tone: "error" });
-        }
+    // templates belong to a number's WhatsApp Business account; with several numbers, pick which one
+    useEffect(() => {
+        api<{ connections: Connection[] }>("/api/integrations/whatsapp")
+            .then((out) => {
+                const live = out.connections.filter((c) => c.status === "active");
+                setNumbers(live);
+                setNumberId((cur) => cur || live.find((c) => c.is_default)?.id || live[0]?.id || "");
+            })
+            .catch(() => undefined);
     }, []);
+    const rows = all === null ? null : numbers.length > 1 && numberId ? all.filter((t) => !t.connection_id || t.connection_id === numberId) : all;
+
+    const load = useCallback(
+        async (refresh = false) => {
+            try {
+                const q = refresh ? `?refresh=1${numberId ? `&connection_id=${encodeURIComponent(numberId)}` : ""}` : "";
+                const out = await api<{ templates: TemplateRow[] }>(`/api/integrations/whatsapp/templates${q}`);
+                setAll(out.templates);
+            } catch (e: any) {
+                setAll((x) => x ?? []);
+                if (refresh) toast("Couldn't refresh templates", { description: e.message, tone: "error" });
+            }
+        },
+        [numberId],
+    );
     useEffect(() => void load(true), [load]);
 
     const run = async (kind: "refresh" | "provision") => {
@@ -487,8 +537,11 @@ export function WhatsAppTemplatesPanel() {
         try {
             if (kind === "refresh") await load(true);
             if (kind === "provision") {
-                const out = await api<{ created: number; templates: TemplateRow[] }>("/api/integrations/whatsapp/templates", { method: "POST", body: JSON.stringify({ action: "provision" }) });
-                setRows(out.templates);
+                const out = await api<{ created: number; templates: TemplateRow[] }>("/api/integrations/whatsapp/templates", {
+                    method: "POST",
+                    body: JSON.stringify({ action: "provision", connection_id: numberId || undefined }),
+                });
+                setAll(out.templates);
                 toast(out.created ? `${out.created} templates sent to Meta for review` : "All default templates are already there");
             }
         } catch (e: any) {
@@ -506,7 +559,15 @@ export function WhatsAppTemplatesPanel() {
                 icon={MessageSquareText}
                 accent={ACCENT}
                 actions={
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                        {numbers.length > 1 && (
+                            <Select
+                                className="w-[200px]"
+                                value={numberId}
+                                onChange={(e) => setNumberId(e.target.value)}
+                                options={numbers.map((n) => ({ value: n.id, label: `${n.display_phone_number || n.phone_number_id}${n.is_default ? " (default)" : ""}` }))}
+                            />
+                        )}
                         <Button size="sm" icon={RefreshCw} loading={busy === "refresh"} onClick={() => run("refresh")}>
                             Check status
                         </Button>
@@ -549,7 +610,8 @@ export function WhatsAppTemplatesPanel() {
 
             <TemplateBuilder
                 existing={(rows ?? []).filter((r) => r.body_text).map((r) => ({ name: r.name, body: String(r.body_text), footer: footerOf(r) }))}
-                onSubmitted={(t) => t.length && setRows(t)}
+                connectionId={numberId || null}
+                onSubmitted={(t) => t.length && setAll(t)}
             />
         </div>
     );

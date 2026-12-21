@@ -16,10 +16,10 @@ export const maxDuration = 120;
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess({ admin: true });
     if ((req.headers.get("content-type") || "").includes("application/json")) {
-        const b = (await req.json().catch(() => ({}))) as { action?: string; format?: string; type?: string; size?: number; path?: string; filename?: string };
+        const b = (await req.json().catch(() => ({}))) as { action?: string; format?: string; type?: string; size?: number; path?: string; filename?: string; connection_id?: string };
         if (b.action === "start") return startMediaUpload({ workspaceId: s.workspaceId, format: String(b.format), mime: String(b.type), size: Number(b.size) });
         if (b.action === "finish") {
-            const found = await activeConnectionWithToken(s.workspaceId);
+            const found = await activeConnectionWithToken(s.workspaceId, b.connection_id || null);
             if (!found) throw new HttpError(409, "Connect a WhatsApp number first.");
             return finishMediaUpload({ workspaceId: s.workspaceId, token: found.token, format: String(b.format), path: String(b.path || ""), filename: b.filename });
         }

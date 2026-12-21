@@ -622,6 +622,61 @@ async function main() {
     T("whatsapp_connect_jobs").push({ id: "stale", workspace_id: WS5, status: "running", step: "register", updated_at: new Date(Date.now() - 10 * 60_000).toISOString(), created_at: new Date().toISOString(), warnings: [] });
     ok(withSteps(T("whatsapp_connect_jobs").find((j) => j.id === "stale") as any).status === "failed", "a job that died with its server shows as interrupted, not stuck");
 
+
+    // 15. several numbers per workspace, and isolation between customers
+    const { setDefaultConnection } = await import("../lib/whatsapp/connections");
+    const WS6 = "66666666-6666-4666-8666-666666666666";
+    const WS7 = "77777777-7777-4777-8777-777777777777";
+    const { connection: numA } = await connectWhatsAppNumber({ workspaceId: WS6, userId: WS6, origin: "https://sales.example.com", provider: "meta_embedded", accessToken: "customer-token", wabaId: "WABA_A", phoneNumberId: "PHONE_A" });
+    const { connection: numB } = await connectWhatsAppNumber({ workspaceId: WS6, userId: WS6, origin: "https://sales.example.com", provider: "meta_embedded", accessToken: "customer-token", wabaId: "WABA_B", phoneNumberId: "PHONE_B" });
+    const rowA = T("whatsapp_connections").find((c) => c.id === numA.id)!;
+    const rowB = T("whatsapp_connections").find((c) => c.id === numB.id)!;
+    ok(rowA.is_default === true && !rowB.is_default, "the workspace's first number becomes its default; a second one doesn't take over");
+    const listed6 = await listConnections(WS6);
+    ok(listed6.length === 2 && listed6.filter((c) => c.is_default).length === 1 && !JSON.stringify(listed6).includes("enc:gcm"), "both numbers are listed6, one default, no tokens sent to the browser");
+
+    let stolen = "";
+    await connectWhatsAppNumber({ workspaceId: WS7, userId: WS7, origin: "https://sales.example.com", provider: "meta_embedded", accessToken: "customer-token", wabaId: "WABA_A", phoneNumberId: "PHONE_A" }).catch((e) => (stolen = `${e.status} ${e.message}`));
+    ok(stolen.startsWith("409") && /another workspace/.test(stolen), "a number already in one workspace can't be connected to another");
+
+    const def = await resolveSender(WS6);
+    ok(def.ok && def.sender.phoneNumberId === "PHONE_A", "with nothing chosen, messages go from the default number");
+    const chosen = await resolveSender(WS6, { connectionId: numB.id });
+    ok(chosen.ok && chosen.sender.phoneNumberId === "PHONE_B", "a campaign's chosen number is used");
+    const foreign = await resolveSender(WS7, { connectionId: numB.id });
+    ok(!foreign.ok, "another workspace can't send from this workspace's number, even with its id");
+    T("channel_messages").push({ id: crypto.randomUUID(), workspace_id: WS6, channel: "whatsapp", direction: "inbound", contact: "+919822200011", connection_id: numB.id, body: "hello", sent_at: new Date().toISOString() });
+    const sticky = await resolveSender(WS6, { contact: "+919822200011" });
+    ok(sticky.ok && sticky.sender.phoneNumberId === "PHONE_B", "a reply goes out from the number the contact wrote to");
+
+    ok(!(await setDefaultConnection(WS7, numB.id)).ok, "another workspace can't change this workspace's default");
+    ok((await setDefaultConnection(WS6, numB.id)).ok && rowB.is_default === true && rowA.is_default === false, "the default can be moved to the second number");
+
+    // a message to the second number reaches only its own workspace
+    await post({ entry: [{ id: "WABA_B", changes: [{ field: "messages", value: { metadata: { phone_number_id: "PHONE_B" }, contacts: [{ wa_id: "919822200022", profile: { name: "Arun" } }], messages: [{ id: "wamid.multi1", from: "919822200022", type: "text", text: { body: "Is this the sales team?" } }] } }] }] });
+    await settleDeferred();
+    const landed = T("channel_messages").find((m) => m.provider_message_id === "wamid.multi1");
+    ok(landed?.workspace_id === WS6 && landed.connection_id === numB.id, "an incoming message is matched to its own workspace and number");
+
+    // templates and the daily limit follow the campaign's number
+    T("whatsapp_templates").push({ id: crypto.randomUUID(), workspace_id: WS6, connection_id: numA.id, name: "sales_only_on_a", language: "en", status: "APPROVED" });
+    ok((await templateProblems(WS6, [{ whatsapp_template: "sales_only_on_a", whatsapp_language: "en" }], numA.id)).length === 0, "a template on the campaign's own number passes");
+    ok(/isn't on your WhatsApp number/.test((await templateProblems(WS6, [{ whatsapp_template: "sales_only_on_a", whatsapp_language: "en" }], numB.id))[0] || ""), "the same template is missing on another number's account");
+    rowB.status = "error";
+    ok(/isn't live/.test((await templateProblems(WS6, [{ whatsapp_template: "sales_only_on_a", whatsapp_language: "en" }], numB.id))[0] || ""), "a campaign can't start on a number that needs attention");
+    rowB.status = "active";
+    T("leads").push({ id: "lead-multi", workspace_id: WS6, phone_e164: "+919822200033", first_name: "Divya", company: "Kite" });
+    T("campaigns").push({ id: "wa-b", workspace_id: WS6, channel: "whatsapp", name: "From B", status: "draft", timezone: "UTC", send_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], send_window_start: "00:00", send_window_end: "23:59", stop_on_reply: true, whatsapp_connection_id: numA.id });
+    await replaceSteps(WS6, "wa-b", [{ template: "sales_intro_v1", language: "en", params: ["{{first_name}}", "{{company}}"], delay_days: 0, delay_hours: 0 }]);
+    await enrolLeads(WS6, "wa-b", { lead_ids: ["lead-multi"] });
+    T("campaigns").find((c) => c.id === "wa-b")!.status = "active";
+    const pm = await runWhatsAppCampaignPass({ workspaceId: WS6 });
+    ok(pm.sent === 1 && metaCalls.filter((c) => c.path === "PHONE_A/messages").length === 1, "a campaign sends from its chosen number, not the default");
+    rowA.status = "disconnected";
+    T("campaign_leads").find((c) => c.campaign_id === "wa-b")!.next_send_at = new Date(Date.now() - 1000).toISOString();
+    T("campaign_leads").find((c) => c.campaign_id === "wa-b")!.status = "pending";
+    const pn = await runWhatsAppCampaignPass({ workspaceId: WS6 });
+    ok(pn.skipped.includes("wa-b:number_unavailable") && T("campaigns").find((c) => c.id === "wa-b")!.status === "paused", "a campaign whose number went away pauses instead of switching numbers");
     console.log(`${pass} passed, ${fail} failed`);
     process.exit(fail ? 1 : 0);
 }

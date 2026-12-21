@@ -31,6 +31,8 @@ export type SendWhatsAppInput = {
     contactName?: string | null;
     /** Extra fields saved with the message (e.g. { ai: true, trigger }). */
     meta?: Record<string, unknown>;
+    /** Send from this number of the workspace (a campaign's choice). Otherwise the contact's last number, else the default. */
+    connectionId?: string | null;
     /** Skip the opt-out and window checks the caller has just done itself. */
     prechecked?: { optedOut: false; windowOpen: boolean };
 };
@@ -83,7 +85,7 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
     const [optedOut, lastIn, senderRes] = await Promise.all([
         input.prechecked ? Promise.resolve(false) : isPhoneOptedOut(input.workspaceId, contact),
         needWindow && !input.prechecked ? lastInboundAt(input.workspaceId, contact) : Promise.resolve(null),
-        resolveSender(input.workspaceId),
+        resolveSender(input.workspaceId, { connectionId: input.connectionId, contact }),
     ]);
     if (optedOut) {
         return { ok: false, status: 409, code: "opted_out", error: "This number opted out of WhatsApp messages." };

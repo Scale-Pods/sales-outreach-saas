@@ -1,7 +1,7 @@
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
-import { connectionToken, forgetConnectionCache, listConnections, publicConnection } from "@/lib/whatsapp/connections";
+import { connectionToken, forgetConnectionCache, listConnections, publicConnection, setDefaultConnection } from "@/lib/whatsapp/connections";
 import { clearNumberWebhookOverride, metaConfig, MetaApiError, salesWebhookUrl, setNumberWebhookOverride } from "@/lib/whatsapp/meta";
 import { checkConnection } from "@/lib/whatsapp/tick";
 
@@ -9,6 +9,7 @@ import { checkConnection } from "@/lib/whatsapp/tick";
  *   GET                 → the workspace's WhatsApp numbers (no tokens) and whether ScalePods' line is available
  *   POST { id, action: "check" }   → reads the number's quality, limit, templates and webhook from Meta now
  *   POST { id, action: "repair" }  → points the number's webhook back at the sales app, then checks it
+ *   POST { id, action: "default" } → makes this number the one used when nothing else picks a number
  *   DELETE ?id=<conn>   → disconnect: clears the number's webhook address at Meta and removes it here.
  *                         The Meta app stays subscribed to the customer's WABA, since another tool may use it.
  */
@@ -45,6 +46,11 @@ export const DELETE = handle(async (req) => {
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess({ admin: true });
     const body = (await req.json().catch(() => ({}))) as { id?: string; action?: string };
+    if (body.action === "default") {
+        const r = await setDefaultConnection(s.workspaceId, String(body.id || ""));
+        if (!r.ok) throw new HttpError(409, r.error);
+        return { ok: true, connections: (await listConnections(s.workspaceId)).map(publicConnection) };
+    }
     if (body.action !== "check" && body.action !== "repair") throw new HttpError(400, "Unknown action.");
     const [conn] = await db.get<any[]>(`whatsapp_connections?id=${eq(String(body.id || ""))}&workspace_id=${eq(s.workspaceId)}&limit=1`);
     if (!conn) throw new HttpError(404, "That WhatsApp number isn't connected here.");

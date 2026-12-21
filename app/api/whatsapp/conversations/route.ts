@@ -63,13 +63,29 @@ export const GET = handle(async (req) => {
 
     const q = (sp.get("q") || "").replace(/[^\p{L}\p{N}+\- ]/gu, "").trim().slice(0, 60);
     const search = q ? `&or=(contact.ilike.*${encodeURIComponent(q)}*,contact_name.ilike.*${encodeURIComponent(q)}*)` : "";
-    const rows = await db.get<Row[]>(`${base}${search}&select=id,direction,status,contact,contact_name,body,sent_at,lead_id&order=sent_at.desc&limit=3000`);
+    const [rows, numbers] = await Promise.all([
+        db.get<(Row & { connection_id?: string | null })[]>(`${base}${search}&select=id,direction,status,contact,contact_name,body,sent_at,lead_id,connection_id&order=sent_at.desc&limit=3000`),
+        db.get<{ id: string; display_phone_number: string | null; phone_number_id: string }[]>(`whatsapp_connections?workspace_id=${eq(s.workspaceId)}&select=id,display_phone_number,phone_number_id`).catch(() => []),
+    ]);
+    // with several numbers, each chat says which of the workspace's numbers it's on
+    const numberLabel = new Map(numbers.map((n) => [n.id, n.display_phone_number || n.phone_number_id]));
     const byContact = new Map<string, any>();
     for (const r of rows) {
         if (!r.contact) continue;
         let c = byContact.get(r.contact);
         if (!c) {
-            c = { contact: r.contact, name: r.contact_name, lead_id: r.lead_id, last_body: r.body, last_at: r.sent_at, last_direction: r.direction, last_status: r.status, last_inbound_at: null, unanswered: 0 };
+            c = {
+                contact: r.contact,
+                name: r.contact_name,
+                lead_id: r.lead_id,
+                last_body: r.body,
+                last_at: r.sent_at,
+                last_direction: r.direction,
+                last_status: r.status,
+                last_inbound_at: null,
+                unanswered: 0,
+                number: numbers.length > 1 && r.connection_id ? (numberLabel.get(r.connection_id) ?? null) : null,
+            };
             byContact.set(r.contact, c);
         }
         if (!c.name && r.contact_name) c.name = r.contact_name;

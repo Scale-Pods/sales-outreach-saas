@@ -190,6 +190,9 @@ export async function connectWhatsAppNumber(input: ConnectInput) {
         { upsert: "phone_number_id" },
     );
     forgetConnectionCache();
+    // the workspace's first number becomes its default (needs 9_multiple_numbers.sql; skipped before)
+    const defaults = await db.count(`whatsapp_connections?workspace_id=${eq(input.workspaceId)}&is_default=is.true`).catch(() => -1);
+    if (defaults === 0) await db.update(`whatsapp_connections?id=${eq(conn.id)}`, { is_default: true }).catch(() => undefined);
 
     // 8. sales templates on the customer's WABA
     await step("templates");
