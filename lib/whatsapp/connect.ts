@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 import { HttpError } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { encryptSecret, forgetConnectionCache, type WhatsAppConnectionRow } from "./connections";
-import { getNumberWebhookOverride, graph, MetaApiError, metaConfig, salesWebhookUrl, setNumberWebhookOverride } from "./meta";
+import { getNumberWebhookOverride, readMessagingLimit, graph, MetaApiError, metaConfig, salesWebhookUrl, setNumberWebhookOverride } from "./meta";
 import { fetchWabaPaymentStatus } from "./payment";
 import { provisionWhatsAppTemplates, type WhatsAppTemplateStatusRecord } from "./templates";
 
@@ -22,7 +22,20 @@ export type ConnectInput = {
     wabaId: string;
     phoneNumberId: string;
     businessId?: string | null;
+    /** called as each setup step starts, so a progress screen can follow along */
+    onStep?: (step: ConnectStep) => Promise<void> | void;
 };
+
+export const CONNECT_STEPS = [
+    { key: "number", label: "Checking the number with Meta" },
+    { key: "subscribe", label: "Linking your WhatsApp account" },
+    { key: "register", label: "Registering the number" },
+    { key: "webhook", label: "Pointing replies at ScalePods" },
+    { key: "billing", label: "Checking Meta billing" },
+    { key: "save", label: "Saving the connection" },
+    { key: "templates", label: "Adding the sales templates" },
+] as const;
+export type ConnectStep = (typeof CONNECT_STEPS)[number]["key"];
 
 /** Swaps the Embedded Signup code for the customer's business token (server-side only). */
 export async function exchangeSignupCode(code: string): Promise<string> {
@@ -60,11 +73,16 @@ export async function connectWhatsAppNumber(input: ConnectInput) {
     if (!cfg.verifyToken) throw new HttpError(503, "WHATSAPP_VERIFY_TOKEN isn't set on the server.");
     const token = input.accessToken;
     const warnings: string[] = [];
+    const step = async (k: ConnectStep) => {
+        await Promise.resolve(input.onStep?.(k)).catch(() => undefined);
+    };
 
     // 1. the number's details
+    await step("number");
     let display = "";
     let verifiedName = "";
     let quality: string | null = null;
+    let limitTier: string | null = null;
     try {
         const p = await graph<{ display_phone_number?: string; verified_name?: string; quality_rating?: string }>(
             `${encodeURIComponent(input.phoneNumberId)}?fields=display_phone_number,verified_name,quality_rating`,
@@ -73,6 +91,7 @@ export async function connectWhatsAppNumber(input: ConnectInput) {
         display = p.display_phone_number || "";
         verifiedName = p.verified_name || "";
         quality = p.quality_rating || null;
+        limitTier = await readMessagingLimit(input.phoneNumberId, token);
     } catch (e) {
         throw new HttpError(400, `Meta couldn't find that phone number with this login: ${e instanceof MetaApiError ? e.message : "unknown error"}`);
     }
@@ -94,9 +113,11 @@ export async function connectWhatsAppNumber(input: ConnectInput) {
     }
 
     // 3. subscribe the shared Meta app to the WABA (no body: never an account-level webhook address)
+    await step("subscribe");
     await graph(`${encodeURIComponent(input.wabaId)}/subscribed_apps`, token, { method: "POST" }).catch((e) => warnings.push(`Subscribe: ${e.message}`));
 
     // 4. register the number for the Cloud API (fails harmlessly when it already is)
+    await step("register");
     const pin = cfg.registerPin || String(crypto.randomInt(100000, 1000000));
     let pinUsed: string | null = pin;
     await graph(`${encodeURIComponent(input.phoneNumberId)}/register`, token, { method: "POST", body: { messaging_product: "whatsapp", pin } }).catch((e) => {
@@ -105,6 +126,7 @@ export async function connectWhatsAppNumber(input: ConnectInput) {
     });
 
     // 5. point the number's messages and statuses at the sales webhook
+    await step("webhook");
     let webhookUrl: string | null = ourUrl;
     let lastError: string | null = null;
     try {
@@ -115,9 +137,11 @@ export async function connectWhatsAppNumber(input: ConnectInput) {
     }
 
     // 6. billing status (best effort)
+    await step("billing");
     const payment = await fetchWabaPaymentStatus({ wabaId: input.wabaId, accessToken: token }).catch(() => null);
 
     // 7. save the connection
+    await step("save");
     const now = new Date().toISOString();
     const [conn] = await db.insert<WhatsAppConnectionRow[]>(
         "whatsapp_connections",
@@ -134,6 +158,7 @@ export async function connectWhatsAppNumber(input: ConnectInput) {
             ...(pinUsed ? { register_pin_encrypted: encryptSecret(pinUsed) } : {}),
             webhook_url: webhookUrl,
             quality_rating: quality,
+            messaging_limit_tier: limitTier,
             payment: payment && !(payment as any).error ? payment : {},
             meta: { warnings },
             last_error: lastError,
@@ -147,6 +172,7 @@ export async function connectWhatsAppNumber(input: ConnectInput) {
     forgetConnectionCache();
 
     // 8. sales templates on the customer's WABA
+    await step("templates");
     try {
         const provisioned = await provisionWhatsAppTemplates({ wabaId: input.wabaId, accessToken: token });
         await saveTemplates(input.workspaceId, conn.id, provisioned.templates);

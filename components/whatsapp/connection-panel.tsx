@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FaWhatsapp } from "react-icons/fa";
 import { SiMeta } from "react-icons/si";
-import { ExternalLink, MessageSquareText, Plug, Plus, RefreshCw, Send, Unplug, Wrench } from "lucide-react";
+import { CheckCircle2, Circle, ExternalLink, Loader2, MessageSquareText, Plug, Plus, RefreshCw, Send, Unplug, Wrench, XCircle } from "lucide-react";
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, ProviderTile, Select, StatCard, Textarea, fmtDate, toast } from "@/components/saas/ui";
 
 const ACCENT = "#10B981";
@@ -73,11 +73,74 @@ const isFacebookOrigin = (origin: string) => {
 
 /* ───────────────────────── Connection ───────────────────────── */
 
+const QUALITY_HELP: Record<string, string> = {
+    GREEN: "High quality: people aren't blocking or reporting your messages.",
+    YELLOW: "Medium quality: some people are blocking or reporting. Send fewer, more useful messages.",
+    RED: "Low quality: many blocks or reports. Meta may lower your limit. Pause marketing and review your templates.",
+    UNKNOWN: "Meta hasn't rated this number yet. New numbers get a rating after they've sent enough messages.",
+};
+const qualityLabel = (q: string | null) => {
+    const v = String(q || "UNKNOWN").toUpperCase();
+    return v === "GREEN" ? "High" : v === "YELLOW" ? "Medium" : v === "RED" ? "Low" : "Not rated yet";
+};
+const limitLabel = (tier: string | null) => {
+    const t = String(tier || "").toUpperCase();
+    if (!t) return "Not reported yet";
+    if (t.includes("UNLIMITED")) return "Unlimited";
+    const m = t.match(/(\d+)\s*(K)?/);
+    return m ? `${(Number(m[1]) * (m[2] ? 1000 : 1)).toLocaleString("en-US")} a day` : t;
+};
+
+type ConnectJob = {
+    id: string;
+    status: "running" | "done" | "failed";
+    error: string | null;
+    warnings: string[];
+    steps: { key: string; label: string; state: "done" | "running" | "failed" | "waiting" }[];
+};
+
+/** Live progress of the server-side setup after Meta's popup. Safe to refresh or leave: it keeps going. */
+function ConnectProgress({ job, onClose }: { job: ConnectJob; onClose?: () => void }) {
+    return (
+        <Card
+            title={job.status === "failed" ? "Connecting didn't finish" : "Finishing your WhatsApp setup"}
+            description={job.status === "failed" ? job.error || "Something went wrong." : "This takes up to 2 minutes. You can refresh or leave this page; it keeps going and shows here when you're back."}
+            icon={Plug}
+            accent={ACCENT}
+        >
+            <ol className="space-y-2">
+                {job.steps.map((s) => (
+                    <li key={s.key} className="flex items-center gap-2.5 text-[13px]">
+                        {s.state === "done" ? (
+                            <CheckCircle2 size={16} className="text-success" />
+                        ) : s.state === "running" ? (
+                            <Loader2 size={16} className="animate-spin" style={{ color: ACCENT }} />
+                        ) : s.state === "failed" ? (
+                            <XCircle size={16} className="text-danger" />
+                        ) : (
+                            <Circle size={16} className="text-fg-3" />
+                        )}
+                        <span className={s.state === "waiting" ? "text-fg-3" : "text-fg"}>{s.label}</span>
+                    </li>
+                ))}
+            </ol>
+            {onClose && (
+                <div className="mt-3 flex justify-end">
+                    <Button size="sm" variant="secondary" onClick={onClose}>
+                        Try again
+                    </Button>
+                </div>
+            )}
+        </Card>
+    );
+}
+
 export function WhatsAppConnectionPanel() {
     const [config, setConfig] = useState<Config | null>(null);
     const [conns, setConns] = useState<Connection[] | null>(null);
     const [busy, setBusy] = useState(false);
     const session = useRef<{ waba_id?: string; phone_number_id?: string; business_id?: string }>({});
+    const [job, setJob] = useState<ConnectJob | null>(null);
 
     const load = useCallback(async () => {
         const [c, list] = await Promise.all([
@@ -88,6 +151,31 @@ export function WhatsAppConnectionPanel() {
         setConns(list.connections);
     }, []);
     useEffect(() => void load(), [load]);
+
+    // A setup started earlier keeps running on the server: pick its progress back up after a refresh.
+    useEffect(() => {
+        api<{ job: ConnectJob | null }>("/api/integrations/whatsapp/embedded-signup")
+            .then((d) => {
+                if (d.job?.status === "running") setJob(d.job);
+            })
+            .catch(() => undefined);
+    }, []);
+    useEffect(() => {
+        if (job?.status !== "running") return;
+        const t = setInterval(async () => {
+            const d = await api<{ job: ConnectJob | null }>("/api/integrations/whatsapp/embedded-signup").catch(() => null);
+            if (!d?.job) return;
+            setJob(d.job);
+            if (d.job.status === "done") {
+                toast("WhatsApp connected", { description: d.job.warnings?.length ? d.job.warnings.join(" ") : undefined });
+                await load();
+            } else if (d.job.status === "failed") {
+                toast("Couldn't finish connecting WhatsApp", { description: d.job.error || "", tone: "error" });
+                await load();
+            }
+        }, 2000);
+        return () => clearInterval(t);
+    }, [job?.status, load]);
 
     // Load Meta's SDK ahead of the click: FB.login must run inside the click itself or browsers block the popup.
     const [sdkReady, setSdkReady] = useState(false);
@@ -129,7 +217,11 @@ export function WhatsAppConnectionPanel() {
 
     const finish = async (body: Record<string, unknown>) => {
         try {
-            const out = await api<{ ok: boolean; connection: Connection; warnings: string[] }>("/api/integrations/whatsapp/embedded-signup", { method: "POST", body: JSON.stringify(body) });
+            const out = await api<{ ok: boolean; connection: Connection; warnings: string[]; job?: ConnectJob }>("/api/integrations/whatsapp/embedded-signup", { method: "POST", body: JSON.stringify(body) });
+            if (out.job) {
+                setJob(out.job);
+                return;
+            }
             if (out.ok) toast("WhatsApp connected", { description: out.connection.display_phone_number || out.connection.phone_number_id });
             else toast("Connected, but something needs attention", { description: out.connection.last_error || "", tone: "error" });
             await load();
@@ -184,6 +276,15 @@ export function WhatsAppConnectionPanel() {
             toast(action === "repair" ? "Couldn't repair" : "Couldn't check", { description: e.message, tone: "error" });
         }
     };
+
+    if (job && (job.status === "running" || job.status === "failed")) {
+        return (
+            <div className="space-y-5">
+                <ConnectProgress job={job} onClose={job.status === "failed" ? () => setJob(null) : undefined} />
+                {conns?.map((c) => <ConnectedNumber key={c.id} c={c} onDisconnect={() => disconnect(c)} onAction={(a) => numberAction(c, a)} />)}
+            </div>
+        );
+    }
 
     if (conns === null) return <Card><p className="text-[13px]" style={{ color: "var(--text-3)" }}>Loading…</p></Card>;
 
@@ -258,8 +359,18 @@ function ConnectedNumber({ c, onDisconnect, onAction }: { c: Connection; onDisco
             </div>
             {c.last_error && <Callout tone="red" title="This number isn't fully set up">{c.last_error}</Callout>}
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatCard label="Quality rating" value={c.quality_rating || "—"} hint="From Meta" icon={MessageSquareText} />
-                <StatCard label="Messaging limit" value={c.messaging_limit_tier || "—"} hint="Business-initiated / 24h" icon={Send} />
+                <StatCard
+                    label="Quality rating"
+                    value={<span title={QUALITY_HELP[String(c.quality_rating || "UNKNOWN").toUpperCase()] ?? ""}>{qualityLabel(c.quality_rating)}</span>}
+                    hint="From Meta, based on blocks and reports"
+                    icon={MessageSquareText}
+                />
+                <StatCard
+                    label="Messaging limit"
+                    value={<span title="How many people your number can start a conversation with in 24 hours. Meta raises it as you send good-quality messages.">{limitLabel(c.messaging_limit_tier)}</span>}
+                    hint="New conversations you start / 24h"
+                    icon={Send}
+                />
                 <StatCard label="Replies" value={c.webhook_url ? "Coming here" : "Not set"} hint="This number's webhook" icon={Plug} />
                 <StatCard label="Last checked" value={c.checked_at ? fmtDate(c.checked_at, true) : "—"} hint="Checked with Meta every hour" icon={FaWhatsapp} />
             </div>
@@ -351,7 +462,7 @@ export function WhatsAppTemplatesPanel() {
                                 <p className="mt-1 text-[11px]" style={{ color: "var(--text-3)" }}>
                                     {(t.category || "").toLowerCase()} · {t.language} · checked {fmtDate(t.synced_at, true)}
                                 </p>
-                                {t.rejected_reason && <p className="mt-2 text-[12px]" style={{ color: "var(--text-2)" }}>Rejected: {t.rejected_reason}</p>}
+                                {t.rejected_reason && t.rejected_reason !== "NONE" && t.status === "REJECTED" && <p className="mt-2 text-[12px]" style={{ color: "var(--text-2)" }}>Rejected: {t.rejected_reason}</p>}
                             </div>
                         ))}
                     </div>

@@ -143,6 +143,8 @@ async function meta(url: URL, init: RequestInit) {
     if (method === "GET" && !edge && url.searchParams.get("fields") === "webhook_configuration") {
         return ok({ webhook_configuration: { ...(numberWebhook[id] ? { phone_number: numberWebhook[id] } : {}), application: "https://hr.example.com/api/webhooks/whatsapp" }, id });
     }
+    if (method === "GET" && !edge && url.searchParams.get("fields") === "whatsapp_business_manager_messaging_limit") return ok({ id, whatsapp_business_manager_messaging_limit: "TIER_2K" });
+    if (method === "GET" && !edge && url.searchParams.get("fields") === "messaging_limit_tier") return new Response(JSON.stringify({ error: { message: "(#100) Tried accessing nonexisting field (messaging_limit_tier)", code: 100 } }), { status: 400 });
     if (method === "GET" && !edge) return ok({ id, display_phone_number: `+91 90000 ${id.slice(-5)}`, verified_name: "Acme Sales", quality_rating: "GREEN", name: "Acme WABA" });
     if (method === "POST" && !edge && body?.webhook_configuration) {
         const uri = body.webhook_configuration.override_callback_uri;
@@ -509,6 +511,26 @@ async function main() {
     ok(classifyReply("not interested, thanks").category === "negative", "a no is negative");
     ok(classifyReply("we have a budget for Q1", "budget, contract").matched === "budget", "a workspace keyword triggers an alert");
     ok(classifyReply("ok").category === null, "a plain reply only alerts when every reply is chosen");
+
+    // 16. connecting runs as a server-side job that survives a refresh
+    const { startConnectJob, latestJob, withSteps } = await import("../lib/whatsapp/connect-jobs");
+    const WS5 = "55555555-5555-4555-8555-555555555555";
+    const job = await startConnectJob({ workspaceId: WS5, userId: WS5, origin: "https://sales.example.com", code: "good-code", wabaId: "WABA_9", phoneNumberId: "PHONE_9" });
+    ok(job.status === "running", "the setup starts as a job and answers at once");
+    const again2 = await startConnectJob({ workspaceId: WS5, userId: WS5, origin: "https://sales.example.com", code: "good-code", wabaId: "WABA_9", phoneNumberId: "PHONE_9" });
+    ok(again2.id === job.id, "starting again while it runs returns the same job, not a second setup");
+    await settleDeferred();
+    const done = await latestJob(WS5);
+    ok(done?.status === "done" && done.connection_id && withSteps(done).steps.every((s) => s.state === "done"), "after a 'refresh' the page reads the finished job with every step done");
+    ok(!JSON.stringify(T("whatsapp_connect_jobs")).includes("good-code"), "the sign-up code is never stored");
+    const conn9 = T("whatsapp_connections").find((c) => c.phone_number_id === "PHONE_9");
+    ok(conn9?.messaging_limit_tier === "TIER_2K", "the messaging limit comes from Meta's new field");
+    const badJob = await startConnectJob({ workspaceId: WS5, userId: WS5, origin: "https://sales.example.com", code: "bad-code", wabaId: "WABA_8", phoneNumberId: "PHONE_8" });
+    await settleDeferred();
+    const failedJob = T("whatsapp_connect_jobs").find((j) => j.id === badJob.id);
+    ok(failedJob?.status === "failed" && /sign-up code/.test(failedJob.error), "a refused code ends the job with a plain reason");
+    T("whatsapp_connect_jobs").push({ id: "stale", workspace_id: WS5, status: "running", step: "register", updated_at: new Date(Date.now() - 10 * 60_000).toISOString(), created_at: new Date().toISOString(), warnings: [] });
+    ok(withSteps(T("whatsapp_connect_jobs").find((j) => j.id === "stale") as any).status === "failed", "a job that died with its server shows as interrupted, not stuck");
 
     console.log(`${pass} passed, ${fail} failed`);
     process.exit(fail ? 1 : 0);
