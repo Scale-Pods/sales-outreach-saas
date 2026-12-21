@@ -67,6 +67,10 @@ function uniqueClash(table: string, row: Row, except?: Row) {
     return null;
 }
 function rest(url: URL, init: RequestInit) {
+    if (url.pathname.startsWith("/storage/v1/object/sign/")) {
+        const path = url.pathname.replace("/storage/v1/object/sign/", "");
+        return new Response(JSON.stringify({ signedURL: `/object/sign/${path}?token=t` }), { status: 200, headers: { "content-type": "application/json" } });
+    }
     const table = url.pathname.replace("/rest/v1/", "");
     if (table.startsWith("rpc/")) {
         // import lock: always free in this test
@@ -262,6 +266,16 @@ async function main() {
     ok(sent.ok && !sent.fallbackUsed, "template sent from the workspace's own number");
     const sendCall = metaCalls.filter((c) => c.path === "PHONE_1/messages").at(-1);
     ok(sendCall?.auth === "Bearer customer-token" && sendCall.body.to === "919876543210" && sendCall.body.template.components[0].parameters.length === 2, "Meta got the customer token, digits-only number and 2 body values");
+    const imgTpl = T("whatsapp_templates").find((t) => t.name === "sales_intro_v1")!;
+    Object.assign(imgTpl, { header_format: "IMAGE", header_media_path: `${WS}/banner.png` });
+    const imgSent = await sendWhatsApp({ workspaceId: WS, to: "98765 43210", template: { name: "sales_intro_v1", bodyParams: ["Priya", "Acme"] } });
+    const imgCall = metaCalls.filter((c) => c.path === "PHONE_1/messages").at(-1);
+    const hdr = imgCall?.body.template.components.find((c: any) => c.type === "header");
+    ok(hdr?.parameters[0].type === "image" && /whatsapp-media\/.+banner\.png/.test(hdr.parameters[0].image.link) && imgCall?.body.template.components.find((c: any) => c.type === "body").parameters.length === 2, "a template with an image header sends the saved image with it");
+    ok(imgSent.ok, "the image-header send goes through");
+    Object.assign(imgTpl, { header_format: null, header_media_path: null });
+    const imgRow = T("channel_messages").findIndex((m) => m.direction === "outbound" && m.message_type === "template" && !m.campaign_lead_id);
+    if (imgRow >= 0) T("channel_messages").splice(imgRow, 1);
     const outRow = T("channel_messages").find((m) => m.direction === "outbound" && m.provider_message_id);
     ok(outRow?.contact === "+919876543210" && outRow.status === "sent" && outRow.campaign_lead_id === "cl-1", "outbound message logged with its wamid");
     const wamid = outRow?.provider_message_id;

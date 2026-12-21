@@ -3,11 +3,12 @@
  * Free text only inside Meta's 24-hour window after the contact's last message; templates any time.
  * Opted-out numbers (global_blocklist type 'phone') are never messaged.
  */
-import { db, eq } from "@/lib/supabase/admin";
+import { db, eq, storage } from "@/lib/supabase/admin";
 import { computeWhatsAppWindow, type WhatsAppWindowStatus } from "./inbound";
 import { graph, MetaApiError, redactSecrets, toE164, toWhatsAppDigits } from "./meta";
 import { resolveSender } from "./connections";
 import { describeFailure, type FailureCategory } from "./failures";
+import { MEDIA_BUCKET } from "./template-builder";
 
 /** Remembers what Meta told us about a lead's number, so campaigns stop trying a number that can't get messages. */
 export async function markLeadWhatsAppStatus(workspaceId: string, contactE164: string, category: FailureCategory | "reachable") {
@@ -53,6 +54,24 @@ export async function isPhoneOptedOut(workspaceId: string, contactE164: string):
     return !!rows[0] && !rows[0].resubscribed_at;
 }
 
+/**
+ * A template with an image, video or document header needs that file on every send: attach the copy
+ * kept when the template was built, through a link that works for an hour.
+ */
+async function templateHeaderMedia(connectionId: string, name: string, language: string): Promise<Record<string, unknown> | null> {
+    const [t] = await db
+        .get<{ header_format?: string | null; header_media_path?: string | null }[]>(
+            `whatsapp_templates?connection_id=${eq(connectionId)}&name=${eq(name)}&language=${eq(language)}&select=*&limit=1`,
+        )
+        .catch(() => []);
+    const format = String(t?.header_format || "").toUpperCase();
+    if (!t?.header_media_path || !["IMAGE", "VIDEO", "DOCUMENT"].includes(format)) return null;
+    const link = await storage.signedUrl(MEDIA_BUCKET, t.header_media_path, 3600).catch(() => null);
+    if (!link) return null;
+    const kind = format.toLowerCase();
+    return { type: kind, [kind]: { link, ...(kind === "document" ? { filename: t.header_media_path.split("/").pop() } : {}) } };
+}
+
 export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsAppResult> {
     const digits = toWhatsAppDigits(input.to);
     const contact = toE164(input.to);
@@ -87,11 +106,15 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
     const payload: Record<string, unknown> = { messaging_product: "whatsapp", recipient_type: "individual", to: digits };
     if (input.template) {
         const params = (input.template.bodyParams ?? []).map((t) => ({ type: "text", text: String(t ?? "").slice(0, 1000) || "-" }));
+        const components: Record<string, unknown>[] = [];
+        const header = sender.connection ? await templateHeaderMedia(sender.connection.id, input.template.name, input.template.language || "en") : null;
+        if (header) components.push({ type: "header", parameters: [header] });
+        if (params.length) components.push({ type: "body", parameters: params });
         payload.type = "template";
         payload.template = {
             name: input.template.name,
             language: { code: input.template.language || "en" },
-            ...(params.length ? { components: [{ type: "body", parameters: params }] } : {}),
+            ...(components.length ? { components } : {}),
         };
     } else {
         payload.type = "text";

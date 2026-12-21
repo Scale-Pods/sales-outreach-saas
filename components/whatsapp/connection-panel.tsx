@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FaWhatsapp } from "react-icons/fa";
 import { SiMeta } from "react-icons/si";
 import { CheckCircle2, Circle, ExternalLink, Loader2, MessageSquareText, Plug, Plus, RefreshCw, Send, Unplug, Wrench, XCircle } from "lucide-react";
+import { TemplateBuilder } from "@/components/whatsapp/template-builder";
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, ProviderTile, Select, StatCard, Textarea, fmtDate, toast } from "@/components/saas/ui";
 
 const ACCENT = "#10B981";
@@ -384,8 +385,7 @@ const STATUS_TONE: Record<string, "green" | "amber" | "red" | "slate"> = { APPRO
 
 export function WhatsAppTemplatesPanel() {
     const [rows, setRows] = useState<TemplateRow[] | null>(null);
-    const [busy, setBusy] = useState<"" | "refresh" | "provision" | "create">("");
-    const [draft, setDraft] = useState({ name: "", category: "MARKETING", bodyText: "", examples: "" });
+    const [busy, setBusy] = useState<"" | "refresh" | "provision">("");
 
     const load = useCallback(async (refresh = false) => {
         try {
@@ -398,7 +398,7 @@ export function WhatsAppTemplatesPanel() {
     }, []);
     useEffect(() => void load(true), [load]);
 
-    const run = async (kind: "refresh" | "provision" | "create") => {
+    const run = async (kind: "refresh" | "provision") => {
         setBusy(kind);
         try {
             if (kind === "refresh") await load(true);
@@ -406,21 +406,6 @@ export function WhatsAppTemplatesPanel() {
                 const out = await api<{ created: number; templates: TemplateRow[] }>("/api/integrations/whatsapp/templates", { method: "POST", body: JSON.stringify({ action: "provision" }) });
                 setRows(out.templates);
                 toast(out.created ? `${out.created} templates sent to Meta for review` : "All default templates are already there");
-            }
-            if (kind === "create") {
-                const out = await api<{ templates: TemplateRow[] }>("/api/integrations/whatsapp/templates", {
-                    method: "POST",
-                    body: JSON.stringify({
-                        name: draft.name,
-                        category: draft.category,
-                        language: "en",
-                        bodyText: draft.bodyText,
-                        exampleValues: draft.examples.split(",").map((x) => x.trim()).filter(Boolean),
-                    }),
-                });
-                setRows(out.templates);
-                setDraft({ name: "", category: "MARKETING", bodyText: "", examples: "" });
-                toast("Template sent to Meta for review");
             }
         } catch (e: any) {
             toast("That didn't work", { description: e.message, tone: "error" });
@@ -462,6 +447,7 @@ export function WhatsAppTemplatesPanel() {
                                 <p className="mt-1 text-[11px]" style={{ color: "var(--text-3)" }}>
                                     {(t.category || "").toLowerCase()} · {t.language} · checked {fmtDate(t.synced_at, true)}
                                 </p>
+                                {t.body_text && <p className="mt-2 line-clamp-3 whitespace-pre-line text-[12px] text-fg-2">{t.body_text}</p>}
                                 {t.rejected_reason && t.rejected_reason !== "NONE" && t.status === "REJECTED" && <p className="mt-2 text-[12px]" style={{ color: "var(--text-2)" }}>Rejected: {t.rejected_reason}</p>}
                             </div>
                         ))}
@@ -469,27 +455,7 @@ export function WhatsAppTemplatesPanel() {
                 )}
             </Card>
 
-            <Card title="New template" description="Use {{1}}, {{2}}… for values filled per lead, and give a sample for each." icon={Plus} accent={ACCENT}>
-                <div className="grid gap-4 md:grid-cols-3">
-                    <Field label="Name" required hint="Lowercase, numbers and _. sales_ is added for you.">
-                        <Input mono value={draft.name} placeholder="intro_offer" onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value.toLowerCase().replace(/\s+/g, "_") }))} />
-                    </Field>
-                    <Field label="Category">
-                        <Select value={draft.category} onChange={(e) => setDraft((d) => ({ ...d, category: e.target.value }))} options={["MARKETING", "UTILITY"]} />
-                    </Field>
-                    <Field label="Samples" hint="Comma-separated, one per {{n}}.">
-                        <Input value={draft.examples} placeholder="Priya, Northline Labs" onChange={(e) => setDraft((d) => ({ ...d, examples: e.target.value }))} />
-                    </Field>
-                    <Field label="Body" required className="md:col-span-3">
-                        <Textarea rows={3} value={draft.bodyText} placeholder="Hi {{1}}, this is {{2}}… Reply STOP to opt out." onChange={(e) => setDraft((d) => ({ ...d, bodyText: e.target.value }))} />
-                    </Field>
-                </div>
-                <div className="mt-4 flex justify-end">
-                    <Button variant="primary" icon={Send} loading={busy === "create"} disabled={!draft.name.trim() || !draft.bodyText.trim()} onClick={() => run("create")}>
-                        Submit for review
-                    </Button>
-                </div>
-            </Card>
+            <TemplateBuilder onSubmitted={(t) => t.length && setRows(t)} />
         </div>
     );
 }

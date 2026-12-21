@@ -3,6 +3,7 @@ import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { activeConnectionWithToken } from "@/lib/whatsapp/connections";
+import { submitBuiltTemplate } from "@/lib/whatsapp/template-builder";
 import { saveTemplates } from "@/lib/whatsapp/connect";
 import {
     SALES_TEMPLATE_PREFIX,
@@ -28,7 +29,21 @@ async function connWithToken(workspaceId: string) {
 }
 
 const list = (workspaceId: string) =>
-    db.get<any[]>(`whatsapp_templates?workspace_id=${eq(workspaceId)}&order=name.asc&select=id,name,language,category,status,rejected_reason,is_custom,body_text,synced_at`);
+    db.get<any[]>(`whatsapp_templates?workspace_id=${eq(workspaceId)}&select=*&order=name.asc`).then((rows) =>
+        rows.map((r) => ({
+            id: r.id,
+            name: r.name,
+            language: r.language,
+            category: r.category,
+            status: r.status,
+            rejected_reason: r.rejected_reason,
+            is_custom: r.is_custom,
+            body_text: r.body_text,
+            header_format: r.header_format ?? null,
+            components: r.components ?? null,
+            synced_at: r.synced_at,
+        })),
+    );
 
 export const GET = handle(async (req) => {
     const s = await requireWhatsAppAccess();
@@ -48,10 +63,51 @@ const Custom = z.object({
     exampleValues: z.array(z.string()).max(10).default([]),
 });
 
+const Button = z.discriminatedUnion("type", [
+    z.object({ type: z.literal("QUICK_REPLY"), text: z.string().max(25) }),
+    z.object({ type: z.literal("URL"), text: z.string().max(25), url: z.string().max(2000) }),
+    z.object({ type: z.literal("PHONE_NUMBER"), text: z.string().max(25), phone_number: z.string().max(20) }),
+]);
+const Built = z.object({
+    builder: z.literal(true),
+    name: z.string().min(1).max(60),
+    category: z.enum(["MARKETING", "UTILITY"]),
+    language: z.string().min(2).max(10).default("en"),
+    headerFormat: z.enum(["NONE", "TEXT", "IMAGE", "VIDEO", "DOCUMENT"]).default("NONE"),
+    headerText: z.string().max(60).optional(),
+    headerMedia: z.object({ handle: z.string().min(1), path: z.string().min(1), mime: z.string().min(1) }).nullable().optional(),
+    body: z.string().min(1).max(1024),
+    samples: z.array(z.string().max(1000)).max(20).default([]),
+    footer: z.string().max(60).optional(),
+    buttons: z.array(Button).max(10).default([]),
+});
+
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess({ admin: true });
     const { conn, token } = await connWithToken(s.workspaceId);
     const body = await req.json().catch(() => null);
+    if (body?.builder === true) {
+        const parsed = Built.safeParse(body);
+        if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Check the template.");
+        const d = parsed.data;
+        let name = d.name.toLowerCase().replace(/[^a-z0-9_]/g, "_");
+        if (!name.startsWith(SALES_TEMPLATE_PREFIX)) name = SALES_TEMPLATE_PREFIX + name;
+        if (d.headerMedia && !d.headerMedia.path.startsWith(`${s.workspaceId}/`)) throw new HttpError(400, "Upload the header file again.");
+        const draft = { ...d, name, headerMediaHandle: d.headerMedia?.handle ?? null };
+        const out = await submitBuiltTemplate({ wabaId: conn.waba_id, token, draft });
+        await saveTemplates(s.workspaceId, conn.id, {
+            [name]: { name, language: d.language, status: out.status as any, category: out.category, meta_id: out.metaId ?? undefined, is_custom: true, body_text: d.body, updated_at: new Date().toISOString() },
+        });
+        await db
+            .update(`whatsapp_templates?connection_id=${eq(conn.id)}&name=${eq(name)}&language=${eq(d.language)}`, {
+                components: out.components,
+                header_format: d.headerFormat,
+                header_media_path: d.headerMedia?.path ?? null,
+                header_media_mime: d.headerMedia?.mime ?? null,
+            })
+            .catch(() => undefined); // before the template-builder migration runs, the layout isn't stored
+        return { template: { name, status: out.status }, templates: await list(s.workspaceId) };
+    }
     if (body?.action === "provision") {
         const out = await provisionWhatsAppTemplates({ wabaId: conn.waba_id, accessToken: token });
         await saveTemplates(s.workspaceId, conn.id, out.templates);
