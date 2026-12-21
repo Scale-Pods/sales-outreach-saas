@@ -56,7 +56,15 @@ export async function checkConnection(conn: WhatsAppConnectionRow): Promise<{ ok
         await saveTemplates(conn.workspace_id, conn.id, live.templates);
 
         const account = await fetchWabaPaymentStatus({ wabaId: conn.waba_id, accessToken: token }).catch(() => null);
-        if (account && !account.error) patch.payment = { ...(conn.payment || {}), ...account };
+        if (account && !account.error) {
+            // a person's "I've added it" stands until Meta's own reading confirms or the account changes
+            const manual = (conn.payment as any)?.verification_method === "manual_confirm" && !account.has_payment_method;
+            patch.payment = {
+                ...(conn.payment || {}),
+                ...account,
+                ...(manual ? { has_payment_method: true, verification_method: "manual_confirm", manually_confirmed_at: (conn.payment as any).manually_confirmed_at } : {}),
+            };
+        }
     } catch (e: any) {
         issue = issue || "meta_error";
         patch.last_error = `Couldn't check the number with Meta: ${String(e?.message || "unknown error").slice(0, 300)}`;

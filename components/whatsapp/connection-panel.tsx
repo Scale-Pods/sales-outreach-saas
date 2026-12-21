@@ -27,7 +27,7 @@ type Connection = {
     checked_at: string | null;
     is_default?: boolean;
 };
-type Config = { app_id: string; config_id: string; graph_version: string; is_configured: boolean; platform_line_configured: boolean };
+type Config = { app_id: string; config_id: string; graph_version: string; is_configured: boolean; platform_line_configured: boolean; mm_api_signup?: boolean };
 type TemplateRow = {
     id: string;
     name: string;
@@ -266,7 +266,7 @@ export function WhatsAppConnectionPanel() {
                     void finish({ code, ...ids });
                 }, 600);
             },
-            { config_id: config.config_id, response_type: "code", override_default_response_type: true, extras: { version: "v4", setup: {} } },
+            { config_id: config.config_id, response_type: "code", override_default_response_type: true, extras: { version: "v4", setup: {}, ...(config.mm_api_signup ? { features: [{ name: "marketing_messages_lite" }] } : {}) } },
         );
     };
 
@@ -281,7 +281,17 @@ export function WhatsAppConnectionPanel() {
         }
     };
 
-    const numberAction = async (c: Connection, action: "check" | "repair" | "default") => {
+    const numberAction = async (c: Connection, action: NumberAction) => {
+        if (action === "payment_added") {
+            try {
+                await api("/api/integrations/whatsapp", { method: "POST", body: JSON.stringify({ id: c.id, action }) });
+                toast("Payment method marked as added", { description: "The app keeps checking with Meta in the background." });
+                await load();
+            } catch (e: any) {
+                toast("Couldn't save that", { description: e.message, tone: "error" });
+            }
+            return;
+        }
         if (action === "default") {
             try {
                 await api("/api/integrations/whatsapp", { method: "POST", body: JSON.stringify({ id: c.id, action }) });
@@ -355,9 +365,10 @@ export function WhatsAppConnectionPanel() {
     );
 }
 
-function ConnectedNumber({ c, several, onDisconnect, onAction }: { c: Connection; several?: boolean; onDisconnect: () => void; onAction: (a: "check" | "repair" | "default") => Promise<void> }) {
+type NumberAction = "check" | "repair" | "default" | "payment_added";
+function ConnectedNumber({ c, several, onDisconnect, onAction }: { c: Connection; several?: boolean; onDisconnect: () => void; onAction: (a: NumberAction) => Promise<void> }) {
     const [busy, setBusy] = useState<string | null>(null);
-    const run = async (a: "check" | "repair" | "default") => {
+    const run = async (a: NumberAction) => {
         setBusy(a);
         await onAction(a).finally(() => setBusy(null));
     };
@@ -398,7 +409,7 @@ function ConnectedNumber({ c, several, onDisconnect, onAction }: { c: Connection
                 </div>
             </div>
             {c.last_error && <Callout tone="red" title="This number isn't fully set up">{c.last_error}</Callout>}
-            <AccountStatus c={c} onCheck={() => run("check")} checking={busy === "check"} />
+            <AccountStatus c={c} onCheck={() => run("check")} onConfirm={() => run("payment_added")} checking={busy === "check"} />
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard
                     label="Quality rating"
@@ -438,7 +449,27 @@ const VERIFY_LABEL: Record<string, { text: string; tone: "green" | "amber" | "re
     failed: { text: "Failed", tone: "red" },
 };
 
-function AccountStatus({ c, onCheck, checking }: { c: Connection; onCheck: () => void; checking: boolean }) {
+/**
+ * WhatsApp Manager in a pop-up window: Meta has no embeddable payment flow, so the business adds the
+ * card on Meta's own page. When the window closes, the payment status is checked with Meta.
+ */
+function openManager(url: string, onClosed?: () => void) {
+    const w = 1100;
+    const h = 820;
+    const left = Math.max(0, (window.screenX ?? 0) + (window.outerWidth - w) / 2);
+    const top = Math.max(0, (window.screenY ?? 0) + (window.outerHeight - h) / 2);
+    const popup = window.open(url, "whatsapp-manager", `width=${w},height=${h},left=${left},top=${top}`);
+    if (!popup) return void window.open(url, "_blank", "noopener"); // pop-ups blocked: a new tab instead
+    if (!onClosed) return;
+    const timer = window.setInterval(() => {
+        if (popup.closed) {
+            window.clearInterval(timer);
+            onClosed();
+        }
+    }, 1000);
+}
+
+function AccountStatus({ c, onCheck, onConfirm, checking }: { c: Connection; onCheck: () => void; onConfirm: () => void; checking: boolean }) {
     const p = (c.payment || {}) as Record<string, any>;
     const review = REVIEW_LABEL[String(p.account_review_status || "").toUpperCase()];
     const verify = VERIFY_LABEL[String(p.business_verification_status || "").toLowerCase()];
@@ -457,7 +488,15 @@ function AccountStatus({ c, onCheck, checking }: { c: Connection; onCheck: () =>
                 </div>
                 <div title="Meta charges the business directly for template conversations. Without a payment method, Meta won't deliver paid messages.">
                     <p className="text-[11.5px] text-fg-3">Payment method</p>
-                    <div className="mt-1">{hasPayment ? <Badge tone="green" dot>Added</Badge> : <Badge tone="amber" dot>Not found</Badge>}</div>
+                    <div className="mt-1">
+                        {hasPayment ? (
+                            <Badge tone="green" dot>
+                                {p.verification_method === "manual_confirm" ? "Added (you confirmed)" : "Added"}
+                            </Badge>
+                        ) : (
+                            <Badge tone="amber" dot>Not found</Badge>
+                        )}
+                    </div>
                 </div>
             </div>
             {!hasPayment && (
@@ -466,12 +505,17 @@ function AccountStatus({ c, onCheck, checking }: { c: Connection; onCheck: () =>
                 </p>
             )}
             <div className="mt-3 flex flex-wrap gap-2">
-                <Button size="sm" variant={hasPayment ? "ghost" : "primary"} icon={ExternalLink} onClick={() => window.open(manager, "_blank", "noopener")}>
+                <Button size="sm" variant={hasPayment ? "ghost" : "primary"} icon={ExternalLink} onClick={() => openManager(manager, hasPayment ? undefined : onCheck)}>
                     {hasPayment ? "WhatsApp Manager" : "Add payment method"}
                 </Button>
                 <Button size="sm" variant="ghost" icon={RefreshCw} loading={checking} onClick={onCheck}>
                     Check again
                 </Button>
+                {!hasPayment && (
+                    <Button size="sm" variant="ghost" icon={CheckCircle2} onClick={onConfirm} title="Meta's billing log can take a while to show a new card. Use this if you've added it.">
+                        I've added it
+                    </Button>
+                )}
             </div>
         </div>
     );

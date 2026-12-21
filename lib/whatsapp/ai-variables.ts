@@ -7,6 +7,7 @@
  */
 import { runRoutedAgentTurn, type ModelSelectionDecision } from "@/lib/email/ai-model-router";
 import { loadAiSetup, type WhatsAppAiSetup } from "./ai-reply";
+import { knowledgeFor } from "./knowledge";
 import { AI_VALUE_MAX, cleanValue, fillTemplate, leadFacts, parseParam, renderText, type LeadLike } from "./variables";
 
 export type StepValues = { ok: true; values: string[]; ai: number } | { ok: false; error: string; index: number };
@@ -23,14 +24,12 @@ function model(setup: WhatsAppAiSetup): ModelSelectionDecision {
     };
 }
 
-function systemPrompt(setup: WhatsAppAiSetup): string {
-    const faqs = (setup.kb.faqs ?? []).filter((f) => f?.question && f?.answer).slice(0, 25);
+function systemPrompt(setup: WhatsAppAiSetup, knowledge: string): string {
     return [
         `You write one short personalised line for a WhatsApp sales message sent by ${setup.company}.`,
         setup.config.persona ? `You write as ${setup.config.persona}.` : "",
         `Tone: ${setup.config.tone || "friendly and professional"}. Language: ${setup.config.language || "English"}.`,
-        setup.kb.companyBrief ? `About ${setup.company}:\n${setup.kb.companyBrief.slice(0, 4000)}` : "",
-        faqs.length ? `Facts you may use:\n${faqs.map((f) => `- ${f.question}: ${f.answer}`).join("\n").slice(0, 4000)}` : "",
+        knowledge ? `About ${setup.company} (from its knowledge base):\n${knowledge}` : "",
         setup.config.blockedTopics ? `Never mention: ${setup.config.blockedTopics}.` : "",
         "Rules:",
         "- Reply with only the text that replaces the placeholder. No quotes, no greeting or sign-off unless the template needs one there.",
@@ -66,11 +65,14 @@ export async function writeAiValue(input: {
             .join("\n")
             .slice(0, 3000) || "(none)"}`,
     ].join("\n\n");
+    // only the passages that fit this line and this lead, as the email Reply Agent does
+    const facts = Object.values(leadFacts(input.lead)).join(" ");
+    const knowledge = knowledgeFor(input.setup.kb, input.setup.files ?? [], { latest: input.instruction, history: facts }, 3000).text;
     try {
         const turn = await runRoutedAgentTurn({
             selection: model(input.setup),
             messages: [
-                { role: "system", content: systemPrompt(input.setup) },
+                { role: "system", content: systemPrompt(input.setup, knowledge) },
                 { role: "user", content: user },
             ],
             tools: [],

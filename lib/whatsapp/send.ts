@@ -60,19 +60,36 @@ export async function isPhoneOptedOut(workspaceId: string, contactE164: string):
  * A template with an image, video or document header needs that file on every send: attach the copy
  * kept when the template was built, through a link that works for an hour.
  */
-async function templateHeaderMedia(connectionId: string, name: string, language: string): Promise<Record<string, unknown> | null> {
+async function templateInfo(connectionId: string, name: string, language: string): Promise<{ header: Record<string, unknown> | null; category: string | null }> {
     const [t] = await db
-        .get<{ header_format?: string | null; header_media_path?: string | null }[]>(
+        .get<{ category?: string | null; header_format?: string | null; header_media_path?: string | null }[]>(
             `whatsapp_templates?connection_id=${eq(connectionId)}&name=${eq(name)}&language=${eq(language)}&select=*&limit=1`,
         )
         .catch(() => []);
+    const category = t?.category ? String(t.category).toUpperCase() : null;
     const format = String(t?.header_format || "").toUpperCase();
-    if (!t?.header_media_path || !["IMAGE", "VIDEO", "DOCUMENT"].includes(format)) return null;
+    if (!t?.header_media_path || !["IMAGE", "VIDEO", "DOCUMENT"].includes(format)) return { header: null, category };
     const link = await storage.signedUrl(MEDIA_BUCKET, t.header_media_path, 3600).catch(() => null);
-    if (!link) return null;
+    if (!link) return { header: null, category };
     const kind = format.toLowerCase();
-    return { type: kind, [kind]: { link, ...(kind === "document" ? { filename: t.header_media_path.split("/").pop() } : {}) } };
+    return { header: { type: kind, [kind]: { link, ...(kind === "document" ? { filename: t.header_media_path.split("/").pop() } : {}) } }, category };
 }
+
+/**
+ * Marketing templates go through Meta's Marketing Messages API (POST /{number}/marketing_messages).
+ * Meta stops marketing messages on Cloud API on 13 October 2027, and accounts created after 13 April
+ * 2027 can't send them on Cloud API at all (Meta, "Marketing Messages API for WhatsApp"). The payload
+ * is the same; with product_policy CLOUD_API_FALLBACK Meta itself falls back to Cloud API for a
+ * business that hasn't onboarded. If the endpoint refuses the call outright (our Meta app not onboarded
+ * to it yet), the message goes to /messages instead and the number skips the new endpoint for an hour.
+ * WHATSAPP_MM_API=off turns this off.
+ */
+const MM_SKIP_MS = 60 * 60_000;
+const mmSkipUntil = new Map<string, number>();
+const MM_REFUSED = new Set([1, 2, 3, 10, 100, 200, 131005, 131051]);
+/** Forgets which numbers the new endpoint refused (after onboarding, and in tests). */
+export const resetMarketingRoute = () => mmSkipUntil.clear();
+const mmEnabled = () => String(process.env.WHATSAPP_MM_API || "").toLowerCase() !== "off";
 
 export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsAppResult> {
     const digits = toWhatsAppDigits(input.to);
@@ -106,10 +123,13 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
     const sender = senderRes.sender;
 
     const payload: Record<string, unknown> = { messaging_product: "whatsapp", recipient_type: "individual", to: digits };
+    let marketing = false;
     if (input.template) {
         const params = (input.template.bodyParams ?? []).map((t) => ({ type: "text", text: String(t ?? "").slice(0, 1000) || "-" }));
         const components: Record<string, unknown>[] = [];
-        const header = sender.connection ? await templateHeaderMedia(sender.connection.id, input.template.name, input.template.language || "en") : null;
+        const info = sender.connection ? await templateInfo(sender.connection.id, input.template.name, input.template.language || "en") : { header: null, category: null };
+        const header = info.header;
+        marketing = info.category === "MARKETING";
         if (header) components.push({ type: "header", parameters: [header] });
         if (params.length) components.push({ type: "body", parameters: params });
         payload.type = "template";
@@ -126,12 +146,34 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
     let wamid: string | null = null;
     let error: string | null = null;
     let metaCode: number | null = null;
-    try {
-        const res = await graph<{ messages?: { id?: string }[] }>(`${encodeURIComponent(sender.phoneNumberId)}/messages`, sender.token, { method: "POST", body: payload });
-        wamid = res.messages?.[0]?.id ?? null;
-    } catch (e) {
-        error = e instanceof MetaApiError ? e.message : "Could not reach Meta.";
-        metaCode = e instanceof MetaApiError && typeof e.code === "number" ? e.code : null;
+    let route: "cloud_api" | "mm_api" = "cloud_api";
+    const number = encodeURIComponent(sender.phoneNumberId);
+    if (marketing && mmEnabled() && !sender.isFallback && (mmSkipUntil.get(sender.phoneNumberId) ?? 0) < Date.now()) {
+        try {
+            const res = await graph<{ messages?: { id?: string }[] }>(`${number}/marketing_messages`, sender.token, {
+                method: "POST",
+                body: { ...payload, product_policy: "CLOUD_API_FALLBACK" },
+            });
+            wamid = res.messages?.[0]?.id ?? null;
+            route = "mm_api";
+        } catch (e) {
+            const code = e instanceof MetaApiError && typeof e.code === "number" ? e.code : null;
+            if (!(e instanceof MetaApiError) || (code !== null && !MM_REFUSED.has(code)) || (code === null && e.status < 400)) {
+                // a real answer about this message (opted out, not on WhatsApp...): don't send it twice
+                error = e instanceof MetaApiError ? e.message : "Could not reach Meta.";
+                metaCode = code;
+                route = "mm_api";
+            } else mmSkipUntil.set(sender.phoneNumberId, Date.now() + MM_SKIP_MS);
+        }
+    }
+    if (route === "cloud_api") {
+        try {
+            const res = await graph<{ messages?: { id?: string }[] }>(`${number}/messages`, sender.token, { method: "POST", body: payload });
+            wamid = res.messages?.[0]?.id ?? null;
+        } catch (e) {
+            error = e instanceof MetaApiError ? e.message : "Could not reach Meta.";
+            metaCode = e instanceof MetaApiError && typeof e.code === "number" ? e.code : null;
+        }
     }
 
     const row = {
@@ -155,6 +197,7 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
         meta: {
             ...(input.meta ?? {}),
             phone_number_id: sender.phoneNumberId,
+            ...(input.template ? { route } : {}),
             ...(input.template ? { template: input.template.name } : {}),
             ...(error ? { error_code: metaCode, failure_category: describeFailure(metaCode, error).category } : {}),
         },
