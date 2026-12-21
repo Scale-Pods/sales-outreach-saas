@@ -365,8 +365,31 @@ export function TemplateBuilder({
                     </Field>
 
                     <div className="flex flex-col-reverse gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between" style={{ borderColor: "var(--line)" }}>
-                        <span className="text-[12px] text-fg-3">{errors.length ? `${errors.length} thing${errors.length === 1 ? "" : "s"} to fix before submitting` : "Ready to submit"}</span>
-                        <Button variant="primary" icon={Send} loading={busy === "submit"} disabled={busy !== ""} onClick={submit}>
+                        <span className="min-w-0 text-[12px] text-fg-3">
+                            {errors.length ? (
+                                <>
+                                    <span className="font-medium text-danger">
+                                        {errors.length} thing{errors.length === 1 ? "" : "s"} to fix before you can submit:
+                                    </span>{" "}
+                                    {errors[0].message}
+                                    {!touched && errors.length > 1 && (
+                                        <button type="button" className="ml-1 underline" onClick={() => setTouched(true)}>
+                                            Show all
+                                        </button>
+                                    )}
+                                </>
+                            ) : (
+                                "Ready to submit"
+                            )}
+                        </span>
+                        <Button
+                            variant="primary"
+                            icon={Send}
+                            loading={busy === "submit"}
+                            disabled={busy !== "" || errors.length > 0}
+                            title={errors.length ? "Fix the items marked in red first" : undefined}
+                            onClick={submit}
+                        >
                             {busy === "submit" ? "Sending to Meta…" : "Submit for review"}
                         </Button>
                     </div>

@@ -11,7 +11,9 @@
  *   3. templates waiting for Meta's review are re-read every 5 minutes. Meta always sends template
  *      status webhooks to the app's default callback (the HR app's); overrides can't move them
  *      (Meta, "Webhook overrides"), so asking Meta is the only way the sales app learns of a decision.
+ *   4. AI replies a trigger delayed go out once due (lib/whatsapp/ai-drafts.ts).
  */
+import { sendDueDrafts } from "./ai-drafts";
 import { db } from "@/lib/supabase/admin";
 import { connectionToken, type WhatsAppConnectionRow } from "./connections";
 import { saveTemplates } from "./connect";
@@ -76,6 +78,8 @@ export async function checkConnection(conn: WhatsAppConnectionRow): Promise<{ ok
 export async function runWhatsAppTick(opts: { deadlineMs?: number } = {}) {
     const deadline = opts.deadlineMs ?? Date.now() + 90_000;
     const campaigns = await runWhatsAppCampaignPass({ deadlineMs: deadline - 15_000 }).catch((e) => ({ error: String(e?.message || e) }));
+    // AI replies held back by a trigger's delay
+    const scheduled = await sendDueDrafts().catch((e) => ({ error: String(e?.message || e) }));
 
     const staleBefore = new Date(Date.now() - CHECK_EVERY_MS).toISOString();
     const conns = await db
@@ -90,7 +94,7 @@ export async function runWhatsAppTick(opts: { deadlineMs?: number } = {}) {
         checks[c.id] = r.ok ? "ok" : r.issue || "issue";
     }
     const pending = Date.now() < deadline ? await refreshPendingTemplates(deadline).catch((e) => ({ error: String(e?.message || e) })) : null;
-    return { campaigns, checks, pending };
+    return { campaigns, scheduled, checks, pending };
 }
 
 /** Re-reads templates still in Meta's review, at most every 5 minutes per number. */

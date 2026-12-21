@@ -4,12 +4,15 @@ import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { computeWhatsAppWindow } from "@/lib/whatsapp/inbound";
 import { toE164 } from "@/lib/whatsapp/meta";
 import { describeFailure } from "@/lib/whatsapp/failures";
-import { activeHold } from "@/lib/whatsapp/holds";
+import { activeHold, activeHolds } from "@/lib/whatsapp/holds";
+import { openDraftCounts, openDrafts } from "@/lib/whatsapp/ai-drafts";
+import { aiMode } from "@/lib/whatsapp/ai-reply";
 
 /**
  * WhatsApp conversations, one per contact.
  *   GET ?q=            → the latest conversations (who, last message, whether the 24-hour reply window is open)
- *   GET ?contact=+91…  → one conversation's messages, oldest first, plus the lead, window and opt-out state
+ *   GET ?contact=+91…  → one conversation's messages, oldest first, plus the lead, window and opt-out state,
+ *                        whether the AI or a person is handling it, AI replies waiting for approval and counts
  */
 export const dynamic = "force-dynamic";
 
@@ -38,11 +41,17 @@ export const GET = handle(async (req) => {
     if (contactParam) {
         const contact = toE164(contactParam);
         if (!contact) throw new HttpError(400, "That isn't a valid WhatsApp number.");
-        const [rows, blocked, lead, hold] = await Promise.all([
+        const [rows, blocked, lead, hold, drafts, mode, counts] = await Promise.all([
             db.get<Row[]>(`${base}&contact=${eq(contact)}&select=${COLS}&order=sent_at.desc&limit=300`),
             db.get<{ id: string }[]>(`global_blocklist?workspace_id=${eq(s.workspaceId)}&type=eq.phone&value=${eq(contact)}&resubscribed_at=is.null&select=id&limit=1`),
             db.get<any[]>(`leads?workspace_id=${eq(s.workspaceId)}&phone_e164=${eq(contact)}&select=*&limit=1`),
             activeHold(s.workspaceId, contact),
+            openDrafts(s.workspaceId, contact),
+            aiMode(s.workspaceId),
+            Promise.all([
+                db.count(`${base}&contact=${eq(contact)}&direction=eq.inbound`).catch(() => 0),
+                db.count(`${base}&contact=${eq(contact)}&direction=eq.outbound`).catch(() => 0),
+            ]),
         ]);
         const lastIn = rows.find((r) => r.direction === "inbound")?.sent_at ?? null;
         return {
@@ -51,11 +60,17 @@ export const GET = handle(async (req) => {
                 ? { id: lead[0].id, first_name: lead[0].first_name, last_name: lead[0].last_name, company: lead[0].company, job_title: lead[0].job_title, email: lead[0].email, whatsapp_status: lead[0].whatsapp_status ?? null }
                 : null,
             hold,
+            // "auto": the AI answers by itself; "approval": it drafts; "off": not set up. A hold means a person has it.
+            ai: { mode, paused: Boolean(hold) },
+            drafts,
+            stats: { inbound: counts[0], outbound: counts[1], total: counts[0] + counts[1] },
             opted_out: blocked.length > 0,
             window: computeWhatsAppWindow(lastIn),
             messages: rows.reverse().map(({ meta, ...r }) => ({
                 ...r,
                 ai: meta?.ai === true,
+                // who sent it: a person (their e-mail), the AI (approved by someone, or on its own), or a campaign
+                by: typeof meta?.sent_by === "string" ? meta.sent_by : typeof meta?.approved_by === "string" ? meta.approved_by : null,
                 failure: r.status === "failed" ? (({ reason, guidance, category }) => ({ reason, guidance, category }))(describeFailure((meta?.error_code as number) ?? null, r.error)) : null,
             })),
         };
@@ -99,6 +114,12 @@ export const GET = handle(async (req) => {
         if (r.direction === "outbound") answered.add(r.contact);
         else byContact.get(r.contact).unanswered++;
     }
-    for (const c of byContact.values()) c.window_open = computeWhatsAppWindow(c.last_inbound_at).windowOpen;
-    return { conversations: [...byContact.values()].slice(0, 200) };
+    const list = [...byContact.values()].slice(0, 200);
+    const [holds, drafts] = await Promise.all([activeHolds(s.workspaceId, list.map((c) => c.contact)), openDraftCounts(s.workspaceId)]);
+    for (const c of list) {
+        c.window_open = computeWhatsAppWindow(c.last_inbound_at).windowOpen;
+        c.paused = holds.has(c.contact);
+        c.drafts = drafts.get(c.contact) ?? 0;
+    }
+    return { conversations: list };
 });

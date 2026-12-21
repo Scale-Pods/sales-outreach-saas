@@ -5,7 +5,7 @@ import { FaWhatsapp } from "react-icons/fa";
 import { SiMeta } from "react-icons/si";
 import { CheckCircle2, Circle, ExternalLink, Loader2, MessageSquareText, Plug, Plus, RefreshCw, Send, Unplug, Wrench, XCircle } from "lucide-react";
 import { TemplateBuilder } from "@/components/whatsapp/template-builder";
-import { Badge, Button, Callout, Card, EmptyState, Field, Input, ProviderTile, Select, StatCard, Textarea, fmtDate, toast } from "@/components/saas/ui";
+import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, ProviderTile, Select, StatCard, Textarea, fmtDate, toast } from "@/components/saas/ui";
 
 const ACCENT = "#10B981";
 
@@ -302,6 +302,12 @@ export function WhatsAppConnectionPanel() {
             }
             return;
         }
+        if (action === "recheck") {
+            // quiet check from the Meta step dialog: no toast, just fresh status
+            await api("/api/integrations/whatsapp", { method: "POST", body: JSON.stringify({ id: c.id, action: "check" }) }).catch(() => undefined);
+            await load();
+            return;
+        }
         if (action === "repair" && !confirm("Point this number's messages back at the sales app? If another ScalePods tool uses this number, it will stop getting its replies.")) return;
         try {
             const out = await api<{ ok: boolean; issue: string | null }>("/api/integrations/whatsapp", { method: "POST", body: JSON.stringify({ id: c.id, action }) });
@@ -365,7 +371,7 @@ export function WhatsAppConnectionPanel() {
     );
 }
 
-type NumberAction = "check" | "repair" | "default" | "payment_added";
+type NumberAction = "check" | "recheck" | "repair" | "default" | "payment_added";
 function ConnectedNumber({ c, several, onDisconnect, onAction }: { c: Connection; several?: boolean; onDisconnect: () => void; onAction: (a: NumberAction) => Promise<void> }) {
     const [busy, setBusy] = useState<string | null>(null);
     const run = async (a: NumberAction) => {
@@ -409,7 +415,7 @@ function ConnectedNumber({ c, several, onDisconnect, onAction }: { c: Connection
                 </div>
             </div>
             {c.last_error && <Callout tone="red" title="This number isn't fully set up">{c.last_error}</Callout>}
-            <AccountStatus c={c} onCheck={() => run("check")} onConfirm={() => run("payment_added")} checking={busy === "check"} />
+            <AccountStatus c={c} onCheck={() => run("check")} onRecheck={() => onAction("recheck")} onConfirm={() => run("payment_added")} checking={busy === "check"} />
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard
                     label="Quality rating"
@@ -449,46 +455,175 @@ const VERIFY_LABEL: Record<string, { text: string; tone: "green" | "amber" | "re
     failed: { text: "Failed", tone: "red" },
 };
 
+/** Meta's own pages for the two steps that can only be done there. Both come from the account's ids. */
+const metaUrl = (kind: "payment" | "verification", c: Connection) => {
+    const biz = String(c.business_id || (c.payment as any)?.business_id || "").replace(/\D/g, "");
+    const waba = (c.waba_id || "").replace(/\D/g, "");
+    const u =
+        kind === "payment"
+            ? new URL("https://business.facebook.com/latest/billing_hub/accounts")
+            : new URL("https://business.facebook.com/settings/security/");
+    if (biz) u.searchParams.set("business_id", biz);
+    if (kind === "payment" && waba) u.searchParams.set("asset_id", waba);
+    return u.toString();
+};
+
 /**
- * WhatsApp Manager in a pop-up window: Meta has no embeddable payment flow, so the business adds the
- * card on Meta's own page. When the window closes, the payment status is checked with Meta.
+ * Opens Meta's page in a pop-up. Meta's pages cut the link back to this window, so the app can't tell
+ * when the pop-up closes; the dialog checks with Meta every 20 seconds instead. Returns false when the
+ * browser blocked the pop-up.
  */
-function openManager(url: string, onClosed?: () => void) {
-    const w = 1100;
-    const h = 820;
+function openMetaPopup(url: string): boolean {
+    const w = Math.min(1100, window.screen.availWidth - 40);
+    const h = Math.min(820, window.screen.availHeight - 60);
     const left = Math.max(0, (window.screenX ?? 0) + (window.outerWidth - w) / 2);
     const top = Math.max(0, (window.screenY ?? 0) + (window.outerHeight - h) / 2);
-    const popup = window.open(url, "whatsapp-manager", `width=${w},height=${h},left=${left},top=${top}`);
-    if (!popup) return void window.open(url, "_blank", "noopener"); // pop-ups blocked: a new tab instead
-    if (!onClosed) return;
-    const timer = window.setInterval(() => {
-        if (popup.closed) {
-            window.clearInterval(timer);
-            onClosed();
-        }
-    }, 1000);
+    const popup = window.open(url, "_blank", `popup=yes,width=${w},height=${h},left=${left},top=${top}`);
+    return Boolean(popup);
 }
 
-function AccountStatus({ c, onCheck, onConfirm, checking }: { c: Connection; onCheck: () => void; onConfirm: () => void; checking: boolean }) {
+const STEPS: Record<"payment" | "verification", { title: string; intro: string; steps: string[]; note?: string }> = {
+    payment: {
+        title: "Add a payment method on Meta",
+        intro: "Meta bills the business directly for WhatsApp conversations, so the card goes on Meta's page, not here.",
+        steps: [
+            "Sign in with the Facebook account that manages this business.",
+            "In Billing & payments, pick this WhatsApp Business account.",
+            "Choose Add payment method, add the card and save.",
+            "Come back here. This window checks with Meta every 20 seconds.",
+        ],
+        note: "Payment configurations in WhatsApp Manager is something else: it's for taking payments from customers in India, so you don't need it here.",
+    },
+    verification: {
+        title: "Verify your business on Meta",
+        intro: "Business verification happens in Meta's Security Center. It raises your messaging limits and unlocks the display name check.",
+        steps: [
+            "Sign in with an admin of this business.",
+            "In Security Center, choose Start verification.",
+            "Enter the legal business name, address and phone, then upload the document Meta asks for.",
+            "Meta usually decides within a few working days. This page shows the result once Meta has it.",
+        ],
+    },
+};
+
+function MetaStepDialog({ kind, c, done, onRecheck, onConfirm, onClose }: { kind: "payment" | "verification"; c: Connection; done: boolean; onRecheck: () => Promise<void>; onConfirm?: () => void; onClose: () => void }) {
+    const url = metaUrl(kind, c);
+    const info = STEPS[kind];
+    const [blocked, setBlocked] = useState(false);
+    const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+    const [checking, setChecking] = useState(false);
+    const started = useRef(Date.now());
+    const recheck = useCallback(async () => {
+        setChecking(true);
+        await onRecheck().finally(() => {
+            setChecking(false);
+            setCheckedAt(new Date());
+        });
+    }, [onRecheck]);
+
+    useEffect(() => {
+        if (done) return;
+        const t = window.setInterval(() => {
+            if (Date.now() - started.current > 10 * 60_000) return window.clearInterval(t); // ten minutes, then "Check now"
+            if (!document.hidden) void recheck();
+        }, 20_000);
+        return () => window.clearInterval(t);
+    }, [done, recheck]);
+
+    return (
+        <Modal
+            open
+            onClose={onClose}
+            title={done ? (kind === "payment" ? "Payment method found" : "Business verified") : info.title}
+            description={done ? "Meta confirmed it. You can close this window." : info.intro}
+            footer={
+                <div className="flex flex-wrap justify-end gap-2">
+                    {!done && onConfirm && (
+                        <Button size="sm" variant="ghost" icon={CheckCircle2} onClick={onConfirm} title="Meta's billing log can take a while to show a new card.">
+                            I've added it
+                        </Button>
+                    )}
+                    {!done && (
+                        <Button size="sm" variant="ghost" icon={RefreshCw} loading={checking} onClick={() => void recheck()}>
+                            Check now
+                        </Button>
+                    )}
+                    <Button size="sm" variant={done ? "primary" : "secondary"} onClick={onClose}>
+                        {done ? "Done" : "Close"}
+                    </Button>
+                </div>
+            }
+        >
+            {done ? (
+                <p className="flex items-center gap-2 text-[13px] text-fg">
+                    <CheckCircle2 size={16} style={{ color: ACCENT }} /> All set on Meta.
+                </p>
+            ) : (
+                <div className="space-y-4">
+                    <ol className="list-decimal space-y-1.5 pl-5 text-[13px] text-fg-2">
+                        {info.steps.map((step) => (
+                            <li key={step}>{step}</li>
+                        ))}
+                    </ol>
+                    {info.note && <p className="text-[12px] text-fg-3">{info.note}</p>}
+                    {blocked && (
+                        <Callout tone="amber" title="Your browser blocked the pop-up">
+                            Allow pop-ups for this site, or open Meta's page in a new tab with the button below.
+                        </Callout>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button size="sm" variant="primary" icon={ExternalLink} onClick={() => setBlocked(!openMetaPopup(url))}>
+                            Open Meta's page
+                        </Button>
+                        <a href={url} target="_blank" rel="noopener noreferrer" className="text-[12.5px] underline text-fg-2">
+                            Open in a new tab instead
+                        </a>
+                    </div>
+                    <p className="flex items-center gap-2 text-[12px] text-fg-3">
+                        {checking ? <Loader2 size={13} className="animate-spin" /> : <Circle size={10} />}
+                        {checking ? "Checking with Meta…" : checkedAt ? `Last checked ${checkedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Not added yet.` : "Waiting for you to finish on Meta's page."}
+                    </p>
+                </div>
+            )}
+        </Modal>
+    );
+}
+
+function AccountStatus({ c, onCheck, onRecheck, onConfirm, checking }: { c: Connection; onCheck: () => void; onRecheck: () => Promise<void>; onConfirm: () => void; checking: boolean }) {
     const p = (c.payment || {}) as Record<string, any>;
     const review = REVIEW_LABEL[String(p.account_review_status || "").toUpperCase()];
-    const verify = VERIFY_LABEL[String(p.business_verification_status || "").toLowerCase()];
+    const verifyKey = String(p.business_verification_status || "").toLowerCase();
+    const verify = VERIFY_LABEL[verifyKey];
+    const verified = verifyKey === "verified";
     const hasPayment = p.has_payment_method === true;
-    const manager = typeof p.billing_hub_url === "string" && p.billing_hub_url.startsWith("https://business.facebook.com/") ? p.billing_hub_url : "https://business.facebook.com/wa/manage/home/";
+    const [dialog, setDialog] = useState<"payment" | "verification" | null>(null);
+    // the click opens Meta's page straight away (a pop-up needs the click), and the dialog guides the rest
+    const start = (kind: "payment" | "verification") => {
+        openMetaPopup(metaUrl(kind, c));
+        setDialog(kind);
+    };
     return (
         <div className="glass-inset rounded-xl p-4">
             <div className="grid gap-3 sm:grid-cols-3">
                 <div title={review?.help}>
                     <p className="text-[11.5px] text-fg-3">Account review</p>
                     <div className="mt-1">{review ? <Badge tone={review.tone} dot>{review.text}</Badge> : <span className="text-[13px] text-fg-3">Not read yet</span>}</div>
+                    {review?.text === "In review" && <p className="mt-1 text-[11.5px] text-fg-3">Meta reviews this on its own. Nothing to do.</p>}
                 </div>
-                <div title="Business verification is done in Meta Business Settings. It raises limits and is needed for a display name check.">
+                <div>
                     <p className="text-[11.5px] text-fg-3">Business verification</p>
-                    <div className="mt-1">{verify ? <Badge tone={verify.tone} dot>{verify.text}</Badge> : <span className="text-[13px] text-fg-3">Not read yet</span>}</div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                        {verify ? <Badge tone={verify.tone} dot>{verify.text}</Badge> : <span className="text-[13px] text-fg-3">Not read yet</span>}
+                        {!verified && (
+                            <button type="button" className="text-[12px] font-medium underline" style={{ color: ACCENT }} onClick={() => start("verification")}>
+                                {verifyKey === "pending" ? "View on Meta" : "Verify now"}
+                            </button>
+                        )}
+                    </div>
                 </div>
-                <div title="Meta charges the business directly for template conversations. Without a payment method, Meta won't deliver paid messages.">
+                <div>
                     <p className="text-[11.5px] text-fg-3">Payment method</p>
-                    <div className="mt-1">
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
                         {hasPayment ? (
                             <Badge tone="green" dot>
                                 {p.verification_method === "manual_confirm" ? "Added (you confirmed)" : "Added"}
@@ -501,22 +636,34 @@ function AccountStatus({ c, onCheck, onConfirm, checking }: { c: Connection; onC
             </div>
             {!hasPayment && (
                 <p className="mt-3 text-[12.5px] text-fg-2">
-                    Skipped it during setup? Add it any time in WhatsApp Manager: open it, choose <span className="font-medium text-fg">Add payment method</span>, then come back and check again.
+                    Skipped it during setup? You can add it any time. Meta won't deliver paid template messages until a card is on the account.
                 </p>
             )}
             <div className="mt-3 flex flex-wrap gap-2">
-                <Button size="sm" variant={hasPayment ? "ghost" : "primary"} icon={ExternalLink} onClick={() => openManager(manager, hasPayment ? undefined : onCheck)}>
-                    {hasPayment ? "WhatsApp Manager" : "Add payment method"}
+                <Button size="sm" variant={hasPayment ? "ghost" : "primary"} icon={ExternalLink} onClick={() => (hasPayment ? openMetaPopup(metaUrl("payment", c)) : start("payment"))}>
+                    {hasPayment ? "Billing on Meta" : "Add payment method"}
                 </Button>
                 <Button size="sm" variant="ghost" icon={RefreshCw} loading={checking} onClick={onCheck}>
                     Check again
                 </Button>
-                {!hasPayment && (
-                    <Button size="sm" variant="ghost" icon={CheckCircle2} onClick={onConfirm} title="Meta's billing log can take a while to show a new card. Use this if you've added it.">
-                        I've added it
-                    </Button>
-                )}
             </div>
+            {dialog && (
+                <MetaStepDialog
+                    kind={dialog}
+                    c={c}
+                    done={dialog === "payment" ? hasPayment : verified}
+                    onRecheck={onRecheck}
+                    onConfirm={
+                        dialog === "payment"
+                            ? () => {
+                                  onConfirm();
+                                  setDialog(null);
+                              }
+                            : undefined
+                    }
+                    onClose={() => setDialog(null)}
+                />
+            )}
         </div>
     );
 }
