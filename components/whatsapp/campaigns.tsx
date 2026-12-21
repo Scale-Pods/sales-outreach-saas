@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FaWhatsapp } from "react-icons/fa";
-import { Pause, Pencil, Play, Plus, RefreshCw, Send, Trash2, TriangleAlert, UserPlus, X } from "lucide-react";
+import { Info, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Send, Trash2, TriangleAlert, Upload, UserPlus, X } from "lucide-react";
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, Page, PageHeader, Select, ToggleRow, fmtDate, toast } from "@/components/saas/ui";
 
 /**
@@ -31,6 +31,7 @@ type Campaign = {
     send_window_end: string;
     stop_on_reply: boolean;
     created_at: string;
+    problem: { last_error: string | null; failure_category: string } | null;
     steps: { step_order: number; delay_days: number; delay_hours: number; whatsapp_template: string; whatsapp_language: string; whatsapp_params: string[] }[];
     counts: Counts;
 };
@@ -67,6 +68,7 @@ export function WhatsAppCampaigns() {
     const [error, setError] = useState<string | null>(null);
     const [editing, setEditing] = useState<Draft | null>(null);
     const [adding, setAdding] = useState<Campaign | null>(null);
+    const [failedOf, setFailedOf] = useState<Campaign | null>(null);
 
     const load = useCallback(() => {
         api<{ configured: boolean; message?: string; campaigns: Campaign[] }>("/api/whatsapp/campaigns")
@@ -127,6 +129,9 @@ export function WhatsAppCampaigns() {
                     <>
                         <Button variant="ghost" icon={RefreshCw} onClick={load}>
                             Refresh
+                        </Button>
+                        <Button variant="secondary" icon={Upload} href="/dashboard/email?tab=leads">
+                            <span title="Leads are shared by every channel. A CSV or sheet with only a phone column works for WhatsApp.">Import leads</span>
                         </Button>
                         <Button variant="primary" icon={Plus} disabled={data?.configured === false} onClick={() => setEditing(blank())}>
                             New campaign
@@ -190,6 +195,11 @@ export function WhatsAppCampaigns() {
                                     )}
                                 </div>
                             </div>
+                            {c.problem && (
+                                <Callout tone="amber" title="Paused by itself">
+                                    {c.problem.last_error} Fix it, then press Resume.
+                                </Callout>
+                            )}
                             <div className="mt-3 grid grid-cols-3 gap-2 text-center md:grid-cols-6">
                                 {[
                                     ["Leads", c.counts.total],
@@ -198,12 +208,19 @@ export function WhatsAppCampaigns() {
                                     ["Replied", c.counts.replied],
                                     ["Opted out", c.counts.unsubscribed],
                                     ["Failed", c.counts.failed],
-                                ].map(([label, n]) => (
-                                    <div key={label} className="glass-inset rounded-xl px-2 py-2">
-                                        <p className="text-[15px] font-semibold text-fg">{n}</p>
-                                        <p className="text-[11px] text-fg-3">{label}</p>
-                                    </div>
-                                ))}
+                                ].map(([label, n]) =>
+                                    label === "Failed" && Number(n) > 0 ? (
+                                        <button key={label} type="button" className="glass-inset rounded-xl px-2 py-2 text-danger" title="See why and retry" onClick={() => setFailedOf(c)}>
+                                            <p className="text-[15px] font-semibold">{n}</p>
+                                            <p className="text-[11px] underline">Failed · review</p>
+                                        </button>
+                                    ) : (
+                                        <div key={label} className="glass-inset rounded-xl px-2 py-2">
+                                            <p className="text-[15px] font-semibold text-fg">{n}</p>
+                                            <p className="text-[11px] text-fg-3">{label}</p>
+                                        </div>
+                                    ),
+                                )}
                             </div>
                         </Card>
                     ))}
@@ -211,6 +228,7 @@ export function WhatsAppCampaigns() {
             )}
 
             {editing && <CampaignForm draft={editing} templates={templates} onClose={() => setEditing(null)} onSaved={() => (setEditing(null), load())} />}
+            {failedOf && <FailedLeads campaign={failedOf} onClose={() => (setFailedOf(null), load())} />}
             {adding && <AddLeads campaign={adding} onClose={() => setAdding(null)} onDone={() => (setAdding(null), load())} />}
         </Page>
     );
@@ -397,6 +415,140 @@ function AddLeads({ campaign, onClose, onDone }: { campaign: Campaign; onClose: 
                 />
             </Field>
             {campaign.status === "active" && <p className="mt-3 text-[12px] text-fg-3">The campaign is running, so new leads get the first step at its next sending time.</p>}
+        </Modal>
+    );
+}
+
+type FailedItem = {
+    id: string;
+    name: string | null;
+    company: string | null;
+    phone: string | null;
+    step: number;
+    category: string;
+    reason: string;
+    guidance: string;
+    suggested_retry_hours: number | null;
+    can_retry: boolean;
+    failed_at: string;
+};
+const CATEGORY_LABEL: Record<string, string> = {
+    not_on_whatsapp: "Not on WhatsApp",
+    marketing_opt_out: "Opted out",
+    marketing_limit: "Held by Meta (too many business messages)",
+    rate_limit: "Sending too fast",
+    window_closed: "24-hour window closed",
+    template: "Template problem",
+    account: "Number or account problem",
+    billing: "Meta billing",
+    temporary: "WhatsApp briefly down",
+    invalid: "Bad number or message",
+    handoff: "Stopped by a person",
+    unknown: "Other",
+};
+const WAITS = [
+    { h: 1, label: "In 1 hour" },
+    { h: 6, label: "In 6 hours" },
+    { h: 24, label: "In 1 day" },
+    { h: 72, label: "In 3 days" },
+    { h: 168, label: "In 7 days" },
+];
+
+/** Why leads failed, what to do, and retrying the ones a retry can help, after a chosen wait. */
+function FailedLeads({ campaign, onClose }: { campaign: Campaign; onClose: () => void }) {
+    const [data, setData] = useState<{ items: FailedItem[]; by_category: Record<string, number> } | null>(null);
+    const [kind, setKind] = useState<string>("");
+    const [wait, setWait] = useState<number | null>(null);
+    const [busy, setBusy] = useState(false);
+    const load = useCallback(() => {
+        api<{ items: FailedItem[]; by_category: Record<string, number> }>(`/api/whatsapp/campaigns/${campaign.id}/failed`)
+            .then(setData)
+            .catch((e: Error) => toast("Couldn't load failed leads", { description: e.message, tone: "error" }));
+    }, [campaign.id]);
+    useEffect(load, [load]);
+
+    const kinds = Object.entries(data?.by_category ?? {}).sort((a, b) => b[1] - a[1]);
+    const shown = (data?.items ?? []).filter((i) => !kind || i.category === kind);
+    const sample = shown[0];
+    const suggested = shown.find((i) => i.suggested_retry_hours !== null)?.suggested_retry_hours ?? 24;
+    const hours = wait ?? suggested;
+    const retryable = shown.filter((i) => i.can_retry);
+
+    const retry = async () => {
+        setBusy(true);
+        try {
+            const out = await api<{ retried: number; skipped: number }>(`/api/whatsapp/campaigns/${campaign.id}/failed`, {
+                method: "POST",
+                body: JSON.stringify(kind ? { category: kind, after_hours: hours } : { ids: retryable.map((i) => i.id), after_hours: hours }),
+            });
+            toast(`${out.retried} lead${out.retried === 1 ? "" : "s"} will be retried`, { description: out.skipped ? `${out.skipped} can't be retried.` : undefined });
+            load();
+        } catch (e: any) {
+            toast("Couldn't retry", { description: e.message, tone: "error" });
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <Modal open onClose={onClose} width={760} title={`Failed leads · ${campaign.name}`} description="Hover a reason to see what it means. Leads not on WhatsApp, opted out or stopped by a person are never retried.">
+            {data === null ? (
+                <p className="py-6 text-center text-[12.5px] text-fg-3">Loading…</p>
+            ) : !data.items.length ? (
+                <EmptyState icon={Info} title="No failed leads" description="Everything that could be sent went out." />
+            ) : (
+                <div className="space-y-3">
+                    <div className="flex flex-wrap gap-1.5">
+                        <Button size="sm" variant={!kind ? "primary" : "ghost"} onClick={() => (setKind(""), setWait(null))}>
+                            All ({data.items.length})
+                        </Button>
+                        {kinds.map(([k, n]) => (
+                            <Button key={k} size="sm" variant={kind === k ? "primary" : "ghost"} onClick={() => (setKind(k), setWait(null))}>
+                                {CATEGORY_LABEL[k] ?? k} ({n})
+                            </Button>
+                        ))}
+                    </div>
+                    {kind && sample && (
+                        <Callout tone={sample.can_retry ? "blue" : "amber"} title={sample.reason}>
+                            {sample.guidance}
+                        </Callout>
+                    )}
+                    <div className="max-h-[42vh] divide-y overflow-y-auto" style={{ borderColor: "var(--line)" }}>
+                        {shown.map((i) => (
+                            <div key={i.id} className="flex items-start justify-between gap-3 py-2">
+                                <div className="min-w-0">
+                                    <p className="truncate text-[13px] font-semibold text-fg">
+                                        {i.name || i.phone || "Lead"}
+                                        <span className="font-normal text-fg-3">
+                                            {i.company ? ` · ${i.company}` : ""} · step {i.step}
+                                        </span>
+                                    </p>
+                                    <p className="flex items-center gap-1 text-[12px] text-fg-3" title={i.guidance}>
+                                        <Info size={12} className="shrink-0" /> {i.reason}
+                                    </p>
+                                </div>
+                                <Badge tone={i.can_retry ? "amber" : "slate"}>{CATEGORY_LABEL[i.category] ?? i.category}</Badge>
+                            </div>
+                        ))}
+                    </div>
+                    {retryable.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 border-t pt-3" style={{ borderColor: "var(--line)" }}>
+                            <Select
+                                className="w-[170px]"
+                                value={String(hours)}
+                                onChange={(e) => setWait(Number(e.target.value))}
+                                options={WAITS.map((w) => ({ value: String(w.h), label: `${w.label}${w.h === suggested ? " (suggested)" : ""}` }))}
+                            />
+                            <Button size="sm" variant="primary" icon={RotateCcw} loading={busy} onClick={retry}>
+                                Retry {retryable.length} lead{retryable.length === 1 ? "" : "s"}
+                            </Button>
+                            <span className="text-[11.5px] text-fg-3" title="Retrying sooner than Meta suggests usually fails the same way and can lower your number's quality.">
+                                The suggested wait follows Meta's guidance for this failure.
+                            </span>
+                        </div>
+                    )}
+                </div>
+            )}
         </Modal>
     );
 }

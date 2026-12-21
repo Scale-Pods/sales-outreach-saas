@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { db, eq } from "@/lib/supabase/admin";
-import { metaConfig, verifyMetaSignature } from "@/lib/whatsapp/meta";
+import { metaConfig, redactSecrets, verifyMetaSignature } from "@/lib/whatsapp/meta";
 import { connectionByPhoneNumberId } from "@/lib/whatsapp/connections";
 import { parseInboundWhatsAppMessage } from "@/lib/whatsapp/inbound";
-import { sendWhatsApp } from "@/lib/whatsapp/send";
+import { markLeadWhatsAppStatus, sendWhatsApp } from "@/lib/whatsapp/send";
 import { maybeAutoReply } from "@/lib/whatsapp/ai-reply";
+import { describeFailure } from "@/lib/whatsapp/failures";
+import { failurePatch, updateEnrolment } from "@/lib/whatsapp/campaigns";
 import { defer } from "@/lib/whatsapp/defer";
+import { notifyWhatsAppReply } from "@/lib/whatsapp/notify";
 
 /**
  * Meta WhatsApp webhook for numbers connected in the sales app.
@@ -70,17 +73,32 @@ async function handleMessagesChange(val: any) {
         const wamid = String(st?.id || "");
         const next = STATUS_MAP[String(st?.status || "")];
         if (!wamid || !next) continue;
-        const rows = await db.get<{ id: string; status: string; meta: any }[]>(
-            `channel_messages?workspace_id=${eq(conn.workspace_id)}&channel=eq.whatsapp&provider_message_id=${eq(wamid)}&select=id,status,meta&limit=1`,
+        const rows = await db.get<{ id: string; status: string; meta: any; campaign_lead_id: string | null; contact: string | null }[]>(
+            `channel_messages?workspace_id=${eq(conn.workspace_id)}&channel=eq.whatsapp&provider_message_id=${eq(wamid)}&select=id,status,meta,campaign_lead_id,contact&limit=1`,
         );
         const row = rows[0];
         if (!row || (STATUS_RANK[row.status] ?? 0) >= (STATUS_RANK[next] ?? 0)) continue;
         const errors = Array.isArray(st.errors) ? st.errors : [];
+        const metaCode = typeof errors[0]?.code === "number" ? errors[0].code : null;
+        const info = next === "failed" ? describeFailure(metaCode, String(errors[0]?.error_data?.details || errors[0]?.message || errors[0]?.title || "")) : null;
         await db.update(`channel_messages?id=${eq(row.id)}`, {
             status: next,
-            ...(next === "failed" ? { error: String(errors[0]?.title || errors[0]?.message || "Failed at Meta").slice(0, 500) } : {}),
-            meta: { ...(row.meta || {}), ...(st.pricing ? { pricing: st.pricing } : {}), ...(errors.length ? { errors } : {}) },
+            ...(info ? { error: info.reason.slice(0, 500) } : {}),
+            meta: {
+                ...(row.meta || {}),
+                ...(st.pricing ? { pricing: st.pricing } : {}),
+                ...(errors.length ? { errors: errors.map((e: any) => ({ code: e?.code, title: redactSecrets(e?.title), message: redactSecrets(e?.message) })) } : {}),
+                ...(info ? { error_code: info.code, failure_category: info.category } : {}),
+            },
         });
+        if (row.contact && (next === "delivered" || next === "read")) {
+            await markLeadWhatsAppStatus(conn.workspace_id, row.contact, "reachable").catch(() => undefined);
+        }
+        if (info && row.contact) {
+            if (info.stopLead) await markLeadWhatsAppStatus(conn.workspace_id, row.contact, info.category).catch(() => undefined);
+            // a campaign step that failed after Meta accepted it: retry the same step later, or mark the lead failed
+            if (row.campaign_lead_id) await campaignStepFailed(row.campaign_lead_id, Number(row.meta?.step_order) || null, info);
+        }
     }
 
     const names = new Map<string, string>();
@@ -188,6 +206,16 @@ async function handleInbound(
         }
     }
 
+    // e-mail alert for a positive, keyword-matched or (if chosen) any reply, after Meta has its answer
+    if (msg.bodyText) {
+        const messageId = inserted[0].id;
+        const text = msg.bodyText;
+        const name = profileName || [lead?.first_name, lead?.last_name].filter(Boolean).join(" ") || null;
+        defer(() =>
+            notifyWhatsAppReply({ workspaceId, messageId, contact, name, text, campaignId }).catch((e) => console.error("[webhooks/whatsapp] reply alert failed:", e?.message)),
+        );
+    }
+
     // AI reply, in the app, after Meta has its answer
     if (msg.messageType === "text" && msg.bodyText) {
         const text = msg.bodyText;
@@ -195,6 +223,13 @@ async function handleInbound(
             maybeAutoReply(workspaceId, contact, text, lead?.id ?? null).catch((e) => console.error("[webhooks/whatsapp] AI reply failed:", e?.message)),
         );
     }
+}
+
+async function campaignStepFailed(campaignLeadId: string, stepOrder: number | null, info: ReturnType<typeof describeFailure>) {
+    const [en] = await db.get<{ id: string; status: string; current_step_order: number; retry_count?: number | null }[]>(`campaign_leads?id=${eq(campaignLeadId)}&select=*&limit=1`);
+    if (!en || !["sent", "pending", "queued"].includes(en.status)) return; // replied, unsubscribed or already failed: leave it
+    const step = stepOrder ?? Math.max(1, en.current_step_order - 1);
+    await updateEnrolment(`id=${eq(en.id)}`, failurePatch(info, { ...en, current_step_order: step }));
 }
 
 async function handleTemplateStatus(wabaId: string, val: any) {

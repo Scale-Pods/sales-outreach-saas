@@ -7,6 +7,17 @@ import { db, eq } from "@/lib/supabase/admin";
 import { computeWhatsAppWindow, type WhatsAppWindowStatus } from "./inbound";
 import { graph, MetaApiError, redactSecrets, toE164, toWhatsAppDigits } from "./meta";
 import { resolveSender } from "./connections";
+import { describeFailure, type FailureCategory } from "./failures";
+
+/** Remembers what Meta told us about a lead's number, so campaigns stop trying a number that can't get messages. */
+export async function markLeadWhatsAppStatus(workspaceId: string, contactE164: string, category: FailureCategory | "reachable") {
+    const status =
+        category === "reachable" ? "reachable" : category === "not_on_whatsapp" ? "not_on_whatsapp" : category === "marketing_opt_out" ? "marketing_opt_out" : category === "invalid" ? "invalid" : null;
+    if (!status) return;
+    const filter = `leads?workspace_id=${eq(workspaceId)}&phone_e164=${eq(contactE164)}`;
+    // "reachable" never overwrites a stronger signal set earlier
+    await db.update(status === "reachable" ? `${filter}&whatsapp_status=is.null` : filter, { whatsapp_status: status, whatsapp_status_at: new Date().toISOString() });
+}
 
 export type SendWhatsAppInput = {
     workspaceId: string;
@@ -25,7 +36,7 @@ export type SendWhatsAppInput = {
 
 export type SendWhatsAppResult =
     | { ok: true; wamid: string | null; fallbackUsed: boolean; messageId: string | null }
-    | { ok: false; status: number; code: string; error: string; window?: WhatsAppWindowStatus };
+    | { ok: false; status: number; code: string; error: string; window?: WhatsAppWindowStatus; metaCode?: number | null };
 
 /** Last message the contact sent us, for the 24-hour window. */
 export async function lastInboundAt(workspaceId: string, contactE164: string): Promise<string | null> {
@@ -89,11 +100,13 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
 
     let wamid: string | null = null;
     let error: string | null = null;
+    let metaCode: number | null = null;
     try {
         const res = await graph<{ messages?: { id?: string }[] }>(`${encodeURIComponent(sender.phoneNumberId)}/messages`, sender.token, { method: "POST", body: payload });
         wamid = res.messages?.[0]?.id ?? null;
     } catch (e) {
         error = e instanceof MetaApiError ? e.message : "Could not reach Meta.";
+        metaCode = e instanceof MetaApiError && typeof e.code === "number" ? e.code : null;
     }
 
     const row = {
@@ -114,13 +127,22 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
         message_type: input.template ? "template" : "text",
         connection_id: sender.connection?.id ?? null,
         fallback_used: sender.isFallback,
-        meta: { ...(input.meta ?? {}), phone_number_id: sender.phoneNumberId, ...(input.template ? { template: input.template.name } : {}) },
+        meta: {
+            ...(input.meta ?? {}),
+            phone_number_id: sender.phoneNumberId,
+            ...(input.template ? { template: input.template.name } : {}),
+            ...(error ? { error_code: metaCode, failure_category: describeFailure(metaCode, error).category } : {}),
+        },
     };
     const inserted = await db.insert<{ id: string }[]>("channel_messages", row).catch((e) => {
         console.error("[whatsapp/send] log failed:", redactSecrets(e?.message));
         return [] as { id: string }[];
     });
 
-    if (error) return { ok: false, status: 502, code: "meta_error", error };
+    if (error) {
+        const info = describeFailure(metaCode, error);
+        if (info.stopLead) await markLeadWhatsAppStatus(input.workspaceId, contact, info.category).catch(() => undefined);
+        return { ok: false, status: 502, code: "meta_error", error, metaCode };
+    }
     return { ok: true, wamid, fallbackUsed: sender.isFallback, messageId: inserted[0]?.id ?? null };
 }

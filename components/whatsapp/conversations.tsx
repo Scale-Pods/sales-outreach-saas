@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FaWhatsapp } from "react-icons/fa";
-import { Bot, Check, CheckCheck, Clock, MessageSquare, RefreshCw, Search, Send, ShieldOff, Sparkles, TriangleAlert } from "lucide-react";
+import { Bot, Check, CheckCheck, Clock, Hand, Info, MessageSquare, PlayCircle, RefreshCw, Search, Send, ShieldOff, Sparkles, TriangleAlert } from "lucide-react";
 import { Badge, Button, Callout, Card, EmptyState, Input, Page, PageHeader, Select, Textarea, cx, fmtDate, toast } from "@/components/saas/ui";
 
 /**
@@ -32,10 +32,12 @@ type Message = {
     error: string | null;
     campaign_id: string | null;
     ai: boolean;
+    failure: { reason: string; guidance: string; category: string } | null;
 };
 type Thread = {
     contact: string;
-    lead: { id: string; first_name: string | null; last_name: string | null; company: string | null; job_title: string | null; email: string | null } | null;
+    lead: { id: string; first_name: string | null; last_name: string | null; company: string | null; job_title: string | null; email: string | null; whatsapp_status: string | null } | null;
+    hold: { until: string | null; reason: string | null; created_at: string } | null;
     opted_out: boolean;
     window: { windowOpen: boolean; windowExpiresAt: string | null; remainingMs: number };
     messages: Message[];
@@ -199,6 +201,16 @@ function ThreadView({ contact, onBack, onChanged }: { contact: string; onBack: (
                         {t?.lead?.job_title ? ` · ${t.lead.job_title}` : ""}
                     </p>
                 </div>
+                {t && (
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Handoff contact={contact} hold={t.hold} onChange={load} />
+                        {t.lead?.whatsapp_status === "not_on_whatsapp" && (
+                            <Badge tone="red" dot>
+                                <span title="Meta returned error 131026 for this number. Campaigns skip it.">Not on WhatsApp</span>
+                            </Badge>
+                        )}
+                    </div>
+                )}
                 {t &&
                     (t.opted_out ? (
                         <Badge tone="red" dot>Opted out</Badge>
@@ -256,7 +268,16 @@ function Bubble({ m }: { m: Message }) {
                     {out && m.status !== "failed" && <Tick size={12} style={{ color: m.status === "read" || m.status === "replied" ? "#3B82F6" : undefined }} />}
                     {out && m.status === "failed" && <span className="text-danger">Not delivered</span>}
                 </p>
-                {m.error && <p className="mt-1 text-[11.5px] text-danger">{m.error}</p>}
+                {m.failure ? (
+                    <p className="mt-1 flex items-start gap-1 text-[11.5px] text-danger" title={m.failure.guidance}>
+                        <Info size={12} className="mt-[2px] shrink-0" />
+                        <span>
+                            {m.failure.reason} <span className="text-fg-3">{m.failure.guidance}</span>
+                        </span>
+                    </p>
+                ) : (
+                    m.error && <p className="mt-1 text-[11.5px] text-danger">{m.error}</p>
+                )}
             </div>
         </div>
     );
@@ -367,5 +388,72 @@ function TemplateComposer({ contact, lead, onSent }: { contact: string; lead: Th
                 Send template
             </Button>
         </div>
+    );
+}
+
+const HOLD_DAYS = [1, 2, 3, 7, 14, 30];
+
+/**
+ * Take over a conversation: campaign steps and AI replies stop for that many days, or for good.
+ * You can keep chatting from here while it's paused.
+ */
+function Handoff({ contact, hold, onChange }: { contact: string; hold: Thread["hold"]; onChange: () => void }) {
+    const [busy, setBusy] = useState(false);
+    const run = async (fn: () => Promise<unknown>, done: string) => {
+        setBusy(true);
+        try {
+            await fn();
+            toast(done);
+            onChange();
+        } catch (e: any) {
+            toast("Couldn't change the handoff", { description: e.message, tone: "error" });
+        } finally {
+            setBusy(false);
+        }
+    };
+    const pause = (choice: string) => {
+        if (!choice) return;
+        let days: number | null;
+        if (choice === "forever") days = null;
+        else if (choice === "custom") {
+            const n = Number(prompt("Pause outreach for how many days? (1 to 365)", "5"));
+            if (!Number.isInteger(n) || n < 1 || n > 365) return toast("Enter a whole number of days from 1 to 365", { tone: "error" });
+            days = n;
+        } else days = Number(choice);
+        run(
+            () => api("/api/whatsapp/holds", { method: "POST", body: JSON.stringify({ contact, days }) }),
+            days === null ? "Outreach stopped for this contact" : `Outreach paused for ${days} day${days === 1 ? "" : "s"}`,
+        );
+    };
+    if (hold) {
+        return (
+            <>
+                <Badge tone="amber" dot>
+                    <span title="Campaign steps and AI replies are paused for this contact. You can still write to them here.">
+                        {hold.until ? `You're handling this · until ${fmtDate(hold.until)}` : "You're handling this · outreach stopped"}
+                    </span>
+                </Badge>
+                <Button size="sm" variant="ghost" icon={PlayCircle} loading={busy} onClick={() => run(() => api(`/api/whatsapp/holds?contact=${encodeURIComponent(contact)}`, { method: "DELETE" }), "Outreach resumed")}>
+                    Resume outreach
+                </Button>
+            </>
+        );
+    }
+    return (
+        <span className="inline-flex items-center gap-1" title="Pause campaign messages and AI replies to this contact while you handle the conversation yourself.">
+            <Hand size={14} className="text-fg-3" />
+            <Select
+                className="w-[170px]"
+                value=""
+                disabled={busy}
+                onChange={(e) => pause(e.target.value)}
+                options={[
+                    { value: "", label: "Take over…" },
+                    ...HOLD_DAYS.map((d) => ({ value: String(d), label: `Pause ${d} day${d === 1 ? "" : "s"}` })),
+                    { value: "custom", label: "Pause for custom days" },
+                    { value: "forever", label: "Stop outreach for good" },
+                ]}
+            />
+        </span>
     );
 }

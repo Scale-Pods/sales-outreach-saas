@@ -7,7 +7,7 @@
  * do (Settings) and empty states.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight, BookOpen, Bot, Mail, CheckCircle2, Circle, Clock, Inbox, MailOpen, MessageSquare, RefreshCw, Reply, Search, Send, Settings2, TriangleAlert } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
@@ -85,7 +85,7 @@ function SoonBanner({ channel }: { channel: ChannelKey }) {
     );
 }
 
-export function ChannelOverview({ channel }: { channel: ChannelKey }) {
+export function ChannelOverview({ channel, top }: { channel: ChannelKey; top?: ReactNode }) {
     const m = META[channel];
     const [d, setD] = useState<Overview | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -129,6 +129,7 @@ export function ChannelOverview({ channel }: { channel: ChannelKey }) {
                 }
             />
             <SoonBanner channel={channel} />
+            {top}
             {error && <Callout tone="red" icon={TriangleAlert} title="Could not load">{error}</Callout>}
             {d && !d.configured && <Callout tone="amber" title="One database step left">Run supabase/migrations/shared/20261203_channel_messages.sql in Supabase to store {m.label} messages for your workspace.</Callout>}
 

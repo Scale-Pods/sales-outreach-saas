@@ -26,6 +26,17 @@ export const GET = handle(async () => {
     }
     if (!campaigns.length) return { configured: true, campaigns: [] };
     const ids = campaigns.map((c) => c.id);
+    // why a campaign paused itself (a problem with the number, billing or a template)
+    const problems = await Promise.all(
+        ids.map((id) =>
+            db
+                .get<{ last_error: string | null; failure_category: string }[]>(
+                    `campaign_leads?campaign_id=${eq(id)}&failure_category=in.(account,billing,template)&status=neq.failed&select=last_error,failure_category&order=updated_at.desc&limit=1`,
+                )
+                .then((r) => r[0] ?? null)
+                .catch(() => null),
+        ),
+    );
     const [steps, counts] = await Promise.all([
         db.get<any[]>(
             `campaign_steps?campaign_id=in.(${ids.map(encodeURIComponent).join(",")})&select=campaign_id,step_order,delay_days,delay_hours,whatsapp_template,whatsapp_language,whatsapp_params&order=step_order.asc`,
@@ -34,7 +45,12 @@ export const GET = handle(async () => {
     ]);
     return {
         configured: true,
-        campaigns: campaigns.map((c) => ({ ...c, steps: steps.filter((st) => st.campaign_id === c.id), counts: counts[c.id] })),
+        campaigns: campaigns.map((c, i) => ({
+            ...c,
+            steps: steps.filter((st) => st.campaign_id === c.id),
+            counts: counts[c.id],
+            problem: c.status === "paused" && problems[i] ? problems[i] : null,
+        })),
     };
 });
 
