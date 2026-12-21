@@ -2,7 +2,7 @@ import { z } from "zod";
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
-import { activeConnection, decryptSecret } from "@/lib/whatsapp/connections";
+import { activeConnectionWithToken } from "@/lib/whatsapp/connections";
 import { saveTemplates } from "@/lib/whatsapp/connect";
 import {
     SALES_TEMPLATE_PREFIX,
@@ -22,10 +22,9 @@ import {
 export const dynamic = "force-dynamic";
 
 async function connWithToken(workspaceId: string) {
-    const conn = await activeConnection(workspaceId);
-    const token = conn ? decryptSecret(conn.access_token_encrypted) : null;
-    if (!conn || !token) throw new HttpError(409, "Connect a WhatsApp number first.");
-    return { conn, token };
+    const found = await activeConnectionWithToken(workspaceId);
+    if (!found) throw new HttpError(409, "Connect a WhatsApp number first, or connect it again if its login can't be read.");
+    return found;
 }
 
 const list = (workspaceId: string) =>

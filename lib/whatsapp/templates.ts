@@ -3,6 +3,21 @@
  * Ported from the HR app (scalepods-hr-saas apps/web/src/lib/whatsapp-templates.ts) with a sales catalog;
  * only templates whose names start with `sales_` are treated as this app's.
  */
+import { redactSecrets } from "./meta";
+
+/** Meta's paging links carry access_token in the query; the token is sent in the header instead. */
+function stripTokenFromUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const u = new URL(url);
+    if (u.hostname !== "graph.facebook.com") return undefined;
+    u.searchParams.delete("access_token");
+    return u.toString();
+  } catch {
+    return undefined;
+  }
+}
+
 export type WhatsAppTemplateStatus =
   | "APPROVED"
   | "PENDING"
@@ -161,7 +176,7 @@ async function fetchMetaTemplatesForWaba(
 
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
-      throw new Error(`Meta message_templates GET failed (${res.status}): ${errText}`);
+      throw new Error(`Meta message_templates GET failed (${res.status}): ${redactSecrets(errText).slice(0, 300)}`);
     }
 
     const json = (await res.json()) as {
@@ -173,7 +188,8 @@ async function fetchMetaTemplatesForWaba(
         map.set(item.name, item);
       }
     }
-    nextUrl = json.paging?.next;
+    // Meta puts the access token in paging.next; drop it and keep sending it in the header only
+    nextUrl = stripTokenFromUrl(json.paging?.next);
   }
 
   return map;
@@ -213,7 +229,7 @@ async function fetchFallbackTemplateOverrides(
   try {
     return await fetchMetaTemplatesForWaba(fallbackWabaId, systemToken, graphVersion);
   } catch (err) {
-    console.warn("[whatsapp-templates] Unable to load fallback WABA templates:", err);
+    console.warn("[whatsapp-templates] Unable to load fallback WABA templates:", redactSecrets(err instanceof Error ? err.message : err));
     return new Map();
   }
 }
@@ -422,7 +438,7 @@ export async function provisionWhatsAppTemplates({
           status: "ERROR",
           category: def.category,
           is_custom: false,
-          error: `Meta (${createRes.status}): ${errBody.slice(0, 240)}`,
+          error: `Meta (${createRes.status}): ${redactSecrets(errBody).slice(0, 240)}`,
           updated_at: now,
         };
       }
@@ -433,7 +449,7 @@ export async function provisionWhatsAppTemplates({
         status: "ERROR",
         category: def.category,
         is_custom: false,
-        error: err instanceof Error ? err.message : "Failed to create template",
+        error: err instanceof Error ? redactSecrets(err.message) : "Failed to create template",
         updated_at: now,
       };
     }
@@ -554,7 +570,7 @@ export async function createCustomWhatsAppTemplate({
 
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
-    throw new Error(`Meta (${res.status}): ${errText.slice(0, 300)}`);
+    throw new Error(`Meta (${res.status}): ${redactSecrets(errText).slice(0, 300)}`);
   }
 
   const created = (await res.json()) as { id?: string; status?: string };

@@ -75,6 +75,10 @@ The sales app uses the same Meta app as the HR app. Copy the values from Aqib's 
 | `WHATSAPP_WEBHOOK_BASE_URL` | Optional | Public base address for the webhook (`<base>/api/webhooks/whatsapp`). Defaults to `NEXT_PUBLIC_APP_URL`, then the request's address. | Your app's address. |
 | `WHATSAPP_DEFAULT_2FA_PIN` | Optional | Two-step PIN used to register a number. Without it a random PIN is made per number and stored encrypted. | Choose 6 digits. |
 
+WhatsApp runs entirely in the app; no n8n. Incoming messages, delivery statuses, opt-outs and AI replies are handled by `app/api/webhooks/whatsapp` and `lib/whatsapp/*`. AI replies use `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (already set for email AI).
+
+Each customer's Meta token and registration PIN are stored only encrypted (AES-256-GCM with `ENCRYPTION_KEY`), decrypted on the server for the one Meta call that needs them, and never logged or returned to the browser. Everything in this table stays server-side except the two `NEXT_PUBLIC_` ids, which are public by design.
+
 Also add the sales app's domain to the Meta app (App domains, allowed domains for the JavaScript SDK, Embedded Signup configuration). Each number connected in the sales app gets its own webhook address pointing here; the Meta app's main webhook stays with the HR app.
 
 ## Notifications (sent through n8n with Gmail)

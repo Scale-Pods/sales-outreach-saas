@@ -28,9 +28,21 @@ export function metaConfig() {
     };
 }
 
+/**
+ * Removes anything that looks like a credential from text that may be stored or logged: access_token /
+ * client_secret / code query values, bearer headers, Meta tokens (EAA…), and our own ciphertext.
+ */
+export function redactSecrets(text: unknown): string {
+    return String(text ?? "")
+        .replace(/([?&](?:access_token|client_secret|code|appsecret_proof|input_token)=)[^&\s"']+/gi, "$1[redacted]")
+        .replace(/(bearer\s+)[A-Za-z0-9._\-]+/gi, "$1[redacted]")
+        .replace(/\bEAA[A-Za-z0-9]{20,}\b/g, "[redacted]")
+        .replace(/enc:gcm:[0-9a-f:]+/gi, "[redacted]");
+}
+
 export class MetaApiError extends Error {
     constructor(public status: number, message: string, public code?: number) {
-        super(message);
+        super(redactSecrets(message));
     }
 }
 

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Bot, ChevronDown, Clock, FlaskConical, GripVertical, Plus, ShieldCheck, Sparkles, Trash2, Wand2, Zap } from "lucide-react";
 import { Badge, Button, Card, Field, Input, SaveBar, NumberInput, Select, Slider, Textarea, Toggle, ToggleRow, cx, toast } from "./ui";
 import { useDraft, uid } from "@/lib/saas/store";
+import { matchReplyTrigger } from "@/lib/saas/reply-triggers";
 import { AI_PROVIDERS, INTENTS, TRIGGER_ACTIONS, defaultAiConfig } from "@/lib/saas/channels";
 import type { AiConfig, Channel, ReplyTrigger } from "@/lib/saas/channels";
 
@@ -13,7 +14,9 @@ const TIMEZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Qatar", "Europe/London", 
 
 export function AiPrompts({ channel, accent }: { channel: Channel; accent: string }) {
     const { draft, set, save, reset, dirty } = useDraft<AiConfig>(`${channel}.ai`, defaultAiConfig(channel));
-    const provider = AI_PROVIDERS.find((p) => p.value === draft.provider) ?? AI_PROVIDERS[0];
+    // WhatsApp replies run in the app on ScalePods' OpenAI or Anthropic keys (lib/whatsapp/ai-reply.ts)
+    const providers = channel === "whatsapp" ? AI_PROVIDERS.filter((p) => p.value === "openai" || p.value === "anthropic") : AI_PROVIDERS;
+    const provider = providers.find((p) => p.value === draft.provider) ?? providers[0];
 
     const updateTrigger = (id: string, p: Partial<ReplyTrigger>) => set({ triggers: draft.triggers.map((t) => (t.id === id ? { ...t, ...p } : t)) });
 
@@ -57,16 +60,21 @@ export function AiPrompts({ channel, accent }: { channel: Channel; accent: strin
                 </Card>
 
                 <div className="space-y-5">
-                    <Card title="Model" description="LLM used to classify and write replies." icon={Sparkles} accent="#8B5CF6">
+                    <Card
+                        title="Model"
+                        description={channel === "whatsapp" ? "WhatsApp replies are written by ScalePods' AI: Anthropic uses Claude Haiku, OpenAI uses its fast model." : "LLM used to classify and write replies."}
+                        icon={Sparkles}
+                        accent="#8B5CF6"
+                    >
                         <div className="space-y-4">
                             <Field label="Provider">
                                 <Select
                                     value={draft.provider}
                                     onChange={(e) => {
-                                        const p = AI_PROVIDERS.find((x) => x.value === e.target.value)!;
+                                        const p = providers.find((x) => x.value === e.target.value)!;
                                         set({ provider: p.value, model: p.models[0] });
                                     }}
-                                    options={AI_PROVIDERS.map((p) => ({ value: p.value, label: p.label }))}
+                                    options={providers.map((p) => ({ value: p.value, label: p.label }))}
                                 />
                             </Field>
                             <Field label="Model">
@@ -83,8 +91,15 @@ export function AiPrompts({ channel, accent }: { channel: Channel; accent: strin
 
                     <Card title="Guardrails" icon={ShieldCheck} accent="#10B981">
                         <div className="-my-3 divide-y" style={{ borderColor: "var(--line)" }}>
-                            <ToggleRow title="Approve first replies" description="A human approves the first AI reply in every new thread." checked={draft.requireApprovalFirst} onChange={(v) => set({ requireApprovalFirst: v })} />
-                            <ToggleRow title="Business hours only" description="Queue replies outside working hours." checked={draft.businessHoursOnly} onChange={(v) => set({ businessHoursOnly: v })} />
+                            <ToggleRow
+                                title={channel === "whatsapp" ? "Approve AI replies" : "Approve first replies"}
+                                description={
+                                    channel === "whatsapp"
+                                        ? "On: the AI writes replies for you to send from Messages. Off: it replies by itself when a trigger set to AI auto-reply or Send booking link matches."
+                                        : "A human approves the first AI reply in every new thread."
+                                }
+                                checked={draft.requireApprovalFirst} onChange={(v) => set({ requireApprovalFirst: v })} />
+                            <ToggleRow title="Business hours only" description={channel === "whatsapp" ? "Outside these hours the AI doesn't reply by itself." : "Queue replies outside working hours."} checked={draft.businessHoursOnly} onChange={(v) => set({ businessHoursOnly: v })} />
                         </div>
                         {draft.businessHoursOnly && (
                             <div className="mt-4 grid grid-cols-2 gap-3">
@@ -217,39 +232,10 @@ function TriggerRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyT
     );
 }
 
-/* Lightweight local classifier so users can sanity-check their trigger order before n8n is connected. */
-const INTENT_HINTS: Record<string, string[]> = {
-    unsubscribe: ["unsubscribe", "stop", "remove me", "opt out", "don't contact"],
-    ooo: ["out of office", "on leave", "vacation", "auto-reply", "back on"],
-    meeting: ["call", "meeting", "demo", "schedule", "calendar", "slot", "available"],
-    pricing: ["price", "pricing", "cost", "quote", "how much", "budget", "plan"],
-    not_interested: ["not interested", "no thanks", "no thank you", "not a fit"],
-    not_now: ["later", "next quarter", "next month", "not now", "busy right now"],
-    objection: ["already use", "too expensive", "competitor", "not sure", "concern"],
-    wrong_person: ["wrong person", "not the right", "reach out to", "contact my colleague"],
-    question: ["how does", "can you", "does it", "what is", "?"],
-    interested: ["interested", "sounds good", "tell me more", "yes", "great"],
-};
-
-function classify(text: string, triggers: ReplyTrigger[]) {
-    const lower = text.toLowerCase();
-    for (const t of triggers) {
-        if (!t.enabled) continue;
-        if (t.intent === "any") return t;
-        if (t.intent === "keyword") {
-            const kws = t.keywords.split(",").map((k) => k.trim().toLowerCase()).filter(Boolean);
-            if (kws.some((k) => lower.includes(k))) return t;
-            continue;
-        }
-        if ((INTENT_HINTS[t.intent] ?? []).some((k) => lower.includes(k))) return t;
-    }
-    return null;
-}
-
 function TestPlayground({ config, accent }: { config: AiConfig; accent: string }) {
     const [msg, setMsg] = useState("Hi, this sounds interesting. How much does the Growth plan cost and can we do a quick call next week?");
     const [ran, setRan] = useState(false);
-    const match = useMemo(() => (ran ? classify(msg, config.triggers) : null), [ran, msg, config.triggers]);
+    const match = useMemo(() => (ran ? matchReplyTrigger(msg, config.triggers) : null), [ran, msg, config.triggers]);
 
     return (
         <Card title="Test your triggers" description="Paste a sample inbound reply to see which trigger fires and the prompt that will be sent to the model." icon={FlaskConical} accent={accent}>
