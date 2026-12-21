@@ -5,17 +5,24 @@
  *      template updates to the shared app's main webhook, the HR app's, so they never arrive here),
  *      the number's quality rating and daily messaging tier, and check its messages still come to
  *      this app. A number whose webhook was moved is flagged for a person to reconnect; it isn't
- *      taken back automatically, since another ScalePods tool may have taken it on purpose.
+ *      taken back automatically, since another ScalePods tool may have taken it on purpose. The same
+ *      check re-reads the account's review, business verification and payment method, so a payment
+ *      method added later in WhatsApp Manager shows up without reconnecting.
+ *   3. templates waiting for Meta's review are re-read every 5 minutes. Meta always sends template
+ *      status webhooks to the app's default callback (the HR app's); overrides can't move them
+ *      (Meta, "Webhook overrides"), so asking Meta is the only way the sales app learns of a decision.
  */
 import { db } from "@/lib/supabase/admin";
 import { connectionToken, type WhatsAppConnectionRow } from "./connections";
 import { saveTemplates } from "./connect";
 import { getNumberWebhookOverride, graph, readMessagingLimit, salesWebhookUrl } from "./meta";
 import { fetchWabaTemplateStatuses } from "./templates";
+import { fetchWabaPaymentStatus } from "./payment";
 import { runWhatsAppCampaignPass } from "./campaigns";
 
 const CHECK_EVERY_MS = 60 * 60_000;
 const MAX_CHECKS_PER_TICK = 20;
+const PENDING_EVERY_MS = 5 * 60_000;
 
 export async function checkConnection(conn: WhatsAppConnectionRow): Promise<{ ok: boolean; issue?: string }> {
     const token = await connectionToken(conn);
@@ -47,6 +54,9 @@ export async function checkConnection(conn: WhatsAppConnectionRow): Promise<{ ok
 
         const live = await fetchWabaTemplateStatuses({ wabaId: conn.waba_id, accessToken: token });
         await saveTemplates(conn.workspace_id, conn.id, live.templates);
+
+        const account = await fetchWabaPaymentStatus({ wabaId: conn.waba_id, accessToken: token }).catch(() => null);
+        if (account && !account.error) patch.payment = { ...(conn.payment || {}), ...account };
     } catch (e: any) {
         issue = issue || "meta_error";
         patch.last_error = `Couldn't check the number with Meta: ${String(e?.message || "unknown error").slice(0, 300)}`;
@@ -71,5 +81,29 @@ export async function runWhatsAppTick(opts: { deadlineMs?: number } = {}) {
         const r = await checkConnection(c);
         checks[c.id] = r.ok ? "ok" : r.issue || "issue";
     }
-    return { campaigns, checks };
+    const pending = Date.now() < deadline ? await refreshPendingTemplates(deadline).catch((e) => ({ error: String(e?.message || e) })) : null;
+    return { campaigns, checks, pending };
+}
+
+/** Re-reads templates still in Meta's review, at most every 5 minutes per number. */
+export async function refreshPendingTemplates(deadline = Date.now() + 30_000) {
+    const before = new Date(Date.now() - PENDING_EVERY_MS).toISOString();
+    const rows = await db
+        .get<{ connection_id: string }[]>(`whatsapp_templates?status=in.(PENDING,IN_APPEAL)&synced_at=lt.${encodeURIComponent(before)}&select=connection_id&limit=200`)
+        .catch(() => [] as { connection_id: string }[]);
+    const ids = [...new Set(rows.map((r) => r.connection_id))].slice(0, MAX_CHECKS_PER_TICK);
+    if (!ids.length) return { checked: 0 };
+    const conns = await db.get<WhatsAppConnectionRow[]>(`whatsapp_connections?id=in.(${ids.map(encodeURIComponent).join(",")})&status=in.(active,error)&select=*`);
+    let checked = 0;
+    for (const conn of conns) {
+        if (Date.now() > deadline) break;
+        const token = await connectionToken(conn);
+        if (!token) continue;
+        const live = await fetchWabaTemplateStatuses({ wabaId: conn.waba_id, accessToken: token }).catch(() => null);
+        if (live) {
+            await saveTemplates(conn.workspace_id, conn.id, live.templates);
+            checked++;
+        }
+    }
+    return { checked };
 }

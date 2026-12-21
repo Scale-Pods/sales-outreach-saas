@@ -1,17 +1,30 @@
 import { HttpError, handle } from "@/lib/platform/api";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { activeConnectionWithToken } from "@/lib/whatsapp/connections";
-import { MEDIA_RULES, uploadHeaderMedia } from "@/lib/whatsapp/template-builder";
+import { MEDIA_RULES, finishMediaUpload, startMediaUpload, uploadHeaderMedia } from "@/lib/whatsapp/template-builder";
 
 /**
- * POST multipart { format: IMAGE | VIDEO | DOCUMENT, file } → the header sample for a new template:
- * Meta's review handle, plus the stored copy that sends will use. Owner or admin.
+ * Header sample for a new template. Owner or admin. Two ways in:
+ *   JSON { action: "start", format, type, size }        → { path, uploadUrl }: the browser PUTs the file
+ *                                                          straight to private storage (no size limit here)
+ *   JSON { action: "finish", format, path, filename }   → { handle, path, mime, filename } after Meta took it
+ *   multipart { format, file }                           → the same result in one request, small files only
  */
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess({ admin: true });
+    if ((req.headers.get("content-type") || "").includes("application/json")) {
+        const b = (await req.json().catch(() => ({}))) as { action?: string; format?: string; type?: string; size?: number; path?: string; filename?: string };
+        if (b.action === "start") return startMediaUpload({ workspaceId: s.workspaceId, format: String(b.format), mime: String(b.type), size: Number(b.size) });
+        if (b.action === "finish") {
+            const found = await activeConnectionWithToken(s.workspaceId);
+            if (!found) throw new HttpError(409, "Connect a WhatsApp number first.");
+            return finishMediaUpload({ workspaceId: s.workspaceId, token: found.token, format: String(b.format), path: String(b.path || ""), filename: b.filename });
+        }
+        throw new HttpError(400, "Unknown action.");
+    }
     const found = await activeConnectionWithToken(s.workspaceId);
     if (!found) throw new HttpError(409, "Connect a WhatsApp number first.");
     const form = await req.formData().catch(() => null);

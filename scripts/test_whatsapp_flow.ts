@@ -66,7 +66,16 @@ function uniqueClash(table: string, row: Row, except?: Row) {
     }
     return null;
 }
+const stored: Record<string, { bytes: Uint8Array; type: string }> = {};
 function rest(url: URL, init: RequestInit) {
+    if (url.pathname.startsWith("/storage/v1/object/upload/sign/")) {
+        const path = url.pathname.replace("/storage/v1/object/upload/sign/", "");
+        return new Response(JSON.stringify({ url: `/object/upload/sign/${path}?token=up` }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname.startsWith("/storage/v1/object/whatsapp-media/") && (init.method || "GET") === "GET") {
+        const hit = stored[url.pathname.replace("/storage/v1/object/whatsapp-media/", "")];
+        return hit ? new Response(new Blob([hit.bytes as BlobPart]), { status: 200, headers: { "content-type": hit.type } }) : new Response("{}", { status: 404 });
+    }
     if (url.pathname.startsWith("/storage/v1/object/sign/")) {
         const path = url.pathname.replace("/storage/v1/object/sign/", "");
         return new Response(JSON.stringify({ signedURL: `/object/sign/${path}?token=t` }), { status: 200, headers: { "content-type": "application/json" } });
@@ -144,6 +153,9 @@ async function meta(url: URL, init: RequestInit) {
     const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
     if (path === "oauth/access_token") return body?.code === "good-code" && body?.client_secret === "test-app-secret" ? ok({ access_token: "customer-token" }) : new Response(JSON.stringify({ error: { message: "Invalid code" } }), { status: 400 });
     const [id, edge] = path.split("/");
+    if (path === "app-1/uploads" && method === "POST") return ok({ id: "upload:SESSION1" });
+    if (path === "upload:SESSION1" && method === "POST") return String((init.headers as any)?.Authorization || "").startsWith("OAuth ") ? ok({ h: "4::handle" }) : new Response("{}", { status: 401 });
+    if (method === "GET" && !edge && url.searchParams.get("fields") === "primary_funding_id") return ok({ id, primary_funding_id: "FUND_1" });
     if (method === "GET" && !edge && url.searchParams.get("fields") === "webhook_configuration") {
         return ok({ webhook_configuration: { ...(numberWebhook[id] ? { phone_number: numberWebhook[id] } : {}), application: "https://hr.example.com/api/webhooks/whatsapp" }, id });
     }
@@ -487,6 +499,43 @@ async function main() {
     conn1.checked_at = null;
     await runWhatsAppTick();
     ok(conn1.status === "active" && !conn1.last_error, "once the webhook points here again the number is live");
+
+    ok(conn1.payment?.has_payment_method === true && /business\.facebook\.com\/wa\/manage\/home/.test(conn1.payment?.billing_hub_url), "the check re-reads the payment method and keeps the WhatsApp Manager link for adding one later");
+
+    // 12b. templates in Meta's review are re-read every 5 minutes (Meta never sends their webhooks here)
+    const { refreshPendingTemplates } = await import("../lib/whatsapp/tick");
+    const pend = T("whatsapp_templates").find((t) => t.connection_id === conn1.id && t.name === "sales_meeting_reminder_v1")!;
+    pend.status = "PENDING";
+    pend.synced_at = new Date(Date.now() - 6 * 60_000).toISOString();
+    for (const w of Object.values(wabaTemplates)) for (const x of w) if (x.name === "sales_meeting_reminder_v1") x.status = "APPROVED";
+    const pr = await refreshPendingTemplates();
+    ok(pr.checked >= 1 && pend.status === "APPROVED", "a template under review picks up Meta's approval within 5 minutes");
+    pend.synced_at = new Date().toISOString();
+    ok((await refreshPendingTemplates()).checked === 0, "nothing is re-read when no template is waiting");
+
+    // a template made in Meta's own manager with an image header: layout saved, and campaigns warn there's no file
+    const { checkConnection } = await import("../lib/whatsapp/tick");
+    (wabaTemplates[conn1.waba_id] ??= []).push({ id: "tpl-img", name: "sales_meta_image", language: "en", category: "MARKETING", status: "APPROVED", components: [{ type: "HEADER", format: "IMAGE" }, { type: "BODY", text: "Hi {{1}}, here is our new brochure for your team." }] });
+    await checkConnection(conn1 as any);
+    const metaImg = T("whatsapp_templates").find((t) => t.name === "sales_meta_image");
+    ok(metaImg?.header_format === "IMAGE" && Array.isArray(metaImg.components), "a template's layout is read back from Meta");
+    const imgProblems = await templateProblems(WS, [{ whatsapp_template: "sales_meta_image", whatsapp_language: "en" }]);
+    ok(imgProblems.length === 1 && /made outside this app/.test(imgProblems[0]), "a campaign can't start with a media template that has no file here");
+
+    // 12c. header media goes straight to storage, then to Meta for a review handle
+    const { startMediaUpload, finishMediaUpload } = await import("../lib/whatsapp/template-builder");
+    const up = await startMediaUpload({ workspaceId: WS, format: "IMAGE", mime: "image/png", size: 2048 });
+    ok(up.path.startsWith(`${WS}/`) && up.path.endsWith(".png") && /upload\/sign\/whatsapp-media/.test(up.uploadUrl), "the browser gets a one-time upload link inside its workspace folder");
+    let mediaRefused = "";
+    await startMediaUpload({ workspaceId: WS, format: "IMAGE", mime: "image/gif", size: 10 }).catch((e) => (mediaRefused = e.message));
+    ok(/JPG or PNG/.test(mediaRefused), "a GIF is mediaRefused before uploading");
+    await startMediaUpload({ workspaceId: WS, format: "VIDEO", mime: "video/mp4", size: 20 * 1024 * 1024 }).catch((e) => (mediaRefused = e.message));
+    ok(/too big/.test(mediaRefused), "a video over 16 MB is mediaRefused");
+    stored[up.path] = { bytes: new Uint8Array([137, 80, 78, 71]), type: "image/png" };
+    const fin = await finishMediaUpload({ workspaceId: WS, token: "customer-token", format: "IMAGE", path: up.path, filename: "banner.png" });
+    ok(fin.handle === "4::handle" && fin.mime === "image/png", "Meta returns the review handle for the stored file");
+    await finishMediaUpload({ workspaceId: WS, token: "customer-token", format: "IMAGE", path: `${WS2}/x.png` }).catch((e) => (mediaRefused = e.message));
+    ok(/isn't from this workspace/.test(mediaRefused), "a file from another workspace can't be used");
 
     // 13. failure handling: reasons, numbers not on WhatsApp, automatic retries
     const { describeFailure } = await import("../lib/whatsapp/failures");

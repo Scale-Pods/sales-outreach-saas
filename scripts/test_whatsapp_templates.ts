@@ -8,6 +8,7 @@ const ok = (c: boolean, n: string) => { c ? pass++ : (fail++, console.log("FAIL"
 const base: TemplateDraft = { name: "sales_intro", category: "MARKETING", language: "en", headerFormat: "NONE", body: "", samples: [], footer: "Reply STOP to opt out", buttons: [] };
 const errs = (p: Partial<TemplateDraft>) => checkTemplate({ ...base, ...p }).filter((i) => i.level === "error").map((i) => i.message);
 const warns = (p: Partial<TemplateDraft>) => checkTemplate({ ...base, ...p }).filter((i) => i.level === "warning").map((i) => i.message);
+const tips = (p: Partial<TemplateDraft>) => checkTemplate({ ...base, ...p }).filter((i) => i.level === "tip").map((i) => i.message);
 
 // autofill
 const a = autofillVariable("Hi {{", 5);
@@ -21,19 +22,26 @@ ok(renumberVariables("A {{3}} b {{1}} c {{3}}").text === "A {{1}} b {{2}} c {{1}
 // the user's rejected template
 ok(errs({ body: "Hi {{1}},\n{{2}}\n{{3}}", samples: ["Priya", "x", "y"] }).some((m) => /too many variables/.test(m)), "too many variables for length");
 ok(errs({ body: "{{1}} hello there friend, how are you today", samples: ["Priya"] }).some((m) => /start or end/.test(m)), "variable at start");
-ok(errs({ body: "Hello there friend, how are you today {{1}}.", samples: ["Priya"] }).some((m) => /start or end/.test(m)), "variable at end");
+ok(errs({ body: "Hello there friend, how are you today {{1}}", samples: ["Priya"] }).some((m) => /start or end/.test(m)), "variable at end");
+ok(warns({ body: "Hello there friend, how are you today {{1}}.", samples: ["Priya"] }).some((m) => /ends right after/.test(m)), "variable then only a full stop: warning, not a block");
 ok(errs({ body: "Hi {{1}}, see {{3}} for the rest of the details here.", samples: ["a", "b", "c"] }).some((m) => /Missing/.test(m)), "gap in numbering");
 ok(errs({ body: "Hi {{1}}, thanks for your time today, talk soon.", samples: [""] }).some((m) => /sample for \{\{1\}\}/.test(m)), "sample required");
 ok(errs({ body: "Hi {{1}}, thanks for your time today, talk soon.", samples: ["a\nb"] }).some((m) => /line breaks/.test(m)), "sample can't have newline");
 const good = { body: "Hi {{1}}, I noticed {{2}} and thought this could help your team this quarter.\n\nReply anytime and we'll be happy to help.", samples: ["Priya", "your new Pune office"] };
 ok(errs(good).length === 0, "inline template passes: " + errs(good).join(" | "));
-ok(warns({ body: "Hi {{1}},\nthanks for reading this note from our team.\n{{2}}\nReply anytime and we'll be happy to help you out.", samples: ["a", "b"] }).some((m) => /alone on its own line/.test(m)), "alone-on-line warning");
-ok(warns({ ...good, category: "UTILITY" }).length >= 0 && warns({ body: "Hi {{1}}, get 20% off our demo this week, it's a limited time deal.", samples: ["a"], category: "UTILITY" }).some((m) => /marketing/.test(m)), "utility promo warning");
-ok(warns({ ...good, footer: "" }).some((m) => /opt out/.test(m)), "marketing opt-out hint");
+// not Meta rules, so never flagged: a variable alone on a line, variables side by side
+const userStyle = { body: "Hi {{1}}, {{2}}, {{3}}\nThanks for reading this note from our team, reply anytime and we'll be happy to help you out this week.", samples: ["a", "b", "c"] };
+ok(errs(userStyle).length === 0 && warns(userStyle).length === 0, "the user's Hi {{1}}, {{2}}, {{3}} style passes: " + [...errs(userStyle), ...warns(userStyle)].join(" | "));
+ok(errs({ body: "Hi {{1}},\n{{2}}\n{{3}}\nReply anytime.", samples: ["a", "b", "c"] }).length === 0 && warns({ body: "Hi {{1}},\n{{2}}\n{{3}}\nReply anytime.", samples: ["a", "b", "c"] }).some((m) => /too many variables/.test(m)), "short template: length warning only");
+ok(errs({ body: "Hi {{1}} {{2}} {{3}} {{4}} ok", samples: ["a", "b", "c", "d"] }).some((m) => /more variables than words/.test(m)), "more variables than words is a block");
+ok(errs({ body: "Hi {1}}, welcome to our {{1}} team update.", samples: ["a"] }).some((m) => /braces/.test(m)), "stray braces blocked");
+ok(errs({ ...good, existing: [{ name: "sales_old", body: good.body, footer: base.footer }] }).some((m) => /already has this exact body/.test(m)), "duplicate of another template blocked");
+ok(tips({ body: "Hi {{1}}, get 20% off our demo this week, it's a limited time deal.", samples: ["a"], category: "UTILITY" }).some((m) => /marketing/.test(m)), "utility promo is a tip");
+ok(tips({ ...good, footer: "" }).some((m) => /opt out/.test(m)) && warns({ ...good, footer: "" }).length === 0, "marketing opt-out is a tip, not a warning");
 
 // header, footer, buttons
 ok(errs({ ...good, headerFormat: "IMAGE" }).some((m) => /Upload a sample image/.test(m)), "media header needs upload");
-ok(errs({ ...good, headerFormat: "TEXT", headerText: "Hi {{1}}" }).some((m) => /header without variables/.test(m)), "no header vars");
+ok(errs({ ...good, headerFormat: "TEXT", headerText: "Hi {{1}}" }).some((m) => /Header variables/.test(m)), "no header vars");
 ok(errs({ ...good, buttons: [{ type: "URL", text: "Site", url: "http://x.com" }] }).some((m) => /https/.test(m)), "url needs https");
 ok(errs({ ...good, buttons: [{ type: "PHONE_NUMBER", text: "Call", phone_number: "+919876543210" }, { type: "PHONE_NUMBER", text: "Call 2", phone_number: "+919876543211" }] }).some((m) => /Only 1 call/.test(m)), "one call button");
 

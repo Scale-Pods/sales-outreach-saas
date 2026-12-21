@@ -64,12 +64,17 @@ export async function replaceSteps(workspaceId: string, campaignId: string, step
 export async function templateProblems(workspaceId: string, steps: { whatsapp_template: string | null; whatsapp_language: string | null }[]): Promise<string[]> {
     const [conn] = await db.get<{ id: string }[]>(`whatsapp_connections?workspace_id=${eq(workspaceId)}&status=eq.active&select=id&limit=1`);
     if (!conn) return []; // ScalePods' shared line: its templates are managed by ScalePods
-    const rows = await db.get<{ name: string; language: string; status: string }[]>(`whatsapp_templates?connection_id=${eq(conn.id)}&select=name,language,status`);
+    const rows = await db.get<{ name: string; language: string; status: string; header_format?: string | null; header_media_path?: string | null }[]>(
+        `whatsapp_templates?connection_id=${eq(conn.id)}&select=*`,
+    );
     const problems: string[] = [];
     for (const s of steps) {
         const t = rows.find((r) => r.name === s.whatsapp_template && (r.language || "en") === (s.whatsapp_language || "en"));
         if (!t) problems.push(`${s.whatsapp_template} isn't on your WhatsApp number yet.`);
         else if (t.status !== "APPROVED") problems.push(`${s.whatsapp_template} is ${t.status.toLowerCase()} at Meta, not approved yet.`);
+        else if (["IMAGE", "VIDEO", "DOCUMENT"].includes(String(t.header_format || "").toUpperCase()) && !t.header_media_path) {
+            problems.push(`${s.whatsapp_template} has a ${String(t.header_format).toLowerCase()} header made outside this app, so there's no file to send with it. Build it again in the template builder.`);
+        }
     }
     return problems;
 }

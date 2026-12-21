@@ -27,7 +27,19 @@ type Connection = {
     checked_at: string | null;
 };
 type Config = { app_id: string; config_id: string; graph_version: string; is_configured: boolean; platform_line_configured: boolean };
-type TemplateRow = { id: string; name: string; language: string; category: string | null; status: string; rejected_reason: string | null; is_custom: boolean; body_text?: string | null; synced_at: string };
+type TemplateRow = {
+    id: string;
+    name: string;
+    language: string;
+    category: string | null;
+    status: string;
+    rejected_reason: string | null;
+    is_custom: boolean;
+    body_text?: string | null;
+    components?: Array<Record<string, any>> | null;
+    synced_at: string;
+};
+const footerOf = (t: TemplateRow) => String(t.components?.find((c) => String(c?.type).toUpperCase() === "FOOTER")?.text ?? "");
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
     const res = await fetch(url, { cache: "no-store", ...init, headers: { "Content-Type": "application/json", ...(init?.headers || {}) } });
@@ -339,11 +351,6 @@ function ConnectedNumber({ c, onDisconnect, onAction }: { c: Connection; onDisco
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                         <Badge tone={live ? "green" : "red"} dot>{live ? "Live" : "Needs attention"}</Badge>
-                        {c.payment?.billing_hub_url && (
-                            <Button variant="secondary" size="sm" icon={ExternalLink} onClick={() => window.open(String(c.payment.billing_hub_url), "_blank", "noopener")}>
-                                Meta billing
-                            </Button>
-                        )}
                         <Button variant="secondary" size="sm" icon={RefreshCw} loading={busy === "check"} disabled={!!busy} onClick={() => run("check")}>
                             Check now
                         </Button>
@@ -359,6 +366,7 @@ function ConnectedNumber({ c, onDisconnect, onAction }: { c: Connection; onDisco
                 </div>
             </div>
             {c.last_error && <Callout tone="red" title="This number isn't fully set up">{c.last_error}</Callout>}
+            <AccountStatus c={c} onCheck={() => run("check")} checking={busy === "check"} />
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard
                     label="Quality rating"
@@ -373,7 +381,65 @@ function ConnectedNumber({ c, onDisconnect, onAction }: { c: Connection; onDisco
                     icon={Send}
                 />
                 <StatCard label="Replies" value={c.webhook_url ? "Coming here" : "Not set"} hint="This number's webhook" icon={Plug} />
-                <StatCard label="Last checked" value={c.checked_at ? fmtDate(c.checked_at, true) : "—"} hint="Checked with Meta every hour" icon={FaWhatsapp} />
+                <StatCard label="Last checked" value={c.checked_at ? fmtDate(c.checked_at, true) : "—"} hint="Checked with Meta every hour; templates in review every 5 minutes" icon={FaWhatsapp} />
+            </div>
+        </div>
+    );
+}
+
+/**
+ * What Meta says about the business account: its review, the business verification and whether a
+ * payment method is on it. Meta has no API that adds a payment method; the business adds it in
+ * WhatsApp Manager ("Add payment method"), then "Check again" reads it back.
+ */
+const REVIEW_LABEL: Record<string, { text: string; tone: "green" | "amber" | "red" | "slate"; help: string }> = {
+    APPROVED: { text: "Approved", tone: "green", help: "Meta approved this WhatsApp Business account." },
+    PENDING: { text: "In review", tone: "amber", help: "Meta is still reviewing this account. Templates can wait until it's done." },
+    REJECTED: { text: "Rejected", tone: "red", help: "Meta rejected this account. Open WhatsApp Manager for the reason and to appeal." },
+};
+const VERIFY_LABEL: Record<string, { text: string; tone: "green" | "amber" | "red" | "slate" }> = {
+    verified: { text: "Verified", tone: "green" },
+    pending: { text: "Pending", tone: "amber" },
+    pending_submission: { text: "Not submitted", tone: "slate" },
+    not_verified: { text: "Not verified", tone: "slate" },
+    rejected: { text: "Rejected", tone: "red" },
+    failed: { text: "Failed", tone: "red" },
+};
+
+function AccountStatus({ c, onCheck, checking }: { c: Connection; onCheck: () => void; checking: boolean }) {
+    const p = (c.payment || {}) as Record<string, any>;
+    const review = REVIEW_LABEL[String(p.account_review_status || "").toUpperCase()];
+    const verify = VERIFY_LABEL[String(p.business_verification_status || "").toLowerCase()];
+    const hasPayment = p.has_payment_method === true;
+    const manager = typeof p.billing_hub_url === "string" && p.billing_hub_url.startsWith("https://business.facebook.com/") ? p.billing_hub_url : "https://business.facebook.com/wa/manage/home/";
+    return (
+        <div className="glass-inset rounded-xl p-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+                <div title={review?.help}>
+                    <p className="text-[11.5px] text-fg-3">Account review</p>
+                    <div className="mt-1">{review ? <Badge tone={review.tone} dot>{review.text}</Badge> : <span className="text-[13px] text-fg-3">Not read yet</span>}</div>
+                </div>
+                <div title="Business verification is done in Meta Business Settings. It raises limits and is needed for a display name check.">
+                    <p className="text-[11.5px] text-fg-3">Business verification</p>
+                    <div className="mt-1">{verify ? <Badge tone={verify.tone} dot>{verify.text}</Badge> : <span className="text-[13px] text-fg-3">Not read yet</span>}</div>
+                </div>
+                <div title="Meta charges the business directly for template conversations. Without a payment method, Meta won't deliver paid messages.">
+                    <p className="text-[11.5px] text-fg-3">Payment method</p>
+                    <div className="mt-1">{hasPayment ? <Badge tone="green" dot>Added</Badge> : <Badge tone="amber" dot>Not found</Badge>}</div>
+                </div>
+            </div>
+            {!hasPayment && (
+                <p className="mt-3 text-[12.5px] text-fg-2">
+                    Skipped it during setup? Add it any time in WhatsApp Manager: open it, choose <span className="font-medium text-fg">Add payment method</span>, then come back and check again.
+                </p>
+            )}
+            <div className="mt-3 flex flex-wrap gap-2">
+                <Button size="sm" variant={hasPayment ? "ghost" : "primary"} icon={ExternalLink} onClick={() => window.open(manager, "_blank", "noopener")}>
+                    {hasPayment ? "WhatsApp Manager" : "Add payment method"}
+                </Button>
+                <Button size="sm" variant="ghost" icon={RefreshCw} loading={checking} onClick={onCheck}>
+                    Check again
+                </Button>
             </div>
         </div>
     );
@@ -381,7 +447,25 @@ function ConnectedNumber({ c, onDisconnect, onAction }: { c: Connection; onDisco
 
 /* ───────────────────────── Templates ───────────────────────── */
 
-const STATUS_TONE: Record<string, "green" | "amber" | "red" | "slate"> = { APPROVED: "green", PENDING: "amber", REJECTED: "red", PAUSED: "red", DISABLED: "red" };
+const STATUS_TONE: Record<string, "green" | "amber" | "red" | "slate"> = { APPROVED: "green", PENDING: "amber", IN_APPEAL: "amber", REJECTED: "red", PAUSED: "red", DISABLED: "red" };
+const STATUS_TEXT: Record<string, { label: string; help: string }> = {
+    APPROVED: { label: "Approved", help: "Ready to use in campaigns." },
+    PENDING: { label: "In review", help: "Meta decides within 24 hours. This page checks with Meta every 5 minutes." },
+    IN_APPEAL: { label: "In appeal", help: "Meta is reviewing your appeal, usually within 24 hours." },
+    REJECTED: { label: "Rejected", help: "Fix the reason below and submit it again under a new name, or appeal in WhatsApp Manager." },
+    PAUSED: { label: "Paused", help: "Meta paused it after negative feedback from people who got it. It resumes on its own, or you can edit it." },
+    DISABLED: { label: "Disabled", help: "Meta disabled it after repeated negative feedback." },
+    MISSING: { label: "Not created", help: "This default template isn't on your number yet. Use Add default templates." },
+};
+// Meta's rejected_reason codes, in plain words
+const REJECT_TEXT: Record<string, string> = {
+    INVALID_FORMAT: "The format didn't meet Meta's rules, for example a variable at the start or end, or missing samples.",
+    TAG_CONTENT_MISMATCH: "The wording doesn't match the chosen category. Marketing wording usually needs the Marketing category.",
+    INCORRECT_CATEGORY: "Meta thinks the category is wrong for this wording.",
+    PROMOTIONAL: "Meta found promotional wording in a category that doesn't allow it.",
+    ABUSIVE_CONTENT: "Meta found content against its policies.",
+    SCAM: "Meta flagged it as possibly misleading.",
+};
 
 export function WhatsAppTemplatesPanel() {
     const [rows, setRows] = useState<TemplateRow[] | null>(null);
@@ -442,20 +526,31 @@ export function WhatsAppTemplatesPanel() {
                             <div key={t.id} className="glass-inset rounded-xl p-4">
                                 <div className="flex items-center justify-between gap-2">
                                     <span className="truncate font-mono text-[12.5px] font-semibold text-fg">{t.name}</span>
-                                    <Badge tone={STATUS_TONE[t.status] || "slate"} dot>{t.status.toLowerCase()}</Badge>
+                                    <span title={STATUS_TEXT[t.status]?.help}>
+                                        <Badge tone={STATUS_TONE[t.status] || "slate"} dot>
+                                            {STATUS_TEXT[t.status]?.label ?? t.status.toLowerCase()}
+                                        </Badge>
+                                    </span>
                                 </div>
                                 <p className="mt-1 text-[11px]" style={{ color: "var(--text-3)" }}>
                                     {(t.category || "").toLowerCase()} · {t.language} · checked {fmtDate(t.synced_at, true)}
                                 </p>
                                 {t.body_text && <p className="mt-2 line-clamp-3 whitespace-pre-line text-[12px] text-fg-2">{t.body_text}</p>}
-                                {t.rejected_reason && t.rejected_reason !== "NONE" && t.status === "REJECTED" && <p className="mt-2 text-[12px]" style={{ color: "var(--text-2)" }}>Rejected: {t.rejected_reason}</p>}
+                                {t.status === "REJECTED" && (
+                                    <p className="mt-2 text-[12px] text-danger">
+                                        {REJECT_TEXT[String(t.rejected_reason || "").toUpperCase()] ?? (t.rejected_reason && t.rejected_reason !== "NONE" ? `Meta's reason: ${t.rejected_reason}` : "Meta didn't give a reason.")}
+                                    </p>
+                                )}
                             </div>
                         ))}
                     </div>
                 )}
             </Card>
 
-            <TemplateBuilder onSubmitted={(t) => t.length && setRows(t)} />
+            <TemplateBuilder
+                existing={(rows ?? []).filter((r) => r.body_text).map((r) => ({ name: r.name, body: String(r.body_text), footer: footerOf(r) }))}
+                onSubmitted={(t) => t.length && setRows(t)}
+            />
         </div>
     );
 }

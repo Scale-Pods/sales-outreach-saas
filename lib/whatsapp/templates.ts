@@ -46,6 +46,8 @@ export interface WhatsAppTemplateStatusRecord {
   is_custom?: boolean;
   /** The template's body with {{1}}…{{n}} placeholders, for previews and parameter counts. */
   body_text?: string;
+  /** Meta's own layout of the template (header, body, footer, buttons), when read from Meta. */
+  components?: Array<Record<string, unknown>>;
   updated_at: string;
 }
 
@@ -309,6 +311,7 @@ export async function fetchWabaTemplateStatuses({
       meta_id: item?.id,
       rejected_reason: item?.rejected_reason,
       is_custom: false,
+      ...(item?.components ? { components: item.components } : {}),
       updated_at: now,
     };
   }
@@ -324,6 +327,7 @@ export async function fetchWabaTemplateStatuses({
       meta_id: item.id,
       rejected_reason: item.rejected_reason,
       is_custom: true,
+      ...(item.components ? { components: item.components } : {}),
       updated_at: now,
     };
   }

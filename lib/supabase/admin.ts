@@ -89,6 +89,21 @@ export const storage = {
         });
         if (!res.ok) throw new SupabaseError(res.status, `Storage upload failed: ${(await res.text()).slice(0, 200)}`);
     },
+    /** A one-time URL the browser can PUT one file to, so big files skip the server's request size limit. */
+    signedUploadUrl: async (bucket: string, path: string) => {
+        const r = await call<{ url: string }>(`/storage/v1/object/upload/sign/${bucket}/${path}`, { method: "POST", body: {} });
+        return `${URL_()}/storage/v1${r.url}`;
+    },
+    download: async (bucket: string, path: string): Promise<{ bytes: ArrayBuffer; contentType: string }> => {
+        if (!supabaseConfigured()) throw new SupabaseError(503, "Supabase is not configured on the server.");
+        const res = await fetch(`${URL_()}/storage/v1/object/${bucket}/${path}`, {
+            headers: { apikey: KEY(), Authorization: `Bearer ${KEY()}` },
+            cache: "no-store",
+            signal: AbortSignal.timeout(60_000),
+        });
+        if (!res.ok) throw new SupabaseError(res.status, `Storage download failed: HTTP ${res.status}`);
+        return { bytes: await res.arrayBuffer(), contentType: res.headers.get("content-type") || "application/octet-stream" };
+    },
     signedUrl: async (bucket: string, path: string, expiresIn = 3600) => {
         const r = await call<{ signedURL: string }>(`/storage/v1/object/sign/${bucket}/${path}`, { method: "POST", body: { expiresIn } });
         return `${URL_()}/storage/v1${r.signedURL}`;
