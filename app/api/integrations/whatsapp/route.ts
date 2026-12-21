@@ -2,10 +2,13 @@ import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { connectionToken, forgetConnectionCache, listConnections, publicConnection } from "@/lib/whatsapp/connections";
-import { clearNumberWebhookOverride, metaConfig } from "@/lib/whatsapp/meta";
+import { clearNumberWebhookOverride, metaConfig, MetaApiError, salesWebhookUrl, setNumberWebhookOverride } from "@/lib/whatsapp/meta";
+import { checkConnection } from "@/lib/whatsapp/tick";
 
 /**
  *   GET                 → the workspace's WhatsApp numbers (no tokens) and whether ScalePods' line is available
+ *   POST { id, action: "check" }   → reads the number's quality, limit, templates and webhook from Meta now
+ *   POST { id, action: "repair" }  → points the number's webhook back at the sales app, then checks it
  *   DELETE ?id=<conn>   → disconnect: clears the number's webhook address at Meta and removes it here.
  *                         The Meta app stays subscribed to the customer's WABA, since another tool may use it.
  */
@@ -37,4 +40,31 @@ export const DELETE = handle(async (req) => {
     await db.remove(`whatsapp_connections?id=${eq(conn.id)}`);
     forgetConnectionCache();
     return { ok: true, warning };
+});
+
+export const POST = handle(async (req) => {
+    const s = await requireWhatsAppAccess({ admin: true });
+    const body = (await req.json().catch(() => ({}))) as { id?: string; action?: string };
+    if (body.action !== "check" && body.action !== "repair") throw new HttpError(400, "Unknown action.");
+    const [conn] = await db.get<any[]>(`whatsapp_connections?id=${eq(String(body.id || ""))}&workspace_id=${eq(s.workspaceId)}&limit=1`);
+    if (!conn) throw new HttpError(404, "That WhatsApp number isn't connected here.");
+    if (body.action === "repair") {
+        const token = await connectionToken(conn);
+        if (!token) throw new HttpError(409, "The saved login can't be read. Disconnect and connect the number again.");
+        const cfg = metaConfig();
+        const url = salesWebhookUrl(new URL(req.url).origin);
+        try {
+            await setNumberWebhookOverride(conn.phone_number_id, token, url, cfg.verifyToken);
+        } catch (e) {
+            throw new HttpError(502, `Meta refused: ${e instanceof MetaApiError ? e.message : "unknown error"}`);
+        }
+        await db.update(`whatsapp_connections?id=${eq(conn.id)}`, { webhook_url: url, status: "active", last_error: null });
+        conn.webhook_url = url;
+        conn.status = "active";
+        conn.last_error = null;
+        forgetConnectionCache();
+    }
+    const result = await checkConnection(conn);
+    const [fresh] = await db.get<any[]>(`whatsapp_connections?id=${eq(conn.id)}&limit=1`);
+    return { ok: result.ok, issue: result.issue ?? null, connection: fresh ? publicConnection(fresh) : null };
 });

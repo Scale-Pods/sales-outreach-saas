@@ -75,7 +75,7 @@ The sales app uses the same Meta app as the HR app. Copy the values from Aqib's 
 | `WHATSAPP_WEBHOOK_BASE_URL` | Optional | Public base address for the webhook (`<base>/api/webhooks/whatsapp`). Defaults to `NEXT_PUBLIC_APP_URL`, then the request's address. | Your app's address. |
 | `WHATSAPP_DEFAULT_2FA_PIN` | Optional | Two-step PIN used to register a number. Without it a random PIN is made per number and stored encrypted. | Choose 6 digits. |
 
-WhatsApp runs entirely in the app; no n8n. Incoming messages, delivery statuses, opt-outs and AI replies are handled by `app/api/webhooks/whatsapp` and `lib/whatsapp/*`. AI replies use `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (already set for email AI).
+WhatsApp runs entirely in the app; no n8n. Its scheduled work (campaign sends, hourly template and number checks) runs inside the existing email timer (`/api/email/cron/tick`, every minute), so no new schedule is needed; `/api/whatsapp/cron` with the same `CRON_SECRET` runs it on its own if wanted. Incoming messages, delivery statuses, opt-outs and AI replies are handled by `app/api/webhooks/whatsapp` and `lib/whatsapp/*`. AI replies use `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (already set for email AI).
 
 Each customer's Meta token and registration PIN are stored only encrypted (AES-256-GCM with `ENCRYPTION_KEY`), decrypted on the server for the one Meta call that needs them, and never logged or returned to the browser. Everything in this table stays server-side except the two `NEXT_PUBLIC_` ids, which are public by design.
 

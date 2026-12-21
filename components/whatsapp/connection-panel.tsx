@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FaWhatsapp } from "react-icons/fa";
 import { SiMeta } from "react-icons/si";
-import { ExternalLink, MessageSquareText, Plug, Plus, RefreshCw, Send, Unplug } from "lucide-react";
+import { ExternalLink, MessageSquareText, Plug, Plus, RefreshCw, Send, Unplug, Wrench } from "lucide-react";
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, ProviderTile, Select, StatCard, Textarea, fmtDate, toast } from "@/components/saas/ui";
 
 const ACCENT = "#10B981";
@@ -23,9 +23,10 @@ type Connection = {
     payment: { billing_hub_url?: string; payment_configured?: boolean } & Record<string, unknown>;
     last_error: string | null;
     connected_at: string;
+    checked_at: string | null;
 };
 type Config = { app_id: string; config_id: string; graph_version: string; is_configured: boolean; platform_line_configured: boolean };
-type TemplateRow = { id: string; name: string; language: string; category: string | null; status: string; rejected_reason: string | null; is_custom: boolean; synced_at: string };
+type TemplateRow = { id: string; name: string; language: string; category: string | null; status: string; rejected_reason: string | null; is_custom: boolean; body_text?: string | null; synced_at: string };
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
     const res = await fetch(url, { cache: "no-store", ...init, headers: { "Content-Type": "application/json", ...(init?.headers || {}) } });
@@ -173,12 +174,23 @@ export function WhatsAppConnectionPanel() {
         }
     };
 
+    const numberAction = async (c: Connection, action: "check" | "repair") => {
+        if (action === "repair" && !confirm("Point this number's messages back at the sales app? If another ScalePods tool uses this number, it will stop getting its replies.")) return;
+        try {
+            const out = await api<{ ok: boolean; issue: string | null }>("/api/integrations/whatsapp", { method: "POST", body: JSON.stringify({ id: c.id, action }) });
+            toast(out.ok ? "Number checked: all good" : "Checked: something needs attention", { tone: out.ok ? "info" : "error" });
+            await load();
+        } catch (e: any) {
+            toast(action === "repair" ? "Couldn't repair" : "Couldn't check", { description: e.message, tone: "error" });
+        }
+    };
+
     if (conns === null) return <Card><p className="text-[13px]" style={{ color: "var(--text-3)" }}>Loading…</p></Card>;
 
     return (
         <div className="space-y-5">
             {conns.map((c) => (
-                <ConnectedNumber key={c.id} c={c} onDisconnect={() => disconnect(c)} />
+                <ConnectedNumber key={c.id} c={c} onDisconnect={() => disconnect(c)} onAction={(a) => numberAction(c, a)} />
             ))}
 
             {conns.length === 0 && (
@@ -203,7 +215,12 @@ export function WhatsAppConnectionPanel() {
     );
 }
 
-function ConnectedNumber({ c, onDisconnect }: { c: Connection; onDisconnect: () => void }) {
+function ConnectedNumber({ c, onDisconnect, onAction }: { c: Connection; onDisconnect: () => void; onAction: (a: "check" | "repair") => Promise<void> }) {
+    const [busy, setBusy] = useState<string | null>(null);
+    const run = async (a: "check" | "repair") => {
+        setBusy(a);
+        await onAction(a).finally(() => setBusy(null));
+    };
     const live = c.status === "active";
     return (
         <div className="space-y-4">
@@ -225,6 +242,14 @@ function ConnectedNumber({ c, onDisconnect }: { c: Connection; onDisconnect: () 
                                 Meta billing
                             </Button>
                         )}
+                        <Button variant="secondary" size="sm" icon={RefreshCw} loading={busy === "check"} disabled={!!busy} onClick={() => run("check")}>
+                            Check now
+                        </Button>
+                        {!live && (
+                            <Button variant="primary" size="sm" icon={Wrench} loading={busy === "repair"} disabled={!!busy} onClick={() => run("repair")}>
+                                Repair
+                            </Button>
+                        )}
                         <Button variant="danger" size="sm" icon={Unplug} onClick={onDisconnect}>
                             Disconnect
                         </Button>
@@ -236,7 +261,7 @@ function ConnectedNumber({ c, onDisconnect }: { c: Connection; onDisconnect: () 
                 <StatCard label="Quality rating" value={c.quality_rating || "—"} hint="From Meta" icon={MessageSquareText} />
                 <StatCard label="Messaging limit" value={c.messaging_limit_tier || "—"} hint="Business-initiated / 24h" icon={Send} />
                 <StatCard label="Replies" value={c.webhook_url ? "Coming here" : "Not set"} hint="This number's webhook" icon={Plug} />
-                <StatCard label="Connected" value={fmtDate(c.connected_at)} hint={c.waba_id} icon={FaWhatsapp} />
+                <StatCard label="Last checked" value={c.checked_at ? fmtDate(c.checked_at, true) : "—"} hint="Checked with Meta every hour" icon={FaWhatsapp} />
             </div>
         </div>
     );

@@ -472,7 +472,8 @@ export async function runDispatchPass(
     };
 
     const campRead = await fetchAllRows<any>(buildCampQuery, { maxRows: 50_000 });
-    const campaigns = campRead.rows;
+    // WhatsApp campaigns share the table and are sent by lib/whatsapp/campaigns.ts
+    const campaigns = campRead.rows.filter((c: any) => (c?.channel ?? 'email') === 'email');
     const campErr = campRead.error;
     if (campErr) {
       throw new Error(`Failed to query active campaigns: ${campErr.message}`);

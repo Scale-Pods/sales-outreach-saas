@@ -27,11 +27,13 @@ export async function GET(request: NextRequest) {
     const workspace = await getActiveWorkspace(supabase, user, request);
 
     // Fetch campaigns for this workspace
-    const { data: campaigns, error: campErr } = await supabase
+    const { data: allCampaigns, error: campErr } = await supabase
       .from('campaigns')
       .select('*')
       .eq('workspace_id', workspace.id)
       .order('created_at', { ascending: false });
+    // WhatsApp campaigns live on the WhatsApp pages
+    const campaigns = (allCampaigns ?? []).filter((c: any) => (c?.channel ?? 'email') === 'email');
 
     if (campErr) {
       console.error('Failed to query campaigns:', campErr);

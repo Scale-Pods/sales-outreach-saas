@@ -75,10 +75,10 @@ const GROUPS: NavGroup[] = [
         color: "#25D366",
         icon: FaWhatsapp,
         base: "/dashboard/whatsapp",
-        badge: "Soon",
         items: [
             { title: "Overview", href: "/dashboard/whatsapp", icon: LayoutDashboard },
             { title: "Conversations", href: "/dashboard/whatsapp/messages", icon: MessageSquare },
+            { title: "Campaigns", href: "/dashboard/whatsapp/campaigns", icon: Send },
             { title: "Settings", href: "/dashboard/whatsapp/settings", icon: Settings2 },
         ],
     },

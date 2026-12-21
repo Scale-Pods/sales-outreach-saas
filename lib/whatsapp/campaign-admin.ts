@@ -1,0 +1,139 @@
+/**
+ * Creating and managing WhatsApp campaigns for the API routes: validation, steps, enrolment and counts.
+ */
+import { z } from "zod";
+import { HttpError } from "@/lib/platform/api";
+import { db, eq } from "@/lib/supabase/admin";
+import { SALES_TEMPLATE_PREFIX } from "./templates";
+
+export const StepInput = z.object({
+    template: z.string().min(1).max(512).refine((n) => n.startsWith(SALES_TEMPLATE_PREFIX), "Use one of your sales_ templates."),
+    language: z.string().min(2).max(15).default("en"),
+    params: z.array(z.string().max(1000)).max(10).default([]),
+    delay_days: z.number().int().min(0).max(60).default(0),
+    delay_hours: z.number().int().min(0).max(23).default(0),
+});
+
+const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+export const CampaignInput = z.object({
+    name: z.string().trim().min(1).max(120),
+    timezone: z.string().min(1).max(64).default("Asia/Kolkata"),
+    send_days: z.array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])).min(1).default(["mon", "tue", "wed", "thu", "fri"]),
+    send_window_start: HHMM.default("10:00"),
+    send_window_end: HHMM.default("19:00"),
+    stop_on_reply: z.boolean().default(true),
+    steps: z.array(StepInput).min(1).max(10),
+});
+
+export function validTimezone(tz: string) {
+    try {
+        new Intl.DateTimeFormat("en-GB", { timeZone: tz });
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+export async function ownCampaign(workspaceId: string, id: string) {
+    const [c] = await db.get<any[]>(`campaigns?id=${eq(id)}&workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&limit=1`);
+    if (!c) throw new HttpError(404, "That WhatsApp campaign isn't in this workspace.");
+    return c;
+}
+
+export async function replaceSteps(workspaceId: string, campaignId: string, steps: z.infer<typeof StepInput>[]) {
+    await db.remove(`campaign_steps?campaign_id=${eq(campaignId)}`);
+    await db.insert(
+        "campaign_steps",
+        steps.map((s, i) => ({
+            campaign_id: campaignId,
+            workspace_id: workspaceId,
+            step_order: i + 1,
+            channel: "whatsapp",
+            schedule_mode: "relative",
+            delay_days: i === 0 ? 0 : s.delay_days,
+            delay_hours: i === 0 ? 0 : s.delay_hours,
+            whatsapp_template: s.template,
+            whatsapp_language: s.language,
+            whatsapp_params: s.params,
+            variants: [],
+        })),
+    );
+}
+
+/** Template problems that would stop a launch: missing or not approved on the workspace's number. */
+export async function templateProblems(workspaceId: string, steps: { whatsapp_template: string | null; whatsapp_language: string | null }[]): Promise<string[]> {
+    const [conn] = await db.get<{ id: string }[]>(`whatsapp_connections?workspace_id=${eq(workspaceId)}&status=eq.active&select=id&limit=1`);
+    if (!conn) return []; // ScalePods' shared line: its templates are managed by ScalePods
+    const rows = await db.get<{ name: string; language: string; status: string }[]>(`whatsapp_templates?connection_id=${eq(conn.id)}&select=name,language,status`);
+    const problems: string[] = [];
+    for (const s of steps) {
+        const t = rows.find((r) => r.name === s.whatsapp_template && (r.language || "en") === (s.whatsapp_language || "en"));
+        if (!t) problems.push(`${s.whatsapp_template} isn't on your WhatsApp number yet.`);
+        else if (t.status !== "APPROVED") problems.push(`${s.whatsapp_template} is ${t.status.toLowerCase()} at Meta, not approved yet.`);
+    }
+    return problems;
+}
+
+export const STATUS_KEYS = ["pending", "queued", "sent", "replied", "unsubscribed", "failed"] as const;
+
+/** Enrolment counts per campaign, one query per status rather than downloading every row. */
+export async function enrolmentCounts(campaignIds: string[]) {
+    const out: Record<string, Record<string, number> & { total: number; finished: number }> = {};
+    await Promise.all(
+        campaignIds.map(async (id) => {
+            const counts = await Promise.all(STATUS_KEYS.map((st) => db.count(`campaign_leads?campaign_id=${eq(id)}&status=eq.${st}`)));
+            const finished = await db.count(`campaign_leads?campaign_id=${eq(id)}&status=eq.sent&next_send_at=is.null`);
+            const row: any = { total: 0, finished };
+            STATUS_KEYS.forEach((st, i) => {
+                row[st] = counts[i];
+                row.total += counts[i];
+            });
+            out[id] = row;
+        }),
+    );
+    return out;
+}
+
+const AUDIENCE_CAP = 5000;
+
+/**
+ * Enrols leads that have a WhatsApp number and haven't opted out. Already-enrolled leads are skipped.
+ * New enrolments are due at once; the tick sends them inside the campaign's hours.
+ */
+export async function enrolLeads(workspaceId: string, campaignId: string, src: { lead_ids?: string[]; list_id?: string; all?: boolean }) {
+    let ids: string[] = [];
+    if (src.lead_ids?.length) ids = src.lead_ids.slice(0, AUDIENCE_CAP);
+    else if (src.list_id) {
+        const [list] = await db.get<{ id: string }[]>(`lead_lists?id=${eq(src.list_id)}&workspace_id=${eq(workspaceId)}&select=id&limit=1`);
+        if (!list) throw new HttpError(404, "That lead list isn't in this workspace.");
+        const members = await db.get<{ lead_id: string }[]>(`lead_list_members?list_id=${eq(src.list_id)}&select=lead_id&limit=${AUDIENCE_CAP}`);
+        ids = members.map((m) => m.lead_id);
+    }
+    const filter = src.all
+        ? `leads?workspace_id=${eq(workspaceId)}&phone_e164=not.is.null&select=id,phone_e164&limit=${AUDIENCE_CAP}`
+        : ids.length
+          ? `leads?workspace_id=${eq(workspaceId)}&id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,phone_e164`
+          : null;
+    if (!filter) throw new HttpError(400, "Pick the leads to add.");
+    const leads = await db.get<{ id: string; phone_e164: string | null }[]>(filter);
+    const withPhone = leads.filter((l) => l.phone_e164);
+    const [blocked, existing] = await Promise.all([
+        db.get<{ value: string }[]>(`global_blocklist?workspace_id=${eq(workspaceId)}&type=eq.phone&resubscribed_at=is.null&select=value&limit=20000`),
+        db.get<{ lead_id: string }[]>(`campaign_leads?campaign_id=${eq(campaignId)}&select=lead_id&limit=20000`),
+    ]);
+    const blockedSet = new Set(blocked.map((b) => b.value));
+    const existingSet = new Set(existing.map((e) => e.lead_id));
+    const now = new Date().toISOString();
+    const rows = withPhone
+        .filter((l) => !blockedSet.has(l.phone_e164!) && !existingSet.has(l.id))
+        .map((l) => ({ workspace_id: workspaceId, campaign_id: campaignId, lead_id: l.id, status: "pending", current_step_order: 1, next_send_at: now }));
+    for (let i = 0; i < rows.length; i += 500) {
+        await db.insert("campaign_leads", rows.slice(i, i + 500), { upsert: "campaign_id,lead_id", ignoreDuplicates: true });
+    }
+    return {
+        added: rows.length,
+        no_whatsapp_number: leads.length - withPhone.length,
+        opted_out: withPhone.filter((l) => blockedSet.has(l.phone_e164!)).length,
+        already_in: withPhone.filter((l) => existingSet.has(l.id)).length,
+    };
+}
