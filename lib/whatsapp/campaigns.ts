@@ -15,6 +15,7 @@ import { stepValuesForLead } from "./ai-variables";
 import { loadAiSetup } from "./ai-reply";
 import { db, eq } from "@/lib/supabase/admin";
 import { sendWhatsApp } from "./send";
+import { defaultOf, type WhatsAppConnectionRow } from "./connections";
 import { describeFailure, type FailureInfo } from "./failures";
 import { activeHolds } from "./holds";
 
@@ -71,6 +72,8 @@ export type WhatsAppCampaign = {
     send_days: string[] | null;
     send_window_start: string | null;
     send_window_end: string | null;
+    /** the number this campaign sends from (9_multiple_numbers.sql); null means the default number */
+    whatsapp_connection_id?: string | null;
 };
 
 type LeadRow = {
@@ -134,7 +137,7 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
 
     const campaigns = await db
         .get<WhatsAppCampaign[]>(
-            `campaigns?channel=eq.whatsapp&status=eq.active${opts.workspaceId ? `&workspace_id=${eq(opts.workspaceId)}` : ""}&select=id,workspace_id,name,status,timezone,send_days,send_window_start,send_window_end&limit=500`,
+            `campaigns?channel=eq.whatsapp&status=eq.active${opts.workspaceId ? `&workspace_id=${eq(opts.workspaceId)}` : ""}&select=*&limit=500`,
         )
         .catch((e) => {
             // before the migration runs there is no channel column: nothing to send
@@ -144,19 +147,25 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
     result.campaigns = campaigns.length;
     if (campaigns.length) await releaseStuckClaims(campaigns.map((c) => c.id));
 
-    // the daily limit is per sending number, so per workspace
-    const remainingByWorkspace = new Map<string, number>();
-    const remainingFor = async (workspaceId: string) => {
-        if (remainingByWorkspace.has(workspaceId)) return remainingByWorkspace.get(workspaceId)!;
+    // Meta's daily limit is per sending number: count what each number sent in the last 24 hours,
+    // and carry what's left across campaigns that share the number
+    const connsByWorkspace = new Map<string, WhatsAppConnectionRow[]>();
+    const leftByNumber = new Map<string, number>();
+    const numberFor = async (c: WhatsAppCampaign) => {
+        if (!connsByWorkspace.has(c.workspace_id)) {
+            connsByWorkspace.set(c.workspace_id, await db.get<WhatsAppConnectionRow[]>(`whatsapp_connections?workspace_id=${eq(c.workspace_id)}&status=eq.active&select=*&order=connected_at.desc`).catch(() => []));
+        }
+        const conns = connsByWorkspace.get(c.workspace_id)!;
+        const conn = c.whatsapp_connection_id ? (conns.find((x) => x.id === c.whatsapp_connection_id) ?? null) : defaultOf(conns);
+        return { conn, key: conn?.id ?? `shared:${c.workspace_id}` };
+    };
+    const remainingFor = async (key: string, conn: WhatsAppConnectionRow | null, workspaceId: string) => {
+        if (leftByNumber.has(key)) return leftByNumber.get(key)!;
         const since = new Date(Date.now() - 24 * 3600_000).toISOString();
-        const [conn] = await db.get<{ messaging_limit_tier: string | null }[]>(
-            `whatsapp_connections?workspace_id=${eq(workspaceId)}&status=eq.active&select=messaging_limit_tier&limit=1`,
-        );
-        const used = await db.count(
-            `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.outbound&message_type=eq.template&sent_at=gte.${encodeURIComponent(since)}`,
-        );
+        const scope = conn ? `connection_id=${eq(conn.id)}` : `workspace_id=${eq(workspaceId)}`;
+        const used = await db.count(`channel_messages?${scope}&channel=eq.whatsapp&direction=eq.outbound&message_type=eq.template&sent_at=gte.${encodeURIComponent(since)}`);
         const left = Math.max(0, dailyLimitForTier(conn?.messaging_limit_tier) - used);
-        remainingByWorkspace.set(workspaceId, left);
+        leftByNumber.set(key, left);
         return left;
     };
 
@@ -166,7 +175,14 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
             result.skipped.push(`${campaign.id}:outside_window`);
             continue;
         }
-        let left = await remainingFor(campaign.workspace_id);
+        const { conn: number, key: numberKey } = await numberFor(campaign);
+        if (campaign.whatsapp_connection_id && !number) {
+            await db.update(`campaigns?id=${eq(campaign.id)}`, { status: "paused", updated_at: new Date().toISOString() }).catch(() => undefined);
+            result.paused = [...(result.paused ?? []), campaign.id];
+            result.skipped.push(`${campaign.id}:number_unavailable`);
+            continue;
+        }
+        let left = await remainingFor(numberKey, number, campaign.workspace_id);
         if (left <= 0) {
             result.skipped.push(`${campaign.id}:daily_limit`);
             continue;
@@ -259,6 +275,7 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
 
             const res = await sendWhatsApp({
                 workspaceId: campaign.workspace_id,
+                connectionId: number?.id ?? null,
                 to: lead.phone_e164,
                 template: {
                     name: step.whatsapp_template,
@@ -312,7 +329,7 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                 else result.retrying = (result.retrying ?? 0) + 1;
             }
         }
-        remainingByWorkspace.set(campaign.workspace_id, left);
+        leftByNumber.set(numberKey, left);
     }
     return result;
 }

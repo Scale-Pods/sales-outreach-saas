@@ -1,13 +1,18 @@
 /**
- * Meta's WhatsApp template rules, checked as the template is written (shared by the builder in the
- * browser and the server before submitting), plus the helpers the builder uses for {{n}} variables.
- * No server imports here: this file runs in the browser too.
+ * WhatsApp template checks, run as the template is written (in the builder) and again on the server
+ * before submitting, plus the helpers the builder uses for {{n}} variables. No server imports: this
+ * file runs in the browser too.
  *
- * Rules come from Meta's template docs and review guidance: body up to 1024 characters, header and
- * footer up to 60, variables numbered {{1}}..{{n}} in order with a sample each, no variable at the
- * very start or end, and enough words around variables (at least 3 words per variable plus one,
- * counting the variables). Meta also tends to flag a variable alone on its own line or two variables
- * with nothing between them; those are shown as warnings.
+ * Each check is one of three levels, so nothing here blocks a template Meta would accept:
+ *   error    Meta documents it as a rejection reason or a hard limit (template review guide and
+ *            template component limits): body over 1024 characters, header/footer over 60, button
+ *            text over 25, more than 10 buttons / 2 website / 1 call; variables not in order, without
+ *            a sample, or at the very start or end ("dangling parameters"); unmatched braces;
+ *            body and footer copied from an existing template.
+ *   warning  Meta refuses it but doesn't publish the exact limit: "too many variables relative to
+ *            the message length". We estimate it (fewer than 5 words per variable, which matches
+ *            what Meta's own builder flagged), so it never blocks.
+ *   tip      Our advice, not a Meta rule: category wording and an opt-out line for marketing.
  */
 export type HeaderFormat = "NONE" | "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT";
 export type TemplateButton =
@@ -27,11 +32,20 @@ export type TemplateDraft = {
     samples: string[];
     footer?: string;
     buttons: TemplateButton[];
+    /** the workspace's other templates, to catch an exact duplicate before Meta does */
+    existing?: { name: string; body: string; footer?: string | null }[];
 };
 
-export type Issue = { level: "error" | "warning"; field: "name" | "header" | "body" | "samples" | "footer" | "buttons" | "category"; message: string };
+export type Issue = { level: "error" | "warning" | "tip"; field: "name" | "header" | "body" | "samples" | "footer" | "buttons" | "category"; message: string };
 
 export const LIMITS = { body: 1024, header: 60, footer: 60, buttonText: 25, buttons: 10, urlButtons: 2, phoneButtons: 1, url: 2000 } as const;
+
+/** Header media Meta accepts for templates (Cloud API supported media types). */
+export const MEDIA_RULES: Record<"IMAGE" | "VIDEO" | "DOCUMENT", { types: string[]; maxBytes: number; label: string; accept: string }> = {
+    IMAGE: { types: ["image/jpeg", "image/png"], maxBytes: 5 * 1024 * 1024, label: "JPG or PNG, up to 5 MB", accept: "image/jpeg,image/png" },
+    VIDEO: { types: ["video/mp4"], maxBytes: 16 * 1024 * 1024, label: "MP4, up to 16 MB", accept: "video/mp4" },
+    DOCUMENT: { types: ["application/pdf"], maxBytes: 16 * 1024 * 1024, label: "PDF, up to 16 MB", accept: "application/pdf" },
+};
 
 const VAR_RE = /\{\{\s*(\d+)\s*\}\}/g;
 
@@ -54,8 +68,8 @@ export function wordCount(text: string): number {
         .filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 }
 
-/** Words + variables needed for n variables (Meta: 3 per variable, plus one). */
-export const minWordsFor = (n: number) => (n > 0 ? 3 * n + 1 : 0);
+/** Our estimate of the fixed words Meta wants around n variables (Meta publishes no number). */
+export const minWordsFor = (n: number) => (n > 0 ? 5 * n : 0);
 
 /** The next free variable number: the highest so far plus one. */
 export const nextVariable = (text: string) => variableCount(text) + 1;
@@ -100,7 +114,7 @@ export function checkTemplate(t: TemplateDraft): Issue[] {
         const h = String(t.headerText || "");
         if (!h.trim()) add("error", "header", "Write the header, or choose no header.");
         if (h.length > LIMITS.header) add("error", "header", `The header can be ${LIMITS.header} characters at most.`);
-        if (variablesIn(h).length) add("error", "header", "Keep the header without variables; put personal details in the body.");
+        if (variablesIn(h).length) add("error", "header", "Header variables aren't supported here yet. Keep the header fixed and put personal details in the body.");
         if (/[\n*_~`]/.test(h) || /\p{Extended_Pictographic}/u.test(h)) add("error", "header", "Headers can't have line breaks, formatting or emoji.");
     } else if (t.headerFormat !== "NONE" && !t.headerMediaHandle) {
         add("error", "header", `Upload a sample ${t.headerFormat.toLowerCase()} for the header.`);
@@ -108,6 +122,7 @@ export function checkTemplate(t: TemplateDraft): Issue[] {
 
     // body
     const body = String(t.body || "");
+    const footerText = String(t.footer || "");
     const trimmed = body.trim();
     if (!trimmed) add("error", "body", "Write the message.");
     if (body.length > LIMITS.body) add("error", "body", `The message can be ${LIMITS.body} characters at most (it's ${body.length}).`);
@@ -116,13 +131,14 @@ export function checkTemplate(t: TemplateDraft): Issue[] {
     if (n) {
         const missing = Array.from({ length: n }, (_, i) => i + 1).filter((k) => !vars.includes(k));
         if (missing.length) add("error", "body", `Variables must be numbered in order from {{1}}. Missing: ${missing.map((k) => `{{${k}}}`).join(", ")}.`);
-        if (/^\{\{\s*\d+\s*\}\}/.test(trimmed) || /\{\{\s*\d+\s*\}\}[.!?,;:]*$/.test(trimmed)) add("error", "body", "Variables can't be at the very start or end of the message. Add words before and after.");
-        const total = wordCount(body) + vars.length;
-        if (total < minWordsFor(vars.length)) {
-            add("error", "body", `This template has too many variables for its length. With ${vars.length} variable${vars.length === 1 ? "" : "s"}, write at least ${minWordsFor(vars.length) - vars.length} words (now ${wordCount(body)}).`);
+        if (/^\{\{\s*\d+\s*\}\}/.test(trimmed) || /\{\{\s*\d+\s*\}\}$/.test(trimmed)) add("error", "body", "Variables can't be at the very start or end of the message. Add words before and after.");
+        else if (/\{\{\s*\d+\s*\}\}[.!?,;:]+$/.test(trimmed)) add("warning", "body", "The message ends right after a variable. Meta may count that as ending with a variable, so a closing line is safer.");
+        const words = wordCount(body);
+        if (words < vars.length) {
+            add("error", "body", `This template has more variables than words, so Meta will refuse it as too many variables for its length. Add more fixed text.`);
+        } else if (words < minWordsFor(n)) {
+            add("warning", "body", `Meta may say this has too many variables for its length. With ${n} variable${n === 1 ? "" : "s"}, about ${minWordsFor(n)} fixed words is safer (now ${words}).`);
         }
-        if (/^[ \t]*\{\{\s*\d+\s*\}\}[ \t]*[.,!?]?[ \t]*$/m.test(body)) add("warning", "body", "A variable alone on its own line is often rejected by Meta. Put it inside a sentence.");
-        if (/\{\{\s*\d+\s*\}\}[\s,.\-:;]*\{\{\s*\d+\s*\}\}/.test(body)) add("warning", "body", "Two variables with no words between them are often rejected. Add a few words between them.");
         const samples = t.samples ?? [];
         for (let i = 0; i < n; i++) {
             const v = String(samples[i] ?? "");
@@ -130,10 +146,15 @@ export function checkTemplate(t: TemplateDraft): Issue[] {
             else if (/[\n\t]| {4,}/.test(v)) add("error", "samples", `The sample for {{${i + 1}}} can't have line breaks, tabs or long runs of spaces.`);
         }
     }
-    if (/\n{3,}/.test(body)) add("warning", "body", "More than one empty line in a row may be removed by WhatsApp.");
+    const loose = body.replace(VAR_RE, "");
+    if (/\{\{|\}\}/.test(loose)) add("error", "body", "Some {{ or }} braces don't form a variable. Variables look like {{1}}, {{2}}.");
+    if (/\n{3,}/.test(body)) add("tip", "body", "WhatsApp shows at most one empty line in a row.");
+    if (t.existing?.some((e) => e.body.trim() === trimmed && (e.footer ?? "").trim() === footerText.trim() && e.name !== t.name)) {
+        add("error", "body", "Another template already has this exact body and footer. Meta rejects duplicates, so change the wording.");
+    }
 
     // footer
-    const footer = String(t.footer || "");
+    const footer = footerText;
     if (footer.length > LIMITS.footer) add("error", "footer", `The footer can be ${LIMITS.footer} characters at most.`);
     if (variablesIn(footer).length) add("error", "footer", "The footer can't have variables.");
 
@@ -151,10 +172,10 @@ export function checkTemplate(t: TemplateDraft): Issue[] {
 
     // category
     if (t.category === "UTILITY" && PROMO.test(`${t.headerText ?? ""} ${body} ${footer}`)) {
-        add("warning", "category", "This reads like marketing (offers, demos, introductions). Meta will likely reject it as Utility or move it to Marketing.");
+        add("tip", "category", "This reads like marketing (offers, demos, introductions). Meta may move it to Marketing, which is priced differently.");
     }
     if (t.category === "MARKETING" && !/stop|opt.?out|unsubscribe/i.test(`${body} ${footer} ${b.map((x) => x.text).join(" ")}`)) {
-        add("warning", "category", "Add a way to opt out, like a \"Stop\" quick reply or \"Reply STOP to opt out\" in the footer.");
+        add("tip", "category", "Tip: add a way to opt out, like a \"Stop\" quick reply or \"Reply STOP to opt out\" in the footer.");
     }
     return issues;
 }

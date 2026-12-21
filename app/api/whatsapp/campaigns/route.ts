@@ -1,7 +1,7 @@
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
-import { CampaignInput, enrolmentCounts, replaceSteps, validTimezone } from "@/lib/whatsapp/campaign-admin";
+import { CampaignInput, connectionPatch, enrolmentCounts, replaceSteps, saveCampaignNumber, validTimezone } from "@/lib/whatsapp/campaign-admin";
 
 /**
  * WhatsApp campaigns (sequences of approved templates), on the shared campaigns tables.
@@ -18,7 +18,7 @@ export const GET = handle(async () => {
     let campaigns: any[];
     try {
         campaigns = await db.get<any[]>(
-            `campaigns?workspace_id=${eq(s.workspaceId)}&channel=eq.whatsapp&select=id,name,status,timezone,send_days,send_window_start,send_window_end,stop_on_reply,created_at,updated_at&order=created_at.desc`,
+            `campaigns?workspace_id=${eq(s.workspaceId)}&channel=eq.whatsapp&select=*&order=created_at.desc`,
         );
     } catch (e) {
         if (missingColumn(e)) return { configured: false, message: MIGRATION, campaigns: [] };
@@ -61,6 +61,7 @@ export const POST = handle(async (req) => {
     const c = parsed.data;
     if (!validTimezone(c.timezone)) throw new HttpError(400, "That time zone isn't recognised.");
     if (c.send_window_start >= c.send_window_end) throw new HttpError(400, "The sending hours must start before they end.");
+    const numberPatch = await connectionPatch(s.workspaceId, c.connection_id);
     const now = new Date().toISOString();
     let created: any[];
     try {
@@ -82,5 +83,6 @@ export const POST = handle(async (req) => {
         throw e;
     }
     await replaceSteps(s.workspaceId, created[0].id, c.steps);
-    return { campaign: created[0] };
+    await saveCampaignNumber(created[0].id, numberPatch);
+    return { campaign: { ...created[0], ...numberPatch } };
 });

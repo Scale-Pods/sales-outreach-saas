@@ -123,7 +123,7 @@ export function layoutHints(body: string, params: string[]): string[] {
     params.forEach((p, i) => {
         if (!isAiParam(p)) return;
         const alone = new RegExp(`^[ \\t]*\\{\\{\\s*${i + 1}\\s*\\}\\}[ \\t]*[.,!?]?[ \\t]*$`, "m");
-        if (alone.test(body)) hints.push(`{{${i + 1}}} sits on a line by itself. The AI's line will read best, and Meta is likelier to approve the template, when it's inside a sentence, like "I noticed {{${i + 1}}} and thought…".`);
+        if (alone.test(body)) hints.push(`{{${i + 1}}} sits on a line by itself. The AI line reads more naturally inside a sentence, like "I noticed {{${i + 1}}} and thought…".`);
     });
     return hints;
 }

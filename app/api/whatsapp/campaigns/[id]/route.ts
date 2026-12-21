@@ -2,7 +2,7 @@ import { z } from "zod";
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
-import { CampaignInput, ownCampaign, replaceSteps, templateProblems, validTimezone } from "@/lib/whatsapp/campaign-admin";
+import { CampaignInput, connectionPatch, ownCampaign, replaceSteps, saveCampaignNumber, templateProblems, validTimezone } from "@/lib/whatsapp/campaign-admin";
 
 /**
  *   PATCH { status: "active" | "paused" }  → launch, pause or resume (launch checks the templates are approved)
@@ -26,7 +26,7 @@ export const PATCH = handle(async (req, ctx) => {
         if (st.data.status === "active") {
             const steps = await db.get<any[]>(`campaign_steps?campaign_id=${eq(id)}&select=whatsapp_template,whatsapp_language`);
             if (!steps.length) throw new HttpError(409, "Add at least one step first.");
-            const problems = await templateProblems(s.workspaceId, steps);
+            const problems = await templateProblems(s.workspaceId, steps, camp.whatsapp_connection_id ?? null);
             if (problems.length) throw new HttpError(409, `Can't start yet: ${problems.join(" ")}`);
             const enrolled = await db.count(`campaign_leads?campaign_id=${eq(id)}`);
             if (!enrolled) throw new HttpError(409, "Add leads with a WhatsApp number first.");
@@ -41,6 +41,7 @@ export const PATCH = handle(async (req, ctx) => {
     const c = parsed.data;
     if (!validTimezone(c.timezone)) throw new HttpError(400, "That time zone isn't recognised.");
     if (c.send_window_start >= c.send_window_end) throw new HttpError(400, "The sending hours must start before they end.");
+    const numberPatch = await connectionPatch(s.workspaceId, c.connection_id);
     const [updated] = await db.update<any[]>(`campaigns?id=${eq(id)}`, {
         name: c.name,
         timezone: c.timezone,
@@ -51,7 +52,8 @@ export const PATCH = handle(async (req, ctx) => {
         updated_at: now,
     });
     await replaceSteps(s.workspaceId, id, c.steps);
-    return { campaign: updated };
+    await saveCampaignNumber(id, numberPatch);
+    return { campaign: { ...updated, ...numberPatch } };
 });
 
 export const DELETE = handle(async (_req, ctx) => {

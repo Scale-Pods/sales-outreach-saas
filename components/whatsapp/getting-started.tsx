@@ -12,9 +12,15 @@ import { Button, Card } from "@/components/saas/ui";
  */
 const STEPS: { id: string; title: string; href: string; why: string; optional?: boolean }[] = [
     { id: "connect", title: "Connect your WhatsApp Business number", href: "/dashboard/whatsapp/settings#connection", why: "Use a number no other ScalePods tool uses. Until then, one-to-one messages go from ScalePods' shared line." },
+    {
+        id: "payment",
+        title: "Add a payment method in WhatsApp Manager",
+        href: "/dashboard/whatsapp/settings#connection",
+        why: "Meta bills the business directly for template messages. Skipped it while connecting? Add it any time from the Connection page, then press Check again.",
+    },
     { id: "templates", title: "Get a template approved by Meta", href: "/dashboard/whatsapp/settings#templates", why: "WhatsApp only lets a business start a chat with an approved template. Approval usually takes minutes to a day." },
     { id: "leads", title: "Import leads with a phone number", href: "/dashboard/email?tab=leads", why: "Leads are shared by every channel. A file with only a phone column works; include the country code.", optional: true },
-    { id: "knowledge", title: "Add what the AI may say", href: "/dashboard/whatsapp/settings#kb", why: "A company brief and FAQs keep AI replies accurate.", optional: true },
+    { id: "knowledge", title: "Add what the AI may say", href: "/dashboard/whatsapp/settings#kb", why: "Documents, FAQs and a company brief keep AI replies accurate. Each reply uses only the parts that match the message.", optional: true },
     { id: "ai", title: "Set up AI replies", href: "/dashboard/whatsapp/settings#ai", why: "Choose the tone and triggers. Replies wait for your approval until you turn that off.", optional: true },
     { id: "alerts", title: "Choose reply alerts", href: "/dashboard/whatsapp/settings#alerts", why: "Get an e-mail when a lead sounds interested or uses a word you pick.", optional: true },
     { id: "campaign", title: "Create a WhatsApp campaign", href: "/dashboard/whatsapp/campaigns", why: "Send approved templates in order, inside the hours you choose. A reply stops the sequence for that lead.", optional: true },

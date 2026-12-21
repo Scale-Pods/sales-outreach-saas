@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { FaWhatsapp } from "react-icons/fa";
 import { BellRing, BookOpen, Bot, MessageSquareText, Plug } from "lucide-react";
 import { Page, PageHeader, Tabs } from "@/components/saas/ui";
-import { KnowledgeBase } from "@/components/saas/knowledge-base";
+import { WhatsAppKnowledge } from "@/components/whatsapp/knowledge";
 import { AiPrompts } from "@/components/saas/ai-prompts";
 import { WhatsAppConnectionPanel, WhatsAppTemplatesPanel } from "@/components/whatsapp/connection-panel";
 import { WhatsAppAlertsPanel } from "@/components/whatsapp/alerts-panel";
@@ -45,7 +45,7 @@ export default function WhatsAppSettingsPage() {
             />
             {tab === "connection" && <WhatsAppConnectionPanel />}
             {tab === "templates" && <WhatsAppTemplatesPanel />}
-            {tab === "kb" && <KnowledgeBase channel="whatsapp" accent={ACCENT} />}
+            {tab === "kb" && <WhatsAppKnowledge accent={ACCENT} />}
             {tab === "ai" && <AiPrompts channel="whatsapp" accent={ACCENT} />}
             {tab === "alerts" && <WhatsAppAlertsPanel />}
         </Page>

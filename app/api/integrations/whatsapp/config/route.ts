@@ -14,5 +14,7 @@ export const GET = handle(async () => {
         graph_version: c.graphVersion,
         is_configured: Boolean(c.appId && c.configId && c.appSecret && c.verifyToken),
         platform_line_configured: Boolean(c.systemUserToken && c.platformPhoneNumberId),
+        // offer Meta's Marketing Messages API in the Connect pop-up; needs the Meta app onboarded to it first
+        mm_api_signup: String(process.env.WHATSAPP_MM_API_SIGNUP || "").toLowerCase() === "on",
     };
 });

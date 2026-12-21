@@ -10,48 +10,68 @@ import crypto from "node:crypto";
 import { HttpError } from "@/lib/platform/api";
 import { storage } from "@/lib/supabase/admin";
 import { graph, MetaApiError, metaConfig } from "./meta";
-import { checkTemplate, variableCount, type TemplateDraft } from "./template-rules";
+import { MEDIA_RULES, checkTemplate, variableCount, type TemplateDraft } from "./template-rules";
 
 export const MEDIA_BUCKET = "whatsapp-media";
 
-export const MEDIA_RULES: Record<"IMAGE" | "VIDEO" | "DOCUMENT", { types: string[]; maxBytes: number; label: string }> = {
-    IMAGE: { types: ["image/jpeg", "image/png"], maxBytes: 5 * 1024 * 1024, label: "JPG or PNG, up to 5 MB" },
-    VIDEO: { types: ["video/mp4"], maxBytes: 16 * 1024 * 1024, label: "MP4, up to 16 MB" },
-    DOCUMENT: { types: ["application/pdf"], maxBytes: 16 * 1024 * 1024, label: "PDF, up to 16 MB" },
-};
+export { MEDIA_RULES } from "./template-rules";
+type MediaFormat = keyof typeof MEDIA_RULES;
+const EXT: Record<string, string> = { "application/pdf": "pdf", "video/mp4": "mp4", "image/png": "png", "image/jpeg": "jpg" };
 
-/** Uploads the sample to Meta for review and keeps a copy for sending. */
-export async function uploadHeaderMedia(input: { workspaceId: string; token: string; format: "IMAGE" | "VIDEO" | "DOCUMENT"; file: File }) {
-    const rule = MEDIA_RULES[input.format];
-    if (!rule.types.includes(input.file.type)) throw new HttpError(400, `For a ${input.format.toLowerCase()} header, use ${rule.label}.`);
-    if (input.file.size > rule.maxBytes) throw new HttpError(400, `That file is too big: ${rule.label}.`);
-    const { appId } = metaConfig();
+export function checkMedia(format: string, mime: string, size: number): MediaFormat {
+    const f = String(format || "").toUpperCase() as MediaFormat;
+    const rule = MEDIA_RULES[f];
+    if (!rule) throw new HttpError(400, "Choose an image, video or document header.");
+    if (!rule.types.includes(mime)) throw new HttpError(400, `For a ${f.toLowerCase()} header, use ${rule.label}.`);
+    if (!size || size > rule.maxBytes) throw new HttpError(400, size ? `That file is too big: ${rule.label}.` : "That file is empty.");
+    return f;
+}
+
+/** Step 1 of an upload: where the browser puts the file (straight into private storage). */
+export async function startMediaUpload(input: { workspaceId: string; format: string; mime: string; size: number }) {
+    checkMedia(input.format, input.mime, input.size);
+    const path = `${input.workspaceId}/${crypto.randomUUID()}.${EXT[input.mime]}`;
+    return { path, uploadUrl: await storage.signedUploadUrl(MEDIA_BUCKET, path) };
+}
+
+/** Meta's Resumable Upload API: the "header handle" Meta's reviewers see with the template. */
+async function metaHandle(token: string, bytes: ArrayBuffer, mime: string): Promise<string> {
+    const { appId, graphVersion } = metaConfig();
     if (!appId) throw new HttpError(503, "META_APP_ID isn't set on the server.");
-    const bytes = await input.file.arrayBuffer();
-
-    let handle: string;
     try {
-        const session = await graph<{ id: string }>(
-            `${encodeURIComponent(appId)}/uploads?file_length=${bytes.byteLength}&file_type=${encodeURIComponent(input.file.type)}`,
-            input.token,
-            { method: "POST" },
-        );
-        const { graphVersion } = metaConfig();
+        const session = await graph<{ id: string }>(`${encodeURIComponent(appId)}/uploads?file_length=${bytes.byteLength}&file_type=${encodeURIComponent(mime)}`, token, { method: "POST" });
         const res = await fetch(`https://graph.facebook.com/${graphVersion}/${session.id}`, {
             method: "POST",
-            headers: { Authorization: `OAuth ${input.token}`, file_offset: "0", "Content-Type": input.file.type },
+            headers: { Authorization: `OAuth ${token}`, file_offset: "0", "Content-Type": mime },
             body: bytes,
             signal: AbortSignal.timeout(60_000),
         });
         const json = (await res.json().catch(() => ({}))) as { h?: string; error?: { message?: string } };
         if (!res.ok || !json.h) throw new MetaApiError(res.status || 502, json.error?.message || "Meta didn't accept the file.");
-        handle = json.h;
+        return json.h;
     } catch (e) {
         throw new HttpError(502, `Meta couldn't take the sample: ${e instanceof MetaApiError ? e.message : "upload failed"}`);
     }
+}
 
-    const ext = input.file.type === "application/pdf" ? "pdf" : input.file.type === "video/mp4" ? "mp4" : input.file.type === "image/png" ? "png" : "jpg";
-    const path = `${input.workspaceId}/${crypto.randomUUID()}.${ext}`;
+/** Step 2: the stored file goes to Meta for review; the same file is attached to every send. */
+export async function finishMediaUpload(input: { workspaceId: string; token: string; format: string; path: string; filename?: string }) {
+    if (!input.path.startsWith(`${input.workspaceId}/`) || input.path.includes("..")) throw new HttpError(400, "That file isn't from this workspace.");
+    const { bytes, contentType } = await storage.download(MEDIA_BUCKET, input.path).catch(() => {
+        throw new HttpError(404, "The upload didn't arrive. Try again.");
+    });
+    const mime = contentType.split(";")[0].trim();
+    checkMedia(input.format, mime, bytes.byteLength);
+    const handle = await metaHandle(input.token, bytes, mime);
+    return { handle, path: input.path, mime, filename: String(input.filename || input.path.split("/").pop()).slice(0, 120) };
+}
+
+/** One-request upload for small files (the server's request limit is about 4 MB on Vercel). */
+export async function uploadHeaderMedia(input: { workspaceId: string; token: string; format: MediaFormat; file: File }) {
+    checkMedia(input.format, input.file.type, input.file.size);
+    const bytes = await input.file.arrayBuffer();
+    const handle = await metaHandle(input.token, bytes, input.file.type);
+    const path = `${input.workspaceId}/${crypto.randomUUID()}.${EXT[input.file.type]}`;
     await storage.upload(MEDIA_BUCKET, path, bytes, input.file.type);
     return { handle, path, mime: input.file.type, filename: input.file.name.slice(0, 120) };
 }
