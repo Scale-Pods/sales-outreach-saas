@@ -4,6 +4,8 @@ import { metaConfig, verifyMetaSignature } from "@/lib/whatsapp/meta";
 import { connectionByPhoneNumberId } from "@/lib/whatsapp/connections";
 import { parseInboundWhatsAppMessage } from "@/lib/whatsapp/inbound";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
+import { maybeAutoReply } from "@/lib/whatsapp/ai-reply";
+import { defer } from "@/lib/whatsapp/defer";
 
 /**
  * Meta WhatsApp webhook for numbers connected in the sales app.
@@ -11,6 +13,8 @@ import { sendWhatsApp } from "@/lib/whatsapp/send";
  * Meta app's main address belongs to the HR app. Events for numbers that aren't ours are ignored.
  *   GET  → Meta's verify handshake (WHATSAPP_VERIFY_TOKEN)
  *   POST → delivery statuses and incoming messages; checks X-Hub-Signature-256; always answers 200
+ * Messages and statuses are saved before answering, so a Meta retry never loses one. AI replies and
+ * template status updates run after the answer (next/server after()), so Meta isn't kept waiting.
  */
 export const dynamic = "force-dynamic";
 
@@ -43,7 +47,11 @@ export async function POST(req: Request) {
         for (const change of Array.isArray(entry?.changes) ? entry.changes : []) {
             try {
                 if (change?.field === "messages") await handleMessagesChange(change.value ?? {});
-                else if (change?.field === "message_template_status_update") await handleTemplateStatus(String(entry?.id || ""), change.value ?? {});
+                else if (change?.field === "message_template_status_update") {
+                    const wabaId = String(entry?.id || "");
+                    const value = change.value ?? {};
+                    defer(() => handleTemplateStatus(wabaId, value).catch((e) => console.error("[webhooks/whatsapp] template status failed:", e?.message)));
+                }
             } catch (e: any) {
                 console.error("[webhooks/whatsapp] change failed:", e?.message || e);
             }
@@ -56,6 +64,7 @@ async function handleMessagesChange(val: any) {
     const phoneNumberId = String(val?.metadata?.phone_number_id || "");
     const conn = phoneNumberId ? await connectionByPhoneNumberId(phoneNumberId) : null;
     if (!conn) return; // another tool's number: not ours
+    if (conn.status === "disconnected") return;
 
     for (const st of Array.isArray(val.statuses) ? val.statuses : []) {
         const wamid = String(st?.id || "");
@@ -93,24 +102,21 @@ async function handleInbound(
     profileName: string | null,
 ) {
     const contact = `+${msg.fromDigits}`;
-    const leads = await db.get<{ id: string; first_name: string | null; last_name: string | null }[]>(
-        `leads?workspace_id=${eq(workspaceId)}&phone_e164=${eq(contact)}&select=id,first_name,last_name&limit=1`,
-    );
+    // the lead, and the outbound message it quotes (that message's campaign is the one it answers)
+    const [leads, quoted] = await Promise.all([
+        db.get<{ id: string; first_name: string | null; last_name: string | null }[]>(
+            `leads?workspace_id=${eq(workspaceId)}&phone_e164=${eq(contact)}&select=id,first_name,last_name&limit=1`,
+        ),
+        msg.replyToWamid
+            ? db.get<{ id: string; campaign_id: string | null; campaign_lead_id: string | null }[]>(
+                  `channel_messages?workspace_id=${eq(workspaceId)}&provider_message_id=${eq(msg.replyToWamid)}&select=id,campaign_id,campaign_lead_id&limit=1`,
+              )
+            : Promise.resolve([] as { id: string; campaign_id: string | null; campaign_lead_id: string | null }[]),
+    ]);
     const lead = leads[0] ?? null;
-
-    // the campaign it answers: the outbound message it quotes, else the lead's active enrolment
-    let campaignId: string | null = null;
-    let campaignLeadId: string | null = null;
-    if (msg.replyToWamid) {
-        const quoted = await db.get<{ id: string; campaign_id: string | null; campaign_lead_id: string | null }[]>(
-            `channel_messages?workspace_id=${eq(workspaceId)}&provider_message_id=${eq(msg.replyToWamid)}&select=id,campaign_id,campaign_lead_id&limit=1`,
-        );
-        if (quoted[0]) {
-            campaignId = quoted[0].campaign_id;
-            campaignLeadId = quoted[0].campaign_lead_id;
-            await db.update(`channel_messages?id=${eq(quoted[0].id)}`, { status: "replied" });
-        }
-    }
+    const campaignId: string | null = quoted[0]?.campaign_id ?? null;
+    const campaignLeadId: string | null = quoted[0]?.campaign_lead_id ?? null;
+    if (quoted[0]) await db.update(`channel_messages?id=${eq(quoted[0].id)}`, { status: "replied" });
 
     const inserted = await db
         .insert<{ id: string }[]>(
@@ -171,11 +177,23 @@ async function handleInbound(
         const enrolments = await db.get<{ id: string; campaign_id: string }[]>(
             `campaign_leads?workspace_id=${eq(workspaceId)}&lead_id=${eq(lead.id)}&${ACTIVE_ENROLMENT}&select=id,campaign_id`,
         );
-        for (const en of enrolments) {
-            const camp = await db.get<{ stop_on_reply: boolean }[]>(`campaigns?id=${eq(en.campaign_id)}&select=stop_on_reply&limit=1`).catch(() => []);
-            if (camp[0]?.stop_on_reply === false) continue;
-            await db.update(`campaign_leads?id=${eq(en.id)}`, { status: "replied", replied_at: now, updated_at: now });
+        if (enrolments.length) {
+            const campaignIds = [...new Set(enrolments.map((e) => e.campaign_id))];
+            const camps = await db
+                .get<{ id: string; stop_on_reply: boolean | null }[]>(`campaigns?id=in.(${campaignIds.map(encodeURIComponent).join(",")})&select=id,stop_on_reply`)
+                .catch(() => [] as { id: string; stop_on_reply: boolean | null }[]);
+            const keepGoing = new Set(camps.filter((c) => c.stop_on_reply === false).map((c) => c.id));
+            const stop = enrolments.filter((e) => !keepGoing.has(e.campaign_id)).map((e) => e.id);
+            if (stop.length) await db.update(`campaign_leads?id=in.(${stop.map(encodeURIComponent).join(",")})`, { status: "replied", replied_at: now, updated_at: now });
         }
+    }
+
+    // AI reply, in the app, after Meta has its answer
+    if (msg.messageType === "text" && msg.bodyText) {
+        const text = msg.bodyText;
+        defer(() =>
+            maybeAutoReply(workspaceId, contact, text, lead?.id ?? null).catch((e) => console.error("[webhooks/whatsapp] AI reply failed:", e?.message)),
+        );
     }
 }
 
@@ -183,11 +201,10 @@ async function handleTemplateStatus(wabaId: string, val: any) {
     const name = String(val?.message_template_name || "");
     if (!wabaId || !name.startsWith("sales_")) return;
     const conns = await db.get<{ id: string }[]>(`whatsapp_connections?waba_id=${eq(wabaId)}&select=id`);
-    for (const c of conns) {
-        await db.update(`whatsapp_templates?connection_id=${eq(c.id)}&name=${eq(name)}`, {
-            status: String(val?.event || "PENDING").toUpperCase(),
-            rejected_reason: val?.reason && val.reason !== "NONE" ? String(val.reason) : null,
-            synced_at: new Date().toISOString(),
-        });
-    }
+    if (!conns.length) return;
+    await db.update(`whatsapp_templates?connection_id=in.(${conns.map((c) => encodeURIComponent(c.id)).join(",")})&name=${eq(name)}`, {
+        status: String(val?.event || "PENDING").toUpperCase(),
+        rejected_reason: val?.reason && val.reason !== "NONE" ? String(val.reason) : null,
+        synced_at: new Date().toISOString(),
+    });
 }

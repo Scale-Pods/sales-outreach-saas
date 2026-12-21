@@ -2,7 +2,8 @@
 // an in-memory stand-in for Supabase's REST API and a fake Meta Graph API, both behind a patched fetch.
 // Covers: connect (number check, subscribe, register, per-number webhook, templates), webhook signature,
 // statuses, inbound reply stopping a sequence, STOP opt-out, duplicate delivery, other tools' numbers,
-// the 24-hour window and template sends, ScalePods' shared line, and disconnect.
+// the 24-hour window and template sends, ScalePods' shared line, disconnect, in-app AI replies (no n8n),
+// and secrets (encrypted at rest, re-encrypted when on an old key, never used when unreadable).
 // Run: npx tsx scripts/test_whatsapp_flow.ts
 import crypto from "node:crypto";
 
@@ -16,6 +17,8 @@ process.env.META_SYSTEM_USER_TOKEN = "system-token";
 process.env.WHATSAPP_PLATFORM_PHONE_NUMBER_ID = "PLATFORM_PHONE";
 process.env.ENCRYPTION_KEY = crypto.randomBytes(32).toString("hex");
 process.env.NEXT_PUBLIC_APP_URL = "https://sales.example.com";
+process.env.OPENAI_API_KEY = "test-openai-key";
+delete process.env.ANTHROPIC_API_KEY;
 
 /* ── in-memory PostgREST ── */
 type Row = Record<string, any>;
@@ -34,9 +37,10 @@ function matches(row: Row, sp: URLSearchParams) {
         if (["select", "order", "limit", "on_conflict", "offset"].includes(k)) continue;
         const [op, ...rest] = raw.split(".");
         const val = rest.join(".");
-        const cell = row[k] ?? null;
+        const cell = (k.includes("->>") ? row[k.split("->>")[0]]?.[k.split("->>")[1]] : row[k]) ?? null;
         if (op === "eq" && String(cell) !== String(parseVal(val))) return false;
         if (op === "neq" && String(cell) === String(parseVal(val))) return false;
+        if (op === "gte" && !(cell !== null && String(cell) >= val)) return false;
         if (op === "is" && !((val === "null" && cell === null) || (val === "true" && cell === true))) return false;
         if (op === "in") {
             const list = val.replace(/^\(|\)$/g, "").split(",").map((x) => x.replace(/^"|"$/g, ""));
@@ -160,11 +164,21 @@ async function meta(url: URL, init: RequestInit) {
     return new Response(JSON.stringify({ error: { message: `unmocked ${method} ${path}` } }), { status: 400 });
 }
 
+/* ── fake OpenAI (AI replies) ── */
+const aiCalls: any[] = [];
+function openai(init: RequestInit) {
+    const body = JSON.parse(String(init.body));
+    aiCalls.push(body);
+    return new Response(JSON.stringify({ choices: [{ message: { content: "Happy to help, Priya. Would a quick call on Thursday work?" } }], usage: { prompt_tokens: 50, completion_tokens: 12, total_tokens: 62 } }), { status: 200 });
+}
+
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: any, init: RequestInit = {}) => {
     const url = new URL(typeof input === "string" ? input : input.url);
     if (url.host === "supabase.test") return rest(url, init);
     if (url.host === "graph.facebook.com") return meta(url, init);
+    if (url.host === "api.openai.com") return openai(init);
+    if (url.host === "api.anthropic.com") return new Response("{}", { status: 500 });
     return realFetch(input, init);
 }) as typeof fetch;
 
@@ -179,11 +193,16 @@ const WS2 = "22222222-2222-4222-8222-222222222222";
 async function main() {
     const { connectWhatsAppNumber, exchangeSignupCode } = await import("../lib/whatsapp/connect");
     const { sendWhatsApp } = await import("../lib/whatsapp/send");
-    const { decryptSecret } = await import("../lib/whatsapp/connections");
+    const { decryptSecret, listConnections, resolveSender, connectionToken } = await import("../lib/whatsapp/connections");
+    const { settleDeferred } = await import("../lib/whatsapp/defer");
+    const { draftWhatsAppReply } = await import("../lib/whatsapp/ai-reply");
+    const { redactSecrets } = await import("../lib/whatsapp/meta");
     const webhook = await import("../app/api/webhooks/whatsapp/route");
-    const post = (payload: unknown, sig?: string) => {
+    const post = async (payload: unknown, sig?: string) => {
         const raw = JSON.stringify(payload);
-        return webhook.POST(new Request("https://sales.example.com/api/webhooks/whatsapp", { method: "POST", body: raw, headers: { "x-hub-signature-256": sig ?? sign(raw) } }));
+        const res = await webhook.POST(new Request("https://sales.example.com/api/webhooks/whatsapp", { method: "POST", body: raw, headers: { "x-hub-signature-256": sig ?? sign(raw) } }));
+        await settleDeferred();
+        return res;
     };
 
     // 1. connect
@@ -262,6 +281,29 @@ async function main() {
 
     const textNow = await sendWhatsApp({ workspaceId: WS, to: "+919876543210", text: "Great, here's a link" });
     ok(textNow.ok, "free text allowed inside the 24-hour window");
+    ok(aiCalls.length === 0, "no AI reply while the workspace hasn't saved AI settings");
+
+    // 4b. AI replies, in the app
+    const draft = await draftWhatsAppReply(WS, "+919876543210");
+    ok(draft.ok && /Thursday/.test((draft as any).text) && aiCalls.length === 1, "AI writes a draft from the conversation");
+    ok(!T("channel_messages").some((m) => m.meta?.ai), "a draft sends nothing");
+    const sys = String(aiCalls[0]?.messages?.[0]?.content || "");
+    ok(!/customer-token|test-app-secret|system-token|enc:gcm/.test(JSON.stringify(aiCalls[0])), "no token or secret goes into the AI prompt");
+    ok(/WhatsApp/.test(sys), "prompt uses the workspace's WhatsApp AI settings");
+
+    T("workspace_settings").push({ workspace_id: WS, key: "whatsapp.ai", value: { requireApprovalFirst: true } });
+    const inMsg = (id: string, body: string) => ({ entry: [{ id: "WABA_1", changes: [{ field: "messages", value: { metadata: { phone_number_id: "PHONE_1" }, messages: [{ id, from: "919876543210", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body } }] } }] }] });
+    await post(inMsg("wamid.in2", "Sounds good, interested"));
+    ok(!T("channel_messages").some((m) => m.meta?.ai), "approval on: the AI doesn't send by itself");
+
+    T("workspace_settings")[0].value = { requireApprovalFirst: false, maxAutoReplies: 1 };
+    await post(inMsg("wamid.in3", "Great, tell me more"));
+    const aiSent = T("channel_messages").filter((m) => m.direction === "outbound" && m.meta?.ai);
+    ok(aiSent.length === 1 && /Thursday/.test(aiSent[0].body) && aiSent[0].meta.trigger === "trg_interest", "approval off: AI auto-reply sent for a matching trigger");
+    await post(inMsg("wamid.in4", "Yes interested"));
+    ok(T("channel_messages").filter((m) => m.meta?.ai).length === 1, "auto-replies stop at the workspace's cap");
+    await post(inMsg("wamid.in5", "what's the weather"));
+    ok(T("channel_messages").filter((m) => m.meta?.ai).length === 1, "no auto-reply when no automatic trigger matches");
 
     const before = T("channel_messages").length;
     await post({ entry: [{ id: "WABA_HR", changes: [{ field: "messages", value: { metadata: { phone_number_id: "OTHER_TOOL_PHONE" }, messages: [{ id: "wamid.hr", from: "911111111111", type: "text", text: { body: "hi" } }] } }] }] });
@@ -276,6 +318,12 @@ async function main() {
     ok(T("channel_messages").some((m) => m.direction === "outbound" && /won't get any more/.test(m.body || "")), "one confirmation sent");
     const afterStop = await sendWhatsApp({ workspaceId: WS, to: "+919876543210", template: { name: "sales_follow_up_v1", bodyParams: ["Priya", "Acme"] } });
     ok(!afterStop.ok && afterStop.code === "opted_out", "nothing more goes to an opted-out number");
+
+    // 5b. no AI reply to an opted-out number
+    T("workspace_settings")[0].value = { requireApprovalFirst: false, maxAutoReplies: 50 };
+    const aiBefore = T("channel_messages").filter((m) => m.meta?.ai).length;
+    await post(inMsg("wamid.in6", "interested again"));
+    ok(T("channel_messages").filter((m) => m.meta?.ai).length === aiBefore, "no AI reply to an opted-out number");
 
     // 6. template approval arriving (only if Meta ever sends it here; normally it goes to the HR app)
     await post({ entry: [{ id: "WABA_1", changes: [{ field: "message_template_status_update", value: { event: "APPROVED", message_template_name: "sales_intro_v1", message_template_language: "en" } }] }] });
@@ -311,6 +359,26 @@ async function main() {
     ok(imp.body.invalid === 1 && imp.body.whatsapp_only === 1 && imp.body.blocked_dnc === 1, "counts: 1 invalid, 1 WhatsApp-only, 1 blocked");
     const onlyPhones = await importLeadsIntoWorkspace(createAdminClient(), WS2, [{ phone: "98000 00004" }]);
     ok(onlyPhones.status === 200 && T("leads").some((l) => l.phone_e164 === "+919800000004"), "a file of only phone numbers imports");
+
+    // 10. secrets
+    const listed = await listConnections(WS);
+    ok(listed.length === 1 && !("access_token_encrypted" in listed[0]) && !("register_pin_encrypted" in listed[0]), "the number list never carries the token or PIN");
+    ok(/^enc:gcm:/.test(String(T("whatsapp_connections")[0].register_pin_encrypted)), "registration PIN stored encrypted");
+    const WS3 = "33333333-3333-4333-8333-333333333333";
+    T("whatsapp_connections").push({ id: "conn-bad", workspace_id: WS3, status: "active", phone_number_id: "PHONE_3", waba_id: "WABA_3", access_token_encrypted: "enc:gcm:00:11:22", connected_at: new Date().toISOString() });
+    const platformCalls = metaCalls.filter((c) => c.path === "PLATFORM_PHONE/messages").length;
+    const unreadable = await sendWhatsApp({ workspaceId: WS3, to: "+919811111111", template: { name: "sales_intro_v1" } });
+    ok(!unreadable.ok && unreadable.code === "not_configured" && !/enc:gcm/.test(unreadable.error), "an unreadable token stops the send with a plain message");
+    ok(metaCalls.filter((c) => c.path === "PLATFORM_PHONE/messages").length === platformCalls, "a workspace with its own number never falls back to the shared line");
+    ok(T("whatsapp_connections").find((c) => c.id === "conn-bad")?.status === "expired", "the number is marked to connect again");
+    const WS4 = "44444444-4444-4444-8444-444444444444";
+    T("whatsapp_connections").push({ id: "conn-old", workspace_id: WS4, status: "active", phone_number_id: "PHONE_4", waba_id: "WABA_4", access_token_encrypted: "old-plain-token", register_pin_encrypted: "123456", connected_at: new Date().toISOString() });
+    const old = await resolveSender(WS4);
+    const oldRow = T("whatsapp_connections").find((c) => c.id === "conn-old")!;
+    ok(old.ok && old.sender.token === "old-plain-token", "a token saved before encryption still works");
+    ok(/^enc:gcm:/.test(oldRow.access_token_encrypted) && /^enc:gcm:/.test(oldRow.register_pin_encrypted), "and is encrypted with the current key on first use");
+    ok((await connectionToken(oldRow as any)) === "old-plain-token", "re-encrypted token opens");
+    ok(redactSecrets("x?access_token=EAAB123&y=1 Bearer abc.def EAABBBBBBBBBBBBBBBBBBBBBBBBB") === "x?access_token=[redacted]&y=1 Bearer [redacted] [redacted]", "Meta errors are scrubbed of tokens");
 
     console.log(`${pass} passed, ${fail} failed`);
     process.exit(fail ? 1 : 0);

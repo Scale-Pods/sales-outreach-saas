@@ -8,7 +8,7 @@
 import crypto from "node:crypto";
 import { HttpError } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
-import { encryptSecret, type WhatsAppConnectionRow } from "./connections";
+import { encryptSecret, forgetConnectionCache, type WhatsAppConnectionRow } from "./connections";
 import { getNumberWebhookOverride, graph, MetaApiError, metaConfig, salesWebhookUrl, setNumberWebhookOverride } from "./meta";
 import { fetchWabaPaymentStatus } from "./payment";
 import { provisionWhatsAppTemplates, type WhatsAppTemplateStatusRecord } from "./templates";
@@ -143,6 +143,7 @@ export async function connectWhatsAppNumber(input: ConnectInput) {
         },
         { upsert: "phone_number_id" },
     );
+    forgetConnectionCache();
 
     // 8. sales templates on the customer's WABA
     try {

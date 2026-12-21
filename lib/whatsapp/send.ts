@@ -5,7 +5,7 @@
  */
 import { db, eq } from "@/lib/supabase/admin";
 import { computeWhatsAppWindow, type WhatsAppWindowStatus } from "./inbound";
-import { graph, MetaApiError, toE164, toWhatsAppDigits } from "./meta";
+import { graph, MetaApiError, redactSecrets, toE164, toWhatsAppDigits } from "./meta";
 import { resolveSender } from "./connections";
 
 export type SendWhatsAppInput = {
@@ -17,6 +17,10 @@ export type SendWhatsAppInput = {
     campaignId?: string | null;
     campaignLeadId?: string | null;
     contactName?: string | null;
+    /** Extra fields saved with the message (e.g. { ai: true, trigger }). */
+    meta?: Record<string, unknown>;
+    /** Skip the opt-out and window checks the caller has just done itself. */
+    prechecked?: { optedOut: false; windowOpen: boolean };
 };
 
 export type SendWhatsAppResult =
@@ -44,25 +48,30 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
     if (!digits || !contact) return { ok: false, status: 400, code: "invalid_number", error: "That isn't a valid WhatsApp number." };
     if (!input.text && !input.template) return { ok: false, status: 400, code: "empty", error: "Nothing to send." };
 
-    if (await isPhoneOptedOut(input.workspaceId, contact)) {
+    // the three lookups don't depend on each other
+    const needWindow = Boolean(input.text && !input.template);
+    const [optedOut, lastIn, senderRes] = await Promise.all([
+        input.prechecked ? Promise.resolve(false) : isPhoneOptedOut(input.workspaceId, contact),
+        needWindow && !input.prechecked ? lastInboundAt(input.workspaceId, contact) : Promise.resolve(null),
+        resolveSender(input.workspaceId),
+    ]);
+    if (optedOut) {
         return { ok: false, status: 409, code: "opted_out", error: "This number opted out of WhatsApp messages." };
     }
-
-    if (input.text && !input.template) {
-        const window = computeWhatsAppWindow(await lastInboundAt(input.workspaceId, contact));
-        if (!window.windowOpen) {
+    if (needWindow) {
+        const window = input.prechecked ? null : computeWhatsAppWindow(lastIn);
+        if (input.prechecked ? !input.prechecked.windowOpen : !window!.windowOpen) {
             return {
                 ok: false,
                 status: 409,
                 code: "whatsapp_window_closed",
                 error: "Free-text replies can only go out within 24 hours of the contact's last message. Use an approved template instead.",
-                window,
+                ...(window ? { window } : {}),
             };
         }
     }
-
-    const sender = await resolveSender(input.workspaceId);
-    if (!sender) return { ok: false, status: 503, code: "not_configured", error: "WhatsApp isn't connected and no ScalePods line is configured." };
+    if (!senderRes.ok) return { ok: false, status: 503, code: "not_configured", error: senderRes.error };
+    const sender = senderRes.sender;
 
     const payload: Record<string, unknown> = { messaging_product: "whatsapp", recipient_type: "individual", to: digits };
     if (input.template) {
@@ -105,10 +114,10 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
         message_type: input.template ? "template" : "text",
         connection_id: sender.connection?.id ?? null,
         fallback_used: sender.isFallback,
-        meta: { phone_number_id: sender.phoneNumberId, ...(input.template ? { template: input.template.name } : {}) },
+        meta: { ...(input.meta ?? {}), phone_number_id: sender.phoneNumberId, ...(input.template ? { template: input.template.name } : {}) },
     };
     const inserted = await db.insert<{ id: string }[]>("channel_messages", row).catch((e) => {
-        console.error("[whatsapp/send] log failed:", e?.message);
+        console.error("[whatsapp/send] log failed:", redactSecrets(e?.message));
         return [] as { id: string }[];
     });
 

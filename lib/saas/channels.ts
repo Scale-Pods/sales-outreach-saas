@@ -139,7 +139,8 @@ export function defaultAiConfig(channel: Channel): AiConfig {
         hoursEnd: "18:00",
         timezone: "Asia/Kolkata",
         maxAutoReplies: isEmail ? 3 : 6,
-        requireApprovalFirst: isEmail,
+        // AI replies wait for a person to approve them until the workspace turns that off.
+        requireApprovalFirst: true,
         blockedTopics: "legal advice, discounts above 15%, competitor comparisons",
         triggers: [
             t("trg_interest", "Positive interest", "interested", "auto_reply", "Thank them, answer any question using the knowledge base, and propose two time slots or share {{booking_link}}."),
@@ -150,58 +151,6 @@ export function defaultAiConfig(channel: Channel): AiConfig {
             t("trg_unsub", "Unsubscribe", "unsubscribe", "stop", "Confirm removal in one sentence. Stop all sequences and mark lead as Do Not Contact."),
             t("trg_ooo", "Out of office", "ooo", "schedule_followup", "Do not reply. Reschedule the next step for the return date if found, otherwise +7 days."),
         ],
-    };
-}
-
-/* ───────── n8n automation ───────── */
-
-export type AutomationConfig = {
-    enabled: boolean;
-    inboundSecret: string;
-    replyWebhook: string;
-    eventsWebhook: string;
-    sentimentWebhook: string;
-    authHeader: string;
-    authValue: string;
-    events: Record<string, boolean>;
-    retries: number;
-};
-
-export const CHANNEL_EVENTS: Record<Channel, { value: string; label: string }[]> = {
-    email: [
-        { value: "reply.received", label: "Reply received" },
-        { value: "reply.sent", label: "AI reply sent" },
-        { value: "email.bounced", label: "Email bounced" },
-        { value: "lead.unsubscribed", label: "Lead unsubscribed" },
-        { value: "meeting.booked", label: "Meeting booked" },
-    ],
-    whatsapp: [
-        { value: "message.received", label: "Message received" },
-        { value: "message.sent", label: "AI reply sent" },
-        { value: "message.delivered", label: "Delivered / read receipts" },
-        { value: "template.status", label: "Template approval status" },
-        { value: "handoff.requested", label: "Human handoff requested" },
-    ],
-    voice: [
-        { value: "call.started", label: "Call started" },
-        { value: "call.ended", label: "Call ended" },
-        { value: "call.analyzed", label: "Sentiment analysis ready" },
-        { value: "transcript.ready", label: "Transcript ready" },
-        { value: "meeting.booked", label: "Meeting booked on call" },
-    ],
-};
-
-export function defaultAutomation(channel: Channel): AutomationConfig {
-    return {
-        enabled: false,
-        inboundSecret: "",
-        replyWebhook: "",
-        eventsWebhook: "",
-        sentimentWebhook: "",
-        authHeader: "X-ScalePods-Signature",
-        authValue: "",
-        events: Object.fromEntries(CHANNEL_EVENTS[channel].map((e) => [e.value, true])),
-        retries: 3,
     };
 }
 
