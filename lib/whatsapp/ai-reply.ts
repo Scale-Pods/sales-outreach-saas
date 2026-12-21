@@ -16,6 +16,7 @@ import { DEFAULT_KB, defaultAiConfig, type AiConfig, type KnowledgeBase, type Re
 import { matchReplyTrigger } from "@/lib/saas/reply-triggers";
 import { computeWhatsAppWindow } from "./inbound";
 import { isPhoneOptedOut, lastInboundAt, sendWhatsApp } from "./send";
+import { activeHold } from "./holds";
 
 export type WhatsAppAiSetup = { config: AiConfig; kb: KnowledgeBase; saved: boolean; company: string };
 
@@ -122,7 +123,8 @@ export type AutoReplyOutcome = { sent: boolean; reason: string };
 
 /**
  * Called after an inbound text is saved. Sends an AI reply only when every rule allows it:
- * settings saved, approval off, a trigger with an automatic action and no delay, inside business
+ * settings saved, approval off, no person handling the chat (handoff), a trigger with an automatic
+ * action and no delay, inside business
  * hours, under the per-contact cap for 24 hours, the contact hasn't opted out, the window is open.
  */
 export async function maybeAutoReply(workspaceId: string, contact: string, inboundText: string, leadId: string | null): Promise<AutoReplyOutcome> {
@@ -136,6 +138,7 @@ export async function maybeAutoReply(workspaceId: string, contact: string, inbou
     if (!withinHours(config)) return { sent: false, reason: "outside_hours" };
 
     const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+    if (await activeHold(workspaceId, contact)) return { sent: false, reason: "person_handling" };
     const [recentAi, optedOut, lastIn] = await Promise.all([
         db.get<{ id: string }[]>(
             `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.outbound&contact=${eq(contact)}&meta->>ai=eq.true&sent_at=gte.${encodeURIComponent(since)}&select=id&limit=${Math.max(1, config.maxAutoReplies || 0) + 1}`,

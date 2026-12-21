@@ -3,6 +3,8 @@ import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { computeWhatsAppWindow } from "@/lib/whatsapp/inbound";
 import { toE164 } from "@/lib/whatsapp/meta";
+import { describeFailure } from "@/lib/whatsapp/failures";
+import { activeHold } from "@/lib/whatsapp/holds";
 
 /**
  * WhatsApp conversations, one per contact.
@@ -36,18 +38,26 @@ export const GET = handle(async (req) => {
     if (contactParam) {
         const contact = toE164(contactParam);
         if (!contact) throw new HttpError(400, "That isn't a valid WhatsApp number.");
-        const [rows, blocked, lead] = await Promise.all([
+        const [rows, blocked, lead, hold] = await Promise.all([
             db.get<Row[]>(`${base}&contact=${eq(contact)}&select=${COLS}&order=sent_at.desc&limit=300`),
             db.get<{ id: string }[]>(`global_blocklist?workspace_id=${eq(s.workspaceId)}&type=eq.phone&value=${eq(contact)}&resubscribed_at=is.null&select=id&limit=1`),
-            db.get<any[]>(`leads?workspace_id=${eq(s.workspaceId)}&phone_e164=${eq(contact)}&select=id,first_name,last_name,company,job_title,email&limit=1`),
+            db.get<any[]>(`leads?workspace_id=${eq(s.workspaceId)}&phone_e164=${eq(contact)}&select=*&limit=1`),
+            activeHold(s.workspaceId, contact),
         ]);
         const lastIn = rows.find((r) => r.direction === "inbound")?.sent_at ?? null;
         return {
             contact,
-            lead: lead[0] ?? null,
+            lead: lead[0]
+                ? { id: lead[0].id, first_name: lead[0].first_name, last_name: lead[0].last_name, company: lead[0].company, job_title: lead[0].job_title, email: lead[0].email, whatsapp_status: lead[0].whatsapp_status ?? null }
+                : null,
+            hold,
             opted_out: blocked.length > 0,
             window: computeWhatsAppWindow(lastIn),
-            messages: rows.reverse().map(({ meta, ...r }) => ({ ...r, ai: meta?.ai === true })),
+            messages: rows.reverse().map(({ meta, ...r }) => ({
+                ...r,
+                ai: meta?.ai === true,
+                failure: r.status === "failed" ? (({ reason, guidance, category }) => ({ reason, guidance, category }))(describeFailure((meta?.error_code as number) ?? null, r.error)) : null,
+            })),
         };
     }
 

@@ -12,6 +12,41 @@
  */
 import { db, eq } from "@/lib/supabase/admin";
 import { sendWhatsApp } from "./send";
+import { describeFailure, type FailureInfo } from "./failures";
+import { activeHolds } from "./holds";
+
+/** Automatic retries per step for failures Meta says can pass (rate limits, outages…). */
+export const MAX_AUTO_RETRIES = 3;
+const NEW_COLUMNS = ["retry_count", "failure_code", "failure_category"];
+
+/** Updates an enrolment; before the failure-handling migration runs, the new columns are left out. */
+export async function updateEnrolment(filter: string, patch: Record<string, unknown>) {
+    try {
+        return await db.update<{ id: string }[]>(`campaign_leads?${filter}`, patch);
+    } catch (e: any) {
+        if (!/retry_count|failure_code|failure_category/.test(String(e?.message))) throw e;
+        const rest = Object.fromEntries(Object.entries(patch).filter(([k]) => !NEW_COLUMNS.includes(k)));
+        return db.update<{ id: string }[]>(`campaign_leads?${filter}`, rest);
+    }
+}
+
+/**
+ * What happens to an enrolment whose step failed: try the same step again later when Meta says a
+ * retry can work (up to MAX_AUTO_RETRIES), otherwise mark it failed with the reason for the person.
+ */
+export function failurePatch(info: FailureInfo, en: { status: string; retry_count?: number | null; current_step_order: number }, now = Date.now()) {
+    const retries = en.retry_count ?? 0;
+    const base = { failure_code: info.code, failure_category: info.category, last_error: info.reason.slice(0, 500), current_step_order: en.current_step_order, updated_at: new Date(now).toISOString() };
+    if (info.retryAfterHours !== null && retries < MAX_AUTO_RETRIES) {
+        return {
+            ...base,
+            status: en.current_step_order > 1 ? "sent" : "pending",
+            retry_count: retries + 1,
+            next_send_at: new Date(now + info.retryAfterHours * 3600_000).toISOString(),
+        };
+    }
+    return { ...base, status: "failed", next_send_at: null };
+}
 
 export type WhatsAppStep = {
     id: string;
@@ -43,6 +78,7 @@ type LeadRow = {
     job_title: string | null;
     email: string | null;
     phone_e164: string | null;
+    whatsapp_status?: string | null;
     custom_fields: Record<string, unknown> | null;
 };
 
@@ -98,7 +134,10 @@ export function dailyLimitForTier(tier: string | null | undefined): number {
 const nextAt = (step: Pick<WhatsAppStep, "delay_days" | "delay_hours">, from = Date.now()) =>
     new Date(from + ((step.delay_days || 0) * 24 + (step.delay_hours || 0)) * 3600_000).toISOString();
 
-export type CampaignPassResult = { campaigns: number; sent: number; failed: number; held: number; completed: number; skipped: string[] };
+export type CampaignPassResult = { campaigns: number; sent: number; failed: number; held: number; completed: number; skipped: string[]; retrying?: number; paused?: string[] };
+
+/** Failures that would hit every lead the same way: the campaign pauses instead. */
+export const CAMPAIGN_WIDE = new Set(["account", "billing", "template"]);
 
 export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSends?: number; workspaceId?: string } = {}): Promise<CampaignPassResult> {
     const result: CampaignPassResult = { campaigns: 0, sent: 0, failed: 0, held: 0, completed: 0, skipped: [] };
@@ -151,8 +190,8 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
         if (!steps.length) continue;
 
         const nowIso = new Date().toISOString();
-        const due = await db.get<{ id: string; lead_id: string; status: string; current_step_order: number }[]>(
-            `campaign_leads?campaign_id=${eq(campaign.id)}&status=in.(pending,sent)&next_send_at=lte.${encodeURIComponent(nowIso)}&select=id,lead_id,status,current_step_order&order=next_send_at.asc&limit=${Math.min(100, budget, left)}`,
+        const due = await db.get<{ id: string; lead_id: string; status: string; current_step_order: number; retry_count?: number | null }[]>(
+            `campaign_leads?campaign_id=${eq(campaign.id)}&status=in.(pending,sent)&next_send_at=lte.${encodeURIComponent(nowIso)}&select=*&order=next_send_at.asc&limit=${Math.min(100, budget, left)}`,
         );
         if (!due.length) {
             if (await finishIfDone(campaign.id)) result.completed++;
@@ -161,16 +200,17 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
 
         const leadIds = [...new Set(due.map((d) => d.lead_id))];
         const leads = await db.get<LeadRow[]>(
-            `leads?id=in.(${leadIds.map(encodeURIComponent).join(",")})&select=id,first_name,last_name,company,job_title,email,phone_e164,custom_fields`,
+            `leads?id=in.(${leadIds.map(encodeURIComponent).join(",")})&select=*`,
         );
         const leadById = new Map(leads.map((l) => [l.id, l]));
+        const holds = await activeHolds(campaign.workspace_id, leads.map((l) => l.phone_e164 || ""));
 
         for (const en of due) {
             if (Date.now() > deadline || budget <= 0 || left <= 0) break;
             const step = steps.find((s) => s.step_order === en.current_step_order);
             const now = new Date().toISOString();
             if (!step || !step.whatsapp_template) {
-                await db.update(`campaign_leads?id=${eq(en.id)}`, { next_send_at: null, updated_at: now });
+                await updateEnrolment(`id=${eq(en.id)}`, { next_send_at: null, updated_at: now });
                 continue;
             }
             // claim: only one tick moves an enrolment from its current state
@@ -182,8 +222,27 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
 
             const lead = leadById.get(en.lead_id);
             if (!lead?.phone_e164) {
-                await db.update(`campaign_leads?id=${eq(en.id)}`, { status: "failed", next_send_at: null, last_error: "Lead has no WhatsApp number", updated_at: now });
+                await updateEnrolment(`id=${eq(en.id)}`, { status: "failed", next_send_at: null, failure_category: "invalid", last_error: "This lead has no WhatsApp number.", updated_at: now });
                 result.failed++;
+                continue;
+            }
+            // what Meta told us earlier about this number: don't send again
+            if (lead.whatsapp_status && lead.whatsapp_status !== "reachable") {
+                const info = describeFailure(lead.whatsapp_status === "not_on_whatsapp" ? 131026 : lead.whatsapp_status === "marketing_opt_out" ? 131050 : null, lead.whatsapp_status === "invalid" ? "isn't a valid WhatsApp number" : null);
+                await updateEnrolment(`id=${eq(en.id)}`, { status: "failed", next_send_at: null, failure_code: info.code, failure_category: info.category, last_error: info.reason, updated_at: now });
+                result.failed++;
+                continue;
+            }
+            // a person took over this conversation
+            const hold = holds.get(lead.phone_e164);
+            if (hold) {
+                await updateEnrolment(
+                    `id=${eq(en.id)}`,
+                    hold.until
+                        ? { status: en.status, next_send_at: hold.until, last_error: "Paused while a person handles the conversation.", updated_at: now }
+                        : { status: "failed", next_send_at: null, failure_category: "handoff", last_error: "Outreach stopped by a person for this contact.", updated_at: now },
+                );
+                result.held++;
                 continue;
             }
 
@@ -207,25 +266,39 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                 left--;
                 result.sent++;
                 const next = steps.find((s) => s.step_order === step.step_order + 1);
-                await db.update(`campaign_leads?id=${eq(en.id)}`, {
+                await updateEnrolment(`id=${eq(en.id)}`, {
                     status: "sent",
                     sent_at: now,
                     last_error: null,
+                    failure_code: null,
+                    failure_category: null,
+                    retry_count: 0,
                     current_step_order: step.step_order + 1,
                     next_send_at: next ? nextAt(next) : null,
                     updated_at: now,
                 });
             } else if (res.code === "opted_out") {
-                await db.update(`campaign_leads?id=${eq(en.id)}`, { status: "unsubscribed", next_send_at: null, last_error: res.error, updated_at: now });
+                await updateEnrolment(`id=${eq(en.id)}`, { status: "unsubscribed", next_send_at: null, failure_category: "marketing_opt_out", last_error: res.error, updated_at: now });
                 result.failed++;
             } else if (res.code === "not_configured") {
                 // the number needs attention: put it back and try again in an hour
-                await db.update(`campaign_leads?id=${eq(en.id)}`, { status: en.status, next_send_at: new Date(Date.now() + 3600_000).toISOString(), last_error: res.error, updated_at: now });
+                await updateEnrolment(`id=${eq(en.id)}`, { status: en.status, next_send_at: new Date(Date.now() + 3600_000).toISOString(), failure_category: "account", last_error: res.error, updated_at: now });
                 result.held++;
                 break;
             } else {
-                await db.update(`campaign_leads?id=${eq(en.id)}`, { status: "failed", next_send_at: null, last_error: res.error.slice(0, 500), updated_at: now });
-                result.failed++;
+                const info = describeFailure(res.metaCode ?? null, res.error);
+                if (CAMPAIGN_WIDE.has(info.category)) {
+                    // a problem with the number, billing or the template would fail every lead the same way:
+                    // keep this lead's place, pause the campaign and say why
+                    await updateEnrolment(`id=${eq(en.id)}`, { status: en.status, next_send_at: now, failure_code: info.code, failure_category: info.category, last_error: info.reason, updated_at: now });
+                    await db.update(`campaigns?id=${eq(campaign.id)}&status=eq.active`, { status: "paused", updated_at: now });
+                    result.paused = [...(result.paused ?? []), `${campaign.id}:${info.category}`];
+                    break;
+                }
+                const patch = failurePatch(info, en);
+                await updateEnrolment(`id=${eq(en.id)}`, patch);
+                if (patch.status === "failed") result.failed++;
+                else result.retrying = (result.retrying ?? 0) + 1;
             }
         }
         remainingByWorkspace.set(campaign.workspace_id, left);

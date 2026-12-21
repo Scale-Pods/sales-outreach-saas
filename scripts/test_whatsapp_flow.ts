@@ -163,6 +163,8 @@ async function meta(url: URL, init: RequestInit) {
         (wabaTemplates[id] ??= []).push({ id: `tpl-${body.name}`, name: body.name, language: body.language, category: body.category, status: "PENDING" });
         return ok({ id: `tpl-${body.name}`, status: "PENDING", category: body.category });
     }
+    if (edge === "messages" && body?.to === "919800000999") return new Response(JSON.stringify({ error: { message: "(#131026) Message undeliverable.", code: 131026 } }), { status: 400 });
+    if (edge === "messages" && body?.to === "919800000888") return new Response(JSON.stringify({ error: { message: "(#130429) Rate limit hit", code: 130429 } }), { status: 400 });
     if (edge === "messages") return ok({ messaging_product: "whatsapp", messages: [{ id: `wamid.${crypto.randomUUID()}` }] });
     return new Response(JSON.stringify({ error: { message: `unmocked ${method} ${path}` } }), { status: 400 });
 }
@@ -442,6 +444,71 @@ async function main() {
     conn1.checked_at = null;
     await runWhatsAppTick();
     ok(conn1.status === "active" && !conn1.last_error, "once the webhook points here again the number is live");
+
+    // 13. failure handling: reasons, numbers not on WhatsApp, automatic retries
+    const { describeFailure } = await import("../lib/whatsapp/failures");
+    ok(describeFailure(131026).category === "not_on_whatsapp" && describeFailure(131026).stopLead, "131026 means not on WhatsApp, and stops the lead");
+    ok(describeFailure(null, "(#131049) This message was not delivered").retryAfterHours === 24, "131049 waits 24 hours, as Meta advises");
+    ok(describeFailure(null, "weird").category === "unknown", "an unknown error still gets a plain reason");
+    T("leads").push({ id: "lead-4", workspace_id: WS, phone_e164: "+919800000999", first_name: "Gone" });
+    T("leads").push({ id: "lead-5", workspace_id: WS, phone_e164: "+919800000888", first_name: "Busy" });
+    T("leads").push({ id: "lead-6", workspace_id: WS, phone_e164: "+919800000777", first_name: "Handled" });
+    T("campaigns").push({ id: "wa2", workspace_id: WS, channel: "whatsapp", name: "Second", status: "active", timezone: "UTC", send_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], send_window_start: "00:00", send_window_end: "23:59", stop_on_reply: true });
+    await replaceSteps(WS, "wa2", [{ template: "sales_intro_v1", language: "en", params: ["{{first_name}}", "x"], delay_days: 0, delay_hours: 0 }]);
+    const { setHold, releaseHold, activeHold } = await import("../lib/whatsapp/holds");
+    await setHold({ workspaceId: WS, contact: "+919800000777", days: 3 });
+    ok((await activeHold(WS, "+919800000777"))?.until !== null, "a 3-day handoff is active");
+    await enrolLeads(WS, "wa2", { lead_ids: ["lead-4", "lead-5", "lead-6"] });
+    const before2 = metaCalls.filter((c) => c.path === "PHONE_1/messages").length;
+    await runWhatsAppCampaignPass();
+    const en4 = T("campaign_leads").find((c) => c.campaign_id === "wa2" && c.lead_id === "lead-4")!;
+    const en5 = T("campaign_leads").find((c) => c.campaign_id === "wa2" && c.lead_id === "lead-5")!;
+    const en6 = T("campaign_leads").find((c) => c.campaign_id === "wa2" && c.lead_id === "lead-6")!;
+    ok(en4.status === "failed" && en4.failure_category === "not_on_whatsapp" && /isn't on WhatsApp/.test(en4.last_error), "not on WhatsApp: failed with a plain reason");
+    ok(T("leads").find((l) => l.id === "lead-4")?.whatsapp_status === "not_on_whatsapp", "the lead's number is remembered as not on WhatsApp");
+    ok(en5.status === "pending" && en5.retry_count === 1 && Date.parse(en5.next_send_at) > Date.now() + 50 * 60_000, "a rate limit retries the same step in about an hour");
+    ok(en6.status === "pending" && Date.parse(en6.next_send_at) > Date.now() + 2 * 86400_000 && en6.last_error?.includes("person"), "a handed-off contact waits until the handoff ends");
+    ok(metaCalls.filter((c) => c.path === "PHONE_1/messages").length === before2 + 2, "nothing went to the handed-off contact");
+    const enrolGone = await enrolLeads(WS, "wa-closed", { lead_ids: ["lead-4"] });
+    ok(enrolGone.added === 1, "enrolment itself doesn't block a number (the campaign pass does)");
+    T("campaigns").find((c) => c.id === "wa-closed")!.send_window_end = "23:59";
+    T("campaigns").find((c) => c.id === "wa-closed")!.send_days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+    await replaceSteps(WS, "wa-closed", [{ template: "sales_intro_v1", language: "en", params: [], delay_days: 0, delay_hours: 0 }]);
+    const before3 = metaCalls.filter((c) => c.path === "PHONE_1/messages").length;
+    await runWhatsAppCampaignPass();
+    ok(metaCalls.filter((c) => c.path === "PHONE_1/messages").length === before3, "a number known not to be on WhatsApp isn't sent to again");
+    en5.retry_count = 3;
+    en5.next_send_at = new Date(Date.now() - 1000).toISOString();
+    await runWhatsAppCampaignPass();
+    ok(en5.status === "failed" && en5.failure_category === "rate_limit", "after 3 automatic retries the lead is marked failed for a person to retry");
+
+    // async failure: Meta accepted the message, then reported it failed
+    await releaseHold(WS, "+919800000777");
+    ok(!(await activeHold(WS, "+919800000777")), "lifting the handoff resumes outreach");
+    en6.next_send_at = new Date(Date.now() - 1000).toISOString();
+    await runWhatsAppCampaignPass();
+    const out6 = T("channel_messages").filter((m) => m.campaign_lead_id === en6.id).at(-1)!;
+    ok(en6.status === "sent" && out6?.provider_message_id, "after the handoff ends the step goes out");
+    await post({ entry: [{ id: "WABA_1", changes: [{ field: "messages", value: { metadata: { phone_number_id: "PHONE_1" }, statuses: [{ id: out6.provider_message_id, status: "failed", recipient_id: "919800000777", errors: [{ code: 131049, title: "Healthy ecosystem" }] }] } }] }] });
+    ok(out6.status === "failed" && out6.meta.failure_category === "marketing_limit" && /protect/.test(out6.error), "a late failure is stored with Meta's code and a plain reason");
+    ok(en6.status === "pending" && en6.current_step_order === 1 && Date.parse(en6.next_send_at) > Date.now() + 23 * 3600_000, "and the same step is retried after 24 hours");
+
+    // 14. handoff stops AI replies
+    T("leads").push({ id: "lead-8", workspace_id: WS, phone_e164: "+919800000666", first_name: "Chat" });
+    await setHold({ workspaceId: WS, contact: "+919800000666", days: null });
+    const aiBefore2 = T("channel_messages").filter((m) => m.meta?.ai).length;
+    T("workspace_settings")[0].value = { requireApprovalFirst: false, maxAutoReplies: 50 };
+    await post({ entry: [{ id: "WABA_1", changes: [{ field: "messages", value: { metadata: { phone_number_id: "PHONE_1" }, messages: [{ id: "wamid.h1", from: "919800000666", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "interested, tell me more" } }] } }] }] });
+    ok(T("channel_messages").filter((m) => m.meta?.ai).length === aiBefore2, "no AI auto-reply while a person handles the conversation");
+    const manual = await sendWhatsApp({ workspaceId: WS, to: "+919800000666", text: "Hi, it's Sam here" });
+    ok(manual.ok, "the person can still write to them from the app");
+
+    // 15. reply alerts
+    const { classifyReply } = await import("../lib/whatsapp/notify");
+    ok(classifyReply("Sounds good, can we do a demo?").category === "positive", "an interested reply is positive");
+    ok(classifyReply("not interested, thanks").category === "negative", "a no is negative");
+    ok(classifyReply("we have a budget for Q1", "budget, contract").matched === "budget", "a workspace keyword triggers an alert");
+    ok(classifyReply("ok").category === null, "a plain reply only alerts when every reply is chosen");
 
     console.log(`${pass} passed, ${fail} failed`);
     process.exit(fail ? 1 : 0);
