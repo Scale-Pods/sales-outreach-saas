@@ -144,6 +144,8 @@ async function handleInbound(
     if (!inserted.length) return;
 
     if (msg.isOptOut) {
+        // confirm first: once the number is blocklisted nothing more can go to it
+        await sendWhatsApp({ workspaceId, to: contact, text: "You won't get any more WhatsApp messages from us.", leadId: lead?.id ?? null }).catch(() => null);
         await db.insert(
             "global_blocklist",
             {
@@ -160,7 +162,6 @@ async function handleInbound(
             { upsert: "workspace_id,value" },
         );
         if (lead) await db.update(`campaign_leads?workspace_id=${eq(workspaceId)}&lead_id=${eq(lead.id)}&${ACTIVE_ENROLMENT}`, { status: "unsubscribed", updated_at: new Date().toISOString() });
-        await sendWhatsApp({ workspaceId, to: contact, text: "You won't get any more WhatsApp messages from us.", leadId: lead?.id ?? null }).catch(() => null);
         return;
     }
 

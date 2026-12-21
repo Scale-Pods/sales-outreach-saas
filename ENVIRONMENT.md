@@ -70,6 +70,7 @@ The sales app uses the same Meta app as the HR app. Copy the values from Aqib's 
 | `META_GRAPH_VERSION` | Optional | Graph API version. Defaults to `v27.0`. | Aqib's guide. |
 | `WHATSAPP_VERIFY_TOKEN` | **Fill** | Meta checks it when each sales number's webhook address is set. Any long random string. | Generate one. |
 | `META_SYSTEM_USER_TOKEN` | Optional | Lets the sales app send from ScalePods' shared line when a workspace hasn't connected a number. Replies to that line go to the HR app. | Aqib's guide / HR app's Vercel settings. |
+| `META_FALLBACK_WABA_ID` | Optional | ScalePods' own WhatsApp account (the shared line's). Only for `scripts/whatsapp_platform_templates.ts`, which adds the `sales_` templates there so the shared line can send them. | Meta Business Suite → WhatsApp accounts, or ask Aqib. |
 | `WHATSAPP_PLATFORM_PHONE_NUMBER_ID` | Optional | The shared line's phone number id. Defaults to the one the HR app uses. | Aqib's guide. |
 | `WHATSAPP_WEBHOOK_BASE_URL` | Optional | Public base address for the webhook (`<base>/api/webhooks/whatsapp`). Defaults to `NEXT_PUBLIC_APP_URL`, then the request's address. | Your app's address. |
 | `WHATSAPP_DEFAULT_2FA_PIN` | Optional | Two-step PIN used to register a number. Without it a random PIN is made per number and stored encrypted. | Choose 6 digits. |

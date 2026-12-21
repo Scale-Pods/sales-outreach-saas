@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FaWhatsapp } from "react-icons/fa";
 import { SiMeta } from "react-icons/si";
-import { ExternalLink, MessageSquareText, Plug, Plus, RefreshCw, Send, Unplug, Wrench } from "lucide-react";
-import { Badge, Button, Callout, Card, EmptyState, Field, Input, ProviderTile, Select, SecretInput, StatCard, Textarea, fmtDate, toast } from "@/components/saas/ui";
+import { ExternalLink, MessageSquareText, Plug, Plus, RefreshCw, Send, Unplug } from "lucide-react";
+import { Badge, Button, Callout, Card, EmptyState, Field, Input, ProviderTile, Select, StatCard, Textarea, fmtDate, toast } from "@/components/saas/ui";
 
 const ACCENT = "#10B981";
 
@@ -76,8 +76,6 @@ export function WhatsAppConnectionPanel() {
     const [config, setConfig] = useState<Config | null>(null);
     const [conns, setConns] = useState<Connection[] | null>(null);
     const [busy, setBusy] = useState(false);
-    const [manual, setManual] = useState({ waba_id: "", phone_number_id: "", access_token: "" });
-    const [showManual, setShowManual] = useState(false);
     const session = useRef<{ waba_id?: string; phone_number_id?: string; business_id?: string }>({});
 
     const load = useCallback(async () => {
@@ -89,6 +87,15 @@ export function WhatsAppConnectionPanel() {
         setConns(list.connections);
     }, []);
     useEffect(() => void load(), [load]);
+
+    // Load Meta's SDK ahead of the click: FB.login must run inside the click itself or browsers block the popup.
+    const [sdkReady, setSdkReady] = useState(false);
+    useEffect(() => {
+        if (!config?.is_configured) return;
+        loadFacebookSdk(config.app_id, config.graph_version)
+            .then(() => setSdkReady(true))
+            .catch((e: Error) => toast(e.message, { tone: "error" }));
+    }, [config?.is_configured, config?.app_id, config?.graph_version]);
 
     // Meta's popup reports the chosen WABA and number through postMessage
     useEffect(() => {
@@ -103,8 +110,13 @@ export function WhatsAppConnectionPanel() {
                 }
             }
             if (data?.type !== "WA_EMBEDDED_SIGNUP") return;
-            if (String(data.event || "").startsWith("FINISH")) {
-                session.current = { waba_id: data.data?.waba_id, phone_number_id: data.data?.phone_number_id, business_id: data.data?.business_id };
+            if (data.data?.waba_id || data.data?.phone_number_id || data.data?.business_id) {
+                // FINISH, FINISH_ONLY_WABA, FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING (or a partial update): keep what we got
+                session.current = {
+                    waba_id: data.data?.waba_id || session.current.waba_id,
+                    phone_number_id: data.data?.phone_number_id || session.current.phone_number_id,
+                    business_id: data.data?.business_id || session.current.business_id,
+                };
             } else if (data.event === "CANCEL" || data.event === "ERROR") {
                 setBusy(false);
                 if (data.event === "ERROR") toast("Meta's sign-up reported an error", { description: String(data.data?.error_message || ""), tone: "error" });
@@ -127,16 +139,11 @@ export function WhatsAppConnectionPanel() {
         }
     };
 
-    const connectWithMeta = async () => {
+    const connectWithMeta = () => {
         if (!config?.is_configured) return;
+        if (!sdkReady || !window.FB) return toast("Meta's sign-up is still loading. Try again in a moment.", { tone: "info" });
         setBusy(true);
         session.current = {};
-        try {
-            await loadFacebookSdk(config.app_id, config.graph_version);
-        } catch (e: any) {
-            setBusy(false);
-            return toast(e.message, { tone: "error" });
-        }
         window.FB.login(
             (response: any) => {
                 const code = response?.authResponse?.code;
@@ -185,9 +192,6 @@ export function WhatsAppConnectionPanel() {
                         <Button variant="primary" icon={SiMeta} loading={busy} disabled={!config?.is_configured} onClick={connectWithMeta}>
                             Connect with Meta
                         </Button>
-                        <Button variant="ghost" icon={Wrench} onClick={() => setShowManual((v) => !v)}>
-                            {showManual ? "Hide manual setup" : "I already have a Cloud API token"}
-                        </Button>
                     </div>
                     <p className="mt-3 text-[12.5px]" style={{ color: "var(--text-3)" }}>
                         Use a number that no other ScalePods tool uses. {config?.platform_line_configured ? "Until you connect, one-to-one messages go out from ScalePods' shared line." : ""}
@@ -195,34 +199,6 @@ export function WhatsAppConnectionPanel() {
                 </Card>
             )}
 
-            {conns.length === 0 && showManual && (
-                <Card title="Manual connection" description="For a WhatsApp Business Account you already run on the Cloud API." icon={Wrench} accent={ACCENT}>
-                    <div className="grid gap-4 md:grid-cols-2">
-                        <Field label="WhatsApp Business Account ID" required>
-                            <Input mono value={manual.waba_id} onChange={(e) => setManual((m) => ({ ...m, waba_id: e.target.value }))} />
-                        </Field>
-                        <Field label="Phone number ID" required>
-                            <Input mono value={manual.phone_number_id} onChange={(e) => setManual((m) => ({ ...m, phone_number_id: e.target.value }))} />
-                        </Field>
-                        <Field label="Permanent access token" required className="md:col-span-2" hint="A system user token with whatsapp_business_messaging and whatsapp_business_management. Stored encrypted.">
-                            <SecretInput value={manual.access_token} placeholder="EAAG…" onChange={(v) => setManual((m) => ({ ...m, access_token: v }))} />
-                        </Field>
-                    </div>
-                    <div className="mt-5 flex justify-end">
-                        <Button
-                            variant="primary"
-                            loading={busy}
-                            disabled={!manual.waba_id.trim() || !manual.phone_number_id.trim() || manual.access_token.trim().length < 20}
-                            onClick={() => {
-                                setBusy(true);
-                                void finish({ manual: true, ...manual });
-                            }}
-                        >
-                            Connect number
-                        </Button>
-                    </div>
-                </Card>
-            )}
         </div>
     );
 }
