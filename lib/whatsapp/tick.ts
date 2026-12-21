@@ -10,7 +10,7 @@
 import { db } from "@/lib/supabase/admin";
 import { connectionToken, type WhatsAppConnectionRow } from "./connections";
 import { saveTemplates } from "./connect";
-import { getNumberWebhookOverride, graph, salesWebhookUrl } from "./meta";
+import { getNumberWebhookOverride, graph, readMessagingLimit, salesWebhookUrl } from "./meta";
 import { fetchWabaTemplateStatuses } from "./templates";
 import { runWhatsAppCampaignPass } from "./campaigns";
 
@@ -24,12 +24,13 @@ export async function checkConnection(conn: WhatsAppConnectionRow): Promise<{ ok
     const patch: Record<string, unknown> = { checked_at: now, updated_at: now };
     let issue: string | undefined;
     try {
-        const info = await graph<{ quality_rating?: string; messaging_limit_tier?: string; display_phone_number?: string; verified_name?: string }>(
-            `${encodeURIComponent(conn.phone_number_id)}?fields=quality_rating,messaging_limit_tier,display_phone_number,verified_name`,
+        const info = await graph<{ quality_rating?: string; display_phone_number?: string; verified_name?: string }>(
+            `${encodeURIComponent(conn.phone_number_id)}?fields=quality_rating,display_phone_number,verified_name`,
             token,
         );
         if (info.quality_rating) patch.quality_rating = info.quality_rating;
-        if (info.messaging_limit_tier) patch.messaging_limit_tier = info.messaging_limit_tier;
+        const limit = await readMessagingLimit(conn.phone_number_id, token);
+        if (limit) patch.messaging_limit_tier = limit;
         if (info.display_phone_number) patch.display_phone_number = info.display_phone_number;
         if (info.verified_name) patch.verified_name = info.verified_name;
 

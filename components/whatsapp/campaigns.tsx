@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FaWhatsapp } from "react-icons/fa";
 import { Info, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Send, Trash2, TriangleAlert, Upload, UserPlus, X } from "lucide-react";
+import { StepPreview, VariablePicker, type LeadFields } from "@/components/whatsapp/variable-picker";
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, Page, PageHeader, Select, ToggleRow, fmtDate, toast } from "@/components/saas/ui";
 
 /**
@@ -11,13 +12,6 @@ import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, Page, Pa
  */
 const ACCENT = "#10B981";
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
-const MERGE = [
-    { tag: "{{first_name}}", label: "First name" },
-    { tag: "{{last_name}}", label: "Last name" },
-    { tag: "{{full_name}}", label: "Full name" },
-    { tag: "{{company}}", label: "Company" },
-    { tag: "{{job_title}}", label: "Job title" },
-];
 
 type Step = { template: string; language: string; params: string[]; delay_days: number; delay_hours: number };
 type Counts = { total: number; finished: number; pending: number; queued: number; sent: number; replied: number; unsubscribed: number; failed: number };
@@ -240,6 +234,10 @@ function CampaignForm({ draft, templates, onClose, onSaved }: { draft: Draft; te
     const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
     const setStep = (i: number, p: Partial<Step>) => set({ steps: d.steps.map((s, j) => (j === i ? { ...s, ...p } : s)) });
     const usable = useMemo(() => templates.filter((t) => t.status !== "REJECTED" && t.status !== "DISABLED"), [templates]);
+    const [fields, setFields] = useState<LeadFields | null>(null);
+    useEffect(() => {
+        api<LeadFields>("/api/whatsapp/lead-fields").then(setFields).catch(() => setFields({ fields: [], custom: [] }));
+    }, []);
 
     const pickTemplate = (i: number, name: string) => {
         const t = templates.find((x) => x.name === name);
@@ -341,11 +339,15 @@ function CampaignForm({ draft, templates, onClose, onSaved }: { draft: Draft; te
                                     />
                                 </Field>
                                 {t?.body_text && <p className="whitespace-pre-wrap text-[12px] text-fg-3">{t.body_text}</p>}
-                                {s.params.map((p, k) => (
-                                    <Field key={k} label={`Value for {{${k + 1}}}`} hint={`Merge tags: ${MERGE.map((m) => m.tag).join(" ")}`}>
-                                        <Input value={p} onChange={(e) => setStep(i, { params: s.params.map((v, j) => (j === k ? e.target.value : v)) })} />
-                                    </Field>
-                                ))}
+                                {s.params.length > 0 && (
+                                    <div className="space-y-3 border-t pt-3" style={{ borderColor: "var(--line)" }}>
+                                        <p className="text-[12.5px] font-semibold text-fg">What fills each variable</p>
+                                        {s.params.map((p, k) => (
+                                            <VariablePicker key={`${s.template}-${k}`} index={k} value={p} fields={fields} onChange={(v) => setStep(i, { params: s.params.map((x, j) => (j === k ? v : x)) })} />
+                                        ))}
+                                        <StepPreview template={s.template} language={s.language} params={s.params} body={t?.body_text} campaignId={d.id} />
+                                    </div>
+                                )}
                             </div>
                         );
                     })}

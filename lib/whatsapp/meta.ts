@@ -65,7 +65,9 @@ export async function graph<T = any>(path: string, token: string, init: { method
     });
     const json = (await res.json().catch(() => ({}))) as any;
     if (!res.ok || json?.error) {
-        throw new MetaApiError(res.status || 502, String(json?.error?.message || `Meta HTTP ${res.status}`), json?.error?.code);
+        // error_user_msg is Meta's own explanation for people (e.g. why a template was refused)
+        const msg = [json?.error?.error_user_title, json?.error?.error_user_msg].filter(Boolean).join(": ") || json?.error?.message || `Meta HTTP ${res.status}`;
+        throw new MetaApiError(res.status || 502, String(msg), json?.error?.code);
     }
     return json as T;
 }
@@ -131,4 +133,23 @@ export async function clearNumberWebhookOverride(phoneNumberId: string, token: s
         method: "POST",
         body: { webhook_configuration: { override_callback_uri: "" } },
     });
+}
+
+/**
+ * The number's daily limit on business-started conversations (e.g. TIER_250, TIER_2K, TIER_UNLIMITED).
+ * Meta retired the phone number's messaging_limit_tier field in favour of
+ * whatsapp_business_manager_messaging_limit; the old field is tried only if the new one isn't there.
+ */
+export async function readMessagingLimit(phoneNumberId: string, token: string): Promise<string | null> {
+    for (const field of ["whatsapp_business_manager_messaging_limit", "messaging_limit_tier"]) {
+        try {
+            const r = await graph<Record<string, unknown>>(`${encodeURIComponent(phoneNumberId)}?fields=${field}`, token);
+            const v = r[field];
+            if (typeof v === "string" && v) return v;
+            if (v && typeof v === "object" && typeof (v as any).current_limit === "string") return (v as any).current_limit;
+        } catch {
+            /* field unknown on this Graph version: try the next one */
+        }
+    }
+    return null;
 }

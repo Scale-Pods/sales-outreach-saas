@@ -67,6 +67,10 @@ function uniqueClash(table: string, row: Row, except?: Row) {
     return null;
 }
 function rest(url: URL, init: RequestInit) {
+    if (url.pathname.startsWith("/storage/v1/object/sign/")) {
+        const path = url.pathname.replace("/storage/v1/object/sign/", "");
+        return new Response(JSON.stringify({ signedURL: `/object/sign/${path}?token=t` }), { status: 200, headers: { "content-type": "application/json" } });
+    }
     const table = url.pathname.replace("/rest/v1/", "");
     if (table.startsWith("rpc/")) {
         // import lock: always free in this test
@@ -143,6 +147,8 @@ async function meta(url: URL, init: RequestInit) {
     if (method === "GET" && !edge && url.searchParams.get("fields") === "webhook_configuration") {
         return ok({ webhook_configuration: { ...(numberWebhook[id] ? { phone_number: numberWebhook[id] } : {}), application: "https://hr.example.com/api/webhooks/whatsapp" }, id });
     }
+    if (method === "GET" && !edge && url.searchParams.get("fields") === "whatsapp_business_manager_messaging_limit") return ok({ id, whatsapp_business_manager_messaging_limit: "TIER_2K" });
+    if (method === "GET" && !edge && url.searchParams.get("fields") === "messaging_limit_tier") return new Response(JSON.stringify({ error: { message: "(#100) Tried accessing nonexisting field (messaging_limit_tier)", code: 100 } }), { status: 400 });
     if (method === "GET" && !edge) return ok({ id, display_phone_number: `+91 90000 ${id.slice(-5)}`, verified_name: "Acme Sales", quality_rating: "GREEN", name: "Acme WABA" });
     if (method === "POST" && !edge && body?.webhook_configuration) {
         const uri = body.webhook_configuration.override_callback_uri;
@@ -171,9 +177,13 @@ async function meta(url: URL, init: RequestInit) {
 
 /* ── fake OpenAI (AI replies) ── */
 const aiCalls: any[] = [];
+let aiDown = false;
+let aiText = "";
 function openai(init: RequestInit) {
     const body = JSON.parse(String(init.body));
     aiCalls.push(body);
+    if (aiDown) return new Response(JSON.stringify({ error: { message: "overloaded" } }), { status: 503 });
+    if (aiText) return new Response(JSON.stringify({ choices: [{ message: { content: aiText } }], usage: { prompt_tokens: 50, completion_tokens: 12, total_tokens: 62 } }), { status: 200 });
     return new Response(JSON.stringify({ choices: [{ message: { content: "Happy to help, Priya. Would a quick call on Thursday work?" } }], usage: { prompt_tokens: 50, completion_tokens: 12, total_tokens: 62 } }), { status: 200 });
 }
 
@@ -260,6 +270,16 @@ async function main() {
     ok(sent.ok && !sent.fallbackUsed, "template sent from the workspace's own number");
     const sendCall = metaCalls.filter((c) => c.path === "PHONE_1/messages").at(-1);
     ok(sendCall?.auth === "Bearer customer-token" && sendCall.body.to === "919876543210" && sendCall.body.template.components[0].parameters.length === 2, "Meta got the customer token, digits-only number and 2 body values");
+    const imgTpl = T("whatsapp_templates").find((t) => t.name === "sales_intro_v1")!;
+    Object.assign(imgTpl, { header_format: "IMAGE", header_media_path: `${WS}/banner.png` });
+    const imgSent = await sendWhatsApp({ workspaceId: WS, to: "98765 43210", template: { name: "sales_intro_v1", bodyParams: ["Priya", "Acme"] } });
+    const imgCall = metaCalls.filter((c) => c.path === "PHONE_1/messages").at(-1);
+    const hdr = imgCall?.body.template.components.find((c: any) => c.type === "header");
+    ok(hdr?.parameters[0].type === "image" && /whatsapp-media\/.+banner\.png/.test(hdr.parameters[0].image.link) && imgCall?.body.template.components.find((c: any) => c.type === "body").parameters.length === 2, "a template with an image header sends the saved image with it");
+    ok(imgSent.ok, "the image-header send goes through");
+    Object.assign(imgTpl, { header_format: null, header_media_path: null });
+    const imgRow = T("channel_messages").findIndex((m) => m.direction === "outbound" && m.message_type === "template" && !m.campaign_lead_id);
+    if (imgRow >= 0) T("channel_messages").splice(imgRow, 1);
     const outRow = T("channel_messages").find((m) => m.direction === "outbound" && m.provider_message_id);
     ok(outRow?.contact === "+919876543210" && outRow.status === "sent" && outRow.campaign_lead_id === "cl-1", "outbound message logged with its wamid");
     const wamid = outRow?.provider_message_id;
@@ -431,6 +451,29 @@ async function main() {
     T("campaigns").push({ id: "email-camp", workspace_id: WS, name: "Email one", status: "active" });
     ok(!(await runWhatsAppCampaignPass()).skipped.some((x) => x.startsWith("email-camp")), "email campaigns are left to the email engine");
 
+    // AI-written variable: one line per lead from its data, cleaned for Meta; a failed AI call waits, never sends half
+    T("whatsapp_templates").find((t) => t.name === "sales_intro_v1")!.body_text = "Hi {{1}}, I noticed {{2}} and thought we could help.";
+    T("leads").push({ id: "lead-ai", workspace_id: WS, phone_e164: "+919811100011", first_name: "Meera", company: "Zen Pay", custom_fields: { industry: "Fintech", "Pain Point": "manual KYC follow-ups" } });
+    T("campaigns").push({ id: "wa-ai", workspace_id: WS, channel: "whatsapp", name: "AI lines", status: "draft", timezone: "UTC", send_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], send_window_start: "00:00", send_window_end: "23:59", stop_on_reply: true });
+    await replaceSteps(WS, "wa-ai", [{ template: "sales_intro_v1", language: "en", params: ["{{first_name}}", "ai:why we fit, from their pain point"], delay_days: 0, delay_hours: 0 }]);
+    ok((await enrolLeads(WS, "wa-ai", { lead_ids: ["lead-ai"] })).added === 1, "AI campaign lead added");
+    T("campaigns").find((c) => c.id === "wa-ai")!.status = "active";
+    aiDown = true;
+    const aiCallsBefore = aiCalls.length;
+    const pa = await runWhatsAppCampaignPass({ workspaceId: WS });
+    const enAi = T("campaign_leads").find((c) => c.campaign_id === "wa-ai")!;
+    ok(pa.retrying === 1 && enAi.status === "pending" && Date.parse(enAi.next_send_at) > Date.now() + 50 * 60_000 && /AI/.test(enAi.last_error), "when the AI can't write the line, nothing is sent and the lead is tried again in an hour");
+    aiDown = false;
+    aiText = "- your team's manual KYC follow-ups\n  slowing onboarding";
+    enAi.next_send_at = new Date(Date.now() - 1000).toISOString();
+    const pb = await runWhatsAppCampaignPass({ workspaceId: WS });
+    const aiSend = metaCalls.filter((c) => c.path === "PHONE_1/messages").at(-1);
+    const aiParams = aiSend?.body.template.components.find((c: any) => c.type === "body").parameters.map((x: any) => x.text);
+    ok(pb.sent === 1 && aiParams?.[0] === "Meera" && aiParams?.[1] === "your team's manual KYC follow-ups slowing onboarding", `the AI line is sent as one clean line (${JSON.stringify(aiParams)})`);
+    const aiPrompt = JSON.stringify(aiCalls.slice(aiCallsBefore).at(-1));
+    ok(/manual KYC/.test(aiPrompt) && /I noticed \[\[WRITE THIS\]\]/.test(aiPrompt) && !/919811100011/.test(aiPrompt), "the AI sees the lead's upload columns and the template around its line, never the phone number");
+    aiText = "";
+
     // 12. hourly check: templates, quality and whether replies still come here
     const { runWhatsAppTick } = await import("../lib/whatsapp/tick");
     const { setNumberWebhookOverride } = await import("../lib/whatsapp/meta");
@@ -509,6 +552,26 @@ async function main() {
     ok(classifyReply("not interested, thanks").category === "negative", "a no is negative");
     ok(classifyReply("we have a budget for Q1", "budget, contract").matched === "budget", "a workspace keyword triggers an alert");
     ok(classifyReply("ok").category === null, "a plain reply only alerts when every reply is chosen");
+
+    // 16. connecting runs as a server-side job that survives a refresh
+    const { startConnectJob, latestJob, withSteps } = await import("../lib/whatsapp/connect-jobs");
+    const WS5 = "55555555-5555-4555-8555-555555555555";
+    const job = await startConnectJob({ workspaceId: WS5, userId: WS5, origin: "https://sales.example.com", code: "good-code", wabaId: "WABA_9", phoneNumberId: "PHONE_9" });
+    ok(job.status === "running", "the setup starts as a job and answers at once");
+    const again2 = await startConnectJob({ workspaceId: WS5, userId: WS5, origin: "https://sales.example.com", code: "good-code", wabaId: "WABA_9", phoneNumberId: "PHONE_9" });
+    ok(again2.id === job.id, "starting again while it runs returns the same job, not a second setup");
+    await settleDeferred();
+    const done = await latestJob(WS5);
+    ok(done?.status === "done" && done.connection_id && withSteps(done).steps.every((s) => s.state === "done"), "after a 'refresh' the page reads the finished job with every step done");
+    ok(!JSON.stringify(T("whatsapp_connect_jobs")).includes("good-code"), "the sign-up code is never stored");
+    const conn9 = T("whatsapp_connections").find((c) => c.phone_number_id === "PHONE_9");
+    ok(conn9?.messaging_limit_tier === "TIER_2K", "the messaging limit comes from Meta's new field");
+    const badJob = await startConnectJob({ workspaceId: WS5, userId: WS5, origin: "https://sales.example.com", code: "bad-code", wabaId: "WABA_8", phoneNumberId: "PHONE_8" });
+    await settleDeferred();
+    const failedJob = T("whatsapp_connect_jobs").find((j) => j.id === badJob.id);
+    ok(failedJob?.status === "failed" && /sign-up code/.test(failedJob.error), "a refused code ends the job with a plain reason");
+    T("whatsapp_connect_jobs").push({ id: "stale", workspace_id: WS5, status: "running", step: "register", updated_at: new Date(Date.now() - 10 * 60_000).toISOString(), created_at: new Date().toISOString(), warnings: [] });
+    ok(withSteps(T("whatsapp_connect_jobs").find((j) => j.id === "stale") as any).status === "failed", "a job that died with its server shows as interrupted, not stuck");
 
     console.log(`${pass} passed, ${fail} failed`);
     process.exit(fail ? 1 : 0);
