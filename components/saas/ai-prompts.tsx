@@ -247,27 +247,48 @@ function TriggerRow({
         templateOptions.push({ value: templateValue, label: `${t.templateName} (${t.templateLanguage || "en"})` });
     }
     return (
-        <div className={cx("glass-inset rounded-xl transition-opacity", !t.enabled && "opacity-60")}>
+        <div className={cx("glass-inset rounded-xl transition-[opacity,border-color,background-color] duration-200 ease-out", !t.enabled && "opacity-60")}>
             <div className="flex items-center gap-3 px-3 py-2.5">
                 <GripVertical size={14} className="shrink-0" style={{ color: "var(--text-4)" }} />
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md font-mono text-[11px]" style={{ background: "rgb(var(--tint) / 0.06)", color: "var(--text-3)" }}>
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md font-mono text-[11px] tabular-nums" style={{ background: "rgb(var(--tint) / 0.06)", color: "var(--text-3)" }}>
                     {index + 1}
                 </span>
-                <button type="button" onClick={() => setOpen((o) => !o)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setOpen((o) => !o)}
+                    className="group flex min-w-0 flex-1 items-center gap-3 rounded-lg py-0.5 text-left transition-transform duration-100 ease-out active:scale-[0.99]"
+                >
                     <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-semibold text-fg">{t.name}</span>
-                        <span className="block truncate text-[11.5px]" style={{ color: "var(--text-3)" }}>
+                        <span className="block truncate text-[13px] font-semibold text-fg transition-colors duration-150 group-hover:text-white">{t.name}</span>
+                        <span className="block truncate text-[11.5px] tabular-nums" style={{ color: "var(--text-3)" }}>
                             When <span style={{ color: "var(--text-2)" }}>{intent}</span> → <span style={{ color: "var(--text-2)" }}>{action}</span>
                             {t.delayMinutes > 0 && ` · after ${t.delayMinutes} min`}
                             {isWhatsAppTemplateAction && t.templateName && ` · ${t.templateName}`}
                         </span>
                     </span>
-                    <ChevronDown size={15} className="shrink-0 transition-transform" style={{ color: "var(--text-3)", transform: open ? "rotate(180deg)" : "none" }} />
+                    <ChevronDown
+                        size={15}
+                        className="shrink-0 transition-[transform,color] duration-200 ease-out group-hover:text-fg"
+                        style={{ color: open ? "var(--text-1)" : "var(--text-3)", transform: open ? "rotate(180deg)" : "rotate(0deg)" }}
+                    />
                 </button>
                 <Toggle size="sm" checked={t.enabled} onChange={(v) => onChange({ enabled: v })} label={`Enable ${t.name}`} />
             </div>
-            {open && (
-                <div className="grid gap-4 border-t px-4 py-4 md:grid-cols-2" style={{ borderColor: "var(--line)" }}>
+            <div
+                aria-hidden={!open}
+                inert={!open}
+                className={cx(
+                    "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+                    !open && "pointer-events-none",
+                )}
+                style={{ gridTemplateRows: open ? "1fr" : "0fr", opacity: open ? 1 : 0 }}
+            >
+                <div className="min-h-0 overflow-hidden">
+                <div
+                    className="grid gap-4 border-t px-4 py-4 transition-transform duration-200 ease-out motion-reduce:transition-none md:grid-cols-2"
+                    style={{ borderColor: "var(--line)", transform: open ? "translateY(0)" : "translateY(-4px)" }}
+                >
                     <Field label="Trigger name">
                         <Input value={t.name} onChange={(e) => onChange({ name: e.target.value })} />
                     </Field>
@@ -370,7 +391,8 @@ function TriggerRow({
                         </Button>
                     </div>
                 </div>
-            )}
+                </div>
+            </div>
         </div>
     );
 }

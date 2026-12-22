@@ -60,13 +60,8 @@ export async function saveDraft(input: {
         return row ?? null;
     } catch (e) {
         if (input.template && isMissingTemplateCol(e)) {
-            delete payload.template;
-            try {
-                const [row] = await db.insert<AiDraft[]>("whatsapp_ai_drafts", payload);
-                return row ?? null;
-            } catch {
-                return null;
-            }
+            console.warn("[whatsapp/ai-drafts] template column missing on whatsapp_ai_drafts; run supabase/migrations/whatsapp/12_trigger_templates.sql");
+            return null;
         }
         return null; // duplicate webhook, or the migration hasn't run
     }

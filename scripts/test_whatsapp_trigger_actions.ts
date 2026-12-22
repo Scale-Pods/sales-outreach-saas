@@ -88,6 +88,30 @@ test("buildTemplateBodyParams fills lead variables and formats preview", () => {
     );
     assert.deepEqual(fallback.bodyParams, ["-", "-"]);
     assert.equal(fallback.bodyPreview, "Hi -, following up from -.");
+
+    // Extra placeholders in template body beyond rawParams length still get safe "-" defaults
+    const sparse = buildTemplateBodyParams(
+        ["{{first_name}}"],
+        "Hi {{1}}, from {{2}} on {{3}}.",
+        { first_name: "Arjun" },
+    );
+    assert.deepEqual(sparse.bodyParams, ["Arjun", "-", "-"]);
+    assert.equal(sparse.bodyPreview, "Hi Arjun, from - on -.");
+});
+
+test("decideScheduledFollowupPlan handles zero delay and exact 24h boundary safely", () => {
+    const now = Date.UTC(2026, 11, 28, 12, 0, 0);
+    const inbound = new Date(now - 23 * 3600_000 - 59 * 60_000).toISOString(); // 23h59m ago
+
+    // delay 0 is clamped to 1m -> lands at exactly 24h -> closed without template
+    const boundary = decideScheduledFollowupPlan({
+        delayMinutes: 0,
+        lastInboundAt: inbound,
+        nowMs: now,
+        template: null,
+    });
+    assert.equal(boundary.ok, false);
+    if (!boundary.ok) assert.equal(boundary.reason, "followup_requires_template");
 });
 
 console.log(`${passed} passed, 0 failed`);

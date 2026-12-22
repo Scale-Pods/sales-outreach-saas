@@ -186,12 +186,11 @@ export async function maybeAutoReply(workspaceId: string, contact: string, inbou
     }
     if (trigger.action === "template" || trigger.action === "schedule_followup") {
         const since = new Date(Date.now() - 24 * 3600_000).toISOString();
-        const [recentAi, optedOut, held, lastIn, leadRows] = await Promise.all([
+        const [recentAi, optedOut, lastIn, leadRows] = await Promise.all([
             db.get<{ id: string }[]>(
                 `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.outbound&contact=${eq(contact)}&meta->>ai=eq.true&sent_at=gte.${encodeURIComponent(since)}&select=id&limit=${Math.max(1, config.maxAutoReplies || 0) + 1}`,
             ),
             isPhoneOptedOut(workspaceId, contact),
-            activeHold(workspaceId, contact),
             lastInboundAt(workspaceId, contact),
             leadId
                 ? db
@@ -202,7 +201,6 @@ export async function maybeAutoReply(workspaceId: string, contact: string, inbou
                 : Promise.resolve([] as LeadLike[]),
         ]);
         if (optedOut) return { sent: false, reason: "opted_out" };
-        if (held) return { sent: false, reason: "held", trigger: name };
         const asDraft = config.requireApprovalFirst;
         if (!asDraft && recentAi.length >= Math.max(0, config.maxAutoReplies || 0)) {
             return handOff(`${recentAi.length} AI replies in 24 hours`, name);
