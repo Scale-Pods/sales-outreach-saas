@@ -147,7 +147,7 @@ export function AgentCost({ agentId, stack = "twilio_vapi" }: { agentId: string;
                                 </>
                             )}
                         </div>
-                        <p className="mt-1.5 text-[11px] text-fg-3">From Maqsam&apos;s rate list, plus $0.02 a minute that Maqsam charges for connecting the number to the voice agent. Besides this, Maqsam charges $50 for each number and has a $300 minimum commitment. Maqsam&apos;s invoice is the final word.</p>
+                        <p className="mt-1.5 text-[11px] text-fg-3">From Maqsam&apos;s rate list, plus $0.02 a minute that Maqsam charges for connecting the number to the voice agent. Besides this, Maqsam charges $50 per month for each number and has a $300 monthly commitment: money not used within the month is lost if the total is under $300, and only the amount above $300 carries forward. Maqsam&apos;s invoice is the final word.</p>
                     </div>
                 ) : (
                 <div>

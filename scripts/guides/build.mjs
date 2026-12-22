@@ -58,8 +58,9 @@ function html(g) {
   <p class="note">At every step ScalePods has an <b>Ask ScalePods for help</b> button that opens a support ticket with the step filled in. Never put an API key or password in a ticket.</p>
 
 ${g.charges ? `<h2>Maqsam charges you should know before you choose</h2>${table(["Charge", "Amount", "Notes"], [
-    ["Phone number", "$50 for each number", "Each number you ask for. Different numbers for different needs (for example one per team or property type) cost $50 each."],
-    ["Minimum commitment", "$300", "Maqsam asks for a minimum of $300. Money left over in a month is not carried to the next month unless the balance is above $300, so plan your usage."],
+    ["Phone number", "$50 per month for each number", "Each number you ask for. Different numbers for different needs (for example one per team or property type) cost $50 each."],
+    ["Monthly commitment", "$300 per month", "Maqsam asks for $300 each month. If less than $300 is used in the month, the unused money is lost and does not move to next month. If you load more than $300, the amount above $300 carries forward to the next month."],
+    ["Billing model", "Pay in advance, one account", "Maqsam is a prepaid monthly account, while Vapi is pay as you go: the more calls your agent makes, the more you pay Vapi, and it is billed by Vapi, not by Maqsam. Move both accounts to your own name before adding leads, because until then calls run through the ScalePods accounts."],
     ["Connecting the number to the voice agent", "$0.02 per minute", "Added to the call rate for every minute. Taken by Maqsam, not by ScalePods."],
     ["Calls", "Per minute, by country", "See the rate table below. The full rate list is also in the app as a PDF."],
   ])}<p class="note">Maqsam sets and can change these terms; your Maqsam agreement is the final word. Vapi is separate: it is pay as you go, so the more calls your agent makes, the more you pay Vapi. Maqsam is billed by Maqsam, ScalePods does not add to it.</p><p class="note">By sending the number request in ScalePods you confirm you have read these charges.</p>` : ""}

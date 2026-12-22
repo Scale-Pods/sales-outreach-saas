@@ -179,7 +179,7 @@ export function MaqsamConnect() {
                         <Textarea value={r.notes} onChange={setReq("notes")} rows={2} maxLength={500} />
                     </Field>
                     <Callout tone="amber" title="Maqsam's charges, paid to Maqsam">
-                        $50 for each phone number. $300 minimum commitment. Calls are charged per minute by country (see the rate table), plus $0.02 per minute for connecting the number to the voice agent. Money left over in a month is not carried to the next month unless the balance is above $300. Vapi is separate and pay-as-you-go. By sending this request you agree to these charges.
+                        $50 per month for each phone number. $300 monthly commitment. Calls are charged per minute by country (see the rate table), plus $0.02 per minute for connecting the number to the voice agent. If less than $300 is used in a month, the unused part is lost; if you load more than $300, the amount above it carries forward to the next month. Maqsam is one account paid in advance, so it is a monthly commitment, while Vapi is separate and pay as you go: the more calls your agent makes, the more you pay Vapi. By sending this request you agree to these charges.
                     </Callout>
                     <Callout tone="blue">Do not attach or paste your licence here. We e-mail you and you reply with a copy.</Callout>
                     {formError && <Callout tone="red">{formError}</Callout>}

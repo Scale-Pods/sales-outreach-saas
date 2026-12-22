@@ -27,9 +27,9 @@ export const GUIDES: Record<VoiceStack, SetupGuide> = {
         pdf: "/guides/scalepods-guide-maqsam-vapi.pdf",
         recommendedFor: "United Arab Emirates",
         pay: "Vapi bills the AI agent; Maqsam bills the line. ScalePods estimates the Maqsam part from its rate table.",
-        charges: ["$50 for each phone number", "$300 minimum commitment with Maqsam", "$0.02 per minute on top of the call rate, to connect the number to the voice agent (Maqsam keeps it)"],
+        charges: ["$50 per month for each phone number", "$300 monthly commitment with Maqsam: if less than $300 is used in a month the rest is lost, and only the amount above $300 carries forward to the next month", "$0.02 per minute on top of the call rate, to connect the number to the voice agent (Maqsam keeps it)", "Vapi is separate and pay as you go: the more calls your agent makes, the more you pay Vapi"],
         fit: ["Your business is in the UAE", "You want a local UAE number", "You have a UAE trade licence and want us to connect the number for you"],
-        think: ["You need a number today: it depends on Maqsam's checks", "You do not want a $300 minimum commitment and $50 per number", "You have no UAE trade licence", "You call only in other countries"],
+        think: ["You need a number today: it depends on Maqsam's checks", "You do not want a $300 monthly commitment and $50 per month for each number", "You have no UAE trade licence", "You call only in other countries"],
     },
     dialnexa: {
         pdf: "/guides/scalepods-guide-dialnexa.pdf",

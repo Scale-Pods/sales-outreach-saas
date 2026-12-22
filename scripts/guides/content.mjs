@@ -117,7 +117,7 @@ export const GUIDES = [
     pays: [
       ["ScalePods", "Your plan. The same on every setup."],
       ["Vapi", "The AI agent minutes, billed by Vapi from your credits. Measured for every call in ScalePods."],
-      ["Maqsam", "The phone line (calls and the number), billed by Maqsam: <b>$50 per number</b>, a <b>$300 minimum commitment</b> and per-minute call rates (below). ScalePods shows an <b>estimate</b>, because Maqsam shares no billing data: each call is priced from the Maqsam rate table by the country dialled."],
+      ["Maqsam", "The phone line (calls and the number), billed by Maqsam: <b>$50 per month for each number</b>, a <b>$300 monthly commitment</b> (unused money below $300 is lost, only the amount above $300 carries forward) and per-minute call rates (below). ScalePods shows an <b>estimate</b>, because Maqsam shares no billing data: each call is priced from the Maqsam rate table by the country dialled."],
     ],
     charges: true,
     worth: [
@@ -136,7 +136,7 @@ export const GUIDES = [
     faq: [
       ["How long does the number take?", "It depends on Maqsam's checks. We e-mail you if we need anything."],
       ["Do you need my Vapi login?", "We ask for your Vapi details by e-mail, never in a ticket. We never need a password written anywhere in ScalePods."],
-      ["What are Maqsam's fixed charges?", "$50 for each number and a $300 minimum commitment, plus $0.02 per minute for connecting the number to the voice agent. Maqsam sets these; check your agreement for today's terms."],
+      ["What are Maqsam's fixed charges?", "$50 per month for each number and a $300 monthly commitment (if less than $300 is used in a month the rest is lost; only the amount above $300 carries forward), plus $0.02 per minute for connecting the number to the voice agent. Maqsam sets these; check your agreement for today's terms."],
       ["Where do I see Maqsam's prices?", "In the Maqsam step of the guide and under Costs, as a searchable per-minute table by country. Your Maqsam contract and invoice are the final word."],
       ["Is the Maqsam cost exact?", "No, it is an estimate from the rate table. The Vapi part is measured."],
     ],

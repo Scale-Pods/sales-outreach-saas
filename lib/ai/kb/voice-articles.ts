@@ -490,7 +490,7 @@ To change your answers, open **Agent studio** and press **Change answers** next 
 
 You never have to wait for the number to build your agent: the **Phone number** step can be skipped on this setup, and you can test the agent in your browser through the Vapi dashboard (Test the agent in your browser).
 
-**Costs.** Your ScalePods plan covers the platform. Maqsam charges **$50 for each number**, asks for a **$300 minimum commitment**, and adds **$0.02 per minute** to connect the number to the voice agent, on top of the per-minute call rate. Vapi is separate and pay as you go. See the article on Maqsam pricing for details. By sending the request you agree to these charges.
+**Costs.** Your ScalePods plan covers the platform. Maqsam charges **$50 per month for each number**, asks for a **$300 monthly commitment**, and adds **$0.02 per minute** to connect the number to the voice agent, on top of the per-minute call rate. Vapi is separate and pay as you go. See the article on Maqsam pricing for details. By sending the request you agree to these charges.
 
 
 **Plans, schedules and features are the same as on the other setups.**
@@ -498,19 +498,22 @@ You never have to wait for the number to build your agent: the **Phone number** 
 If something changes (a different city, number type, or licence), press **Message us about this request** or open a ticket from **Help & Support**. Never write passwords or API keys in a ticket.`),
 
   voice('maqsam-pricing', 'UAE (Maqsam): what it costs, $50 per number, $300 minimum, $0.02 per minute', 'The fixed Maqsam charges (number, minimum commitment, connection fee), how calls are priced, and how Vapi billing differs.', '/dashboard/voice/setup',
-    'maqsam, pricing, price, cost, charges, $50, 50 dollars, number cost, $300, minimum, minimum commitment, commitment, recharge, carry forward, $0.02, 0.02, connection fee, connect number to agent, uae, vapi, pay as you go, per minute, how much, expensive',
+    'maqsam, pricing, price, cost, charges, monthly, per month, rollover, lost, wasted, expire, prepaid, $50, 50 dollars, number cost, $300, minimum, minimum commitment, commitment, recharge, carry forward, $0.02, 0.02, connection fee, connect number to agent, uae, vapi, pay as you go, per minute, how much, expensive',
     `On the UAE setup you pay three parties. ScalePods only bills your plan.
 
 **Maqsam (the phone line), paid to Maqsam**
 | Charge | Amount |
 |---|---|
-| Each phone number | **$50** |
-| Minimum commitment | **$300** |
+| Each phone number | **$50 per month** |
+| Monthly commitment | **$300 per month** |
 | Connecting the number to the voice agent | **$0.02 per minute**, added to the call rate. Maqsam keeps it |
 | Calls | Per minute by country, from the Maqsam rate table in the guide and under Costs |
 
 - If you ask for several numbers (for example one for each team or kind of lead), each one is $50.
-- Money left over in a month is **not carried to the next month** unless the balance is above $300, so size your usage to the commitment.
+- **Rollover:** if less than $300 is used in a month, the unused money is **lost**. If you load more than $300, the amount **above $300 carries forward** to the next month. Size your usage to the commitment.
+- **Vapi is different:** it is pay as you go, so the more calls your agent makes, the more you pay Vapi. Maqsam is one prepaid account with a monthly commitment, regardless of how many calls you make.
+- **Moving to your own accounts:** until your own Vapi and Maqsam accounts are set up, calls run through the ScalePods accounts. We move them to your accounts before you add leads, so the usage is billed to you.
+- **Running 24x7:** the calling engine has to run all the time, which has a hosting cost. Ask ScalePods for the current amount in a support ticket; it is not part of the Maqsam charges.
 - The rate table in ScalePods shows the call rate plus the $0.02, as a total per minute. You can also download the full Maqsam rate list as a PDF from the table.
 - Maqsam sets these terms and can change them. Your Maqsam agreement and invoice are the final word.
 
@@ -518,7 +521,7 @@ If something changes (a different city, number type, or licence), press **Messag
 
 **ScalePods plan.** The same as on every setup.
 
-**When this setup is not a good fit.** If you do not want the $300 minimum commitment and $50 for each number, the Vapi + Twilio setup may suit you better. Read the guide (PDF) for each setup on the pricing page. Pressing **Send request to ScalePods** means you agree to the Maqsam charges. If you would rather talk it through first, open a support ticket from **Help & Support**.`),
+**When this setup is not a good fit.** If you do not want the $300 monthly commitment and $50 per month for each number, the Vapi + Twilio setup may suit you better. Read the guide (PDF) for each setup on the pricing page. Pressing **Send request to ScalePods** means you agree to the Maqsam charges. If you would rather talk it through first, open a support ticket from **Help & Support**.`),
 
   voice('maqsam-number-request', 'UAE: what we need for your Maqsam number request', 'The details and documents asked for when you request a UAE number, and what happens next.', SETUP,
     'maqsam, uae, request, trade licence, licence, license, kyc, documents, number, free zone, dubai economy, contact person',
@@ -733,7 +736,7 @@ Examples from the current sheet: UAE (971) 0.14, Saudi Arabia (966) 0.14, India 
 | Phone line (the minutes and the number) | **Maqsam** | **Estimated** from the Maqsam rate table |
 | ScalePods plan | ScalePods | Your plan price. Same on every setup |
 
-Maqsam also charges **$50 for each number**, asks for a **$300 minimum commitment**, and adds **$0.02 per minute** for connecting the number to the voice agent. The estimate includes the $0.02. See the Maqsam pricing article.
+Maqsam also charges **$50 per month for each number**, asks for a **$300 monthly commitment** (unused money below $300 is lost; only the amount above carries forward), and adds **$0.02 per minute** for connecting the number to the voice agent. The estimate includes the $0.02. See the Maqsam pricing article.
 
 The **Maqsam phone line** card in **Costs** shows:
 - **Rate per minute** and **number rent per month** in dirhams. You can type your contract's numbers. They are used for any call whose country is not in the rate table, and for the monthly rent.
