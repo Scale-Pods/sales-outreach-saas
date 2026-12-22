@@ -5,6 +5,7 @@ import { z } from "zod";
 import { HttpError } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { SALES_TEMPLATE_PREFIX } from "./templates";
+import { activeConnection } from "./connections";
 
 export const StepInput = z.object({
     template: z.string().min(1).max(512).refine((n) => n.startsWith(SALES_TEMPLATE_PREFIX), "Use one of your sales_ templates."),
@@ -22,8 +23,32 @@ export const CampaignInput = z.object({
     send_window_start: HHMM.default("10:00"),
     send_window_end: HHMM.default("19:00"),
     stop_on_reply: z.boolean().default(true),
+    /** which of the workspace's numbers sends it; null or absent means the default number */
+    connection_id: z.string().uuid().nullable().optional(),
     steps: z.array(StepInput).min(1).max(10),
 });
+
+/**
+ * The campaign's number, checked to belong to this workspace. Saved in campaigns.whatsapp_connection_id
+ * (9_multiple_numbers.sql); returns the patch to merge, empty when nothing to save.
+ */
+export async function connectionPatch(workspaceId: string, connectionId: string | null | undefined): Promise<Record<string, unknown>> {
+    if (connectionId === undefined) return {};
+    if (connectionId) {
+        const [own] = await db.get<{ id: string }[]>(`whatsapp_connections?workspace_id=${eq(workspaceId)}&id=${eq(connectionId)}&select=id&limit=1`);
+        if (!own) throw new HttpError(400, "That WhatsApp number isn't in this workspace.");
+    }
+    return { whatsapp_connection_id: connectionId };
+}
+
+/** Saves the number choice on its own, so a missing column (SQL not run yet) never blocks saving the rest. */
+export async function saveCampaignNumber(campaignId: string, patch: Record<string, unknown>) {
+    if (!Object.keys(patch).length) return;
+    await db.update(`campaigns?id=${eq(campaignId)}`, patch).catch((e) => {
+        if (/whatsapp_connection_id|column/i.test(String(e?.message))) throw new HttpError(503, "To pick a number per campaign, run 9_multiple_numbers.sql in Supabase first.");
+        throw e;
+    });
+}
 
 export function validTimezone(tz: string) {
     try {
@@ -61,15 +86,29 @@ export async function replaceSteps(workspaceId: string, campaignId: string, step
 }
 
 /** Template problems that would stop a launch: missing or not approved on the workspace's number. */
-export async function templateProblems(workspaceId: string, steps: { whatsapp_template: string | null; whatsapp_language: string | null }[]): Promise<string[]> {
-    const [conn] = await db.get<{ id: string }[]>(`whatsapp_connections?workspace_id=${eq(workspaceId)}&status=eq.active&select=id&limit=1`);
-    if (!conn) return []; // ScalePods' shared line: its templates are managed by ScalePods
-    const rows = await db.get<{ name: string; language: string; status: string }[]>(`whatsapp_templates?connection_id=${eq(conn.id)}&select=name,language,status`);
+export async function templateProblems(
+    workspaceId: string,
+    steps: { whatsapp_template: string | null; whatsapp_language: string | null }[],
+    connectionId?: string | null,
+): Promise<string[]> {
+    // templates live on the sending number's WhatsApp Business account
+    const conn = await activeConnection(workspaceId, connectionId);
+    if (!conn) {
+        if (connectionId) return ["The number chosen for this campaign isn't live. Pick another number or fix it on the WhatsApp settings page."];
+        const any = await db.count(`whatsapp_connections?workspace_id=${eq(workspaceId)}`);
+        return any ? ["Your WhatsApp number needs attention on the WhatsApp settings page."] : []; // ScalePods' shared line: its templates are managed by ScalePods
+    }
+    const rows = await db.get<{ name: string; language: string; status: string; header_format?: string | null; header_media_path?: string | null }[]>(
+        `whatsapp_templates?connection_id=${eq(conn.id)}&select=*`,
+    );
     const problems: string[] = [];
     for (const s of steps) {
         const t = rows.find((r) => r.name === s.whatsapp_template && (r.language || "en") === (s.whatsapp_language || "en"));
         if (!t) problems.push(`${s.whatsapp_template} isn't on your WhatsApp number yet.`);
         else if (t.status !== "APPROVED") problems.push(`${s.whatsapp_template} is ${t.status.toLowerCase()} at Meta, not approved yet.`);
+        else if (["IMAGE", "VIDEO", "DOCUMENT"].includes(String(t.header_format || "").toUpperCase()) && !t.header_media_path) {
+            problems.push(`${s.whatsapp_template} has a ${String(t.header_format).toLowerCase()} header made outside this app, so there's no file to send with it. Build it again in the template builder.`);
+        }
     }
     return problems;
 }

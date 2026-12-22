@@ -22,7 +22,7 @@ export const POST = handle(async (req) => {
     if (!parsed.success || !contact) throw new HttpError(400, "Pick a contact and how long to pause.");
     const [lead] = await db.get<{ id: string }[]>(`leads?workspace_id=${eq(s.workspaceId)}&phone_e164=${eq(contact)}&select=id&limit=1`).catch(() => []);
     try {
-        const hold = await setHold({ workspaceId: s.workspaceId, contact, days: parsed.data.days, reason: parsed.data.reason ?? null, userId: s.userId, leadId: lead?.id ?? null });
+        const hold = await setHold({ workspaceId: s.workspaceId, contact, days: parsed.data.days, reason: parsed.data.reason ?? null, userId: s.userId, userEmail: s.email, leadId: lead?.id ?? null });
         return { hold };
     } catch (e: any) {
         if (/contact_holds/.test(String(e?.message))) throw new HttpError(503, MIGRATION);

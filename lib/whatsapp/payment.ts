@@ -26,6 +26,17 @@ export function getMetaBillingHubUrl({
   return url.toString();
 }
 
+/**
+ * WhatsApp Manager's overview for this account. Meta has no API that adds a payment method: the
+ * business adds it there with "Add payment method" (Meta's Tech Provider onboarding guide, step 6).
+ */
+export function whatsAppManagerUrl({ businessId, wabaId }: { businessId?: string | null; wabaId?: string | null } = {}): string {
+  const url = new URL("https://business.facebook.com/wa/manage/home/");
+  if (businessId?.trim()) url.searchParams.set("business_id", businessId.trim());
+  if (wabaId?.trim()) url.searchParams.set("waba_id", wabaId.trim());
+  return url.toString();
+}
+
 export interface WabaPaymentConfigurationItem {
   configuration_name?: string;
   provider_name?: string;
@@ -49,6 +60,11 @@ export interface WabaPaymentStatus {
   primary_funding_id?: string;
   payment_configuration?: string | Record<string, unknown>;
   payment_configurations: WabaPaymentConfigurationItem[];
+  /** Billing Hub for this account, where Meta's "Add payment method" button is */
+  billing_hub_url?: string;
+  manager_url?: string;
+  /** Billing Hub payment settings for this account */
+  payment_settings_url?: string;
   checked_at: string;
   error?: string;
 }
@@ -125,10 +141,19 @@ export async function fetchWabaPaymentStatus({
     wabaId,
   )}/activities`;
 
-  const [fieldsOutcome, activitiesOutcome] = await Promise.allSettled([
+  // primary_funding_id is asked for on its own: if Meta refuses the field for this app, the main
+  // fields still come back
+  const fundingUrl = `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(wabaId)}?fields=primary_funding_id`;
+  const [fieldsOutcome, activitiesOutcome, fundingOutcome] = await Promise.allSettled([
     fetch(fieldsUrl, { headers, cache: "no-store" }),
     fetch(activitiesUrl, { headers, cache: "no-store" }),
+    fetch(fundingUrl, { headers, cache: "no-store" }),
   ]);
+  let fundingId: string | undefined;
+  if (fundingOutcome.status === "fulfilled" && fundingOutcome.value.ok) {
+    const data = (await fundingOutcome.value.json().catch(() => ({}))) as { primary_funding_id?: string };
+    if (data.primary_funding_id) fundingId = String(data.primary_funding_id);
+  }
 
   let fieldsPayload: WabaFieldsResponse | null = null;
   let activitiesPayload: WabaActivitiesResponse | null = null;
@@ -157,6 +182,7 @@ export async function fetchWabaPaymentStatus({
 
   const billingEvent = findLatestBillingEvent(activitiesPayload?.data);
   const hasBillingActivity = Boolean(billingEvent && BILLING_ACTIVE_EVENTS.has(billingEvent));
+  const businessId = fieldsPayload?.owner_business_info?.id || undefined;
 
   return {
     waba_id: fieldsPayload?.id || wabaId,
@@ -164,8 +190,13 @@ export async function fetchWabaPaymentStatus({
     waba_name: fieldsPayload?.name || undefined,
     account_review_status: fieldsPayload?.account_review_status || undefined,
     business_verification_status: fieldsPayload?.business_verification_status || undefined,
-    has_payment_method: hasBillingActivity,
-    ...(hasBillingActivity ? { verification_method: "meta_activities" as const } : {}),
+    has_payment_method: hasBillingActivity || Boolean(fundingId),
+    ...(hasBillingActivity || fundingId ? { verification_method: "meta_activities" as const } : {}),
+    ...(fundingId ? { primary_funding_id: fundingId } : {}),
+    // Billing Hub is where a payment method is added (the HR app's link); WhatsApp Manager for the rest
+    billing_hub_url: getMetaBillingHubUrl({ businessId, wabaId }),
+    payment_settings_url: getMetaBillingHubUrl({ businessId, wabaId }),
+    manager_url: whatsAppManagerUrl({ businessId, wabaId }),
     ...(billingEvent ? { billing_activity_event: billingEvent } : {}),
     payment_configurations: [],
     checked_at: checkedAt,

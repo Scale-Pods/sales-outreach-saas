@@ -82,6 +82,13 @@ const TABLE: Record<number, Omit<FailureInfo, "code">> = {
         retryAfterHours: 24,
         stopLead: false,
     },
+    131063: {
+        category: "account",
+        reason: "Meta no longer sends marketing templates through Cloud API for this account.",
+        guidance: "Onboard to Meta's Marketing Messages API in WhatsApp Manager, then retry.",
+        retryAfterHours: null,
+        stopLead: false,
+    },
     131031: { category: "account", reason: "Your WhatsApp account is restricted by Meta.", guidance: "Open WhatsApp Manager to see why. Nothing can be sent until Meta lifts it.", retryAfterHours: null, stopLead: false },
     368: { category: "account", reason: "Your WhatsApp account is restricted or disabled for a policy issue.", guidance: "Open WhatsApp Manager to see why.", retryAfterHours: null, stopLead: false },
     133010: { category: "account", reason: "Your number isn't registered with WhatsApp's Cloud API.", guidance: "Reconnect the number on the WhatsApp settings page.", retryAfterHours: null, stopLead: false },

@@ -31,6 +31,8 @@ export type WhatsAppConnectionRow = {
     last_error: string | null;
     connected_at: string;
     checked_at: string | null;
+    /** the number used when nothing else picks one (9_multiple_numbers.sql); absent before that runs */
+    is_default?: boolean | null;
 };
 
 export type PublicWhatsAppConnection = Omit<WhatsAppConnectionRow, "access_token_encrypted" | "register_pin_encrypted" | "meta" | "workspace_id">;
@@ -38,6 +40,12 @@ export type PublicWhatsAppConnection = Omit<WhatsAppConnectionRow, "access_token
 /** Every column the browser may see: no token, no PIN. */
 const PUBLIC_COLUMNS =
     "id,provider,status,waba_id,phone_number_id,business_id,display_phone_number,verified_name,webhook_url,quality_rating,messaging_limit_tier,payment,last_error,connected_at,checked_at";
+
+/** The default number: the one marked default, else the most recently connected live one. */
+export function defaultOf<T extends Pick<WhatsAppConnectionRow, "status" | "is_default">>(conns: T[]): T | null {
+    const live = conns.filter((c) => c.status === "active");
+    return live.find((c) => c.is_default) ?? live[0] ?? null;
+}
 
 /** What the browser may see: no token, no PIN. */
 export function publicConnection(c: PublicWhatsAppConnection | WhatsAppConnectionRow): PublicWhatsAppConnection {
@@ -57,6 +65,7 @@ export function publicConnection(c: PublicWhatsAppConnection | WhatsAppConnectio
         last_error: c.last_error,
         connected_at: c.connected_at,
         checked_at: c.checked_at,
+        is_default: Boolean((c as WhatsAppConnectionRow).is_default),
     };
 }
 
@@ -124,19 +133,40 @@ export async function connectionToken(conn: Pick<WhatsAppConnectionRow, "id" | "
 }
 
 export async function listConnections(workspaceId: string): Promise<PublicWhatsAppConnection[]> {
-    return db.get<PublicWhatsAppConnection[]>(`whatsapp_connections?workspace_id=${eq(workspaceId)}&select=${PUBLIC_COLUMNS}&order=connected_at.desc`);
+    // select=* so is_default comes back once 9_multiple_numbers.sql has run; secrets are stripped here
+    const rows = await db.get<WhatsAppConnectionRow[]>(`whatsapp_connections?workspace_id=${eq(workspaceId)}&select=*&order=connected_at.desc`);
+    const def = defaultOf(rows);
+    return rows.map((r) => ({ ...publicConnection(r), is_default: !!def && r.id === def.id }));
 }
 
-export async function activeConnection(workspaceId: string): Promise<WhatsAppConnectionRow | null> {
-    const rows = await db.get<WhatsAppConnectionRow[]>(
-        `whatsapp_connections?workspace_id=${eq(workspaceId)}&status=eq.active&order=connected_at.desc&limit=1`,
-    );
-    return rows[0] ?? null;
+/**
+ * A live number of the workspace: the one asked for (it must belong to the workspace), else the
+ * default. Every lookup is scoped to the workspace, so one customer can never reach another's number.
+ */
+export async function activeConnection(workspaceId: string, connectionId?: string | null): Promise<WhatsAppConnectionRow | null> {
+    const rows = await db.get<WhatsAppConnectionRow[]>(`whatsapp_connections?workspace_id=${eq(workspaceId)}&status=eq.active&order=connected_at.desc`);
+    if (connectionId) return rows.find((r) => r.id === connectionId) ?? null;
+    return defaultOf(rows);
+}
+
+/** Makes one of the workspace's numbers the default. Needs 9_multiple_numbers.sql. */
+export async function setDefaultConnection(workspaceId: string, connectionId: string) {
+    const [row] = await db.get<{ id: string; status: string }[]>(`whatsapp_connections?workspace_id=${eq(workspaceId)}&id=${eq(connectionId)}&select=id,status&limit=1`);
+    if (!row) return { ok: false as const, error: "That number isn't in this workspace." };
+    if (row.status !== "active") return { ok: false as const, error: "Only a live number can be the default." };
+    try {
+        await db.update(`whatsapp_connections?workspace_id=${eq(workspaceId)}&id=neq.${encodeURIComponent(connectionId)}`, { is_default: false });
+        await db.update(`whatsapp_connections?workspace_id=${eq(workspaceId)}&id=${eq(connectionId)}`, { is_default: true });
+    } catch (e: any) {
+        if (/is_default|column/i.test(String(e?.message))) return { ok: false as const, error: "Run 9_multiple_numbers.sql in Supabase first." };
+        throw e;
+    }
+    return { ok: true as const };
 }
 
 /** The workspace's number with its token, or a 409-style error message when there is none. */
-export async function activeConnectionWithToken(workspaceId: string): Promise<{ conn: WhatsAppConnectionRow; token: string } | null> {
-    const conn = await activeConnection(workspaceId);
+export async function activeConnectionWithToken(workspaceId: string, connectionId?: string | null): Promise<{ conn: WhatsAppConnectionRow; token: string } | null> {
+    const conn = await activeConnection(workspaceId, connectionId);
     if (!conn) return null;
     const token = await connectionToken(conn);
     return token ? { conn, token } : null;
@@ -178,19 +208,35 @@ export type WhatsAppSender = {
 export type ResolveSenderResult = { ok: true; sender: WhatsAppSender } | { ok: false; error: string };
 
 /**
- * The workspace's own connected number, or, when it has none, ScalePods' managed line (the same one the
- * HR app uses) with the platform system-user token. A workspace that has its own number never falls
- * back to the managed line: if its login can't be read it has to reconnect. Replies to the managed line
- * reach the HR app's webhook, not this one, until sales has its own line.
+ * Which number a message goes out from:
+ *   1. the number asked for (a campaign's chosen number), which must be the workspace's and live;
+ *   2. else, for a contact, the number they last talked to, so a conversation stays on one number;
+ *   3. else the workspace's default number;
+ *   4. a workspace with no number of its own uses ScalePods' managed line (the HR app's) with the
+ *      platform system-user token. Replies to it reach the HR app's webhook, not this one.
+ * A workspace that has its own number never falls back to the managed line.
  */
-export async function resolveSender(workspaceId: string): Promise<ResolveSenderResult> {
+export async function resolveSender(workspaceId: string, opts: { connectionId?: string | null; contact?: string | null } = {}): Promise<ResolveSenderResult> {
     const conns = await db.get<WhatsAppConnectionRow[]>(`whatsapp_connections?workspace_id=${eq(workspaceId)}&order=connected_at.desc`).catch(() => []);
-    const active = conns.find((c) => c.status === "active");
-    if (active) {
-        const token = await connectionToken(active);
-        if (token) {
-            return { ok: true, sender: { isFallback: false, phoneNumberId: active.phone_number_id, token, connection: active, displayPhoneNumber: active.display_phone_number } };
+    let pick: WhatsAppConnectionRow | null = null;
+    if (opts.connectionId) {
+        pick = conns.find((c) => c.id === opts.connectionId) ?? null;
+        if (!pick) return { ok: false, error: "The WhatsApp number chosen for this isn't connected any more. Pick another number." };
+        if (pick.status !== "active") return { ok: false, error: `The number ${pick.display_phone_number || pick.phone_number_id} needs attention on the WhatsApp settings page.` };
+    } else {
+        if (opts.contact && conns.filter((c) => c.status === "active").length > 1) {
+            const [last] = await db
+                .get<{ connection_id: string | null }[]>(
+                    `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&contact=${eq(opts.contact)}&connection_id=not.is.null&select=connection_id&order=sent_at.desc&limit=1`,
+                )
+                .catch(() => []);
+            pick = conns.find((c) => c.id === last?.connection_id && c.status === "active") ?? null;
         }
+        pick = pick ?? defaultOf(conns);
+    }
+    if (pick) {
+        const token = await connectionToken(pick);
+        if (token) return { ok: true, sender: { isFallback: false, phoneNumberId: pick.phone_number_id, token, connection: pick, displayPhoneNumber: pick.display_phone_number } };
         return { ok: false, error: new WhatsAppSecretError().message };
     }
     if (conns.length) {

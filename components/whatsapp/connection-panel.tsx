@@ -5,7 +5,7 @@ import { FaWhatsapp } from "react-icons/fa";
 import { SiMeta } from "react-icons/si";
 import { CheckCircle2, Circle, ExternalLink, Loader2, MessageSquareText, Plug, Plus, RefreshCw, Send, Unplug, Wrench, XCircle } from "lucide-react";
 import { TemplateBuilder } from "@/components/whatsapp/template-builder";
-import { Badge, Button, Callout, Card, EmptyState, Field, Input, ProviderTile, Select, StatCard, Textarea, fmtDate, toast } from "@/components/saas/ui";
+import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, ProviderTile, Select, StatCard, Textarea, fmtDate, toast } from "@/components/saas/ui";
 
 const ACCENT = "#10B981";
 
@@ -25,9 +25,23 @@ type Connection = {
     last_error: string | null;
     connected_at: string;
     checked_at: string | null;
+    is_default?: boolean;
 };
-type Config = { app_id: string; config_id: string; graph_version: string; is_configured: boolean; platform_line_configured: boolean };
-type TemplateRow = { id: string; name: string; language: string; category: string | null; status: string; rejected_reason: string | null; is_custom: boolean; body_text?: string | null; synced_at: string };
+type Config = { app_id: string; config_id: string; graph_version: string; is_configured: boolean; platform_line_configured: boolean; mm_api_signup?: boolean };
+type TemplateRow = {
+    id: string;
+    name: string;
+    language: string;
+    category: string | null;
+    status: string;
+    rejected_reason: string | null;
+    is_custom: boolean;
+    body_text?: string | null;
+    components?: Array<Record<string, any>> | null;
+    connection_id?: string | null;
+    synced_at: string;
+};
+const footerOf = (t: TemplateRow) => String(t.components?.find((c) => String(c?.type).toUpperCase() === "FOOTER")?.text ?? "");
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
     const res = await fetch(url, { cache: "no-store", ...init, headers: { "Content-Type": "application/json", ...(init?.headers || {}) } });
@@ -252,7 +266,7 @@ export function WhatsAppConnectionPanel() {
                     void finish({ code, ...ids });
                 }, 600);
             },
-            { config_id: config.config_id, response_type: "code", override_default_response_type: true, extras: { version: "v4", setup: {} } },
+            { config_id: config.config_id, response_type: "code", override_default_response_type: true, extras: { version: "v4", setup: {}, ...(config.mm_api_signup ? { features: [{ name: "marketing_messages_lite" }] } : {}) } },
         );
     };
 
@@ -267,7 +281,33 @@ export function WhatsAppConnectionPanel() {
         }
     };
 
-    const numberAction = async (c: Connection, action: "check" | "repair") => {
+    const numberAction = async (c: Connection, action: NumberAction) => {
+        if (action === "payment_added") {
+            try {
+                await api("/api/integrations/whatsapp", { method: "POST", body: JSON.stringify({ id: c.id, action }) });
+                toast("Payment method marked as added", { description: "The app keeps checking with Meta in the background." });
+                await load();
+            } catch (e: any) {
+                toast("Couldn't save that", { description: e.message, tone: "error" });
+            }
+            return;
+        }
+        if (action === "default") {
+            try {
+                await api("/api/integrations/whatsapp", { method: "POST", body: JSON.stringify({ id: c.id, action }) });
+                toast(`${c.display_phone_number || "This number"} is now the default`, { description: "Replies keep going out from the number each contact wrote to." });
+                await load();
+            } catch (e: any) {
+                toast("Couldn't change the default", { description: e.message, tone: "error" });
+            }
+            return;
+        }
+        if (action === "recheck") {
+            // quiet check from the Meta step dialog: no toast, just fresh status
+            await api("/api/integrations/whatsapp", { method: "POST", body: JSON.stringify({ id: c.id, action: "check" }) }).catch(() => undefined);
+            await load();
+            return;
+        }
         if (action === "repair" && !confirm("Point this number's messages back at the sales app? If another ScalePods tool uses this number, it will stop getting its replies.")) return;
         try {
             const out = await api<{ ok: boolean; issue: string | null }>("/api/integrations/whatsapp", { method: "POST", body: JSON.stringify({ id: c.id, action }) });
@@ -282,7 +322,7 @@ export function WhatsAppConnectionPanel() {
         return (
             <div className="space-y-5">
                 <ConnectProgress job={job} onClose={job.status === "failed" ? () => setJob(null) : undefined} />
-                {conns?.map((c) => <ConnectedNumber key={c.id} c={c} onDisconnect={() => disconnect(c)} onAction={(a) => numberAction(c, a)} />)}
+                {conns?.map((c) => <ConnectedNumber key={c.id} c={c} onDisconnect={() => disconnect(c)} onAction={(a) => numberAction(c, a)} several={conns.length > 1} />)}
             </div>
         );
     }
@@ -292,8 +332,22 @@ export function WhatsAppConnectionPanel() {
     return (
         <div className="space-y-5">
             {conns.map((c) => (
-                <ConnectedNumber key={c.id} c={c} onDisconnect={() => disconnect(c)} onAction={(a) => numberAction(c, a)} />
+                <ConnectedNumber key={c.id} c={c} several={conns.length > 1} onDisconnect={() => disconnect(c)} onAction={(a) => numberAction(c, a)} />
             ))}
+
+            {conns.length > 0 && (
+                <div className="glass-inset flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <p className="text-[13.5px] font-semibold text-fg">Add another number</p>
+                        <p className="text-[12.5px] text-fg-3">
+                            For another team, country or brand. Campaigns can pick their number, and replies go out from the number each contact wrote to.
+                        </p>
+                    </div>
+                    <Button variant="secondary" icon={SiMeta} loading={busy} disabled={!config?.is_configured} onClick={connectWithMeta}>
+                        Connect another
+                    </Button>
+                </div>
+            )}
 
             {conns.length === 0 && (
                 <Card title="Connect your WhatsApp Business number" description="Customers see your business name and number. Replies come straight back into ScalePods." icon={Plug} accent={ACCENT}>
@@ -317,9 +371,10 @@ export function WhatsAppConnectionPanel() {
     );
 }
 
-function ConnectedNumber({ c, onDisconnect, onAction }: { c: Connection; onDisconnect: () => void; onAction: (a: "check" | "repair") => Promise<void> }) {
+type NumberAction = "check" | "recheck" | "repair" | "default" | "payment_added";
+function ConnectedNumber({ c, several, onDisconnect, onAction }: { c: Connection; several?: boolean; onDisconnect: () => void; onAction: (a: NumberAction) => Promise<void> }) {
     const [busy, setBusy] = useState<string | null>(null);
-    const run = async (a: "check" | "repair") => {
+    const run = async (a: NumberAction) => {
         setBusy(a);
         await onAction(a).finally(() => setBusy(null));
     };
@@ -339,9 +394,10 @@ function ConnectedNumber({ c, onDisconnect, onAction }: { c: Connection; onDisco
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                         <Badge tone={live ? "green" : "red"} dot>{live ? "Live" : "Needs attention"}</Badge>
-                        {c.payment?.billing_hub_url && (
-                            <Button variant="secondary" size="sm" icon={ExternalLink} onClick={() => window.open(String(c.payment.billing_hub_url), "_blank", "noopener")}>
-                                Meta billing
+                        {several && c.is_default && <Badge tone="blue">Default</Badge>}
+                        {several && !c.is_default && live && (
+                            <Button variant="ghost" size="sm" loading={busy === "default"} disabled={!!busy} onClick={() => run("default")}>
+                                Make default
                             </Button>
                         )}
                         <Button variant="secondary" size="sm" icon={RefreshCw} loading={busy === "check"} disabled={!!busy} onClick={() => run("check")}>
@@ -359,6 +415,7 @@ function ConnectedNumber({ c, onDisconnect, onAction }: { c: Connection; onDisco
                 </div>
             </div>
             {c.last_error && <Callout tone="red" title="This number isn't fully set up">{c.last_error}</Callout>}
+            <AccountStatus c={c} onCheck={() => run("check")} onRecheck={() => onAction("recheck")} onConfirm={() => run("payment_added")} checking={busy === "check"} />
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard
                     label="Quality rating"
@@ -373,29 +430,297 @@ function ConnectedNumber({ c, onDisconnect, onAction }: { c: Connection; onDisco
                     icon={Send}
                 />
                 <StatCard label="Replies" value={c.webhook_url ? "Coming here" : "Not set"} hint="This number's webhook" icon={Plug} />
-                <StatCard label="Last checked" value={c.checked_at ? fmtDate(c.checked_at, true) : "—"} hint="Checked with Meta every hour" icon={FaWhatsapp} />
+                <StatCard label="Last checked" value={c.checked_at ? fmtDate(c.checked_at, true) : "—"} hint="Checked with Meta every hour; templates in review every 5 minutes" icon={FaWhatsapp} />
             </div>
+        </div>
+    );
+}
+
+/**
+ * What Meta says about the business account: its review, the business verification and whether a
+ * payment method is on it. Meta has no API that adds a payment method; the business adds it in
+ * WhatsApp Manager ("Add payment method"), then "Check again" reads it back.
+ */
+const REVIEW_LABEL: Record<string, { text: string; tone: "green" | "amber" | "red" | "slate"; help: string }> = {
+    APPROVED: { text: "Approved", tone: "green", help: "Meta approved this WhatsApp Business account." },
+    PENDING: { text: "In review", tone: "amber", help: "Meta is still reviewing this account. Templates can wait until it's done." },
+    REJECTED: { text: "Rejected", tone: "red", help: "Meta rejected this account. Open WhatsApp Manager for the reason and to appeal." },
+};
+const VERIFY_LABEL: Record<string, { text: string; tone: "green" | "amber" | "red" | "slate" }> = {
+    verified: { text: "Verified", tone: "green" },
+    pending: { text: "Pending", tone: "amber" },
+    pending_submission: { text: "Not submitted", tone: "slate" },
+    not_verified: { text: "Not verified", tone: "slate" },
+    rejected: { text: "Rejected", tone: "red" },
+    failed: { text: "Failed", tone: "red" },
+};
+
+/** Meta's own pages for the two steps that can only be done there. Both come from the account's ids. */
+const metaUrl = (kind: "payment" | "verification", c: Connection) => {
+    const biz = String(c.business_id || (c.payment as any)?.business_id || "").replace(/\D/g, "");
+    const waba = (c.waba_id || "").replace(/\D/g, "");
+    const u =
+        kind === "payment"
+            ? new URL("https://business.facebook.com/latest/billing_hub/accounts")
+            : new URL("https://business.facebook.com/settings/security/");
+    if (biz) u.searchParams.set("business_id", biz);
+    if (kind === "payment" && waba) u.searchParams.set("asset_id", waba);
+    return u.toString();
+};
+
+/**
+ * Opens Meta's page in a pop-up. Meta's pages cut the link back to this window, so the app can't tell
+ * when the pop-up closes; the dialog checks with Meta every 20 seconds instead. Returns false when the
+ * browser blocked the pop-up.
+ */
+function openMetaPopup(url: string): boolean {
+    const w = Math.min(1100, window.screen.availWidth - 40);
+    const h = Math.min(820, window.screen.availHeight - 60);
+    const left = Math.max(0, (window.screenX ?? 0) + (window.outerWidth - w) / 2);
+    const top = Math.max(0, (window.screenY ?? 0) + (window.outerHeight - h) / 2);
+    const popup = window.open(url, "_blank", `popup=yes,width=${w},height=${h},left=${left},top=${top}`);
+    return Boolean(popup);
+}
+
+const STEPS: Record<"payment" | "verification", { title: string; intro: string; steps: string[]; note?: string }> = {
+    payment: {
+        title: "Add a payment method on Meta",
+        intro: "Meta bills the business directly for WhatsApp conversations, so the card goes on Meta's page, not here.",
+        steps: [
+            "Sign in with the Facebook account that manages this business.",
+            "In Billing & payments, pick this WhatsApp Business account.",
+            "Choose Add payment method, add the card and save.",
+            "Come back here. This window checks with Meta every 20 seconds.",
+        ],
+        note: "Payment configurations in WhatsApp Manager is something else: it's for taking payments from customers in India, so you don't need it here.",
+    },
+    verification: {
+        title: "Verify your business on Meta",
+        intro: "Business verification happens in Meta's Security Center. It raises your messaging limits and unlocks the display name check.",
+        steps: [
+            "Sign in with an admin of this business.",
+            "In Security Center, choose Start verification.",
+            "Enter the legal business name, address and phone, then upload the document Meta asks for.",
+            "Meta usually decides within a few working days. This page shows the result once Meta has it.",
+        ],
+    },
+};
+
+function MetaStepDialog({ kind, c, done, onRecheck, onConfirm, onClose }: { kind: "payment" | "verification"; c: Connection; done: boolean; onRecheck: () => Promise<void>; onConfirm?: () => void; onClose: () => void }) {
+    const url = metaUrl(kind, c);
+    const info = STEPS[kind];
+    const [blocked, setBlocked] = useState(false);
+    const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+    const [checking, setChecking] = useState(false);
+    const started = useRef(Date.now());
+    const recheck = useCallback(async () => {
+        setChecking(true);
+        await onRecheck().finally(() => {
+            setChecking(false);
+            setCheckedAt(new Date());
+        });
+    }, [onRecheck]);
+
+    useEffect(() => {
+        if (done) return;
+        const t = window.setInterval(() => {
+            if (Date.now() - started.current > 10 * 60_000) return window.clearInterval(t); // ten minutes, then "Check now"
+            if (!document.hidden) void recheck();
+        }, 20_000);
+        return () => window.clearInterval(t);
+    }, [done, recheck]);
+
+    return (
+        <Modal
+            open
+            onClose={onClose}
+            title={done ? (kind === "payment" ? "Payment method found" : "Business verified") : info.title}
+            description={done ? "Meta confirmed it. You can close this window." : info.intro}
+            footer={
+                <div className="flex flex-wrap justify-end gap-2">
+                    {!done && onConfirm && (
+                        <Button size="sm" variant="ghost" icon={CheckCircle2} onClick={onConfirm} title="Meta's billing log can take a while to show a new card.">
+                            I've added it
+                        </Button>
+                    )}
+                    {!done && (
+                        <Button size="sm" variant="ghost" icon={RefreshCw} loading={checking} onClick={() => void recheck()}>
+                            Check now
+                        </Button>
+                    )}
+                    <Button size="sm" variant={done ? "primary" : "secondary"} onClick={onClose}>
+                        {done ? "Done" : "Close"}
+                    </Button>
+                </div>
+            }
+        >
+            {done ? (
+                <p className="flex items-center gap-2 text-[13px] text-fg">
+                    <CheckCircle2 size={16} style={{ color: ACCENT }} /> All set on Meta.
+                </p>
+            ) : (
+                <div className="space-y-4">
+                    <ol className="list-decimal space-y-1.5 pl-5 text-[13px] text-fg-2">
+                        {info.steps.map((step) => (
+                            <li key={step}>{step}</li>
+                        ))}
+                    </ol>
+                    {info.note && <p className="text-[12px] text-fg-3">{info.note}</p>}
+                    {blocked && (
+                        <Callout tone="amber" title="Your browser blocked the pop-up">
+                            Allow pop-ups for this site, or open Meta's page in a new tab with the button below.
+                        </Callout>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button size="sm" variant="primary" icon={ExternalLink} onClick={() => setBlocked(!openMetaPopup(url))}>
+                            Open Meta's page
+                        </Button>
+                        <a href={url} target="_blank" rel="noopener noreferrer" className="text-[12.5px] underline text-fg-2">
+                            Open in a new tab instead
+                        </a>
+                    </div>
+                    <p className="flex items-center gap-2 text-[12px] text-fg-3">
+                        {checking ? <Loader2 size={13} className="animate-spin" /> : <Circle size={10} />}
+                        {checking ? "Checking with Meta…" : checkedAt ? `Last checked ${checkedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Not added yet.` : "Waiting for you to finish on Meta's page."}
+                    </p>
+                </div>
+            )}
+        </Modal>
+    );
+}
+
+function AccountStatus({ c, onCheck, onRecheck, onConfirm, checking }: { c: Connection; onCheck: () => void; onRecheck: () => Promise<void>; onConfirm: () => void; checking: boolean }) {
+    const p = (c.payment || {}) as Record<string, any>;
+    const review = REVIEW_LABEL[String(p.account_review_status || "").toUpperCase()];
+    const verifyKey = String(p.business_verification_status || "").toLowerCase();
+    const verify = VERIFY_LABEL[verifyKey];
+    const verified = verifyKey === "verified";
+    const hasPayment = p.has_payment_method === true;
+    const [dialog, setDialog] = useState<"payment" | "verification" | null>(null);
+    // the click opens Meta's page straight away (a pop-up needs the click), and the dialog guides the rest
+    const start = (kind: "payment" | "verification") => {
+        openMetaPopup(metaUrl(kind, c));
+        setDialog(kind);
+    };
+    return (
+        <div className="glass-inset rounded-xl p-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+                <div title={review?.help}>
+                    <p className="text-[11.5px] text-fg-3">Account review</p>
+                    <div className="mt-1">{review ? <Badge tone={review.tone} dot>{review.text}</Badge> : <span className="text-[13px] text-fg-3">Not read yet</span>}</div>
+                    {review?.text === "In review" && <p className="mt-1 text-[11.5px] text-fg-3">Meta reviews this on its own. Nothing to do.</p>}
+                </div>
+                <div>
+                    <p className="text-[11.5px] text-fg-3">Business verification</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                        {verify ? <Badge tone={verify.tone} dot>{verify.text}</Badge> : <span className="text-[13px] text-fg-3">Not read yet</span>}
+                        {!verified && (
+                            <button type="button" className="text-[12px] font-medium underline" style={{ color: ACCENT }} onClick={() => start("verification")}>
+                                {verifyKey === "pending" ? "View on Meta" : "Verify now"}
+                            </button>
+                        )}
+                    </div>
+                </div>
+                <div>
+                    <p className="text-[11.5px] text-fg-3">Payment method</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                        {hasPayment ? (
+                            <Badge tone="green" dot>
+                                {p.verification_method === "manual_confirm" ? "Added (you confirmed)" : "Added"}
+                            </Badge>
+                        ) : (
+                            <Badge tone="amber" dot>Not found</Badge>
+                        )}
+                    </div>
+                </div>
+            </div>
+            {!hasPayment && (
+                <p className="mt-3 text-[12.5px] text-fg-2">
+                    Skipped it during setup? You can add it any time. Meta won't deliver paid template messages until a card is on the account.
+                </p>
+            )}
+            <div className="mt-3 flex flex-wrap gap-2">
+                <Button size="sm" variant={hasPayment ? "ghost" : "primary"} icon={ExternalLink} onClick={() => (hasPayment ? openMetaPopup(metaUrl("payment", c)) : start("payment"))}>
+                    {hasPayment ? "Billing on Meta" : "Add payment method"}
+                </Button>
+                <Button size="sm" variant="ghost" icon={RefreshCw} loading={checking} onClick={onCheck}>
+                    Check again
+                </Button>
+            </div>
+            {dialog && (
+                <MetaStepDialog
+                    kind={dialog}
+                    c={c}
+                    done={dialog === "payment" ? hasPayment : verified}
+                    onRecheck={onRecheck}
+                    onConfirm={
+                        dialog === "payment"
+                            ? () => {
+                                  onConfirm();
+                                  setDialog(null);
+                              }
+                            : undefined
+                    }
+                    onClose={() => setDialog(null)}
+                />
+            )}
         </div>
     );
 }
 
 /* ───────────────────────── Templates ───────────────────────── */
 
-const STATUS_TONE: Record<string, "green" | "amber" | "red" | "slate"> = { APPROVED: "green", PENDING: "amber", REJECTED: "red", PAUSED: "red", DISABLED: "red" };
+const STATUS_TONE: Record<string, "green" | "amber" | "red" | "slate"> = { APPROVED: "green", PENDING: "amber", IN_APPEAL: "amber", REJECTED: "red", PAUSED: "red", DISABLED: "red" };
+const STATUS_TEXT: Record<string, { label: string; help: string }> = {
+    APPROVED: { label: "Approved", help: "Ready to use in campaigns." },
+    PENDING: { label: "In review", help: "Meta decides within 24 hours. This page checks with Meta every 5 minutes." },
+    IN_APPEAL: { label: "In appeal", help: "Meta is reviewing your appeal, usually within 24 hours." },
+    REJECTED: { label: "Rejected", help: "Fix the reason below and submit it again under a new name, or appeal in WhatsApp Manager." },
+    PAUSED: { label: "Paused", help: "Meta paused it after negative feedback from people who got it. It resumes on its own, or you can edit it." },
+    DISABLED: { label: "Disabled", help: "Meta disabled it after repeated negative feedback." },
+    MISSING: { label: "Not created", help: "This default template isn't on your number yet. Use Add default templates." },
+};
+// Meta's rejected_reason codes, in plain words
+const REJECT_TEXT: Record<string, string> = {
+    INVALID_FORMAT: "The format didn't meet Meta's rules, for example a variable at the start or end, or missing samples.",
+    TAG_CONTENT_MISMATCH: "The wording doesn't match the chosen category. Marketing wording usually needs the Marketing category.",
+    INCORRECT_CATEGORY: "Meta thinks the category is wrong for this wording.",
+    PROMOTIONAL: "Meta found promotional wording in a category that doesn't allow it.",
+    ABUSIVE_CONTENT: "Meta found content against its policies.",
+    SCAM: "Meta flagged it as possibly misleading.",
+};
 
 export function WhatsAppTemplatesPanel() {
-    const [rows, setRows] = useState<TemplateRow[] | null>(null);
+    const [all, setAll] = useState<TemplateRow[] | null>(null);
+    const [numbers, setNumbers] = useState<Connection[]>([]);
+    const [numberId, setNumberId] = useState<string>("");
     const [busy, setBusy] = useState<"" | "refresh" | "provision">("");
 
-    const load = useCallback(async (refresh = false) => {
-        try {
-            const out = await api<{ templates: TemplateRow[] }>(`/api/integrations/whatsapp/templates${refresh ? "?refresh=1" : ""}`);
-            setRows(out.templates);
-        } catch (e: any) {
-            setRows([]);
-            if (refresh) toast("Couldn't refresh templates", { description: e.message, tone: "error" });
-        }
+    // templates belong to a number's WhatsApp Business account; with several numbers, pick which one
+    useEffect(() => {
+        api<{ connections: Connection[] }>("/api/integrations/whatsapp")
+            .then((out) => {
+                const live = out.connections.filter((c) => c.status === "active");
+                setNumbers(live);
+                setNumberId((cur) => cur || live.find((c) => c.is_default)?.id || live[0]?.id || "");
+            })
+            .catch(() => undefined);
     }, []);
+    const rows = all === null ? null : numbers.length > 1 && numberId ? all.filter((t) => !t.connection_id || t.connection_id === numberId) : all;
+
+    const load = useCallback(
+        async (refresh = false) => {
+            try {
+                const q = refresh ? `?refresh=1${numberId ? `&connection_id=${encodeURIComponent(numberId)}` : ""}` : "";
+                const out = await api<{ templates: TemplateRow[] }>(`/api/integrations/whatsapp/templates${q}`);
+                setAll(out.templates);
+            } catch (e: any) {
+                setAll((x) => x ?? []);
+                if (refresh) toast("Couldn't refresh templates", { description: e.message, tone: "error" });
+            }
+        },
+        [numberId],
+    );
     useEffect(() => void load(true), [load]);
 
     const run = async (kind: "refresh" | "provision") => {
@@ -403,8 +728,11 @@ export function WhatsAppTemplatesPanel() {
         try {
             if (kind === "refresh") await load(true);
             if (kind === "provision") {
-                const out = await api<{ created: number; templates: TemplateRow[] }>("/api/integrations/whatsapp/templates", { method: "POST", body: JSON.stringify({ action: "provision" }) });
-                setRows(out.templates);
+                const out = await api<{ created: number; templates: TemplateRow[] }>("/api/integrations/whatsapp/templates", {
+                    method: "POST",
+                    body: JSON.stringify({ action: "provision", connection_id: numberId || undefined }),
+                });
+                setAll(out.templates);
                 toast(out.created ? `${out.created} templates sent to Meta for review` : "All default templates are already there");
             }
         } catch (e: any) {
@@ -422,7 +750,15 @@ export function WhatsAppTemplatesPanel() {
                 icon={MessageSquareText}
                 accent={ACCENT}
                 actions={
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                        {numbers.length > 1 && (
+                            <Select
+                                className="w-[200px]"
+                                value={numberId}
+                                onChange={(e) => setNumberId(e.target.value)}
+                                options={numbers.map((n) => ({ value: n.id, label: `${n.display_phone_number || n.phone_number_id}${n.is_default ? " (default)" : ""}` }))}
+                            />
+                        )}
                         <Button size="sm" icon={RefreshCw} loading={busy === "refresh"} onClick={() => run("refresh")}>
                             Check status
                         </Button>
@@ -442,20 +778,32 @@ export function WhatsAppTemplatesPanel() {
                             <div key={t.id} className="glass-inset rounded-xl p-4">
                                 <div className="flex items-center justify-between gap-2">
                                     <span className="truncate font-mono text-[12.5px] font-semibold text-fg">{t.name}</span>
-                                    <Badge tone={STATUS_TONE[t.status] || "slate"} dot>{t.status.toLowerCase()}</Badge>
+                                    <span title={STATUS_TEXT[t.status]?.help}>
+                                        <Badge tone={STATUS_TONE[t.status] || "slate"} dot>
+                                            {STATUS_TEXT[t.status]?.label ?? t.status.toLowerCase()}
+                                        </Badge>
+                                    </span>
                                 </div>
                                 <p className="mt-1 text-[11px]" style={{ color: "var(--text-3)" }}>
                                     {(t.category || "").toLowerCase()} · {t.language} · checked {fmtDate(t.synced_at, true)}
                                 </p>
                                 {t.body_text && <p className="mt-2 line-clamp-3 whitespace-pre-line text-[12px] text-fg-2">{t.body_text}</p>}
-                                {t.rejected_reason && t.rejected_reason !== "NONE" && t.status === "REJECTED" && <p className="mt-2 text-[12px]" style={{ color: "var(--text-2)" }}>Rejected: {t.rejected_reason}</p>}
+                                {t.status === "REJECTED" && (
+                                    <p className="mt-2 text-[12px] text-danger">
+                                        {REJECT_TEXT[String(t.rejected_reason || "").toUpperCase()] ?? (t.rejected_reason && t.rejected_reason !== "NONE" ? `Meta's reason: ${t.rejected_reason}` : "Meta didn't give a reason.")}
+                                    </p>
+                                )}
                             </div>
                         ))}
                     </div>
                 )}
             </Card>
 
-            <TemplateBuilder onSubmitted={(t) => t.length && setRows(t)} />
+            <TemplateBuilder
+                existing={(rows ?? []).filter((r) => r.body_text).map((r) => ({ name: r.name, body: String(r.body_text), footer: footerOf(r) }))}
+                connectionId={numberId || null}
+                onSubmitted={(t) => t.length && setAll(t)}
+            />
         </div>
     );
 }

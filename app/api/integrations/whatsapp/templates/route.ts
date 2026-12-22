@@ -22,8 +22,8 @@ import {
  */
 export const dynamic = "force-dynamic";
 
-async function connWithToken(workspaceId: string) {
-    const found = await activeConnectionWithToken(workspaceId);
+async function connWithToken(workspaceId: string, connectionId?: string | null) {
+    const found = await activeConnectionWithToken(workspaceId, connectionId);
     if (!found) throw new HttpError(409, "Connect a WhatsApp number first, or connect it again if its login can't be read.");
     return found;
 }
@@ -32,6 +32,7 @@ const list = (workspaceId: string) =>
     db.get<any[]>(`whatsapp_templates?workspace_id=${eq(workspaceId)}&select=*&order=name.asc`).then((rows) =>
         rows.map((r) => ({
             id: r.id,
+            connection_id: r.connection_id,
             name: r.name,
             language: r.language,
             category: r.category,
@@ -47,8 +48,9 @@ const list = (workspaceId: string) =>
 
 export const GET = handle(async (req) => {
     const s = await requireWhatsAppAccess();
-    if (new URL(req.url).searchParams.get("refresh")) {
-        const { conn, token } = await connWithToken(s.workspaceId);
+    const q = new URL(req.url).searchParams;
+    if (q.get("refresh")) {
+        const { conn, token } = await connWithToken(s.workspaceId, q.get("connection_id"));
         const live = await fetchWabaTemplateStatuses({ wabaId: conn.waba_id, accessToken: token });
         await saveTemplates(s.workspaceId, conn.id, live.templates);
     }
@@ -84,8 +86,9 @@ const Built = z.object({
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess({ admin: true });
-    const { conn, token } = await connWithToken(s.workspaceId);
     const body = await req.json().catch(() => null);
+    // a workspace with several numbers says which one's account the template goes on; default otherwise
+    const { conn, token } = await connWithToken(s.workspaceId, typeof body?.connection_id === "string" ? body.connection_id : null);
     if (body?.builder === true) {
         const parsed = Built.safeParse(body);
         if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Check the template.");
@@ -93,7 +96,13 @@ export const POST = handle(async (req) => {
         let name = d.name.toLowerCase().replace(/[^a-z0-9_]/g, "_");
         if (!name.startsWith(SALES_TEMPLATE_PREFIX)) name = SALES_TEMPLATE_PREFIX + name;
         if (d.headerMedia && !d.headerMedia.path.startsWith(`${s.workspaceId}/`)) throw new HttpError(400, "Upload the header file again.");
-        const draft = { ...d, name, headerMediaHandle: d.headerMedia?.handle ?? null };
+        const others = await db
+            .get<{ name: string; body_text: string | null; components?: Array<Record<string, any>> | null }[]>(`whatsapp_templates?connection_id=${eq(conn.id)}&select=*`)
+            .catch(() => []);
+        const existing = others
+            .filter((o) => o.body_text)
+            .map((o) => ({ name: o.name, body: String(o.body_text), footer: String(o.components?.find((c) => String(c?.type).toUpperCase() === "FOOTER")?.text ?? "") }));
+        const draft = { ...d, name, headerMediaHandle: d.headerMedia?.handle ?? null, existing };
         const out = await submitBuiltTemplate({ wabaId: conn.waba_id, token, draft });
         await saveTemplates(s.workspaceId, conn.id, {
             [name]: { name, language: d.language, status: out.status as any, category: out.category, meta_id: out.metaId ?? undefined, is_custom: true, body_text: d.body, updated_at: new Date().toISOString() },
@@ -101,7 +110,7 @@ export const POST = handle(async (req) => {
         await db
             .update(`whatsapp_templates?connection_id=${eq(conn.id)}&name=${eq(name)}&language=${eq(d.language)}`, {
                 components: out.components,
-                header_format: d.headerFormat,
+                header_format: d.headerFormat === "NONE" ? null : d.headerFormat,
                 header_media_path: d.headerMedia?.path ?? null,
                 header_media_mime: d.headerMedia?.mime ?? null,
             })

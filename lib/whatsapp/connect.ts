@@ -51,8 +51,15 @@ export async function exchangeSignupCode(code: string): Promise<string> {
     }
 }
 
+/** Header format from Meta's template layout: TEXT, IMAGE, VIDEO, DOCUMENT or null for none. */
+export function headerFormatOf(components?: Array<Record<string, unknown>>): string | null {
+    const h = components?.find((c) => String(c?.type || "").toUpperCase() === "HEADER");
+    return h ? String(h.format || "TEXT").toUpperCase() : null;
+}
+
 export async function saveTemplates(workspaceId: string, connectionId: string, templates: Record<string, WhatsAppTemplateStatusRecord>) {
-    const rows = Object.values(templates).map((t) => ({
+    const now = new Date().toISOString();
+    const base = Object.values(templates).map((t) => ({
         workspace_id: workspaceId,
         connection_id: connectionId,
         name: t.name,
@@ -63,9 +70,22 @@ export async function saveTemplates(workspaceId: string, connectionId: string, t
         rejected_reason: t.rejected_reason ?? null,
         is_custom: !!t.is_custom,
         body_text: t.body_text ?? null,
-        synced_at: new Date().toISOString(),
+        synced_at: now,
     }));
-    if (rows.length) await db.insert("whatsapp_templates", rows, { upsert: "connection_id,name,language" });
+    if (!base.length) return;
+    // Meta's layout is saved too when the template-builder columns exist (8_template_builder.sql);
+    // only rows read from Meta carry it, so rows without it keep what the builder saved.
+    const withLayout = Object.values(templates).filter((t) => t.components?.length);
+    await db.insert("whatsapp_templates", base, { upsert: "connection_id,name,language" });
+    if (!withLayout.length) return;
+    const layoutRows = withLayout.map((t) => ({
+        ...base.find((b) => b.name === t.name && b.language === (t.language || "en"))!,
+        components: t.components,
+        header_format: headerFormatOf(t.components),
+    }));
+    await db.insert("whatsapp_templates", layoutRows, { upsert: "connection_id,name,language" }).catch((e) => {
+        if (!/components|header_format|column/i.test(String(e?.message))) throw e;
+    });
 }
 
 export async function connectWhatsAppNumber(input: ConnectInput) {
@@ -170,6 +190,9 @@ export async function connectWhatsAppNumber(input: ConnectInput) {
         { upsert: "phone_number_id" },
     );
     forgetConnectionCache();
+    // the workspace's first number becomes its default (needs 9_multiple_numbers.sql; skipped before)
+    const defaults = await db.count(`whatsapp_connections?workspace_id=${eq(input.workspaceId)}&is_default=is.true`).catch(() => -1);
+    if (defaults === 0) await db.update(`whatsapp_connections?id=${eq(conn.id)}`, { is_default: true }).catch(() => undefined);
 
     // 8. sales templates on the customer's WABA
     await step("templates");

@@ -141,7 +141,7 @@ export function ChannelOverview({ channel, top }: { channel: ChannelKey; top?: R
                 <StatCard label={channel === "email" ? "Bounced" : "Failed"} value={t ? t.bounced.toLocaleString("en-US") : "—"} icon={TriangleAlert} accent="#EF4444" />
             </div>
 
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+            <div className={top ? "grid gap-4" : "grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]"}>
                 <Card title="Last 30 days" description="Messages sent and replies received per day." icon={Send} accent={m.color}>
                     {t && t.sent + t.replied > 0 ? (
                         <div className="flex h-40 items-end gap-[3px]">
@@ -158,6 +158,8 @@ export function ChannelOverview({ channel, top }: { channel: ChannelKey; top?: R
                         </p>
                     )}
                 </Card>
+                {/* a channel with its own guide on top (WhatsApp) doesn't repeat the setup list here */}
+                {!top && (
                 <Card title="Setup" description="What you can prepare today." icon={Settings2} accent={m.color}>
                     <ul className="space-y-2">
                         {setup.map((s) => (
@@ -181,6 +183,7 @@ export function ChannelOverview({ channel, top }: { channel: ChannelKey; top?: R
                         </div>
                     ) : null}
                 </Card>
+                )}
             </div>
 
             <Card

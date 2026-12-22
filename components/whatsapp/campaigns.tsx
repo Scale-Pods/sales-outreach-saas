@@ -19,6 +19,7 @@ type Campaign = {
     id: string;
     name: string;
     status: "draft" | "active" | "paused" | "completed";
+    whatsapp_connection_id?: string | null;
     timezone: string;
     send_days: string[];
     send_window_start: string;
@@ -29,8 +30,20 @@ type Campaign = {
     steps: { step_order: number; delay_days: number; delay_hours: number; whatsapp_template: string; whatsapp_language: string; whatsapp_params: string[] }[];
     counts: Counts;
 };
-type Template = { name: string; language: string; status: string; body_text?: string | null };
-type Draft = { id?: string; name: string; timezone: string; send_days: string[]; send_window_start: string; send_window_end: string; stop_on_reply: boolean; steps: Step[] };
+type Template = { name: string; language: string; status: string; body_text?: string | null; connection_id?: string | null };
+type Number = { id: string; display_phone_number: string | null; phone_number_id: string; status: string; is_default?: boolean };
+type Draft = {
+    id?: string;
+    name: string;
+    timezone: string;
+    send_days: string[];
+    send_window_start: string;
+    send_window_end: string;
+    stop_on_reply: boolean;
+    /** null: the workspace's default number */
+    connection_id?: string | null;
+    steps: Step[];
+};
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
     const res = await fetch(url, { cache: "no-store", ...init, headers: { "Content-Type": "application/json", ...(init?.headers || {}) } });
@@ -108,6 +121,8 @@ export function WhatsAppCampaigns() {
             send_window_start: c.send_window_start,
             send_window_end: c.send_window_end,
             stop_on_reply: c.stop_on_reply,
+            // only once 9_multiple_numbers.sql has added the column
+            ...(c.whatsapp_connection_id !== undefined ? { connection_id: c.whatsapp_connection_id } : {}),
             steps: c.steps.map((s) => ({ template: s.whatsapp_template, language: s.whatsapp_language || "en", params: s.whatsapp_params || [], delay_days: s.delay_days, delay_hours: s.delay_hours })),
         });
 
@@ -233,11 +248,20 @@ function CampaignForm({ draft, templates, onClose, onSaved }: { draft: Draft; te
     const [busy, setBusy] = useState(false);
     const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
     const setStep = (i: number, p: Partial<Step>) => set({ steps: d.steps.map((s, j) => (j === i ? { ...s, ...p } : s)) });
-    const usable = useMemo(() => templates.filter((t) => t.status !== "REJECTED" && t.status !== "DISABLED"), [templates]);
     const [fields, setFields] = useState<LeadFields | null>(null);
+    const [numbers, setNumbers] = useState<Number[]>([]);
     useEffect(() => {
         api<LeadFields>("/api/whatsapp/lead-fields").then(setFields).catch(() => setFields({ fields: [], custom: [] }));
+        api<{ connections: Number[] }>("/api/integrations/whatsapp")
+            .then((o) => setNumbers(o.connections.filter((c) => c.status === "active")))
+            .catch(() => setNumbers([]));
     }, []);
+    // templates live on a number's account, so a campaign only offers its number's templates
+    const sendingId = d.connection_id || numbers.find((n) => n.is_default)?.id || numbers[0]?.id || null;
+    const usable = useMemo(
+        () => templates.filter((t) => t.status !== "REJECTED" && t.status !== "DISABLED" && (numbers.length < 2 || !t.connection_id || t.connection_id === sendingId)),
+        [templates, numbers.length, sendingId],
+    );
 
     const pickTemplate = (i: number, name: string) => {
         const t = templates.find((x) => x.name === name);
@@ -306,6 +330,18 @@ function CampaignForm({ draft, templates, onClose, onSaved }: { draft: Draft; te
                         })}
                     </div>
                 </Field>
+                {numbers.length > 1 && (
+                    <Field label="Send from" hint="Templates are per number's WhatsApp account, so the list below shows this number's templates.">
+                        <Select
+                            value={d.connection_id ?? ""}
+                            onChange={(e) => set({ connection_id: e.target.value || null })}
+                            options={[
+                                { value: "", label: `Default number (${numbers.find((n) => n.is_default)?.display_phone_number ?? "first live number"})` },
+                                ...numbers.map((n) => ({ value: n.id, label: n.display_phone_number || n.phone_number_id })),
+                            ]}
+                        />
+                    </Field>
+                )}
                 <ToggleRow title="Stop when they reply" description="A reply ends the sequence for that lead, so the conversation continues by hand or with AI replies." checked={d.stop_on_reply} onChange={(v) => set({ stop_on_reply: v })} />
 
                 <div className="space-y-3">
