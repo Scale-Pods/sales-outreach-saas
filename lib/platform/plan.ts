@@ -79,9 +79,26 @@ export async function periodOf(id: string) {
 const periodStart = async (id: string, l: TierLimits) => since(l.period === "total" ? PLAN_LIMITS_FROM : (await periodOf(id)).start.toISOString());
 const ws = (id: string) => `workspace_id=${eq(id)}`;
 
-export const callsUsed = async (id: string, l: TierLimits) => db.count(`voice_calls?${ws(id)}&source=in.(scheduler,manual)&created_at=gte.${await periodStart(id, l)}&select=call_id`);
-export const inboundCallsUsed = async (id: string, l: TierLimits) => db.count(`voice_calls?${ws(id)}&source=eq.inbound&created_at=gte.${await periodStart(id, l)}&select=call_id`);
-export const testCallsUsed = async (id: string, l: TierLimits) => db.count(`voice_calls?${ws(id)}&source=eq.test&created_at=gte.${await periodStart(id, l)}&select=call_id`);
+const callsIn = async (id: string, l: TierLimits, filter: string) => db.count(`voice_calls?${ws(id)}&${filter}&created_at=gte.${await periodStart(id, l)}&select=call_id`);
+/** Calls of workspaces that were erased: kept in the audit log so erasing does not give the allowance back. */
+async function carriedCalls(id: string, l: TierLimits, key: "calls" | "inbound" | "test") {
+    const rows = await db.get<{ metadata: Record<string, number> | null }[]>(`audit_logs?${ws(id)}&action=eq.voice.usage_carried&created_at=gte.${await periodStart(id, l)}&select=metadata&limit=1000`).catch(() => []);
+    return rows.reduce((n, r) => n + (Number(r.metadata?.[key]) || 0), 0);
+}
+export const callsUsed = async (id: string, l: TierLimits) => (await callsIn(id, l, "source=in.(scheduler,manual)")) + (await carriedCalls(id, l, "calls"));
+export const inboundCallsUsed = async (id: string, l: TierLimits) => (await callsIn(id, l, "source=eq.inbound")) + (await carriedCalls(id, l, "inbound"));
+export const testCallsUsed = async (id: string, l: TierLimits) => (await callsIn(id, l, "source=eq.test")) + (await carriedCalls(id, l, "test"));
+/**
+ * Before a workspace is erased: writes the calls counted against the plan so far into the audit log (which an erase keeps),
+ * so erasing and starting again never gives the call allowances back. Returns the entry id so a failed erase can withdraw it.
+ */
+export async function carryUsageOver(id: string, who: { userId?: string | null; email?: string }) {
+    const l = (await planFor(id)).limits;
+    const [calls, inbound, test] = await Promise.all([callsIn(id, l, "source=in.(scheduler,manual)"), callsIn(id, l, "source=eq.inbound"), callsIn(id, l, "source=eq.test")]);
+    if (!calls && !inbound && !test) return null;
+    const [row] = await db.insert<{ id: string }[]>("audit_logs", { workspace_id: id, actor_user_id: who.userId || null, actor_email: who.email || null, action: "voice.usage_carried", resource_type: "plan_usage", resource_id: null, metadata: { calls, inbound, test } });
+    return row?.id ?? null;
+}
 export const aiRewritesUsed = async (id: string) => db.count(`audit_logs?${ws(id)}&action=eq.voice.ai_rewrite&created_at=gte.${since((await periodOf(id)).start.toISOString())}`);
 export const campaignCount = (id: string, activeOnly: boolean, exceptId?: string) =>
     db.count(`campaigns?${ws(id)}&voice_enabled=is.true${activeOnly ? "&status=eq.active" : ""}${exceptId ? `&id=neq.${exceptId}` : ""}`);

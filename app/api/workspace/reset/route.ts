@@ -13,7 +13,7 @@ export const POST = handle(async (req) => {
     if (w.owner_id !== s.userId) throw new HttpError(403, "Only the workspace owner can erase it.");
     const body = (await req.json().catch(() => ({}))) as { confirm?: string; providers?: boolean };
     if (String(body.confirm ?? "").trim() !== "ERASE EVERYTHING") throw new HttpError(400, "Type ERASE EVERYTHING to confirm.");
-    const r = await resetWorkspace(w.id, { providers: body.providers === true });
+    const r = await resetWorkspace(w.id, { providers: body.providers === true, who: { userId: s.userId, email: s.email } });
     await db.insert("audit_logs", { workspace_id: w.id, actor_email: s.email, action: body.providers === true ? "workspace.reset_with_providers" : "workspace.reset", resource_type: "workspace", resource_id: w.id }).catch(() => undefined);
     return { ok: true, ...r };
 });
