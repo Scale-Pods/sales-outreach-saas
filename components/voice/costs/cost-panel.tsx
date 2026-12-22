@@ -69,7 +69,7 @@ export function CostPanel({ url, pick }: { url: string; pick?: "voice" }) {
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard label="Total call cost" value={money(t.total)} icon={DollarSign} accent="rgb(var(--warning))" hint={`${t.calls} calls · ${t.minutes} minutes`} />
                 <StatCard label="Average per call" value={money(t.perCall)} icon={Receipt} accent="#8B5CF6" hint={`${money(t.perMinute)} per talk minute`} />
-                <StatCard label={dnx ? "Dialnexa (agent and phone line)" : "Vapi (AI voice)"} value={money(t.vapi)} icon={Phone} accent="#2DD4BF" hint={dnx ? "Billed to your Dialnexa wallet in rupees, shown here in dollars" : `AI model ${money(t.parts.model)} · voice ${money(t.parts.voice)}`} />
+                <StatCard label={dnx ? "Dialnexa (agent and phone line)" : sip ? "AI voice agent" : "Vapi (AI voice)"} value={money(t.vapi)} icon={Phone} accent="#2DD4BF" hint={dnx ? "Billed to your Dialnexa wallet in rupees, shown here in dollars" : `AI model ${money(t.parts.model)} · voice ${money(t.parts.voice)}`} />
                 {!dnx && <StatCard
                     label={`${line} (phone line)`}
                     value={sip ? (mq?.perMinuteAed ? money(t.twilio) : "—") : d.twilio.connected ? money(t.twilio) : "—"}
@@ -79,9 +79,9 @@ export function CostPanel({ url, pick }: { url: string; pick?: "voice" }) {
                 />}
             </div>
             <p className="text-[12px] text-fg-3">
-                {dnx ? "" : `Speech to text ${money(t.parts.speechToText)} · in-call AI model ${money(t.parts.model)} · voice ${money(t.parts.voice)} · Vapi fee ${money(t.parts.platform)} · `}call analysis on your AI key {money(t.ai)}
-                {d.aiEstimated ? " (partly estimated)" : ""}. These are charged to you by {dnx ? "Dialnexa" : sip ? "Vapi, Maqsam" : "Vapi, Twilio"} and your AI provider, not by ScalePods.
-                {d.twilio.error ? ` Twilio could not be read: ${d.twilio.error}` : d.twilio.connected && d.twilio.matched < d.twilio.phoneCalls ? " Twilio takes a few minutes to price a new call." : ""}
+                {dnx ? "" : `Speech to text ${money(t.parts.speechToText)} · in-call AI model ${money(t.parts.model)} · voice ${money(t.parts.voice)} · ${sip ? "platform" : "Vapi"} fee ${money(t.parts.platform)} · `}call analysis on your AI key {money(t.ai)}
+                {d.aiEstimated ? " (partly estimated)" : ""}. These are charged to you by {dnx ? "Dialnexa" : sip ? "Maqsam and the voice platform" : "Vapi, Twilio"} and your AI provider, not by ScalePods.
+                {dnx || sip ? "" : d.twilio.error ? ` Twilio could not be read: ${d.twilio.error}` : d.twilio.connected && d.twilio.matched < d.twilio.phoneCalls ? " Twilio takes a few minutes to price a new call." : ""}
             </p>
 
             {d.agents.length > 0 && (
@@ -89,7 +89,7 @@ export function CostPanel({ url, pick }: { url: string; pick?: "voice" }) {
                     <div className="overflow-x-auto rounded-xl border border-line">
                         <table className="w-full min-w-[640px] text-left text-[12.5px]">
                             <thead className="bg-tint/[0.04] text-fg-2">
-                                <tr>{(dnx ? ["Agent", "Calls", "Minutes", "Dialnexa", "AI analysis", "Total", "Per call"] : ["Agent", "Calls", "Minutes", "Vapi", line, "AI analysis", "Total", "Per call"]).map((h) => <th key={h} className={th}>{h}</th>)}</tr>
+                                <tr>{(dnx ? ["Agent", "Calls", "Minutes", "Dialnexa", "AI analysis", "Total", "Per call"] : ["Agent", "Calls", "Minutes", sip ? "AI voice" : "Vapi", line, "AI analysis", "Total", "Per call"]).map((h) => <th key={h} className={th}>{h}</th>)}</tr>
                             </thead>
                             <tbody className="divide-y divide-line">
                                 {d.agents.map((a) => (
@@ -115,7 +115,7 @@ export function CostPanel({ url, pick }: { url: string; pick?: "voice" }) {
                     <div className="overflow-x-auto rounded-xl border border-line">
                         <table className="w-full min-w-[640px] text-left text-[12.5px]">
                             <thead className="bg-tint/[0.04] text-fg-2">
-                                <tr>{(dnx ? ["When", "Agent", "Number", "Length", "Dialnexa (₹)", "Dialnexa ($)", "AI", "Total"] : ["When", "Agent", "Number", "Length", "Vapi", line, "AI", "Total"]).map((h) => <th key={h} className={th}>{h}</th>)}</tr>
+                                <tr>{(dnx ? ["When", "Agent", "Number", "Length", "Dialnexa (₹)", "Dialnexa ($)", "AI", "Total"] : ["When", "Agent", "Number", "Length", sip ? "AI voice" : "Vapi", line, "AI", "Total"]).map((h) => <th key={h} className={th}>{h}</th>)}</tr>
                             </thead>
                             <tbody className="divide-y divide-line">
                                 {recent.rows.map((c) => (

@@ -9,7 +9,7 @@ import { knowledgeSearchUrl, publicAppUrl } from "@/lib/voice/engine/config";
 import { numberHasInboundAgent, syncDialnexaInbound } from "@/lib/voice/campaigns/inbound";
 import { deleteDialnexaKnowledgeBase, syncDialnexaKnowledge } from "@/lib/voice/dialnexa/knowledge";
 import { planFor } from "@/lib/platform/plan";
-import { assertDialnexaNumberAllowed, attachNumber, deleteDialnexaAgent, dialnexaAgentBody, ensureDialnexaWebhook, listDialnexaNumbers, replaceAgentId, requireDialnexaKey, upsertDialnexaAgent } from "@/lib/voice/dialnexa/server";
+import { assertDialnexaNumberAllowed, attachInboundVerified, attachNumber, deleteDialnexaAgent, dialnexaAgentBody, ensureDialnexaWebhook, hangUpOnVoicemail, listDialnexaNumbers, replaceAgentId, requireDialnexaKey, upsertDialnexaAgent } from "@/lib/voice/dialnexa/server";
 import { getStack } from "@/lib/voice/profile";
 import { isDialnexaAgent } from "@/lib/voice/stack";
 import type { AgentRow } from "@/lib/voice/agents/agent";
@@ -139,20 +139,25 @@ async function deployToDialnexa(agent: AgentRow, ws: string) {
     const oldInbound = c.inboundAssistantId ?? null;
     let assistantId = oldId;
     let inboundId = oldInbound;
+    let numberNote: string | null = null;
     const kb = await syncDialnexaKnowledge(key, ws, agent.id, knowledge.truncated);
     const attach = kb.ids ? { knowledge_base_ids: kb.ids } : {};
     try {
         const leg = c.direction === "inbound" ? "inbound" : "outbound";
-        assistantId = await upsertDialnexaAgent(key, oldId, { ...dialnexaAgentBody(agent, c, leg, knowledge.text), ...attach });
-        if (c.direction === "both") inboundId = await upsertDialnexaAgent(key, oldInbound, { ...dialnexaAgentBody({ ...agent, name: `${agent.name} (incoming)` }, c, "inbound", knowledge.text), ...attach });
+        assistantId = await upsertDialnexaAgent(key, oldId, { ...dialnexaAgentBody(agent, c, leg, knowledge.text), ...attach }, hangUpOnVoicemail(c, leg));
+        if (c.direction === "both") inboundId = await upsertDialnexaAgent(key, oldInbound, { ...dialnexaAgentBody({ ...agent, name: `${agent.name} (incoming)` }, c, "inbound", knowledge.text), ...attach }, false);
 
         if (agent.phone_number_id) {
             const number = await assertDialnexaNumberAllowed(ws, await listDialnexaNumbers(key), agent.phone_number_id);
             if (c.direction === "inbound" && number.shared) throw new HttpError(400, "Shared numbers cannot take incoming calls. Choose a number that is not shared.");
             if (c.direction !== "inbound") await attachNumber(key, assistantId, number.id, "outbound");
             // a campaign with its own incoming agent decides who answers the number
-            if (!number.shared && !(await numberHasInboundAgent(ws, number.id))) await attachNumber(key, c.direction === "both" ? inboundId! : assistantId, number.id, "inbound");
-        }
+            if (number.shared) {
+                if (c.direction === "both") numberNote = "This number is shared, and Dialnexa only lets shared numbers place calls, so the incoming agent has no number. Pick a number that is not shared in step 5 and deploy again.";
+            } else if (await numberHasInboundAgent(ws, number.id)) {
+                if (c.direction === "both") numberNote = "A campaign on this number already chooses which agent answers it, so the incoming agent was not linked here. Change that in the campaign's Incoming calls settings.";
+            } else await attachInboundVerified(key, c.direction === "both" ? inboundId! : assistantId, number.id);
+        } else if (c.direction !== "inbound") numberNote = "No phone number is chosen for this agent, so nothing is linked in Dialnexa. Pick one in step 5 and deploy again.";
 
         if (isDialnexaAgent(oldId) && oldId !== assistantId) await replaceAgentId(key, ws, oldId!, assistantId);
         if (isDialnexaAgent(oldInbound) && oldInbound !== inboundId) await replaceAgentId(key, ws, oldInbound!, inboundId!);
@@ -170,6 +175,8 @@ async function deployToDialnexa(agent: AgentRow, ws: string) {
     // a re-created incoming agent has to be put back on its campaign's number
     await syncDialnexaInbound({ workspaceId: ws, force: true });
     // the call webhook brings the transcript back for the sentiment analysis; set it up now if it is missing
-    const webhook = publicAppUrl() ? await ensureDialnexaWebhook(ws).catch(() => false) : false;
-    return { agent: row, assistantId, knowledgeBase: kb.ok, sentimentWebhook: webhook };
+    const why: { reason?: string } = {};
+    const wanted = c.dialnexa?.postCallData !== false;
+    const webhook = wanted ? await ensureDialnexaWebhook(ws, why).catch((e) => ((why.reason = (e as Error).message), false)) : false;
+    return { agent: row, assistantId, knowledgeBase: kb.ok, sentimentWebhook: webhook, numberNote, webhookNote: webhook || !wanted ? null : why.reason || "Dialnexa's call webhook is not set up" };
 }

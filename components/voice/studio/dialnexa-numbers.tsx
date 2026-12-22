@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { Search, ShoppingCart } from "lucide-react";
 import { Button, Callout, Field, Input, Select, toast } from "@/components/saas/ui";
 import { Pager, usePaged } from "@/components/ui/pager";
+import { useDialnexaRates } from "@/lib/voice/dialnexa/use-rates";
+import { rentFor } from "@/lib/voice/dialnexa/rates-shared";
 import { confirmDialog } from "@/components/platform/dialogs";
 
 type Country = { iso: string; name: string; rental?: string | null };
@@ -12,20 +14,18 @@ type Provider = { id: string; name: string; kind: "plivo" | "vobiz" | "other" };
 
 /** Cities and states Plivo's search understands (the same lists the HR app offers). Other countries take any text. */
 const REGIONS: Record<string, string[]> = {
-    IN: ["Bangalore", "Mumbai", "Delhi", "Chennai", "Hyderabad", "Pune", "Kolkata"],
+    IN: ["Bangalore", "Mumbai"],
     US: ["California", "New York", "Texas", "Florida", "Illinois", "Washington", "Georgia", "Arizona", "Colorado", "Nevada", "North Carolina", "Michigan", "Ohio", "Pennsylvania"],
 };
-/** Dialnexa's own rupee rental for the country (its price list, read live); the dollar conversion is only a fallback estimate. */
+/** Vobiz is India only, with its own cities. */
+const VOBIZ_REGIONS = ["Bangalore", "Ahmedabad"];
+/** The same choices as Dialnexa's own Buy Phone Number screen: Plivo sells India and the US, Vobiz sells India. */
+const PLIVO_COUNTRIES = ["IN", "US"];
+/** The monthly rent of a number in this country, as set by ScalePods in the developer portal. */
 const rentalLabel = (n: Found, catalog: string | null | undefined) =>
     catalog && Number(catalog) > 0 ? `${inr(Number(catalog))} a month` : n.monthlyInr ? `about ${inr(n.monthlyInr)} a month (estimate)` : n.monthlyRate ? `list rate ${n.monthlyRate} a month` : "monthly rate shown by Dialnexa at purchase";
-const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
-const TYPES = [
-    { value: "any", label: "Any type (recommended)" },
-    { value: "mobile", label: "Mobile" },
-    { value: "local", label: "Local (landline)" },
-    { value: "tollfree", label: "Toll-free" },
-];
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
     const r = await fetch(url, { cache: "no-store", ...init });
@@ -36,6 +36,7 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 
 /** Search and buy a number in the customer's own Dialnexa account, without leaving ScalePods. */
 export function DialnexaNumbers({ kycConfirmed, onBought }: { kycConfirmed: boolean; onBought: () => void }) {
+    const plan = useDialnexaRates();
     const [countries, setCountries] = useState<Country[] | null>(null);
     const [country, setCountry] = useState("IN");
     const [type, setType] = useState("any");
@@ -82,7 +83,7 @@ export function DialnexaNumbers({ kycConfirmed, onBought }: { kycConfirmed: bool
     const buy = async (n: Found) => {
         const ok = await confirmDialog({
             title: `Buy ${n.display}?`,
-            description: `Dialnexa charges your Dialnexa wallet for this number and bills the rental every month. List rate: ${rentalLabel(n, countries?.find((c) => c.iso === country)?.rental)}${n.setupRate && Number(n.setupRate) > 0 ? `, ${n.setupRate} to set up` : ""}. The amount charged is the rental rate in your Dialnexa billing plan, in rupees, so check it in Dialnexa if it matters. You can release it in Dialnexa.`,
+            description: `Dialnexa charges your Dialnexa wallet for this number and bills the rental every month. Rent: ${inr(rentFor(plan, providerKind === "vobiz" ? "IN" : country))} a month, then ${inr(plan.perMinuteInr)} a minute for calls. You can release the number in Dialnexa.`,
             confirmLabel: "Buy number",
         });
         if (!ok) return;
@@ -114,52 +115,58 @@ export function DialnexaNumbers({ kycConfirmed, onBought }: { kycConfirmed: bool
             </p>
             {country === "IN" && !kycConfirmed && <Callout tone="amber">Indian numbers can only be bought once your KYC is approved. If you have not finished KYC yet, do that first (step 3). We will tell you if it is still pending.</Callout>}
             {country !== "IN" && <Callout tone="blue">Numbers outside India can need their own checks, such as a business address. If Dialnexa asks for something, the message appears here. Calls are billed from the same Dialnexa wallet.</Callout>}
-            {country === "IN" && providers.some((x) => x.kind === "vobiz") && (
-                <div className="flex flex-wrap gap-2" role="group" aria-label="Number provider">
-                    <Button size="sm" variant={providerKind === "plivo" ? "primary" : "secondary"} onClick={() => { setProviderKind("plivo"); setFound(null); }}>Plivo numbers (search here)</Button>
-                    <Button size="sm" variant={providerKind === "vobiz" ? "primary" : "secondary"} onClick={() => { setProviderKind("vobiz"); setFound(null); }}>Vobiz numbers (India)</Button>
-                </div>
-            )}
-            {providerKind === "vobiz" && country === "IN" ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <Field label="Provider">
+                    <Select
+                        value={providerKind}
+                        onChange={(e) => {
+                            const k = e.target.value as "plivo" | "vobiz";
+                            setProviderKind(k);
+                            if (k === "vobiz") setCountry("IN");
+                            setRegion("");
+                            setFound(null);
+                            setError(null);
+                        }}
+                        options={[{ value: "plivo", label: "Plivo" }, { value: "vobiz", label: "Vobiz (India)" }]}
+                    />
+                </Field>
+                <Field label="Country">
+                    <Select
+                        value={country}
+                        disabled={providerKind === "vobiz"}
+                        onChange={(e) => {
+                            setCountry(e.target.value);
+                            setType("any");
+                            setRegion("");
+                            setFound(null);
+                        }}
+                        options={(providerKind === "vobiz" ? [{ iso: "IN", name: "India" }] : (countries ?? []).filter((c) => PLIVO_COUNTRIES.includes(c.iso)).length ? (countries ?? []).filter((c) => PLIVO_COUNTRIES.includes(c.iso)) : [{ iso: "IN", name: "India" }, { iso: "US", name: "United States" }]).map((c) => ({ value: c.iso, label: `${c.name} (${c.iso})` }))}
+                    />
+                </Field>
+                <Field label="Region">
+                    <Select
+                        value={region}
+                        onChange={(e) => setRegion(e.target.value)}
+                        options={[{ value: "", label: "Any" }, ...(providerKind === "vobiz" ? VOBIZ_REGIONS : REGIONS[country] ?? []).map((r) => ({ value: r, label: r }))]}
+                    />
+                </Field>
+            </div>
+            <Callout tone="blue" title="What it costs">
+                A number in {countries?.find((c) => c.iso === country)?.name ?? "this country"} rents for <b>{inr(rentFor(plan, providerKind === "vobiz" ? "IN" : country))} a month</b>, and calls cost <b>{inr(plan.perMinuteInr)} a minute</b>. Both are taken from your Dialnexa wallet. The exact cost of every call shows in Costs after the call.
+            </Callout>
+            {providerKind === "vobiz" ? (
                 <div className="space-y-2">
-                    <Callout tone="blue">Vobiz is a separate Indian provider with its own verification (Dialnexa, Workspace settings, Telephony, KYC). Its numbers are listed in your Dialnexa dashboard and are not part of the Plivo search. Open the Vobiz list there, pick a number, and paste it here to buy it from your wallet.</Callout>
+                    <Callout tone="blue">Vobiz has its own verification (Dialnexa, Workspace settings, Telephony). ScalePods cannot list Vobiz numbers yet, so open Phone Numbers, Buy, Vobiz in Dialnexa, pick a {region || "Bangalore or Ahmedabad"} number there, and paste it here to buy it from your wallet.</Callout>
                     <Field label="Vobiz number">
                         <Input value={vobizNumber} onChange={(e) => setVobizNumber(e.target.value)} placeholder="e.g. 918012345678" maxLength={20} />
                     </Field>
                     <Button size="sm" variant="primary" icon={ShoppingCart} loading={!!buying} disabled={!!buying || vobizNumber.replace(/\D/g, "").length < 8} onClick={() => { const d = vobizNumber.replace(/\D/g, ""); void buy({ number: d, display: `+${d}`, type: "vobiz", monthlyRate: "", setupRate: "" }); }}>Buy Vobiz number</Button>
                 </div>
-            ) : (<>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <Field label="Country">
-                    <Select
-                        value={country}
-                        onChange={(e) => {
-                            setCountry(e.target.value);
-                            setType("any");
-                            setFound(null);
-                        }}
-                        options={(countries?.length ? countries : [{ iso: "IN", name: "India" }]).map((c) => ({ value: c.iso, label: c.name }))}
-                    />
-                </Field>
-                <Field label="Type">
-                    <Select value={type} onChange={(e) => setType(e.target.value)} options={TYPES} />
-                </Field>
-                <Field label={REGIONS[country] ? "City or state" : "City (optional)"}>
-                    {REGIONS[country] ? (
-                        <Select value={region} onChange={(e) => setRegion(e.target.value)} options={[{ value: "", label: "Any" }, ...REGIONS[country].map((r) => ({ value: r, label: r }))]} />
-                    ) : (
-                        <Input value={region} onChange={(e) => setRegion(e.target.value)} placeholder="e.g. Sydney" maxLength={60} onKeyDown={(e) => e.key === "Enter" && !searching && search()} />
-                    )}
-                </Field>
-            </div>
-            <Callout tone="blue" title="What Dialnexa charges">
-                {countries?.find((c) => c.iso === country)?.rental ? `Dialnexa's reference rental for a number in ${countries.find((c) => c.iso === country)?.name} is about ${countries.find((c) => c.iso === country)?.rental} a month. ` : `Dialnexa lists no reference rental for ${countries?.find((c) => c.iso === country)?.name ?? "this country"}: each number below shows its own list rate when the search gives one. `}
-                The amount actually charged is the rental rate in your Dialnexa billing plan (in rupees), taken from your wallet. Each number below shows its list rate. Calls are billed per minute by Dialnexa from the same wallet, and the exact cost of every call shows in Costs after the call. Dialnexa publishes no per-minute rate through its API, so ScalePods cannot quote one before you call. See your Dialnexa plan for it.
-            </Callout>
-            <Button variant="secondary" icon={Search} loading={searching} onClick={search}>
-                Search numbers
-            </Button>
-            </>)}
+            ) : (
+                <Button variant="secondary" icon={Search} loading={searching} onClick={search}>
+                    Search numbers
+                </Button>
+            )}
 
             {error && <Callout tone={found || searching ? "red" : "amber"}>{error}</Callout>}
 
@@ -183,7 +190,7 @@ export function DialnexaNumbers({ kycConfirmed, onBought }: { kycConfirmed: bool
                     </ul>
                     <Pager {...pagedFound.pager} />
                     {note && <p className="text-[12px] text-fg-3">{note}</p>}
-                    <p className="text-[12px] leading-relaxed text-fg-3">These are Dialnexa&apos;s list rates. Your wallet is charged in rupees at your Dialnexa plan&apos;s rate, and the exact amount shows on your Dialnexa billing page.</p>
+                    <p className="text-[12px] leading-relaxed text-fg-3">Your Dialnexa wallet is charged in rupees, and the exact amount shows on your Dialnexa billing page.</p>
                 </div>
             )}
         </div>

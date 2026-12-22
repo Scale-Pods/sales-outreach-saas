@@ -16,7 +16,10 @@ export function PlanUsage({ plan }: { plan: NonNullable<ReturnType<typeof useVoi
     return (
         <div className="glass rounded-2xl p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[13px] font-semibold text-fg">{l.name} plan</p>
+                <p className="text-[13px] font-semibold text-fg">
+                    {l.name} plan
+                    {l.period === "month" && plan.period?.resetsAt && <span className="ml-2 text-[11.5px] font-normal text-fg-3">Allowance renews on {new Date(plan.period.resetsAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>}
+                </p>
                 <Link href="/dashboard/billing" className="text-[12px] font-semibold text-brand hover:underline">
                     Upgrade
                 </Link>

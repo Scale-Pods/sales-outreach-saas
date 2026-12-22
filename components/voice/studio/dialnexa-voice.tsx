@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { AudioLines, Check, ChevronLeft, ChevronRight, ExternalLink, Loader2, RefreshCw, Search, Sparkles, Star } from "lucide-react";
-import { Badge, Button, Callout, Card, Field, Input, Select, Slider } from "@/components/saas/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AudioLines, Check, ExternalLink, Loader2, Pause, Play, RefreshCw, Search, Sparkles, Star } from "lucide-react";
+import { Badge, Button, Callout, Card, Checkbox, Field, Input, Select, Slider } from "@/components/saas/ui";
+import { Pager, usePaged } from "@/components/ui/pager";
 import { PlanLock } from "./plan-lock";
 import type { AgentConfig } from "@/lib/voice/agents/agent";
 
 const ACCENT = "#8B5CF6";
 const PAGE = 24;
+const MODEL_PAGE = 9;
 
-type Option = { id: string; name: string; provider?: string; gender?: string; accent?: string | null; code?: string };
+type Option = { id: string; name: string; provider?: string; gender?: string; accent?: string | null; code?: string; [k: string]: unknown };
 type Catalog = { voices: Option[]; llms: Option[]; languages: Option[] };
 
 const lc = (s?: string | null) => (s ?? "").toLowerCase();
@@ -17,6 +19,14 @@ const cap = (s?: string | null) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 const PROVIDERS: Record<string, string> = { elevenlabs: "ElevenLabs", cartesia: "Cartesia", sarvam: "Sarvam", smallestai: "Smallest AI", fish: "Fish Audio", soniox: "Soniox" };
 const providerName = (p?: string) => (p ? PROVIDERS[lc(p)] ?? cap(p) : "");
 const INDIAN_LANGUAGE = /^(hi|bn|ta|te|mr|gu|kn|ml|pa|or|as|ur)(-|$)/i;
+
+/** A sample of the voice, when Dialnexa sends one: a field named like a preview, or any link to an audio file. */
+function previewOf(v: Option): string | null {
+    const urls = Object.entries(v).filter(([, x]) => typeof x === "string" && /^https?:\/\//i.test(x as string)) as [string, string][];
+    const named = urls.find(([k]) => /preview|sample|demo|audio|clip/i.test(k));
+    return (named ?? urls.find(([, u]) => /\.(mp3|wav|ogg|m4a|aac)(\?|$)/i.test(u)))?.[1] ?? null;
+}
+const isIndianLanguage = (l: Option) => INDIAN_LANGUAGE.test(l.code ?? "") || /hindi|hinglish|tamil|telugu|bengali|marathi|gujarati|kannada|malayalam|punjabi|odia|urdu|assamese|indian/i.test(l.name);
 
 /** Best-sounding providers first; for Indian languages the Indian-accent voices come before that. */
 function voiceScore(v: Option, indian: boolean) {
@@ -41,8 +51,29 @@ export function DialnexaVoice({ c, up, locked }: { c: AgentConfig; up: (p: Parti
     const [catalog, setCatalog] = useState<Catalog | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
-    const [f, setF] = useState({ q: "", gender: "", accent: "", provider: "" });
-    const [page, setPage] = useState(1);
+    const [f, setF] = useState({ q: "", gender: "", accent: "", provider: "", best: false, sort: "best" });
+    const [mf, setMf] = useState({ q: "", provider: "", tag: "" });
+    const [allQuick, setAllQuick] = useState(false);
+    // one sample plays at a time
+    const audio = useRef<HTMLAudioElement | null>(null);
+    const [playing, setPlaying] = useState<string | null>(null);
+    useEffect(() => () => audio.current?.pause(), []);
+    const play = (v: Option) => {
+        const url = previewOf(v);
+        if (!url) return;
+        if (playing === v.id) {
+            audio.current?.pause();
+            setPlaying(null);
+            return;
+        }
+        audio.current?.pause();
+        const a = new Audio(url);
+        a.onended = () => setPlaying(null);
+        a.onerror = () => setPlaying(null);
+        audio.current = a;
+        setPlaying(v.id);
+        void a.play().catch(() => setPlaying(null));
+    };
     const languageId = d.languageId ?? "";
 
     const fetchCatalog = (lang: string): Promise<Catalog> =>
@@ -67,7 +98,6 @@ export function DialnexaVoice({ c, up, locked }: { c: AgentConfig; up: (p: Parti
     }, [languageId]);
 
     const reload = () => {
-        setPage(1);
         setLoading(true);
         setError("");
         fetchCatalog(languageId)
@@ -77,7 +107,7 @@ export function DialnexaVoice({ c, up, locked }: { c: AgentConfig; up: (p: Parti
     };
 
     const language = catalog?.languages.find((l) => l.id === languageId);
-    const indian = !!language && INDIAN_LANGUAGE.test(language.code ?? "");
+    const indian = !!language && isIndianLanguage(language);
 
     const ranked = useMemo(() => [...(catalog?.voices ?? [])].sort((a, b) => voiceScore(b, indian) - voiceScore(a, indian) || a.name.localeCompare(b.name)), [catalog, indian]);
     // the two best voices of each gender are the recommended ones
@@ -91,34 +121,31 @@ export function DialnexaVoice({ c, up, locked }: { c: AgentConfig; up: (p: Parti
         const rest = ranked.filter((v) => (k === "gender" || !f.gender || lc(v.gender) === f.gender) && (k === "accent" || !f.accent || lc(v.accent) === f.accent) && (k === "provider" || !f.provider || lc(v.provider) === f.provider));
         return Array.from(new Set(rest.map((v) => lc(v[k])).filter(Boolean))).sort();
     };
-    const filtered = ranked.filter((v) => {
+    const filtered = useMemo(() => {
         const q = f.q.trim().toLowerCase();
-        return (!f.gender || lc(v.gender) === f.gender) && (!f.accent || lc(v.accent) === f.accent) && (!f.provider || lc(v.provider) === f.provider) && (!q || `${v.name} ${v.accent ?? ""} ${v.provider ?? ""}`.toLowerCase().includes(q));
-    });
-    const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
-    const shown = filtered.slice((page - 1) * PAGE, page * PAGE);
-    const setFilter = (p: Partial<typeof f>) => {
-        setF((x) => ({ ...x, ...p }));
-        setPage(1);
-    };
+        const list = ranked.filter((v) => (!f.gender || lc(v.gender) === f.gender) && (!f.accent || lc(v.accent) === f.accent) && (!f.provider || lc(v.provider) === f.provider) && (!f.best || recommended.has(v.id)) && (!q || `${v.name} ${v.accent ?? ""} ${v.provider ?? ""}`.toLowerCase().includes(q)));
+        return f.sort === "name" ? [...list].sort((x, y) => x.name.localeCompare(y.name)) : list;
+    }, [ranked, f, recommended]);
+    const pagedVoices = usePaged(filtered, PAGE, `${f.q}|${f.gender}|${f.accent}|${f.provider}|${f.best}|${f.sort}|${languageId}`);
+    const shown = pagedVoices.rows;
+    const setFilter = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
 
     const pickLanguage = (id: string) => {
         const l = catalog?.languages.find((x) => x.id === id);
         // the voice has to speak the language: choose again after a change
         set({ languageId: id, languageName: l?.name ?? "", voiceId: "", voiceName: "" });
-        setPage(1);
     };
     const pickVoice = (v: Option) => set({ voiceId: v.id, voiceName: v.name });
     const pickModel = (m: Option | null) => !locked && set({ llmId: m?.id ?? "", llmName: m?.name ?? "" });
 
     /** A ready-made group: a language, the best voice for it and a fast model. */
     const quick = async (codes: string[], label: string) => {
-        const l = catalog?.languages.find((x) => codes.includes(lc(x.code)));
+        const l = catalog?.languages.find((x) => codes.includes(x.id));
         if (!l) return;
         setLoading(true);
         try {
             const b = await fetchCatalog(l.id);
-            const isIn = INDIAN_LANGUAGE.test(l.code ?? "");
+            const isIn = isIndianLanguage(l);
             const v = [...b.voices].sort((x, y) => voiceScore(y, isIn) - voiceScore(x, isIn))[0];
             const m = locked ? null : (catalog?.llms ?? []).find((x) => modelNote(x)?.tag === "Recommended") ?? null;
             set({ languageId: l.id, languageName: l.name, voiceId: v?.id ?? "", voiceName: v?.name ?? "", ...(m ? { llmId: m.id, llmName: m.name } : {}) });
@@ -131,12 +158,17 @@ export function DialnexaVoice({ c, up, locked }: { c: AgentConfig; up: (p: Parti
         void label;
     };
 
-    const QUICK: { label: string; codes: string[] }[] = [
-        { label: "English", codes: ["en"] },
-        { label: "Hindi", codes: ["hi"] },
-        { label: "Hinglish", codes: ["hi-en", "hinglish"] },
-    ];
-    const quickAvailable = QUICK.filter((q) => catalog?.languages.some((l) => q.codes.includes(lc(l.code))));
+    // every language Dialnexa offers, the Indian ones first (Hinglish and English at the very front)
+    const quickAvailable = useMemo(() => {
+        const front = (l: Option) => (/hinglish|hi-en/i.test(`${l.name} ${l.code}`) ? 0 : lc(l.code) === "en" || /^english$/i.test(l.name) ? 1 : lc(l.code) === "hi" ? 2 : isIndianLanguage(l) ? 3 : 4);
+        return [...(catalog?.languages ?? [])].sort((a, b) => front(a) - front(b) || a.name.localeCompare(b.name));
+    }, [catalog]);
+    const quickShown = allQuick ? quickAvailable : quickAvailable.slice(0, 10);
+    const modelsFiltered = useMemo(() => {
+        const q = mf.q.trim().toLowerCase();
+        return (catalog?.llms ?? []).filter((m) => (!mf.provider || lc(m.provider) === mf.provider) && (!mf.tag || modelNote(m)?.tag === mf.tag) && (!q || `${m.name} ${m.provider ?? ""}`.toLowerCase().includes(q)));
+    }, [catalog, mf]);
+    const pagedModels = usePaged(modelsFiltered, MODEL_PAGE, `${mf.q}|${mf.provider}|${mf.tag}`);
     const chosenModel = catalog?.llms.find((m) => m.id === d.llmId);
 
     return (
@@ -166,11 +198,16 @@ export function DialnexaVoice({ c, up, locked }: { c: AgentConfig; up: (p: Parti
                                     <Sparkles size={13} /> Quick setup: language + best voice + fast model in one click
                                 </p>
                                 <div className="flex flex-wrap gap-2">
-                                    {quickAvailable.map((q) => (
-                                        <Button key={q.label} size="sm" variant="secondary" disabled={loading} onClick={() => quick(q.codes, q.label)}>
-                                            {q.label}
+                                    {quickShown.map((l) => (
+                                        <Button key={l.id} size="sm" variant={d.languageId === l.id ? "primary" : "secondary"} disabled={loading} onClick={() => quick([l.id], l.name)}>
+                                            {l.name}
                                         </Button>
                                     ))}
+                                    {quickAvailable.length > 10 && (
+                                        <Button size="sm" variant="ghost" onClick={() => setAllQuick((v) => !v)}>
+                                            {allQuick ? "Show fewer" : `Show all ${quickAvailable.length} languages`}
+                                        </Button>
+                                    )}
                                 </div>
                             </div>
                         )}
@@ -192,6 +229,18 @@ export function DialnexaVoice({ c, up, locked }: { c: AgentConfig; up: (p: Parti
                                 ) : (
                                     <Badge tone="slate">Dialnexa default</Badge>
                                 )}
+                            </div>
+                            <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+                                <Checkbox checked={f.best} onChange={(v) => setFilter({ best: v })} label="Recommended only" />
+                                <div className="flex items-center gap-2 text-[12px] text-fg-3">
+                                    Sort
+                                    <Select value={f.sort} onChange={(e) => setFilter({ sort: e.target.value })} options={[{ value: "best", label: "Best first" }, { value: "name", label: "Name A–Z" }]} aria-label="Sort voices" />
+                                    {(f.q || f.gender || f.accent || f.provider || f.best) && (
+                                        <Button size="sm" variant="ghost" onClick={() => setF((x) => ({ ...x, q: "", gender: "", accent: "", provider: "", best: false }))}>
+                                            Clear filters
+                                        </Button>
+                                    )}
+                                </div>
                             </div>
                             <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
                                 <div className="relative">
@@ -227,6 +276,16 @@ export function DialnexaVoice({ c, up, locked }: { c: AgentConfig; up: (p: Parti
                                                 )}
                                                 <p className="truncate text-[11.5px] text-fg-3">{[cap(v.gender), cap(v.accent), providerName(v.provider)].filter(Boolean).join(" · ") || "—"}</p>
                                             </div>
+                                            {previewOf(v) && (
+                                                <button
+                                                    type="button"
+                                                    aria-label={playing === v.id ? `Stop ${v.name}` : `Listen to ${v.name}`}
+                                                    onClick={(e) => (e.stopPropagation(), play(v))}
+                                                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-tint/15 text-fg hover:bg-tint/10"
+                                                >
+                                                    {playing === v.id ? <Pause size={13} /> : <Play size={13} />}
+                                                </button>
+                                            )}
                                             {sel && (
                                                 <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white" style={{ background: ACCENT }}>
                                                     <Check size={12} />
@@ -237,26 +296,15 @@ export function DialnexaVoice({ c, up, locked }: { c: AgentConfig; up: (p: Parti
                                 })}
                             </div>
                             {!loading && filtered.length === 0 && <p className="py-6 text-center text-[13px] text-fg-3">{ranked.length ? "No voices match these filters." : "Dialnexa lists no voices for this language."}</p>}
-                            {filtered.length > 0 && (
-                                <div className="mt-3 flex items-center justify-between text-[12px] text-fg-3">
-                                    <span>
-                                        {filtered.length} voice{filtered.length === 1 ? "" : "s"}
-                                    </span>
-                                    <div className="flex items-center gap-2" style={{ visibility: pages > 1 ? "visible" : "hidden" }}>
-                                        <Button size="sm" variant="ghost" icon={ChevronLeft} disabled={page <= 1} onClick={() => setPage((p) => p - 1)} aria-label="Previous page" />
-                                        <span>
-                                            {page} / {pages}
-                                        </span>
-                                        <Button size="sm" variant="ghost" icon={ChevronRight} disabled={page >= pages} onClick={() => setPage((p) => p + 1)} aria-label="Next page" />
-                                    </div>
-                                </div>
-                            )}
+                            {filtered.length > 0 && <p className="mt-2 text-[12px] text-fg-3">{filtered.length} voice{filtered.length === 1 ? "" : "s"}{filtered.length !== ranked.length ? ` of ${ranked.length}` : ""}</p>}
+                            <Pager {...pagedVoices.pager} />
                             <p className="sp-hint mt-2">
-                                Dialnexa does not give other apps voice samples, so there is no play button here. To hear a voice, open the voice list in{" "}
+                                {shown.some((v) => previewOf(v))
+                                    ? "Press the play button on a voice to hear a sample."
+                                    : "Dialnexa did not send voice samples for these voices. To hear one, open the voice list in Dialnexa, or press Call me on the last step to hear it on a real call."}{" "}
                                 <a className="inline-flex items-center gap-0.5 font-semibold text-fg underline" href="https://app.dialnexa.com" target="_blank" rel="noopener noreferrer">
                                     Dialnexa <ExternalLink size={11} />
                                 </a>
-                                , or press <b>Call me</b> on the last step to hear it on a real call.
                             </p>
                         </div>
 
@@ -267,14 +315,28 @@ export function DialnexaVoice({ c, up, locked }: { c: AgentConfig; up: (p: Parti
                                     <PlanLock>Model and temperature settings are on paid plans. Your agent uses the recommended model.</PlanLock>
                                 </div>
                             )}
+                            <div className="mb-3 grid gap-2 sm:grid-cols-3" style={{ opacity: locked ? 0.6 : 1 }}>
+                                <div className="relative">
+                                    <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-fg-3" />
+                                    <Input className="!pl-8" value={mf.q} placeholder="Search models" onChange={(e) => setMf((x) => ({ ...x, q: e.target.value }))} />
+                                </div>
+                                <Select value={mf.provider} onChange={(e) => setMf((x) => ({ ...x, provider: e.target.value }))} options={[{ value: "", label: "Any provider" }, ...Array.from(new Set(catalog.llms.map((m) => lc(m.provider)).filter(Boolean))).sort().map((p) => ({ value: p, label: providerName(p) }))]} aria-label="Model provider" />
+                                <Select value={mf.tag} onChange={(e) => setMf((x) => ({ ...x, tag: e.target.value }))} options={[{ value: "", label: "Any kind" }, { value: "Recommended", label: "Recommended (fast, low cost)" }, { value: "Best quality", label: "Best quality" }]} aria-label="Model kind" />
+                            </div>
                             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" style={{ opacity: locked ? 0.6 : 1 }}>
-                                <ModelCard selected={!d.llmId} title="Dialnexa default" note="Let Dialnexa choose." disabled={locked} onClick={() => pickModel(null)} />
-                                {catalog.llms.map((m) => {
+                                {pagedModels.pager.page === 0 && !mf.q && !mf.provider && !mf.tag && <ModelCard selected={!d.llmId} title="Dialnexa default" note="Let Dialnexa choose." disabled={locked} onClick={() => pickModel(null)} />}
+                                {pagedModels.rows.map((m) => {
                                     const n = modelNote(m);
                                     return <ModelCard key={m.id} selected={d.llmId === m.id} title={m.name} meta={providerName(m.provider)} tag={n?.tag} note={n?.why} disabled={locked} onClick={() => pickModel(m)} />;
                                 })}
                             </div>
+                            {modelsFiltered.length === 0 && <p className="py-4 text-center text-[13px] text-fg-3">No models match these filters.</p>}
+                            <Pager {...pagedModels.pager} />
                         </div>
+
+                        <Field label="Words to listen for (optional)" hint="Names, products or terms the agent should recognise well, separated by commas. Letters, numbers and spaces only.">
+                            <Input value={d.boostedKeywords ?? ""} maxLength={600} placeholder="e.g. ScalePods, Acme Pro, Whitefield" onChange={(e) => set({ boostedKeywords: e.target.value })} />
+                        </Field>
 
                         <div className="glass-inset rounded-xl px-3.5 py-3 text-[13px] text-fg">
                             <span className="text-fg-3">Your agent will use: </span>

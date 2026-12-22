@@ -389,7 +389,6 @@ const TWILIO_STEPS: Step[] = [
         check: (l) => l.hasLeads,
         checkLabel: "Leads added",
         optional: true,
-        manualNext: true,
         skipTo: "launch",
     },
     {
@@ -801,17 +800,15 @@ function Coach({
 
     // keep the user on the page the current step is about
     const target = step.href + (step.hash ? `#${step.hash}` : "");
-    const lastTarget = useRef("");
+    // every time the step changes (Next or Back) the page follows, even when the user had wandered to another page meanwhile
     useEffect(() => {
-        if (lastTarget.current === target) return;
-        lastTarget.current = target;
         if (pathname !== step.href) router.push(target);
         else if (step.hash && window.location.hash !== `#${step.hash}`) {
             window.location.hash = step.hash;
         }
         setMinimised(false);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [target]);
+    }, [step.id, target]);
     useEffect(() => {
         // a locked page typed into the address bar → back to the current step
         if (![...unlocked].some((u) => pathMatches(pathname, u))) router.replace(target);
@@ -828,6 +825,16 @@ function Coach({
         setState(next);
         save({ stepId: steps[n].id, maxStepId: steps[next.maxStep].id });
     };
+    // a press the step asked for (e.g. "Open the sheet") moves the guide on to the next step
+    const goRef = useRef(go);
+    goRef.current = go;
+    useEffect(() => {
+        const did = (e: Event) => {
+            if ((e as CustomEvent).detail === step.id) goRef.current(idx + 1);
+        };
+        window.addEventListener("sp:guide-did", did);
+        return () => window.removeEventListener("sp:guide-did", did);
+    }, [step.id, idx]);
     const finish = (status: "done" | "skipped") => {
         setState({ ...state, active: false });
         toast(status === "done" ? "Setup complete" : "Tutorial skipped", { description: "Every page is unlocked now." });

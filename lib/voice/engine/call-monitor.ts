@@ -1,7 +1,7 @@
 import { db } from "@/lib/supabase/admin";
 import { ENGINE_TIMING } from "./config";
 import { fromDialnexa, normalizeVapiCall, processEndedCall } from "./call-events";
-import { dialnexaEnded, dialnexaKey, dialnexaStore, getDialnexaCall } from "@/lib/voice/dialnexa/server";
+import { dialnexaEnded, dialnexaKey, dialnexaStore, getDialnexaCall, postCallDataOn } from "@/lib/voice/dialnexa/server";
 import { isDialnexaCall } from "@/lib/voice/stack";
 import { httpJson, mapLimit, reportEngineError } from "./shared";
 import { storedCredential } from "@/lib/voice/vapi/server";
@@ -95,7 +95,7 @@ async function followDialnexa(a: InFlight, defer: Defer): Promise<boolean> {
     const webhook = !!(await storedCredential(a.workspace_id, "dialnexa"))?.webhookId;
     const n = fromDialnexa(store);
     // no webhook (no public address): analyse now with whatever Dialnexa gives us
-    if (saved?.workspace_id && !webhook) defer(() => processEndedCall(n));
+    if (saved?.workspace_id && !webhook && (await postCallDataOn(a.workspace_id, call.agent_id))) defer(() => processEndedCall(n));
     return true;
 }
 

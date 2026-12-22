@@ -103,28 +103,28 @@ export function AgentCost({ agentId, stack = "twilio_vapi" }: { agentId: string;
     );
 
     return (
-        <Card title="Cost of this agent" description={`What a minute of calling costs you: Vapi (from your real calls) and ${maqsam ? "Maqsam" : "Twilio"}.`} icon={Receipt} accent="#8B5CF6">
+        <Card title="Cost of this agent" description={`What a minute of calling costs you: ${maqsam ? "the AI voice agent (from your real calls) and Maqsam" : "Vapi (from your real calls) and Twilio"}.`} icon={Receipt} accent="#8B5CF6">
             <div className="space-y-4">
                 <div>
-                    <p className="mb-1.5 text-[12px] font-semibold uppercase tracking-wide text-fg-3">Vapi · per minute</p>
+                    <p className="mb-1.5 text-[12px] font-semibold uppercase tracking-wide text-fg-3">{maqsam ? "AI voice agent" : "Vapi"} · per minute</p>
                     <div className="glass-inset space-y-1.5 rounded-xl p-3">
                         {vapiPerMin !== null && t ? (
                             <>
                                 {VAPI_ROWS.map((r) => line(r.label, usd((t.parts?.[r.key] ?? 0) / mins)))}
-                                {line("Vapi per minute (average)", usd(vapiPerMin), true)}
+                                {line(maqsam ? "AI voice per minute (average)" : "Vapi per minute (average)", usd(vapiPerMin), true)}
                                 {lastPerMin !== null && line(`Last call · ${Math.round(last!.seconds)}s`, `${usd(lastPerMin)} / min`)}
                             </>
                         ) : (
                             <>
-                                {line("Vapi per minute", range(VAPI_LOW, VAPI_HIGH), true)}
-                                <p className="text-[11.5px] text-fg-3">Not measured yet: this is Vapi&apos;s published range for its default model and voice.</p>
+                                {line(maqsam ? "AI voice per minute" : "Vapi per minute", range(VAPI_LOW, VAPI_HIGH), true)}
+                                <p className="text-[11.5px] text-fg-3">Not measured yet: this is the published range for its default model and voice.</p>
                             </>
                         )}
                     </div>
                     <p className="mt-1.5 text-[11px] text-fg-3">
                         {vapiPerMin !== null
-                            ? `Taken from Vapi's cost on your ${t!.calls} call${t!.calls === 1 ? "" : "s"} with this agent, so a more expensive model or voice shows up here. It updates as calls go out.`
-                            : "Place a test call: the exact cost per minute of this agent's model and voice then appears here from Vapi."}
+                            ? `Taken from the measured cost of your ${t!.calls} call${t!.calls === 1 ? "" : "s"} with this agent, so a more expensive model or voice shows up here. It updates as calls go out.`
+                            : "Place a test call: the exact cost per minute of this agent's model and voice then appears here."}
                     </p>
                 </div>
 
@@ -177,7 +177,7 @@ export function AgentCost({ agentId, stack = "twilio_vapi" }: { agentId: string;
                 <div>
                     <p className="mb-1.5 text-[12px] font-semibold uppercase tracking-wide text-fg-3">Per minute together</p>
                     <div className="glass-inset space-y-1.5 rounded-xl p-3">
-                        {line(maqsam ? "Vapi + Maqsam" : "Vapi + Twilio", total === null ? "—" : range(total.low, total.high), true)}
+                        {line(maqsam ? "AI voice + Maqsam" : "Vapi + Twilio", total === null ? "—" : range(total.low, total.high), true)}
                     </div>
                 </div>
             </div>

@@ -46,7 +46,7 @@ type CampaignItem = {
 type Assistant = { id: string; name: string; numberId: string | null; variables: string[]; direction: string; inboundId: string | null };
 
 /** Agents that can answer incoming calls, with the Vapi assistant that does it. */
-const inboundAgentsOf = (list: Assistant[] | null) => (list ?? []).flatMap((a) => (a.inboundId ? [{ id: a.inboundId, name: a.name }] : []));
+const inboundAgentsOf = (list: Assistant[] | null) => (list ?? []).flatMap((a) => (a.inboundId ? [{ id: a.inboundId, name: a.direction === "both" ? `${a.name} (incoming)` : a.name }] : []));
 type Live = {
     counters: { active_calls: number; dialed_today: number; due_now: number; max_concurrent: number } | null;
     live: { id: string; call_no: number; status: string; claimed_at: string; leads: { first_name: string | null; last_name: string | null; phone: string } | null }[];
@@ -541,6 +541,11 @@ function CreateCampaign({
     useEffect(() => {
         if (!assistantId && callers.length) setAssistantId(callers[0].id);
     }, [callers, assistantId]);
+    // the incoming agent is chosen in Agent studio (direction "both"): the campaign just follows the outbound agent it picked
+    const incomingOf = callers.find((a) => a.id === assistantId)?.inboundId ?? "";
+    useEffect(() => {
+        setInbound((v) => (v.assistantId === incomingOf ? v : { ...v, assistantId: incomingOf }));
+    }, [incomingOf]);
     // the agent's own number is the default "call from"
     useEffect(() => {
         const n = assistants?.find((a) => a.id === assistantId)?.numberId;
@@ -612,7 +617,7 @@ function CreateCampaign({
                                 <Callout tone="amber" icon={AlertTriangle}>No phone number yet — connect one in Agent studio → Setup.</Callout>
                             )}
                         </Field>
-                        <InboundFields value={inbound} onChange={setInbound} agents={inboundAgentsOf(assistants)} />
+                        <InboundFields value={inbound} onChange={setInbound} agents={inboundAgentsOf(assistants)} fixed />
                     </div>
                 )}
                 {step === 1 && (

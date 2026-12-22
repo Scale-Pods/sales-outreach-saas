@@ -8,7 +8,7 @@ import { DEFAULT_ANALYSIS, VAPI_BACKGROUND, VAPI_LANGUAGES, VAPI_VOICES } from "
 import type { AnalysisSettings, DeployableAgent } from "./catalog";
 import type { VoiceAgent } from "@/lib/voice/agents/templates";
 
-export type VapiNumber = { id: string; number: string; name: string | null; provider: string; assistantId: string | null; status: string | null };
+export type VapiNumber = { id: string; number: string; name: string | null; provider: string; assistantId: string | null; status: string | null; shared?: boolean };
 export type VapiCall = {
     id: string;
     assistantId: string | null;

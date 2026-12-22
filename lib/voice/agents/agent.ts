@@ -63,7 +63,7 @@ export type AgentConfig = {
     };
     testVariables: Record<string, string>;
     /** Dialnexa agents only: ids from that account's catalogue (empty = Dialnexa's default) */
-    dialnexa?: { voiceId?: string; voiceName?: string; llmId?: string; llmName?: string; languageId?: string; languageName?: string };
+    dialnexa?: { voiceId?: string; voiceName?: string; llmId?: string; llmName?: string; languageId?: string; languageName?: string; boostedKeywords?: string; postCallData?: boolean };
     /**
      * What the prompt was last written against: ready knowledge sources + variables used.
      * When either changes, the builder highlights "update your prompt". null = not recorded yet.
@@ -411,6 +411,10 @@ export function buildVapiAssistant(name: string, c: AgentConfig, ctx: DeployCont
     }
 
     const inbound = ctx.leg === "inbound";
+    // voicemail and no message to leave: hang up at once. The provider's own detection does it too; this covers a greeting it misses.
+    if (!inbound && c.voicemail && !c.voicemailMessage.trim() && c.tools.endCall) {
+        rules.push("If you reach voicemail, an answering machine (a recorded greeting, a beep, \"leave a message\") or an automated call screener, call endCall immediately. Do not speak and do not leave a message.");
+    }
     const prompt = fillAgentVariables(inbound ? inboundPromptOf(c) : c.systemPrompt.trim(), c);
     const who = c.personaName || "an assistant";
     const role = inbound ? "answering phone calls for" : "calling on behalf of";

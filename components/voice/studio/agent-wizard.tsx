@@ -408,11 +408,19 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                             )}
                         </div>
                         <div className="mt-4 border-t" style={{ borderColor: "var(--line)" }}>
-                            <ToggleRow title="Voicemail detection" description="Detect answering machines." checked={c.voicemail} onChange={(v) => up({ voicemail: v })} />
+                            <ToggleRow title="Voicemail detection" description="Detects answering machines and voicemail. With no message below, the agent hangs up the moment it hears one." checked={c.voicemail} onChange={(v) => up({ voicemail: v })} />
                             {c.voicemail && (
-                                <Field label="Voicemail message (optional — empty = hang up)" className="pb-3">
+                                <Field label="Voicemail message (optional — leave empty to hang up straight away)" className="pb-3">
                                     <Input value={c.voicemailMessage} placeholder="Hi {{first_name}}, it's {{agent_name}} from {{business_name}} — I'll try you again later." onChange={(e) => up({ voicemailMessage: e.target.value })} />
                                 </Field>
+                            )}
+                            {dialnexa && (
+                                <ToggleRow
+                                    title="Post-call data"
+                                    description="After each call, bring back the transcript, summary and sentiment so your reports and lead statuses fill in. Switch it off and calls are still placed and billed, but nothing is analysed."
+                                    checked={c.dialnexa?.postCallData !== false}
+                                    onChange={(v) => up({ dialnexa: { ...(c.dialnexa ?? {}), postCallData: v } })}
+                                />
                             )}
                             {!dialnexa && <ToggleRow title="Record calls" description="Needed to play calls back in Call logs." checked={c.recording} onChange={(v) => up({ recording: v })} />}
                         </div>
@@ -467,7 +475,7 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                         Save & continue
                     </Button>
                 ) : (
-                    <Button variant="success" icon={Check} onClick={async () => (await flush(), onChanged(), announceFinished(), onClose())}>
+                    <Button variant="success" icon={Check} disabled={!row.vapi_assistant_id} title={row.vapi_assistant_id ? undefined : `Deploy the agent to ${provider} first`} onClick={async () => { if (!row.vapi_assistant_id) return; await flush(); onChanged(); announceFinished(); onClose(); }}>
                         Finish
                     </Button>
                 )}
@@ -536,6 +544,11 @@ function NumberStep({ row, upRow, onOpenSetup }: { row: Row; upRow: (p: { phone_
                             <p className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>
                                 {n.name ?? "Unnamed"} · {n.provider}
                             </p>
+                            {n.shared && (
+                                <p className="mt-2 text-[11.5px]" style={{ color: "rgb(var(--warning))" }}>
+                                    Shared number: it can place calls but cannot answer incoming calls.{row.config.direction !== "outbound" ? " Pick a number that is not shared for this agent." : ""}
+                                </p>
+                            )}
                             {n.assistantId && n.assistantId !== row.vapi_assistant_id && <p className="mt-2 text-[11.5px]" style={{ color: "rgb(var(--warning))" }}>Attached to another agent — deploying moves it here.</p>}
                         </ChoiceCard>
                     ))}
@@ -793,6 +806,8 @@ function DeployStep({ row, setRow, flush, onChanged, up, onFinish }: { row: Row;
             toast(row.vapi_assistant_id ? `Agent updated in ${provider}` : `Agent created in ${provider}`, {
                 description: `Number attached${r.knowledgeBase ? ", knowledge base connected" : ""}${r.sentimentWebhook ? ", call analysis connected" : ""}.`,
             });
+            if (r.numberNote) toast("Number not fully linked in Dialnexa", { description: r.numberNote, tone: "error" });
+            if (r.webhookNote) toast("Call analysis is not connected", { description: `Calls will not get a transcript or sentiment until it is: ${r.webhookNote}.`, tone: "error" });
         } catch (e) {
             toast("Deploy failed", { description: (e as Error).message, tone: "error" });
         } finally {

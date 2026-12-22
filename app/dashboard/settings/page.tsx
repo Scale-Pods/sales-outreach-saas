@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { AlertTriangle, ArrowUpRight, Ban, Bell, Building2, Download, KeyRound, Mail, Settings, Trash2, UserCircle2, Users, Webhook } from "lucide-react";
-import { Button, Card, Field, Input, Page, PageHeader, SaveBar, Select, Tabs, ToggleRow, toast } from "@/components/saas/ui";
+import { Button, Card, Checkbox, Field, Input, Page, PageHeader, SaveBar, Select, Tabs, ToggleRow, toast } from "@/components/saas/ui";
 import { useDraft } from "@/lib/saas/store";
 import { forgotPassword } from "@/app/actions/auth";
 import { getMarketingConsent, setMarketingConsent } from "@/app/actions/consent";
@@ -262,14 +262,16 @@ function DangerTab({ role, onOpenSecurity }: { role: WorkspaceRole; onOpenSecuri
     const [confirm, setConfirm] = useState("");
     const [wipe, setWipe] = useState("");
     const [wiping, setWiping] = useState(false);
+    const [providers, setProviders] = useState(false);
     const erase = async () => {
         setWiping(true);
         try {
-            const r = await fetch("/api/workspace/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: wipe }) });
+            const r = await fetch("/api/workspace/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: wipe, providers }) });
             const d = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(d.error || "Could not erase the workspace");
-            toast("Workspace erased", { description: "Everything was removed. You start fresh.", tone: "info" });
-            setTimeout(() => window.location.assign("/dashboard"), 800);
+            const p = d.providers as { agentsRemoved: number; vapiNumbersRemoved: number; twilioNumbersReleased: number; notes: string[] } | null;
+            toast("Workspace erased", { description: p ? `Removed ${p.agentsRemoved} agent(s), ${p.vapiNumbersRemoved} Vapi number(s) and released ${p.twilioNumbersReleased} Twilio number(s).${p.notes.length ? ` ${p.notes.join(" ")}` : ""}` : "Everything was removed. You start fresh.", tone: "info" });
+            setTimeout(() => window.location.assign("/dashboard"), p?.notes.length ? 6000 : 800);
         } catch (e) {
             toast("Could not erase", { description: (e as Error).message, tone: "error" });
             setWiping(false);
@@ -327,8 +329,9 @@ function DangerTab({ role, onOpenSecurity }: { role: WorkspaceRole; onOpenSecuri
                     <div className="min-w-0 flex-1">
                         <p className="text-[13px] font-semibold text-fg">Erase everything and start fresh</p>
                         <p className="mb-3 text-[12px]" style={{ color: "var(--text-3)" }}>
-                            Permanently erases this workspace&apos;s agents, campaigns, leads, calls and recordings, knowledge base, e-mail accounts and sequences, settings and every saved API key (Vapi, Twilio, Dialnexa, Maqsam, AI keys). The voice guide starts again from the first question. Your plan, billing history and support tickets are kept. Assistants and numbers in your own provider accounts are not touched. Only the workspace owner can do this. Type ERASE EVERYTHING to confirm.
+                            Permanently erases this workspace&apos;s agents, campaigns, leads, calls and recordings, knowledge base, e-mail accounts and sequences, settings and every saved API key (Vapi, Twilio, Dialnexa, Maqsam, AI keys). The voice guide starts again from the first question. Your plan, billing history and support tickets are kept. Assistants and numbers in your own provider accounts are kept unless you tick the box below. Only the workspace owner can do this. Type ERASE EVERYTHING to confirm.
                         </p>
+                        <Checkbox className="mb-3 max-w-xl" checked={providers} onChange={setProviders} label="Also clear my provider accounts" description="Removes the agents ScalePods created and every phone number from my Vapi account, and releases the Twilio numbers connected to Vapi (their rental ends and they cannot be got back). Numbers bought in Dialnexa cannot be released from here, so they stay there." />
                         <Input className="max-w-[260px]" value={wipe} onChange={(e) => setWipe(e.target.value)} placeholder="ERASE EVERYTHING" />
                     </div>
                     <Button variant="danger" size="sm" icon={Trash2} loading={wiping} disabled={wipe !== "ERASE EVERYTHING"} onClick={erase}>

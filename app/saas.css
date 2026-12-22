@@ -116,6 +116,8 @@ select.sp-input option { background: rgb(var(--surface)); color: rgb(var(--fg));
 .sp-btn-danger:hover { background: rgb(var(--danger) / 0.14); }
 .sp-btn-success { color: #fff; background: #04785a; border: 1px solid #04785a; box-shadow: var(--shadow-sm); }
 .sp-btn-success:hover { background: #036249; }
+/* not available yet (for example Finish before the agent is deployed): plainly grey, not a dimmed green */
+.sp-btn-success:disabled { color: rgb(var(--fg-3)); background: rgb(var(--tint) / 0.08); border-color: var(--line-strong); box-shadow: none; opacity: 1; cursor: not-allowed; pointer-events: auto; }
 
 /* ─── Segmented tabs ─── */
 .sp-tabs {

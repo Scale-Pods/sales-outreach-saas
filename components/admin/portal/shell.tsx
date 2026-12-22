@@ -28,6 +28,7 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
                 { href: "/admin/email", label: "Health & problems", icon: HeartPulse, exact: true },
                 { href: "/admin/support", label: "Support tickets", icon: LifeBuoy, badge: openTickets },
                 { href: "/admin/maqsam", label: "Maqsam rates", icon: Phone },
+                { href: "/admin/dialnexa", label: "Dialnexa rates", icon: Phone },
                 { href: "/admin/email/tickets", label: "Ticket workbench", icon: Inbox },
             ],
         },

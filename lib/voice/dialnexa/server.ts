@@ -67,7 +67,7 @@ export async function dialnexa<T = any>(key: string, path: string, init: { metho
 
 /* ───────── Numbers ───────── */
 
-export type DialnexaNumber = { id: string; number: string; name: string | null; provider: "dialnexa"; assistantId: string | null; status: string | null; shared: boolean };
+export type DialnexaNumber = { id: string; number: string; name: string | null; provider: "dialnexa"; assistantId: string | null; outboundAgentId?: string | null; inboundAgentId?: string | null; status: string | null; shared: boolean };
 
 export async function listDialnexaNumbers(key: string): Promise<DialnexaNumber[]> {
     const data = await dialnexa<any>(key, "/organization-phone-numbers?limit=100");
@@ -83,6 +83,8 @@ export async function listDialnexaNumbers(key: string): Promise<DialnexaNumber[]
                 name: n.nickname || null,
                 provider: "dialnexa" as const,
                 assistantId: n.outbound_agent_id || n.outbound_agent_ids?.[0] || n.inbound_agent_id || null,
+                outboundAgentId: n.outbound_agent_id || n.outbound_agent_ids?.[0] || null,
+                inboundAgentId: n.inbound_agent_id || n.inbound_agent_ids?.[0] || null,
                 status: n.status ?? null,
                 shared: !!n.shared_outbound,
             };
@@ -90,11 +92,29 @@ export async function listDialnexaNumbers(key: string): Promise<DialnexaNumber[]
 }
 
 /** Links a number to an agent. Already linked to this agent counts as done. */
-export async function attachNumber(key: string, agentId: string, phoneId: string, direction: "inbound" | "outbound") {
-    const r = await dialnexaRequest(key, `/agents/${encodeURIComponent(agentId)}/phone-numbers`, { method: "POST", body: { phone_number_id: phoneId, direction, move: true } });
+export async function attachNumber(key: string, agentId: string, phoneId: string, direction: "inbound" | "outbound", move = true) {
+    const r = await dialnexaRequest(key, `/agents/${encodeURIComponent(agentId)}/phone-numbers`, { method: "POST", body: { phone_number_id: phoneId, direction, move } });
     if (r.status >= 200 && r.status < 300) return;
     if (r.status === 409 && /already linked/i.test(dialnexaMessage(r))) return;
     throw new HttpError(400, `Dialnexa could not attach the number: ${dialnexaMessage(r)}`);
+}
+
+/**
+ * Links the number to an agent for incoming calls and checks Dialnexa really shows it: if not, it is unlinked and linked
+ * once more, and a clear error is raised when it still does not stick.
+ */
+export async function attachInboundVerified(key: string, agentId: string, phoneId: string) {
+    const seen = async () => (await listDialnexaNumbers(key)).find((n) => n.id === phoneId);
+    await attachNumber(key, agentId, phoneId, "inbound");
+    let n = await seen();
+    if (n && n.inboundAgentId === agentId) return;
+    await dialnexaRequest(key, `/agents/${encodeURIComponent(agentId)}/phone-numbers/${encodeURIComponent(phoneId)}`, { method: "DELETE" });
+    await attachNumber(key, agentId, phoneId, "inbound");
+    n = await seen();
+    if (n && n.inboundAgentId && n.inboundAgentId !== agentId) {
+        throw new HttpError(400, `Dialnexa did not link the number for incoming calls: it still shows another agent (${n.inboundAgentId}) there. Open the number in Dialnexa and remove that link, then deploy again.`);
+    }
+    if (n && !n.inboundAgentId) throw new HttpError(400, "Dialnexa accepted the request but still shows no incoming agent on this number. Try deploying again; if it repeats, the number may not allow incoming calls (shared or not yet approved).");
 }
 
 export const detachNumber = (key: string, agentId: string, phoneId: string) => dialnexa(key, `/agents/${encodeURIComponent(agentId)}/phone-numbers/${encodeURIComponent(phoneId)}`, { method: "DELETE" });
@@ -159,12 +179,8 @@ export async function dialnexaProviders(key: string): Promise<DialnexaProvider[]
     return [...byId.values()].sort((a, b) => (a.kind === "plivo" ? -1 : b.kind === "plivo" ? 1 : 0));
 }
 
-/** Countries offered next to the ones Dialnexa lists, when Plivo has numbers there (the search says so when it has none). */
-const MORE_COUNTRIES: [string, string][] = [
-    ["IN", "India"], ["US", "United States"], ["GB", "United Kingdom"], ["CA", "Canada"], ["AU", "Australia"], ["SG", "Singapore"], ["AE", "United Arab Emirates"],
-    ["DE", "Germany"], ["FR", "France"], ["ES", "Spain"], ["IT", "Italy"], ["NL", "Netherlands"], ["IE", "Ireland"], ["NZ", "New Zealand"],
-    ["ZA", "South Africa"], ["BR", "Brazil"], ["MX", "Mexico"], ["PH", "Philippines"], ["ID", "Indonesia"],
-];
+/** Plivo numbers in Dialnexa's dashboard are India and the US: offered even when the price list is short. */
+const MORE_COUNTRIES: [string, string][] = [["IN", "India"], ["US", "United States"]];
 
 /** Countries Dialnexa sells numbers in, with the telephony provider id the purchase needs (India first). */
 export async function dialnexaCountries(key: string): Promise<DialnexaCountry[]> {
@@ -347,7 +363,23 @@ export function dialnexaAgentBody(agent: AgentRow, c: AgentConfig, leg: "outboun
     const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(Number(n) || lo)));
     // the language the agent speaks goes into the prompt as well, so the model and the voice agree
     const spoken = d.languageName ? `${prompt}\n\n# Language\nSpeak ${d.languageName} on this call, and keep to it unless the person switches.` : prompt;
+    // words the speech recognition should favour: letters, numbers and spaces, at most 100 distinct terms (50 characters each, 2,000 in all)
+    const keywords: string[] = [];
+    let keywordChars = 0;
+    for (const t of String(d.boostedKeywords ?? "").split(/[,\n]/)) {
+        const w = t.replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, " ").trim().slice(0, 50);
+        if (!w || keywords.includes(w) || keywords.length >= 100 || keywordChars + w.length > 2000) continue;
+        keywords.push(w);
+        keywordChars += w.length;
+    }
+    // Dialnexa keeps a default for every {{variable}} in the text and refuses an empty one: give each a plain fallback
+    // (a call's own lead details replace it)
+    const vars = new Set<string>();
+    for (const t of [spoken, String(v.firstMessage ?? ""), c.voicemailMessage ?? ""]) for (const m of t.matchAll(/\{\{\s*([A-Za-z_][\w]*)\s*\}\}/g)) vars.add(m[1]);
+    const defaults = Object.fromEntries([...vars].map((k) => [k, k === "first_name" || k === "name" ? "there" : "not provided"]));
     return {
+        ...(vars.size ? { default_dynamic_variables: defaults } : {}),
+        ...(keywords.length ? { boosted_keywords: keywords } : {}),
         title: String(v.name).slice(0, 70),
         prompt_text: spoken,
         welcome_message: v.firstMessage,
@@ -360,7 +392,8 @@ export function dialnexaAgentBody(agent: AgentRow, c: AgentConfig, leg: "outboun
         end_call_on_silence_sec: clamp(v.silenceTimeoutSeconds, 15, 30),
         ring_duration_sec: clamp(agent.ring_timeout_seconds, 10, 60),
         voicemail_detection: leg === "outbound" && c.voicemail,
-        hangup_on_voicemail: leg === "outbound" && c.voicemail && !c.voicemailMessage.trim(),
+        // "hang up on voicemail" is only accepted together with detection on, so it is sent only then (see hangUpOnVoicemail)
+        ...(hangUpOnVoicemail(c, leg) ? { hangup_on_voicemail: true } : {}),
         ...(leg === "outbound" && c.voicemail && c.voicemailMessage.trim() ? { voicemail_message: fillAgentVariables(c.voicemailMessage, c) } : {}),
         background_sound: c.backgroundSound === "office" ? "office" : null,
         agent_functions: [
@@ -374,13 +407,25 @@ export function dialnexaAgentBody(agent: AgentRow, c: AgentConfig, leg: "outboun
     };
 }
 
+/** Post-call data (transcript, sentiment, analysis) is on unless the agent's owner switched it off in the agent setup. */
+export async function postCallDataOn(workspaceId: string, agentId: string | null | undefined): Promise<boolean> {
+    if (!agentId) return true;
+    const rows = await db
+        .get<{ config: { dialnexa?: { postCallData?: boolean } } | null }[]>(`voice_agents?workspace_id=${eq(workspaceId)}&or=(vapi_assistant_id.eq.${eq(agentId)},config->>inboundAssistantId.eq.${eq(agentId)})&select=config&limit=1`)
+        .catch(() => []);
+    return rows[0]?.config?.dialnexa?.postCallData !== false;
+}
+
+/** Whether the agent should hang up when it reaches voicemail: detection on, and no message to leave. */
+export const hangUpOnVoicemail = (c: AgentConfig, leg: "outbound" | "inbound") => leg === "outbound" && !!c.voicemail && !c.voicemailMessage.trim();
+
 const publish = (key: string, id: string, version: number) => dialnexa(key, `/agents/${id}`, { method: "PATCH", body: { version_number: version, is_published: true } });
 
 /**
  * Updates the agent's draft and publishes it; creates a new agent when there is none (or no draft
  * is left to edit). Returns the agent id, which may differ from `existing`.
  */
-export async function upsertDialnexaAgent(key: string, existing: string | null, body: ReturnType<typeof dialnexaAgentBody>): Promise<string> {
+export async function upsertDialnexaAgent(key: string, existing: string | null, body: Record<string, unknown>, hangUp = false): Promise<string> {
     if (existing && isDialnexaAgent(existing)) {
         const found = await dialnexaRequest(key, `/agents/${existing}`);
         if (found.status === 200) {
@@ -389,6 +434,8 @@ export async function upsertDialnexaAgent(key: string, existing: string | null, 
             if (a.current_version?.is_published === false) drafts.push(Number(a.current_version.version_number));
             const draft = drafts.filter(Number.isFinite).sort((x, y) => y - x)[0];
             if (draft !== undefined) {
+                // when the agent should no longer hang up, clear an old flag first (it needs detection in the same request)
+                if (!hangUp) await dialnexa(key, `/agents/${existing}`, { method: "PATCH", body: { voicemail_detection: true, hangup_on_voicemail: false, version_number: draft } }).catch(() => undefined);
                 await dialnexa(key, `/agents/${existing}`, { method: "PATCH", body: { ...body, version_number: draft } });
                 await publish(key, existing, draft);
                 return existing;
@@ -421,10 +468,22 @@ export type PlaceResult = { ok: true; callId: string } | { ok: false; status: nu
 
 export async function placeDialnexaCall(key: string, o: { agentId: string; phoneNumberId: string | null; to: string; variables: Record<string, unknown>; notes?: Record<string, string> }): Promise<PlaceResult> {
     const metadata = Object.fromEntries(Object.entries(o.variables).map(([k, v]) => [k, v === null || v === undefined ? "" : String(v)]));
-    const r = await dialnexaRequest(key, "/calls", {
+    const send = () => dialnexaRequest(key, "/calls", {
         method: "POST",
         body: { phone_number: o.to, agent_id: o.agentId, ...(o.phoneNumberId ? { phone_number_id: o.phoneNumberId } : {}), metadata, ...(o.notes ? { notes: o.notes } : {}) },
     });
+    let r = await send();
+    // Dialnexa checks the number is one of the agent's outbound numbers before it dials, so nothing rang yet.
+    // A campaign can name an agent and a number that were never linked: link them, then place the call once more.
+    if (r.status === 400 && o.phoneNumberId && /not an outbound number/i.test(dialnexaMessage(r))) {
+        try {
+            // without "move": a number another agent uses is never taken away from it by a failed call
+            await attachNumber(key, o.agentId, o.phoneNumberId, "outbound", false);
+            r = await send();
+        } catch {
+            /* the original refusal is reported below */
+        }
+    }
     const call = unwrap(r.body);
     if (r.status >= 200 && r.status < 300 && call?.id) return { ok: true, callId: call.id };
     return { ok: false, status: r.status, reason: dialnexaMessage(r) };
@@ -468,7 +527,7 @@ export function dialnexaStore(call: any, o: { workspaceId: string; attemptId?: s
     const inr = Number(call.billing?.total_amount_inr);
     const startedAt = call.called_time || call.initiated_time || null;
     const started = startedAt && !Number.isNaN(Date.parse(startedAt)) ? new Date(startedAt) : null;
-    const t = dialnexaTranscript(o.transcript);
+    const t = dialnexaTranscript(o.transcript ?? (typeof call.transcript === "string" ? call.transcript : undefined));
     return {
         call_id: call.id,
         workspace_id: o.workspaceId,
@@ -501,9 +560,11 @@ async function registerWebhook(apiKey: string, workspaceId: string) {
     const base = publicAppUrl();
     if (!base) return { webhookId: "", webhookSecret: "" };
     const webhookSecret = randomBytes(32).toString("hex");
-    const r = await dialnexaRequest(apiKey, "/user-webhooks", { method: "POST", body: { url: `${base}/api/voice/engine/dialnexa-events?ws=${workspaceId}`, events: ["call.completed"], secret: webhookSecret } });
-    const webhookId = unwrap(r.body)?.webhook?.id || "";
-    return { webhookId, webhookSecret: webhookId ? webhookSecret : "" };
+    const r = await dialnexaRequest(apiKey, "/user-webhooks", { method: "POST", body: { url: `${base}/api/voice/engine/dialnexa-events?ws=${workspaceId}`, events: ["call.completed"], is_active: true, secret: webhookSecret } });
+    const data = unwrap(r.body);
+    const webhookId = data?.webhook?.id || data?.id || "";
+    if (!webhookId) console.error("[dialnexa] webhook not registered:", r.status, dialnexaMessage(r));
+    return { webhookId, webhookSecret: webhookId ? webhookSecret : "", reason: webhookId ? "" : `Dialnexa answered: ${dialnexaMessage(r)}` };
 }
 
 const saveCredential = (workspaceId: string, secret: Record<string, string>, meta: Record<string, unknown>) =>
@@ -518,7 +579,7 @@ export async function connectDialnexa(workspaceId: string, apiKey: string) {
     const [numbers, wallet] = await Promise.all([listDialnexaNumbers(apiKey).catch(() => []), dialnexa<any>(apiKey, "/billing/wallet").catch(() => null)]);
     const previous = await storedCredential(workspaceId, "dialnexa");
     const same = previous?.apiKey === apiKey && !!previous?.webhookId;
-    const hook = same ? { webhookId: previous!.webhookId, webhookSecret: previous!.webhookSecret || "" } : await registerWebhook(apiKey, workspaceId);
+    const hook: { webhookId: string; webhookSecret: string } = same ? { webhookId: previous!.webhookId, webhookSecret: previous!.webhookSecret || "" } : await registerWebhook(apiKey, workspaceId);
     await saveCredential(workspaceId, { apiKey, ...hook }, { phoneNumbers: numbers.length, last4: apiKey.slice(-4), webhook: !!hook.webhookId, balanceInr: wallet?.balance_inr ?? null, connectedAt: new Date().toISOString() });
     // read it back: the guide must never say "connected" for a key that did not reach the vault
     if (!(await storedCredential(workspaceId, "dialnexa"))?.apiKey) throw new HttpError(500, "The key was verified but could not be saved. Try again, and ask ScalePods for help if it keeps failing.");
@@ -529,16 +590,27 @@ export async function connectDialnexa(workspaceId: string, apiKey: string) {
  * Sets up the call webhook for a workspace that connected before it had a public address
  * (APP_PUBLIC_URL), or whose webhook was removed in Dialnexa. Nothing happens when one is registered.
  */
-export async function ensureDialnexaWebhook(workspaceId: string): Promise<boolean> {
+export async function ensureDialnexaWebhook(workspaceId: string, why?: { reason?: string }): Promise<boolean> {
     const c = await storedCredential(workspaceId, "dialnexa");
     if (!c?.apiKey) return false;
+    if (!publicAppUrl()) {
+        if (why) why.reason = "this app has no public https address (APP_PUBLIC_URL), so Dialnexa cannot reach it";
+        return false;
+    }
     if (c.webhookId && c.webhookSecret) {
         const alive = await dialnexaRequest(c.apiKey, `/user-webhooks/${encodeURIComponent(c.webhookId)}`);
+        if (alive.status === 200 && unwrap(alive.body)?.webhook?.is_active === false || unwrap(alive.body)?.is_active === false) {
+            // registered but switched off in Dialnexa: switch it on again
+            await dialnexaRequest(c.apiKey, `/user-webhooks/${encodeURIComponent(c.webhookId)}`, { method: "PATCH", body: { is_active: true } });
+        }
         if (alive.status !== 404) return true;
     }
     const hook = await registerWebhook(c.apiKey, workspaceId);
-    if (!hook.webhookId) return false;
-    await saveCredential(workspaceId, { apiKey: c.apiKey, ...hook }, { last4: c.apiKey.slice(-4), webhook: true, connectedAt: new Date().toISOString() });
+    if (!hook.webhookId) {
+        if (why) why.reason = hook.reason;
+        return false;
+    }
+    await saveCredential(workspaceId, { apiKey: c.apiKey, webhookId: hook.webhookId, webhookSecret: hook.webhookSecret }, { last4: c.apiKey.slice(-4), webhook: true, connectedAt: new Date().toISOString() });
     return true;
 }
 

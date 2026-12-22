@@ -12,6 +12,7 @@ import { HttpError } from "@/lib/platform/api";
 import { auth, db, eq } from "@/lib/supabase/admin";
 import { createAdminClient } from "@/lib/email/supabase/admin";
 import { isPlatformAdmin } from "@/lib/admin/server";
+import { billingPeriod } from "./plan-period";
 import { PLAN_LIMITS, TIER_OF_SLUG, type Tier, type TierLimits } from "./plan-limits";
 
 /** Usage before plan limits started does not count against anyone. */
@@ -57,16 +58,31 @@ export async function planFor(workspaceId: string): Promise<WorkspacePlan> {
 
 /* ───────── usage ───────── */
 
-const monthStart = () => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString();
 const since = (iso: string) => encodeURIComponent(iso > PLAN_LIMITS_FROM ? iso : PLAN_LIMITS_FROM);
+
+export { billingPeriod };
+
+const createdCache = new Map<string, { at: number; created: string | null }>();
+/** When the workspace (account) was created; kept for a few minutes. */
+async function createdAt(id: string): Promise<string | null> {
+    const hit = createdCache.get(id);
+    if (hit && Date.now() - hit.at < 300_000) return hit.created;
+    const created = (await db.get<{ created_at: string | null }[]>(`workspaces?id=${eq(id)}&select=created_at`).catch(() => []))[0]?.created_at ?? null;
+    createdCache.set(id, { at: Date.now(), created });
+    return created;
+}
+/** The current period of a workspace's allowance (monthly from the account's creation day). */
+export async function periodOf(id: string) {
+    return billingPeriod(await createdAt(id));
+}
 /** Start of the period the plan's allowance is counted over. */
-const periodStart = (l: TierLimits) => since(l.period === "total" ? PLAN_LIMITS_FROM : monthStart());
+const periodStart = async (id: string, l: TierLimits) => since(l.period === "total" ? PLAN_LIMITS_FROM : (await periodOf(id)).start.toISOString());
 const ws = (id: string) => `workspace_id=${eq(id)}`;
 
-export const callsUsed = (id: string, l: TierLimits) => db.count(`voice_calls?${ws(id)}&source=in.(scheduler,manual)&created_at=gte.${periodStart(l)}&select=call_id`);
-export const inboundCallsUsed = (id: string, l: TierLimits) => db.count(`voice_calls?${ws(id)}&source=eq.inbound&created_at=gte.${periodStart(l)}&select=call_id`);
-export const testCallsUsed = (id: string, l: TierLimits) => db.count(`voice_calls?${ws(id)}&source=eq.test&created_at=gte.${periodStart(l)}&select=call_id`);
-export const aiRewritesUsed = (id: string) => db.count(`audit_logs?${ws(id)}&action=eq.voice.ai_rewrite&created_at=gte.${since(monthStart())}`);
+export const callsUsed = async (id: string, l: TierLimits) => db.count(`voice_calls?${ws(id)}&source=in.(scheduler,manual)&created_at=gte.${await periodStart(id, l)}&select=call_id`);
+export const inboundCallsUsed = async (id: string, l: TierLimits) => db.count(`voice_calls?${ws(id)}&source=eq.inbound&created_at=gte.${await periodStart(id, l)}&select=call_id`);
+export const testCallsUsed = async (id: string, l: TierLimits) => db.count(`voice_calls?${ws(id)}&source=eq.test&created_at=gte.${await periodStart(id, l)}&select=call_id`);
+export const aiRewritesUsed = async (id: string) => db.count(`audit_logs?${ws(id)}&action=eq.voice.ai_rewrite&created_at=gte.${since((await periodOf(id)).start.toISOString())}`);
 export const campaignCount = (id: string, activeOnly: boolean, exceptId?: string) =>
     db.count(`campaigns?${ws(id)}&voice_enabled=is.true${activeOnly ? "&status=eq.active" : ""}${exceptId ? `&id=neq.${exceptId}` : ""}`);
 /** Campaigns ever created (kept in the audit log, so deleting one does not give the Free plan's campaign back). */
@@ -75,7 +91,7 @@ export const agentCount = (id: string) => db.count(`voice_agents?${ws(id)}`);
 export const knowledgeCount = (id: string, kind?: string) => db.count(`voice_kb_sources?${ws(id)}${kind ? `&kind=${eq(kind)}` : ""}`);
 /** Leads added to voice campaigns. Kept in the audit log so deleting a campaign does not give the allowance back. */
 export async function leadsUsed(id: string, l: TierLimits) {
-    const rows = await db.get<{ metadata: { count?: number } | null }[]>(`audit_logs?${ws(id)}&action=eq.voice.leads_added&created_at=gte.${periodStart(l)}&select=metadata&limit=10000`);
+    const rows = await db.get<{ metadata: { count?: number } | null }[]>(`audit_logs?${ws(id)}&action=eq.voice.leads_added&created_at=gte.${await periodStart(id, l)}&select=metadata&limit=10000`);
     return rows.reduce((n, r) => n + (Number(r.metadata?.count) || 0), 0);
 }
 

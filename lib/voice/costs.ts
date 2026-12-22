@@ -166,7 +166,8 @@ export async function voiceCosts(workspaceId: string, range: ServerRange, opts: 
     const phone = { connected: false, matched: 0, phoneCalls: 0, error: null as string | null };
     let tw: TwilioCall[] = [];
     let numberRent: number | null = null;
-    const creds = await storedCredential(workspaceId, "twilio");
+    // only a Twilio setup is priced from Twilio: a Dialnexa or Maqsam workspace never shows Twilio costs, even if a Twilio key is still saved
+    const creds = stack === "twilio_vapi" ? await storedCredential(workspaceId, "twilio") : null;
     const since = range.from ?? (rows.length ? rows[rows.length - 1].created_at : new Date().toISOString());
     if (creds?.accountSid && creds.authToken) {
         phone.connected = true;
@@ -210,7 +211,7 @@ export async function voiceCosts(workspaceId: string, range: ServerRange, opts: 
         parts.voice += num(b.tts);
         parts.platform += num(b.vapi);
         parts.telephony += num(b.transport);
-        let tel = match(c);
+        let tel = stack === "twilio_vapi" ? match(c) : null;
         if (stack === "maqsam_vapi" && c.customer_phone && c.direction !== "webCall" && num(c.duration_seconds) > 0) {
             // the rate of the destination in Maqsam's rate card; the customer's own per-minute rate covers numbers it does not list
             const hit = maqsamCard ? lookupRate(maqsamCard, c.customer_phone, c.direction === "inboundPhoneCall" ? "Inbound" : "Outbound") : null;

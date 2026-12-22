@@ -34,7 +34,7 @@ export const agentApi = {
     create: (body: { templateId?: string; name?: string }) => api<{ agent: AgentRow }>("/api/voice/agents", { method: "POST", body: JSON.stringify(body) }),
     save: (id: string, patch: Record<string, unknown>) => api<{ agent: AgentRow }>(`/api/voice/agents/${id}`, { method: "PUT", body: JSON.stringify(patch) }),
     remove: (id: string, alsoVapi: boolean) => api(`/api/voice/agents/${id}${alsoVapi ? "?vapi=1" : ""}`, { method: "DELETE" }),
-    deploy: (id: string) => api<{ agent: AgentRow; assistantId: string; knowledgeBase: boolean; sentimentWebhook: boolean }>(`/api/voice/agents/${id}/deploy`, { method: "POST" }),
+    deploy: (id: string) => api<{ agent: AgentRow; assistantId: string; knowledgeBase: boolean; sentimentWebhook: boolean; webhookNote?: string | null; numberNote?: string | null }>(`/api/voice/agents/${id}/deploy`, { method: "POST" }),
     testCall: (id: string, to: string, variables: Record<string, string>) =>
         api<{ id: string; status: string }>(`/api/voice/agents/${id}/test-call`, { method: "POST", body: JSON.stringify({ to, variables }) }),
 };

@@ -6,7 +6,7 @@ import { Badge, Button, Callout, Checkbox, Field, Input, Select, Textarea, toast
 import { ALIASES, normKey, parseCsv } from "@/lib/voice/campaigns/csv";
 import { LEAD_VARIABLES, isStandardLeadVar, leadVariables } from "@/lib/voice/agents/agent";
 import { SAMPLE_VALUES } from "@/lib/voice/agents/lead-columns";
-import { useSetupFlags } from "@/lib/voice/setup/guide-bus";
+import { guideDid, useSetupFlags } from "@/lib/voice/setup/guide-bus";
 
 type Result = { added: number; alreadyInCampaign: number; replyTracked: number; invalid: { row: number; reason: string }[]; scheduledCalls: number; missingVariables?: Record<string, number> };
 
@@ -105,6 +105,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
     }, [campaignId]);
     const [auto, setAuto] = useState(false);
     const importFromSheet = async () => {
+        guideDid("sheet-import");
         setSheetBusy(true);
         try {
             const r = await fetch(`/api/voice/campaigns/${campaignId}/sheet/rows`, { cache: "no-store" });
@@ -312,7 +313,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
             </div>
 
             {!text && sheet && (
-                <div data-guide="leads-template leads-upload sheet-fill sheet-import" className="glass-inset flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
+                <div data-guide="leads-template leads-upload" className="glass-inset flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
                     <div className="min-w-0">
                         <p className="text-[13px] font-semibold text-fg">Option B · Use your Google Sheet</p>
                         <p className="truncate text-[12px]" style={{ color: "var(--text-3)" }}>
@@ -320,12 +321,16 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
                         </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                        <a href={sheet.url} target="_blank" rel="noreferrer" className="sp-btn sp-btn-ghost">
-                            Open the sheet
-                        </a>
-                        <Button variant="secondary" icon={FileSpreadsheet} loading={sheetBusy} onClick={importFromSheet}>
-                            Add leads from the sheet
-                        </Button>
+                        <span data-guide="sheet-fill" className="inline-flex rounded-xl">
+                            <a href={sheet.url} target="_blank" rel="noreferrer" className="sp-btn sp-btn-ghost" onClick={() => guideDid("sheet-fill")}>
+                                Open the sheet
+                            </a>
+                        </span>
+                        <span data-guide="sheet-import" className="inline-flex rounded-xl">
+                            <Button variant="secondary" icon={FileSpreadsheet} loading={sheetBusy} onClick={importFromSheet}>
+                                Add leads from the sheet
+                            </Button>
+                        </span>
                     </div>
                 </div>
             )}

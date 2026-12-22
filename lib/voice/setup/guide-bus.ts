@@ -18,6 +18,9 @@ export function setGuideStep(id: string | null) {
     window.dispatchEvent(new CustomEvent(EVT, { detail: id }));
 }
 
+/** A page tells the guide the customer just did what the step asked ("Open the sheet", "Add leads from the sheet"…), so it moves on by itself. */
+export const guideDid = (stepId: string) => window.dispatchEvent(new CustomEvent("sp:guide-did", { detail: stepId }));
+
 export function useGuideStep() {
     const [id, setId] = useState<string | null>(current);
     useEffect(() => {

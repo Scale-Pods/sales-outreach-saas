@@ -6,6 +6,7 @@ import { Button, Textarea, toast } from "@/components/saas/ui";
 import { api } from "@/lib/voice/agents/client";
 import { useVoicePlan } from "@/lib/platform/use-voice-plan";
 import { PlanLock } from "./plan-lock";
+import { AiUpdatesCounter } from "./ai-updates-counter";
 
 const IDEAS = [
     "Write a complete prompt from my knowledge base",
@@ -40,7 +41,9 @@ export function AskAiPrompt({
     stale?: string[];
     onDismissStale?: () => void;
 }) {
-    const plan = useVoicePlan();
+    // the counter is read again after every update
+    const [runs, setRuns] = useState(0);
+    const plan = useVoicePlan(runs);
     const [instruction, setInstruction] = useState("");
     const [busy, setBusy] = useState(false);
     const [last, setLast] = useState<{ previous: string; summary: string; truncated: boolean } | null>(null);
@@ -62,6 +65,7 @@ export function AskAiPrompt({
             toast("AI could not update the prompt", { description: (e as Error).message, tone: "error" });
         } finally {
             setBusy(false);
+            setRuns((n) => n + 1);
         }
     };
 
@@ -76,6 +80,7 @@ export function AskAiPrompt({
     return (
         <div className="space-y-3">
         {locked && <PlanLock><b className="text-fg">Ask AI</b> writes and updates this prompt for you. It is on the Basic plan and above.</PlanLock>}
+        <AiUpdatesCounter plan={plan} />
         <fieldset disabled={locked} className="min-w-0 space-y-3 disabled:opacity-60">
         {stale.length > 0 && (
             <div className="rounded-xl border p-3.5" style={{ borderColor: "rgba(245,158,11,0.55)", background: "rgba(245,158,11,0.10)", boxShadow: "0 0 0 3px rgba(245,158,11,0.12)" }}>

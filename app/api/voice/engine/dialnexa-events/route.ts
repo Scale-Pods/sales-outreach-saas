@@ -2,8 +2,9 @@ import { NextResponse, after } from "next/server";
 import { createHmac } from "node:crypto";
 import { fromDialnexa, getCallRow, processEndedCall } from "@/lib/voice/engine/call-events";
 import { secretMatches } from "@/lib/voice/engine/config";
-import { dialnexaStore, getDialnexaCall } from "@/lib/voice/dialnexa/server";
+import { dialnexaStore, getDialnexaCall, postCallDataOn } from "@/lib/voice/dialnexa/server";
 import { storedCredential } from "@/lib/voice/vapi/server";
+import { db } from "@/lib/supabase/admin";
 import { UUID } from "@/lib/platform/api";
 
 /**
@@ -45,6 +46,11 @@ export async function POST(req: Request) {
             { workspaceId: ws, attemptId: row?.attempt_id ?? null, transcript: p.transcript, summary: p.summary || extractedText(p.extracted_data), customerName: row?.customer_name ?? null },
         );
         if (call.call_direction === "inbound" && !row) store.source = "inbound";
+        // an agent whose post-call data was switched off keeps the call record (time, cost, outcome) but gets no transcript or analysis
+        if (!(await postCallDataOn(ws, call.agent_id ?? p.agent_id))) {
+            await db.rpc("voice_complete_call", { p: { ...store, transcript: null, messages: null, summary: null, analysis_status: "skipped" } });
+            return;
+        }
         await processEndedCall(fromDialnexa(store, call.recording_sas_url ?? null));
     });
     return NextResponse.json({ ok: true });

@@ -1,4 +1,6 @@
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
+import { rentFor } from "@/lib/voice/dialnexa/rates-shared";
+import { getDialnexaRates } from "@/lib/voice/dialnexa/rates";
 import { dialnexaCountries, dialnexaCountriesProbe, dialnexaProviders, requireDialnexaKey, searchDialnexaNumbers, type NumberSearchType } from "@/lib/voice/dialnexa/server";
 
 const TYPES: NumberSearchType[] = ["any", "local", "tollfree", "mobile"];
@@ -13,7 +15,9 @@ export const GET = handle(async (req) => {
     const url = new URL(req.url);
     const country = (url.searchParams.get("country") ?? "").toUpperCase();
     if (!country) {
-        const countries = await dialnexaCountries(key);
+        // the monthly rent is the plan rate the ScalePods team keeps up to date (Dialnexa's price list is only a reference)
+        const rates = await getDialnexaRates();
+        const countries = (await dialnexaCountries(key)).map((c) => ({ ...c, rental: String(rentFor(rates, c.iso)) }));
         // an empty list says which fields Dialnexa sent, so the cause can be read off the screen
         const providers = await dialnexaProviders(key).catch(() => []);
         return countries.length ? { countries, providers } : { countries, providers, probe: await dialnexaCountriesProbe(key) };

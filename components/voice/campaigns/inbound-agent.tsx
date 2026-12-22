@@ -20,7 +20,7 @@ export async function saveInbound(campaignId: string, value: InboundChoice) {
 }
 
 /** Which agent answers calls to the campaign's number, and its own hours (independent of the calling schedule). */
-export function InboundFields({ value, onChange, agents }: { value: InboundChoice; onChange: (v: InboundChoice) => void; agents: { id: string; name: string }[] }) {
+export function InboundFields({ value, onChange, agents, fixed }: { value: InboundChoice; onChange: (v: InboundChoice) => void; agents: { id: string; name: string }[]; fixed?: boolean }) {
     const { stack } = useVoiceProfile();
     const h = value.hours;
     const set = (p: Partial<InboundHours>) => onChange({ ...value, hours: { ...h, ...p } });
@@ -28,6 +28,16 @@ export function InboundFields({ value, onChange, agents }: { value: InboundChoic
 
     return (
         <div className="space-y-4">
+            {fixed ? (
+                <Field label="Incoming calls agent" hint="Set in Agent studio (direction Inbound or Both) and put on the number when you deploy the agent.">
+                    {value.assistantId ? (
+                        <p className="glass-inset rounded-lg px-3 py-2 text-[13px] text-fg">{agents.find((a) => a.id === value.assistantId)?.name ?? "Incoming agent"}</p>
+                    ) : (
+                        <Callout tone="slate">This agent only makes calls. To answer incoming calls on this number too, set its direction to Both in Agent studio and deploy it again.</Callout>
+                    )}
+                </Field>
+            ) : (
+                <>
             <Field label="Incoming calls agent" hint="Optional. Answers when someone calls this number. Build it with direction Inbound or Both.">
                 <Select
                     value={value.assistantId}
@@ -35,7 +45,9 @@ export function InboundFields({ value, onChange, agents }: { value: InboundChoic
                     options={[{ value: "", label: "Not set (the number keeps its current agent)" }, ...agents.map((a) => ({ value: a.id, label: a.name }))]}
                 />
             </Field>
-            {!agents.length && <Callout tone="slate">No incoming agent is deployed yet. Create one in Agent studio with direction Inbound or Both.</Callout>}
+            {!fixed && !agents.length && <Callout tone="slate">No incoming agent is deployed yet. Create one in Agent studio with direction Inbound or Both.</Callout>}
+                </>
+            )}
             {value.assistantId && (
                 <>
                     <Field label="When it answers" hint={stack === "dialnexa" && h.mode === "hours" ? "Outside these hours the agent is taken off the number, so no message is played." : undefined}>
