@@ -60,8 +60,9 @@ export interface WabaPaymentStatus {
   primary_funding_id?: string;
   payment_configuration?: string | Record<string, unknown>;
   payment_configurations: WabaPaymentConfigurationItem[];
-  /** WhatsApp Manager overview, where Meta's "Add payment method" button is */
+  /** Billing Hub for this account, where Meta's "Add payment method" button is */
   billing_hub_url?: string;
+  manager_url?: string;
   /** Billing Hub payment settings for this account */
   payment_settings_url?: string;
   checked_at: string;
@@ -192,8 +193,10 @@ export async function fetchWabaPaymentStatus({
     has_payment_method: hasBillingActivity || Boolean(fundingId),
     ...(hasBillingActivity || fundingId ? { verification_method: "meta_activities" as const } : {}),
     ...(fundingId ? { primary_funding_id: fundingId } : {}),
-    billing_hub_url: whatsAppManagerUrl({ businessId, wabaId }),
+    // Billing Hub is where a payment method is added (the HR app's link); WhatsApp Manager for the rest
+    billing_hub_url: getMetaBillingHubUrl({ businessId, wabaId }),
     payment_settings_url: getMetaBillingHubUrl({ businessId, wabaId }),
+    manager_url: whatsAppManagerUrl({ businessId, wabaId }),
     ...(billingEvent ? { billing_activity_event: billingEvent } : {}),
     payment_configurations: [],
     checked_at: checkedAt,

@@ -206,22 +206,24 @@ async function handleInbound(
         }
     }
 
-    // e-mail alert for a positive, keyword-matched or (if chosen) any reply, after Meta has its answer
+    // after Meta has its answer: the AI acts on the message first (reply, draft, handoff), then one e-mail
+    // alert goes out, for a positive, keyword-matched or (if chosen) any reply, or because a person is needed
     if (msg.bodyText) {
         const messageId = inserted[0].id;
         const text = msg.bodyText;
         const name = profileName || [lead?.first_name, lead?.last_name].filter(Boolean).join(" ") || null;
-        defer(() =>
-            notifyWhatsAppReply({ workspaceId, messageId, contact, name, text, campaignId }).catch((e) => console.error("[webhooks/whatsapp] reply alert failed:", e?.message)),
-        );
-    }
-
-    // AI reply, in the app, after Meta has its answer
-    if (msg.messageType === "text" && msg.bodyText) {
-        const text = msg.bodyText;
-        defer(() =>
-            maybeAutoReply(workspaceId, contact, text, lead?.id ?? null).catch((e) => console.error("[webhooks/whatsapp] AI reply failed:", e?.message)),
-        );
+        const isText = msg.messageType === "text";
+        defer(async () => {
+            const ai = isText
+                ? await maybeAutoReply(workspaceId, contact, text, lead?.id ?? null, messageId).catch((e) => {
+                      console.error("[webhooks/whatsapp] AI reply failed:", e?.message);
+                      return null;
+                  })
+                : null;
+            await notifyWhatsAppReply({ workspaceId, messageId, contact, name, text, campaignId, needsPerson: ai?.needsPerson ?? null, trigger: ai?.trigger ?? null }).catch((e) =>
+                console.error("[webhooks/whatsapp] reply alert failed:", e?.message),
+            );
+        });
     }
 }
 
