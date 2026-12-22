@@ -3,6 +3,7 @@ import { carryUsageOver } from "@/lib/platform/plan";
 import { SupabaseError, auth, db, eq, storage } from "@/lib/supabase/admin";
 import { disconnectDialnexa } from "@/lib/voice/dialnexa/server";
 import { disconnectMaqsam } from "@/lib/voice/maqsam/server";
+import { trashWorkspaceSheets } from "@/lib/voice/sheets/workspace";
 import { cleanProviderAccounts } from "@/lib/voice/provider-cleanup";
 
 /**
@@ -19,6 +20,8 @@ export async function resetWorkspace(workspaceId: string, opts: { providers?: bo
     await disconnectDialnexa(workspaceId).catch(() => undefined);
     await disconnectMaqsam(workspaceId).catch(() => undefined);
     const recordings = await storage.removeFolder("voice-recordings", workspaceId).catch(() => 0);
+    // ready-made Google Sheets go to the trash too (the campaigns that point at them are erased below)
+    await trashWorkspaceSheets(workspaceId).catch(() => 0);
 
     // calls are counted from the calls table, which the erase empties: carry the count over first
     const carried = await carryUsageOver(workspaceId, opts.who ?? {}).catch(() => null);

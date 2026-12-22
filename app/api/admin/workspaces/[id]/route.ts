@@ -1,3 +1,4 @@
+import { trashWorkspaceSheets } from "@/lib/voice/sheets/workspace";
 import { HttpError, handle } from "@/lib/platform/api";
 import { SupabaseError, auth, db, eq, storage } from "@/lib/supabase/admin";
 import { mask, maskSecrets, requirePlatformAdmin } from "@/lib/admin/server";
@@ -103,6 +104,7 @@ export const DELETE = handle(async (req, ctx: Ctx) => {
 
     const members = await db.get<{ user_id: string }[]>(`workspace_members?workspace_id=${eq(w.id)}&select=user_id`).catch(() => []);
     const recordings = await storage.removeFolder("voice-recordings", w.id).catch(() => 0);
+    const sheetsTrashed = await trashWorkspaceSheets(w.id).catch(() => 0);
     let result: { ok: boolean; deleted?: Record<string, number>; error?: string };
     try {
         result = await db.rpc("platform_delete_workspace", { p_workspace_id: w.id });
@@ -124,5 +126,5 @@ export const DELETE = handle(async (req, ctx: Ctx) => {
             await auth.deleteUser(m.user_id).then(() => usersDeleted++).catch(() => {});
         }
     }
-    return { ok: true, deleted: result.deleted ?? {}, recordings, usersDeleted };
+    return { ok: true, deleted: result.deleted ?? {}, recordings, sheetsTrashed, usersDeleted };
 });
