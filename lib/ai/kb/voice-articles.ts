@@ -464,7 +464,7 @@ For help, ask ScalePods AI to open a ticket, or go to **Help & Support**. Includ
 | Country you call | **Recommended** setup: AI agent | Phone numbers |
 |---|---|---|
 | United States, United Kingdom, other countries | Vapi | Twilio |
-| United Arab Emirates | Vapi | Maqsam |
+| UAE, Saudi Arabia, Qatar, Kuwait, Bahrain, Oman (the Gulf / GCC) | Vapi | Maqsam |
 | India | Dialnexa | Dialnexa |
 
 **It is a recommendation, not a rule.** After you pick the country, the three setups are shown as cards with the recommended one tagged, and you choose. For example, a US company can pick Dialnexa (Dialnexa sells numbers in other countries too), and an Indian company can pick Vapi + Twilio. Whatever you choose, plans, limits and features are the same.
@@ -473,13 +473,13 @@ To change your answers, open **Agent studio** and press **Change answers** next 
 
 **Guides to read before you choose (PDF):** Vapi + Twilio at /guides/scalepods-guide-vapi-twilio.pdf, Vapi + Maqsam at /guides/scalepods-guide-maqsam-vapi.pdf, and Dialnexa at /guides/scalepods-guide-dialnexa.pdf. Each one says who the setup is for, how it is set up, who bills what, and when it is or is not worth it. They are also linked from the setup cards, the landing page and the pricing page.`),
 
-  voice('setup-uae-maqsam', 'UAE setup: Vapi with a Maqsam number (we arrange the number)', 'How a UAE number is set up: you send a request with your trade licence details and we connect the Maqsam number to your Vapi account.', SETUP,
+  voice('setup-uae-maqsam', 'Gulf (GCC) setup: Vapi with a Maqsam number in the UAE, Saudi Arabia, Qatar, Kuwait, Bahrain or Oman (we arrange the number)', 'How a Gulf number is set up: you send a request with your trade licence details and we connect the Maqsam number to your Vapi account.', SETUP,
     'maqsam, uae, dubai, abu dhabi, sharjah, scheduler, schedule, calling hours, trade licence, kyc, sip, sip trunk, vapi, number, telephony, setup, request, connect',
-    `In the UAE the phone number comes from **Maqsam**. Maqsam asks for your company's **UAE trade licence** (KYC) before it gives out a number, and it has to switch on the line for Vapi. A customer cannot do that alone, so **ScalePods arranges the number for you** and connects it to your Vapi account.
+    `In the Gulf (**UAE, Saudi Arabia, Qatar, Kuwait, Bahrain and Oman**) the phone number comes from **Maqsam**. Maqsam asks for your company's **trade licence in the country you want the number in** (KYC) before it gives out a number, and it has to switch on the line for Vapi. A customer cannot do that alone, so **ScalePods arranges the number for you** and connects it to your Vapi account.
 
 **What you do**
 1. Create your **Vapi** account, add credits, and connect your Vapi **private** key in **Agent studio → Setup** (steps 1 and 2).
-2. In step 3, **Get my Maqsam number**, fill in the request once: company legal name (as on the licence), trade licence number, who issued it (for example Dubai Economy and Tourism, or your free zone), a contact person and phone, the city, the number type (landline, mobile, toll-free or any), and whether the agent calls out, answers, or both. Press **Send request to ScalePods**.
+2. In step 3, **Get my Maqsam number**, fill in the request once: company legal name (as on the licence), trade licence number, who issued it (for example Dubai Economy and Tourism, or the Ministry of Commerce in Saudi Arabia), a contact person and phone, the country (UAE, Saudi Arabia, Qatar, Kuwait, Bahrain or Oman), the city, the number type (landline, mobile, toll-free or any), and whether the agent calls out, answers, or both. Press **Send request to ScalePods**.
 3. Reply to our e-mail with a **copy of your trade licence** (a PDF or a photo). Do not paste it into the form or a ticket.
 4. Carry on while you wait: connect your AI key, then build and deploy your agent. You do not need the number for that. To hear the agent before the number is ready, open your Vapi dashboard, go to Assistants, pick the agent and press **Talk to assistant**. The phone test call and your campaigns need the number.
 
@@ -497,9 +497,9 @@ You never have to wait for the number to build your agent: the **Phone number** 
 
 If something changes (a different city, number type, or licence), press **Message us about this request** or open a ticket from **Help & Support**. Never write passwords or API keys in a ticket.`),
 
-  voice('maqsam-pricing', 'UAE (Maqsam): what it costs, $50 per number, $300 minimum, $0.02 per minute', 'The fixed Maqsam charges (number, minimum commitment, connection fee), how calls are priced, and how Vapi billing differs.', '/dashboard/voice/setup',
+  voice('maqsam-pricing', 'Gulf (Maqsam): what it costs, $50 per number, $300 minimum, $0.02 per minute', 'The fixed Maqsam charges (number, minimum commitment, connection fee), how calls are priced, and how Vapi billing differs.', '/dashboard/voice/setup',
     'maqsam, pricing, price, cost, charges, monthly, per month, rollover, lost, wasted, expire, prepaid, $50, 50 dollars, number cost, $300, minimum, minimum commitment, commitment, recharge, carry forward, $0.02, 0.02, connection fee, connect number to agent, uae, vapi, pay as you go, per minute, how much, expensive',
-    `On the UAE setup you pay three parties. ScalePods only bills your plan.
+    `On the Gulf (Maqsam) setup, for any of the six countries, you pay three parties. ScalePods only bills your plan.
 
 **Maqsam (the phone line), paid to Maqsam**
 | Charge | Amount |
@@ -523,17 +523,18 @@ If something changes (a different city, number type, or licence), press **Messag
 
 **When this setup is not a good fit.** If you do not want the $300 monthly commitment and $50 per month for each number, the Vapi + Twilio setup may suit you better. Read the guide (PDF) for each setup on the pricing page. Pressing **Send request to ScalePods** means you agree to the Maqsam charges. If you would rather talk it through first, open a support ticket from **Help & Support**.`),
 
-  voice('maqsam-number-request', 'UAE: what we need for your Maqsam number request', 'The details and documents asked for when you request a UAE number, and what happens next.', SETUP,
-    'maqsam, uae, request, trade licence, licence, license, kyc, documents, number, free zone, dubai economy, contact person',
+  voice('maqsam-number-request', 'Gulf: what we need for your Maqsam number request', 'The details and documents asked for when you request a number in the UAE, Saudi Arabia, Qatar, Kuwait, Bahrain or Oman, and what happens next.', SETUP,
+    'maqsam, gcc, gulf, saudi arabia, ksa, riyadh, jeddah, qatar, doha, kuwait, bahrain, oman, muscat, uae, request, trade licence, licence, license, kyc, documents, number, free zone, dubai economy, contact person',
     `Maqsam verifies your company before it gives out a number. This is what the **Get my Maqsam number** form asks for, and why.
 
 | Field | Why |
 |---|---|
+| Country for the number | UAE, Saudi Arabia, Qatar, Kuwait, Bahrain or Oman. The licence must be from that country |
 | Company legal name | Must match the trade licence |
 | Trade licence number | Used for Maqsam's KYC |
 | Issued by | The authority or free zone that issued the licence |
 | Contact person and phone | Maqsam may need to reach someone at your company |
-| City for the number | Dubai, Abu Dhabi, Sharjah or another emirate |
+| City for the number | For example Dubai, Abu Dhabi, Riyadh, Jeddah, Doha, Kuwait City, Manama or Muscat |
 | Number type | Landline, mobile, toll-free, or any |
 | Calls | Outbound, inbound, or both |
 
@@ -564,11 +565,11 @@ If buying a number fails, the message says why: KYC not approved yet, balance to
 
   voice('setup-who-does-what', 'Who does what in each voice setup', 'A side-by-side of the three setups: what you do, what ScalePods does, and who you pay.', SETUP,
     'twilio, maqsam, dialnexa, vapi, who does what, kyc, documents, number, billing, setup comparison, trade licence, compliance',
-    `| | US, UK, other countries | United Arab Emirates | India |
+    `| | US, UK, other countries | Gulf: UAE, Saudi Arabia, Qatar, Kuwait, Bahrain, Oman | India |
 |---|---|---|---|
 | AI agent | Vapi | Vapi | Dialnexa |
 | Phone numbers | Twilio | Maqsam | Dialnexa |
-| Documents for the number | Twilio compliance wizard in ScalePods (some countries) | UAE trade licence, sent to us by e-mail | Company documents sent to Dialnexa on their site |
+| Documents for the number | Twilio compliance wizard in ScalePods (some countries) | Trade licence of the Gulf country, sent to us by e-mail | Company documents sent to Dialnexa on their site |
 | Who gets the number | You buy or import it in ScalePods | We get it from Maqsam and connect it to your Vapi | You search and buy it in ScalePods once KYC is approved |
 | Wallet and billing | Vapi and Twilio, paid by you directly | Vapi and Maqsam, paid separately from your plan | Dialnexa wallet, in rupees |
 | Help | Ticket at any step | Ticket at any step | Ticket at any step |
@@ -577,10 +578,10 @@ If buying a number fails, the message says why: KYC not approved yet, balance to
 
 **Your keys.** ScalePods uses the API keys you connect only to do the setup you ask for (for example creating your agent, or connecting your Maqsam number to your Vapi account). They are stored encrypted. We never ask for your Vapi, Twilio or Dialnexa passwords, and you should never write keys or passwords in a ticket or in chat.`),
 
-  voice('faq-maqsam-dialnexa', 'Questions about the UAE (Maqsam) and India (Dialnexa) setups', 'Quick answers: licences, KYC, who connects the number, timing, and why a step needs your confirmation.', SETUP,
+  voice('faq-maqsam-dialnexa', 'Questions about the Gulf (Maqsam) and India (Dialnexa) setups', 'Quick answers: licences, KYC, who connects the number, timing, and why a step needs your confirmation.', SETUP,
     'faq, maqsam, dialnexa, twilio number, mix providers, cross connect, kyc, trade licence, compliance id, wallet, balance, password, vapi login, own number, switch provider',
     `**Why can't I buy a Maqsam number myself in ScalePods?**
-Maqsam asks for your company's UAE trade licence and has to switch on the line for Vapi, and it offers no way for other apps to do either. So you send us a request and we arrange it.
+Maqsam asks for your company's trade licence in the country of the number and has to switch on the line for Vapi, and it offers no way for other apps to do either. So you send us a request and we arrange it.
 
 **Do I have to give you my Vapi login?**
 No. We use the Vapi key you already connected in ScalePods. We never ask for passwords.
@@ -592,7 +593,7 @@ It depends on Maqsam's checks. Send the request early and build your agent meanw
 A copy (PDF or photo) as a reply to our e-mail. Do not paste it into the form or a ticket.
 
 **Can I use a Maqsam number I already have?**
-No. Maqsam numbers are arranged by the ScalePods team from your UAE trade licence, so send the request on the Maqsam card. If you already hold a Maqsam number, mention it in the notes or open a support ticket and we will see how to connect it.
+No. Maqsam numbers are arranged by the ScalePods team from your trade licence, so send the request on the Maqsam card. If you already hold a Maqsam number, mention it in the notes or open a support ticket and we will see how to connect it.
 
 **Why does ScalePods ask me to confirm my Dialnexa KYC?**
 Dialnexa does not share KYC status with other apps, so only you can see it on their Phone Numbers page. Press **My KYC is approved** once it is.
@@ -709,9 +710,9 @@ The guide re-checks your accounts as soon as you connect, and again every few se
 
 At any step press **Ask ScalePods for help**: the ticket already knows which step you are on. Never put an API key or password in a ticket.`),
 
-  voice('maqsam-rates', 'UAE (Maqsam): calling rates per minute', 'The Maqsam rate table in your Maqsam panel, how to read it, what currency it is in, and how costs are estimated from it.', '/dashboard/voice/campaigns',
+  voice('maqsam-rates', 'Gulf (Maqsam): calling rates per minute', 'The Maqsam rate table in your Maqsam panel, how to read it, what currency it is in, and how costs are estimated from it.', '/dashboard/voice/campaigns',
     'maqsam, rates, rate card, price, pricing, per minute, tariff, cost, calling rates, country, prefix, dial code, aed, usd, billing plan, how much, cheaper, outbound',
-    `Maqsam charges per minute, and the price depends on the country and the **dial code (prefix)** you call. ScalePods shows Maqsam's rate sheet to you in two places on the UAE setup:
+    `Maqsam charges per minute, and the price depends on the country and the **dial code (prefix)** you call. ScalePods shows Maqsam's rate sheet to you in two places on the Gulf setup:
 
 - **Agent studio → Setup**, under step 3 (**Get your Maqsam number**), so you can see prices before you commit.
 - **Costs**, under the Maqsam phone line card.
@@ -726,9 +727,9 @@ Examples from the current sheet: UAE (971) 0.14, Saudi Arabia (966) 0.14, India 
 
 **Who keeps it up to date?** ScalePods staff upload Maqsam's latest price list in the developer portal (**Maqsam rates**: PDF, Excel, CSV or JSON). The table then updates for everyone. If you think a rate is out of date, open a ticket.`),
 
-  voice('maqsam-costs', 'UAE (Maqsam): what calls cost and the Maqsam cost card', 'The Maqsam phone line card: estimated line cost, rent, minutes, and what is measured and what is estimated.', '/dashboard/voice/campaigns',
+  voice('maqsam-costs', 'Gulf (Maqsam): what calls cost and the Maqsam cost card', 'The Maqsam phone line card: estimated line cost, rent, minutes, and what is measured and what is estimated.', '/dashboard/voice/campaigns',
     'maqsam, cost, costs, vapi, estimate, rent, monthly rent, line cost, minutes, aed, dirham, how much, bill, who pays, invoice, per call',
-    `On the UAE setup a call has two costs, paid to two companies:
+    `On the Gulf (Maqsam) setup a call has two costs, paid to two companies:
 
 | Part | Who bills | In ScalePods |
 |---|---|---|
@@ -784,7 +785,7 @@ Your Maqsam invoice is always the real figure. The estimate is to help you plan,
 On Vapi setups, calls at once follow the lines you buy on Vapi (everyone starts at 4). On Dialnexa there is nothing to buy, so the plan sets the ceiling shown above.
 
 **What differs by setup is not your plan, but the provider:**
-- **Who bills the calls:** Twilio and Vapi (US, UK, other), Maqsam and Vapi (UAE), or Dialnexa's rupee wallet (India).
+- **Who bills the calls:** Twilio and Vapi (US, UK, other), Maqsam and Vapi (Gulf), or Dialnexa's rupee wallet (India).
 - **Phone numbers:** bought by you in ScalePods (Twilio, Dialnexa) or arranged by ScalePods (Maqsam).
 - **Dialnexa details:** narrower ranges for ring time, silence and call length, no custom background sounds beyond None and Office, no voice sample playback, and calls at once are set by your plan instead of lines bought elsewhere.
 

@@ -412,6 +412,11 @@ export function AgentWizard({ initial, onClose, onOpenSetup, onChanged }: { init
                             {c.voicemail && (
                                 <Field label="Voicemail message (optional — leave empty to hang up straight away)" className="pb-3">
                                     <Input value={c.voicemailMessage} placeholder="Hi {{first_name}}, it's {{agent_name}} from {{business_name}} — I'll try you again later." onChange={(e) => up({ voicemailMessage: e.target.value })} />
+                                    {c.voicemailMessage && (
+                                        <div className="mt-1.5 flex justify-end">
+                                            <Button size="sm" variant="ghost" onClick={() => up({ voicemailMessage: "" })}>Clear message</Button>
+                                        </div>
+                                    )}
                                 </Field>
                             )}
                             {dialnexa && (

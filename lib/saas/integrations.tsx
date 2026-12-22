@@ -79,7 +79,7 @@ export const INTEGRATIONS: Integration[] = [
     { id: "vobiz", name: "Vobiz", category: "telephony", description: "Indian DIDs and SIP trunks via Vobiz.", icon: PhoneCall, color: "#38BDF8", auth: "apikey", fields: [text("accountId", "Account ID"), secret("apiKey", "API key"), text("sipDomain", "SIP domain", "sip.vobiz.ai", "", false)] },
 
     {
-        id: "maqsam", name: "Maqsam", category: "telephony", description: "UAE numbers over a SIP trunk, used with Vapi. Connect Vapi first.", icon: PhoneCall, color: "#60A5FA", auth: "apikey",
+        id: "maqsam", name: "Maqsam", category: "telephony", description: "Gulf (UAE, Saudi Arabia, Qatar, Kuwait, Bahrain, Oman) numbers over a SIP trunk, used with Vapi. Connect Vapi first.", icon: PhoneCall, color: "#60A5FA", auth: "apikey",
         fields: [
             text("phoneNumber", "Maqsam number", "+971…"),
             text("sipServer", "SIP server", "From Maqsam support"),

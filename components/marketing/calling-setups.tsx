@@ -4,7 +4,7 @@ import { STACKS, type VoiceStack } from "@/lib/voice/stack";
 
 const SETUPS: { stack: VoiceStack; where: string; points: string[] }[] = [
     { stack: "twilio_vapi", where: "United States, United Kingdom and other countries", points: ["Buy or import Twilio numbers", "Vapi runs your AI agent", "You pay Twilio and Vapi directly"] },
-    { stack: "maqsam_vapi", where: "United Arab Emirates", points: ["We arrange your Maqsam number from your UAE trade licence and connect it to your Vapi account", "Vapi runs your AI agent", "You pay Maqsam and Vapi directly"] },
+    { stack: "maqsam_vapi", where: "UAE, Saudi Arabia, Qatar, Kuwait, Bahrain, Oman", points: ["We arrange your Maqsam number in your country from your trade licence and connect it to your Vapi account", "Vapi runs your AI agent", "You pay Maqsam and Vapi directly"] },
     { stack: "dialnexa", where: "India", points: ["Do KYC once on Dialnexa, then check your balance and buy your number inside ScalePods", "Dialnexa runs your AI agent", "One account, billed in rupees"] },
 ];
 

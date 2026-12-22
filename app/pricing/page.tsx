@@ -74,7 +74,7 @@ const FAQS = [
     },
     {
         q: "Do I pay for call minutes?",
-        a: "Calls run on your own provider accounts (Vapi with Twilio, Vapi with Maqsam in the UAE, or Dialnexa in India), so you pay them directly for minutes and phone numbers. In the UAE we arrange your Maqsam number with you (Maqsam needs your trade licence), and in India you buy your Dialnexa number inside ScalePods once your KYC is approved. Your ScalePods plan sets how many leads, calls, agents and campaigns you can run.",
+        a: "Calls run on your own provider accounts (Vapi with Twilio, Vapi with Maqsam in the UAE, Saudi Arabia, Qatar, Kuwait, Bahrain or Oman, or Dialnexa in India), so you pay them directly for minutes and phone numbers. In the Gulf we arrange your Maqsam number with you (Maqsam needs your trade licence for that country), and in India you buy your Dialnexa number inside ScalePods once your KYC is approved. Your ScalePods plan sets how many leads, calls, agents and campaigns you can run.",
     },
     {
         q: "Can I change plans or cancel later?",

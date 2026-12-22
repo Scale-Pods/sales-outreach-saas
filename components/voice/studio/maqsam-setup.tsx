@@ -5,14 +5,14 @@ import { LifeBuoy, Send } from "lucide-react";
 import { Badge, Button, Callout, CopyField, Field, Input, Select, Textarea, toast } from "@/components/saas/ui";
 import { confirmDialog } from "@/components/platform/dialogs";
 import { useVoiceApi } from "@/lib/voice/vapi/client";
+import { GCC } from "@/lib/voice/stack";
 import { openHelp } from "@/components/support/open-help";
 import { ProviderHelp } from "./provider-help";
 
 type Saved = { phoneNumber?: string; sipServer?: string; sipPort?: number; protocol?: string; username?: string; inboundAddress?: string | null; apiVerified?: boolean };
 type Sent = { at: string; ref: string; company: string; city: string };
 
-const REQUEST_EMPTY = { company: "", licenceNumber: "", authority: "", contactName: "", contactPhone: "", contactEmail: "", city: "Dubai", cityOther: "", numberType: "any", direction: "both", notes: "" };
-const CITIES = ["Dubai", "Abu Dhabi", "Sharjah", "Other"];
+const REQUEST_EMPTY = { company: "", licenceNumber: "", authority: "", contactName: "", contactPhone: "", contactEmail: "", country: "AE", city: "Dubai", cityOther: "", numberType: "any", direction: "both", notes: "" };
 const NUMBER_TYPES = [
     { value: "any", label: "Any (we choose)" },
     { value: "landline", label: "Landline" },
@@ -27,7 +27,7 @@ const DIRECTIONS = [
 
 /**
  * Gets the workspace's Maqsam line into its Vapi account. The normal way is a request: the ScalePods team gets the
- * number from Maqsam (which needs the company's UAE trade licence) and connects it. Customers never enter SIP details.
+ * number from Maqsam (which needs the company's trade licence in that country) and connects it. Customers never enter SIP details.
  */
 export function MaqsamConnect() {
     const api = useVoiceApi();
@@ -38,6 +38,7 @@ export function MaqsamConnect() {
     const [formError, setFormError] = useState<string | null>(null);
     const setReq = (k: keyof typeof REQUEST_EMPTY) => (e: { target: { value: string } }) => setR((p) => ({ ...p, [k]: e.target.value }));
     const connected = api.twilioConnected;
+    const gcc = GCC.find((g) => g.value === r.country) ?? GCC[0];
 
     useEffect(() => {
         fetch("/api/voice/credentials", { cache: "no-store" })
@@ -119,7 +120,7 @@ export function MaqsamConnect() {
                     </div>
                     <p className="text-[13px] font-semibold text-fg">What happens now</p>
                     <ol className="list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-fg-2">
-                        <li>We e-mail you for a copy of your UAE trade licence (a PDF or a photo). Check your spam folder too. Maqsam needs it to verify your company.</li>
+                        <li>We e-mail you for a copy of your trade licence for the country you chose (a PDF or a photo). Check your spam folder too. Maqsam needs it to verify your company.</li>
                         <li>We get your number from Maqsam and ask them to switch on the line for Vapi.</li>
                         <li>We connect the number to your Vapi account ourselves. This card turns green on its own when it is done.</li>
                     </ol>
@@ -138,7 +139,7 @@ export function MaqsamConnect() {
                     <div className="space-y-1">
                         <p className="text-[13px] font-semibold text-fg">Get my Maqsam number</p>
                         <p className="text-[12.5px] leading-relaxed text-fg-2">
-                            Maqsam asks for your company&apos;s UAE trade licence before it gives out a number, and it has to switch on the line for Vapi. So we do this part for you. Fill this in once. We then e-mail you for a copy of the licence, get the number, and connect it to your Vapi account. You do not enter SIP details or share a Vapi password.
+                            Maqsam sells numbers in the UAE, Saudi Arabia, Qatar, Kuwait, Bahrain and Oman. It asks for your company&apos;s trade licence in that country before it gives out a number, and it has to switch on the line for Vapi. So we do this part for you. Fill this in once. We then e-mail you for a copy of the licence, get the number, and connect it to your Vapi account. You do not enter SIP details or share a Vapi password.
                         </p>
                     </div>
                     <div className="grid gap-3 sm:grid-cols-2">
@@ -148,24 +149,27 @@ export function MaqsamConnect() {
                         <Field label="Trade licence number" required>
                             <Input value={r.licenceNumber} onChange={setReq("licenceNumber")} maxLength={60} />
                         </Field>
-                        <Field label="Issued by" required hint="For example Dubai Economy and Tourism, or your free zone">
+                        <Field label="Issued by" required hint={`For example ${gcc.authority}`}>
                             <Input value={r.authority} onChange={setReq("authority")} maxLength={80} />
                         </Field>
                         <Field label="Contact person" required hint="Maqsam may need to reach them">
                             <Input value={r.contactName} onChange={setReq("contactName")} maxLength={80} autoComplete="name" />
                         </Field>
                         <Field label="Contact phone" required hint="With the country code">
-                            <Input value={r.contactPhone} onChange={setReq("contactPhone")} placeholder="+971501234567" inputMode="tel" autoComplete="tel" />
+                            <Input value={r.contactPhone} onChange={setReq("contactPhone")} placeholder={gcc.example} inputMode="tel" autoComplete="tel" />
                         </Field>
                         <Field label="Contact e-mail" required hint="We write to this address for your licence and updates">
                             <Input type="email" value={r.contactEmail} onChange={setReq("contactEmail")} maxLength={120} autoComplete="email" />
                         </Field>
+                        <Field label="Country for the number" required>
+                            <Select value={r.country} onChange={(e) => setR((p) => ({ ...p, country: e.target.value, city: GCC.find((g) => g.value === e.target.value)?.cities[0] ?? "Other", cityOther: "" }))} options={GCC.map((g) => ({ value: g.value, label: g.label }))} aria-label="Country" />
+                        </Field>
                         <Field label="City for the number">
-                            <Select value={r.city} onChange={setReq("city")} options={CITIES} aria-label="City" />
+                            <Select value={r.city} onChange={setReq("city")} options={[...gcc.cities, "Other"]} aria-label="City" />
                         </Field>
                         {r.city === "Other" && (
-                            <Field label="Which city or emirate?" required>
-                                <Input value={r.cityOther} onChange={setReq("cityOther")} maxLength={60} placeholder="For example Ras Al Khaimah" />
+                            <Field label="Which city?" required>
+                                <Input value={r.cityOther} onChange={setReq("cityOther")} maxLength={60} placeholder="Another city in this country" />
                             </Field>
                         )}
                         <Field label="Number type">

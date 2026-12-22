@@ -1,6 +1,6 @@
 /**
- * Maqsam (UAE) numbers are not something a customer can set up alone: Maqsam asks for the company's
- * UAE trade licence (KYC) and has to switch on a SIP trunk. So the customer sends a request here and
+ * Maqsam (GCC: UAE, Saudi Arabia, Qatar, Kuwait, Bahrain, Oman) numbers are not something a customer can set up alone: Maqsam asks for the company's
+ * trade licence in that country (KYC) and has to switch on a SIP trunk. So the customer sends a request here and
  * the ScalePods team gets the number from Maqsam and connects it to the customer's Vapi account
  * (Developer admin → workspace → Voice → Maqsam line), using the Vapi key the customer already connected.
  * The customer never shares a Vapi password and never types SIP details.
@@ -10,15 +10,16 @@
  */
 import { HttpError } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
+import { GCC } from "@/lib/voice/stack";
 
 export const MAQSAM_REQUEST_KEY = "voice.maqsam_request";
 
-export const MAQSAM_CITIES = ["Dubai", "Abu Dhabi", "Sharjah", "Other emirate"] as const;
 export const MAQSAM_NUMBER_TYPES = ["landline", "mobile", "toll-free", "any"] as const;
 export const MAQSAM_DIRECTIONS = ["outbound", "inbound", "both"] as const;
 
 export type MaqsamRequestInput = {
     company: string;
+    country: string;
     licenceNumber: string;
     authority: string;
     contactName: string;
@@ -31,7 +32,7 @@ export type MaqsamRequestInput = {
 };
 
 /** What is kept on the workspace once the request is sent (no licence details: those are in the ticket). */
-export type MaqsamRequestRecord = { at: string; ticket: number; ref: string; company: string; city: string; numberType: string; direction: string };
+export type MaqsamRequestRecord = { at: string; ticket: number; ref: string; company: string; country?: string; city: string; numberType: string; direction: string };
 
 const text = (v: unknown, what: string, min: number, max: number) => {
     const s = String(v ?? "").replace(/\s+/g, " ").trim();
@@ -45,6 +46,7 @@ const oneOf = <T extends string>(v: unknown, list: readonly T[], what: string): 
 };
 
 export function parseMaqsamRequest(b: any): MaqsamRequestInput {
+    const country = oneOf(b?.country ?? "AE", GCC.map((g) => g.value), "the country for the number");
     const licenceNumber = text(b?.licenceNumber, "your trade licence number", 3, 60);
     if (!/^[A-Za-z0-9][A-Za-z0-9 ./_-]{1,58}[A-Za-z0-9]$/.test(licenceNumber)) throw new HttpError(400, "The trade licence number can only have letters, digits, spaces and . / - _");
     const contactPhone = String(b?.contactPhone ?? "").replace(/[\s()-]/g, "");
@@ -52,13 +54,14 @@ export function parseMaqsamRequest(b: any): MaqsamRequestInput {
     const contactEmail = String(b?.contactEmail ?? "").trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contactEmail) || contactEmail.length > 120) throw new HttpError(400, "Enter the e-mail address we should write to.");
     return {
+        country,
         company: text(b?.company, "your company's legal name", 2, 120),
         licenceNumber,
-        authority: text(b?.authority, "the authority that issued the licence (for example Dubai Economy and Tourism, or your free zone)", 2, 80),
+        authority: text(b?.authority, "the authority that issued the licence", 2, 80),
         contactName: text(b?.contactName, "the name of the person Maqsam can contact", 2, 80),
         contactPhone,
         contactEmail,
-        city: text(b?.city, "the city or emirate for the number", 2, 60),
+        city: text(b?.city, "the city for the number", 2, 60),
         numberType: oneOf(b?.numberType, MAQSAM_NUMBER_TYPES, "a number type"),
         direction: oneOf(b?.direction, MAQSAM_DIRECTIONS, "outbound, inbound or both"),
         notes: String(b?.notes ?? "").trim().slice(0, 500),
@@ -68,8 +71,9 @@ export function parseMaqsamRequest(b: any): MaqsamRequestInput {
 /** The ticket text the team works from. Nothing secret goes in it. */
 export function maqsamRequestMessage(i: MaqsamRequestInput, workspace: { id: string }) {
     return [
-        "Maqsam number request (UAE)",
+        `Maqsam number request (${GCC.find((g) => g.value === i.country)?.label ?? i.country})`,
         "",
+        `Country: ${GCC.find((g) => g.value === i.country)?.label ?? i.country}`,
         `Company: ${i.company}`,
         `Trade licence number: ${i.licenceNumber}`,
         `Issued by: ${i.authority}`,
@@ -81,7 +85,7 @@ export function maqsamRequestMessage(i: MaqsamRequestInput, workspace: { id: str
         i.notes ? `Notes: ${i.notes}` : "",
         "",
         "What the team does:",
-        "1. E-mail the customer (address above) and ask for a copy of the UAE trade licence (PDF or photo). Maqsam needs it for KYC.",
+        "1. E-mail the customer (address above) and ask for a copy of the trade licence for that country (PDF or photo). Maqsam needs it for KYC.",
         "2. Get the number from Maqsam, and ask Maqsam to turn on a SIP trunk to Vapi.",
         `3. Connect the number to the customer's Vapi account: Developer admin → workspace ${workspace.id} → Voice → Maqsam line. Ask the customer by e-mail for what you need for their Vapi account (never in a ticket); if their Vapi key is already saved in the workspace, use that.`,
         "4. Tell the customer the number is ready. Their setup guide continues by itself.",

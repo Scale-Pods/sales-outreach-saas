@@ -454,7 +454,7 @@ const studioStep = (s: Omit<Step, "phase" | "href" | "hash" | "nav">): Step => (
 
 const MAQSAM_HELP = {
     title: "Questions about the Maqsam number?",
-    body: "Maqsam asks for your UAE trade licence and has to switch on the line for Vapi, so our team does this with you. Ask here if you are unsure what to send, or if something changed.",
+    body: "Maqsam asks for your trade licence (from the UAE, Saudi Arabia, Qatar, Kuwait, Bahrain or Oman) and has to switch on the line for Vapi, so our team does this with you. Ask here if you are unsure what to send, or if something changed.",
     subject: "Maqsam setup: question about my number",
     category: "phone_numbers",
     message: "Setup: Maqsam + Vapi\nWhat do you need to know or change? (please do not write passwords or API keys here):",
@@ -465,7 +465,7 @@ const MAQSAM_REQUEST_STEPS: Step[] = [
         id: "maqsam-request",
         title: "3. Ask for your Maqsam number",
         lines: [
-            "In the UAE your number comes from Maqsam. Maqsam asks for your company's UAE trade licence (KYC) and has to switch on the line for Vapi, so we do this part for you.",
+            "In the Gulf (UAE, Saudi Arabia, Qatar, Kuwait, Bahrain, Oman) your number comes from Maqsam. Maqsam asks for your company's trade licence from the country you want the number in (KYC) and has to switch on the line for Vapi, so we do this part for you.",
             "Fill in “Get my Maqsam number” on this page and send it. We e-mail you for a copy of your trade licence and for your Vapi details, get the number from Maqsam and connect it to your Vapi account ourselves. You never type SIP details. Never write a password or API key in a ticket; reply to our e-mail instead.",
         ],
         callout: { title: "Send it early", body: "Getting a number can take some time. Send the request now and carry on building and deploying your agent while we work on it. You do not need the number for that. Once we connect it, it shows up in your account and you can create your campaign." },

@@ -29,7 +29,7 @@ export function MaqsamLineCard({ id, request, connected, onChanged }: { id: stri
     };
 
     return (
-        <Card title="Maqsam line (UAE)" description="Connect the number Maqsam issued to this client's Vapi account." icon={PhoneCall} accent="#3B82F6">
+        <Card title="Maqsam line (Gulf)" description="Connect the number Maqsam issued to this client's Vapi account." icon={PhoneCall} accent="#3B82F6">
             <div className="space-y-4">
                 <div className="flex flex-wrap items-center gap-2">
                     <Badge tone={connected ? "green" : request ? "amber" : "slate"} dot>
@@ -43,7 +43,7 @@ export function MaqsamLineCard({ id, request, connected, onChanged }: { id: stri
                 </div>
                 {!connected && request && (
                     <Callout tone="blue">
-                        Steps: 1) e-mail the client for a copy of their UAE trade licence, 2) get the number and the SIP trunk to Vapi from Maqsam, 3) enter the details below. The licence and the SIP password are never stored in ScalePods tickets.
+                        Steps: 1) e-mail the client for a copy of their trade licence (the request names the country), 2) get the number and the SIP trunk to Vapi from Maqsam, 3) enter the details below. The licence and the SIP password are never stored in ScalePods tickets.
                     </Callout>
                 )}
                 {connected ? (

@@ -46,7 +46,7 @@ export const GUIDES = [
       "You are happy to own two vendor accounts, and want to grow the number of lines by buying them on Vapi.",
     ],
     notWorth: [
-      "You call mainly in the UAE: use the Maqsam setup, which gets you a UAE number.",
+      "You call mainly in the Gulf (UAE, Saudi Arabia, Qatar, Kuwait, Bahrain, Oman): use the Maqsam setup, which gets you a local number there.",
       "You call mainly in India and want rupee billing and Hindi voices from one vendor: look at Dialnexa.",
       "You do not want to deal with two bills, or with Twilio's document checks in some countries.",
     ],
@@ -101,10 +101,10 @@ export const GUIDES = [
   {
     file: "scalepods-guide-maqsam-vapi.pdf",
     name: "Vapi + Maqsam",
-    tagline: "AI voice agents on a UAE phone number",
-    recommended: "United Arab Emirates",
+    tagline: "AI voice agents on a Gulf (GCC) phone number",
+    recommended: "UAE, Saudi Arabia, Qatar, Kuwait, Bahrain and Oman",
     what: [
-      "<b>Vapi</b> runs your AI agent. <b>Maqsam</b> is a UAE telephony provider that gives you a local number, connected to Vapi over a SIP trunk. Maqsam asks for your company's <b>UAE trade licence</b> before it gives out a number and has to switch on the line for Vapi, and it offers no way for other apps to do either.",
+      "<b>Vapi</b> runs your AI agent. <b>Maqsam</b> is a Gulf telephony provider that gives you a local number in the UAE, Saudi Arabia, Qatar, Kuwait, Bahrain or Oman, connected to Vapi over a SIP trunk. Maqsam asks for your company's <b>trade licence from the country of the number</b> before it gives out a number and has to switch on the line for Vapi, and it offers no way for other apps to do either.",
       "So <b>ScalePods arranges the number for you</b>: you send one request, and our team gets the number from Maqsam and connects it to your own Vapi account. We take your Vapi details by e-mail, never in a ticket, and never ask for passwords.",
     ],
     steps: [
@@ -121,14 +121,14 @@ export const GUIDES = [
     ],
     charges: true,
     worth: [
-      "Your business is in the UAE and you want a local UAE number on your calls.",
-      "You have a UAE trade licence ready.",
+      "Your business is in the UAE, Saudi Arabia, Qatar, Kuwait, Bahrain or Oman and you want a local number there on your calls.",
+      "You have a trade licence from that country ready.",
       "You prefer that ScalePods staff handle the Maqsam and Vapi connection for you.",
     ],
     notWorth: [
       "You do not want a $300 minimum commitment plus $50 for each number.",
       "You need a number today: the time depends on Maqsam's checks, so send the request early.",
-      "You have no UAE trade licence: Maqsam will not issue a number without it.",
+      "You have no trade licence in the country of the number: Maqsam will not issue a number without it.",
       "You call only in other countries: Vapi + Twilio, or Dialnexa for India, is simpler.",
     ],
     limits: "Calls at the same time follow the lines you have on Vapi (everyone starts at 4, up to 50 in ScalePods).",

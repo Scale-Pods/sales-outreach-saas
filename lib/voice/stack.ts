@@ -2,14 +2,14 @@
  * Which calling stack a workspace uses (client + server safe). The country gives a RECOMMENDATION, and the
  * customer chooses: any country can use any setup.
  *   US / UK / elsewhere → recommended: Twilio numbers + Vapi agents
- *   UAE                 → recommended: Maqsam numbers (SIP trunk) + Vapi agents
+ *   GCC (UAE, Saudi Arabia, Qatar, Kuwait, Bahrain, Oman) → recommended: Maqsam numbers (SIP trunk) + Vapi agents
  *   India               → recommended: Dialnexa for both the agent and the number
  */
 export type VoiceStack = "twilio_vapi" | "maqsam_vapi" | "dialnexa";
 
 export const STACKS: Record<VoiceStack, { name: string; voice: string; telephony: string; why: string }> = {
     twilio_vapi: { name: "Vapi + Twilio", voice: "Vapi", telephony: "Twilio", why: "Twilio sells numbers in the US, UK and most countries, and Vapi runs the AI agent on them." },
-    maqsam_vapi: { name: "Vapi + Maqsam", voice: "Vapi", telephony: "Maqsam", why: "Maqsam is a UAE telephony provider with local numbers. Its line connects to your Vapi agent over SIP." },
+    maqsam_vapi: { name: "Vapi + Maqsam", voice: "Vapi", telephony: "Maqsam", why: "Maqsam is a Gulf (GCC) telephony provider with local numbers in the UAE, Saudi Arabia, Qatar, Kuwait, Bahrain and Oman. Its line connects to your Vapi agent over SIP." },
     dialnexa: { name: "Dialnexa", voice: "Dialnexa", telephony: "Dialnexa", why: "Dialnexa provides Indian numbers and the AI agent in one account, billed in rupees." },
 };
 
@@ -17,6 +17,11 @@ export const MARKETS = [
     { value: "US", label: "United States" },
     { value: "GB", label: "United Kingdom" },
     { value: "AE", label: "United Arab Emirates" },
+    { value: "SA", label: "Saudi Arabia" },
+    { value: "QA", label: "Qatar" },
+    { value: "KW", label: "Kuwait" },
+    { value: "BH", label: "Bahrain" },
+    { value: "OM", label: "Oman" },
     { value: "IN", label: "India" },
     { value: "OTHER", label: "Another country" },
 ] as const;
@@ -50,7 +55,17 @@ export type VoiceProfile = {
 export const isStack = (v: unknown): v is VoiceStack => typeof v === "string" && v in STACKS;
 
 /** The setup we recommend for the country. It is only a suggestion. */
-export const stackFor = (market: string): VoiceStack => (market === "IN" ? "dialnexa" : market === "AE" ? "maqsam_vapi" : "twilio_vapi");
+/** Gulf Cooperation Council countries: Maqsam sells their numbers. */
+export const GCC = [
+    { value: "AE", label: "United Arab Emirates", cities: ["Dubai", "Abu Dhabi", "Sharjah"], authority: "Dubai Economy and Tourism, or your free zone", example: "+971501234567" },
+    { value: "SA", label: "Saudi Arabia", cities: ["Riyadh", "Jeddah", "Dammam"], authority: "the Ministry of Commerce", example: "+966501234567" },
+    { value: "QA", label: "Qatar", cities: ["Doha"], authority: "the Ministry of Commerce and Industry", example: "+97433123456" },
+    { value: "KW", label: "Kuwait", cities: ["Kuwait City"], authority: "the Ministry of Commerce and Industry", example: "+96550012345" },
+    { value: "BH", label: "Bahrain", cities: ["Manama"], authority: "the Ministry of Industry and Commerce", example: "+97335012345" },
+    { value: "OM", label: "Oman", cities: ["Muscat"], authority: "the Ministry of Commerce, Industry and Investment Promotion", example: "+96890123456" },
+] as const;
+export const GCC_CODES: string[] = GCC.map((g) => g.value);
+export const stackFor = (market: string): VoiceStack => (market === "IN" ? "dialnexa" : GCC_CODES.includes(market) ? "maqsam_vapi" : "twilio_vapi");
 
 /** Every field except the website is required. Returns the cleaned answers or a message to show. */
 export function parseProfile(b: Record<string, unknown>): { profile: VoiceProfile } | { error: string } {

@@ -13,7 +13,7 @@ if (!browser) throw new Error("Install Edge or Chrome to build the guides.");
 
 const rates = JSON.parse(readFileSync("lib/voice/maqsam/default-rates.json", "utf8"));
 const rate = (p) => rates.find((r) => r.prefix === p && r.type === "Outbound");
-const SHOW = [["971", "United Arab Emirates"], ["966", "Saudi Arabia"], ["965", "Kuwait"], ["974", "Qatar"], ["973", "Bahrain"], ["91", "India"], ["44", "United Kingdom"]];
+const SHOW = [["971", "United Arab Emirates"], ["966", "Saudi Arabia"], ["965", "Kuwait"], ["974", "Qatar"], ["973", "Bahrain"], ["968", "Oman"], ["91", "India"], ["44", "United Kingdom"]];
 
 const esc = (s) => String(s);
 const li = (a) => a.map((x) => `<li>${x}</li>`).join("");
