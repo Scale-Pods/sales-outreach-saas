@@ -2,7 +2,7 @@
 **/venv/
 **/*.sst
 **/*.meta
-# Dependencies (The big folders causing the 10k error)
+# Dependencies (The big folders causing the 10k error )
 node_modules/
 jspm_packages/
 venv/
