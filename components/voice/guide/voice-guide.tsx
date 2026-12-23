@@ -64,6 +64,8 @@ type Step = {
     skipTo?: string;
     /** Next goes to this step (instead of the next one) once the step is done */
     nextWhenDone?: string;
+    /** when the page reports the step's own press (guideDid), go to this step instead of the next one */
+    didTo?: string;
     modal?: boolean;
     /** do not move on by itself when the check passes */
     manualNext?: boolean;
@@ -75,7 +77,7 @@ const STUDIO = "/dashboard/voice/setup";
 
 /** The Google Sheet steps belong to Option B; the Excel step to Option A. The one not chosen is skipped everywhere. */
 const SHEET_STEPS = new Set(["leads-upload", "sheet-fill", "sheet-import", "sheet-results"]);
-const hiddenStep = (id: string, viaSheet: boolean) => (viaSheet ? id === "leads-fill" : SHEET_STEPS.has(id));
+const hiddenStep = (id: string, viaSheet: boolean) => (viaSheet ? id === "leads-fill" || id === "leads-add" : SHEET_STEPS.has(id));
 
 const TWILIO_STEPS: Step[] = [
     {
@@ -333,7 +335,7 @@ const TWILIO_STEPS: Step[] = [
         title: "12. Option A: upload an Excel or CSV file",
         lines: [
             "Press “Download template”, open it in Excel or Google Sheets and add one lead per row. Replace the example row. At least the phone number and first name; the other columns make the call more personal.",
-            "Drop the saved file onto “Drop your Excel (.xlsx) or CSV file here” (or click it), check that each column is matched, pick the country for numbers without +, then press Upload. We show how many leads were added and why any row was skipped.",
+            "Drop the saved file onto “Drop your Excel (.xlsx) or CSV file here” (or click it) and pick the country for numbers without +. The guide moves on by itself as soon as your file is loaded.",
             "Prefer the Google Sheet? Press Back and choose Option B.",
         ],
         callout: {
@@ -341,9 +343,25 @@ const TWILIO_STEPS: Step[] = [
             body: "Type numbers like +919876543210 or +14155550123. The template's phone column is set to Text so Excel keeps every digit; if you paste from another sheet and see 9.19E+11, paste again into the template. Google Sheets: File → Download → Excel (.xlsx).",
         },
         check: (l) => l.hasLeads,
-        checkLabel: "Leads uploaded",
+        checkLabel: "File chosen",
         manualNext: true,
         nextWhenDone: "launch",
+    },
+    {
+        id: "leads-add",
+        phase: "Launch",
+        href: "/dashboard/voice/campaigns",
+        nav: "/dashboard/voice/campaigns",
+        title: "12b. Check the columns and add the leads",
+        lines: [
+            "Check that each of your columns is matched to the right field (we guess them from the column names). Phone is required.",
+            "Press the blue “Add leads” button. We show how many leads were added and why any row was skipped.",
+        ],
+        check: (l) => l.hasLeads,
+        checkLabel: "Leads added",
+        manualNext: true,
+        nextWhenDone: "launch",
+        didTo: "launch",
     },
     {
         id: "leads-upload",
@@ -830,10 +848,13 @@ function Coach({
     goRef.current = go;
     useEffect(() => {
         const did = (e: Event) => {
-            if ((e as CustomEvent).detail === step.id) goRef.current(idx + 1);
+            if ((e as CustomEvent).detail !== step.id) return;
+            const to = step.didTo ? steps.findIndex((x) => x.id === step.didTo) : -1;
+            goRef.current(to > idx ? to : idx + 1);
         };
         window.addEventListener("sp:guide-did", did);
         return () => window.removeEventListener("sp:guide-did", did);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [step.id, idx]);
     const finish = (status: "done" | "skipped") => {
         setState({ ...state, active: false });

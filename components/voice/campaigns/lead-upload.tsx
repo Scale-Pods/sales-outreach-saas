@@ -187,6 +187,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
             return toast("Could not read that file", { description: (e as Error).message || "Save it again as .xlsx or .csv and retry.", tone: "error" });
         }
         setResult(null);
+        guideDid("leads-fill"); // the file is loaded: the guide moves on to matching the columns
     };
 
     /** Excel template: the phone column is formatted as Text, so +919876543210 stays exactly as typed. */
@@ -240,6 +241,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
             });
             setText("");
             setFileName("");
+            guideDid("leads-add"); // leads are in: the guide moves on to launching
         } catch (e) {
             toast("Upload failed", { description: (e as Error).message, tone: "error" });
         } finally {
@@ -355,7 +357,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
             )}
 
             {header.length > 0 && (
-                <div className="space-y-3">
+                <div className="space-y-3" data-guide="leads-add">
                     <p className="text-[13px] font-semibold text-fg">3 · Match your columns ({body.length} rows found)</p>
                     <div className="glass-inset overflow-x-auto rounded-xl">
                         <table className="w-full min-w-[560px] text-left text-[12.5px]">
