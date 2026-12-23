@@ -249,8 +249,9 @@ const RETRY_OK = ["failed", "no_answer", "busy"];
 function LeadCalls({ lead, campaignId, onChanged }: { lead: LeadRow; campaignId?: string; onChanged?: () => void }) {
     const [retrying, setRetrying] = useState(false);
     // one retry per lead, for the latest call that did not connect
-    const last = [...lead.calls].sort((a, b) => b.call_no - a.call_no)[0];
-    const canRetry = !!campaignId && !!last && RETRY_OK.includes(last.status) && !lead.retried && !lead.voice_stop_reason;
+    // (later calls still waiting for their day do not matter: it is the latest call that did not connect)
+    const last = [...lead.calls].filter((x) => RETRY_OK.includes(x.status)).sort((a, b) => b.call_no - a.call_no)[0];
+    const canRetry = !!campaignId && !!last && !lead.calls.some((x) => LIVE.includes(x.status)) && !lead.retried && !lead.voice_stop_reason;
     const retry = async () => {
         setRetrying(true);
         try {
