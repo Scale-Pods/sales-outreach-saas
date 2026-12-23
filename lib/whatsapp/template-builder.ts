@@ -115,3 +115,55 @@ export async function submitBuiltTemplate(input: { wabaId: string; token: string
         throw new HttpError(400, `Meta didn't accept the template: ${e instanceof MetaApiError ? e.message : "unknown error"}`);
     }
 }
+
+/** Builds the POST /{template_id} body for editing an existing Meta template. Name & language are immutable. */
+export function buildEditTemplatePayload(input: { draft: TemplateDraft; allowCategoryChange: boolean }) {
+    const components = buildComponents(input.draft);
+    return {
+        components,
+        ...(input.allowCategoryChange ? { category: input.draft.category } : {}),
+    };
+}
+
+/** Translates Meta template-edit refusal errors into plain English. */
+export function formatMetaEditError(status: number, message: string): string {
+    const m = String(message || "");
+    if (status === 429 || /edit.*limit|quota|too many|24 hour|once per|10 times|30 day/i.test(m)) {
+        return `Meta refused the edit because of its edit limit: approved templates can be edited once per 24 hours and 10 times per 30 days. (${m || `HTTP ${status}`})`;
+    }
+    if (/category/i.test(m)) {
+        return `Meta does not allow changing the category on an approved template. (${m})`;
+    }
+    if (/pending|in review/i.test(m)) {
+        return `This template is already in review at Meta and cannot be edited right now. (${m})`;
+    }
+    return `Meta didn't accept the edit: ${m || `HTTP ${status}`}`;
+}
+
+/** Edits an existing REJECTED or APPROVED template via POST /{meta_template_id}. */
+export async function editBuiltTemplate(input: { metaId: string; token: string; draft: TemplateDraft; currentStatus: string }) {
+    const statusUpper = String(input.currentStatus || "").toUpperCase();
+    if (statusUpper !== "APPROVED" && statusUpper !== "REJECTED") {
+        throw new HttpError(409, "Only approved or rejected templates can be edited.");
+    }
+    const errors = checkTemplate(input.draft).filter((i) => i.level === "error");
+    if (errors.length) throw new HttpError(400, errors[0].message);
+    const allowCategoryChange = statusUpper === "REJECTED";
+    const body = buildEditTemplatePayload({ draft: input.draft, allowCategoryChange });
+    try {
+        await graph(`${encodeURIComponent(input.metaId)}`, input.token, {
+            method: "POST",
+            body,
+        });
+        return {
+            components: body.components,
+            metaId: input.metaId,
+            status: "PENDING" as const,
+            category: allowCategoryChange ? input.draft.category : input.draft.category,
+        };
+    } catch (e) {
+        const status = e instanceof MetaApiError ? e.status : 400;
+        const msg = e instanceof MetaApiError ? e.message : "unknown error";
+        throw new HttpError(status === 429 ? 429 : 400, formatMetaEditError(status, msg));
+    }
+}

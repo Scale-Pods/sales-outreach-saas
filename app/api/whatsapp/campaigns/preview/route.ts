@@ -32,8 +32,8 @@ export const POST = handle(async (req) => {
     if (!parsed.success) throw new HttpError(400, "Choose a template first.");
     const b = parsed.data;
 
-    const [tpl] = await db.get<{ body_text: string | null }[]>(
-        `whatsapp_templates?workspace_id=${eq(s.workspaceId)}&name=${eq(b.template)}&language=${eq(b.language)}&select=body_text&limit=1`,
+    const [tpl] = await db.get<{ body_text: string | null; header_format?: string | null; components?: Record<string, unknown>[] | null }[]>(
+        `whatsapp_templates?workspace_id=${eq(s.workspaceId)}&name=${eq(b.template)}&language=${eq(b.language)}&select=body_text,header_format,components&limit=1`,
     );
     if (!tpl?.body_text) throw new HttpError(404, "That template's text isn't saved here yet. Check its status on the WhatsApp settings page.");
 
@@ -57,5 +57,13 @@ export const POST = handle(async (req) => {
             ...(out.ok ? { values: out.values, text: fillTemplate(tpl.body_text, out.values) } : { error: out.error }),
         });
     }
-    return { previews };
+    return {
+        previews,
+        template: {
+            name: b.template,
+            language: b.language,
+            header_format: tpl.header_format ?? null,
+            components: tpl.components ?? null,
+        },
+    };
 });
