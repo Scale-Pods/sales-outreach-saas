@@ -101,6 +101,21 @@ async function walletInr(workspaceId: string, key: string): Promise<number | nul
     return balance;
 }
 
+/** E-mails the team when a call could not be placed (same reason for the same workspace: once per 15 minutes). */
+async function reportDialFailure(d: DueCall, provider: string, status: number, reason: string) {
+    try {
+        const ws = await db.get<{ name?: string }[]>(`workspaces?id=${eq(d.workspace_id)}&select=name&limit=1`).catch(() => []);
+        const camp = d.campaign_id ? await db.get<{ name?: string }[]>(`campaigns?id=${eq(d.campaign_id)}&select=name&limit=1`).catch(() => []) : [];
+        const text = reason.slice(0, 500);
+        await reportEngineError(
+            `Call failed · ${provider} · ${ws?.[0]?.name ?? d.workspace_id} · ${text.slice(0, 60)}`,
+            new Error(`Workspace: ${ws?.[0]?.name ?? "—"} (${d.workspace_id})\nCampaign: ${camp?.[0]?.name ?? "—"}\nProvider: ${provider}\nCall number: ${d.call_no}\nAgent: ${d.assistant_id}\nPhone number id: ${d.phone_number_id || "—"}\nHTTP status: ${status || "network"}\n\n${text}`),
+        );
+    } catch {
+        /* never break the scheduler */
+    }
+}
+
 export async function placeDialnexa(d: DueCall): Promise<boolean> {
     const key = await dialnexaKey(d.workspace_id);
     const balance = key ? await walletInr(d.workspace_id, key) : null;
@@ -130,7 +145,10 @@ export async function placeDialnexa(d: DueCall): Promise<boolean> {
         const paused = await db.update<unknown[]>(`campaigns?workspace_id=${eq(d.workspace_id)}&voice_enabled=is.true&status=eq.active`, { status: "paused" }).catch(() => []);
         if (paused?.length) await logRun({ workspace_id: d.workspace_id, workflow: "scheduler", event: "wallet_low", status: "error", summary: "Campaigns paused: Dialnexa says the balance is too low. Add balance in Dialnexa, then resume your campaigns.", details: { provider: "dialnexa" } });
     }
-    await db.rpc("voice_fail_dial", { p_attempt_id: d.attempt_id, p_error: `Dialnexa ${r.status || "network"}: ${r.reason.slice(0, 900)}`, p_requeue: r.status === 429 || tooMany || noMoney });
+    const requeue = r.status === 429 || tooMany || noMoney;
+    await db.rpc("voice_fail_dial", { p_attempt_id: d.attempt_id, p_error: `Dialnexa ${r.status || "network"}: ${r.reason.slice(0, 900)}`, p_requeue: requeue });
+    // a call that really failed (or a wallet that ran out) is e-mailed to the team straight away
+    if (!requeue || noMoney) await reportDialFailure(d, "Dialnexa", r.status, r.reason);
     await logRun({ workspace_id: d.workspace_id, workflow: "scheduler", event: "dial_failed", status: "error", attempt_id: d.attempt_id, campaign_id: d.campaign_id, summary: `Dialnexa ${r.status || "network"}: ${r.reason.slice(0, 300)}`, details: { call_no: d.call_no, phone: d.customer_phone, http_status: r.status || null } });
     return false;
 }
@@ -164,12 +182,14 @@ async function placeCall(d: DueCall): Promise<boolean> {
     }
 
     const reason = (body && (body.message || body.error)) || r.error || r.body || "unknown";
+    // network errors, rate limits, a full set of lines and Vapi outages are retried; other errors fail the attempt
+    const retry = !r.status || r.status === 429 || r.status >= 500 || isConcurrencyBlock(body, reason);
     await db.rpc("voice_fail_dial", {
         p_attempt_id: d.attempt_id,
         p_error: `Vapi ${r.status || "network"}: ${String(JSON.stringify(reason)).slice(0, 900)}`,
-        // network errors, rate limits, a full set of lines and Vapi outages are retried; other errors fail the attempt
-        p_requeue: !r.status || r.status === 429 || r.status >= 500 || isConcurrencyBlock(body, reason),
+        p_requeue: retry,
     });
+    if (!retry) await reportDialFailure(d, sip ? "Vapi + Maqsam" : "Vapi + Twilio", r.status, String(typeof reason === "string" ? reason : JSON.stringify(reason)));
     await logRun({
         workspace_id: d.workspace_id,
         workflow: "scheduler",

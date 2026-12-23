@@ -63,6 +63,12 @@ export const GET = handle(async (req, ctx: Ctx) => {
         db.count(`voice_campaign_lead_status?${filter}&select=campaign_lead_id`),
         db.count(`campaign_leads?campaign_id=${eq(id)}`),
     ]);
+    // leads whose one manual retry is already used
+    const ids = leads.map((l) => l.campaign_lead_id).filter((v) => /^[0-9a-f-]{36}$/i.test(String(v)));
+    const retried = new Set<string>(
+        ids.length ? (await db.get<{ resource_id: string }[]>(`audit_logs?workspace_id=${eq(s.workspaceId)}&action=eq.voice.lead_retry&resource_id=in.(${ids.join(",")})&select=resource_id&limit=500`).catch(() => [])).map((r) => r.resource_id) : [],
+    );
+    for (const l of leads) l.retried = retried.has(l.campaign_lead_id);
     return {
         campaign: {
             id: c.id,

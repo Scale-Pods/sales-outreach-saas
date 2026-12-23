@@ -2,7 +2,7 @@
 
 import { Fragment, useState } from "react";
 import { ChevronDown, ChevronRight, Search, Users, X } from "lucide-react";
-import { Badge, Button, Card, Input, Select, fmtDate } from "@/components/saas/ui";
+import { Badge, Button, Card, Input, Select, fmtDate, toast } from "@/components/saas/ui";
 import { DateRangePicker, setDateRange } from "@/components/ui/date-range-picker";
 import { Pager } from "@/components/ui/pager";
 
@@ -41,6 +41,8 @@ export type LeadRow = {
     call_reply_duration_seconds: number | null;
     next_call_at: string | null;
     calls: CallRow[];
+    /** the one manual retry of this lead is used */
+    retried?: boolean;
 };
 
 export const STATUS_TONE: Record<string, "green" | "amber" | "red" | "slate" | "blue" | "violet" | "teal"> = {
@@ -106,7 +108,7 @@ const COLUMNS = ["Lead", "Phone", "Calls", "Lead status", "Sentiment", "Contacte
 
 /** The campaign's leads: filters, a table (cards on narrower screens) and pages. Filtering happens on the server. */
 export function CampaignLeads({
-    leads, matching, total, active, filters, onFilters, loading,
+    leads, matching, total, active, filters, onFilters, loading, campaignId, onChanged,
 }: {
     leads: LeadRow[];
     matching: number;
@@ -115,6 +117,8 @@ export function CampaignLeads({
     filters: LeadFilters;
     onFilters: (f: LeadFilters) => void;
     loading: boolean;
+    campaignId?: string;
+    onChanged?: () => void;
 }) {
     const [open, setOpen] = useState<string | null>(null);
     const set = (p: Partial<LeadFilters>) => onFilters({ ...filters, page: 0, ...p });
@@ -189,7 +193,7 @@ export function CampaignLeads({
                                                     {isOpen && (
                                                         <tr>
                                                             <td colSpan={COLUMNS.length} className="px-3 pb-3">
-                                                                <LeadCalls lead={l} />
+                                                                <LeadCalls lead={l} campaignId={campaignId} onChanged={onChanged} />
                                                             </td>
                                                         </tr>
                                                     )}
@@ -224,7 +228,7 @@ export function CampaignLeads({
                                             </button>
                                             {isOpen && (
                                                 <div className="px-2 pb-2">
-                                                    <LeadCalls lead={l} />
+                                                    <LeadCalls lead={l} campaignId={campaignId} onChanged={onChanged} />
                                                 </div>
                                             )}
                                         </li>
@@ -240,7 +244,27 @@ export function CampaignLeads({
     );
 }
 
-function LeadCalls({ lead }: { lead: LeadRow }) {
+const RETRY_OK = ["failed", "no_answer", "busy"];
+
+function LeadCalls({ lead, campaignId, onChanged }: { lead: LeadRow; campaignId?: string; onChanged?: () => void }) {
+    const [retrying, setRetrying] = useState(false);
+    // one retry per lead, for the latest call that did not connect
+    const last = [...lead.calls].sort((a, b) => b.call_no - a.call_no)[0];
+    const canRetry = !!campaignId && !!last && RETRY_OK.includes(last.status) && !lead.retried && !lead.voice_stop_reason;
+    const retry = async () => {
+        setRetrying(true);
+        try {
+            const r = await fetch(`/api/voice/campaigns/${campaignId}/leads/${lead.campaign_lead_id}/retry`, { method: "POST" });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || `Could not retry (${r.status})`);
+            toast("Retry queued", { description: d.waiting });
+            onChanged?.();
+        } catch (e) {
+            toast("Could not retry the call", { description: (e as Error).message, tone: "error" });
+        } finally {
+            setRetrying(false);
+        }
+    };
     return (
         <div className="glass-inset space-y-3 rounded-xl p-3 sm:p-4">
             <div className="flex flex-wrap gap-x-6 gap-y-1 break-all text-[12px] text-fg-2">
@@ -264,6 +288,13 @@ function LeadCalls({ lead }: { lead: LeadRow }) {
                     </div>
                     {x.note && <p className="mt-2 whitespace-pre-line text-[12.5px] leading-relaxed text-fg-2">{x.note}</p>}
                     {x.error && <p className="mt-1 break-words text-[12px]" style={{ color: "rgb(var(--danger))" }}>{x.error}</p>}
+                    {last && x.call_no === last.call_no && RETRY_OK.includes(x.status) && (
+                        canRetry ? (
+                            <Button size="sm" variant="secondary" className="mt-2" loading={retrying} onClick={retry}>Retry this call now</Button>
+                        ) : lead.retried ? (
+                            <p className="mt-2 text-[11.5px] text-fg-3">Retried once. A call can be retried one time per lead.</p>
+                        ) : null
+                    )}
                     {x.call_id && (x.recording_url || x.status === "completed") && <audio controls preload="none" src={`/api/voice/recordings/${x.call_id}`} className="mt-2 h-9 w-full max-w-md" />}
                 </div>
             ))}

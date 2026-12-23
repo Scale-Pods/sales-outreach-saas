@@ -476,12 +476,17 @@ export async function placeDialnexaCall(key: string, o: { agentId: string; phone
     // Dialnexa checks the number is one of the agent's outbound numbers before it dials, so nothing rang yet.
     // A campaign can name an agent and a number that were never linked: link them, then place the call once more.
     if (r.status === 400 && o.phoneNumberId && /not an outbound number/i.test(dialnexaMessage(r))) {
+        // the agent itself may be gone from Dialnexa (deleted there, or the app still holds an old id): linking can't help then
+        const agent = await dialnexaRequest(key, `/agents/${encodeURIComponent(o.agentId)}`).catch(() => null);
+        if (agent && agent.status === 404) return { ok: false, status: r.status, reason: `The agent ${o.agentId} no longer exists in your Dialnexa account (it was deleted there, or this campaign points at an old agent). In Agent studio open the agent and press Deploy again, then check the campaign uses it.` };
         try {
             // without "move": a number another agent uses is never taken away from it by a failed call
             await attachNumber(key, o.agentId, o.phoneNumberId, "outbound", false);
             r = await send();
-        } catch {
-            /* the original refusal is reported below */
+        } catch (e) {
+            // say why linking failed too, so the error (and its e-mail) points at the fix
+            const why = (e as Error).message;
+            return { ok: false, status: r.status, reason: `${dialnexaMessage(r)} Linking them automatically failed: ${why}. In Agent studio open this agent, choose the number in step 5 and deploy again, or pick a number that is not used by another agent.` };
         }
     }
     const call = unwrap(r.body);

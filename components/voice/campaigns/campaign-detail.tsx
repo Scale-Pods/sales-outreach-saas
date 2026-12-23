@@ -214,7 +214,7 @@ export function CampaignDetail({ id, limits, inboundAgents, onBack }: { id: stri
             <InboundCard campaignId={c.id} saved={c.inbound} agents={inboundAgents} onSaved={load} />
 
             <div id="sp-leads-list" className="scroll-mt-20" data-guide="watch">
-                <CampaignLeads leads={leads} matching={data.matching} total={total} active={active} filters={filters} onFilters={setFilters} loading={stale} />
+                <CampaignLeads leads={leads} matching={data.matching} total={total} active={active} filters={filters} onFilters={setFilters} loading={stale} campaignId={c.id} onChanged={load} />
             </div>
 
             <div className="flex justify-end">
