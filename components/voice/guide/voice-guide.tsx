@@ -852,8 +852,18 @@ function Coach({
             const to = step.didTo ? steps.findIndex((x) => x.id === step.didTo) : -1;
             goRef.current(to > idx ? to : idx + 1);
         };
+        const undid = (e: Event) => {
+            const d = (e as CustomEvent).detail as { from?: string; to?: string } | undefined;
+            if (d?.from !== step.id) return;
+            const to = steps.findIndex((x) => x.id === d.to);
+            if (to >= 0 && to < idx) goRef.current(to);
+        };
         window.addEventListener("sp:guide-did", did);
-        return () => window.removeEventListener("sp:guide-did", did);
+        window.addEventListener("sp:guide-undid", undid);
+        return () => {
+            window.removeEventListener("sp:guide-did", did);
+            window.removeEventListener("sp:guide-undid", undid);
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [step.id, idx]);
     const finish = (status: "done" | "skipped") => {

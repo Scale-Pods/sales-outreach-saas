@@ -21,6 +21,9 @@ export function setGuideStep(id: string | null) {
 /** A page tells the guide the customer just did what the step asked ("Open the sheet", "Add leads from the sheet"…), so it moves on by itself. */
 export const guideDid = (stepId: string) => window.dispatchEvent(new CustomEvent("sp:guide-did", { detail: stepId }));
 
+/** The customer undid what a step needed ("Choose another file"), so the guide goes back from step `from` to step `to`. */
+export const guideUndid = (from: string, to: string) => window.dispatchEvent(new CustomEvent("sp:guide-undid", { detail: { from, to } }));
+
 export function useGuideStep() {
     const [id, setId] = useState<string | null>(current);
     useEffect(() => {

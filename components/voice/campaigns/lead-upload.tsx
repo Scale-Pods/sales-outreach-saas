@@ -6,7 +6,7 @@ import { Badge, Button, Callout, Checkbox, Field, Input, Select, Textarea, toast
 import { ALIASES, normKey, parseCsv } from "@/lib/voice/campaigns/csv";
 import { LEAD_VARIABLES, isStandardLeadVar, leadVariables } from "@/lib/voice/agents/agent";
 import { SAMPLE_VALUES } from "@/lib/voice/agents/lead-columns";
-import { guideDid, useSetupFlags } from "@/lib/voice/setup/guide-bus";
+import { guideDid, guideUndid, useSetupFlags } from "@/lib/voice/setup/guide-bus";
 
 type Result = { added: number; alreadyInCampaign: number; replyTracked: number; invalid: { row: number; reason: string }[]; scheduledCalls: number; missingVariables?: Record<string, number> };
 
@@ -411,7 +411,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
                         </Callout>
                     )}
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                        <Button variant="ghost" onClick={() => (setText(""), setFileName(""))}>
+                        <Button variant="ghost" onClick={() => (setText(""), setFileName(""), guideUndid("leads-add", "leads-fill"))}>
                             Choose another file
                         </Button>
                         <Button variant="primary" icon={Upload} iconRight={ArrowRight} loading={busy} disabled={!body.length || !map.phone} onClick={upload}>
