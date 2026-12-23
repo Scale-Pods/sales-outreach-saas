@@ -187,7 +187,9 @@ export function CampaignDetail({ id, limits, inboundAgents, onBack }: { id: stri
                         campaignId={c.id}
                         assistantId={c.assistantId}
                         active={active}
-                        onDone={() => {
+                        onDone={(r) => {
+                            // nothing new was added (duplicates / skipped rows): keep the panel open so the reason stays on screen
+                            if (!r.added) return void load();
                             setShowUpload(false);
                             load();
                             // the new leads are in the list further down: bring it into view once the page has settled

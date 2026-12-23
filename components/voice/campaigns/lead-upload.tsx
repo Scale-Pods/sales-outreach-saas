@@ -236,9 +236,22 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
             if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
             setResult(data);
             onDone(data);
-            toast(`${data.added} lead${data.added === 1 ? "" : "s"} added`, {
-                description: active ? "Calls are scheduled — “Right away” calls start within seconds during calling hours." : "Press Launch to start calling.",
-            });
+            if (data.added > 0) {
+                toast(`${data.added} lead${data.added === 1 ? "" : "s"} added`, {
+                    description: [
+                        active ? "Calls are scheduled. “Right away” calls start within seconds during calling hours." : "Press Launch to start calling.",
+                        data.alreadyInCampaign > 0 ? `${data.alreadyInCampaign} already in this campaign.` : "",
+                        data.invalid?.length ? `${data.invalid.length} skipped (see below).` : "",
+                    ].filter(Boolean).join(" "),
+                });
+            } else {
+                toast("No new leads added", {
+                    tone: "error",
+                    description: data.alreadyInCampaign > 0
+                        ? `${data.alreadyInCampaign === 1 ? "This lead is" : `All ${data.alreadyInCampaign} leads are`} already in this campaign, so nothing was added. Leads are matched by e-mail, or by phone number when there is no e-mail.`
+                        : data.invalid?.length ? `${data.invalid.length} row${data.invalid.length === 1 ? " was" : "s were"} skipped. The reasons are shown below.` : "The file had no new leads.",
+                });
+            }
             setText("");
             setFileName("");
             guideDid("leads-add"); // leads are in: the guide moves on to launching
