@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bell, Bold, Check, CircleDot, Code, Italic, KeyRound, Megaphone, Play, Send, Strikethrough } from "lucide-react";
+import { Bell, Bold, Check, CircleDot, Code, Eye, Italic, KeyRound, Megaphone, Send, Strikethrough } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button, Callout, Card, Checkbox, Input, Select, Toggle, cx, toast } from "@/components/saas/ui";
 import { WaPreview, type WaPreviewProps } from "@/components/whatsapp/wa-preview";
@@ -50,6 +50,8 @@ import {
  */
 const ACCENT = "#10B981";
 const SUBMIT_TIMEOUT_MS = 60_000;
+/** bookkeeping that lead discovery stores on a lead, never something to put in a message */
+const SYSTEM_COLUMN = /^(preview_only|lead_gen_job_id|source_provider|enriched|enriched_by|enriched_at)$/;
 
 type MediaSample = Exclude<HeaderFormat, "TEXT">;
 
@@ -361,7 +363,13 @@ export function TemplateBuilder({
     const [touched, setTouched] = useState(false);
     const [columns, setColumns] = useState<Column[]>([]);
     const bodyRef = useRef<HTMLTextAreaElement>(null);
+    const topRef = useRef<HTMLDivElement>(null);
     const set = (p: Partial<State>) => setT((x) => ({ ...x, ...p }));
+    // the two steps differ a lot in height, so each opens at its top
+    const goTo = (next: 1 | 2) => {
+        setStep(next);
+        requestAnimationFrame(() => topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    };
 
     useEffect(() => {
         setT(editing ? fromExisting(editing) : blank());
@@ -372,7 +380,7 @@ export function TemplateBuilder({
     useEffect(() => {
         fetch("/api/whatsapp/lead-fields", { cache: "no-store" })
             .then((r) => (r.ok ? r.json() : null))
-            .then((j) => setColumns([...(j?.fields ?? []), ...(j?.custom ?? [])].filter((c) => c.count > 0).map((c) => ({ key: c.key, label: c.label }))))
+            .then((j) => setColumns([...(j?.fields ?? []), ...(j?.custom ?? [])].filter((c) => c.count > 0 && !SYSTEM_COLUMN.test(c.key)).map((c) => ({ key: c.key, label: c.label }))))
             .catch(() => undefined);
     }, []);
 
@@ -579,8 +587,10 @@ export function TemplateBuilder({
     ];
 
     const sampleRow = (key: string, name: string, value: string, onValue: (v: string) => void, bindKey: string) => (
-        <div key={key} className="grid gap-2 sm:grid-cols-[minmax(80px,120px)_minmax(0,1fr)_minmax(0,200px)] sm:items-start">
-            <p className="sp-input flex items-center truncate font-mono text-[12px] text-fg-3">{`{{${name}}}`}</p>
+        <div key={key} className="grid gap-2 sm:grid-cols-[150px_minmax(0,1fr)_minmax(0,200px)] sm:items-start">
+            <p className="sp-input flex items-center font-mono text-[12px] text-fg-3" title={`{{${name}}}`}>
+                <span className="truncate">{`{{${name}}}`}</span>
+            </p>
             <div className="min-w-0">
                 <Input value={value} maxLength={200} placeholder={`Enter content for {{${name}}}`} aria-label={`Sample for {{${name}}}`} style={value.trim() ? undefined : { borderColor: "rgb(239 68 68)" }} onChange={(e) => onValue(e.target.value)} />
                 {!value.trim() && <p className="mt-1 text-[11.5px] text-danger">Add sample text</p>}
@@ -608,7 +618,9 @@ export function TemplateBuilder({
                 ) : undefined
             }
         >
-            <Stepper step={step} submitting={busy === "submit"} />
+            <div ref={topRef} className="scroll-mt-20">
+                <Stepper step={step} submitting={busy === "submit"} />
+            </div>
             {isEditing && (
                 <div className="mb-4">
                     <Callout tone="amber" title="Meta's limits on edits">
@@ -701,7 +713,6 @@ export function TemplateBuilder({
                                         <SearchSelect label="Language" disabled={isEditing} value={t.language} options={LANGUAGES.map(([value, label]) => ({ value, label, hint: value }))} onChange={(language) => set({ language })} />
                                     </Labelled>
                                 </div>
-                                <IssueLines items={of("category")} />
                             </Section>
 
                             {auth ? (
@@ -820,7 +831,7 @@ export function TemplateBuilder({
                                                 <Button size="sm" variant="ghost" icon={Italic} onClick={() => insertAtCaret("_", "_")} title="Italic" aria-label="Italic" />
                                                 <Button size="sm" variant="ghost" icon={Strikethrough} onClick={() => insertAtCaret("~", "~")} title="Strikethrough" aria-label="Strikethrough" />
                                                 <Button size="sm" variant="ghost" icon={Code} onClick={() => insertAtCaret("```", "```")} title="Monospace" aria-label="Monospace" />
-                                                <VariableMenu columns={columns} onPick={addBodyVariable} />
+                                                <VariableMenu columns={columns} onPick={addBodyVariable} keepsFocus />
                                             </div>
                                             <IssueLines items={of("body")} />
                                         </div>
@@ -863,7 +874,7 @@ export function TemplateBuilder({
                                         ) : (
                                             <Labelled label="Footer" optional>
                                                 <CountedInput value={t.footer} max={LIMITS.footer} placeholder="Reply STOP to opt out" aria-label="Footer" onChange={(e) => set({ footer: e.target.value })} />
-                                                <IssueLines items={of("footer")} />
+                                                <IssueLines items={[...of("footer"), ...of("category")]} />
                                             </Labelled>
                                         )}
                                     </Section>
@@ -969,7 +980,7 @@ export function TemplateBuilder({
                 <div className="min-w-0 xl:sticky xl:top-4 xl:self-start">
                     <div className="mx-auto max-w-[380px]">
                         <p className="mb-2 flex items-center gap-1.5 text-[12.5px] font-semibold text-fg">
-                            <Play size={12} /> Template preview
+                            <Eye size={12} /> Template preview
                         </p>
                         <WaPreview {...preview} />
                         {step === 1 ? (
@@ -994,13 +1005,13 @@ export function TemplateBuilder({
                 {step === 1 ? (
                     <>
                         <Button onClick={() => (setT(blank()), setTouched(false))}>Discard</Button>
-                        <Button variant="primary" onClick={() => setStep(2)}>
+                        <Button variant="primary" onClick={() => goTo(2)}>
                             Next
                         </Button>
                     </>
                 ) : (
                     <>
-                        <Button disabled={busy !== ""} onClick={() => (isEditing ? onCancelEdit?.() : setStep(1))}>
+                        <Button disabled={busy !== ""} onClick={() => (isEditing ? onCancelEdit?.() : goTo(1))}>
                             {isEditing ? "Cancel" : "Previous"}
                         </Button>
                         <p className="order-last w-full min-w-0 text-[12px] text-fg-3 sm:order-none sm:w-auto sm:flex-1 sm:text-right">
