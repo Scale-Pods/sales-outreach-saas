@@ -560,3 +560,95 @@ export function parseGoogleSheetsExportUrl(rawUrl: string): {
     return { valid: false, error: 'Invalid URL format.' };
   }
 }
+
+/** Splits a full name into first name (first word) and last name (remaining words). */
+export function splitFullName(fullName: string | null | undefined): { first_name: string; last_name: string } {
+  const cleaned = String(fullName || '').trim().replace(/\s+/g, ' ');
+  if (!cleaned) return { first_name: '', last_name: '' };
+  const parts = cleaned.split(' ');
+  return {
+    first_name: parts[0] || '',
+    last_name: parts.slice(1).join(' '),
+  };
+}
+
+/** Recognizes secondary/tertiary phone column headers for multi-phone imports (Item 10). */
+export function detectPhoneSlot(header: string): 1 | 2 | 3 | 4 | 5 | null {
+  const h = String(header || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  if (/^(?:phone|mobile|whatsapp|tel|contact)(?:_?(?:1|primary|number))?$/.test(h) || /^primary_(?:phone|mobile|whatsapp|tel|contact)$/.test(h)) return 1;
+  if (/^(?:phone|mobile|whatsapp|tel|contact)_?(?:2|alt|secondary|backup)$/.test(h) || /^(?:alt|alternate|secondary|backup)_(?:phone|mobile|whatsapp|tel|contact)$/.test(h)) return 2;
+  if (/^(?:phone|mobile|whatsapp|tel|contact)_?3$/.test(h)) return 3;
+  if (/^(?:phone|mobile|whatsapp|tel|contact)_?4$/.test(h)) return 4;
+  if (/^(?:phone|mobile|whatsapp|tel|contact)_?5$/.test(h)) return 5;
+  return null;
+}
+
+/**
+ * Normalizes messy phone strings (spaces, dashes, brackets, dots, 00 prefix, trunk 0, extensions)
+ * into E.164 using `defaultCountryCode` when the country code is omitted.
+ */
+export function normalizeMessyPhone(
+  raw: string | null | undefined,
+  defaultCountryCode = '+91'
+): { ok: true; e164: string; assumedCountry: boolean } | { ok: false; reason: string } {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .replace(/\b(?:ext|extension|x)\.?\s*\d+$/i, '')
+    .replace(/^whatsapp:\s*/i, '')
+    .replace(/^tel:\s*/i, '')
+    .replace(/^00/, '+')
+    .replace(/[\s\-().\u00A0/]+/g, '')
+    .trim();
+
+  if (!cleaned) return { ok: false, reason: 'Empty phone number' };
+  if (/[^0-9+]/.test(cleaned)) return { ok: false, reason: 'Contains letters or unsupported symbols' };
+  if (cleaned.lastIndexOf('+') > 0) return { ok: false, reason: "Invalid '+' position" };
+
+  const ccDigits = String(defaultCountryCode || '').replace(/\D/g, '');
+  if (cleaned.startsWith('+')) {
+    const digits = cleaned.slice(1);
+    if (digits.length < 8) return { ok: false, reason: 'Too short (min 8 digits)' };
+    if (digits.length > 15) return { ok: false, reason: 'Too long (max 15 digits)' };
+    return { ok: true, e164: `+${digits}`, assumedCountry: false };
+  }
+
+  if (cleaned.length < 7) return { ok: false, reason: 'Too short' };
+  if (cleaned.length > 15) return { ok: false, reason: 'Too long (max 15 digits)' };
+
+  if (ccDigits && (cleaned.length === 10 || (cleaned.length === 11 && cleaned.startsWith('0')))) {
+    const full = `${ccDigits}${cleaned.replace(/^0+/, '')}`;
+    if (full.length >= 8 && full.length <= 15) {
+      return { ok: true, e164: `+${full}`, assumedCountry: true };
+    }
+  }
+  if (cleaned.length >= 11 && cleaned.length <= 15) {
+    return { ok: true, e164: `+${cleaned}`, assumedCountry: false };
+  }
+  if (ccDigits) {
+    const full = `${ccDigits}${cleaned.replace(/^0+/, '')}`;
+    if (full.length >= 8 && full.length <= 15) {
+      return { ok: true, e164: `+${full}`, assumedCountry: true };
+    }
+  }
+  return { ok: false, reason: 'Missing country code (e.g. +91 or +1)' };
+}
+
+/** Detects whether pasted lines start with a phone number or an email address. */
+export function detectPasteFirstColumn(text: string): 'phone' | 'email' | 'unknown' {
+  const lines = String(text || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 10);
+  let phoneHits = 0;
+  let emailHits = 0;
+  for (const line of lines) {
+    const first = (line.split(/[,\t;|]+/)[0] || '').trim();
+    if (!first) continue;
+    if (first.includes('@')) emailHits++;
+    else if (normalizeMessyPhone(first, '+91').ok) phoneHits++;
+  }
+  if (phoneHits > emailHits) return 'phone';
+  if (emailHits > phoneHits) return 'email';
+  return 'unknown';
+}

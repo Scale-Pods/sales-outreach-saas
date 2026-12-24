@@ -1,22 +1,79 @@
 import { handle } from "@/lib/platform/api";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { db, eq } from "@/lib/supabase/admin";
-import { LEAD_FIELDS } from "@/lib/whatsapp/variables";
+import { LEAD_FIELDS, leadValue } from "@/lib/whatsapp/variables";
 
 /**
- * GET → the values a campaign step can fill a template variable with: the built-in lead fields and the
- * columns that came in with lead uploads (leads.custom_fields), with how many leads have each and one
- * sample value. Read from the workspace's most recent 1,000 leads.
+ * GET ?campaign_id=<uuid> → built-in lead fields and uploaded custom columns with exact counts
+ * and one sample value. When `campaign_id` is passed and has enrolled leads, counts come from
+ * that campaign's leads; otherwise from the workspace's most recent 1,000 leads.
+ * Also attaches saved user-friendly custom column labels from workspace_settings.
  */
 export const dynamic = "force-dynamic";
 
-export const GET = handle(async () => {
+type LeadRow = {
+    first_name: string | null;
+    last_name: string | null;
+    company: string | null;
+    job_title: string | null;
+    email: string | null;
+    custom_fields: Record<string, unknown> | null;
+};
+
+const SELECT_COLS = "first_name,last_name,company,job_title,email,custom_fields";
+
+export const GET = handle(async (req) => {
     const s = await requireWhatsAppAccess();
-    const rows = await db
-        .get<{ custom_fields: Record<string, unknown> | null }[]>(
-            `leads?workspace_id=${eq(s.workspaceId)}&custom_fields=not.is.null&select=custom_fields&order=created_at.desc&limit=1000`,
+    const campaignId = new URL(req.url).searchParams.get("campaign_id")?.trim() || "";
+
+    let rows: LeadRow[] = [];
+    let scope: "campaign" | "workspace" = "workspace";
+
+    if (campaignId && /^[0-9a-f-]{36}$/i.test(campaignId)) {
+        const enrolled = await db
+            .get<{ lead_id: string }[]>(
+                `campaign_leads?campaign_id=${eq(campaignId)}&workspace_id=${eq(s.workspaceId)}&select=lead_id&limit=1000`,
+            )
+            .catch(() => []);
+        if (enrolled.length) {
+            const ids = [...new Set(enrolled.map((e) => e.lead_id).filter(Boolean))];
+            for (let i = 0; i < ids.length; i += 200) {
+                const chunk = ids.slice(i, i + 200);
+                const batch = await db
+                    .get<LeadRow[]>(`leads?workspace_id=${eq(s.workspaceId)}&id=in.(${chunk.map(encodeURIComponent).join(",")})&select=${SELECT_COLS}`)
+                    .catch(() => []);
+                rows.push(...batch);
+            }
+            if (rows.length) scope = "campaign";
+        }
+    }
+
+    if (!rows.length) {
+        rows = await db
+            .get<LeadRow[]>(`leads?workspace_id=${eq(s.workspaceId)}&select=${SELECT_COLS}&order=created_at.desc&limit=1000`)
+            .catch(() => []);
+    }
+
+    const [labelSetting] = await db
+        .get<{ value: Record<string, string> | null }[]>(
+            `workspace_settings?workspace_id=${eq(s.workspaceId)}&key=eq.whatsapp.column_labels&select=value&limit=1`,
         )
         .catch(() => []);
+    const labels: Record<string, string> = labelSetting?.value && typeof labelSetting.value === "object" ? labelSetting.value : {};
+
+    const fields = LEAD_FIELDS.map((f) => {
+        let count = 0;
+        let sample = "";
+        for (const r of rows) {
+            const v = leadValue(r, f.key).trim();
+            if (v) {
+                count++;
+                if (!sample) sample = v.slice(0, 60);
+            }
+        }
+        return { ...f, count, sample };
+    }).sort((a, b) => b.count - a.count);
+
     const seen = new Map<string, { count: number; sample: string }>();
     for (const r of rows) {
         for (const [k, v] of Object.entries(r.custom_fields || {})) {
@@ -28,8 +85,9 @@ export const GET = handle(async () => {
         }
     }
     const custom = [...seen.entries()]
-        .map(([key, v]) => ({ key, ...v }))
+        .map(([key, v]) => ({ key, label: labels[key] || key, ...v }))
         .sort((a, b) => b.count - a.count)
         .slice(0, 60);
-    return { fields: LEAD_FIELDS, custom, leads_checked: rows.length };
+
+    return { fields, custom, leads_checked: rows.length, scope };
 });

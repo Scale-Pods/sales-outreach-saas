@@ -8,7 +8,7 @@
 import { runRoutedAgentTurn, type ModelSelectionDecision } from "@/lib/email/ai-model-router";
 import { loadAiSetup, type WhatsAppAiSetup } from "./ai-reply";
 import { knowledgeFor } from "./knowledge";
-import { AI_VALUE_MAX, cleanValue, fillTemplate, leadFacts, parseParam, renderText, type LeadLike } from "./variables";
+import { AI_VALUE_MAX, cleanValue, fillTemplate, leadFacts, parseParamWithEmpty, type LeadLike } from "./variables";
 
 export type StepValues = { ok: true; values: string[]; ai: number } | { ok: false; error: string; index: number };
 
@@ -95,16 +95,52 @@ export async function writeAiValue(input: {
  * is sent.
  */
 export async function stepValuesForLead(input: { workspaceId: string; lead: LeadLike; params: string[]; templateBody: string | null; setup?: WhatsAppAiSetup }): Promise<StepValues> {
-    const sources = input.params.map(parseParam);
-    const values: (string | null)[] = sources.map((s) => (s.kind === "text" ? cleanValue(renderText(s.template, input.lead)) || "there" : null));
-    const aiIdx = sources.map((s, i) => (s.kind === "ai" ? i : -1)).filter((i) => i >= 0);
+    const parsed = input.params.map(parseParamWithEmpty);
+    const values: (string | null)[] = [];
+    for (let i = 0; i < parsed.length; i++) {
+        const { source, onEmpty } = parsed[i];
+        if (source.kind === "ai") {
+            values.push(null);
+            continue;
+        }
+        const rendered = cleanValue(source.template.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_m, key: string) => {
+            const k = String(key || "").trim();
+            const builtIn: Record<string, string> = {
+                first_name: input.lead.first_name || "",
+                last_name: input.lead.last_name || "",
+                full_name: [input.lead.first_name, input.lead.last_name].filter(Boolean).join(" "),
+                company: input.lead.company || "",
+                job_title: input.lead.job_title || "",
+                email: input.lead.email || "",
+            };
+            if (k in builtIn) return builtIn[k];
+            const cf = input.lead.custom_fields || {};
+            const v = cf[k] ?? cf[k.toLowerCase()];
+            return v === undefined || v === null ? "" : String(v);
+        }));
+        if (rendered) {
+            values.push(rendered);
+        } else if (onEmpty.mode === "default" && cleanValue(onEmpty.value)) {
+            values.push(cleanValue(onEmpty.value));
+        } else {
+            return { ok: false, error: `Skipped: empty value for {{${i + 1}}}`, index: i };
+        }
+    }
+    const aiIdx = parsed.map((s, i) => (s.source.kind === "ai" ? i : -1)).filter((i) => i >= 0);
     if (!aiIdx.length) return { ok: true, values: values as string[], ai: 0 };
     const setup = input.setup ?? (await loadAiSetup(input.workspaceId));
     const body = input.templateBody || input.params.map((_, i) => `{{${i + 1}}}`).join(" ");
     for (const i of aiIdx) {
-        const src = sources[i] as { kind: "ai"; instruction: string };
+        const src = parsed[i].source as { kind: "ai"; instruction: string };
         const out = await writeAiValue({ workspaceId: input.workspaceId, setup, lead: input.lead, instruction: src.instruction, templateBody: body, index: i, known: values });
-        if ("error" in out) return { ok: false, error: out.error, index: i };
+        if ("error" in out) {
+            const fb = parsed[i].onEmpty;
+            if (fb.mode === "default" && cleanValue(fb.value)) {
+                values[i] = cleanValue(fb.value);
+                continue;
+            }
+            return { ok: false, error: out.error, index: i };
+        }
         values[i] = out.text;
     }
     return { ok: true, values: values as string[], ai: aiIdx.length };

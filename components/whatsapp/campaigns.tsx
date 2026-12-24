@@ -251,11 +251,12 @@ function CampaignForm({ draft, templates, onClose, onSaved }: { draft: Draft; te
     const [fields, setFields] = useState<LeadFields | null>(null);
     const [numbers, setNumbers] = useState<Number[]>([]);
     useEffect(() => {
-        api<LeadFields>("/api/whatsapp/lead-fields").then(setFields).catch(() => setFields({ fields: [], custom: [] }));
+        const q = d.id ? `?campaign_id=${encodeURIComponent(d.id)}` : "";
+        api<LeadFields>(`/api/whatsapp/lead-fields${q}`).then(setFields).catch(() => setFields({ fields: [], custom: [] }));
         api<{ connections: Number[] }>("/api/integrations/whatsapp")
             .then((o) => setNumbers(o.connections.filter((c) => c.status === "active")))
             .catch(() => setNumbers([]));
-    }, []);
+    }, [d.id]);
     // templates live on a number's account, so a campaign only offers its number's templates
     const sendingId = d.connection_id || numbers.find((n) => n.is_default)?.id || numbers[0]?.id || null;
     const usable = useMemo(
