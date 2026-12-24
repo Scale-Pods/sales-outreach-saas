@@ -247,10 +247,29 @@ export async function DELETE(request: NextRequest) {
     }
 
     if (existing.type === 'email') {
-      await recordWorkspaceResubscribe(supabase, {
+      const cleared = await recordWorkspaceResubscribe(supabase, {
         workspaceId: workspace.id,
         email: existing.value,
       });
+      if (!cleared.cleared) {
+        // Addresses added by hand, by a hard bounce or by a reply are not "unsubscribe" records,
+        // so the call above leaves them. An owner or admin removing one here means it: before,
+        // the page said "cleared" and the address stayed blocked.
+        const { data: lifted, error: liftErr } = await supabase
+          .from('global_blocklist')
+          .update({ resubscribed_at: new Date().toISOString() })
+          .eq('id', id)
+          .eq('workspace_id', workspace.id)
+          .select('id');
+        if (liftErr || !lifted || lifted.length === 0) {
+          return safeApiError(liftErr, {
+            service: 'blocklist',
+            action: 'db_or_internal_error',
+            fallbackMessage: 'Could not remove this address from the blocklist. Please try again.',
+            request,
+          });
+        }
+      }
     } else {
       const { error: delErr } = await supabase
         .from('global_blocklist')

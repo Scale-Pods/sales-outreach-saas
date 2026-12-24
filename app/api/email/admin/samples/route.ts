@@ -40,13 +40,13 @@ export async function POST(request: NextRequest) {
 
       const { data: membership } = await publicDb
         .from('workspace_members')
-        .select('workspace_id, workspaces(name, default_timezone)')
+        .select('workspace_id, workspaces(name)')
         .eq('user_id', admin.userId)
         .limit(1)
         .maybeSingle();
       const workspaceId = (membership as any)?.workspace_id || '00000000-0000-0000-0000-000000000000';
       const workspaceName = (membership as any)?.workspaces?.name || 'Sample workspace';
-      const timezone = (membership as any)?.workspaces?.default_timezone || 'Asia/Kolkata';
+      const timezone = 'Asia/Kolkata';
 
       const samples = buildSampleEmails({
         appUrl: getAppBaseUrl(request),

@@ -79,6 +79,7 @@ export async function PATCH(
           value: String(updated.leads.email).toLowerCase(),
           type: 'email',
           reason: 'unsubscribed',
+          resubscribed_at: null,
         },
         { onConflict: 'workspace_id,value' }
       );

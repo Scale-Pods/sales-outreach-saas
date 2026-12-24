@@ -357,6 +357,7 @@ export async function PATCH(
               value: resolvedEmail,
               type: 'email',
               reason: 'unsubscribed',
+              resubscribed_at: null,
             },
             { onConflict: 'workspace_id,value' }
           );
@@ -447,6 +448,7 @@ export async function PATCH(
             value: prospectEmail,
             type: 'email',
             reason: 'unsubscribed',
+            resubscribed_at: null,
           },
           { onConflict: 'workspace_id,value' }
         );

@@ -11,6 +11,7 @@ import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { sendMailDetailed } from '@/lib/platform/mailer';
 import { recordRecipientDeliveryOutcome } from '@/lib/email/notification-recipients';
+import { isOlderSchemaError } from '@/lib/email/missing-column';
 
 export const dynamic = 'force-dynamic';
 
@@ -64,7 +65,8 @@ export async function GET(request: NextRequest) {
       statusParam !== 'all' &&
       ['sent', 'failed', 'throttled', 'skipped', 'ambiguous', 'pending'].includes(statusParam)
     ) {
-      query = query.eq('status', statusParam);
+      // "Pending" on screen covers both waiting and in-flight alerts.
+      query = statusParam === 'pending' ? query.in('status', ['queued', 'sending']) : query.eq('status', statusParam);
     }
 
     if (campaignIdParam && campaignIdParam !== 'all') {
@@ -253,7 +255,7 @@ export async function POST(request: NextRequest) {
       .select('id')
       .maybeSingle();
 
-    if (claimRes.error && (claimRes.error.code === '42703' || claimRes.error.code === '23514')) {
+    if (isOlderSchemaError(claimRes.error)) {
       claimRes = await admin
         .from('notification_deliveries')
         .update({ attempts: nextAttempts })
@@ -302,7 +304,7 @@ export async function POST(request: NextRequest) {
       .from('notification_deliveries')
       .update({ ...outcomePatch, updated_at: nowIso })
       .eq('id', row.id);
-    if (finErr && (finErr.code === '42703' || finErr.code === '23514')) {
+    if (isOlderSchemaError(finErr)) {
       await admin.from('notification_deliveries').update(outcomePatch).eq('id', row.id);
     }
 

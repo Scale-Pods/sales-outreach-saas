@@ -403,6 +403,37 @@ async function findContactedCampaignLeadByEmail(
   return pickContactedCandidate(candidates || [], opts);
 }
 
+/** A new Gmail message that could not be read right now. The sync must not move past it. */
+export class GmailFetchFailedError extends Error {
+  constructor(messageId: string, cause: any) {
+    super(`Gmail message ${messageId} could not be read: ${cause?.message || cause}`);
+    this.name = 'GmailFetchFailedError';
+    (this as any).status = cause?.status || cause?.response?.status || cause?.code;
+    (this as any).response = cause?.response;
+  }
+}
+
+/**
+ * Reads one Gmail message, trying again on a passing error. Returns null when it no longer
+ * exists. Any other failure throws GmailFetchFailedError: before, the error was only logged and
+ * the sync position moved on, so a reply that Gmail failed to hand over once was lost for good.
+ */
+export async function fetchGmailMessage(gmail: any, id: string, attempts = 3, waitMs = 400): Promise<any | null> {
+  let lastErr: any = null;
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      return await gmail.users.messages.get({ userId: 'me', id, format: 'full' });
+    } catch (err: any) {
+      const status = Number(err?.status || err?.response?.status || err?.code || 0);
+      if (status === 404 || status === 410) return null;
+      lastErr = err;
+      if (status === 401 || status === 403 || status === 400) break;
+      if (i < attempts) await new Promise((r) => setTimeout(r, waitMs * i));
+    }
+  }
+  throw new GmailFetchFailedError(id, lastErr);
+}
+
 export const GMAIL_HISTORY_MAX_PAGES = 5;
 
 export interface GmailHistoryRecord {
@@ -1129,8 +1160,9 @@ export async function processIncomingSupabaseMessage(params: {
     isOooText ||
     (preSyncTriage?.is_auto_reply_prob ?? 0) >= 0.75;
 
+  // A person writing back after their own auto-reply is the lead's first real reply.
   const isAlreadyReplied =
-    matchedLead.status === 'replied' || matchedLead.status === 'auto_replied';
+    matchedLead.status === 'replied' || (matchedLead.status === 'auto_replied' && isAutoReplyDetected);
 
   // Duplicate provider message-id that was already triaged & processed: skip without re-running AI/alerts.
   if (existingTriagedAt && isAlreadyReplied) {
@@ -1157,20 +1189,32 @@ export async function processIncomingSupabaseMessage(params: {
       }
       // When stop_on_auto_reply === false, preserve pending status & next_send_at so sequence continues cleanly
     } else {
+      // An opt-out stays an opt-out: only the reply time is added.
+      // "Stop on reply" off: the lead keeps its place in the sequence. The dispatcher only sends
+      // to 'pending' leads, so marking it 'replied' here would stop the follow-ups anyway.
+      const keepStatus =
+        matchedLead.status === 'unsubscribed' ||
+        (!shouldStop && ['pending', 'queued'].includes(matchedLead.status));
       await admin
         .from('campaign_leads')
-        .update({
-          status: 'replied',
-          replied_at: nowIso,
-          dispatch_lock_until: null,
-          next_send_at: shouldStop ? null : matchedLead.next_send_at,
-          updated_at: nowIso,
-        })
+        .update(
+          keepStatus
+            ? { replied_at: matchedLead.replied_at || nowIso, updated_at: nowIso }
+            : {
+                status: 'replied',
+                replied_at: nowIso,
+                dispatch_lock_until: null,
+                next_send_at: null,
+                updated_at: nowIso,
+              }
+        )
         .eq('id', matchedLead.id);
     }
 
-    // Fire email.replied webhook non-blocking
-    dispatchWebhookNonBlocking(account.workspace_id, 'email.replied', {
+    // Fire email.replied webhook non-blocking (once per lead: a lead that keeps its sequence
+    // running after a reply already has replied_at from the first one)
+    const alreadyReported = Boolean(matchedLead.replied_at) && matchedLead.status !== 'auto_replied';
+    if (!alreadyReported) dispatchWebhookNonBlocking(account.workspace_id, 'email.replied', {
       campaign_lead_id: matchedLead.id,
       campaign_id: matchedLead.campaign_id,
       lead_email: matchedLead.leads?.email || fromEmail,
@@ -1823,11 +1867,9 @@ export async function runSupabaseReplySync(options?: {
 
             for (const msgId of messageIds) {
               try {
-                const detail = await gmail.users.messages.get({
-                  userId: 'me',
-                  id: msgId,
-                  format: 'full',
-                });
+                const detail = await fetchGmailMessage(gmail, msgId);
+                // Deleted between the listing and now: nothing to sync.
+                if (!detail) continue;
 
                 const headers = detail.data.payload?.headers || [];
                 const getHeader = (name: string) =>
@@ -1884,7 +1926,10 @@ export async function runSupabaseReplySync(options?: {
                   details.push({ accountEmail: account.email, ...res });
                 }
               } catch (msgErr) {
-                console.warn(`Error fetching Gmail message ${msgId}:`, msgErr);
+                // Keep the position and retry on the next sync, but not forever: after 5 failed
+                // syncs in a row a message Gmail can't return is skipped, so newer mail gets in.
+                if (msgErr instanceof GmailFetchFailedError && Number(account.sync_failure_count || 0) < 5) throw msgErr;
+                console.warn(`Error processing Gmail message ${msgId}:`, msgErr);
               }
             }
 

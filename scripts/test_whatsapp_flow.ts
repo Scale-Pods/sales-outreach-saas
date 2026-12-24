@@ -67,6 +67,7 @@ function uniqueClash(table: string, row: Row, except?: Row) {
     }
     return null;
 }
+let inboundDown = false;
 const stored: Record<string, { bytes: Uint8Array; type: string }> = {};
 function rest(url: URL, init: RequestInit) {
     if (url.pathname.startsWith("/storage/v1/object/upload/sign/")) {
@@ -82,6 +83,7 @@ function rest(url: URL, init: RequestInit) {
         return new Response(JSON.stringify({ signedURL: `/object/sign/${path}?token=t` }), { status: 200, headers: { "content-type": "application/json" } });
     }
     const table = url.pathname.replace("/rest/v1/", "");
+    if (inboundDown && table === "channel_messages" && init.method === "POST") return new Response(JSON.stringify({ code: "57014", message: "timeout" }), { status: 500, headers: { "content-type": "application/json" } });
     if (table.startsWith("rpc/")) {
         // import lock: always free in this test
         const fn = table.slice(4);
@@ -142,6 +144,8 @@ function rest(url: URL, init: RequestInit) {
 }
 
 /* ── fake Meta Graph API ── */
+/** Runs while Meta "handles" a send: what a webhook or a person does at that moment. */
+let duringSend: ((to: string) => void) | null = null;
 const metaCalls: { method: string; path: string; body: any; auth: string }[] = [];
 const numberWebhook: Record<string, string> = { OTHER_TOOL_PHONE: "https://hr.example.com/api/webhooks/whatsapp" };
 const wabaTemplates: Record<string, any[]> = {};
@@ -189,6 +193,7 @@ async function meta(url: URL, init: RequestInit) {
     }
     if (edge === "messages" && body?.to === "919800000999") return new Response(JSON.stringify({ error: { message: "(#131026) Message undeliverable.", code: 131026 } }), { status: 400 });
     if (edge === "messages" && body?.to === "919800000888") return new Response(JSON.stringify({ error: { message: "(#130429) Rate limit hit", code: 130429 } }), { status: 400 });
+    if (edge === "messages" && duringSend) duringSend(String(body?.to));
     if (edge === "messages") return ok({ messaging_product: "whatsapp", messages: [{ id: `wamid.${crypto.randomUUID()}` }] });
     return new Response(JSON.stringify({ error: { message: `unmocked ${method} ${path}` } }), { status: 400 });
 }
@@ -815,6 +820,72 @@ async function main() {
     ok("text" in txt && txt.text === "Line one\n\nLine two", "text files are read and tidied");
     const badKb = await extractKnowledgeText("tool.exe", "application/octet-stream", Buffer.from("x"));
     ok("error" in badKb && /\.pdf/.test(badKb.error), "other file types are refused with the accepted list");
+
+    // 20. a lead's other numbers, a pause or reply in the middle of a run, and messages that couldn't be saved
+    T("workspace_settings").length = 0;
+    const allDay = { channel: "whatsapp", timezone: "UTC", send_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], send_window_start: "00:00", send_window_end: "24:00", stop_on_reply: true };
+    for (const c of T("campaigns")) c.status = "completed";
+    const start = async (id: string, leads: Row[]) => {
+        T("campaigns").push({ id, workspace_id: WS, name: id, status: "active", ...allDay });
+        await replaceSteps(WS, id, [
+            { template: "sales_intro_v1", language: "en", params: ["{{first_name}}", "Acme"], delay_days: 0, delay_hours: 0 },
+            { template: "sales_intro_v1", language: "en", params: ["{{first_name}}", "Acme"], delay_days: 2, delay_hours: 0 },
+        ]);
+        return leads.map((l) => {
+            T("leads").push({ workspace_id: WS, ...l });
+            const en: Row = { id: `en-${id}-${l.id}`, workspace_id: WS, campaign_id: id, lead_id: l.id, status: "pending", current_step_order: 1, next_send_at: new Date(Date.now() - 1000).toISOString() };
+            T("campaign_leads").push(en);
+            return en;
+        });
+    };
+    const sentTo = () => metaCalls.filter((c) => c.path === "PHONE_1/messages").map((c) => String(c.body?.to));
+    const from = (id: string, digits: string, body: string) => ({ entry: [{ id: "WABA_1", changes: [{ field: "messages", value: { metadata: { phone_number_id: "PHONE_1" }, messages: [{ id, from: digits, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body } }] } }] }] });
+
+    const [two] = await start("wa-two", [{ id: "lead-two", first_name: "Tara", phone_e164: "+919800000999", phone_numbers: ["+919800000701"] }]);
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    ok(two.status === "pending" && two.tried_phones?.[0] === "+919800000999", "first number not on WhatsApp: the lead stays in line for the second");
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    ok(two.status === "sent" && sentTo().at(-1) === "919800000701", "the next run writes to the second number");
+    await post(from("wamid.two", "919800000701", "Yes, tell me more"));
+    ok(two.status === "replied", "a reply from the second number stops that lead's sequence");
+
+    const [late] = await start("wa-late", [{ id: "lead-late", first_name: "Lata", phone_e164: "+919800000702", phone_numbers: ["+919800000703"] }]);
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    const lateMsg = T("channel_messages").find((m) => m.campaign_lead_id === late.id)!;
+    await post({ entry: [{ id: "WABA_1", changes: [{ field: "messages", value: { metadata: { phone_number_id: "PHONE_1" }, statuses: [{ id: lateMsg.provider_message_id, status: "failed", errors: [{ code: 131026, title: "Message undeliverable" }] }] } }] }] });
+    ok(late.status === "pending" && late.current_step_order === 1, "Meta reports the failure later: the same step is lined up again");
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    ok(late.status === "sent" && sentTo().at(-1) === "919800000703", "and goes to the second number");
+    await post(from("wamid.late", "919800000703", "STOP."));
+    ok(late.status === "unsubscribed" && T("global_blocklist").some((b) => b.value === "+919800000703"), "\"STOP.\" from the second number opts the lead out");
+
+    const twins = await start("wa-twins", [
+        { id: "twin-a", first_name: "Asha", email: "a@twin.com", phone_e164: "+919800000704" },
+        { id: "twin-b", first_name: "Asha", email: "b@twin.com", phone_e164: "+919800000704" },
+    ]);
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    await post(from("wamid.twins", "919800000704", "Please call me"));
+    ok(twins.every((e) => e.status === "replied"), "two leads with the same number both stop when it replies");
+
+    const pair = await start("wa-pause", [{ id: "pause-a", first_name: "Anu", phone_e164: "+919800000705" }, { id: "pause-b", first_name: "Binu", phone_e164: "+919800000706" }]);
+    duringSend = () => { T("campaigns").find((c) => c.id === "wa-pause")!.status = "paused"; };
+    const paused = await runWhatsAppCampaignPass({ workspaceId: WS });
+    duringSend = null;
+    ok(paused.sent === 1 && pair.filter((e) => e.status === "pending").length === 1, "pausing during a run stops the leads that are left");
+
+    const [mid] = await start("wa-mid", [{ id: "lead-mid", first_name: "Mira", phone_e164: "+919800000707" }]);
+    duringSend = () => { mid.status = "replied"; };
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    duringSend = null;
+    ok(mid.status === "replied", "a reply that lands during the send isn't overwritten");
+
+    inboundDown = true;
+    const lost = await post(from("wamid.lost", "919800000707", "Hello?"));
+    inboundDown = false;
+    ok(lost.status === 500, "a message that couldn't be saved is answered with an error, so Meta sends it again");
+    const resent = await post(from("wamid.lost", "919800000707", "Hello?"));
+    ok(resent.status === 200 && T("channel_messages").filter((m) => m.provider_message_id === "wamid.lost").length === 1, "and is saved once when it comes back");
+
     console.log(`${pass} passed, ${fail} failed`);
     process.exit(fail ? 1 : 0);
 }

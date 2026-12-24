@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
         .select('subject, from_email')
         .eq('workspace_id', workspace.id)
         .eq('thread_key', threadKey)
-        .order('sent_at', { ascending: false })
+        .order('received_at', { ascending: false })
         .limit(1)
         .maybeSingle();
       if (!msgCtx) {

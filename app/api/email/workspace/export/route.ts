@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
       fetchAllRows(() => supabase.from('global_blocklist').select('*').eq('workspace_id', workspace.id), { maxRows: 250_000 }).then((r) => ({ data: r.rows, truncated: r.truncated })),
       supabase
         .from('webhooks')
-        .select('id, name, url, events, is_active, created_at, updated_at')
+        .select('id, name, url, events, is_active, created_at')
         .eq('workspace_id', workspace.id),
       supabase
         .from('audit_logs')

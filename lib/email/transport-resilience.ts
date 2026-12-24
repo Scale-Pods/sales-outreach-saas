@@ -598,6 +598,7 @@ export async function recordHardBounceAndEnforceKillSwitch(params: {
         value: cleanEmail,
         type: 'email',
         reason: 'hard_bounce',
+        resubscribed_at: null,
       },
       { onConflict: 'workspace_id,value' }
     );

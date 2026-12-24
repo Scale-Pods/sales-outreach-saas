@@ -10,6 +10,7 @@ import { getWorkerHeartbeats } from './worker-heartbeats';
 import { getWorkspaceQuota } from './quotas';
 import { searchHelpCenter } from './help-center';
 import { recordAuditLog } from './audit-log';
+import { detachWaitingLeads } from './subsequence-state';
 import {
   PendingAction,
   PendingActionSchema,
@@ -912,6 +913,11 @@ export async function executePendingAction(params: {
         mutatedItems.push({ id: toggled.id, name: toggled.name, status: toggled.status });
       } else if (op.operation === 'delete') {
         if (!op.subsequence_id) throw new Error('subsequence_id is required to delete.');
+        await detachWaitingLeads(admin, {
+          workspaceId,
+          campaignId: camp.id,
+          subsequenceId: op.subsequence_id,
+        });
         const { data: deleted, error: delErr } = await admin
           .from('campaign_subsequences')
           .delete()
@@ -1198,6 +1204,8 @@ export async function executePendingAction(params: {
         value: entry.value.trim().toLowerCase(),
         type: entry.type || (entry.value.includes('@') ? 'email' : 'domain'),
         reason: entry.reason || 'manual',
+        // Blocking an address again overrides an earlier re-subscribe.
+        resubscribed_at: null,
       }));
       const { data: inserted, error: blkErr } = await admin
         .from('global_blocklist')
@@ -1253,6 +1261,8 @@ export async function executePendingAction(params: {
         } else if (action.action === 'pause_leads') {
           upd.status = 'unsubscribed';
           upd.unsubscribed_at = nowIso;
+          upd.next_send_at = null;
+          upd.dispatch_lock_until = null;
         } else if (action.action === 'resume_leads') {
           upd.status = 'pending';
           upd.unsubscribed_at = null;
@@ -1264,6 +1274,10 @@ export async function executePendingAction(params: {
           .eq('workspace_id', workspaceId)
           .in('lead_id', leadIds);
         if (action.campaign_id) updQ = updQ.eq('campaign_id', action.campaign_id);
+        // Pause only leads that still have emails to come, and resume only stopped ones. Before,
+        // "resume" also reopened leads who had replied, bounced or finished, and emailed them again.
+        if (!action.crm_status && action.action === 'pause_leads') updQ = updQ.in('status', ['pending', 'queued']);
+        if (!action.crm_status && action.action === 'resume_leads') updQ = updQ.eq('status', 'unsubscribed').is('replied_at', null);
         clQuery = updQ.select('id, status, crm_status');
       }
 
@@ -1941,7 +1955,7 @@ export async function resolveCampaignByNameOrId(
       .order('step_order', { ascending: true }),
     admin
       .from('campaign_accounts')
-      .select('id', { count: 'exact', head: true })
+      .select('email_account_id', { count: 'exact', head: true })
       .eq('campaign_id', primary.id)
       .eq('workspace_id', workspaceId),
     admin

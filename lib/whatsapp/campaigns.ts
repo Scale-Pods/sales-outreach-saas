@@ -11,7 +11,7 @@
  * which already sets those enrolments to replied or unsubscribed.
  */
 import { isAiParam, resolveParamValue } from "./variables";
-import { nextPhoneToTry, shouldTryNextPhone, type AlternatePhone } from "./multi-phone";
+import { nextPhoneToTry, orderedLeadPhones, shouldTryNextPhone, type AlternatePhone } from "./multi-phone";
 import { stepValuesForLead } from "./ai-variables";
 import { loadAiSetup } from "./ai-reply";
 import { db, eq } from "@/lib/supabase/admin";
@@ -210,7 +210,7 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
             `leads?id=in.(${leadIds.map(encodeURIComponent).join(",")})&select=*`,
         );
         const leadById = new Map(leads.map((l) => [l.id, l]));
-        const holds = await activeHolds(campaign.workspace_id, leads.map((l) => l.phone_e164 || ""));
+        const holds = await activeHolds(campaign.workspace_id, leads.flatMap((l) => orderedLeadPhones(l)));
         // AI-written values need the template's text around them
         const needsAi = steps.some((st) => (st.whatsapp_params ?? []).some(isAiParam));
         const bodies = new Map<string, string>();
@@ -224,6 +224,12 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
 
         for (const en of due) {
             if (Date.now() > deadline || budget <= 0 || left <= 0) break;
+            // paused or stopped while this run was going: nothing more goes out
+            const [live] = await db.get<{ status: string }[]>(`campaigns?id=${eq(campaign.id)}&select=status&limit=1`);
+            if (live?.status !== "active") {
+                result.skipped.push(`${campaign.id}:not_active`);
+                break;
+            }
             const step = steps.find((s) => s.step_order === en.current_step_order);
             const now = new Date().toISOString();
             if (!step || !step.whatsapp_template) {
@@ -243,15 +249,20 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                 result.failed++;
                 continue;
             }
-            // what Meta told us earlier about this number: don't send again
-            if (lead.whatsapp_status && lead.whatsapp_status !== "reachable") {
+            // what Meta told us earlier about the lead's first number: don't send to it again. A number that
+            // can't get WhatsApp still leaves the lead's other numbers to try; an opt-out stops them all.
+            const triedPhones = Array.isArray(en.tried_phones) ? [...en.tried_phones] : [];
+            const firstNumberDead = shouldTryNextPhone(lead.whatsapp_status);
+            if (firstNumberDead && !triedPhones.includes(lead.phone_e164)) triedPhones.push(lead.phone_e164);
+            const otherNumberLeft = firstNumberDead && nextPhoneToTry(lead, triedPhones) !== null;
+            if (lead.whatsapp_status && lead.whatsapp_status !== "reachable" && !otherNumberLeft) {
                 const info = describeFailure(lead.whatsapp_status === "not_on_whatsapp" ? 131026 : lead.whatsapp_status === "marketing_opt_out" ? 131050 : null, lead.whatsapp_status === "invalid" ? "isn't a valid WhatsApp number" : null);
                 await updateEnrolment(`id=${eq(en.id)}`, { status: "failed", next_send_at: null, failure_code: info.code, failure_category: info.category, last_error: info.reason, updated_at: now });
                 result.failed++;
                 continue;
             }
             // a person took over this conversation
-            const hold = holds.get(lead.phone_e164);
+            const hold = orderedLeadPhones(lead).map((n) => holds.get(n)).find(Boolean);
             if (hold) {
                 await updateEnrolment(
                     `id=${eq(en.id)}`,
@@ -298,7 +309,6 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                 }
             }
 
-            const triedPhones = Array.isArray(en.tried_phones) ? en.tried_phones : [];
             const targetPhone = nextPhoneToTry(lead, triedPhones) || lead.phone_e164;
 
             const res = await sendWhatsApp({
@@ -318,11 +328,13 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
             });
             budget--;
 
+            // a reply or STOP that came in during the send has already moved the enrolment on: keep that
+            const claimedRow = `id=${eq(en.id)}&status=eq.queued`;
             if (res.ok) {
                 left--;
                 result.sent++;
                 const next = steps.find((s) => s.step_order === step.step_order + 1);
-                await updateEnrolment(`id=${eq(en.id)}`, {
+                await updateEnrolment(claimedRow, {
                     status: "sent",
                     sent_at: now,
                     last_error: null,
@@ -335,26 +347,26 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                     updated_at: now,
                 });
             } else if (res.code === "opted_out") {
-                await updateEnrolment(`id=${eq(en.id)}`, { status: "unsubscribed", next_send_at: null, failure_category: "marketing_opt_out", last_error: res.error, updated_at: now });
+                await updateEnrolment(claimedRow, { status: "unsubscribed", next_send_at: null, failure_category: "marketing_opt_out", last_error: res.error, updated_at: now });
                 result.failed++;
             } else if (res.code === "not_configured") {
                 // the number needs attention: put it back and try again in an hour
-                await updateEnrolment(`id=${eq(en.id)}`, { status: en.status, next_send_at: new Date(Date.now() + 3600_000).toISOString(), failure_category: "account", last_error: res.error, updated_at: now });
+                await updateEnrolment(claimedRow, { status: en.status, next_send_at: new Date(Date.now() + 3600_000).toISOString(), failure_category: "account", last_error: res.error, updated_at: now });
                 result.held++;
                 break;
             } else if (res.code === "template_unsupported") {
                 // the template itself, so every lead would fail: keep this lead's place and pause the campaign
-                await updateEnrolment(`id=${eq(en.id)}`, { status: en.status, next_send_at: now, failure_category: "template", last_error: res.error, updated_at: now });
+                await updateEnrolment(claimedRow, { status: en.status, next_send_at: now, failure_category: "template", last_error: res.error, updated_at: now });
                 await db.update(`campaigns?id=${eq(campaign.id)}&status=eq.active`, { status: "paused", updated_at: now });
                 result.paused = [...(result.paused ?? []), `${campaign.id}:template`];
                 break;
             } else {
                 const info = describeFailure(res.metaCode ?? null, res.error);
-                if (shouldTryNextPhone(info.category)) {
+                if (info.stopLead && shouldTryNextPhone(info.category)) {
                     const updatedTried = triedPhones.includes(targetPhone) ? triedPhones : [...triedPhones, targetPhone];
                     const nextPhone = nextPhoneToTry(lead, updatedTried);
                     if (nextPhone) {
-                        await updateEnrolment(`id=${eq(en.id)}`, {
+                        await updateEnrolment(claimedRow, {
                             status: en.status,
                             next_send_at: now,
                             tried_phones: updatedTried,
@@ -368,13 +380,13 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                 if (CAMPAIGN_WIDE.has(info.category)) {
                     // a problem with the number, billing or the template would fail every lead the same way:
                     // keep this lead's place, pause the campaign and say why
-                    await updateEnrolment(`id=${eq(en.id)}`, { status: en.status, next_send_at: now, failure_code: info.code, failure_category: info.category, last_error: info.reason, updated_at: now });
+                    await updateEnrolment(claimedRow, { status: en.status, next_send_at: now, failure_code: info.code, failure_category: info.category, last_error: info.reason, updated_at: now });
                     await db.update(`campaigns?id=${eq(campaign.id)}&status=eq.active`, { status: "paused", updated_at: now });
                     result.paused = [...(result.paused ?? []), `${campaign.id}:${info.category}`];
                     break;
                 }
                 const patch = failurePatch(info, en);
-                await updateEnrolment(`id=${eq(en.id)}`, patch);
+                await updateEnrolment(claimedRow, patch);
                 if (patch.status === "failed") result.failed++;
                 else result.retrying = (result.retrying ?? 0) + 1;
             }

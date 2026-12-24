@@ -210,11 +210,13 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'add_to_blocklist') {
-      const dncRows = (leads || []).map((l: any) => ({
+      // WhatsApp-only leads have no email to block here.
+      const dncRows = (leads || []).filter((l: any) => l.email).map((l: any) => ({
         workspace_id: workspace.id,
         value: String(l.email).toLowerCase().trim(),
         type: 'email',
         reason: 'manual',
+        resubscribed_at: null,
       }));
       const [dncUpsert, clDnc] = await Promise.all([
         admin

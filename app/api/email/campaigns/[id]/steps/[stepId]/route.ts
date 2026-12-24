@@ -8,6 +8,7 @@ import {
 } from '@/lib/email/schedule-engine';
 import { normalizeTemplateVariables } from '@/lib/email/spintax';
 import { rescheduleStepOnePendingLeads } from '@/lib/email/lead-schedule';
+import { shiftLeadsAfterStepRemoval } from '@/lib/email/step-removal';
 
 export const dynamic = 'force-dynamic';
 
@@ -193,6 +194,19 @@ export async function DELETE(
 
     const workspace = await getActiveWorkspace(supabase, user);
 
+    const { data: stepsBefore, error: beforeErr } = await supabase
+      .from('campaign_steps')
+      .select('id, step_order')
+      .eq('campaign_id', params.id)
+      .eq('workspace_id', workspace.id);
+    if (beforeErr) {
+      return safeApiError(beforeErr, { service: 'campaigns:[id]:steps:[stepId]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+    }
+    const removedStep = (stepsBefore || []).find((s: any) => s.id === params.stepId);
+    if (!removedStep) {
+      return NextResponse.json({ success: false, error: 'Campaign step not found' }, { status: 404 });
+    }
+
     // 1. Delete target step
     const { error: delErr } = await supabase
       .from('campaign_steps')
@@ -224,6 +238,14 @@ export async function DELETE(
         }
       }
     }
+
+    // 4. Leads store the number of the step they wait for: move those numbers too
+    await shiftLeadsAfterStepRemoval(supabase, {
+      campaignId: params.id,
+      workspaceId: workspace.id,
+      removedOrder: removedStep.step_order,
+      highestOrder: Math.max(...(stepsBefore || []).map((s: any) => s.step_order)),
+    });
 
     return NextResponse.json({
       success: true,
