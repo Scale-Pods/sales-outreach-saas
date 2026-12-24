@@ -1,6 +1,7 @@
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
+import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { CampaignInput, connectionPatch, enrolmentCounts, replaceSteps, saveCampaignNumber, validTimezone } from "@/lib/whatsapp/campaign-admin";
 
 /**
@@ -18,7 +19,7 @@ export const GET = handle(async () => {
     let campaigns: any[];
     try {
         campaigns = await db.get<any[]>(
-            `campaigns?workspace_id=${eq(s.workspaceId)}&channel=eq.whatsapp&select=*&order=created_at.desc`,
+            `campaigns?workspace_id=${eq(s.workspaceId)}&channel=eq.whatsapp&select=*&order=created_at.desc&limit=200`,
         );
     } catch (e) {
         if (missingColumn(e)) return { configured: false, message: MIGRATION, campaigns: [] };
@@ -26,36 +27,50 @@ export const GET = handle(async () => {
     }
     if (!campaigns.length) return { configured: true, campaigns: [] };
     const ids = campaigns.map((c) => c.id);
-    // why a campaign paused itself (a problem with the number, billing or a template)
-    const problems = await Promise.all(
-        ids.map((id) =>
-            db
-                .get<{ last_error: string | null; failure_category: string }[]>(
-                    `campaign_leads?campaign_id=${eq(id)}&failure_category=in.(account,billing,template)&status=neq.failed&select=last_error,failure_category&order=updated_at.desc&limit=1`,
-                )
-                .then((r) => r[0] ?? null)
-                .catch(() => null),
-        ),
-    );
-    const [steps, counts] = await Promise.all([
+    const pausedIds = campaigns.filter((c) => c.status === "paused").map((c) => c.id);
+
+    // Single batched query for paused-campaign problems instead of 1 query per campaign (eliminates N+1).
+    const problemsQuery = pausedIds.length
+        ? db
+              .get<{ campaign_id: string; last_error: string | null; failure_category: string }[]>(
+                  `campaign_leads?campaign_id=in.(${pausedIds.map(encodeURIComponent).join(",")})&failure_category=in.(account,billing,template)&status=neq.failed&select=campaign_id,last_error,failure_category&order=updated_at.desc&limit=500`,
+              )
+              .catch(() => [])
+        : Promise.resolve([]);
+
+    const [problemRows, steps, counts] = await Promise.all([
+        problemsQuery,
         db.get<any[]>(
             `campaign_steps?campaign_id=in.(${ids.map(encodeURIComponent).join(",")})&select=campaign_id,step_order,delay_days,delay_hours,whatsapp_template,whatsapp_language,whatsapp_params&order=step_order.asc`,
         ),
         enrolmentCounts(ids),
     ]);
+
+    const problemByCampaign = new Map<string, { last_error: string | null; failure_category: string }>();
+    for (const row of problemRows) {
+        if (!problemByCampaign.has(row.campaign_id)) {
+            problemByCampaign.set(row.campaign_id, {
+                last_error: row.last_error,
+                failure_category: row.failure_category,
+            });
+        }
+    }
+
     return {
         configured: true,
-        campaigns: campaigns.map((c, i) => ({
+        campaigns: campaigns.map((c) => ({
             ...c,
             steps: steps.filter((st) => st.campaign_id === c.id),
             counts: counts[c.id],
-            problem: c.status === "paused" && problems[i] ? problems[i] : null,
+            problem: c.status === "paused" ? (problemByCampaign.get(c.id) ?? null) : null,
         })),
     };
 });
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();
+    const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.campaignCreate, s.workspaceId, req);
+    if (limited) return limited;
     const parsed = CampaignInput.safeParse(await req.json().catch(() => null));
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Check the campaign details.");
     const c = parsed.data;

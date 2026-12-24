@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { HttpError, handle } from "@/lib/platform/api";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
+import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { decideDraft } from "@/lib/whatsapp/ai-drafts";
 
 /**
@@ -14,6 +15,8 @@ const Body = z.object({ id: z.string().uuid(), action: z.enum(["send", "dismiss"
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();
+    const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.send, s.workspaceId, req);
+    if (limited) return limited;
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) throw new HttpError(400, "Pick a draft and what to do with it.");
     const out = await decideDraft({ workspaceId: s.workspaceId, id: parsed.data.id, send: parsed.data.action === "send", text: parsed.data.text, email: s.email });

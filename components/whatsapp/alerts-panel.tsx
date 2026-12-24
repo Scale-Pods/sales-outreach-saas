@@ -12,8 +12,22 @@ import type { NotificationRecipientItem } from "@/components/email/notifications
  * workspace's notification list (also under Settings → Notifications), so one list covers every channel;
  * each new address confirms itself by e-mail before alerts reach it.
  */
-type NotifySettings = { keywords: string; positive: boolean; all: boolean };
-const DEFAULTS: NotifySettings = { keywords: "", positive: true, all: false };
+type NotifySettings = {
+    keywords: string;
+    positive: boolean;
+    all: boolean;
+    callback: boolean;
+    meeting: boolean;
+    question: boolean;
+};
+const DEFAULTS: NotifySettings = {
+    keywords: "",
+    positive: true,
+    all: false,
+    callback: true,
+    meeting: true,
+    question: false,
+};
 
 export function WhatsAppAlertsPanel() {
     const { draft, set, save, reset, dirty } = useDraft<NotifySettings>("whatsapp.notify", DEFAULTS);
@@ -21,7 +35,10 @@ export function WhatsAppAlertsPanel() {
         <div className="space-y-5">
             <Card title="Reply alerts" description="An e-mail when a WhatsApp reply needs you. At most one per contact per hour." icon={BellRing} accent="#10B981">
                 <div className="space-y-3">
-                    <ToggleRow title="Interested replies" description="Replies that ask about a call, a demo or pricing, or say they're interested." checked={draft.positive} onChange={(v) => set({ positive: v })} />
+                    <ToggleRow title="Interested replies" description="Replies that express interest or ask about pricing." checked={draft.positive} onChange={(v) => set({ positive: v })} />
+                    <ToggleRow title="Callback requests" description="Replies asking you to call them back or ring them later." checked={draft.callback} onChange={(v) => set({ callback: v })} />
+                    <ToggleRow title="Meeting or booking requests" description="Replies asking to schedule a meeting, demo, or calendar slot." checked={draft.meeting} onChange={(v) => set({ meeting: v })} />
+                    <ToggleRow title="Questions" description="Replies containing a question about your product or service." checked={draft.question} onChange={(v) => set({ question: v })} />
                     <ToggleRow title="Every reply" description="Any message a lead sends you on WhatsApp." checked={draft.all} onChange={(v) => set({ all: v })} />
                     <Field label="Also alert me when a reply mentions" hint="Separate words with commas, e.g. budget, contract, urgent. Matching ignores capitals.">
                         <Input value={draft.keywords} maxLength={500} onChange={(e) => set({ keywords: e.target.value })} placeholder="budget, contract, urgent" />

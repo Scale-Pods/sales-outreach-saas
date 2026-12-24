@@ -115,22 +115,55 @@ export async function templateProblems(
 
 export const STATUS_KEYS = ["pending", "queued", "sent", "replied", "unsubscribed", "failed"] as const;
 
-/** Enrolment counts per campaign, one query per status rather than downloading every row. */
-export async function enrolmentCounts(campaignIds: string[]) {
-    const out: Record<string, Record<string, number> & { total: number; finished: number }> = {};
-    await Promise.all(
-        campaignIds.map(async (id) => {
-            const counts = await Promise.all(STATUS_KEYS.map((st) => db.count(`campaign_leads?campaign_id=${eq(id)}&status=eq.${st}`)));
-            const finished = await db.count(`campaign_leads?campaign_id=${eq(id)}&status=eq.sent&next_send_at=is.null`);
-            const row: any = { total: 0, finished };
-            STATUS_KEYS.forEach((st, i) => {
-                row[st] = counts[i];
-                row.total += counts[i];
-            });
-            out[id] = row;
-        }),
-    );
+export type EnrolmentCountRow = { campaign_id: string; status: string; next_send_at: string | null };
+export type EnrolmentCountSummary = Record<string, number> & { total: number; finished: number };
+
+/** Pure aggregator for enrolment counts across many campaigns in a single pass. */
+export function aggregateEnrolmentCounts(campaignIds: string[], rows: EnrolmentCountRow[]): Record<string, EnrolmentCountSummary> {
+    const out: Record<string, EnrolmentCountSummary> = {};
+    for (const id of campaignIds) {
+        const empty: any = { total: 0, finished: 0 };
+        for (const st of STATUS_KEYS) empty[st] = 0;
+        out[id] = empty;
+    }
+    const statusSet = new Set<string>(STATUS_KEYS);
+    for (const r of rows) {
+        const bucket = out[r.campaign_id];
+        if (!bucket) continue;
+        if (statusSet.has(r.status)) {
+            bucket[r.status] = (bucket[r.status] ?? 0) + 1;
+            bucket.total += 1;
+        }
+        if (r.status === "sent" && (r.next_send_at === null || r.next_send_at === undefined)) {
+            bucket.finished += 1;
+        }
+    }
     return out;
+}
+
+const COUNTS_PAGE_SIZE = 1000;
+const COUNTS_MAX_PAGES = 20;
+
+/**
+ * Enrolment counts per campaign in O(1) batched queries instead of 7×N per-campaign count queries.
+ * Pages past PostgREST's 1,000-row cap only when needed, so small workspaces run a single query.
+ */
+export async function enrolmentCounts(campaignIds: string[]): Promise<Record<string, EnrolmentCountSummary>> {
+    if (!campaignIds.length) return {};
+    const rows: EnrolmentCountRow[] = [];
+    for (let i = 0; i < campaignIds.length; i += 200) {
+        const chunk = campaignIds.slice(i, i + 200);
+        const inList = chunk.map(encodeURIComponent).join(",");
+        for (let page = 0; page < COUNTS_MAX_PAGES; page++) {
+            const offset = page * COUNTS_PAGE_SIZE;
+            const batch = await db.get<EnrolmentCountRow[]>(
+                `campaign_leads?campaign_id=in.(${inList})&select=campaign_id,status,next_send_at&order=id.asc&limit=${COUNTS_PAGE_SIZE}&offset=${offset}`,
+            );
+            rows.push(...batch);
+            if (batch.length < COUNTS_PAGE_SIZE) break;
+        }
+    }
+    return aggregateEnrolmentCounts(campaignIds, rows);
 }
 
 const AUDIENCE_CAP = 5000;

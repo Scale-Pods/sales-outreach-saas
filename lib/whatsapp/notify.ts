@@ -13,23 +13,51 @@ import { resolveRecipients } from "@/lib/email/notification-recipients";
 import type { NotificationCategoryKey } from "@/lib/email/notification-recipients";
 import { INTENT_HINTS } from "@/lib/saas/reply-triggers";
 
-export type WhatsAppNotifySettings = { keywords: string; positive: boolean; all: boolean };
-export const DEFAULT_NOTIFY: WhatsAppNotifySettings = { keywords: "", positive: true, all: false };
+export type WhatsAppNotifySettings = {
+    keywords: string;
+    positive: boolean;
+    all: boolean;
+    callback: boolean;
+    meeting: boolean;
+    question: boolean;
+};
+export const DEFAULT_NOTIFY: WhatsAppNotifySettings = {
+    keywords: "",
+    positive: true,
+    all: false,
+    callback: true,
+    meeting: true,
+    question: false,
+};
 
-const POSITIVE = ["interested", "meeting", "pricing"];
+export type ReplyAlertSubtype = "positive" | "callback" | "meeting" | "question" | "negative" | "ooo";
+
+const POSITIVE = ["interested", "pricing"];
 const NEGATIVE = ["not_interested", "wrong_person"];
+const CALLBACK_HINTS = ["call me back", "call back", "callback", "give me a call", "ring me", "call tomorrow", "call later", "phone call"];
+const MEETING_HINTS = ["book a", "schedule a", "meeting", "calendar", "calendly", "demo", "slot", "zoom", "google meet", "talk this week", "15 min", "30 min"];
+const QUESTION_HINTS = ["?", "how does", "what is", "can you", "does it", "tell me more", "more info", "how much", "what's the"];
 
-/** positive / negative / ooo, or null for a plain reply. Keywords from the workspace count as positive. */
-export function classifyReply(text: string, keywords = ""): { category: NotificationCategoryKey | null; matched: string | null } {
+/**
+ * Classifies an inbound WhatsApp reply into a notification category + specific subtype
+ * (positive, callback, meeting, question, negative, ooo). Custom workspace keywords count as positive.
+ */
+export function classifyReply(
+    text: string,
+    keywords = "",
+): { category: NotificationCategoryKey | null; subtype: ReplyAlertSubtype | null; matched: string | null } {
     const lower = String(text || "").toLowerCase();
     const custom = keywords.split(",").map((k) => k.trim().toLowerCase()).filter(Boolean);
     const hit = custom.find((k) => lower.includes(k));
-    if (hit) return { category: "positive", matched: hit };
+    if (hit) return { category: "positive", subtype: "positive", matched: hit };
     const has = (intent: string) => (INTENT_HINTS[intent] ?? []).some((k) => k !== "?" && lower.includes(k));
-    if (NEGATIVE.some(has)) return { category: "negative", matched: null };
-    if (has("ooo")) return { category: "ooo", matched: null };
-    if (POSITIVE.some(has)) return { category: "positive", matched: null };
-    return { category: null, matched: null };
+    if (NEGATIVE.some(has)) return { category: "negative", subtype: "negative", matched: null };
+    if (has("ooo")) return { category: "ooo", subtype: "ooo", matched: null };
+    if (CALLBACK_HINTS.some((k) => lower.includes(k))) return { category: "positive", subtype: "callback", matched: null };
+    if (MEETING_HINTS.some((k) => lower.includes(k)) || has("meeting")) return { category: "positive", subtype: "meeting", matched: null };
+    if (POSITIVE.some(has)) return { category: "positive", subtype: "positive", matched: null };
+    if (QUESTION_HINTS.some((k) => lower.includes(k))) return { category: "all", subtype: "question", matched: null };
+    return { category: null, subtype: null, matched: null };
 }
 
 /** The conversation itself, not the list: /dashboard/whatsapp/messages?contact=%2B91… */
@@ -55,18 +83,24 @@ export async function notifyWhatsAppReply(input: {
         `workspace_settings?workspace_id=${eq(input.workspaceId)}&key=eq.whatsapp.notify&select=value&limit=1`,
     ).catch(() => []);
     const cfg = { ...DEFAULT_NOTIFY, ...(row?.value ?? {}) };
-    const { category: found, matched } = classifyReply(input.text, cfg.keywords);
+    const { category: found, subtype, matched } = classifyReply(input.text, cfg.keywords);
     const needs = input.needsPerson ?? null;
     // a person is needed: it goes to the people who get "positive" alerts (the default), whatever the wording
     const category: NotificationCategoryKey | null = needs
         ? "positive"
-        : found === "positive" && (cfg.positive || matched)
+        : subtype === "callback" && cfg.callback
           ? "positive"
-          : found && found !== "positive"
-            ? found
-            : cfg.all
-              ? "all"
-              : null;
+          : subtype === "meeting" && cfg.meeting
+            ? "positive"
+            : subtype === "question" && cfg.question
+              ? "positive"
+              : subtype === "positive" && (cfg.positive || matched)
+                ? "positive"
+                : found && found !== "positive" && subtype !== "question"
+                  ? found
+                  : cfg.all
+                    ? "all"
+                    : null;
     if (!category) return { sent: 0, category: null, reason: "not_notifiable" };
 
     // one alert per contact per hour
@@ -89,15 +123,21 @@ export async function notifyWhatsAppReply(input: {
             ? "needs a person"
             : needs === "draft"
               ? "got an AI reply that waits for your approval"
-              : category === "positive"
-                ? matched
-                    ? `mentioned “${matched}”`
-                    : "looks interested"
-                : category === "negative"
-                  ? "isn't interested"
-                  : category === "ooo"
-                    ? "is away"
-                    : "replied";
+              : subtype === "callback"
+                ? "asked for a callback"
+                : subtype === "meeting"
+                  ? "asked to book a meeting"
+                  : subtype === "question"
+                    ? "asked a question"
+                    : category === "positive"
+                      ? matched
+                          ? `mentioned “${matched}”`
+                          : "looks interested"
+                      : category === "negative"
+                        ? "isn't interested"
+                        : category === "ooo"
+                          ? "is away"
+                          : "replied";
     const link = conversationLink(input.contact, input.appUrl);
     const takeOver = `${link}&take_over=1`;
     const why =
