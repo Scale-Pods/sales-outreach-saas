@@ -50,7 +50,7 @@ export function WhatsAppGettingStarted() {
             icon={Info}
             accent="#10B981"
         >
-            <ol className="space-y-1.5">
+            <ol className="grid gap-x-8 gap-y-1.5 md:grid-flow-col md:grid-rows-5">
                 {STEPS.map((s) => {
                     const ok = d.steps[s.id];
                     return (

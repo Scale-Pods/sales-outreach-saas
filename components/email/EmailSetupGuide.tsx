@@ -23,7 +23,6 @@ import {
   Compass,
   ExternalLink,
   Loader2,
-  Maximize2,
   RefreshCw,
   RotateCcw,
   Scan,
@@ -736,8 +735,6 @@ export function EmailSetupGuide() {
   const allDone = completedCount >= totalSteps;
   const showExpandedCoach = isCoachOpen && !hasOpenModal;
   const showSpotlight = showExpandedCoach && spotlightEnabled && !isAiOpen;
-  const showMinimizedDock =
-    (guideState?.status === 'minimized' || (isCoachOpen && hasOpenModal)) && !isWelcomeOpen;
 
   // Measure [data-guide="<activeTargetAttr>"] bounding box dynamically for non-blocking SVG spotlight
   useEffect(() => {
@@ -1416,24 +1413,6 @@ export function EmailSetupGuide() {
         </aside>
       )}
 
-      {/* Compact Minimized Dock Chip */}
-      {showMinimizedDock && (
-        <div className="fixed bottom-20 left-4 md:bottom-5 md:left-[240px] z-30 flex items-center gap-2 rounded-full bg-surface text-fg border border-tint/[0.08] px-3 py-1.5 shadow-xl">
-          <Compass className="w-3.5 h-3.5 text-brand shrink-0" />
-          <span className="text-xs font-medium text-fg truncate max-w-[200px] tabular-nums">
-            Step {currentStep.order}/{totalSteps}: {currentStep.title}
-          </span>
-          <button
-            type="button"
-            onClick={() => selectStep(currentStep.id)}
-            aria-label="Expand setup guide"
-            className="inline-flex items-center gap-1 rounded-full bg-brand/20 hover:bg-brand/30 border border-brand/30 px-2 py-0.5 text-[11px] font-medium text-brand transition-colors"
-          >
-            <Maximize2 className="w-3 h-3" />
-            Expand
-          </button>
-        </div>
-      )}
     </>
   );
 }

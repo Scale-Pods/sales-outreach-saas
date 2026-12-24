@@ -182,7 +182,8 @@ export async function GET(request: NextRequest) {
       const bucket = seriesMap.get(toDayKey(new Date(ts).toISOString()));
       if (!bucket) continue;
       if (m.direction === 'outbound') bucket.totalSent++;
-      else if (m.direction === 'inbound') bucket.totalReplies++;
+      // campaign replies only, like the reply rate above: other mail in the inbox isn't a reply
+      else if (m.direction === 'inbound' && m.campaign_lead_id) bucket.totalReplies++;
     }
 
     for (const t of tracking) {
