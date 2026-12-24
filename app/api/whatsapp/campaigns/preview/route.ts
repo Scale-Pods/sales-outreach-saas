@@ -23,8 +23,8 @@ const Body = z.object({
     lead_ids: z.array(z.string().uuid()).max(3).optional(),
 });
 
-type Lead = { id: string; first_name: string | null; last_name: string | null; company: string | null; job_title: string | null; email: string | null; custom_fields: Record<string, unknown> | null };
-const COLS = "id,first_name,last_name,company,job_title,email,custom_fields";
+type Lead = { id: string; first_name: string | null; last_name: string | null; company: string | null; job_title: string | null; email: string | null; custom_fields: Record<string, unknown> | null; custom_variables?: Record<string, unknown> | null };
+const COLS = "id,first_name,last_name,company,job_title,email,website,city,country,custom_fields,custom_variables";
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();

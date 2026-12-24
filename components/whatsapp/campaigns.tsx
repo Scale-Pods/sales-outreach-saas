@@ -1,14 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { FaWhatsapp } from "react-icons/fa";
-import { Eye, Info, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Send, Trash2, TriangleAlert, Upload, UserPlus, X } from "lucide-react";
+import { Eye, Info, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Send, Trash2, TriangleAlert, Upload, UserPlus } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
-import { StepPreview, VariablePicker, type LeadFields } from "@/components/whatsapp/variable-picker";
+import { CampaignEditor } from "@/components/whatsapp/campaign-editor";
 import { CampaignViewModal } from "@/components/whatsapp/campaign-view";
-import { WaPreview } from "@/components/whatsapp/wa-preview";
-import { buildPreviewFromTemplate, parseTemplateComponents, type RawMetaComponent } from "@/lib/whatsapp/template-components";
-import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, Page, PageHeader, Select, ToggleRow, fmtDate, toast } from "@/components/saas/ui";
+import type { RawMetaComponent } from "@/lib/whatsapp/template-components";
+import { Badge, Button, Callout, Card, EmptyState, Field, Modal, Page, PageHeader, Select, fmtDate, toast } from "@/components/saas/ui";
 
 /**
  * WhatsApp campaigns: a few approved templates sent in order, days apart, to leads with a WhatsApp
@@ -38,6 +37,7 @@ type Template = { name: string; language: string; status: string; body_text?: st
 type Number = { id: string; display_phone_number: string | null; phone_number_id: string; status: string; is_default?: boolean };
 type Draft = {
     id?: string;
+    status?: string;
     name: string;
     timezone: string;
     send_days: string[];
@@ -59,11 +59,6 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
     return json as T;
 }
 
-const placeholderCount = (body?: string | null) => {
-    const nums = [...String(body || "").matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1]));
-    return nums.length ? Math.max(...nums) : 0;
-};
-const DEFAULT_PARAMS = ["{{first_name}}", "{{company}}"];
 const newStep = (first: boolean): Step => ({ template: "", language: "en", params: [], delay_days: first ? 0 : 2, delay_hours: 0 });
 const blank = (): Draft => ({
     name: "",
@@ -149,6 +144,7 @@ export function WhatsAppCampaigns() {
             // only once 9_multiple_numbers.sql has added the column
             ...(c.whatsapp_connection_id !== undefined ? { connection_id: c.whatsapp_connection_id } : {}),
             steps: c.steps.map((s) => ({ template: s.whatsapp_template, language: s.whatsapp_language || "en", params: s.whatsapp_params || [], delay_days: s.delay_days, delay_hours: s.delay_hours })),
+            status: c.status,
             hasProgress: c.counts.total > 0,
             pausedForEdit,
         });
@@ -164,6 +160,13 @@ export function WhatsAppCampaigns() {
             toast("Couldn't pause campaign", { description: e.message, tone: "error" });
         }
     };
+
+    if (editing)
+        return (
+            <Page width="max-w-7xl">
+                <CampaignEditor draft={editing} templates={templates} onClose={() => (setEditing(null), load())} onSaved={() => load()} />
+            </Page>
+        );
 
     return (
         <Page>
@@ -311,199 +314,9 @@ export function WhatsAppCampaigns() {
                     onPauseAndEdit={viewing.status === "active" ? () => pauseAndEdit(viewing) : undefined}
                 />
             )}
-            {editing && <CampaignForm draft={editing} templates={templates} onClose={() => setEditing(null)} onSaved={() => (setEditing(null), load())} />}
             {failedOf && <FailedLeads campaign={failedOf} onClose={() => (setFailedOf(null), load())} />}
             {adding && <AddLeads campaign={adding} onClose={() => setAdding(null)} onDone={() => (setAdding(null), load())} />}
         </Page>
-    );
-}
-
-function CampaignForm({ draft, templates, onClose, onSaved }: { draft: Draft; templates: Template[]; onClose: () => void; onSaved: () => void }) {
-    const [d, setD] = useState<Draft>(draft);
-    const [busy, setBusy] = useState(false);
-    const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
-    const setStep = (i: number, p: Partial<Step>) => set({ steps: d.steps.map((s, j) => (j === i ? { ...s, ...p } : s)) });
-    const [fields, setFields] = useState<LeadFields | null>(null);
-    const [numbers, setNumbers] = useState<Number[]>([]);
-    useEffect(() => {
-        const q = d.id ? `?campaign_id=${encodeURIComponent(d.id)}` : "";
-        api<LeadFields>(`/api/whatsapp/lead-fields${q}`).then(setFields).catch(() => setFields({ fields: [], custom: [] }));
-        api<{ connections: Number[] }>("/api/integrations/whatsapp")
-            .then((o) => setNumbers(o.connections.filter((c) => c.status === "active")))
-            .catch(() => setNumbers([]));
-    }, [d.id]);
-    // templates live on a number's account, so a campaign only offers its number's templates
-    const sendingId = d.connection_id || numbers.find((n) => n.is_default)?.id || numbers[0]?.id || null;
-    const usable = useMemo(
-        () => templates.filter((t) => t.status !== "REJECTED" && t.status !== "DISABLED" && (numbers.length < 2 || !t.connection_id || t.connection_id === sendingId)),
-        [templates, numbers.length, sendingId],
-    );
-
-    const pickTemplate = (i: number, name: string) => {
-        const t = templates.find((x) => x.name === name);
-        const n = placeholderCount(t?.body_text);
-        setStep(i, { template: name, language: t?.language || "en", params: Array.from({ length: n }, (_, k) => d.steps[i].params[k] ?? DEFAULT_PARAMS[k] ?? "") });
-    };
-
-    const save = async (andResume = false) => {
-        if (!d.name.trim()) return toast("Give the campaign a name", { tone: "error" });
-        if (d.steps.some((s) => !s.template)) return toast("Choose a template for every step", { tone: "error" });
-        setBusy(true);
-        try {
-            const { id, hasProgress: _hp, pausedForEdit: _pfe, ...body } = d;
-            await api(id ? `/api/whatsapp/campaigns/${id}` : "/api/whatsapp/campaigns", { method: id ? "PATCH" : "POST", body: JSON.stringify(body) });
-            if (andResume && id) {
-                await api(`/api/whatsapp/campaigns/${id}`, { method: "PATCH", body: JSON.stringify({ status: "active" }) });
-                toast("Campaign saved and resumed", { description: "Updated steps apply to leads who haven't reached them yet." });
-            } else {
-                toast(id ? "Campaign saved" : "Campaign created", { description: id ? undefined : "Next, add leads and start it." });
-            }
-            onSaved();
-        } catch (e: any) {
-            toast("Couldn't save", { description: e.message, tone: "error" });
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    return (
-        <Modal
-            open
-            onClose={onClose}
-            width={760}
-            title={d.id ? "Edit WhatsApp campaign" : "New WhatsApp campaign"}
-            description="Only approved templates can start a conversation on WhatsApp. Pending ones can be picked now; the campaign starts once they're approved."
-            footer={
-                <div className="flex flex-wrap justify-end gap-2">
-                    <Button variant="ghost" onClick={onClose}>
-                        Cancel
-                    </Button>
-                    {d.id && (d.pausedForEdit || d.hasProgress) && (
-                        <Button variant="secondary" icon={Play} loading={busy} onClick={() => save(true)}>
-                            Save &amp; resume
-                        </Button>
-                    )}
-                    <Button variant="primary" loading={busy} onClick={() => save(false)}>
-                        {d.id ? "Save" : "Create"}
-                    </Button>
-                </div>
-            }
-        >
-            <div className="space-y-4">
-                {d.hasProgress && (
-                    <Callout tone="amber" title="Leads are already enrolled">
-                        Changes to a step (for example, editing step 2) apply to leads who haven&apos;t reached that step yet. Messages already sent stay unchanged.
-                    </Callout>
-                )}
-                <Field label="Name" required>
-                    <Input value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="December founders outreach" maxLength={120} />
-                </Field>
-                <div className="grid gap-3 md:grid-cols-3">
-                    <Field label="From">
-                        <Input type="time" value={d.send_window_start} onChange={(e) => set({ send_window_start: e.target.value })} />
-                    </Field>
-                    <Field label="Until">
-                        <Input type="time" value={d.send_window_end} onChange={(e) => set({ send_window_end: e.target.value })} />
-                    </Field>
-                    <Field label="Time zone">
-                        <Input value={d.timezone} onChange={(e) => set({ timezone: e.target.value })} />
-                    </Field>
-                </div>
-                <Field label="Days">
-                    <div className="flex flex-wrap gap-1.5">
-                        {DAYS.map((day) => {
-                            const on = d.send_days.includes(day);
-                            return (
-                                <Button key={day} size="sm" variant={on ? "primary" : "ghost"} onClick={() => set({ send_days: on ? d.send_days.filter((x) => x !== day) : [...d.send_days, day] })}>
-                                    {day[0].toUpperCase() + day.slice(1)}
-                                </Button>
-                            );
-                        })}
-                    </div>
-                </Field>
-                {numbers.length > 1 && (
-                    <Field label="Send from" hint="Templates are per number's WhatsApp account, so the list below shows this number's templates.">
-                        <Select
-                            value={d.connection_id ?? ""}
-                            onChange={(e) => set({ connection_id: e.target.value || null })}
-                            options={[
-                                { value: "", label: `Default number (${numbers.find((n) => n.is_default)?.display_phone_number ?? "first live number"})` },
-                                ...numbers.map((n) => ({ value: n.id, label: n.display_phone_number || n.phone_number_id })),
-                            ]}
-                        />
-                    </Field>
-                )}
-                <ToggleRow title="Stop when they reply" description="A reply ends the sequence for that lead, so the conversation continues by hand or with AI replies." checked={d.stop_on_reply} onChange={(v) => set({ stop_on_reply: v })} />
-
-                <div className="space-y-3">
-                    {d.steps.map((s, i) => {
-                        const t = templates.find((x) => x.name === s.template);
-                        return (
-                            <div key={i} className="glass-inset space-y-2 rounded-xl p-3">
-                                <div className="flex items-center justify-between">
-                                    <p className="text-[13px] font-semibold text-fg">Step {i + 1}</p>
-                                    {d.steps.length > 1 && (
-                                        <Button size="sm" variant="ghost" icon={X} onClick={() => set({ steps: d.steps.filter((_, j) => j !== i) })}>
-                                            Remove
-                                        </Button>
-                                    )}
-                                </div>
-                                {i > 0 && (
-                                    <div className="grid grid-cols-2 gap-2">
-                                        <Field label="Days after the previous step">
-                                            <Input type="number" min={0} max={60} value={s.delay_days} onChange={(e) => setStep(i, { delay_days: Math.max(0, Math.min(60, Number(e.target.value) || 0)) })} />
-                                        </Field>
-                                        <Field label="Plus hours">
-                                            <Input type="number" min={0} max={23} value={s.delay_hours} onChange={(e) => setStep(i, { delay_hours: Math.max(0, Math.min(23, Number(e.target.value) || 0)) })} />
-                                        </Field>
-                                    </div>
-                                )}
-                                <Field label="Template">
-                                    <Select
-                                        value={s.template}
-                                        onChange={(e) => pickTemplate(i, e.target.value)}
-                                        options={[{ value: "", label: usable.length ? "Choose a template" : "No templates yet (see WhatsApp settings)" }, ...usable.map((x) => ({ value: x.name, label: `${x.name}${x.status === "APPROVED" ? "" : ` (${x.status.toLowerCase()})`}` }))]}
-                                    />
-                                </Field>
-                                {t && (
-                                    <div className="pt-1">
-                                        <WaPreview
-                                            {...buildPreviewFromTemplate(
-                                                parseTemplateComponents(t.components, { body_text: t.body_text, header_format: t.header_format }),
-                                                s.params,
-                                            )}
-                                            compact
-                                        />
-                                    </div>
-                                )}
-                                {s.params.length > 0 && (
-                                    <div className="space-y-3 border-t pt-3" style={{ borderColor: "var(--line)" }}>
-                                        <p className="text-[12.5px] font-semibold text-fg">What fills each variable</p>
-                                        {s.params.map((p, k) => (
-                                            <VariablePicker key={`${s.template}-${k}`} index={k} value={p} fields={fields} onChange={(v) => setStep(i, { params: s.params.map((x, j) => (j === k ? v : x)) })} />
-                                        ))}
-                                        <StepPreview
-                                            template={s.template}
-                                            language={s.language}
-                                            params={s.params}
-                                            body={t?.body_text}
-                                            headerFormat={t?.header_format}
-                                            components={t?.components}
-                                            campaignId={d.id}
-                                        />
-                                    </div>
-                                )}
-                            </div>
-                        );
-                    })}
-                    {d.steps.length < 10 && (
-                        <Button size="sm" variant="ghost" icon={Plus} onClick={() => set({ steps: [...d.steps, newStep(false)] })}>
-                            Add a follow-up step
-                        </Button>
-                    )}
-                </div>
-            </div>
-        </Modal>
     );
 }
 

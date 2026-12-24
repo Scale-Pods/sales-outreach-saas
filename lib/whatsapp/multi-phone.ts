@@ -6,6 +6,30 @@
  * - Never sends to multiple numbers of the same lead in parallel.
  * - Never switches numbers for rate limits, template problems, payment/billing, or opt-outs.
  */
+import { detectPhoneSlot } from "@/lib/email/lead-importer";
+import { toE164 } from "./meta";
+
+type PhoneLead = {
+    phone_e164?: string | null;
+    phone_numbers?: Array<AlternatePhone | string> | null;
+    /** uploaded columns: a "Phone 2" or "Mobile 3" column counts as that priority */
+    custom_fields?: Record<string, unknown> | null;
+    custom_variables?: Record<string, unknown> | null;
+};
+
+/** Extra numbers from uploaded columns named like "phone 2", "alt mobile" or "whatsapp_3", in that order. */
+export function phonesFromColumns(lead: PhoneLead): AlternatePhone[] {
+    const cols = { ...(lead.custom_fields || {}), ...(lead.custom_variables || {}) };
+    const out: AlternatePhone[] = [];
+    for (const [k, v] of Object.entries(cols)) {
+        const slot = detectPhoneSlot(k);
+        if (!slot || slot === 1 || v === null || v === undefined || typeof v === "object") continue;
+        const e164 = toE164(String(v));
+        if (e164) out.push({ number: e164, priority: slot });
+    }
+    return out.sort((a, b) => a.priority - b.priority);
+}
+
 export type AlternatePhone = {
     number: string;
     priority: number;
@@ -19,10 +43,7 @@ export function shouldTryNextPhone(failureCategory: string | null | undefined): 
 }
 
 /** Returns unique E.164 numbers in strict priority order (primary phone_e164 first), capped at maxPhones (1–5). */
-export function orderedLeadPhones(
-    lead: { phone_e164?: string | null; phone_numbers?: Array<AlternatePhone | string> | null },
-    maxPhones = 3,
-): string[] {
+export function orderedLeadPhones(lead: PhoneLead, maxPhones = 3): string[] {
     const cap = Math.max(1, Math.min(5, Math.floor(maxPhones) || 3));
     const out: string[] = [];
     const seen = new Set<string>();
@@ -35,7 +56,9 @@ export function orderedLeadPhones(
 
     add(lead.phone_e164);
 
-    const extras = Array.isArray(lead.phone_numbers) ? lead.phone_numbers : [];
+    // saved extra numbers (14_lead_phone_numbers.sql), else the Phone 2 / Phone 3 columns of the upload
+    const saved = Array.isArray(lead.phone_numbers) ? lead.phone_numbers : [];
+    const extras = saved.length ? saved : phonesFromColumns(lead);
     const normalized = extras
         .map((item, idx) =>
             typeof item === "string"
@@ -53,7 +76,7 @@ export function orderedLeadPhones(
 
 /** Next untried phone number for a lead, or null when all priority numbers have been tried. */
 export function nextPhoneToTry(
-    lead: { phone_e164?: string | null; phone_numbers?: Array<AlternatePhone | string> | null },
+    lead: PhoneLead,
     triedPhones: string[] | null | undefined,
     maxPhones = 3,
 ): string | null {

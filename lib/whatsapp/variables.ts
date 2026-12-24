@@ -89,8 +89,21 @@ export type LeadLike = {
     company?: string | null;
     job_title?: string | null;
     email?: string | null;
+    website?: string | null;
+    city?: string | null;
+    state?: string | null;
+    country?: string | null;
+    /** extra columns: the email importer keeps them in custom_variables, older rows in custom_fields */
     custom_fields?: Record<string, unknown> | null;
+    custom_variables?: Record<string, unknown> | null;
 };
+
+/** Every extra column a lead has, from both places the importers keep them (custom_variables wins). */
+export function leadColumns(lead: LeadLike): Record<string, unknown> {
+    const a = lead.custom_fields && typeof lead.custom_fields === "object" ? lead.custom_fields : {};
+    const b = lead.custom_variables && typeof lead.custom_variables === "object" ? lead.custom_variables : {};
+    return { ...a, ...b };
+}
 
 export const LEAD_FIELDS = [
     { key: "first_name", label: "First name" },
@@ -99,6 +112,9 @@ export const LEAD_FIELDS = [
     { key: "company", label: "Company" },
     { key: "job_title", label: "Job title" },
     { key: "email", label: "Email" },
+    { key: "website", label: "Website" },
+    { key: "city", label: "City" },
+    { key: "country", label: "Country" },
 ] as const;
 
 /** A lead's value for a field or upload column, or "" when it has none. */
@@ -112,9 +128,12 @@ export function leadValue(lead: LeadLike, key: string): string {
         company: lead.company || "",
         job_title: lead.job_title || "",
         email: lead.email || "",
+        website: lead.website || "",
+        city: lead.city || "",
+        country: lead.country || "",
     };
     if (k in builtIn && !/^(custom_fields|custom_variables)\./i.test(raw)) return builtIn[k];
-    const cf = lead.custom_fields || {};
+    const cf = leadColumns(lead);
     const bare = raw.replace(/^(custom_fields|custom_variables)\./i, "");
     let v: unknown = cf[bare] ?? cf[bare.toLowerCase()] ?? cf[k];
     if (v === undefined) {
@@ -198,7 +217,7 @@ export function leadFacts(lead: LeadLike): Record<string, string> {
         const v = leadValue(lead, f.key);
         if (v && f.key !== "email" && f.key !== "full_name") out[f.label] = v;
     }
-    for (const [k, v] of Object.entries(lead.custom_fields || {})) {
+    for (const [k, v] of Object.entries(leadColumns(lead))) {
         if (v === null || v === undefined || v === "") continue;
         if (/phone|mobile|whatsapp|password|token|secret/i.test(k)) continue;
         out[k] = (typeof v === "object" ? JSON.stringify(v) : String(v)).slice(0, 500);
