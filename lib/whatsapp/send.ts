@@ -8,7 +8,7 @@ import { computeWhatsAppWindow, type WhatsAppWindowStatus } from "./inbound";
 import { graph, MetaApiError, redactSecrets, toE164, toWhatsAppDigits } from "./meta";
 import { resolveSender } from "./connections";
 import { describeFailure, type FailureCategory } from "./failures";
-import { joinReasons, sendBlockers, type RawMetaComponent } from "./meta-template";
+import { campaignBlockers, joinReasons, sendBlockers, sendComponents, type MetaTemplateShape, type RawMetaComponent } from "./meta-template";
 import { MEDIA_BUCKET } from "./template-builder";
 
 /** Remembers what Meta told us about a lead's number, so campaigns stop trying a number that can't get messages. */
@@ -25,6 +25,7 @@ export type SendWhatsAppInput = {
     workspaceId: string;
     to: string;
     text?: string;
+    /** bodyParams: one value per slot of the template (lib/whatsapp/meta-template.ts), body variables first. */
     template?: { name: string; language?: string; bodyParams?: string[] };
     leadId?: string | null;
     campaignId?: string | null;
@@ -57,28 +58,36 @@ export async function isPhoneOptedOut(workspaceId: string, contactE164: string):
     return !!rows[0] && !rows[0].resubscribed_at;
 }
 
+type TemplateInfo = {
+    /** Meta's layout, when it's stored: the send is then built from it */
+    shape: MetaTemplateShape | null;
+    /** the saved file of a media header, as a send parameter */
+    media: Record<string, unknown> | null;
+    category: string | null;
+    blocked: string | null;
+};
+
 /**
- * A template with an image, video or document header needs that file on every send: attach the copy
- * kept when the template was built, through a link that works for an hour. A template that needs
- * anything else with each message (a link variable, a coupon code...) is reported in `blocked`.
+ * What sending a template needs: its layout, and for an image, video or document header the copy of
+ * the file kept when the template was built, through a link that works for an hour.
  */
-async function templateInfo(connectionId: string, name: string, language: string): Promise<{ header: Record<string, unknown> | null; category: string | null; blocked: string | null }> {
+async function templateInfo(connectionId: string, name: string, language: string, inCampaign: boolean): Promise<TemplateInfo> {
     const [t] = await db
         .get<{ category?: string | null; header_format?: string | null; header_media_path?: string | null; components?: RawMetaComponent[] | null; parameter_format?: string | null }[]>(
             `whatsapp_templates?connection_id=${eq(connectionId)}&name=${eq(name)}&language=${eq(language)}&select=*&limit=1`,
         )
         .catch(() => []);
     const category = t?.category ? String(t.category).toUpperCase() : null;
+    const shape = t?.components?.length ? { components: t.components, category, parameterFormat: t.parameter_format } : null;
     const format = String(t?.header_format || "").toUpperCase();
-    const reasons = t ? sendBlockers({ components: t.components, category, parameterFormat: t.parameter_format }) : [];
-    const media = ["IMAGE", "VIDEO", "DOCUMENT"].includes(format);
-    if (media && !t?.header_media_path) reasons.push(`its ${format.toLowerCase()} header was made outside this app, so there's no file to send`);
-    if (reasons.length) return { header: null, category, blocked: `${name} can't be sent from this app yet, because ${joinReasons(reasons)}.` };
-    if (!media) return { header: null, category, blocked: null };
-    const link = await storage.signedUrl(MEDIA_BUCKET, t!.header_media_path!, 3600).catch(() => null);
-    if (!link) return { header: null, category, blocked: null };
+    const reasons = shape ? (inCampaign ? campaignBlockers(shape) : sendBlockers(shape)) : [];
+    const hasMedia = ["IMAGE", "VIDEO", "DOCUMENT"].includes(format);
+    if (hasMedia && !t?.header_media_path) reasons.push(`its ${format.toLowerCase()} header was made outside this app, so there's no file to send`);
+    if (reasons.length) return { shape, media: null, category, blocked: `${name} can't be sent from this app, because ${joinReasons(reasons)}.` };
+    const link = hasMedia ? await storage.signedUrl(MEDIA_BUCKET, t!.header_media_path!, 3600).catch(() => null) : null;
+    if (!link) return { shape, media: null, category, blocked: null };
     const kind = format.toLowerCase();
-    return { header: { type: kind, [kind]: { link, ...(kind === "document" ? { filename: t!.header_media_path!.split("/").pop() } : {}) } }, category, blocked: null };
+    return { shape, media: { type: kind, [kind]: { link, ...(kind === "document" ? { filename: t!.header_media_path!.split("/").pop() } : {}) } }, category, blocked: null };
 }
 
 /**
@@ -131,14 +140,24 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
     const payload: Record<string, unknown> = { messaging_product: "whatsapp", recipient_type: "individual", to: digits };
     let marketing = false;
     if (input.template) {
-        const params = (input.template.bodyParams ?? []).map((t) => ({ type: "text", text: String(t ?? "").slice(0, 1000) || "-" }));
-        const components: Record<string, unknown>[] = [];
-        const info = sender.connection ? await templateInfo(sender.connection.id, input.template.name, input.template.language || "en") : { header: null, category: null, blocked: null };
+        const values = (input.template.bodyParams ?? []).map((t) => String(t ?? ""));
+        const info: TemplateInfo = sender.connection
+            ? await templateInfo(sender.connection.id, input.template.name, input.template.language || "en", Boolean(input.campaignId))
+            : { shape: null, media: null, category: null, blocked: null };
         if (info.blocked) return { ok: false, status: 409, code: "template_unsupported", error: info.blocked };
-        const header = info.header;
         marketing = info.category === "MARKETING";
-        if (header) components.push({ type: "header", parameters: [header] });
-        if (params.length) components.push({ type: "body", parameters: params });
+        let components: Record<string, unknown>[];
+        if (info.shape) {
+            const built = sendComponents(info.shape, values, info.media);
+            if ("missing" in built) return { ok: false, status: 400, code: "template_unsupported", error: `${input.template.name} needs ${built.missing}.` };
+            components = built.components;
+        } else {
+            // no stored layout (ScalePods' shared line, or not read from Meta yet): the values are the body's
+            components = [
+                ...(info.media ? [{ type: "header", parameters: [info.media] }] : []),
+                ...(values.length ? [{ type: "body", parameters: values.map((t) => ({ type: "text", text: t.slice(0, 1000) || "-" })) }] : []),
+            ];
+        }
         payload.type = "template";
         payload.template = {
             name: input.template.name,

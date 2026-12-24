@@ -10,14 +10,14 @@ import crypto from "node:crypto";
 import { HttpError } from "@/lib/platform/api";
 import { storage } from "@/lib/supabase/admin";
 import { graph, MetaApiError, metaConfig } from "./meta";
-import { editBlockers, joinReasons, orderButtons, type RawMetaComponent } from "./meta-template";
-import { MEDIA_RULES, checkTemplate, variableCount, type TemplateDraft } from "./template-rules";
+import { editBlockers, joinReasons, orderButtons, placeholders, variableNames, type RawMetaComponent } from "./meta-template";
+import { DEFAULT_AUTH, MEDIA_RULES, checkTemplate, type TemplateDraft } from "./template-rules";
 
 export const MEDIA_BUCKET = "whatsapp-media";
 
 export { MEDIA_RULES } from "./template-rules";
 type MediaFormat = keyof typeof MEDIA_RULES;
-const EXT: Record<string, string> = { "application/pdf": "pdf", "video/mp4": "mp4", "image/png": "png", "image/jpeg": "jpg" };
+const EXT: Record<string, string> = { "application/pdf": "pdf", "video/mp4": "mp4", "video/3gpp": "3gp", "image/png": "png", "image/jpeg": "jpg" };
 
 export function checkMedia(format: string, mime: string, size: number): MediaFormat {
     const f = String(format || "").toUpperCase() as MediaFormat;
@@ -77,29 +77,69 @@ export async function uploadHeaderMedia(input: { workspaceId: string; token: str
     return { handle, path, mime: input.file.type, filename: input.file.name.slice(0, 120) };
 }
 
+/** Passcode templates: the wording is Meta's, only the options are sent. */
+function authComponents(t: TemplateDraft) {
+    const a = t.auth ?? DEFAULT_AUTH;
+    const button: Record<string, unknown> = { type: "OTP", otp_type: a.otpType, ...(a.buttonText.trim() ? { text: a.buttonText.trim() } : {}) };
+    if (a.otpType !== "COPY_CODE") button.supported_apps = [{ package_name: a.packageName.trim(), signature_hash: a.signatureHash.trim() }];
+    // only ever true when the person ticked the box for it
+    if (a.otpType === "ZERO_TAP") button.zero_tap_terms_accepted = a.zeroTapAccepted;
+    return [
+        { type: "BODY", add_security_recommendation: a.securityRecommendation },
+        ...(a.expiryMinutes !== null ? [{ type: "FOOTER", code_expiration_minutes: a.expiryMinutes }] : []),
+        { type: "BUTTONS", buttons: [button] },
+    ] as Record<string, unknown>[];
+}
+
 /** Meta's components array for a draft that passed the checks. */
 export function buildComponents(t: TemplateDraft) {
+    if (t.category === "AUTHENTICATION") return authComponents(t);
+    const named = t.variableType === "NAMED";
+    const kind = t.kind ?? "DEFAULT";
     const components: Record<string, unknown>[] = [];
-    if (t.headerFormat === "TEXT") components.push({ type: "HEADER", format: "TEXT", text: t.headerText!.trim() });
+
+    if (t.headerFormat === "TEXT") {
+        const text = t.headerText!.trim();
+        const [variable] = placeholders(text);
+        const sample = String(t.headerSample || "").trim();
+        const example = named ? { header_text_named_params: [{ param_name: variable, example: sample }] } : { header_text: [sample] };
+        components.push({ type: "HEADER", format: "TEXT", text, ...(variable !== undefined ? { example } : {}) });
+    } else if (t.headerFormat === "LOCATION") components.push({ type: "HEADER", format: "LOCATION" });
     else if (t.headerFormat !== "NONE") components.push({ type: "HEADER", format: t.headerFormat, example: { header_handle: [t.headerMediaHandle] } });
-    const n = variableCount(t.body);
-    components.push({ type: "BODY", text: t.body.trim(), ...(n ? { example: { body_text: [t.samples.slice(0, n).map((v) => v.trim())] } } : {}) });
+
+    if (kind === "LIMITED_TIME_OFFER") components.push({ type: "LIMITED_TIME_OFFER", limited_time_offer: { text: String(t.offerText || "").trim(), has_expiration: Boolean(t.offerExpires) } });
+
+    const names = variableNames(t.body, named);
+    const samples = names.map((_, i) => String(t.samples[i] ?? "").trim());
+    const example = named ? { body_text_named_params: names.map((param_name, i) => ({ param_name, example: samples[i] })) } : { body_text: [samples] };
+    components.push({ type: "BODY", text: t.body.trim(), ...(names.length ? { example } : {}) });
     if (t.footer?.trim()) components.push({ type: "FOOTER", text: t.footer.trim() });
-    if (t.buttons.length) {
-        const ordered = orderButtons(t.buttons);
+
+    if (kind === "CALL_PERMISSION") components.push({ type: "CALL_PERMISSION_REQUEST" });
+    else if (t.buttons.length) {
         components.push({
             type: "BUTTONS",
-            buttons: ordered.map((b) =>
-                b.type === "URL"
-                    ? { type: "URL", text: b.text.trim(), url: b.url.trim() }
-                    : b.type === "PHONE_NUMBER"
-                      ? { type: "PHONE_NUMBER", text: b.text.trim(), phone_number: b.phone_number.replace(/[\s-]/g, "") }
-                      : { type: "QUICK_REPLY", text: b.text.trim() },
-            ),
+            buttons: orderButtons(t.buttons).map((b) => {
+                const text = b.text.trim();
+                if (b.type === "URL") return { type: "URL", text, url: b.url.trim(), ...(placeholders(b.url).length ? { example: [String(b.sample || "").trim()] } : {}) };
+                if (b.type === "PHONE_NUMBER") return { type: "PHONE_NUMBER", text, phone_number: b.phone_number.replace(/[\s-]/g, "") };
+                // Meta writes the label of a copy code button itself
+                if (b.type === "COPY_CODE") return { type: "COPY_CODE", example: b.example.trim() };
+                if (b.type === "FLOW") return { type: "FLOW", text, flow_id: b.flow_id.trim() };
+                if (b.type === "VOICE_CALL") return { type: "VOICE_CALL", text, ...(b.activeDays ? { ttl_minutes: b.activeDays * 1440 } : {}) };
+                return { type: b.type, text };
+            }),
         });
     }
     return components;
 }
+
+/** Fields beside the components: variable style and delivery time limit, when they aren't Meta's default. */
+const templateOptions = (t: TemplateDraft) => ({
+    ...(t.category !== "AUTHENTICATION" && t.variableType === "NAMED" ? { parameter_format: "NAMED" } : {}),
+    ...(t.ttlSeconds ? { message_send_ttl_seconds: t.ttlSeconds } : {}),
+    ...(t.linkTracking === false && t.buttons.some((b) => b.type === "URL") ? { cta_url_link_tracking_opted_out: true } : {}),
+});
 
 export async function submitBuiltTemplate(input: { wabaId: string; token: string; draft: TemplateDraft }) {
     const errors = checkTemplate(input.draft).filter((i) => i.level === "error");
@@ -108,7 +148,7 @@ export async function submitBuiltTemplate(input: { wabaId: string; token: string
     try {
         const created = await graph<{ id?: string; status?: string; category?: string }>(`${encodeURIComponent(input.wabaId)}/message_templates`, input.token, {
             method: "POST",
-            body: { name: input.draft.name, language: input.draft.language, category: input.draft.category, components },
+            body: { name: input.draft.name, language: input.draft.language, category: input.draft.category, components, ...templateOptions(input.draft) },
         });
         return { components, metaId: created.id ?? null, status: String(created.status || "PENDING").toUpperCase(), category: created.category || input.draft.category };
     } catch (e) {
@@ -121,6 +161,7 @@ export function buildEditTemplatePayload(input: { draft: TemplateDraft; allowCat
     const components = buildComponents(input.draft);
     return {
         components,
+        ...templateOptions(input.draft),
         ...(input.allowCategoryChange ? { category: input.draft.category } : {}),
     };
 }
@@ -157,11 +198,11 @@ export async function readTemplateForEdit(input: { metaId: string; token: string
     return { status: String(live.status || "").toUpperCase(), category: live.category ? String(live.category).toUpperCase() : null };
 }
 
-/** Edits an existing REJECTED or APPROVED template via POST /{meta_template_id}. */
+/** Edits an existing REJECTED, APPROVED or PAUSED template via POST /{meta_template_id}. */
 export async function editBuiltTemplate(input: { metaId: string; token: string; draft: TemplateDraft; currentStatus: string }) {
     const statusUpper = String(input.currentStatus || "").toUpperCase();
-    if (statusUpper !== "APPROVED" && statusUpper !== "REJECTED") {
-        throw new HttpError(409, "Only approved or rejected templates can be edited.");
+    if (!["APPROVED", "REJECTED", "PAUSED"].includes(statusUpper)) {
+        throw new HttpError(409, "Only approved, rejected or paused templates can be edited.");
     }
     const errors = checkTemplate(input.draft).filter((i) => i.level === "error");
     if (errors.length) throw new HttpError(400, errors[0].message);

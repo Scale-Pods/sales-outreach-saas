@@ -6,12 +6,12 @@ import { HttpError } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { SALES_TEMPLATE_PREFIX } from "./templates";
 import { activeConnection } from "./connections";
-import { joinReasons, sendBlockers, type RawMetaComponent } from "./meta-template";
+import { campaignBlockers, joinReasons, type RawMetaComponent } from "./meta-template";
 
 export const StepInput = z.object({
     template: z.string().min(1).max(512).refine((n) => n.startsWith(SALES_TEMPLATE_PREFIX), "Use one of your sales_ templates."),
     language: z.string().min(2).max(15).default("en"),
-    params: z.array(z.string().max(1000)).max(10).default([]),
+    params: z.array(z.string().max(1000)).max(60).default([]),
     delay_days: z.number().int().min(0).max(60).default(0),
     delay_hours: z.number().int().min(0).max(23).default(0),
 });
@@ -108,8 +108,8 @@ export async function templateProblems(
         if (!t) problems.push(`${s.whatsapp_template} isn't on your WhatsApp number yet.`);
         else if (t.status !== "APPROVED") problems.push(`${s.whatsapp_template} is ${t.status.toLowerCase()} at Meta, not approved yet.`);
         else {
-            const reasons = sendBlockers({ components: t.components, category: t.category, parameterFormat: t.parameter_format });
-            if (reasons.length) problems.push(`${s.whatsapp_template} can't be sent from this app yet, because ${joinReasons(reasons)}.`);
+            const reasons = campaignBlockers({ components: t.components, category: t.category, parameterFormat: t.parameter_format });
+            if (reasons.length) problems.push(`${s.whatsapp_template} can't go in a campaign, because ${joinReasons(reasons)}.`);
             else if (["IMAGE", "VIDEO", "DOCUMENT"].includes(String(t.header_format || "").toUpperCase()) && !t.header_media_path) {
                 problems.push(`${s.whatsapp_template} has a ${String(t.header_format).toLowerCase()} header made outside this app, so there's no file to send with it. Build it again in the template builder.`);
             }

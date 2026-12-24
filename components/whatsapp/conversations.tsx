@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FaWhatsapp } from "react-icons/fa";
 import { Bot, Check, CheckCheck, Clock, Hand, Info, MessageSquare, PauseCircle, PlayCircle, RefreshCw, Search, Send, ShieldOff, Sparkles, TriangleAlert } from "lucide-react";
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, Page, PageHeader, Select, Textarea, cx, fmtDate, toast } from "@/components/saas/ui";
+import { rowSlots, type RawMetaComponent } from "@/lib/whatsapp/meta-template";
+import { fillVariables } from "@/lib/whatsapp/template-rules";
 
 /**
  * WhatsApp conversations: one thread per contact, the 24-hour reply window shown on each, free-text
@@ -53,7 +55,7 @@ type Thread = {
     window: { windowOpen: boolean; windowExpiresAt: string | null; remainingMs: number };
     messages: Message[];
 };
-type Template = { name: string; language: string; status: string; body_text?: string | null };
+type Template = { name: string; language: string; status: string; category?: string | null; body_text?: string | null; components?: RawMetaComponent[] | null; parameter_format?: string | null };
 
 const templateKey = (t: Template) => `${t.name}|${t.language || "en"}`;
 /** The language is shown only when the name alone would be ambiguous. */
@@ -65,11 +67,6 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
     if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
     return json as T;
 }
-
-const placeholderCount = (body?: string | null) => {
-    const nums = [...String(body || "").matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1]));
-    return nums.length ? Math.max(...nums) : 0;
-};
 
 const hoursLeft = (ms: number) => {
     const h = Math.floor(ms / 3600_000);
@@ -614,24 +611,29 @@ function TemplateComposer({ contact, lead, onSent }: { contact: string; lead: Th
 
     useEffect(() => {
         api<{ templates: Template[] }>("/api/integrations/whatsapp/templates")
-            .then((d) => setTemplates((d.templates || []).filter((x) => x.status === "APPROVED")))
+            .then((d) => setTemplates((d.templates || []).filter((x) => x.status === "APPROVED" && String(x.category || "").toUpperCase() !== "AUTHENTICATION")))
             .catch(() => setTemplates([]));
     }, []);
     const tpl = useMemo(() => templates?.find((x) => templateKey(x) === picked) ?? null, [templates, picked]);
+    const slots = useMemo(() => rowSlots(tpl), [tpl]);
     useEffect(() => {
-        const n = placeholderCount(tpl?.body_text);
         const guess = [lead?.first_name || "", lead?.company || ""];
-        setParams(Array.from({ length: n }, (_, i) => guess[i] ?? ""));
+        // only message text is guessed; a link, code, place or date is always typed
+        setParams(rowSlots(tpl).map((s, i) => (s.kind === "body" ? (guess[i] ?? "") : "")));
     }, [tpl, lead]);
 
-    const preview = tpl?.body_text ? tpl.body_text.replace(/\{\{\s*(\d+)\s*\}\}/g, (_m, d) => params[Number(d) - 1] || `{{${d}}}`) : "";
+    const preview = tpl?.body_text ? fillVariables(tpl.body_text, params) : "";
+    const missing = slots.some((s, i) => s.kind !== "body" && !s.optional && !params[i]?.trim());
     const send = async () => {
         if (!tpl) return;
         setBusy(true);
         try {
             await api("/api/whatsapp/send", {
                 method: "POST",
-                body: JSON.stringify({ to: contact, template: { name: tpl.name, language: tpl.language, bodyParams: params.map((p) => p.trim() || "-") }, ...(lead?.id ? { leadId: lead.id } : {}) }),
+                body: JSON.stringify({ to: contact, template: { name: tpl.name, language: tpl.language, bodyParams: params.map((p, i) =>
+                        // a typed date and time is the person's own local time; send it with its offset
+                        slots[i]?.kind === "expiry" && p ? new Date(p).toISOString() : p.trim() || (slots[i]?.kind === "body" ? "-" : ""),
+                    ) }, ...(lead?.id ? { leadId: lead.id } : {}) }),
             });
             onSent();
         } catch (e: any) {
@@ -656,11 +658,18 @@ function TemplateComposer({ contact, lead, onSent }: { contact: string; lead: Th
                 onChange={(e) => setPicked(e.target.value)}
                 options={[{ value: "", label: "Choose a template" }, ...templates.map((x) => ({ value: templateKey(x), label: templateLabel(x, templates) }))]}
             />
-            {params.map((p, i) => (
-                <Input key={i} value={p} onChange={(e) => setParams(params.map((v, j) => (j === i ? e.target.value : v)))} placeholder={`Value for {{${i + 1}}}`} />
+            {slots.map((s, i) => (
+                <Input
+                    key={s.key}
+                    type={s.kind === "expiry" ? "datetime-local" : "text"}
+                    value={params[i] ?? ""}
+                    onChange={(e) => setParams(slots.map((_, j) => (j === i ? e.target.value : (params[j] ?? ""))))}
+                    placeholder={`Value for ${s.label}${s.optional ? " (optional)" : ""}`}
+                    aria-label={`Value for ${s.label}`}
+                />
             ))}
             {preview && <div className="glass-inset whitespace-pre-wrap rounded-xl px-3 py-2 text-[12.5px] text-fg">{preview}</div>}
-            <Button size="sm" variant="primary" icon={Send} loading={busy} disabled={!tpl || busy} onClick={send}>
+            <Button size="sm" variant="primary" icon={Send} loading={busy} disabled={!tpl || busy || missing} onClick={send}>
                 Send template
             </Button>
         </div>

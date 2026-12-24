@@ -50,12 +50,13 @@ test("parseTemplateComponents falls back cleanly when components are missing", (
 
 test("buildPreviewFromTemplate replaces placeholders in header and body", () => {
     const parsed = parseTemplateComponents([
-        { type: "HEADER", format: "TEXT", text: "Offer for {{2}}" },
+        { type: "HEADER", format: "TEXT", text: "Offer for {{1}}" },
         { type: "BODY", text: "Hi {{1}}, we built a plan for {{2}}." },
         { type: "FOOTER", text: "Stop to opt out" },
         { type: "BUTTONS", buttons: [{ type: "QUICK_REPLY", text: "Yes" }] },
     ]);
-    const preview = buildPreviewFromTemplate(parsed, ["Ahmed", "Northline"]);
+    // values come in slot order: the body's, then the header's own variable
+    const preview = buildPreviewFromTemplate(parsed, ["Ahmed", "Northline", "Northline"]);
     assert.equal(preview.headerText, "Offer for Northline");
     assert.equal(preview.body, "Hi Ahmed, we built a plan for Northline.");
     assert.equal(preview.footer, "Stop to opt out");

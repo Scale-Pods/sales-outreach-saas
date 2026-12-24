@@ -7,7 +7,8 @@ import { Badge, Button, Callout, EmptyState, Modal, Select, cx, fmtDate } from "
 import { WaPreview } from "@/components/whatsapp/wa-preview";
 import { buildPreviewFromTemplate, parseTemplateComponents, type RawMetaComponent } from "@/lib/whatsapp/template-components";
 import type { DeliveryFunnel } from "@/lib/whatsapp/funnel";
-import { parseParam } from "@/lib/whatsapp/variables";
+import { parseParam, OPTIONAL_BLANK } from "@/lib/whatsapp/variables";
+import { rowSlots } from "@/lib/whatsapp/meta-template";
 
 export type ViewCampaign = {
     id: string;
@@ -93,6 +94,7 @@ const STATUS_OPTIONS = [
 const PAGE_SIZE = 50;
 
 function formatParamLabel(p: string): string {
+    if (p === OPTIONAL_BLANK) return "Left empty";
     const src = parseParam(p);
     if (src.kind === "ai") return src.instruction ? `AI: ${src.instruction}` : "AI writes it";
     if (/^\{\{\s*[^{}]+?\s*\}\}$/.test(p.trim())) return `Field: ${p.trim()}`;
@@ -364,7 +366,7 @@ export function CampaignViewModal({
                                                 {s.whatsapp_params.map((p, idx) => (
                                                     <div key={idx} className="flex items-start gap-2 text-[12px]">
                                                         <span className="shrink-0 rounded bg-tint/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-fg-3">
-                                                            {`{{${idx + 1}}}`}
+                                                            {rowSlots(tpl)[idx]?.label ?? `{{${idx + 1}}}`}
                                                         </span>
                                                         <span className="min-w-0 break-words text-fg-2">{formatParamLabel(p)}</span>
                                                     </div>

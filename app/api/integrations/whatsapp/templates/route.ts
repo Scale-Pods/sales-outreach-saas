@@ -46,6 +46,7 @@ const list = (workspaceId: string) =>
             components: r.components ?? null,
             parameter_format: r.parameter_format ?? null,
             sub_category: r.sub_category ?? null,
+            variable_bindings: r.variable_bindings ?? null,
             synced_at: r.synced_at,
         })),
     );
@@ -71,24 +72,63 @@ const Custom = z.object({
     exampleValues: z.array(z.string()).max(10).default([]),
 });
 
+const text = z.string().max(40);
 const Button = z.discriminatedUnion("type", [
-    z.object({ type: z.literal("QUICK_REPLY"), text: z.string().max(25) }),
-    z.object({ type: z.literal("URL"), text: z.string().max(25), url: z.string().max(2000) }),
-    z.object({ type: z.literal("PHONE_NUMBER"), text: z.string().max(25), phone_number: z.string().max(20) }),
+    z.object({ type: z.literal("QUICK_REPLY"), text }),
+    z.object({ type: z.literal("URL"), text, url: z.string().max(2000), sample: z.string().max(2000).optional() }),
+    z.object({ type: z.literal("PHONE_NUMBER"), text, phone_number: z.string().max(20) }),
+    z.object({ type: z.literal("COPY_CODE"), text, example: z.string().max(20) }),
+    z.object({ type: z.literal("VOICE_CALL"), text, activeDays: z.number().int().min(1).max(30).optional() }),
+    z.object({ type: z.literal("FLOW"), text, flow_id: z.string().max(40) }),
 ]);
-const Built = z.object({
-    builder: z.literal(true),
-    name: z.string().min(1).max(60),
-    category: z.enum(["MARKETING", "UTILITY"]),
-    language: z.string().min(2).max(10).default("en"),
-    headerFormat: z.enum(["NONE", "TEXT", "IMAGE", "VIDEO", "DOCUMENT"]).default("NONE"),
+/** What a built template is made of, shared by creating and editing. */
+const Parts = {
+    kind: z.enum(["DEFAULT", "LIMITED_TIME_OFFER", "CALL_PERMISSION"]).default("DEFAULT"),
+    variableType: z.enum(["NUMBER", "NAMED"]).default("NUMBER"),
+    headerFormat: z.enum(["NONE", "TEXT", "IMAGE", "VIDEO", "DOCUMENT", "LOCATION"]).default("NONE"),
     headerText: z.string().max(60).optional(),
+    headerSample: z.string().max(60).optional(),
     headerMedia: z.object({ handle: z.string().min(1), path: z.string().min(1), mime: z.string().min(1) }).nullable().optional(),
-    body: z.string().min(1).max(1024),
-    samples: z.array(z.string().max(1000)).max(20).default([]),
+    // Meta counts a variable as one character, so the raw text can be longer than 1,024; checkTemplate decides
+    body: z.string().max(4096).default(""),
+    samples: z.array(z.string().max(1000)).max(50).default([]),
     footer: z.string().max(60).optional(),
     buttons: z.array(Button).max(10).default([]),
+    ttlSeconds: z.number().int().positive().nullable().optional(),
+    offerText: z.string().max(16).optional(),
+    offerExpires: z.boolean().optional(),
+    linkTracking: z.boolean().optional(),
+    auth: z
+        .object({
+            securityRecommendation: z.boolean(),
+            expiryMinutes: z.number().int().min(1).max(90).nullable(),
+            otpType: z.enum(["COPY_CODE", "ONE_TAP", "ZERO_TAP"]),
+            buttonText: z.string().max(25),
+            packageName: z.string().max(224),
+            signatureHash: z.string().max(11),
+            zeroTapAccepted: z.boolean(),
+        })
+        .optional(),
+    /** which lead field or upload column fills each variable, by slot key */
+    bindings: z.record(z.string().max(80), z.string().max(80)).default({}),
+};
+const Built = z.object({
+    builder: z.literal(true),
+    name: z.string().min(1).max(512),
+    category: z.enum(["MARKETING", "UTILITY", "AUTHENTICATION"]),
+    language: z.string().min(2).max(10).default("en"),
+    ...Parts,
 });
+
+/** Remembers the column choices. False when the database doesn't have the column for them yet. */
+const saveBindings = (filter: string, bindings: Record<string, string>) =>
+    db.update(`whatsapp_templates?${filter}`, { variable_bindings: bindings }).then(
+        () => true,
+        () => false,
+    );
+
+/** Meta's passcode templates have fixed wording; this is what the list and preview show. */
+const PASSCODE_BODY = "*{{1}}* is your verification code.";
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess({ admin: true });
@@ -110,10 +150,11 @@ export const POST = handle(async (req) => {
         const existing = others
             .filter((o) => o.body_text)
             .map((o) => ({ name: o.name, body: String(o.body_text), footer: String(o.components?.find((c) => String(c?.type).toUpperCase() === "FOOTER")?.text ?? "") }));
+        if (name.length > 512) throw new HttpError(400, "The name is too long (512 characters at most, including sales_).");
         const draft = { ...d, name, headerMediaHandle: d.headerMedia?.handle ?? null, existing };
         const out = await submitBuiltTemplate({ wabaId: conn.waba_id, token, draft });
         await saveTemplates(s.workspaceId, conn.id, {
-            [name]: { name, language: d.language, status: out.status as any, category: out.category, meta_id: out.metaId ?? undefined, is_custom: true, body_text: d.body, updated_at: new Date().toISOString() },
+            [name]: { name, language: d.language, status: out.status as any, category: out.category, meta_id: out.metaId ?? undefined, is_custom: true, body_text: d.category === "AUTHENTICATION" ? PASSCODE_BODY : d.body, updated_at: new Date().toISOString() },
         });
         await db
             .update(`whatsapp_templates?connection_id=${eq(conn.id)}&name=${eq(name)}&language=${eq(d.language)}`, {
@@ -123,7 +164,8 @@ export const POST = handle(async (req) => {
                 header_media_mime: d.headerMedia?.mime ?? null,
             })
             .catch(() => undefined); // before the template-builder migration runs, the layout isn't stored
-        return { template: { name, status: out.status }, templates: await list(s.workspaceId) };
+        const bindingsSaved = !Object.keys(d.bindings).length || (await saveBindings(`connection_id=${eq(conn.id)}&name=${eq(name)}&language=${eq(d.language)}`, d.bindings));
+        return { template: { name, status: out.status }, bindingsSaved, templates: await list(s.workspaceId) };
     }
     if (body?.action === "provision") {
         const out = await provisionWhatsAppTemplates({ wabaId: conn.waba_id, accessToken: token });
@@ -145,13 +187,7 @@ const EditBuilt = z.object({
     id: z.string().uuid(),
     connection_id: z.string().uuid().nullable().optional(),
     category: z.enum(["MARKETING", "UTILITY"]),
-    headerFormat: z.enum(["NONE", "TEXT", "IMAGE", "VIDEO", "DOCUMENT"]).default("NONE"),
-    headerText: z.string().max(60).optional(),
-    headerMedia: z.object({ handle: z.string().min(1), path: z.string().min(1), mime: z.string().min(1) }).nullable().optional(),
-    body: z.string().min(1).max(1024),
-    samples: z.array(z.string().max(1000)).max(20).default([]),
-    footer: z.string().max(60).optional(),
-    buttons: z.array(Button).max(10).default([]),
+    ...Parts,
 });
 
 export const PATCH = handle(async (req) => {
@@ -192,16 +228,11 @@ export const PATCH = handle(async (req) => {
         token,
         currentStatus: status,
         draft: {
+            ...d,
             name: row.name,
             language: row.language || "en",
             category: status === "REJECTED" ? d.category : ((live.category || row.category || d.category) as "MARKETING" | "UTILITY"),
-            headerFormat: d.headerFormat,
-            headerText: d.headerText,
             headerMediaHandle: d.headerMedia?.handle ?? null,
-            body: d.body,
-            samples: d.samples,
-            footer: d.footer,
-            buttons: d.buttons,
             existing,
         },
     });
@@ -216,5 +247,6 @@ export const PATCH = handle(async (req) => {
         ...(d.headerMedia ? { header_media_path: d.headerMedia.path, header_media_mime: d.headerMedia.mime } : {}),
         synced_at: new Date().toISOString(),
     });
-    return { template: { id: row.id, name: row.name, status: "PENDING" }, templates: await list(s.workspaceId) };
+    const bindingsSaved = await saveBindings(`id=${eq(row.id)}`, d.bindings);
+    return { template: { id: row.id, name: row.name, status: "PENDING" }, bindingsSaved: bindingsSaved || !Object.keys(d.bindings).length, templates: await list(s.workspaceId) };
 });

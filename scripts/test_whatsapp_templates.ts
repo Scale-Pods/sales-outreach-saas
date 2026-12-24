@@ -41,7 +41,7 @@ ok(tips({ ...good, footer: "" }).some((m) => /opt out/.test(m)) && warns({ ...go
 
 // header, footer, buttons
 ok(errs({ ...good, headerFormat: "IMAGE" }).some((m) => /Upload a sample image/.test(m)), "media header needs upload");
-ok(errs({ ...good, headerFormat: "TEXT", headerText: "Hi {{1}}" }).some((m) => /Header variables/.test(m)), "no header vars");
+ok(errs({ ...good, headerFormat: "TEXT", headerText: "Hi {{1}}" }).some((m) => /sample for the header/.test(m)), "a header variable needs a sample");
 ok(errs({ ...good, buttons: [{ type: "URL", text: "Site", url: "http://x.com" }] }).some((m) => /https/.test(m)), "url needs https");
 ok(errs({ ...good, buttons: [{ type: "PHONE_NUMBER", text: "Call", phone_number: "+919876543210" }, { type: "PHONE_NUMBER", text: "Call 2", phone_number: "+919876543211" }] }).some((m) => /Only 1 call/.test(m)), "one call button");
 

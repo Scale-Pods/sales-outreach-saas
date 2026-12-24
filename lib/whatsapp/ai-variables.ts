@@ -8,7 +8,8 @@
 import { runRoutedAgentTurn, type ModelSelectionDecision } from "@/lib/email/ai-model-router";
 import { loadAiSetup, type WhatsAppAiSetup } from "./ai-reply";
 import { knowledgeFor } from "./knowledge";
-import { AI_VALUE_MAX, cleanValue, fillTemplate, leadFacts, parseParamWithEmpty, renderText, type LeadLike } from "./variables";
+import { fillVariables } from "./template-rules";
+import { AI_VALUE_MAX, OPTIONAL_BLANK, cleanValue, leadFacts, parseParamWithEmpty, renderText, type LeadLike } from "./variables";
 
 export type AiVarControls = {
     tone?: string;
@@ -65,9 +66,9 @@ export async function writeAiValue(input: {
     known: (string | null)[];
     controls?: AiVarControls;
 }): Promise<{ text: string; tokens?: number; seen?: string } | { error: string }> {
-    const marked = fillTemplate(
+    const marked = fillVariables(
         input.templateBody,
-        input.known.map((v, i) => (i === input.index ? `[[WRITE THIS]]` : v)),
+        input.known.map((v, i) => (i === input.index ? `[[WRITE THIS]]` : (v ?? undefined))),
     );
     const allFacts = leadFacts(input.lead);
     const allowed = input.controls?.includeFields?.length
@@ -124,6 +125,10 @@ export async function stepValuesForLead(input: { workspaceId: string; lead: Lead
     const values: (string | null)[] = [];
     for (let i = 0; i < parsed.length; i++) {
         const { source, onEmpty } = parsed[i];
+        if (input.params[i] === OPTIONAL_BLANK) {
+            values.push("");
+            continue;
+        }
         if (source.kind === "ai") {
             values.push(null);
             continue;
