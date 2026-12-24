@@ -1,12 +1,27 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Bot, ChevronDown, Clock, FlaskConical, GripVertical, Plus, ShieldCheck, Sparkles, Trash2, Wand2, Zap } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Bot, ChevronDown, Clock, FlaskConical, GripVertical, Plus, ShieldCheck, Sparkles, Trash2, Wand2, Zap } from "lucide-react";
 import { Badge, Button, Card, Field, Input, SaveBar, NumberInput, Select, Slider, Textarea, Toggle, ToggleRow, cx, toast } from "./ui";
+import { InfoHoverCard } from "@/components/email/ui/InfoHoverCard";
 import { useDraft, uid } from "@/lib/saas/store";
 import { matchReplyTrigger } from "@/lib/saas/reply-triggers";
 import { AI_PROVIDERS, INTENTS, TRIGGER_ACTIONS, defaultAiConfig } from "@/lib/saas/channels";
 import type { AiConfig, Channel, ReplyTrigger } from "@/lib/saas/channels";
+
+type ApprovedWhatsAppTemplate = {
+    name: string;
+    language: string;
+    body_text?: string | null;
+};
+
+function templateParamCount(bodyText: string | null | undefined): number {
+    const matches = (bodyText ?? "").match(/\{\{\d+\}\}/g) ?? [];
+    return matches.reduce((max, token) => {
+        const n = Number(token.slice(2, -2));
+        return Number.isFinite(n) && n > max ? n : max;
+    }, 0);
+}
 
 const TONES = ["Friendly & professional", "Formal & concise", "Casual & warm", "Consultative expert", "Direct & confident"];
 const LANGS = ["Auto-detect (reply in sender's language)", "English", "Arabic", "Hindi", "Spanish", "French", "German"];
@@ -14,9 +29,33 @@ const TIMEZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Qatar", "Europe/London", 
 
 export function AiPrompts({ channel, accent }: { channel: Channel; accent: string }) {
     const { draft, set, save, reset, dirty } = useDraft<AiConfig>(`${channel}.ai`, defaultAiConfig(channel));
+    const [approvedTemplates, setApprovedTemplates] = useState<ApprovedWhatsAppTemplate[]>([]);
     // WhatsApp replies run in the app on ScalePods' OpenAI or Anthropic keys (lib/whatsapp/ai-reply.ts)
     const providers = channel === "whatsapp" ? AI_PROVIDERS.filter((p) => p.value === "openai" || p.value === "anthropic") : AI_PROVIDERS;
     const provider = providers.find((p) => p.value === draft.provider) ?? providers[0];
+
+    useEffect(() => {
+        if (channel !== "whatsapp") return;
+        let cancelled = false;
+        fetch("/api/integrations/whatsapp/templates")
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                if (cancelled || !data) return;
+                const rows = Array.isArray(data.templates) ? data.templates : Array.isArray(data) ? data : [];
+                const approved = rows
+                    .filter((t: { status?: string; name?: string }) => t?.status === "APPROVED" && typeof t?.name === "string")
+                    .map((t: { name: string; language?: string; body_text?: string | null }) => ({
+                        name: t.name,
+                        language: t.language || "en",
+                        body_text: t.body_text ?? null,
+                    }));
+                setApprovedTemplates(approved);
+            })
+            .catch(() => undefined);
+        return () => {
+            cancelled = true;
+        };
+    }, [channel]);
 
     const updateTrigger = (id: string, p: Partial<ReplyTrigger>) => set({ triggers: draft.triggers.map((t) => (t.id === id ? { ...t, ...p } : t)) });
 
@@ -153,6 +192,8 @@ export function AiPrompts({ channel, accent }: { channel: Channel; accent: strin
                     {draft.triggers.map((t, i) => (
                         <TriggerRow
                             key={t.id}
+                            channel={channel}
+                            approvedTemplates={approvedTemplates}
                             index={i}
                             trigger={t}
                             onChange={(p) => updateTrigger(t.id, p)}
@@ -176,31 +217,78 @@ export function AiPrompts({ channel, accent }: { channel: Channel; accent: strin
     );
 }
 
-function TriggerRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyTrigger; index: number; onChange: (p: Partial<ReplyTrigger>) => void; onRemove: () => void }) {
+function TriggerRow({
+    channel,
+    approvedTemplates,
+    trigger: t,
+    index,
+    onChange,
+    onRemove,
+}: {
+    channel: Channel;
+    approvedTemplates: ApprovedWhatsAppTemplate[];
+    trigger: ReplyTrigger;
+    index: number;
+    onChange: (p: Partial<ReplyTrigger>) => void;
+    onRemove: () => void;
+}) {
     const [open, setOpen] = useState(false);
     const intent = INTENTS.find((x) => x.value === t.intent)?.label ?? t.intent;
     const action = TRIGGER_ACTIONS.find((x) => x.value === t.action)?.label ?? t.action;
+    const isWhatsAppTemplateAction = channel === "whatsapp" && (t.action === "template" || t.action === "schedule_followup");
+    const selectedTpl = approvedTemplates.find((tpl) => tpl.name === t.templateName && (!t.templateLanguage || tpl.language === t.templateLanguage)) ?? null;
+    const paramCount = templateParamCount(selectedTpl?.body_text);
+    const templateValue = t.templateName ? `${t.templateName}::${t.templateLanguage || selectedTpl?.language || "en"}` : "";
+    const templateOptions = [
+        { value: "", label: approvedTemplates.length ? "Select approved template" : "No approved templates found" },
+        ...approvedTemplates.map((tpl) => ({ value: `${tpl.name}::${tpl.language}`, label: `${tpl.name} (${tpl.language})` })),
+    ];
+    if (t.templateName && !approvedTemplates.some((tpl) => tpl.name === t.templateName)) {
+        templateOptions.push({ value: templateValue, label: `${t.templateName} (${t.templateLanguage || "en"})` });
+    }
     return (
-        <div className={cx("glass-inset rounded-xl transition-opacity", !t.enabled && "opacity-60")}>
+        <div className={cx("glass-inset rounded-xl transition-[opacity,border-color,background-color] duration-200 ease-out", !t.enabled && "opacity-60")}>
             <div className="flex items-center gap-3 px-3 py-2.5">
                 <GripVertical size={14} className="shrink-0" style={{ color: "var(--text-4)" }} />
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md font-mono text-[11px]" style={{ background: "rgb(var(--tint) / 0.06)", color: "var(--text-3)" }}>
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md font-mono text-[11px] tabular-nums" style={{ background: "rgb(var(--tint) / 0.06)", color: "var(--text-3)" }}>
                     {index + 1}
                 </span>
-                <button type="button" onClick={() => setOpen((o) => !o)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setOpen((o) => !o)}
+                    className="group flex min-w-0 flex-1 items-center gap-3 rounded-lg py-0.5 text-left transition-transform duration-100 ease-out active:scale-[0.99]"
+                >
                     <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-semibold text-fg">{t.name}</span>
-                        <span className="block truncate text-[11.5px]" style={{ color: "var(--text-3)" }}>
+                        <span className="block truncate text-[13px] font-semibold text-fg transition-colors duration-150 group-hover:text-white">{t.name}</span>
+                        <span className="block truncate text-[11.5px] tabular-nums" style={{ color: "var(--text-3)" }}>
                             When <span style={{ color: "var(--text-2)" }}>{intent}</span> → <span style={{ color: "var(--text-2)" }}>{action}</span>
                             {t.delayMinutes > 0 && ` · after ${t.delayMinutes} min`}
+                            {isWhatsAppTemplateAction && t.templateName && ` · ${t.templateName}`}
                         </span>
                     </span>
-                    <ChevronDown size={15} className="shrink-0 transition-transform" style={{ color: "var(--text-3)", transform: open ? "rotate(180deg)" : "none" }} />
+                    <ChevronDown
+                        size={15}
+                        className="shrink-0 transition-[transform,color] duration-200 ease-out group-hover:text-fg"
+                        style={{ color: open ? "var(--text-1)" : "var(--text-3)", transform: open ? "rotate(180deg)" : "rotate(0deg)" }}
+                    />
                 </button>
                 <Toggle size="sm" checked={t.enabled} onChange={(v) => onChange({ enabled: v })} label={`Enable ${t.name}`} />
             </div>
-            {open && (
-                <div className="grid gap-4 border-t px-4 py-4 md:grid-cols-2" style={{ borderColor: "var(--line)" }}>
+            <div
+                aria-hidden={!open}
+                inert={!open}
+                className={cx(
+                    "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+                    !open && "pointer-events-none",
+                )}
+                style={{ gridTemplateRows: open ? "1fr" : "0fr", opacity: open ? 1 : 0 }}
+            >
+                <div className="min-h-0 overflow-hidden">
+                <div
+                    className="grid gap-4 border-t px-4 py-4 transition-transform duration-200 ease-out motion-reduce:transition-none md:grid-cols-2"
+                    style={{ borderColor: "var(--line)", transform: open ? "translateY(0)" : "translateY(-4px)" }}
+                >
                     <Field label="Trigger name">
                         <Input value={t.name} onChange={(e) => onChange({ name: e.target.value })} />
                     </Field>
@@ -212,12 +300,88 @@ function TriggerRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyT
                             <Input value={t.keywords} placeholder="price, cost, quote" onChange={(e) => onChange({ keywords: e.target.value })} />
                         </Field>
                     )}
-                    <Field label="Then…">
+                    <Field
+                        label={
+                            channel === "whatsapp" ? (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span>Then…</span>
+                                    <InfoHoverCard
+                                        title="Meta's 24-hour messaging window"
+                                        description="WhatsApp allows free-form AI replies only within 24 hours of the customer's last inbound message. Outside 24 hours, only an approved WhatsApp template can be delivered."
+                                        ariaLabel="Meta 24-hour window rule"
+                                    />
+                                </span>
+                            ) : (
+                                "Then…"
+                            )
+                        }
+                    >
                         <Select value={t.action} onChange={(e) => onChange({ action: e.target.value })} options={TRIGGER_ACTIONS} />
                     </Field>
                     <Field label="Delay before acting (minutes)">
                         <NumberInput min={0} max={10080} value={t.delayMinutes} onChange={(v) => onChange({ delayMinutes: v })} />
                     </Field>
+                    {isWhatsAppTemplateAction && (
+                        <div className="space-y-3 md:col-span-2">
+                            <Field
+                                label={
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span>Approved WhatsApp template</span>
+                                        <InfoHoverCard
+                                            title="Approved template & variables"
+                                            description="Approved templates can be sent anytime—even after the 24-hour customer service window closes—and support lead variables like {{first_name}} and {{company}}."
+                                            ariaLabel="Approved WhatsApp template info"
+                                        />
+                                    </span>
+                                }
+                                hint={selectedTpl?.body_text ? `Preview: ${selectedTpl.body_text}` : "Only Meta-approved templates can be sent outside the 24-hour window."}
+                            >
+                                <Select
+                                    value={templateValue}
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        if (!val) {
+                                            onChange({ templateName: undefined, templateLanguage: undefined, templateParams: [] });
+                                            return;
+                                        }
+                                        const [tplName, tplLang] = val.split("::");
+                                        onChange({ templateName: tplName, templateLanguage: tplLang || "en" });
+                                    }}
+                                    options={templateOptions}
+                                />
+                            </Field>
+                            {t.action === "schedule_followup" && !t.templateName && (
+                                <div
+                                    className="flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-[12px]"
+                                    style={{ borderColor: "rgba(245, 158, 11, 0.35)", background: "rgba(245, 158, 11, 0.08)", color: "#FCD34D" }}
+                                >
+                                    <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+                                    <span className="min-w-0">
+                                        {t.delayMinutes >= 1440
+                                            ? "Delays of 24+ hours fall outside Meta's 24-hour window. Choose an approved template above or this follow-up cannot be sent."
+                                            : "No template selected. If the 24-hour customer service window closes before this follow-up is due, it will be handed off instead of sent."}
+                                    </span>
+                                </div>
+                            )}
+                            {paramCount > 0 && (
+                                <div className="grid gap-3 md:grid-cols-2">
+                                    {Array.from({ length: paramCount }, (_, idx) => (
+                                        <Field key={idx} label={`Template variable {{${idx + 1}}}`}>
+                                            <Input
+                                                value={t.templateParams?.[idx] ?? ""}
+                                                placeholder={idx === 0 ? "{{first_name}}" : idx === 1 ? "{{company}}" : "Value or {{variable}}"}
+                                                onChange={(e) => {
+                                                    const next = Array.from({ length: paramCount }, (_, j) => t.templateParams?.[j] ?? "");
+                                                    next[idx] = e.target.value;
+                                                    onChange({ templateParams: next });
+                                                }}
+                                            />
+                                        </Field>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
                     <Field label="Instruction for this trigger" className="md:col-span-2" hint="Appended to the system prompt when this trigger fires.">
                         <Textarea rows={3} value={t.prompt} onChange={(e) => onChange({ prompt: e.target.value })} />
                     </Field>
@@ -227,7 +391,8 @@ function TriggerRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyT
                         </Button>
                     </div>
                 </div>
-            )}
+                </div>
+            </div>
         </div>
     );
 }

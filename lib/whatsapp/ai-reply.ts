@@ -18,6 +18,8 @@ import { isPhoneOptedOut, lastInboundAt, sendWhatsApp } from "./send";
 import { activeHold, setHold } from "./holds";
 import { pickTrigger } from "./triggers";
 import { expireOpenDrafts, saveDraft } from "./ai-drafts";
+import { dailyLimitRemaining, decideScheduledFollowupPlan, resolveTriggerTemplate } from "./trigger-actions";
+import type { LeadLike } from "./variables";
 import { knowledgeFiles, knowledgeFor, type WhatsAppKbFile } from "./knowledge";
 import { detectPromptInjectionAttempt, isLowInformationReply } from "@/lib/email/reply-agent-guards";
 
@@ -182,6 +184,111 @@ export async function maybeAutoReply(workspaceId: string, contact: string, inbou
         await setHold({ workspaceId, contact, days: null, reason: `Stopped by trigger: ${name}`.slice(0, 300), leadId }).catch(() => undefined);
         return { sent: false, reason: "stopped", trigger: name };
     }
+    if (trigger.action === "template" || trigger.action === "schedule_followup") {
+        const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+        const [recentAi, optedOut, lastIn, leadRows] = await Promise.all([
+            db.get<{ id: string }[]>(
+                `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.outbound&contact=${eq(contact)}&meta->>ai=eq.true&sent_at=gte.${encodeURIComponent(since)}&select=id&limit=${Math.max(1, config.maxAutoReplies || 0) + 1}`,
+            ),
+            isPhoneOptedOut(workspaceId, contact),
+            lastInboundAt(workspaceId, contact),
+            leadId
+                ? db
+                      .get<LeadLike[]>(
+                          `leads?id=${eq(leadId)}&workspace_id=${eq(workspaceId)}&select=first_name,last_name,email,company,title,phone_e164,city,country&limit=1`,
+                      )
+                      .catch(() => [] as LeadLike[])
+                : Promise.resolve([] as LeadLike[]),
+        ]);
+        if (optedOut) return { sent: false, reason: "opted_out" };
+        const asDraft = config.requireApprovalFirst;
+        if (!asDraft && recentAi.length >= Math.max(0, config.maxAutoReplies || 0)) {
+            return handOff(`${recentAi.length} AI replies in 24 hours`, name);
+        }
+        const lead = leadRows[0] ?? null;
+        const meta = { id: trigger.id, name, action: trigger.action };
+
+        if (trigger.action === "template") {
+            const resolved = await resolveTriggerTemplate({
+                workspaceId,
+                templateName: trigger.templateName,
+                templateLanguage: trigger.templateLanguage,
+                templateParams: trigger.templateParams,
+                lead,
+            });
+            if (!resolved.ok) return handOff(`template ${resolved.reason}`, name);
+            if (asDraft) {
+                const saved = await saveDraft({
+                    workspaceId,
+                    contact,
+                    leadId,
+                    inboundMessageId,
+                    trigger: meta,
+                    body: resolved.bodyPreview,
+                    template: resolved.template,
+                });
+                return saved
+                    ? { sent: false, reason: "draft_waiting", needsPerson: "draft", trigger: name }
+                    : { sent: false, reason: "draft_not_saved", trigger: name };
+            }
+            const { remaining } = await dailyLimitRemaining(workspaceId);
+            if (remaining <= 0) return { sent: false, reason: "daily_limit", trigger: name };
+            const res = await sendWhatsApp({
+                workspaceId,
+                to: contact,
+                template: resolved.template,
+                leadId,
+                meta: { ai: true, trigger: trigger.id },
+                prechecked: { optedOut: false, windowOpen: computeWhatsAppWindow(lastIn).windowOpen },
+            });
+            return { sent: res.ok, reason: res.ok ? "sent" : `send_failed:${res.code}`, trigger: name };
+        }
+
+        // trigger.action === "schedule_followup"
+        const resolved = trigger.templateName?.trim()
+            ? await resolveTriggerTemplate({
+                  workspaceId,
+                  templateName: trigger.templateName,
+                  templateLanguage: trigger.templateLanguage,
+                  templateParams: trigger.templateParams,
+                  lead,
+              })
+            : null;
+        if (resolved && !resolved.ok) return handOff(`template ${resolved.reason}`, name);
+        const plan = decideScheduledFollowupPlan({
+            delayMinutes: trigger.delayMinutes || 60,
+            lastInboundAt: lastIn,
+            template: resolved?.ok ? resolved.template : null,
+        });
+        if (!plan.ok) return handOff("follow-up falls outside the 24h window and needs an approved template", name);
+
+        if (plan.useTemplate && resolved?.ok) {
+            const saved = await saveDraft({
+                workspaceId,
+                contact,
+                leadId,
+                inboundMessageId,
+                trigger: meta,
+                body: resolved.bodyPreview,
+                template: resolved.template,
+                sendAt: plan.sendAtIso,
+            });
+            return { sent: false, reason: saved ? "scheduled" : "draft_not_saved", trigger: name };
+        }
+        const draft = await draftWhatsAppReply(workspaceId, contact, setup, trigger);
+        if (!draft.ok) return { sent: false, reason: "draft_failed", trigger: name };
+        const saved = await saveDraft({
+            workspaceId,
+            contact,
+            leadId,
+            inboundMessageId,
+            trigger: meta,
+            body: draft.text,
+            sendAt: plan.sendAtIso,
+        });
+        return { sent: false, reason: saved ? "scheduled" : "draft_not_saved", trigger: name };
+    }
+
     const asDraft = trigger.action === "draft" || (AUTO_ACTIONS.has(trigger.action) && config.requireApprovalFirst);
     if (!asDraft && !AUTO_ACTIONS.has(trigger.action)) return { sent: false, reason: "action_not_on_whatsapp", trigger: name };
 

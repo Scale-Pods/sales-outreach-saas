@@ -78,6 +78,9 @@ export type ReplyTrigger = {
     prompt: string;
     delayMinutes: number;
     enabled: boolean;
+    templateName?: string;
+    templateLanguage?: string;
+    templateParams?: string[];
 };
 
 export type AiConfig = {
