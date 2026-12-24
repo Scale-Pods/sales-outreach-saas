@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bold, Braces, Code, FileText, Image as ImageIcon, Info, Italic, Link2, Loader2, MessageSquareReply, Phone, Plus, Send, Strikethrough, TriangleAlert, Upload, Video, X } from "lucide-react";
-import { Button, Card, Field, Input, Select, cx, toast } from "@/components/saas/ui";
+import { Button, Callout, Card, Field, Input, Select, cx, toast } from "@/components/saas/ui";
 import { WaPreview } from "@/components/whatsapp/wa-preview";
 import {
     LIMITS,
@@ -131,14 +131,33 @@ function MediaDrop({ format, media, busy, onFile, onClear }: { format: MediaForm
     );
 }
 
+export type EditingTemplate = {
+    id: string;
+    metaId: string | null;
+    name: string;
+    language: string;
+    category: "MARKETING" | "UTILITY";
+    status: string;
+    headerFormat: HeaderFormat;
+    headerText: string;
+    body: string;
+    samples: string[];
+    footer: string;
+    buttons: TemplateButton[];
+};
+
 export function TemplateBuilder({
     existing = [],
     connectionId = null,
+    editing = null,
+    onCancelEdit,
     onSubmitted,
 }: {
     existing?: TemplateDraft["existing"];
     /** the number whose WhatsApp Business account gets the template; null means the default number */
     connectionId?: string | null;
+    editing?: EditingTemplate | null;
+    onCancelEdit?: () => void;
     onSubmitted: (templates: any[]) => void;
 }) {
     const [t, setT] = useState<State>(blank);
@@ -147,8 +166,32 @@ export function TemplateBuilder({
     const bodyRef = useRef<HTMLTextAreaElement>(null);
     const set = (p: Partial<State>) => setT((x) => ({ ...x, ...p }));
 
-    const fullName = t.name ? (t.name.startsWith("sales_") ? t.name : `sales_${t.name}`) : "";
-    const draft: TemplateDraft = { ...t, name: fullName, headerMediaHandle: t.media?.handle ?? null, existing };
+    useEffect(() => {
+        if (!editing) {
+            setT(blank());
+            setTouched(false);
+            return;
+        }
+        setT({
+            name: editing.name,
+            category: editing.category,
+            language: editing.language,
+            headerFormat: editing.headerFormat,
+            headerText: editing.headerText,
+            media: null,
+            body: editing.body,
+            samples: Array.from({ length: variableCount(editing.body) }, (_, i) => editing.samples[i] ?? ""),
+            footer: editing.footer,
+            buttons: editing.buttons,
+        });
+        setTouched(false);
+    }, [editing]);
+
+    const isEditing = Boolean(editing);
+    const isApprovedEdit = Boolean(editing && editing.status.toUpperCase() === "APPROVED");
+    const fullName = isEditing ? editing!.name : t.name ? (t.name.startsWith("sales_") ? t.name : `sales_${t.name}`) : "";
+    const filteredExisting = isEditing ? (existing ?? []).filter((e) => e.name !== editing!.name) : existing;
+    const draft: TemplateDraft = { ...t, name: fullName, headerMediaHandle: t.media?.handle ?? null, existing: filteredExisting };
     const issues = checkTemplate(draft);
     const errors = issues.filter((i) => i.level === "error");
     // name and header errors show after the first submit; body, sample and other notes show as you type
@@ -203,26 +246,48 @@ export function TemplateBuilder({
         const ctl = new AbortController();
         const timer = setTimeout(() => ctl.abort(), SUBMIT_TIMEOUT_MS);
         try {
-            const j = await postJson<{ templates?: any[] }>(
-                "/api/integrations/whatsapp/templates",
-                {
-                    builder: true,
-                    connection_id: connectionId ?? undefined,
-                    name: fullName,
-                    category: t.category,
-                    language: t.language,
-                    headerFormat: t.headerFormat,
-                    headerText: t.headerFormat === "TEXT" ? t.headerText : undefined,
-                    headerMedia: t.media ? { handle: t.media.handle, path: t.media.path, mime: t.media.mime } : null,
-                    body: t.body,
-                    samples: t.samples,
-                    footer: t.footer || undefined,
-                    buttons: t.buttons,
-                },
-                ctl.signal,
-            );
-            toast("Template sent to Meta for review", { description: "Meta decides within 24 hours. The status here updates every few minutes." });
+            const payload = isEditing
+                ? {
+                      id: editing!.id,
+                      connection_id: connectionId ?? undefined,
+                      category: t.category,
+                      headerFormat: t.headerFormat,
+                      headerText: t.headerFormat === "TEXT" ? t.headerText : undefined,
+                      headerMedia: t.media ? { handle: t.media.handle, path: t.media.path, mime: t.media.mime } : null,
+                      body: t.body,
+                      samples: t.samples,
+                      footer: t.footer || undefined,
+                      buttons: t.buttons,
+                  }
+                : {
+                      builder: true,
+                      connection_id: connectionId ?? undefined,
+                      name: fullName,
+                      category: t.category,
+                      language: t.language,
+                      headerFormat: t.headerFormat,
+                      headerText: t.headerFormat === "TEXT" ? t.headerText : undefined,
+                      headerMedia: t.media ? { handle: t.media.handle, path: t.media.path, mime: t.media.mime } : null,
+                      body: t.body,
+                      samples: t.samples,
+                      footer: t.footer || undefined,
+                      buttons: t.buttons,
+                  };
+            const res = await fetch("/api/integrations/whatsapp/templates", {
+                method: isEditing ? "PATCH" : "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+                signal: ctl.signal,
+            });
+            const j = (await res.json().catch(() => ({}))) as { templates?: any[]; error?: string };
+            if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+            toast(isEditing ? "Template edit sent to Meta" : "Template sent to Meta for review", {
+                description: isEditing
+                    ? "The updated template is now In review. Meta usually decides within 24 hours."
+                    : "Meta decides within 24 hours. The status here updates every few minutes.",
+            });
             onSubmitted(j.templates || []);
+            if (isEditing && onCancelEdit) onCancelEdit();
             setT(blank());
             setTouched(false);
         } catch (e: any) {
@@ -242,19 +307,44 @@ export function TemplateBuilder({
     const counts = { url: t.buttons.filter((b) => b.type === "URL").length, call: t.buttons.filter((b) => b.type === "PHONE_NUMBER").length };
 
     return (
-        <Card title="New template" description="Laid out like Meta's editor. Red marks are Meta's own rules; amber and grey notes are advice." icon={Plus} accent={ACCENT}>
+        <Card
+            title={isEditing ? `Edit template: ${editing!.name}` : "New template"}
+            description={
+                isEditing
+                    ? "Name and language can't be changed on Meta. Submitting replaces the entire template and sends it back to review."
+                    : "Laid out like Meta's editor. Red marks are Meta's own rules; amber and grey notes are advice."
+            }
+            icon={Plus}
+            accent={ACCENT}
+            actions={
+                isEditing && onCancelEdit ? (
+                    <Button size="sm" variant="ghost" onClick={onCancelEdit}>
+                        Cancel edit
+                    </Button>
+                ) : undefined
+            }
+        >
+            {isEditing && (
+                <div className="mb-4">
+                    <Callout tone="amber" title="Meta's template edit limits">
+                        {isApprovedEdit
+                            ? "Approved templates can be edited once per 24 hours and up to 10 times per 30 days. Category cannot be changed. The template goes back to In review (up to 24 hours)."
+                            : "Rejected templates have no edit limit and can change category. The edited template goes back to In review (up to 24 hours)."}
+                    </Callout>
+                </div>
+            )}
             <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
                 <div className="min-w-0 space-y-5">
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                        <Field label="Name" required hint="Lowercase letters, numbers and _. sales_ is added for you.">
-                            <Input mono value={t.name} maxLength={60} placeholder="intro_offer" onChange={(e) => set({ name: e.target.value.toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, "") })} />
+                        <Field label="Name" required hint={isEditing ? "Name cannot be changed on an edit." : "Lowercase letters, numbers and _. sales_ is added for you."}>
+                            <Input mono disabled={isEditing} value={t.name} maxLength={60} placeholder="intro_offer" onChange={(e) => set({ name: e.target.value.toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, "") })} />
                             <IssueLines items={of("name")} />
                         </Field>
-                        <Field label="Category" hint={CATEGORY_HELP[t.category]}>
-                            <Select value={t.category} onChange={(e) => set({ category: e.target.value as State["category"] })} options={[{ value: "MARKETING", label: "Marketing" }, { value: "UTILITY", label: "Utility" }]} />
+                        <Field label="Category" hint={isApprovedEdit ? "Category cannot be changed on an approved template." : CATEGORY_HELP[t.category]}>
+                            <Select disabled={isApprovedEdit} value={t.category} onChange={(e) => set({ category: e.target.value as State["category"] })} options={[{ value: "MARKETING", label: "Marketing" }, { value: "UTILITY", label: "Utility" }]} />
                         </Field>
-                        <Field label="Language">
-                            <Select value={t.language} onChange={(e) => set({ language: e.target.value })} options={LANGUAGES} />
+                        <Field label="Language" hint={isEditing ? "Language cannot be changed on an edit." : undefined}>
+                            <Select disabled={isEditing} value={t.language} onChange={(e) => set({ language: e.target.value })} options={LANGUAGES} />
                         </Field>
                     </div>
                     <IssueLines items={of("category")} />

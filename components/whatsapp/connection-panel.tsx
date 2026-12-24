@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FaWhatsapp } from "react-icons/fa";
 import { SiMeta } from "react-icons/si";
-import { CheckCircle2, Circle, ExternalLink, Loader2, MessageSquareText, Plug, Plus, RefreshCw, Send, Unplug, Wrench, XCircle } from "lucide-react";
-import { TemplateBuilder } from "@/components/whatsapp/template-builder";
+import { CheckCircle2, Circle, ExternalLink, Eye, Loader2, MessageSquareText, Pencil, Phone, Plug, Plus, RefreshCw, Reply, Send, Unplug, Wrench, XCircle } from "lucide-react";
+import { TemplateBuilder, type EditingTemplate } from "@/components/whatsapp/template-builder";
+import { WaPreview } from "@/components/whatsapp/wa-preview";
+import { buildPreviewFromTemplate, parseTemplateComponents } from "@/lib/whatsapp/template-components";
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, ProviderTile, Select, StatCard, Textarea, fmtDate, toast } from "@/components/saas/ui";
 
 const ACCENT = "#10B981";
@@ -30,6 +32,7 @@ type Connection = {
 type Config = { app_id: string; config_id: string; graph_version: string; is_configured: boolean; platform_line_configured: boolean; mm_api_signup?: boolean };
 type TemplateRow = {
     id: string;
+    meta_id?: string | null;
     name: string;
     language: string;
     category: string | null;
@@ -695,6 +698,9 @@ export function WhatsAppTemplatesPanel() {
     const [numbers, setNumbers] = useState<Connection[]>([]);
     const [numberId, setNumberId] = useState<string>("");
     const [busy, setBusy] = useState<"" | "refresh" | "provision">("");
+    const [previewing, setPreviewing] = useState<TemplateRow | null>(null);
+    const [editingTpl, setEditingTpl] = useState<EditingTemplate | null>(null);
+    const builderRef = useRef<HTMLDivElement>(null);
 
     // templates belong to a number's WhatsApp Business account; with several numbers, pick which one
     useEffect(() => {
@@ -774,36 +780,128 @@ export function WhatsAppTemplatesPanel() {
                     <EmptyState icon={MessageSquareText} title="No templates yet" description="Connect a number first; the default sales templates are added when you connect." />
                 ) : (
                     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                        {rows.map((t) => (
-                            <div key={t.id} className="glass-inset rounded-xl p-4">
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="truncate font-mono text-[12.5px] font-semibold text-fg">{t.name}</span>
-                                    <span title={STATUS_TEXT[t.status]?.help}>
-                                        <Badge tone={STATUS_TONE[t.status] || "slate"} dot>
-                                            {STATUS_TEXT[t.status]?.label ?? t.status.toLowerCase()}
-                                        </Badge>
-                                    </span>
-                                </div>
-                                <p className="mt-1 text-[11px]" style={{ color: "var(--text-3)" }}>
-                                    {(t.category || "").toLowerCase()} · {t.language} · checked {fmtDate(t.synced_at, true)}
-                                </p>
-                                {t.body_text && <p className="mt-2 line-clamp-3 whitespace-pre-line text-[12px] text-fg-2">{t.body_text}</p>}
-                                {t.status === "REJECTED" && (
-                                    <p className="mt-2 text-[12px] text-danger">
-                                        {REJECT_TEXT[String(t.rejected_reason || "").toUpperCase()] ?? (t.rejected_reason && t.rejected_reason !== "NONE" ? `Meta's reason: ${t.rejected_reason}` : "Meta didn't give a reason.")}
+                        {rows.map((t) => {
+                            const parsed = parseTemplateComponents(t.components, { body_text: t.body_text });
+                            return (
+                                <div key={t.id} className="glass-inset flex min-w-0 flex-col rounded-xl p-4">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="truncate font-mono text-[12.5px] font-semibold text-fg">{t.name}</span>
+                                        <span title={STATUS_TEXT[t.status]?.help}>
+                                            <Badge tone={STATUS_TONE[t.status] || "slate"} dot>
+                                                {STATUS_TEXT[t.status]?.label ?? t.status.toLowerCase()}
+                                            </Badge>
+                                        </span>
+                                    </div>
+                                    <p className="mt-1 text-[11px]" style={{ color: "var(--text-3)" }}>
+                                        {(t.category || "").toLowerCase()} · {t.language}
+                                        {parsed.headerFormat !== "NONE" ? ` · ${parsed.headerFormat.toLowerCase()} header` : ""}
+                                        {` · checked ${fmtDate(t.synced_at, true)}`}
                                     </p>
-                                )}
-                            </div>
-                        ))}
+                                    {t.body_text && <p className="mt-2 line-clamp-3 whitespace-pre-line text-[12px] text-fg-2">{t.body_text}</p>}
+                                    {parsed.footer && (
+                                        <p className="mt-1.5 truncate text-[11px]" style={{ color: "var(--text-3)" }}>
+                                            Footer: {parsed.footer}
+                                        </p>
+                                    )}
+                                    {parsed.buttons.length > 0 && (
+                                        <div className="mt-2 space-y-1 border-t pt-2" style={{ borderColor: "var(--line)" }}>
+                                            {parsed.buttons.map((b, idx) => (
+                                                <div key={idx} className="flex min-w-0 items-center gap-1.5 text-[11px] text-fg-2">
+                                                    {b.type === "URL" ? (
+                                                        <ExternalLink size={11} className="shrink-0 text-fg-3" />
+                                                    ) : b.type === "PHONE_NUMBER" ? (
+                                                        <Phone size={11} className="shrink-0 text-fg-3" />
+                                                    ) : (
+                                                        <Reply size={11} className="shrink-0 text-fg-3" />
+                                                    )}
+                                                    <span className="truncate font-medium">{b.text}</span>
+                                                    {b.type === "URL" && (
+                                                        <span className="truncate font-mono text-[10px] text-fg-3">{b.url}</span>
+                                                    )}
+                                                    {b.type === "PHONE_NUMBER" && (
+                                                        <span className="truncate font-mono text-[10px] text-fg-3">{b.phone_number}</span>
+                                                    )}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                    {t.status === "REJECTED" && (
+                                        <p className="mt-2 text-[12px] text-danger">
+                                            {REJECT_TEXT[String(t.rejected_reason || "").toUpperCase()] ?? (t.rejected_reason && t.rejected_reason !== "NONE" ? `Meta's reason: ${t.rejected_reason}` : "Meta didn't give a reason.")}
+                                        </p>
+                                    )}
+                                    <div className="mt-auto flex flex-wrap gap-2 pt-3">
+                                        <Button size="sm" variant="ghost" icon={Eye} onClick={() => setPreviewing(t)}>
+                                            Preview
+                                        </Button>
+                                        {(t.status === "APPROVED" || t.status === "REJECTED") && (
+                                            <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                icon={Pencil}
+                                                onClick={() => {
+                                                    setEditingTpl({
+                                                        id: t.id,
+                                                        metaId: t.meta_id ?? null,
+                                                        name: t.name,
+                                                        language: t.language || "en",
+                                                        category: String(t.category || "MARKETING").toUpperCase() === "UTILITY" ? "UTILITY" : "MARKETING",
+                                                        status: t.status,
+                                                        headerFormat: parsed.headerFormat,
+                                                        headerText: parsed.headerText,
+                                                        body: parsed.body || t.body_text || "",
+                                                        samples: parsed.samples,
+                                                        footer: parsed.footer,
+                                                        buttons: parsed.buttons,
+                                                    });
+                                                    requestAnimationFrame(() => builderRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+                                                }}
+                                            >
+                                                Edit
+                                            </Button>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })}
                     </div>
                 )}
             </Card>
 
-            <TemplateBuilder
-                existing={(rows ?? []).filter((r) => r.body_text).map((r) => ({ name: r.name, body: String(r.body_text), footer: footerOf(r) }))}
-                connectionId={numberId || null}
-                onSubmitted={(t) => t.length && setAll(t)}
-            />
+            {previewing && (
+                <Modal
+                    open
+                    onClose={() => setPreviewing(null)}
+                    width={440}
+                    title={<span className="font-mono text-[14px]">{previewing.name}</span>}
+                    description={`${(previewing.category || "").toLowerCase()} · ${previewing.language}`}
+                    footer={
+                        <Button size="sm" variant="ghost" onClick={() => setPreviewing(null)}>
+                            Close
+                        </Button>
+                    }
+                >
+                    <WaPreview
+                        {...buildPreviewFromTemplate(
+                            parseTemplateComponents(previewing.components, { body_text: previewing.body_text }),
+                            parseTemplateComponents(previewing.components, { body_text: previewing.body_text }).samples,
+                        )}
+                    />
+                </Modal>
+            )}
+
+            <div ref={builderRef}>
+                <TemplateBuilder
+                    existing={(rows ?? []).filter((r) => r.body_text).map((r) => ({ name: r.name, body: String(r.body_text), footer: footerOf(r) }))}
+                    connectionId={numberId || null}
+                    editing={editingTpl}
+                    onCancelEdit={() => setEditingTpl(null)}
+                    onSubmitted={(t) => {
+                        if (t.length) setAll(t);
+                        setEditingTpl(null);
+                    }}
+                />
+            </div>
         </div>
     );
 }

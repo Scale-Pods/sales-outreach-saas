@@ -3,7 +3,7 @@ import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { activeConnectionWithToken } from "@/lib/whatsapp/connections";
-import { submitBuiltTemplate } from "@/lib/whatsapp/template-builder";
+import { editBuiltTemplate, submitBuiltTemplate } from "@/lib/whatsapp/template-builder";
 import { saveTemplates } from "@/lib/whatsapp/connect";
 import {
     SALES_TEMPLATE_PREFIX,
@@ -32,6 +32,7 @@ const list = (workspaceId: string) =>
     db.get<any[]>(`whatsapp_templates?workspace_id=${eq(workspaceId)}&select=*&order=name.asc`).then((rows) =>
         rows.map((r) => ({
             id: r.id,
+            meta_id: r.meta_id ?? null,
             connection_id: r.connection_id,
             name: r.name,
             language: r.language,
@@ -131,4 +132,79 @@ export const POST = handle(async (req) => {
     const created = await createCustomWhatsAppTemplate({ wabaId: conn.waba_id, accessToken: token, input });
     await saveTemplates(s.workspaceId, conn.id, { [input.name]: { ...created, is_custom: true } });
     return { template: created, templates: await list(s.workspaceId) };
+});
+
+const EditBuilt = z.object({
+    id: z.string().uuid(),
+    connection_id: z.string().uuid().nullable().optional(),
+    category: z.enum(["MARKETING", "UTILITY"]),
+    headerFormat: z.enum(["NONE", "TEXT", "IMAGE", "VIDEO", "DOCUMENT"]).default("NONE"),
+    headerText: z.string().max(60).optional(),
+    headerMedia: z.object({ handle: z.string().min(1), path: z.string().min(1), mime: z.string().min(1) }).nullable().optional(),
+    body: z.string().min(1).max(1024),
+    samples: z.array(z.string().max(1000)).max(20).default([]),
+    footer: z.string().max(60).optional(),
+    buttons: z.array(Button).max(10).default([]),
+});
+
+export const PATCH = handle(async (req) => {
+    const s = await requireWhatsAppAccess({ admin: true });
+    const parsed = EditBuilt.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Check the template changes.");
+    const d = parsed.data;
+
+    const [row] = await db.get<any[]>(
+        `whatsapp_templates?id=${eq(d.id)}&workspace_id=${eq(s.workspaceId)}&select=*&limit=1`,
+    );
+    if (!row) throw new HttpError(404, "That template isn't in this workspace.");
+    if (!row.meta_id) {
+        throw new HttpError(409, "This template doesn't have a Meta ID saved yet. Click Check status first, then try editing again.");
+    }
+    if (d.headerMedia && !d.headerMedia.path.startsWith(`${s.workspaceId}/`)) {
+        throw new HttpError(400, "Upload the header file again.");
+    }
+    const { conn, token } = await connWithToken(s.workspaceId, d.connection_id ?? row.connection_id ?? null);
+    const others = await db
+        .get<{ name: string; body_text: string | null; components?: Array<Record<string, any>> | null }[]>(
+            `whatsapp_templates?connection_id=${eq(conn.id)}&select=*`,
+        )
+        .catch(() => []);
+    const existing = others
+        .filter((o) => o.body_text && o.name !== row.name)
+        .map((o) => ({
+            name: o.name,
+            body: String(o.body_text),
+            footer: String(o.components?.find((c) => String(c?.type).toUpperCase() === "FOOTER")?.text ?? ""),
+        }));
+
+    const out = await editBuiltTemplate({
+        metaId: String(row.meta_id),
+        token,
+        currentStatus: String(row.status || ""),
+        draft: {
+            name: row.name,
+            language: row.language || "en",
+            category: String(row.status || "").toUpperCase() === "REJECTED" ? d.category : (row.category || d.category),
+            headerFormat: d.headerFormat,
+            headerText: d.headerText,
+            headerMediaHandle: d.headerMedia?.handle ?? null,
+            body: d.body,
+            samples: d.samples,
+            footer: d.footer,
+            buttons: d.buttons,
+            existing,
+        },
+    });
+
+    await db.update(`whatsapp_templates?id=${eq(row.id)}&workspace_id=${eq(s.workspaceId)}`, {
+        status: "PENDING",
+        category: out.category,
+        body_text: d.body,
+        rejected_reason: null,
+        components: out.components,
+        header_format: d.headerFormat === "NONE" ? null : d.headerFormat,
+        ...(d.headerMedia ? { header_media_path: d.headerMedia.path, header_media_mime: d.headerMedia.mime } : {}),
+        synced_at: new Date().toISOString(),
+    });
+    return { template: { id: row.id, name: row.name, status: "PENDING" }, templates: await list(s.workspaceId) };
 });
