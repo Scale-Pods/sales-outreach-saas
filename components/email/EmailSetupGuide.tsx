@@ -1413,7 +1413,6 @@ export function EmailSetupGuide() {
         </aside>
       )}
 
-      {/* Compact Minimized Dock Chip */}
     </>
   );
 }
