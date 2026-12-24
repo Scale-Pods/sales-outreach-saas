@@ -15,7 +15,7 @@ import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 export const dynamic = "force-dynamic";
 
 const LIMIT = 200;
-const COLS = "id,first_name,last_name,company,job_title,email,website,city,country,phone_e164,custom_fields,custom_variables";
+const COLS = "id,first_name,last_name,company,job_title,email,website,city,state,country,phone_e164,custom_fields,custom_variables";
 const isId = (v: string | null) => Boolean(v && /^[0-9a-f-]{36}$/i.test(v));
 
 async function columnLabels(workspaceId: string): Promise<Record<string, string>> {

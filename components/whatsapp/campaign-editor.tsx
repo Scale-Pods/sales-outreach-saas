@@ -101,18 +101,27 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
     const [uploading, setUploading] = useState(Boolean(openUpload));
     const [upload, setUpload] = useState<UploadedLeads | null>(null);
     const [uploadIn, setUploadIn] = useState(false);
+    // the lead the panel shows, kept while going from step to step
+    const [leadAt, setLeadAt] = useState(0);
+    const [onlySkipped, setOnlySkipped] = useState(false);
     const panel = useRef<HTMLDivElement>(null);
     // columns the page picked by itself, which may change when other data comes in
     const guessed = useRef(new Set<string>());
     const locked = d.status === "active";
 
+    // counts changes, so one made while a save is running still shows as unsaved
+    const edits = useRef(0);
+    const changed = () => {
+        edits.current++;
+        setDirty(true);
+    };
     const set = (p: Partial<EditorDraft>) => {
         setD((x) => ({ ...x, ...p }));
-        setDirty(true);
+        changed();
     };
     const setSteps = (f: (steps: EditorStep[]) => EditorStep[]) => {
         setD((x) => ({ ...x, steps: f(x.steps) }));
-        setDirty(true);
+        changed();
     };
 
     useEffect(() => {
@@ -144,13 +153,14 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
         load.then((s) => run === latest.current && setSample(s)).catch((e: Error) => run === latest.current && setSampleError(e.message));
     }, [audience, d.id, upload]);
     useEffect(() => loadSample(), [loadSample]);
+    useEffect(() => setLeadAt(0), [audience, upload]);
 
     const leads = useMemo(() => sample?.leads ?? [], [sample]);
     const cols = useMemo(() => dataColumns(leads, sample?.labels ?? {}), [leads, sample?.labels]);
     const sendingId = d.connection_id || numbers.find((n) => n.is_default)?.id || numbers[0]?.id || null;
     // templates live on one number's account, so the campaign only offers its number's templates
     const usable = useMemo(
-        () => templates.filter((t) => t.status !== "REJECTED" && t.status !== "DISABLED" && String(t.category || "").toUpperCase() !== "AUTHENTICATION" && (numbers.length < 2 || !t.connection_id || t.connection_id === sendingId)),
+        () => templates.filter((t) => t.status !== "REJECTED" && t.status !== "DISABLED" && String(t.category || "").toUpperCase() !== "AUTHENTICATION" && (!numbers.length || !t.connection_id || t.connection_id === sendingId)),
         [templates, numbers.length, sendingId],
     );
     const find = useCallback(
@@ -166,7 +176,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
         const next = stepsNow.current.map((s) => {
             const t = find(s);
             const slots = rowSlots(t);
-            if (!t || slots.length !== s.params.length) return s;
+            if (!t || slots.length !== s.params.length) return s; // the next effect fits them first
             const stale = (k: number) => {
                 if (!s.params[k]) return true;
                 const key = /^\{\{\s*([^{}]+?)\s*\}\}/.exec(s.params[k])?.[1];
@@ -180,6 +190,18 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
         });
         if (next.some((s, i) => s !== stepsNow.current[i])) setSteps(() => next);
     }, [cols, find, locked]);
+
+    // a template changed since the campaign was saved has other variables than the step has values
+    useEffect(() => {
+        if (locked) return;
+        const next = stepsNow.current.map((s) => {
+            const t = find(s);
+            const slots = rowSlots(t);
+            if (!t || !(t.body_text || t.components?.length) || slots.length === s.params.length) return s;
+            return { ...s, params: slots.map((slot, k) => s.params[k] || (slot.optional ? OPTIONAL_BLANK : "")) };
+        });
+        if (next.some((s, i) => s !== stepsNow.current[i])) setSteps(() => next);
+    }, [find, locked]);
 
     const index = Math.max(0, d.steps.findIndex((s) => s.uid === selected));
     const step = d.steps[index];
@@ -206,6 +228,13 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
         // on a phone the panel is under the flow
         if (window.matchMedia("(max-width: 1023px)").matches) setTimeout(() => panel.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
     };
+    // leads remember their place by step number, so a new order changes what is next for them
+    const reorderOk = useRef(false);
+    const mayReorder = () => {
+        if (!d.hasProgress || reorderOk.current) return true;
+        reorderOk.current = confirm("Leads already in this campaign keep their place by step number. Changing the order can make some of them miss a message or get one twice. Change it anyway?");
+        return reorderOk.current;
+    };
     const add = (at: number, key: string) => {
         if (d.steps.length >= MAX_STEPS) return toast(`Up to ${MAX_STEPS} steps`, { tone: "error" });
         // an empty step waiting for a template takes it, instead of a second one appearing
@@ -214,26 +243,32 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
             setSteps((steps) => steps.map((s, i) => (i === empty ? withTemplate(s, key) : s)));
             return choose(d.steps[empty].uid);
         }
+        if (at < d.steps.length && !mayReorder()) return;
         const id = uid();
         const blank: EditorStep = { uid: id, template: "", language: "en", params: [], delay_days: 0, delay_hours: 0 };
         const message = key ? withTemplate(blank, key) : blank;
         setSteps((steps) => insertStep(steps, at, { ...message, uid: id } as EditorStep));
         choose(id);
     };
-    const move = (from: number, to: number) =>
+    const move = (from: number, to: number) => {
+        if (!mayReorder()) return false;
         setSteps((steps) => {
             // the step keeps its identity when it moves, so it stays selected and open
             const ids = steps.map((s) => s.uid);
             ids.splice(to, 0, ...ids.splice(from, 1));
             return moveStep(steps, from, to).map((s, i) => ({ ...s, uid: ids[i] }));
         });
+        return true;
+    };
     const remove = (at: number) => {
         const gone = d.steps[at];
+        if (at < d.steps.length - 1 && !mayReorder()) return;
         if (gone.template && !confirm(`Remove step ${at + 1}?`)) return;
         if (gone.uid === selected) setSelected(d.steps[at + 1]?.uid ?? d.steps[at - 1]?.uid ?? "start");
         setSteps((steps) => removeStep(steps, at));
     };
     const duplicate = (at: number) => {
+        if (at < d.steps.length - 1 && !mayReorder()) return;
         const id = uid();
         setSteps((steps) => insertStep(steps, at + 1, { ...steps[at], uid: id } as EditorStep));
         choose(id);
@@ -242,7 +277,9 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
     const problemOf = useCallback(
         (s: EditorStep): string | null => {
             if (!s.template) return "Choose a template";
+            if (templates.length && !usable.some((t) => templateKey(t) === templateKey({ name: s.template, language: s.language }))) return ["REJECTED", "DISABLED"].includes(find(s)?.status ?? "") ? "Meta turned this template down, choose another" : "This template isn't on the chosen number";
             const names = rowSlots(find(s));
+            if (find(s)?.body_text && names.length !== s.params.length) return "The template's variables changed, choose it again";
             for (const [k, p] of s.params.entries()) {
                 const what = names[k]?.label ?? `{{${k + 1}}}`;
                 if (!p || !String(p).trim()) return `Choose what fills ${what}`;
@@ -252,7 +289,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
             }
             return null;
         },
-        [find],
+        [find, templates.length, usable],
     );
     const problems = useMemo(() => {
         const out: string[] = [];
@@ -305,22 +342,30 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
             return toast("Fix this first", { description: problems[0], tone: "error" });
         }
         setBusy(andResume ? "resume" : "save");
+        const at = edits.current;
         try {
             const { id, status: _st, hasProgress: _hp, pausedForEdit: _pe, steps, ...rest } = d;
             const body = { ...rest, steps: steps.map(({ uid: _uid, ...s }) => s) };
             const out = await api<{ campaign?: { id: string } }>(id ? `/api/whatsapp/campaigns/${id}` : "/api/whatsapp/campaigns", { method: id ? "PATCH" : "POST", body: JSON.stringify(body) });
             const savedId = id || out.campaign?.id || "";
-            setDirty(false);
+            if (edits.current === at) setDirty(false);
             if (!id && savedId) setD((x) => ({ ...x, id: savedId, status: "draft" }));
             if (andResume && id) {
-                await api(`/api/whatsapp/campaigns/${id}`, { method: "PATCH", body: JSON.stringify({ status: "active" }) });
-                setD((x) => ({ ...x, status: "active" }));
-                toast("Saved and resumed", { description: "Changed steps apply to leads who haven't reached them yet." });
-            } else if (!id && savedId && audience === "upload" && upload) {
+                const failed = await api(`/api/whatsapp/campaigns/${id}`, { method: "PATCH", body: JSON.stringify({ status: "active" }) }).then(
+                    () => null,
+                    (e: Error) => e,
+                );
+                if (failed) toast("Saved, but it couldn't resume", { description: failed.message, tone: "error" });
+                else {
+                    setD((x) => ({ ...x, status: "active" }));
+                    toast("Saved and resumed", { description: "Changed steps apply to leads who haven't reached them yet." });
+                }
+            } else if (!id && savedId && upload && !uploadIn) {
                 const added = await enrol(savedId, upload.ids).catch((e: Error) => e);
                 if (added instanceof Error) toast("Campaign created, but its leads weren't added", { description: `${added.message} Add them on the Leads tab.`, tone: "error" });
                 else {
                     toast("Campaign created", { description: `${plural(added.added, "lead")} from your upload ${added.added === 1 ? "is" : "are"} in it. Nothing sends until you start it.` });
+                    setUploadIn(true);
                     setD((x) => ({ ...x, hasProgress: added.added > 0 }));
                     if (added.added) setAudience("campaign");
                 }
@@ -337,13 +382,15 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
         if (!d.id) return toast("Save the campaign first", { tone: "error" });
         setBusy("add");
         try {
-            told(
-                audience === "upload" && upload
-                    ? await enrol(d.id, upload.ids)
-                    : await api(`/api/whatsapp/campaigns/${d.id}/leads`, { method: "POST", body: JSON.stringify(audience === "all" ? { all: true } : { list_id: audience }) }),
-            );
-            setD((x) => ({ ...x, hasProgress: true }));
-            setAudience("campaign");
+            const mine = audience === "upload" && upload;
+            const out: Awaited<ReturnType<typeof enrol>> & { more?: boolean } = mine
+                ? await enrol(d.id, upload.ids)
+                : await api(`/api/whatsapp/campaigns/${d.id}/leads`, { method: "POST", body: JSON.stringify(audience === "all" ? { all: true } : { list_id: audience }) });
+            told(out);
+            if (mine) setUploadIn(true);
+            setD((x) => ({ ...x, hasProgress: x.hasProgress || out.added > 0 }));
+            if (out.more) toast("There are more to add", { description: "Press Add again for the next ones." });
+            else setAudience("campaign");
             onSaved(d.id);
         } catch (e: any) {
             toast("Couldn't add leads", { description: e.message, tone: "error" });
@@ -353,14 +400,17 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
     };
 
     const onUploaded = async (out: UploadedLeads) => {
-        setUploading(false);
-        setUpload(out);
-        setUploadIn(false);
         if (out.blocked) toast(`${plural(out.blocked, "lead")} left out`, { description: "They opted out before." });
-        if (!out.ids.length) return;
+        if (!out.ids.length) return out.blocked ? undefined : toast("No leads were saved from this file", { tone: "error" });
+        setUploading(false);
+        // a second file joins the first one, until they are in the campaign
+        const all: UploadedLeads = upload && !uploadIn ? { ...out, ids: [...new Set([...upload.ids, ...out.ids])], name: upload.name === out.name ? out.name : `${upload.name} + ${out.name}` } : out;
+        setUpload(all);
+        setUploadIn(false);
+        if (!d.id) changed();
         if (d.id && d.status !== "completed") {
             try {
-                told(await enrol(d.id, out.ids));
+                told(await enrol(d.id, all.ids));
                 setUploadIn(true);
                 setD((x) => ({ ...x, hasProgress: true }));
                 onSaved(d.id);
@@ -464,7 +514,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
                         onRemove={remove}
                         onWait={(i, w) => setSteps((steps) => steps.map((s, j) => (j === i ? { ...s, ...w } : s)))}
                     />
-                    <div ref={panel} className="glass min-w-0 scroll-mt-4 rounded-2xl p-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
+                    <div ref={panel} className="glass min-w-0 scroll-mt-20 rounded-2xl p-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-56px-3rem)] lg:scroll-mt-4 lg:overflow-y-auto">
                         {selected === "start" ? (
                             <div className="space-y-4">
                                 <div>
@@ -498,6 +548,10 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
                                     cols={cols}
                                     coverage={coverages[index].params}
                                     leads={leads}
+                                    leadAt={leadAt}
+                                    onLead={setLeadAt}
+                                    onlySkipped={onlySkipped}
+                                    onOnlySkipped={setOnlySkipped}
                                     ai={d.ai}
                                     campaignId={d.id}
                                     locked={locked}
@@ -518,7 +572,8 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
                 </div>
             )}
 
-            {tab === "leads" && (
+            {/* stays in place behind the flow, so a file being mapped isn't lost by looking at a step */}
+            <div hidden={tab !== "leads"}>
                 <LeadsTab
                     audience={audience}
                     audienceOptions={audienceOptions}
@@ -540,7 +595,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
                     saved={Boolean(d.id)}
                     running={locked}
                 />
-            )}
+            </div>
         </div>
     );
 }

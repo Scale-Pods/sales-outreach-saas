@@ -26,14 +26,16 @@ const read = (value: unknown): CampaignAi => {
     return p.success ? p.data : DEFAULT_CAMPAIGN_AI;
 };
 
+// Neither read hides a database error: a campaign told to use only its leads' data must not quietly
+// write from the knowledge base because its choice couldn't be read.
 /** Every campaign's choice in a workspace, by campaign id. */
 export async function campaignAiSettings(workspaceId: string): Promise<Map<string, CampaignAi>> {
-    const rows = await db.get<{ key: string; value: unknown }[]>(`workspace_settings?workspace_id=${eq(workspaceId)}&key=like.${PREFIX}*&select=key,value`).catch(() => []);
+    const rows = await db.get<{ key: string; value: unknown }[]>(`workspace_settings?workspace_id=${eq(workspaceId)}&key=like.${PREFIX}*&select=key,value`);
     return new Map(rows.filter((r) => r.key.startsWith(PREFIX)).map((r) => [r.key.slice(PREFIX.length), read(r.value)]));
 }
 
 export async function loadCampaignAi(workspaceId: string, campaignId: string): Promise<CampaignAi> {
-    const [row] = await db.get<{ value: unknown }[]>(`workspace_settings?workspace_id=${eq(workspaceId)}&key=${eq(settingKey(campaignId))}&select=value&limit=1`).catch(() => []);
+    const [row] = await db.get<{ value: unknown }[]>(`workspace_settings?workspace_id=${eq(workspaceId)}&key=${eq(settingKey(campaignId))}&select=value&limit=1`);
     return row ? read(row.value) : DEFAULT_CAMPAIGN_AI;
 }
 
@@ -59,10 +61,8 @@ export async function applyCampaignAi(setup: WhatsAppAiSetup, ai: CampaignAi, wo
     if (ai.source === "none") return { ...setup, config, kb: noKb, files: [] };
     if (ai.source === "agent" && ai.agent_id) {
         const [[agent], files] = await Promise.all([
-            db.get<AgentRow[]>(`workspace_agents?id=${eq(ai.agent_id)}&workspace_id=${eq(workspaceId)}&select=id,name,tone_instructions,custom_constraints&limit=1`).catch(() => [] as AgentRow[]),
-            db
-                .get<WhatsAppKbFile[]>(`agent_knowledge_files?agent_id=${eq(ai.agent_id)}&workspace_id=${eq(workspaceId)}&select=id,filename,mime_type,size_bytes,extracted_text,created_at&order=created_at.asc`)
-                .catch(() => [] as WhatsAppKbFile[]),
+            db.get<AgentRow[]>(`workspace_agents?id=${eq(ai.agent_id)}&workspace_id=${eq(workspaceId)}&select=id,name,tone_instructions,custom_constraints&limit=1`),
+            db.get<WhatsAppKbFile[]>(`agent_knowledge_files?agent_id=${eq(ai.agent_id)}&workspace_id=${eq(workspaceId)}&select=id,filename,mime_type,size_bytes,extracted_text,created_at&order=created_at.asc`),
         ]);
         // an agent deleted since: the workspace's own knowledge is the safe choice
         if (agent) {

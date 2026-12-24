@@ -52,7 +52,8 @@ export function FlowCanvas({
     /** adds a message at a place; an empty template key leaves the choice to the panel */
     onInsert: (at: number, template: string) => void;
     onReplace: (at: number, template: string) => void;
-    onMove: (from: number, to: number) => void;
+    /** false when the person decided against it */
+    onMove: (from: number, to: number) => boolean;
     onDuplicate: (at: number) => void;
     onRemove: (at: number) => void;
     onWait: (at: number, wait: { delay_days?: number; delay_hours?: number }) => void;
@@ -65,7 +66,8 @@ export function FlowCanvas({
 
     const begin = (e: DragEvent, d: Drag) => {
         e.dataTransfer.effectAllowed = d.kind === "step" ? "move" : "copy";
-        e.dataTransfer.setData("text/plain", d.kind === "step" ? `step ${d.from + 1}` : d.key);
+        // a type of its own, so a drop on a text box elsewhere doesn't paste it
+        e.dataTransfer.setData("application/x-wa-flow", d.kind === "step" ? `step ${d.from + 1}` : d.key);
         // the node must still be there when the browser takes its picture
         setTimeout(() => setDrag(d), 0);
     };
@@ -84,7 +86,7 @@ export function FlowCanvas({
     };
     const move = (from: number, to: number) => {
         if (to < 0 || to >= steps.length) return;
-        onMove(from, to);
+        if (!onMove(from, to)) return;
         setSaid(`Message moved to step ${to + 1} of ${steps.length}`);
     };
 
@@ -283,9 +285,9 @@ function Wait({ step, index, locked, onWait }: { step: EditorStep; index: number
             ) : (
                 <>
                     Wait
-                    <input type="number" min={0} max={60} value={step.delay_days} onChange={(e) => onWait(index, { delay_days: Math.max(0, Math.min(60, Math.floor(Number(e.target.value)) || 0)) })} className={box} style={{ borderColor: "var(--line-strong)" }} aria-label={`Days to wait before step ${index + 1}`} />
+                    <input type="number" min={0} max={60} value={step.delay_days} onFocus={(e) => e.target.select()} onChange={(e) => onWait(index, { delay_days: Math.max(0, Math.min(60, Math.floor(Number(e.target.value)) || 0)) })} className={box} style={{ borderColor: "var(--line-strong)" }} aria-label={`Days to wait before step ${index + 1}`} />
                     {step.delay_days === 1 ? "day" : "days"}
-                    <input type="number" min={0} max={23} value={step.delay_hours} onChange={(e) => onWait(index, { delay_hours: Math.max(0, Math.min(23, Math.floor(Number(e.target.value)) || 0)) })} className={box} style={{ borderColor: "var(--line-strong)" }} aria-label={`Hours to wait before step ${index + 1}`} />
+                    <input type="number" min={0} max={23} value={step.delay_hours} onFocus={(e) => e.target.select()} onChange={(e) => onWait(index, { delay_hours: Math.max(0, Math.min(23, Math.floor(Number(e.target.value)) || 0)) })} className={box} style={{ borderColor: "var(--line-strong)" }} aria-label={`Hours to wait before step ${index + 1}`} />
                     {step.delay_hours === 1 ? "hour" : "hours"}
                 </>
             )}

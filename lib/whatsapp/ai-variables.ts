@@ -36,20 +36,38 @@ function model(setup: WhatsAppAiSetup): ModelSelectionDecision {
 }
 
 /** Numbers as they are compared: "₹1,50,000.00" and "150000" are the same amount. */
-const numbersIn = (s: string): string[] => (s.match(/\d[\d,. ]*\d|\d/g) ?? []).map((n) => n.replace(/[, ]/g, "").replace(/\.0+$/, "").replace(/\.$/, "")).filter(Boolean);
-const plainText = (s: string) => s.toLowerCase().replace(/[\s,]+/g, "");
+const numbersIn = (s: string): string[] => (s.match(/\d(?:[\d.,]*\d)?/g) ?? []).map((n) => n.replace(/,/g, "").replace(/\.0+$/, "").replace(/^0+(?=\d)/, "")).filter(Boolean);
+const plainText = (s: string) => s.toLowerCase().replace(/(?<=\d),(?=\d)/g, "").replace(/\s+/g, " ").trim();
+/** Where a detail stands in a text as a whole: "500" isn't in "₹1500" or "500.50". */
+function placeOf(text: string, value: string): number {
+    const v = plainText(value);
+    const body = v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s*");
+    const before = /^\d/.test(v) ? "(?<!\\d|\\d[.])" : /^\p{L}/u.test(v) ? "(?<!\\p{L})" : "";
+    const after = /\d$/.test(v) ? "(?!\\d|[.]\\d)" : /\p{L}$/u.test(v) ? "(?!\\p{L})" : "";
+    return plainText(text).search(new RegExp(`${before}${body}${after}`, "u"));
+}
+/** Details that could be mistaken for each other: two dates, two amounts. */
+function kindOf(f: { tag: string; value: string }): string | null {
+    if (/\d{1,4}[-/.]\d{1,2}[-/.]\d{2,4}|\d\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(f.value) || /(?:^|_|\b)(?:date|day)(?:$|_|\b)/i.test(f.tag)) return "date";
+    if (/amount|price|total|balance|cost|fee|paid|value/i.test(f.tag) || /^\D{0,4}[\d.,]+$/.test(f.value.trim())) return /(?:^|_)(?:id|no|number|ref)(?:$|_)/i.test(f.tag) ? null : "amount";
+    return null;
+}
 
 /**
  * What is wrong with a line the AI wrote from an example, or null. Every detail the example takes from
- * the lead must be there as it is in the data, and no number may appear that nothing gave it: a wrong
- * amount or date in someone's WhatsApp is worse than a plainer sentence.
+ * the lead must be there as it is in the data, two dates or two amounts must keep their order, and no
+ * number may appear that nothing gave it: a wrong amount or date in someone's WhatsApp is worse than a
+ * plainer sentence.
  */
 export function factProblem(text: string, facts: { tag: string; value: string }[], sources: string[]): string | null {
-    const said = plainText(text);
-    const lost = facts.find((f) => !said.includes(plainText(f.value)));
+    const lost = facts.find((f) => placeOf(text, f.value) < 0);
     if (lost) return `it left out or changed "${lost.value}"`;
+    for (const kind of ["date", "amount"]) {
+        const at = facts.filter((f) => kindOf(f) === kind).map((f) => placeOf(text, f.value));
+        if (at.some((p, i) => i > 0 && p < at[i - 1])) return `it swapped two ${kind}s around`;
+    }
     const given = new Set(sources.flatMap(numbersIn));
-    const made = numbersIn(text).find((n) => n.length > 1 && !given.has(n));
+    const made = numbersIn(text).find((n) => !given.has(n));
     return made ? `the number ${made} isn't in the lead's data` : null;
 }
 
@@ -86,7 +104,7 @@ export async function writeAiValue(input: {
     controls?: AiVarControls;
     /** an example the person wrote, with this lead's details already in it */
     example?: { text: string; facts: { tag: string; value: string }[] };
-}): Promise<{ text: string; tokens?: number; seen?: string } | { error: string }> {
+}): Promise<{ text: string; tokens?: number; seen?: string } | { error: string; skip?: boolean }> {
     const marked = fillVariables(
         input.templateBody,
         input.known.map((v, i) => (i === input.index ? `[[WRITE THIS]]` : (v ?? undefined))),
@@ -133,13 +151,14 @@ export async function writeAiValue(input: {
             let text = cleanValue(String(turn.text || ""), maxLen + 50);
             if (text.length > maxLen) text = text.slice(0, maxLen).replace(/\s+\S*$/, "").replace(/[,;:\-–]$/, "");
             if (!text) return { error: "The AI returned nothing for this lead." };
-            if (!input.example) return { text, tokens, seen };
-            const problem = factProblem(text, input.example.facts, [input.example.text, input.instruction, input.templateBody, factsText, knowledge]);
+            const problem = factProblem(text, input.example?.facts ?? [], [input.example?.text ?? "", input.instruction, marked.replace(/\{\{\s*\d+\s*\}\}/g, " "), factsText, knowledge]);
             if (!problem) return { text, tokens, seen };
-            messages.push({ role: "assistant", content: text }, { role: "user", content: `That can't be used, because ${problem}. Write it again with every detail exactly as it is in the example.` });
+            messages.push({ role: "assistant", content: text }, { role: "user", content: `That can't be used, because ${problem}. Write it again ${input.example ? "with every detail exactly as it is in the example" : "using only numbers from the lead's data"}.` });
         }
+        // no example to fall back on: a made-up number must not go out, and trying again every hour won't help
+        if (!input.example) return { error: "Skipped: the AI kept using a number that isn't in this lead's data. An example keeps it to your words.", skip: true };
         // twice wrong: the person's own words with this lead's details are always right
-        return { text: input.example!.text, tokens, seen };
+        return { text: input.example.text, tokens, seen };
     } catch {
         return { error: "The AI couldn't write the personal line just now." };
     }
@@ -189,7 +208,7 @@ export async function stepValuesForLead(input: { workspaceId: string; lead: Lead
                 values[i] = fallback;
                 continue;
             }
-            return { ok: false, error: out.error, index: i };
+            return { ok: false, error: out.error, index: i, ...(out.skip ? { skip: true } : {}) };
         }
         values[i] = out.text;
     }

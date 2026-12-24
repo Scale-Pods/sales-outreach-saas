@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, ClipboardPaste, Download, FileSpreadsheet, Link2, Loader2, UploadCloud, X } from "lucide-react";
 import { Badge, Button, Callout, Field, Input, Select, Tabs, Textarea, cx } from "@/components/saas/ui";
 import { MAX_CUSTOM_VARIABLES, parseLeadImportFile } from "@/lib/email/lead-importer";
-import { LEAD_TARGETS, buildLeadRows, customCount, guessMapping, remap, tableFromPaste, type LeadMapping, type LeadRowStatus, type LeadTarget } from "@/lib/leads/lead-rows";
+import { LEAD_TARGETS, buildLeadRows, customCount, guessMapping, leadsToSave, remap, tableFromPaste, type LeadMapping, type LeadRowStatus, type LeadTarget } from "@/lib/leads/lead-rows";
 import { countryOfTimezone, countryOptions, guessCountry, prettyPhone } from "@/lib/leads/phone";
 
 /**
@@ -84,7 +84,7 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
         setError(null);
         try {
             const parsed = await parseLeadImportFile({ buffer: await file.arrayBuffer(), filename: file.name, mimeType: file.type });
-            load({ headers: parsed.headers, rows: parsed.rows, name: file.name });
+            load({ headers: parsed.headers, rows: parsed.rows, name: parsed.sheet ? `${file.name} · ${parsed.sheet}` : file.name });
         } catch (e: any) {
             setError(e?.message || "That file couldn't be read.");
         } finally {
@@ -137,10 +137,11 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
         let added = 0;
         let updated = 0;
         let blocked = 0;
+        const leads = leadsToSave(result);
         setSaving({ done: 0, of: usable });
         try {
             for (let i = 0; i < usable; i += BATCH) {
-                const res = await saveBatch(result.leads.slice(i, i + BATCH));
+                const res = await saveBatch(leads.slice(i, i + BATCH));
                 const j = await res.json().catch(() => ({}));
                 if (!res.ok || !j.success) throw new Error(j.error || `The leads couldn't be saved (HTTP ${res.status}).`);
                 ids.push(...(j.leadIds ?? []));

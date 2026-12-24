@@ -1,7 +1,7 @@
 /** Names as people type them into sheets, made fit to greet someone with. */
 import { visibleText } from "./phone";
 
-const HONORIFIC = /^(?:mr|mrs|ms|miss|mx|dr|prof|shri|shree|sri|smt|kum|er|adv|capt|sir|madam)\.?\s+(?=\S)/i;
+const HONORIFIC = /^(?:mr|mrs|ms|miss|mx|dr|prof|shri|smt|adv|capt|sir|madam)\.?\s+(?=\S)/i;
 const SUFFIX = /^(?:jr|sr|ii|iii|iv|mba|phd|md|cpa|ca|cfa|pmp|esq|bcom|btech|mbbs)\.?$/i;
 
 /** "RAHUL" and "rahul" become "Rahul"; names with their own capitals (McDonald, DeSouza) stay. */

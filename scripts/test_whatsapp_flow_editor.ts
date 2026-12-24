@@ -84,6 +84,12 @@ ok(/no invoice amount/.test(checkMissingVariableCoverage([{ step_order: 1, whats
 const facts = fillExample(example, leads[0]).facts;
 const src = [fillExample(example, leads[0]).text];
 same(factProblem("Your report INV-204 has ₹1,50,000 pending since 31 Dec 2026", facts, src), null, "a reworded line with the right details passes");
+const pair = [{ tag: "invoice_date", value: "1 Dec 2026" }, { tag: "due_date", value: "31 Dec 2026" }];
+const said = ["Invoiced on 1 Dec 2026, due 31 Dec 2026"];
+same(factProblem("Your invoice from 1 Dec 2026 was due on 31 Dec 2026", pair, said), null, "two dates in the same order pass");
+ok(/swapped two dates/.test(factProblem("Your invoice from 31 Dec 2026 was due on 1 Dec 2026", pair, said) || ""), "two dates the wrong way round are caught");
+ok(/500/.test(factProblem("You owe ₹1500", [{ tag: "amount", value: "500" }], ["500 1500"]) || ""), "500 inside 1500 isn't the amount");
+ok(/number 3/.test(factProblem("Your 3 reports are ready", [], ["reports"]) || ""), "a single made-up digit is caught, with or without an example");
 same(factProblem("Your report INV-204 has ₹150,000 pending since 31 Dec 2026", facts, src), null, "commas may move");
 ok(/₹1,50,000/.test(factProblem("Your report INV-204 has ₹1,05,000 pending since 31 Dec 2026", facts, src) || ""), "a changed amount is caught");
 ok(/2 percent|number 12/.test(factProblem("Your report INV-204 has ₹1,50,000 pending since 31 Dec 2026, with 12% interest", facts, src) || ""), "an invented number is caught");
@@ -94,20 +100,22 @@ const tpl = { name: "sales_payment_reminder", language: "en", status: "APPROVED"
 const params = ["{{first_name}}|skip", "{{invoice_id}}|skip", ai, "", "Thanks"];
 const es = [{ uid: "s1", template: tpl.name, language: "en", params, delay_days: 0, delay_hours: 0 }, { uid: "s2", template: "", language: "en", params: [], delay_days: 2, delay_hours: 0 }];
 const cov = stepCoverage(params, leads).params;
+same(parseParamWithEmpty(encodeParamWithEmpty("{{plan}}", { mode: "default", value: "" })).onEmpty, { mode: "default", value: "" }, "Use other text stays chosen before its text is typed");
+ok(checkMissingVariableCoverage([{ step_order: 1, whatsapp_params: ["{{nothing}}|default:"] }], leads).blocking.length === 1, "an other text with no words doesn't let a campaign start");
 same(params.map((p, i) => chipFor(p, cols, cov[i]).state), ["set", "set", "gaps", "empty", "set"], "each variable shows whether it's ready");
 same(templateTitle(tpl.name), "Payment reminder", "template names read like words");
 const noop = () => undefined;
 const render = (el: React.ReactElement) => renderToStaticMarkup(el);
 const flow = render(
-    React.createElement(FlowCanvas, { steps: es, views: [{ sends: 1, skips: 1, total: 2, text: "Hi Priya", problem: null }, { sends: 0, skips: 0, total: 2, text: "", problem: "Choose a template" }], templates: [tpl], selected: "s1", onSelect: noop, locked: false, start: { title: "2 leads", detail: "Your upload", warn: false }, rules: { title: "10:00 to 19:00", detail: "Mon to Fri" }, end: "Ends here", onInsert: noop, onReplace: noop, onMove: noop, onDuplicate: noop, onRemove: noop, onWait: noop }),
+    React.createElement(FlowCanvas, { steps: es, views: [{ sends: 1, skips: 1, total: 2, text: "Hi Priya", problem: null }, { sends: 0, skips: 0, total: 2, text: "", problem: "Choose a template" }], templates: [tpl], selected: "s1", onSelect: noop, locked: false, start: { title: "2 leads", detail: "Your upload", warn: false }, rules: { title: "10:00 to 19:00", detail: "Mon to Fri" }, end: "Ends here", onInsert: noop, onReplace: noop, onMove: () => true, onDuplicate: noop, onRemove: noop, onWait: noop }),
 );
 ok(/Day 1 · Step 1/.test(flow) && /Day 3 · Step 2/.test(flow) && /Payment reminder/.test(flow) && /1 skipped/.test(flow), "the flow shows days, messages and who gets them");
 ok((flow.match(/draggable="true"/g) || []).length === 3, "both messages and the template can be dragged");
-const lockedFlow = render(React.createElement(FlowCanvas, { steps: es, views: [], templates: [tpl], selected: "start", onSelect: noop, locked: true, start: { title: "", detail: "", warn: false }, rules: { title: "", detail: "" }, end: "", onInsert: noop, onReplace: noop, onMove: noop, onDuplicate: noop, onRemove: noop, onWait: noop }));
+const lockedFlow = render(React.createElement(FlowCanvas, { steps: es, views: [], templates: [tpl], selected: "start", onSelect: noop, locked: true, start: { title: "", detail: "", warn: false }, rules: { title: "", detail: "" }, end: "", onInsert: noop, onReplace: noop, onMove: () => true, onDuplicate: noop, onRemove: noop, onWait: noop }));
 ok(!/draggable="true"/.test(lockedFlow) && !/Remove step/.test(lockedFlow), "a running campaign can't be dragged or changed");
 const canvas = render(React.createElement(MessageCanvas, { parsed: parseTemplateComponents(tpl.components, { body_text: tpl.body_text }), slots: rowSlots(tpl), chips: params.map((p, i) => chipFor(p, cols, cov[i])), active: 0, onPick: noop }));
 ok(/First name/.test(canvas) && /AI writes it/.test(canvas) && !/\{\{1\}\}(?!:)/.test(canvas.replace(/aria-label="[^"]*"/g, "")), "variables show as chips inside the message");
-const panel = render(React.createElement(StepInspector, { step: { ...es[0], params: [ai, ...params.slice(1)] }, day: 1, index: 0, tpl, slots: rowSlots(tpl), templates: [tpl], cols, coverage: cov, leads, ai: DEFAULT_AI, locked: false, onTemplate: noop, onParam: noop, onKnowledge: noop, onUpload: noop }));
+const panel = render(React.createElement(StepInspector, { step: { ...es[0], params: [ai, ...params.slice(1)] }, day: 1, index: 0, tpl, slots: rowSlots(tpl), templates: [tpl], cols, coverage: cov, leads, leadAt: 0, onLead: noop, onlySkipped: false, onOnlySkipped: noop, ai: DEFAULT_AI, locked: false, onTemplate: noop, onParam: noop, onKnowledge: noop, onUpload: noop }));
 ok(/Your example/.test(panel) && /With Priya Nair/.test(panel) && /₹1,50,000/.test(panel) && /Preview for a real lead/.test(panel), "the panel shows the example with a real lead's details");
 ok(/Drop your sheet here/.test(render(React.createElement(LeadUpload, { timezone: "Asia/Kolkata", joins: true, onDone: noop }))), "the upload renders");
 const draft = { name: "Test", timezone: "Asia/Kolkata", send_days: ["mon", "tue", "wed"], send_window_start: "10:00", send_window_end: "19:00", stop_on_reply: true, steps: es.map(({ uid: _u, ...s }) => s) };

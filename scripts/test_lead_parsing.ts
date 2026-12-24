@@ -3,7 +3,7 @@
 import * as XLSX from "xlsx";
 import { countryOfTimezone, guessCountry, prettyPhone, readPhone, toCountry } from "../lib/leads/phone";
 import { splitName, tidyName } from "../lib/leads/names";
-import { buildLeadRows, cellValue, cleanEmail, customCount, customKeys, guessMapping, remap, tableFromPaste } from "../lib/leads/lead-rows";
+import { buildLeadRows, cellValue, cleanEmail, customCount, customKeys, guessMapping, leadsToSave, remap, tableFromPaste } from "../lib/leads/lead-rows";
 import { detectPhoneSlot, parseCsvTextToTable, parseLeadImportFile } from "../lib/email/lead-importer";
 
 let pass = 0;
@@ -30,7 +30,17 @@ const phones: [string, string, string | null][] = [
     ["0091 98765 43210", "IN", IN],
     ["+91+919876543210", "IN", IN],
     ["91-91-98765-43210", "IN", IN],
-    ["+98765 43210", "IN", IN],
+    ["+98765 43210", "IN", null], // a plus with no country behind it is asked about, not guessed
+    ["+61 41257666", "IN", null], // an Australian number with a digit missing
+    ["+91 91 98765 43210", "IN", IN],
+    ["+44 7911 23456", "IN", null],
+    ["1. 98765 43210", "IN", IN],
+    ["98765 43210 (2)", "IN", IN],
+    ["98765 43210 91234 56789", "IN", IN],
+    ["9876543210 - 9123456789", "IN", IN],
+    ["022 4000 1234 / 98765 43210", "IN", IN],
+    ["98765 43210ext12", "IN", IN],
+    ["+52 1 55 1234 5678", "IN", "+525512345678"],
     ["9198765432", "IN", "+919198765432"],
     ["919198765432", "IN", "+919198765432"],
     // what apps and exports put around it
@@ -127,7 +137,13 @@ same([cleanEmail("Priya <Priya@Acme.com>"), cleanEmail("mailto:a@b.co"), cleanEm
 /* 4. columns */
 const m = (headers: string[], rows: string[][] = [], keepExtra = false) => guessMapping(headers, rows, { keepExtra });
 same(m(["Customer Name", "WhatsApp No.", "Alternate Mobile Number", "Firm", "Order Date"]), { "Customer Name": "full_name", "WhatsApp No.": "phone", "Alternate Mobile Number": "phone_2", Firm: "company", "Order Date": "skip" }, "everyday Indian sheet headers");
-same(m(["Company Phone", "Mobile Phone"], [["022 4000 1234", "9876543210"]]), { "Company Phone": "phone_2", "Mobile Phone": "phone" }, "a mobile wins over the office line");
+same(m(["Company Phone", "Mobile Phone"], [["022 4000 1234", "9876543210"]]), { "Company Phone": "skip", "Mobile Phone": "phone" }, "a mobile wins over the office line");
+same(m(["Wife's Phone", "Emergency Contact Number", "Mobile"], [["9876543211", "9876543212", "9876543210"]]).Mobile, "phone", "the lead's own number is used");
+ok(!Object.values(m(["Name", "Wife's Phone", "Referred By Mobile"], [["Asha", "9876543211", "9876543212"]])).includes("phone"), "someone else's number is never taken for the lead's");
+ok(!Object.values(m(["Name", "Loan No"], [["Asha", "9876543211"]])).includes("phone"), "a loan number that looks like a phone isn't one");
+same(guessMapping(["Phone", "WhatsApp No"], [["9876543211", "9876543210"]], { keepExtra: true })["WhatsApp No"], "phone", "for WhatsApp, the WhatsApp column wins");
+same(cleanEmail("O'Brien@Acme.com"), "o'brien@acme.com", "an apostrophe in an email stays");
+same(guessCountry(["98765 43210", "98765 43211", "98765 43212", "+14155550199"]), "IN", "one foreign number doesn't move the whole file");
 same(m(["Name", "Country Code", "Phone"], [["A", "91", "9876543210"]])["Country Code"], "dial_code", "a country code column goes with the phone");
 same(m(["Name", "Country Code", "Phone"], [["A", "IN", "9876543210"]])["Country Code"], "country", "a country code column with names is the country");
 same(m(["Contact", "Number"], [["Asha Rao", "9876543210"], ["Ravi", "9876543211"]]), { Contact: "full_name", Number: "phone" }, "unclear headers are settled by the values");
@@ -165,6 +181,23 @@ same(m(["Phone", "Phone 2"], [["9876543210", "9876543211"]]), { Phone: "phone", 
     const latin = new Uint8Array([..."Name,Phone\nJos"].map((c) => c.charCodeAt(0)).concat([0xe9], [..." Silva,+5511987654321\n"].map((c) => c.charCodeAt(0))));
     same((await parseLeadImportFile({ buffer: latin, filename: "leads.csv" })).rows[0][0], "José Silva", "a Windows CSV keeps its accents");
 
+    const mixed = new Uint8Array([...new TextEncoder().encode("Name,Phone,Due\nJosé,9876543210,₹500\nZoë"), 0xe9, ...new TextEncoder().encode(",9876543211,₹700\n")]);
+    ok((await parseLeadImportFile({ buffer: mixed, filename: "leads.csv" })).rows[0][0] === "José", "one broken byte doesn't break every accent in the file");
+    const book = (sheets: [string, unknown[][]][], date1904 = false) => {
+        const b = XLSX.utils.book_new();
+        for (const [n, rows] of sheets) XLSX.utils.book_append_sheet(b, XLSX.utils.aoa_to_sheet(rows), n);
+        if (date1904) {
+            b.Workbook = { ...(b.Workbook ?? {}), WBProps: { date1904: true } };
+            b.Sheets[sheets[0][0]]["B2"] = { t: "n", v: 44925, z: "d mmm yyyy" };
+        }
+        return XLSX.write(b, { type: "array", bookType: "xlsx" });
+    };
+    const two = await parseLeadImportFile({ buffer: book([["Raj", [["Asha", "9876543210"], ["Ravi", "9876543211"]]], ["Old", [["Name", "Phone"], ["Zed", "9876543299"]]]]), filename: "l.xlsx" });
+    same([two.sheet, two.rows.length], ["Raj", 2], "a first sheet of leads with no header row is used, and named");
+    same((await parseLeadImportFile({ buffer: book([["L", [["Phone", "Due"], ["9876543210", 0]]]], true), filename: "l.xlsx" })).rows[0][1], "31 Dec 2026", "dates from an older Mac Excel file are right");
+    same(parseCsvTextToTable("Call list 98765 00000,,\nName,Phone,Due\nAsha,9876543210,500").headers, ["Name", "Phone", "Due"], "a phone number in the title isn't the first lead");
+    same(parseCsvTextToTable("Asha,12345,500\nRavi,9876543211,700").rows.length, 2, "a first lead with a broken number doesn't become the header");
+
     /* 6. pasted lists */
     same(tableFromPaste("9876543210\n98765 43211\n+91 98765-43212").rows.length, 3, "numbers, one per line");
     same(tableFromPaste("9876543210, 9876543211, 9876543212").rows.length, 3, "numbers all on one line");
@@ -197,6 +230,9 @@ same(m(["Phone", "Phone 2"], [["9876543210", "9876543211"]]), { Phone: "phone", 
     ok(!out.leads[4].email && out.leads[4].custom_variables?.phone_2 === "+919876543216", "a shared email doesn't swallow a second person, and the second number is kept");
     const fixed = buildLeadRows({ ...table, map, country: "IN", need: "phone", fixes: { 5: "98765 43217" } });
     ok(fixed.counts.unusable === 0 && fixed.leads.some((l) => l.phone === "+919876543217"), "a number fixed on screen is used");
+    same(leadsToSave(out).map((l) => l.phone), out.leads.map((l) => l.phone), "numbers whose country the row gave are saved in full");
+    const guessedRows = buildLeadRows({ headers: ["Phone"], rows: [["98765 43210"], ["+91 98765 43211"]], map: { Phone: "phone" }, country: "IN", need: "phone" });
+    same(leadsToSave(guessedRows).map((l) => l.phone), ["9876543210", "+919876543211"], "a guessed country isn't used for the lead's time zone");
     const any = buildLeadRows({ ...table, map, country: "IN", need: "any" });
     ok(any.leads.some((l) => l.email === "meena@acme.com" && !l.phone), "for email, a bad number doesn't lose the lead");
     const coded = parseCsvTextToTable("Name,Country Code,Phone\nA,+971,501234567\nB,91,9876543210\nC,,9876543211");

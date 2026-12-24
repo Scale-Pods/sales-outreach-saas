@@ -56,7 +56,8 @@ export function encodeParamWithEmpty(base: string, onEmpty: EmptyBehavior): stri
         .replace(/\|default:[\s\S]*$/, "")
         .replace(/\|skip$/, "");
     if (onEmpty.mode === "skip") return `${cleanBase}${EMPTY_SKIP_MARKER}`;
-    if (onEmpty.mode === "default" && onEmpty.value.trim()) {
+    // an empty one is kept, so "Use other text" stays chosen while its text is still to be typed
+    if (onEmpty.mode === "default") {
         return `${cleanBase}${EMPTY_DEFAULT_MARKER}${onEmpty.value.trim()}`;
     }
     return cleanBase;
@@ -125,6 +126,7 @@ export const LEAD_FIELDS = [
     { key: "email", label: "Email" },
     { key: "website", label: "Website" },
     { key: "city", label: "City" },
+    { key: "state", label: "State" },
     { key: "country", label: "Country" },
 ] as const;
 
@@ -141,6 +143,7 @@ export function leadValue(lead: LeadLike, key: string): string {
         email: lead.email || "",
         website: lead.website || "",
         city: lead.city || "",
+        state: lead.state || "",
         country: lead.country || "",
     };
     // an empty built-in field falls through to an uploaded column of the same name
@@ -247,9 +250,10 @@ export function checkMissingVariableCoverage(
             }
             if (missing === 0) return;
             const msg = `${missing} of ${leads.length} lead${leads.length === 1 ? "" : "s"} have no ${label} (Step ${step.step_order} {{${idx + 1}}}).`;
-            if (missing === leads.length && onEmpty.mode === "unset") {
+            const covered = onEmpty.mode === "default" && onEmpty.value.trim() !== "";
+            if (missing === leads.length && onEmpty.mode !== "skip" && !covered) {
                 blocking.push(`${msg} Choose a default value or "skip this lead".`);
-            } else if (onEmpty.mode !== "default") {
+            } else if (!covered) {
                 warnings.push(msg);
             }
         });

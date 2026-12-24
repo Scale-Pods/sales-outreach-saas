@@ -10,6 +10,7 @@ import {
 import { enforceRateLimit } from '@/lib/email/rate-limit';
 import { MAX_IMPORT_FILE_BYTES } from '@/lib/email/file-validator';
 import { readTextWithLimit } from '@/lib/email/read-limited';
+import { guessMapping } from '@/lib/leads/lead-rows';
 
 export const dynamic = 'force-dynamic';
 
@@ -136,14 +137,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const hasEmailColumn = table.headers.some((h) => /e-?mail/i.test(h));
-    const hasPhoneColumn = table.headers.some((h) => /phone|mobile|whats ?app|cell/i.test(h));
+    // the same reading the upload itself uses, by header or by what the column holds
+    const targets = Object.values(guessMapping(table.headers, table.rows));
+    const hasEmailColumn = targets.includes('email');
+    const hasPhoneColumn = targets.includes('phone');
     if (!hasEmailColumn && !hasPhoneColumn) {
       return NextResponse.json(
         {
           success: false,
           error:
-            'No email or phone column header found in this sheet. Add an "email" or "phone" column header in row 1 and click Load Sheet again.',
+            'No email or phone column found in this sheet. Name one column "email" or "phone" and click Load Sheet again.',
         },
         { status: 422 }
       );

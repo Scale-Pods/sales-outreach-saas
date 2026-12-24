@@ -30,6 +30,8 @@ export type ImportTargetField = StandardLeadField | 'custom' | 'skip';
 export interface ParsedTabularData {
   headers: string[];
   rows: string[][];
+  /** The worksheet it came from, when the file has more than one. */
+  sheet?: string;
 }
 
 export interface ParsedLeadImportResult extends ParsedTabularData {
@@ -193,6 +195,21 @@ export function parseDelimitedTextToTable(
   return { headers, rows, delimiter };
 }
 
+/** An email address or a phone number, going by the value alone. */
+function isContactValue(c: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c) || (c.replace(/\D/g, '').length >= 8 && readPhone(c, 'IN').ok);
+}
+
+/** Rows we can write to: a column named phone or email, or one whose values are. */
+function hasContacts(t: ParsedTabularData): boolean {
+  if (t.headers.some((h) => scoreHeaderForField(h, 'email') > 0 || scoreHeaderForField(h, 'phone') > 0)) return true;
+  const some = t.rows.slice(0, 50);
+  return t.headers.some((_, i) => {
+    const values = some.map((r) => r[i]).filter(Boolean);
+    return values.length > 0 && values.filter(isContactValue).length / values.length > 0.6;
+  });
+}
+
 /**
  * Turns raw rows into a header and data rows, the way people really lay sheets out: title lines above
  * the header are left out, a list with no header row gets "Column 1", "Column 2"… and keeps its first
@@ -203,22 +220,28 @@ export function tableFromMatrix(matrix: string[][]): ParsedTabularData {
   if (filled.length === 0) return { headers: [], rows: [] };
   const width = Math.max(...filled.map((r) => r.length));
   const cells = (r: string[]) => r.map((c) => visibleText(c)).filter(Boolean);
-  const isData = (r: string[]) =>
-    cells(r).some((c) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c) || (c.replace(/\D/g, '').length >= 8 && readPhone(c, 'IN').ok));
-  const isKnown = (r: string[]) => cells(r).some((c) => c.length <= 60 && ALL_FIELDS.some((f) => scoreHeaderForField(c, f) > 0));
+  const isData = (r: string[]) => cells(r).some(isContactValue);
+  const known = (r: string[]) => cells(r).filter((c) => c.length <= 60 && ALL_FIELDS.some((f) => scoreHeaderForField(c, f) > 0)).length;
 
-  let headerAt = 0;
-  for (let i = 0; i < Math.min(10, filled.length); i++) {
-    const row = filled[i];
-    if (isData(row)) {
-      // the row just above the first lead is the header, when it looks like one
-      const above = filled[i - 1];
-      headerAt = above && (cells(above).length > 1 || cells(row).length === 1) ? i - 1 : -1;
-      break;
-    }
-    if (isKnown(row) && (cells(row).length > 1 || width === 1)) {
-      headerAt = i;
-      break;
+  // A row naming two columns we know is the header, even under a title like "Call list, 98765 43210".
+  const top = filled.slice(0, 10);
+  let headerAt = top.findIndex((r) => !isData(r) && known(r) >= Math.min(2, width));
+  if (headerAt < 0) {
+    headerAt = 0;
+    for (let i = 0; i < top.length; i++) {
+      const row = top[i];
+      if (isData(row)) {
+        // The row just above the first lead is the header only when it names that lead's phone or email
+        // column. Otherwise every row stays: a lead we can't read must not turn into the column names.
+        const at = row.findIndex((c) => isContactValue(visibleText(c)));
+        const named = i > 0 ? visibleText(top[i - 1][at]) : '';
+        headerAt = named && !named.includes('@') && !/\d{4}/.test(named.replace(/[\s().-]/g, '')) ? i - 1 : -1;
+        break;
+      }
+      if (known(row) > 0 && (cells(row).length > 1 || width === 1)) {
+        headerAt = i;
+        break;
+      }
     }
   }
 
@@ -250,13 +273,13 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
  * One spreadsheet cell as the person sees it: 15% and not 0.15, "31 Dec 2026" and not 46387, and a
  * phone number with every digit, even where Excel shows 9.19877E+11.
  */
-function sheetCellText(XLSX: any, cell: any): string {
+function sheetCellText(XLSX: any, cell: any, date1904 = false): string {
   if (!cell || cell.v === undefined || cell.v === null || cell.t === 'e' || cell.t === 'z') return '';
   if (cell.t !== 'n') return String(cell.t === 'b' ? (cell.v ? 'Yes' : 'No') : cell.v).trim();
   const format = String(cell.z ?? 'General');
   const dates = XLSX.SSF ?? XLSX.default?.SSF;
   if (dates?.is_date(format)) {
-    const d = dates.parse_date_code(cell.v);
+    const d = dates.parse_date_code(cell.v, { date1904 }); // older Mac files count days from 1904
     if (d) {
       const time = d.H || d.M ? `${String(d.H).padStart(2, '0')}:${String(d.M).padStart(2, '0')}` : '';
       const day = d.y > 1900 ? `${d.d} ${MONTHS[d.m - 1]} ${d.y}` : '';
@@ -287,6 +310,7 @@ export async function parseExcelBufferToTable(buffer: ArrayBuffer | Uint8Array):
     throw new Error('Spreadsheet contains no worksheets.');
   }
 
+  const date1904 = Boolean(workbook.Workbook?.WBProps?.date1904);
   const read = (sheetName: string): ParsedTabularData => {
     const sheet = workbook.Sheets[sheetName];
     if (!sheet?.['!ref']) return { headers: [], rows: [] };
@@ -294,10 +318,10 @@ export async function parseExcelBufferToTable(buffer: ArrayBuffer | Uint8Array):
     const matrix: string[][] = [];
     for (let r = range.s.r; r <= range.e.r; r++) {
       const row: string[] = [];
-      for (let c = range.s.c; c <= range.e.c; c++) row.push(sheetCellText(XLSX, sheet[XLSX.utils.encode_cell({ r, c })]));
+      for (let c = range.s.c; c <= range.e.c; c++) row.push(sheetCellText(XLSX, sheet[XLSX.utils.encode_cell({ r, c })], date1904));
       if (row.some((cell) => cell !== '')) matrix.push(row);
     }
-    return tableFromMatrix(matrix);
+    return { ...tableFromMatrix(matrix), ...(names.length > 1 ? { sheet: sheetName } : {}) };
   };
   // The first sheet with leads in it: people often keep a cover or notes sheet in front.
   let first: ParsedTabularData | null = null;
@@ -307,7 +331,7 @@ export async function parseExcelBufferToTable(buffer: ArrayBuffer | Uint8Array):
       if (!first && table.headers.length > 0) first = table;
       continue;
     }
-    if (table.headers.some((h) => scoreHeaderForField(h, 'email') > 0 || scoreHeaderForField(h, 'phone') > 0)) return table;
+    if (hasContacts(table)) return table;
     if (!first || first.rows.length === 0) first = table;
   }
   return first ?? { headers: [], rows: [] };
@@ -425,6 +449,7 @@ export async function parseLeadImportFile(input: {
   return {
     headers: table.headers,
     rows: table.rows,
+    sheet: table.sheet,
     detectedFormat: format,
     fileSizeBytes: bytes.byteLength,
     rowCount: table.rows.length,
@@ -471,9 +496,13 @@ const PHONE_WORD = /(?:^|_)(phone|mobile|mob|tel|telephone|cell|cellphone|whatsa
 /** Columns about a phone number that aren't the number: "phone type", "whatsapp opt in", "phone country code". */
 const ABOUT_PHONE = /(?:^|_)(type|carrier|opt|optin|consent|country|code|isd|std|ext|extension|time|link|url|group|status|verified|valid|name|message|template)(?=_|$)/;
 
+/** Someone else's number: a message meant for the lead must not go to their family or a referrer. */
+const OTHER_PERSON = /(?:^|_)(wife|husband|spouse|father|mother|parents?|emergency|referr?ed|referr?al|referr?er|reference|manager|assistant|guardian|nominee)(?:_?s)?(?=_|$)/;
+
 /** A column with the lead's phone number, going by its header. */
 export function isPhoneHeader(header: string): boolean {
   const slug = headerSlug(header);
+  if (OTHER_PERSON.test(slug)) return false;
   if (/^(?:contact|calling|alternate|alternative|other|secondary)_(?:number|no|num)(?:_\d)?$/.test(slug)) return true;
   return PHONE_WORD.test(slug) && !ABOUT_PHONE.test(slug);
 }
@@ -485,7 +514,7 @@ export function isDialCodeHeader(header: string): boolean {
 
 /** A column holding whole names: "Name", "Full name", "Customer name", "Contact person". */
 export function isFullNameHeader(header: string): boolean {
-  return /^(?:name|full_?name|(?:contact|customer|client|lead|person|prospect|candidate|student|patient|guest|member|user|owner|founder|decision_maker|poc)(?:_person)?(?:_full)?_name|contact_person|poc|customer|client|prospect|name_of_(?:the_)?(?:person|customer|client|lead|contact))$/.test(headerSlug(header));
+  return /^(?:name|full_?name|(?:contact|customer|client|lead|person|prospect|candidate|student|patient|guest|member|user|owner|founder|decision_maker|poc)(?:_person)?(?:_full)?_name|contact_person|poc|name_of_(?:the_)?(?:person|customer|client|lead|contact))$/.test(headerSlug(header));
 }
 
 function scoreHeaderForField(header: string, field: StandardLeadField): number {

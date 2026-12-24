@@ -18,7 +18,7 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, Checkbox, Select } from '@/components/email/ui';
 import { ScalePodsMicroLoader } from '@/components/email/ui/animations';
 import { detectPasteFirstColumn, MAX_CUSTOM_VARIABLES, parseLeadImportFile } from '@/lib/email/lead-importer';
-import { buildLeadRows, customCount as countCustom, guessMapping, remap, tableFromPaste, type LeadMapping, type LeadTarget } from '@/lib/leads/lead-rows';
+import { buildLeadRows, customCount as countCustom, guessMapping, leadsToSave, remap, tableFromPaste, type LeadMapping, type LeadTarget } from '@/lib/leads/lead-rows';
 import { countryOfTimezone, countryOptions, guessCountry } from '@/lib/leads/phone';
 import { formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from '@/lib/email/billing/format';
 
@@ -347,7 +347,7 @@ export function LeadImportModal({
           const table = tableFromPaste(manualText);
           const home = countryOfTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? 'IN';
           const built = buildLeadRows({ ...table, map: guessMapping(table.headers, table.rows), country: home, need: 'any' });
-          return out.concat(built.leads);
+          return out.concat(leadsToSave(built));
         }
         for (const line of lines) {
           const parts = line.split(/[,\t;|]/).map((p) => p.trim());
@@ -367,7 +367,7 @@ export function LeadImportModal({
     }
 
     // an email campaign can only take leads with an email
-    const rows = tableRows?.leads ?? [];
+    const rows = tableRows ? leadsToSave(tableRows) : [];
     return mode === 'campaign' ? rows.filter((l) => l.email) : rows;
   }, [mode, tab, singleEmail, singleFirstName, singleLastName, singleCompany, manualText, tableRows]);
 

@@ -35,7 +35,7 @@ export const PATCH = handle(async (req, ctx) => {
             if (!enrolled.length) throw new HttpError(409, "Add leads with a WhatsApp number first.");
             const leadRows = await db
                 .get<any[]>(
-                    `leads?workspace_id=${eq(s.workspaceId)}&id=in.(${[...new Set(enrolled.map((e) => e.lead_id))].slice(0, 200).map(encodeURIComponent).join(",")})&select=first_name,last_name,company,job_title,email,website,city,country,custom_fields,custom_variables`,
+                    `leads?workspace_id=${eq(s.workspaceId)}&id=in.(${[...new Set(enrolled.map((e) => e.lead_id))].slice(0, 200).map(encodeURIComponent).join(",")})&select=first_name,last_name,company,job_title,email,website,city,state,country,custom_fields,custom_variables`,
                 )
                 .catch(() => []);
             const coverage = checkMissingVariableCoverage(steps, leadRows);

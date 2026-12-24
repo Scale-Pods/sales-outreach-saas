@@ -164,9 +164,12 @@ function readOne(text: string, country: CountryCode | null): Found | null {
     if (plus >= 0) {
         add(`+${text.slice(plus).replace(/\D/g, "")}`, null, false); // "+91 +91 98…" keeps the last one
         add(`+${all}`, null, false);
-        // "+91 91 98765 43210": the country code typed twice
-        for (const len of [1, 2, 3]) if (all.slice(0, len) === all.slice(len, len * 2)) add(`+${all.slice(len)}`, null, false);
-        if (country) add(all, country, true); // "+98765 43210": a plus on a number with no country code
+        // "+91 91 98765 43210": the country code typed twice. Only for real codes of two digits or more,
+        // or "+44 7911…" with a digit missing would lose its first 4 and reach someone in Norway
+        for (const len of [2, 3]) if (all.slice(0, len) === all.slice(len, len * 2) && countryOfCode(all.slice(0, len))) add(`+${all.slice(len)}`, null, false);
+        if (all.startsWith("521") && all.length === 13) add(`+52${all.slice(3)}`, null, false); // Mexico's old mobile prefix
+        // A plus with digits that fit no country is refused, never re-read as a home number: "+61 41257666"
+        // is an Australian number with a digit missing, not an Indian one.
     } else {
         if (all.startsWith("00")) add(`+${all.replace(/^0+/, "")}`, null, false);
         if (country) {
@@ -210,6 +213,9 @@ function whyNot(text: string, home: CountryCode | null): string {
 /** Splits a cell that holds several numbers; a single number, however punctuated, comes back whole. */
 function splitCell(text: string, country: CountryCode | null): string[] {
     if (/^\d{1,3}(?:,\d{2,3})+$/.test(text)) return [text.replace(/,/g, "")]; // 9,876,543,210
+    // "+91 98… +91 91…" and "98… +1 415…"
+    const plus = text.split(/(?=\+)/).map((p) => p.replace(/[\s\/,;|&\-]+$/, "").trim()).filter((p) => p.replace(/\D/g, "").length >= 8);
+    if (plus.length > 1) return plus;
     const parts = text
         .split(/[\/,;|\n&]+|\s+(?:or|and)\s+/i)
         .map((p) => p.trim())
@@ -217,11 +223,13 @@ function splitCell(text: string, country: CountryCode | null): string[] {
     if (parts.length > 1) return parts;
     // "9876543210/11": the short end is another line, not part of the number
     if (parts.length === 1 && readOne(parts[0], country)?.sure) return parts;
-    // "9876543210 9876543211" or "+91 98… +91 98…"
-    const plus = text.split(/(?=\+)/).map((p) => p.trim()).filter((p) => p.replace(/\D/g, "").length >= 8);
-    if (plus.length > 1) return plus;
-    const blocks = text.split(/\s+/);
+    // "9876543210 9876543211" or "9876543210 - 9876543211"
+    const blocks = text.split(/\s+-\s+|\s+/).filter(Boolean);
     if (blocks.length > 1 && blocks.every((b) => b.replace(/\D/g, "").length >= 9)) return blocks;
+    // "98765 43210 91234 56789": exactly two mobiles of the home country
+    const all = text.replace(/\D/g, "");
+    const len = mobileLength(country);
+    if (len && all.length === len * 2 && [all.slice(0, len), all.slice(len)].every((p) => readOne(p, country)?.sure)) return [all.slice(0, len), all.slice(len)];
     return [text];
 }
 
@@ -254,7 +262,7 @@ function readCell(raw: unknown, country: unknown): PhoneRead {
         .replace(/^\+?(\d{7,})\.0+$/, "$1") // 9876543210.0
         .replace(/^.*?(?:phone=|wa\.me\/)/i, "")
         .replace(/\(\s*0\s*\)/g, " ") // +44 (0)20…
-        .replace(/[\s,;]*(?:\b(?:extension|extn|ext|x)\.?|#)\s*:?\s*\d{1,6}\s*$/i, "");
+        .replace(/[\s,;]*(?:(?<![a-z])(?:extension|extn|ext|x)\.?|#)\s*:?\s*\d{1,6}\s*$/i, "");
     // words around the number: "p:", "Mob:", "(WhatsApp)", "- office"
     const words = text.replace(/\s+(?:or|and)\s+/gi, " / ").replace(/[^\d+\s()\-./,;|&\n]+/g, " ").trim();
     const hadDigits = /\d/.test(words);
@@ -268,20 +276,29 @@ function readCell(raw: unknown, country: unknown): PhoneRead {
         const whole = readOne(words, home);
         if (whole) found = [whole];
     }
+    if (!found.length) {
+        // "1. 98765 43210" and "98765 43210 (2)": a list number, not a digit of the phone
+        const bare = words.replace(/^\d{1,3}[.)]\s+/, "").replace(/\(\s*\d{1,2}\s*\)\s*$/, "");
+        const alone = bare !== words ? readOne(bare, home) : null;
+        if (alone?.sure) found = [alone];
+    }
     if (!found.length) return { ok: false, reason: whyNot(cells[0], home) };
 
-    // a number we are sure of leads, in the order they stand in the cell
-    const ordered = [...found.filter((f) => f.sure), ...found.filter((f) => !f.sure)];
+    // a mobile leads, then the rest in the order they stand in the cell
+    const rank = (f: Found) => (!f.sure ? 2 : LANDLINE.has(String(f.number.getType())) ? 1 : 0);
+    const ordered = found.map((f, i) => ({ f, i })).sort((a, b) => rank(a.f) - rank(b.f) || a.i - b.i).map(({ f }) => f);
     const real = ordered.filter((f) => !isPlaceholder(String(f.number.nationalNumber)));
     if (!real.length) return { ok: false, reason: "Looks like a made-up number" };
     const best = real[0];
     const type = best.number.getType();
+    // no plus and not the home country: digits that happen to fit another one, perhaps by a slip
+    const foreign = Boolean(home) && best.sure && !best.assumed && best.number.countryCallingCode !== getCountryCallingCode(home!) && !/^\s*(?:\+|00|011)/.test(words) && !words.includes("+");
     return {
         ok: true,
         e164: best.number.number,
         country: best.number.country ?? null,
         assumedCountry: best.assumed,
-        note: !best.sure ? "Unusual number, please check" : type && LANDLINE.has(type) ? "Landline, may not be on WhatsApp" : null,
+        note: !best.sure ? "Unusual number, please check" : foreign ? `Read as a number in ${best.number.country ? countryName(best.number.country) : "another country"}, please check` : type && LANDLINE.has(type) ? "Landline, may not be on WhatsApp" : null,
         extras: [...new Set(real.slice(1).map((f) => f.number.number as string))].filter((n) => n !== best.number.number),
     };
 }
@@ -298,22 +315,34 @@ export function prettyPhone(e164: string): string {
 export function guessCountry(cells: unknown[], fallback = "IN"): string {
     const votes = new Map<string, number>();
     let american = 0;
+    let brackets = 0;
+    let homeMobiles = 0;
+    let filled = 0;
     let bare = 0;
+    const home = toCountry(fallback) ?? "IN";
     for (const cell of cells.slice(0, 500)) {
         const text = tidyCell(cell);
         if (!text) continue;
+        filled++;
         if (/^(?:\+|00)/.test(text)) {
             const r = readPhone(text);
             if (r.ok && r.country) votes.set(r.country, (votes.get(r.country) ?? 0) + 1);
             continue;
         }
         bare++;
-        if (/^(?:1[ .-])?(?:\([2-9]\d{2}\) ?|[2-9]\d{2}[ .-])\d{3}[ .-]\d{4}$/.test(text)) american++;
+        if (/^(?:1[ .-])?(?:\([2-9]\d{2}\) ?|[2-9]\d{2}[ .-])\d{3}[ .-]\d{4}$/.test(text)) {
+            american++;
+            if (text.includes("(")) brackets++;
+            const own = parse(text, home);
+            if (own?.isValid() && own.getType() === "MOBILE") homeMobiles++;
+        }
     }
     const top = [...votes.entries()].sort((a, b) => b[1] - a[1])[0];
-    if (top) return top[0];
-    if (bare && american / bare > 0.6) return "US";
-    return toCountry(fallback) ?? "IN";
+    // a few foreign numbers in a list say nothing about the rest
+    if (top && top[1] / filled >= 0.3) return top[0];
+    // "970-321-4567" can be an Indian mobile too; "(415) 555-0199" is only written so in America
+    if (bare && american / bare > 0.6 && (brackets / american > 0.6 || homeMobiles / american < 0.5)) return "US";
+    return home;
 }
 
 /** The country of the browser's or a campaign's time zone, for a first guess. */

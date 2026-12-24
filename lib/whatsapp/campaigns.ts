@@ -221,7 +221,15 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                 .catch(() => []);
             for (const r of rows) if (r.body_text) bodies.set(`${r.name}|${r.language}`, r.body_text);
         }
-        const aiSetup = needsAi ? await applyCampaignAi(await loadAiSetup(campaign.workspace_id), await loadCampaignAi(campaign.workspace_id, campaign.id), campaign.workspace_id) : undefined;
+        let aiSetup: Awaited<ReturnType<typeof applyCampaignAi>> | undefined;
+        try {
+            if (needsAi) aiSetup = await applyCampaignAi(await loadAiSetup(campaign.workspace_id), await loadCampaignAi(campaign.workspace_id, campaign.id), campaign.workspace_id);
+        } catch (e: any) {
+            // nothing is claimed yet, so the next run picks this campaign up again
+            console.error("[whatsapp] campaign AI setup:", e?.message);
+            result.skipped.push(`${campaign.id}:ai_setup_unavailable`);
+            continue;
+        }
 
         for (const en of due) {
             if (Date.now() > deadline || budget <= 0 || left <= 0) break;

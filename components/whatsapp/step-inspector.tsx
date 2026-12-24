@@ -56,6 +56,10 @@ export function StepInspector({
     cols,
     coverage,
     leads,
+    leadAt,
+    onLead,
+    onlySkipped,
+    onOnlySkipped,
     ai,
     campaignId,
     locked,
@@ -73,6 +77,11 @@ export function StepInspector({
     cols: DataColumn[];
     coverage: ParamCoverage[];
     leads: SampleLead[];
+    /** which of the leads is shown */
+    leadAt: number;
+    onLead: (at: number) => void;
+    onlySkipped: boolean;
+    onOnlySkipped: (on: boolean) => void;
     ai: CampaignAi;
     campaignId?: string;
     locked: boolean;
@@ -84,7 +93,10 @@ export function StepInspector({
     const chips = step.params.map((p, k) => chipFor(p, cols, coverage[k]));
     const [open, setOpen] = useState<number | null>(0);
     const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
-    const [lead, setLead] = useState(0);
+    const list = useMemo(() => leads.map((lead, at) => ({ lead, at })).filter(({ lead }) => !onlySkipped || !leadOutcome(step.params, lead).sends), [leads, step.params, onlySkipped]);
+    const pos = Math.max(0, list.findIndex((l) => l.at === leadAt));
+    // the example and the preview speak about the same lead
+    const lead = list[pos]?.lead ?? leads[leadAt] ?? leads[0];
     // another template has other variables: start at the first one still to choose
     useEffect(() => {
         const first = chips.findIndex((c) => c.state === "empty");
@@ -100,7 +112,7 @@ export function StepInspector({
     const known = !step.template || templates.some((t) => templateKey(t) === templateKey({ name: step.template, language: step.language }));
     return (
         <div className="space-y-4">
-            <fieldset disabled={locked} className="min-w-0 space-y-4">
+            <div className="min-w-0 space-y-4">
                 <div>
                     <p className="text-[12px] font-medium text-fg-3">
                         Day {day} · Step {index + 1}
@@ -146,7 +158,7 @@ export function StepInspector({
                                     </button>
                                     {isOpen && (
                                         <div className="px-3 pb-3 animate-in fade-in-0 slide-in-from-top-1 duration-150">
-                                            <VariableRow slot={slot} value={p} cols={cols} leads={leads} lead={leads[lead]} coverage={coverage[k] ?? null} onChange={(v) => onParam(k, v)} onKnowledge={onKnowledge} locked={locked} />
+                                            <VariableRow slot={slot} value={p} cols={cols} leads={leads} lead={lead} coverage={coverage[k] ?? null} onChange={(v) => onParam(k, v)} onKnowledge={onKnowledge} locked={locked} />
                                         </div>
                                     )}
                                 </div>
@@ -154,10 +166,24 @@ export function StepInspector({
                         })}
                     </div>
                 )}
-            </fieldset>
-            <LeadPreview leads={leads} index={lead} onIndex={setLead} step={step} tpl={tpl} slots={slots} ai={ai} campaignId={campaignId} />
+            </div>
+            <LeadPreview list={list} pos={pos} onIndex={onLead} onlySkipped={onlySkipped} onOnlySkipped={onOnlySkipped} step={step} tpl={tpl} slots={slots} ai={ai} campaignId={campaignId} />
         </div>
     );
+}
+
+/**
+ * The text of a box while it is typed in. The stored value is trimmed, so a box showing that one
+ * would drop every space the moment it is typed.
+ */
+function useTyped(value: string): [string, (v: string) => void] {
+    const [text, setText] = useState(value);
+    const [seen, setSeen] = useState(value);
+    if (value !== seen) {
+        setSeen(value);
+        if (value.trim() !== text.trim()) setText(value);
+    }
+    return [text, setText];
 }
 
 /** One value the template needs: where it comes from, and what happens when a lead has none. */
@@ -166,7 +192,9 @@ function VariableRow({ slot, value, cols, leads, lead, coverage, onChange, onKno
     const { source: saved, onEmpty } = sourceOf(blank ? "" : value);
     // "Fixed text" picked but nothing typed yet: keep showing the text box
     const [typing, setTyping] = useState(false);
-    const source: Source = saved.kind === "none" && typing ? { kind: "text", text: "" } : saved;
+    // …and text that happens to be exactly {{company}} is still text while it is being typed
+    const source: Source = typing ? { kind: "text", text: blank ? "" : value } : saved;
+    const [other, setOther] = useTyped(onEmpty.mode === "default" ? onEmpty.value : "");
     const pickValue = source.kind === "column" ? `col:${source.key}` : blank && !typing ? "blank" : source.kind;
     const known = source.kind !== "column" || cols.some((c) => c.key === source.key);
     const total = leads.length;
@@ -192,7 +220,7 @@ function VariableRow({ slot, value, cols, leads, lead, coverage, onChange, onKno
         <div className="space-y-3">
             <Select value={pickValue} disabled={locked} onChange={(e) => onPick(e.target.value)} options={options} aria-label={`What fills ${slot.label}`} />
             {source.kind === "text" && (
-                <Input value={source.text} maxLength={250} placeholder={slot.sample ? `Like ${slot.sample}` : slot.kind === "expiry" ? "Like 2027-01-31T18:00+05:30" : "Like ScalePods. Columns work too: {{company}}"} onChange={(e) => (setTyping(true), onChange(e.target.value))} autoFocus={typing && !source.text} aria-label={`Text for ${slot.label}`} />
+                <Input value={source.text} disabled={locked} maxLength={250} placeholder={slot.sample ? `Like ${slot.sample}` : slot.kind === "expiry" ? "Like 2027-01-31T18:00+05:30" : "Like ScalePods. Columns work too: {{company}}"} onChange={(e) => (setTyping(true), onChange(e.target.value))} autoFocus={typing && !source.text} aria-label={`Text for ${slot.label}`} />
             )}
             {source.kind === "ai" && <AiFields source={source} cols={cols} lead={lead} locked={locked} onChange={(s) => onChange(encode(s, onEmpty))} onKnowledge={onKnowledge} />}
             {(source.kind === "column" || source.kind === "ai") && (
@@ -212,7 +240,7 @@ function VariableRow({ slot, value, cols, leads, lead, coverage, onChange, onKno
                         ]}
                         aria-label="When it's missing"
                     />
-                    {onEmpty.mode === "default" && <Input value={onEmpty.value} maxLength={250} placeholder={source.kind === "ai" ? "Like your account has a pending balance" : "Like there, or your team"} onChange={(e) => onChange(encode(source, { mode: "default", value: e.target.value }))} aria-label="Text to use instead" />}
+                    {onEmpty.mode === "default" && <Input value={other} disabled={locked} maxLength={250} placeholder={source.kind === "ai" ? "Like your account has a pending balance" : "Like there, or your team"} onChange={(e) => (setOther(e.target.value), onChange(encode(source, { mode: "default", value: e.target.value })))} aria-label="Text to use instead" />}
                     {source.kind === "ai" && <p className="text-[11.5px] text-fg-3">{onEmpty.mode === "default" && onEmpty.value.trim() ? "This text also goes out if the AI is unavailable." : "If the AI is unavailable, the message waits and tries again in an hour."}</p>}
                 </div>
             )}
@@ -241,19 +269,25 @@ function Coverage({ c, total, mode }: { c: ParamCoverage; total: number; mode: E
 /** What the AI should write, and the example it follows with the lead's own details in it. */
 function AiFields({ source, cols, lead, locked, onChange, onKnowledge }: { source: Extract<Source, { kind: "ai" }>; cols: DataColumn[]; lead?: SampleLead; locked: boolean; onChange: (s: Extract<Source, { kind: "ai" }>) => void; onKnowledge: () => void }) {
     const box = useRef<HTMLTextAreaElement>(null);
+    const [example, setExample] = useTyped(source.example);
+    const [instruction, setInstruction] = useTyped(source.instruction);
+    const write = (text: string) => {
+        setExample(text);
+        onChange({ ...source, example: text });
+    };
     const usable = cols.filter((c) => c.filled > 0);
     const tags = exampleTags(source.example);
     const unknown = tags.filter((t) => !usable.some((c) => c.key === t || c.key === fieldKey(t)));
     const filled = lead && source.example.trim() ? fillExample(source.example, lead) : null;
     const add = (key: string) => {
         const el = box.current;
-        const at = el?.selectionStart ?? source.example.length;
+        const at = el?.selectionStart ?? example.length;
         const end = el?.selectionEnd ?? at;
-        const before = source.example.slice(0, at);
+        const before = example.slice(0, at);
         const text = `${before && !/\s$/.test(before) ? " " : ""}{${key}}`;
-        const next = `${before}${text}${source.example.slice(end)}`;
+        const next = `${before}${text}${example.slice(end)}`;
         if (next.length > AI_EXAMPLE_MAX) return;
-        onChange({ ...source, example: next });
+        write(next);
         setTimeout(() => {
             el?.focus();
             el?.setSelectionRange(at + text.length, at + text.length);
@@ -266,10 +300,11 @@ function AiFields({ source, cols, lead, locked, onChange, onKnowledge }: { sourc
                     ref={box}
                     rows={4}
                     className="sp-input"
-                    value={source.example}
+                    value={example}
+                    disabled={locked}
                     maxLength={AI_EXAMPLE_MAX}
                     placeholder="You have an outstanding balance of {invoice_amount} on our report {invoice_id}, due since {due_date}"
-                    onChange={(e) => onChange({ ...source, example: e.target.value })}
+                    onChange={(e) => write(e.target.value)}
                     aria-label="Example for the AI"
                 />
             </Field>
@@ -294,7 +329,7 @@ function AiFields({ source, cols, lead, locked, onChange, onKnowledge }: { sourc
                 </p>
             )}
             <Field label="Anything else the AI should know">
-                <Textarea rows={2} value={source.instruction} maxLength={500} placeholder="Like: be polite, and mention we can help with a payment plan" onChange={(e) => onChange({ ...source, instruction: e.target.value })} aria-label="Instructions for the AI" />
+                <Textarea rows={2} disabled={locked} value={instruction} maxLength={500} placeholder="Like: be polite, and mention we can help with a payment plan" onChange={(e) => (setInstruction(e.target.value), onChange({ ...source, instruction: e.target.value }))} aria-label="Instructions for the AI" />
             </Field>
             <button type="button" onClick={onKnowledge} className="flex items-center gap-1.5 text-[12px] text-fg-2 underline-offset-2 hover:underline">
                 <Sparkles size={12} /> Choose what the AI knows
@@ -306,13 +341,10 @@ function AiFields({ source, cols, lead, locked, onChange, onKnowledge }: { sourc
 /* ───────────── preview ───────────── */
 
 /** The message as one lead will get it, stepping through the real leads. AI lines are written on request. */
-function LeadPreview({ leads, index, onIndex, step, tpl, slots, ai, campaignId }: { leads: SampleLead[]; index: number; onIndex: (i: number) => void; step: EditorStep; tpl: EditorTemplate | null; slots: Slot[]; ai: CampaignAi; campaignId?: string }) {
-    const [onlySkipped, setOnlySkipped] = useState(false);
+function LeadPreview({ list, pos, onIndex, onlySkipped, onOnlySkipped, step, tpl, slots, ai, campaignId }: { list: { lead: SampleLead; at: number }[]; pos: number; onIndex: (i: number) => void; onlySkipped: boolean; onOnlySkipped: (on: boolean) => void; step: EditorStep; tpl: EditorTemplate | null; slots: Slot[]; ai: CampaignAi; campaignId?: string }) {
     const [written, setWritten] = useState<Record<string, string[]>>({});
     const [busy, setBusy] = useState(false);
     const params = step.params;
-    const list = useMemo(() => leads.map((lead, at) => ({ lead, at })).filter(({ lead }) => !onlySkipped || !leadOutcome(params, lead).sends), [leads, params, onlySkipped]);
-    const pos = Math.max(0, list.findIndex((l) => l.at === index));
     const lead = list[pos]?.lead;
     const outcome = lead ? leadOutcome(params, lead) : null;
     const usesAi = Boolean(outcome?.cells.some((c) => c.state === "ai"));
@@ -342,7 +374,7 @@ function LeadPreview({ leads, index, onIndex, step, tpl, slots, ai, campaignId }
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[13px] font-semibold text-fg">Preview for a real lead</p>
                 <label className="flex cursor-pointer items-center gap-1.5 text-[12px] text-fg-3">
-                    <input type="checkbox" checked={onlySkipped} onChange={(e) => setOnlySkipped(e.target.checked)} /> Only skipped
+                    <input type="checkbox" checked={onlySkipped} onChange={(e) => onOnlySkipped(e.target.checked)} /> Only skipped
                 </label>
             </div>
             {!lead ? (

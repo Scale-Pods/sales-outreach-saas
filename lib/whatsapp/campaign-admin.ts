@@ -175,6 +175,8 @@ export async function enrolmentCounts(campaignIds: string[]): Promise<Record<str
 }
 
 const AUDIENCE_CAP = 5000;
+/** How many leads one request looks through to find them. */
+const AUDIENCE_SCAN = 50_000;
 
 /** Every row of a query, past PostgREST's 1,000-row page. `q` must not set its own limit or order. */
 async function allRows<T>(q: string, order = "id", max = 100_000): Promise<T[]> {
@@ -197,31 +199,59 @@ async function inChunks<T>(values: string[], q: (list: string) => string): Promi
 /**
  * Enrols leads that have a WhatsApp number and haven't opted out. Already-enrolled leads are skipped,
  * and so is a second lead with a number that is already in, so nobody gets the same message twice.
- * New enrolments are due at once; the tick sends them inside the campaign's hours.
+ * New enrolments are due at once; the tick sends them inside the campaign's hours. At most 5,000 join
+ * in one go (`more` says there are others), counted after leaving out those already in.
  */
 export async function enrolLeads(workspaceId: string, campaignId: string, src: { lead_ids?: string[]; list_id?: string; all?: boolean }) {
     const ws = eq(workspaceId);
     type Lead = { id: string; phone_e164: string | null };
-    let leads: Lead[];
-    if (src.all) leads = await allRows<Lead>(`leads?workspace_id=${ws}&phone_e164=not.is.null&select=id,phone_e164`, "id", AUDIENCE_CAP);
-    else {
-        let ids = [...new Set(src.lead_ids ?? [])].slice(0, AUDIENCE_CAP);
-        if (!ids.length && src.list_id) {
-            const [list] = await db.get<{ id: string }[]>(`lead_lists?id=${eq(src.list_id)}&workspace_id=${ws}&select=id&limit=1`);
-            if (!list) throw new HttpError(404, "That lead list isn't in this workspace.");
-            ids = (await allRows<{ lead_id: string }>(`lead_list_members?list_id=${eq(src.list_id)}&select=lead_id`, "lead_id", AUDIENCE_CAP)).map((m) => m.lead_id);
-        }
-        if (!ids.length) throw new HttpError(400, "Pick the leads to add.");
-        leads = await inChunks<Lead>(ids, (list) => `leads?workspace_id=${ws}&id=in.(${list})&select=id,phone_e164`);
-    }
-    const withPhone = leads.filter((l) => l.phone_e164);
     const [blocked, existing] = await Promise.all([
         allRows<{ value: string }>(`global_blocklist?workspace_id=${ws}&type=eq.phone&resubscribed_at=is.null&select=value`),
         allRows<{ lead_id: string }>(`campaign_leads?campaign_id=${eq(campaignId)}&select=lead_id`),
     ]);
     const blockedSet = new Set(blocked.map((b) => b.value));
     const existingSet = new Set(existing.map((e) => e.lead_id));
-    const candidates = withPhone.filter((l) => !blockedSet.has(l.phone_e164!) && !existingSet.has(l.id));
+    const out = { added: 0, no_whatsapp_number: 0, opted_out: 0, already_in: 0, same_number: 0, more: false };
+    const candidates: Lead[] = [];
+    const consider = (l: Lead) => {
+        if (!l.phone_e164) out.no_whatsapp_number++;
+        else if (blockedSet.has(l.phone_e164)) out.opted_out++;
+        else candidates.push(l);
+    };
+
+    if (src.all) {
+        for (let offset = 0; offset < AUDIENCE_SCAN; offset += 1000) {
+            const page = await db.get<Lead[]>(`leads?workspace_id=${ws}&phone_e164=not.is.null&select=id,phone_e164&order=id.asc&limit=1000&offset=${offset}`);
+            for (const l of page) existingSet.has(l.id) ? out.already_in++ : consider(l);
+            if (page.length < 1000) break;
+            if (candidates.length >= AUDIENCE_CAP) {
+                out.more = true;
+                break;
+            }
+        }
+    } else {
+        let ids = [...new Set(src.lead_ids ?? [])];
+        if (!ids.length && src.list_id) {
+            const [list] = await db.get<{ id: string }[]>(`lead_lists?id=${eq(src.list_id)}&workspace_id=${ws}&select=id&limit=1`);
+            if (!list) throw new HttpError(404, "That lead list isn't in this workspace.");
+            ids = (await allRows<{ lead_id: string }>(`lead_list_members?list_id=${eq(src.list_id)}&select=lead_id`, "lead_id", AUDIENCE_SCAN)).map((m) => m.lead_id);
+        }
+        if (!ids.length) throw new HttpError(400, "Pick the leads to add.");
+        const wanted = ids.slice(0, AUDIENCE_SCAN).filter((id) => !existingSet.has(id));
+        out.already_in = Math.min(ids.length, AUDIENCE_SCAN) - wanted.length;
+        for (let i = 0; i < wanted.length; i += 1000) {
+            (await inChunks<Lead>(wanted.slice(i, i + 1000), (list) => `leads?workspace_id=${ws}&id=in.(${list})&select=id,phone_e164`)).forEach(consider);
+            if (candidates.length >= AUDIENCE_CAP && i + 1000 < wanted.length) {
+                out.more = true;
+                break;
+            }
+        }
+    }
+    if (candidates.length > AUDIENCE_CAP) {
+        candidates.length = AUDIENCE_CAP;
+        out.more = true;
+    }
+
     // numbers already in the campaign under another lead
     const numbersIn = new Set<string>();
     if (existingSet.size && candidates.length) {
@@ -238,11 +268,5 @@ export async function enrolLeads(workspaceId: string, campaignId: string, src: {
     for (let i = 0; i < rows.length; i += 500) {
         await db.insert("campaign_leads", rows.slice(i, i + 500), { upsert: "campaign_id,lead_id", ignoreDuplicates: true });
     }
-    return {
-        added: rows.length,
-        no_whatsapp_number: leads.length - withPhone.length,
-        opted_out: withPhone.filter((l) => blockedSet.has(l.phone_e164!)).length,
-        already_in: withPhone.filter((l) => existingSet.has(l.id)).length,
-        same_number: candidates.length - rows.length,
-    };
+    return { ...out, added: rows.length, same_number: candidates.length - rows.length };
 }

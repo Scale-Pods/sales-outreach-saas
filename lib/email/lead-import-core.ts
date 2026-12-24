@@ -394,7 +394,15 @@ async function updateStoredLeads(supabase: any, pairs: Array<{ before: Record<st
   const patches = pairs.flatMap(({ before, row }) => {
     const merged = mergeImportedLead(before, row);
     const patch: Record<string, any> = {};
+    // Matched by number alone, a lead with an email may be a colleague on the same office line. Their
+    // own name, company and time zone stay; the file only fills what is empty and adds its columns.
+    const known = Boolean(before.email);
+    const filled = (f: string) => {
+      const at = f === 'timezone_source' ? before.timezone : before[f];
+      return at !== null && at !== undefined && String(at).trim() !== '';
+    };
     for (const f of UPDATABLE) {
+      if (known && f !== 'custom_fields' && f !== 'custom_variables' && filled(f)) continue;
       // a column this database doesn't have yet isn't in what we read back
       if (f in before && merged[f] !== undefined && JSON.stringify(merged[f] ?? null) !== JSON.stringify(before[f] ?? null)) patch[f] = merged[f];
     }

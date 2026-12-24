@@ -7,6 +7,8 @@ import { DAYS, api, type EditorDraft, type NumberRow } from "@/components/whatsa
 
 /** The panel for the flow's sending node: hours, days, number, stopping on a reply, and what AI lines know. */
 export function CampaignRules({ d, numbers, locked, onChange }: { d: EditorDraft; numbers: NumberRow[]; locked: boolean; onChange: (p: Partial<EditorDraft>) => void }) {
+    // a number that was disconnected since still shows, or there would be no way to pick another
+    const gone = Boolean(numbers.length && d.connection_id && !numbers.some((n) => n.id === d.connection_id));
     return (
         <fieldset disabled={locked} className="min-w-0 space-y-5">
             <div>
@@ -36,7 +38,7 @@ export function CampaignRules({ d, numbers, locked, onChange }: { d: EditorDraft
             <Field label="Time zone">
                 <Input value={d.timezone} onChange={(e) => onChange({ timezone: e.target.value })} />
             </Field>
-            {numbers.length > 1 && (
+            {(numbers.length > 1 || gone) && (
                 <Field label="Number" hint="Templates belong to one number, so the list shows this number's templates.">
                     <Select
                         value={d.connection_id ?? ""}
@@ -44,6 +46,7 @@ export function CampaignRules({ d, numbers, locked, onChange }: { d: EditorDraft
                         onChange={(e) => onChange({ connection_id: e.target.value || null })}
                         options={[
                             { value: "", label: `Default number (${numbers.find((n) => n.is_default)?.display_phone_number ?? "first live number"})` },
+                            ...(gone ? [{ value: d.connection_id!, label: "The number chosen before", hint: "Not connected any more" }] : []),
                             ...numbers.map((n) => ({ value: n.id, label: n.display_phone_number || n.phone_number_id })),
                         ]}
                     />

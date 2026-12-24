@@ -42,6 +42,11 @@ export function mergeImportedLead<T extends Record<string, any>>(
     merged.timezone = existing.timezone;
     merged.timezone_source = 'manual';
   }
+  // Nor does one worked out from a phone number replace one that came from their city or country.
+  if (incoming.timezone_source === 'phone' && !isBlank(existing.timezone) && existing.timezone_source !== 'phone') {
+    merged.timezone = existing.timezone;
+    merged.timezone_source = existing.timezone_source ?? null;
+  }
   for (const field of IMPORT_JSON_FIELDS) {
     const kept = { ...plainObject(existing[field]) };
     for (const [k, v] of Object.entries(plainObject(incoming[field]))) {
@@ -65,7 +70,6 @@ export async function mergeWithStoredLeads<T extends { email: string } & Record<
   const baseColumns = ['email', ...IMPORT_SCALAR_FIELDS, ...IMPORT_JSON_FIELDS];
   // Only read and written when the import has a number read in full (needs migration 078).
   const withE164 = rows.some((r) => r.phone_e164);
-  let withLocation = true;
   const load = (columns: string) =>
     queryInChunks(
       rows.map((r) => r.email),
@@ -80,16 +84,22 @@ export async function mergeWithStoredLeads<T extends { email: string } & Record<
       },
       { chunkSize: 200, concurrency: 4 }
     );
-  let stored: Array<Record<string, any>>;
-  try {
-    stored = await load([...baseColumns, ...(withE164 ? ['phone_e164'] : []), ...LEAD_LOCATION_COLUMNS].join(', '));
-  } catch (err) {
-    // Database without migration 064 (or 078) yet: merge on the old columns only.
-    if (!isMissingColumnError(err)) throw err;
-    withLocation = false;
-    stored = await load(baseColumns.join(', '));
+  // A database without migration 078 (then without 064 either) merges on the columns it has.
+  const attempts: Array<{ columns: string[]; keep: (r: T[]) => T[] }> = [
+    ...(withE164 ? [{ columns: [...baseColumns, 'phone_e164', ...LEAD_LOCATION_COLUMNS], keep: (r: T[]) => r }] : []),
+    { columns: [...baseColumns, ...LEAD_LOCATION_COLUMNS], keep: withE164 ? withoutE164 : (r: T[]) => r },
+    { columns: baseColumns, keep: (r: T[]) => withoutE164(stripLeadLocationColumns(r)) },
+  ];
+  let stored: Array<Record<string, any>> = [];
+  for (const [i, { columns, keep }] of attempts.entries()) {
+    try {
+      stored = await load(columns.join(', '));
+      rows = keep(rows);
+      break;
+    } catch (err) {
+      if (!isMissingColumnError(err) || i === attempts.length - 1) throw err;
+    }
   }
-  if (!withLocation) rows = withoutE164(stripLeadLocationColumns(rows));
   const byEmail = new Map(stored.map((r) => [String(r.email).toLowerCase(), r]));
   return rows.map((r) => mergeImportedLead(byEmail.get(r.email.toLowerCase()), r));
 }
@@ -107,15 +117,10 @@ export async function upsertLeadRows(supabase: any, rows: Array<Record<string, a
   if (rows.length === 0) return;
   // every row of one write has the same columns, or the missing ones would be set to null
   if (rows.some((r) => 'phone_e164' in r)) rows = rows.map((r) => ({ ...r, phone_e164: r.phone_e164 ?? null }));
-  let { error } = await supabase.from('leads').upsert(rows, {
-    onConflict: 'workspace_id,email',
-    ignoreDuplicates: false,
-  });
-  if (error && isMissingColumnError(error)) {
-    ({ error } = await supabase.from('leads').upsert(withoutE164(stripLeadLocationColumns(rows)), {
-      onConflict: 'workspace_id,email',
-      ignoreDuplicates: false,
-    }));
+  let error: any = null;
+  for (const attempt of [rows, ...(rows.some((r) => 'phone_e164' in r) ? [withoutE164(rows)] : []), withoutE164(stripLeadLocationColumns(rows))]) {
+    ({ error } = await supabase.from('leads').upsert(attempt, { onConflict: 'workspace_id,email', ignoreDuplicates: false }));
+    if (!error || !isMissingColumnError(error)) break;
   }
   if (error) throw new Error(error.message);
 }

@@ -113,7 +113,7 @@ export function LeadsTab({
                     )}
                 </div>
                 <p className="mt-2 text-[12px] text-fg-3">
-                    {sample ? `${sample.total.toLocaleString()} lead${sample.total === 1 ? "" : "s"}${leads.length < sample.total ? `; this page checks the newest ${leads.length}` : ""}. ${audience === "upload" ? "They join the campaign when you create it." : "Only leads with a WhatsApp number who haven't opted out are added."}` : "Loading…"}
+                    {sample ? `${sample.total.toLocaleString()} lead${sample.total === 1 ? "" : "s"}${leads.length < sample.total ? `; this page checks the newest ${leads.length}` : ""}. ${audience === "upload" && !saved ? "They join the campaign when you create it." : "Only leads with a WhatsApp number who haven't opted out are added."}` : "Loading…"}
                 </p>
             </Card>
 

@@ -57,8 +57,9 @@ export const cellValue = (raw: unknown): string => {
 
 /** "Priya <priya@acme.com>; other@acme.com" → "priya@acme.com". */
 export function cleanEmail(raw: unknown): string {
-    const found = cellValue(raw).replace(/^mailto:/i, "").match(/[^\s<>;,"'()]+@[^\s<>;,"'()]+\.[^\s<>;,"'()]+/);
-    return found ? found[0].replace(/[.]+$/, "").toLowerCase() : "";
+    const found = cellValue(raw).replace(/^mailto:/i, "").match(/[^\s<>;,"()]+@[^\s<>;,"()]+\.[^\s<>;,"()]+/);
+    // o'brien@acme.com keeps its apostrophe; quotes around the whole address go
+    return found ? found[0].replace(/^'+|['.]+$/g, "").toLowerCase() : "";
 }
 
 /* ───────────── pasted text ───────────── */
@@ -89,8 +90,9 @@ export function tableFromPaste(text: string): ParsedTabularData {
 
 /* ───────────── which column is what ───────────── */
 
-/** Numbers that are as long as phone numbers but aren't: ids, amounts, dates, tax and post codes. */
-const NOT_A_PHONE = /(?:^|_)(id|ids|amount|price|cost|total|invoice|order|pin|pincode|zip|postal|aadhaar|aadhar|pan|gst|gstin|account|date|dob|time|revenue|size|value|score|url|link|website)(?=_|$)/;
+/** A header that says nothing about its column, so only the values can. A "Loan No" is never guessed to be a phone. */
+const says_nothing = (h: string) => /^(?:column_\d+|contacts?|person|lead|leads|numbers?|no|customer|client|prospect)$/.test(headerSlug(h)) || headerSlug(h) === "";
+const COMPANY_LIKE = /\b(?:ltd|limited|pvt|llp|llc|inc|corp|gmbh|company|enterprises|solutions|industries|traders|technologies|group)\b/i;
 
 function column(rows: string[][], i: number, max = 60): string[] {
     const out: string[] = [];
@@ -138,14 +140,24 @@ export function guessMapping(headers: string[], rows: string[][], opts: { keepEx
     }
     if (!has("phone")) {
         const hit = free()
-            .filter(({ h, i }) => phones[i] > 0.6 && !NOT_A_PHONE.test(headerSlug(h)))
+            .filter(({ h, i }) => phones[i] > 0.6 && says_nothing(h))
             .sort((a, b) => phones[b.i] - phones[a.i])[0];
         if (hit) map[hit.h] = "phone";
     }
 
+    // for WhatsApp, a WhatsApp column that is mostly filled beats a plain Phone column
+    if (opts.keepExtra) {
+        const now = headers.findIndex((h) => map[h] === "phone");
+        const wa = headers.findIndex((h, i) => i !== now && /(?:^|_)(?:whatsapp|wa)(?=_|$)/.test(headerSlug(h)) && isPhoneHeader(h) && phones[i] > 0.5 && rows.filter((r) => cellValue(r[i])).length >= rows.length / 2);
+        if (now >= 0 && wa >= 0 && !/whatsapp|(?:^|_)wa(?=_|$)/.test(headerSlug(headers[now]))) {
+            map[headers[now]] = "skip";
+            map[headers[wa]] = "phone";
+        }
+    }
+
     // more numbers for the same person, tried in turn when the first isn't on WhatsApp
     const backups = free()
-        .filter(({ h, i }) => ((detectPhoneSlot(h) ?? 0) > 1 || isPhoneHeader(h)) && (!values[i].length || phones[i] > 0.3))
+        .filter(({ h, i }) => detectPhoneSlot(h) !== null && (!values[i].length || phones[i] > 0.3))
         .sort((a, b) => (detectPhoneSlot(a.h) ?? 9) - (detectPhoneSlot(b.h) ?? 9) || a.i - b.i);
     for (const { h } of backups) {
         const slot = !has("phone_2") ? "phone_2" : !has("phone_3") ? "phone_3" : null;
@@ -154,10 +166,9 @@ export function guessMapping(headers: string[], rows: string[][], opts: { keepEx
     }
 
     // no name column by its header: a column of words called "Contact", or one with no usable header
-    const unnamed = (h: string) => /^(?:contact|contacts|person|lead|column_\d+)$/.test(headerSlug(h)) || headerSlug(h) === "";
-    const wordy = (i: number) => share(values[i], (v) => /^[\p{L}\p{M}.,'’()\- ]{2,60}$/u.test(v) && v.split(/\s+/).length <= 5) > 0.8;
+    const wordy = (i: number) => share(values[i], (v) => /^[\p{L}\p{M}.,'’()\- ]{2,60}$/u.test(v) && v.split(/\s+/).length <= 5 && !COMPANY_LIKE.test(v)) > 0.8;
     if (!has("first_name") && !has("full_name") && !has("last_name")) {
-        const hit = free().find(({ h, i }) => unnamed(h) && wordy(i));
+        const hit = free().find(({ h, i }) => says_nothing(h) && wordy(i));
         if (hit) map[hit.h] = "full_name";
         // a list with no header at all: name, then company
         const next = hit && /^column_\d+$/.test(headerSlug(hit.h)) && !has("company") ? free().find(({ h, i }) => i > hit.i && /^column_\d+$/.test(headerSlug(h)) && values[i].length > 0 && share(values[i], (v) => /\p{L}/u.test(v)) > 0.8) : null;
@@ -201,7 +212,7 @@ export function customKeys(headers: string[], map: LeadMapping, names: Record<st
     headers.forEach((h, i) => {
         if (map[h] !== "custom") return;
         // the same rule imports have always used, so a sheet uploaded again fills the same variables
-        const plain = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
+        const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 64);
         let base = plain(names[h] || "") || plain(h) || `column_${i + 1}`;
         if (RESERVED.has(base)) base = `${base}_info`;
         let key = base;
@@ -231,6 +242,8 @@ export type LeadRow = {
     note: string | null;
     rawPhone: string;
     phone: PhoneRead | null;
+    /** the number's country came from the file as a whole, not from this row */
+    guessedCountry: boolean;
     lead: ImportLead;
 };
 export type LeadRowsResult = { rows: LeadRow[]; leads: ImportLead[]; counts: Record<LeadRowStatus, number>; keys: Record<string, string> };
@@ -325,7 +338,7 @@ export function buildLeadRows(input: {
         }
         if (Object.keys(vars).length) lead.custom_variables = fit(vars);
 
-        const row: LeadRow = { index, status: "ready", note: null, rawPhone, phone, lead };
+        const row: LeadRow = { index, status: "ready", note: null, rawPhone, phone, guessedCountry: Boolean(phone?.ok && phone.assumedCountry && !own), lead };
         const bad = phone && !phone.ok ? phone.reason : "No phone number";
         if (!lead.phone && (need === "phone" || !lead.email)) {
             // an empty line in the middle of a sheet isn't a lead at all
@@ -339,10 +352,8 @@ export function buildLeadRows(input: {
 
         const twin = (need === "any" && lead.email ? byEmail.get(lead.email) : null) ?? (lead.phone && (need === "phone" || !lead.email) ? byPhone.get(lead.phone) : null);
         if (twin) {
-            // the first row stays, with its gaps filled from the second
-            for (const [k, v] of Object.entries(lead)) if (k !== "custom_variables" && !twin.lead[k] && !(k === "email" && byEmail.has(String(v)))) twin.lead[k] = v;
-            if (lead.custom_variables) twin.lead.custom_variables = fit({ ...lead.custom_variables, ...(twin.lead.custom_variables ?? {}) });
-            if (twin.lead.email) byEmail.set(twin.lead.email, byEmail.get(twin.lead.email) ?? twin);
+            // The first row stays as it is. Mixing two rows could put one invoice's date next to another's
+            // amount, or one person's surname on someone who shares their number.
             row.status = "duplicate";
             row.note = `Same ${lead.phone && byPhone.get(lead.phone) === twin ? "number" : "email"} as row ${twin.index + 1}`;
             out.push(row);
@@ -365,4 +376,15 @@ export function buildLeadRows(input: {
     const counts: Record<LeadRowStatus, number> = { ready: 0, check: 0, duplicate: 0, unusable: 0 };
     for (const r of out) counts[r.status]++;
     return { rows: out, leads: out.filter((r) => r.status === "ready" || r.status === "check").map((r) => r.lead), counts, keys };
+}
+
+/**
+ * The leads as they are sent to be saved. A number whose country was only guessed to be India goes as
+ * its ten digits, which every part of the app reads as Indian, so the guess isn't used to decide the
+ * lead's time zone and the hour their emails go out.
+ */
+export function leadsToSave(result: LeadRowsResult): ImportLead[] {
+    return result.rows
+        .filter((r) => r.status === "ready" || r.status === "check")
+        .map((r) => (r.guessedCountry && r.lead.phone?.startsWith("+91") ? { ...r.lead, phone: r.lead.phone.slice(3) } : r.lead));
 }
