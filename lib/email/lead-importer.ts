@@ -495,6 +495,17 @@ export function autoMapImportHeaders(headers: string[]): Record<string, ImportTa
     }
   }
 
+  // "Phone 2", "Alt mobile", "WhatsApp 3": keep them as custom columns, so WhatsApp can try them in order
+  let custom = 0;
+  for (const h of headers) {
+    if (assignedHeaders.has(h) || custom >= MAX_CUSTOM_VARIABLES) continue;
+    const slot = detectPhoneSlot(h);
+    if (slot && slot > 1) {
+      result[h] = 'custom';
+      custom++;
+    }
+  }
+
   return result;
 }
 

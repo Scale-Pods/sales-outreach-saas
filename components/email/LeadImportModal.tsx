@@ -19,7 +19,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, Checkbo
 import { ScalePodsMicroLoader } from '@/components/email/ui/animations';
 import {
   autoMapImportHeaders,
+  detectPasteFirstColumn,
   MAX_CUSTOM_VARIABLES,
+  normalizeMessyPhone,
+  splitFullName,
   parseLeadImportFile,
   STANDARD_LEAD_FIELDS,
 } from '@/lib/email/lead-importer';
@@ -333,6 +336,23 @@ export function LeadImportModal({
       }
       if (manualText.trim()) {
         const lines = manualText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        // WhatsApp-style lists start with the phone: "phone, name, company" (name split into first and last)
+        if (detectPasteFirstColumn(manualText) === 'phone') {
+          for (const line of lines) {
+            const parts = line.split(/[,\t;|]/).map((p) => p.trim());
+            const phone = normalizeMessyPhone(parts[0], '+91');
+            if (!phone.ok || seen.has(phone.e164)) continue;
+            seen.add(phone.e164);
+            const name = splitFullName(parts[1]);
+            out.push({
+              phone: phone.e164,
+              first_name: name.first_name || undefined,
+              last_name: name.last_name || undefined,
+              company: parts[2] || undefined,
+            });
+          }
+          return out;
+        }
         for (const line of lines) {
           const parts = line.split(/[,\t;|]/).map((p) => p.trim());
           const email = (parts[0] || '').toLowerCase();
@@ -381,6 +401,18 @@ export function LeadImportModal({
         }
       });
 
+      // a single "Name" / "Full name" column mapped to first name: split it when there's no last name column
+      const firstHeader = csvHeaders.find((h) => csvColumnMap[h] === 'first_name');
+      if (
+        firstHeader &&
+        !leadObj.last_name &&
+        /^(?:name|full_?name|contact_?name|lead_?name)$/.test(firstHeader.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')) &&
+        typeof leadObj.first_name === 'string'
+      ) {
+        const split = splitFullName(leadObj.first_name);
+        leadObj.first_name = split.first_name || undefined;
+        if (split.last_name) leadObj.last_name = split.last_name;
+      }
       if (Object.keys(customVars).length > 0) {
         leadObj.custom_variables = customVars;
       }
@@ -405,7 +437,7 @@ export function LeadImportModal({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
-          body: JSON.stringify({ emails: candidateLeads.map((l) => l.email) }),
+          body: JSON.stringify({ emails: candidateLeads.map((l) => l.email).filter(Boolean) }),
         });
         const data = await res.json();
         if (res.ok && data.success) {
@@ -468,7 +500,7 @@ export function LeadImportModal({
       const existingSet = new Set((quotaPreview.existing_emails || []).map((e) => e.toLowerCase()));
       let takenNew = 0;
       payloadLeads = candidateLeads.filter((l) => {
-        if (existingSet.has(l.email.toLowerCase())) return true;
+        if (l.email && existingSet.has(String(l.email).toLowerCase())) return true;
         if (takenNew < rem) {
           takenNew++;
           return true;
@@ -814,8 +846,8 @@ export function LeadImportModal({
 
               <div>
                 <label className="block text-xs font-medium text-fg-3 mb-1.5">
-                  Bulk Paste (One per line: <code className="text-fg-2">email</code> or{' '}
-                  <code className="text-fg-2">email, first_name, last_name, company</code>)
+                  Bulk Paste (One per line: <code className="text-fg-2">email, first_name, last_name, company</code>, or for
+                  WhatsApp <code className="text-fg-2">phone, full name, company</code>. Numbers without a country code are read as India, +91.)
                 </label>
                 <textarea
                   rows={6}

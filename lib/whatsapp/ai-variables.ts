@@ -8,7 +8,7 @@
 import { runRoutedAgentTurn, type ModelSelectionDecision } from "@/lib/email/ai-model-router";
 import { loadAiSetup, type WhatsAppAiSetup } from "./ai-reply";
 import { knowledgeFor } from "./knowledge";
-import { AI_VALUE_MAX, cleanValue, fillTemplate, leadFacts, parseParamWithEmpty, type LeadLike } from "./variables";
+import { AI_VALUE_MAX, cleanValue, fillTemplate, leadFacts, parseParamWithEmpty, renderText, type LeadLike } from "./variables";
 
 export type AiVarControls = {
     tone?: string;
@@ -128,21 +128,8 @@ export async function stepValuesForLead(input: { workspaceId: string; lead: Lead
             values.push(null);
             continue;
         }
-        const rendered = cleanValue(source.template.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_m, key: string) => {
-            const k = String(key || "").trim();
-            const builtIn: Record<string, string> = {
-                first_name: input.lead.first_name || "",
-                last_name: input.lead.last_name || "",
-                full_name: [input.lead.first_name, input.lead.last_name].filter(Boolean).join(" "),
-                company: input.lead.company || "",
-                job_title: input.lead.job_title || "",
-                email: input.lead.email || "",
-            };
-            if (k in builtIn) return builtIn[k];
-            const cf = input.lead.custom_fields || {};
-            const v = cf[k] ?? cf[k.toLowerCase()];
-            return v === undefined || v === null ? "" : String(v);
-        }));
+        // the same lookup campaigns use: built-in fields and both kinds of uploaded column
+        const rendered = cleanValue(renderText(source.template, input.lead));
         if (rendered) {
             values.push(rendered);
         } else if (onEmpty.mode === "default" && cleanValue(onEmpty.value)) {
