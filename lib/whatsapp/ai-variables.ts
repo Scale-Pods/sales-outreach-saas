@@ -5,11 +5,11 @@
  * no tabs, no long runs of spaces). Runs on the platform's AI keys through the model router, which
  * keeps the monthly AI budget and usage log. No key or token is put in the prompt.
  */
-import { runRoutedAgentTurn, type ModelSelectionDecision } from "@/lib/email/ai-model-router";
+import { runRoutedAgentTurn, type ModelSelectionDecision, type RoutedChatMessage } from "@/lib/email/ai-model-router";
 import { loadAiSetup, type WhatsAppAiSetup } from "./ai-reply";
 import { knowledgeFor } from "./knowledge";
 import { fillVariables } from "./template-rules";
-import { AI_VALUE_MAX, OPTIONAL_BLANK, cleanValue, leadFacts, parseParamWithEmpty, renderText, type LeadLike } from "./variables";
+import { AI_EXAMPLE_MAX, AI_VALUE_MAX, OPTIONAL_BLANK, cleanValue, defaultText, fillExample, leadFacts, parseParamWithEmpty, resolveParamValue, type LeadLike } from "./variables";
 
 export type AiVarControls = {
     tone?: string;
@@ -20,7 +20,8 @@ export type AiVarControls = {
 
 export type StepValues =
     | { ok: true; values: string[]; ai: number; totalTokens?: number; seenByAi?: Record<number, string> }
-    | { ok: false; error: string; index: number };
+    /** skip: this lead lacks something the message needs, so trying again later won't help */
+    | { ok: false; error: string; index: number; skip?: boolean };
 
 function model(setup: WhatsAppAiSetup): ModelSelectionDecision {
     const anthropic = setup.config.provider === "anthropic";
@@ -34,14 +35,32 @@ function model(setup: WhatsAppAiSetup): ModelSelectionDecision {
     };
 }
 
-function systemPrompt(setup: WhatsAppAiSetup, knowledge: string, controls?: AiVarControls): string {
-    const maxLen = Math.max(20, Math.min(AI_VALUE_MAX, controls?.maxLength || AI_VALUE_MAX));
+/** Numbers as they are compared: "₹1,50,000.00" and "150000" are the same amount. */
+const numbersIn = (s: string): string[] => (s.match(/\d[\d,. ]*\d|\d/g) ?? []).map((n) => n.replace(/[, ]/g, "").replace(/\.0+$/, "").replace(/\.$/, "")).filter(Boolean);
+const plainText = (s: string) => s.toLowerCase().replace(/[\s,]+/g, "");
+
+/**
+ * What is wrong with a line the AI wrote from an example, or null. Every detail the example takes from
+ * the lead must be there as it is in the data, and no number may appear that nothing gave it: a wrong
+ * amount or date in someone's WhatsApp is worse than a plainer sentence.
+ */
+export function factProblem(text: string, facts: { tag: string; value: string }[], sources: string[]): string | null {
+    const said = plainText(text);
+    const lost = facts.find((f) => !said.includes(plainText(f.value)));
+    if (lost) return `it left out or changed "${lost.value}"`;
+    const given = new Set(sources.flatMap(numbersIn));
+    const made = numbersIn(text).find((n) => n.length > 1 && !given.has(n));
+    return made ? `the number ${made} isn't in the lead's data` : null;
+}
+
+function systemPrompt(setup: WhatsAppAiSetup, knowledge: string, maxLen: number, controls?: AiVarControls): string {
     const tone = controls?.tone?.trim() || setup.config.tone || "friendly and professional";
     return [
         `You write one short personalised line for a WhatsApp sales message sent by ${setup.company}.`,
         setup.config.persona ? `You write as ${setup.config.persona}.` : "",
         `Tone: ${tone}. Language: ${setup.config.language || "English"}.`,
         knowledge ? `About ${setup.company} (from its knowledge base):\n${knowledge}` : "",
+        setup.guidance ? `How to write: ${setup.guidance}` : "",
         setup.config.blockedTopics ? `Never mention: ${setup.config.blockedTopics}.` : "",
         "Rules:",
         "- Reply with only the text that replaces the placeholder. No quotes, no greeting or sign-off unless the template needs one there.",
@@ -65,6 +84,8 @@ export async function writeAiValue(input: {
     index: number;
     known: (string | null)[];
     controls?: AiVarControls;
+    /** an example the person wrote, with this lead's details already in it */
+    example?: { text: string; facts: { tag: string; value: string }[] };
 }): Promise<{ text: string; tokens?: number; seen?: string } | { error: string }> {
     const marked = fillVariables(
         input.templateBody,
@@ -84,32 +105,41 @@ export async function writeAiValue(input: {
             .slice(0, 3000) || "(none)";
     const user = [
         `Template (your line replaces [[WRITE THIS]]):\n${marked.slice(0, 1500)}`,
-        `What to write: ${input.instruction || "a short personalised line that fits this lead"}`,
+        `What to write: ${input.instruction || (input.example ? "this lead's version of the example" : "a short personalised line that fits this lead")}`,
+        input.example
+            ? `Example to follow, with this lead's details already in it:\n${input.example.text}\nSay the same thing in the same format. Keep every amount, date, id and name in it exactly as written. Change only the wording, so it reads as written for this lead and fits the template.`
+            : "",
         `Lead's data:\n${factsText}`,
-    ].join("\n\n");
+    ]
+        .filter(Boolean)
+        .join("\n\n");
     const useKb = input.controls?.useKnowledgeBase !== false;
     const facts = Object.values(filteredFacts).join(" ");
     const knowledge = useKb
-        ? knowledgeFor(input.setup.kb, input.setup.files ?? [], { latest: input.instruction, history: facts }, 3000).text
+        ? knowledgeFor(input.setup.kb, input.setup.files ?? [], { latest: [input.instruction, input.example?.text].filter(Boolean).join(" "), history: facts }, 3000).text
         : "";
-    const maxLen = Math.max(20, Math.min(AI_VALUE_MAX, input.controls?.maxLength || AI_VALUE_MAX));
+    const maxLen = input.example ? Math.min(AI_EXAMPLE_MAX, Math.max(AI_VALUE_MAX, Math.round(input.example.text.length * 1.4))) : Math.max(20, Math.min(AI_VALUE_MAX, input.controls?.maxLength || AI_VALUE_MAX));
+    const messages: RoutedChatMessage[] = [
+        { role: "system", content: systemPrompt(input.setup, knowledge, maxLen, input.controls) },
+        { role: "user", content: user },
+    ];
+    const seen = `Lead fields: ${factsText}${knowledge ? `\nKB: ${knowledge.slice(0, 300)}` : ""}`;
+    let tokens = 0;
     try {
-        const turn = await runRoutedAgentTurn({
-            selection: model(input.setup),
-            messages: [
-                { role: "system", content: systemPrompt(input.setup, knowledge, input.controls) },
-                { role: "user", content: user },
-            ],
-            tools: [],
-            workspaceId: input.workspaceId,
-            feature: "whatsapp.variable",
-        });
-        if (turn.fallbackReason === "ai_budget_reached") return { error: "The monthly AI budget is used up, so the AI line couldn't be written." };
-        let text = cleanValue(String(turn.text || ""), maxLen + 50);
-        if (text.length > maxLen) text = text.slice(0, maxLen).replace(/\s+\S*$/, "").replace(/[,;:\-–]$/, "");
-        if (!text) return { error: "The AI returned nothing for this lead." };
-        const tokens = turn.usage?.total || (turn.usage?.prompt || 0) + (turn.usage?.completion || 0);
-        return { text, tokens, seen: `Lead fields: ${factsText}${knowledge ? `\nKB: ${knowledge.slice(0, 300)}` : ""}` };
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const turn = await runRoutedAgentTurn({ selection: model(input.setup), messages, tools: [], workspaceId: input.workspaceId, feature: "whatsapp.variable" });
+            if (turn.fallbackReason === "ai_budget_reached") return { error: "The monthly AI budget is used up, so the AI line couldn't be written." };
+            tokens += turn.usage?.total || (turn.usage?.prompt || 0) + (turn.usage?.completion || 0);
+            let text = cleanValue(String(turn.text || ""), maxLen + 50);
+            if (text.length > maxLen) text = text.slice(0, maxLen).replace(/\s+\S*$/, "").replace(/[,;:\-–]$/, "");
+            if (!text) return { error: "The AI returned nothing for this lead." };
+            if (!input.example) return { text, tokens, seen };
+            const problem = factProblem(text, input.example.facts, [input.example.text, input.instruction, input.templateBody, factsText, knowledge]);
+            if (!problem) return { text, tokens, seen };
+            messages.push({ role: "assistant", content: text }, { role: "user", content: `That can't be used, because ${problem}. Write it again with every detail exactly as it is in the example.` });
+        }
+        // twice wrong: the person's own words with this lead's details are always right
+        return { text: input.example!.text, tokens, seen };
     } catch {
         return { error: "The AI couldn't write the personal line just now." };
     }
@@ -124,36 +154,39 @@ export async function stepValuesForLead(input: { workspaceId: string; lead: Lead
     const parsed = input.params.map(parseParamWithEmpty);
     const values: (string | null)[] = [];
     for (let i = 0; i < parsed.length; i++) {
-        const { source, onEmpty } = parsed[i];
         if (input.params[i] === OPTIONAL_BLANK) {
             values.push("");
             continue;
         }
-        if (source.kind === "ai") {
+        // the same lookup every other send uses: built-in fields and both kinds of uploaded column
+        const r = resolveParamValue(input.params[i], input.lead);
+        if (!r.ok) return { ok: false, error: r.reason, index: i, skip: true };
+        if (parsed[i].source.kind === "ai" && !r.usedDefault) {
             values.push(null);
             continue;
         }
-        // the same lookup campaigns use: built-in fields and both kinds of uploaded column
-        const rendered = cleanValue(renderText(source.template, input.lead));
-        if (rendered) {
-            values.push(rendered);
-        } else if (onEmpty.mode === "default" && cleanValue(onEmpty.value)) {
-            values.push(cleanValue(onEmpty.value));
-        } else {
-            return { ok: false, error: `Skipped: empty value for {{${i + 1}}}`, index: i };
-        }
+        values.push(r.value);
     }
-    const aiIdx = parsed.map((s, i) => (s.source.kind === "ai" ? i : -1)).filter((i) => i >= 0);
+    const aiIdx = values.map((v, i) => (v === null ? i : -1)).filter((i) => i >= 0);
     if (!aiIdx.length) return { ok: true, values: values as string[], ai: 0 };
     const setup = input.setup ?? (await loadAiSetup(input.workspaceId));
     const body = input.templateBody || input.params.map((_, i) => `{{${i + 1}}}`).join(" ");
     for (const i of aiIdx) {
-        const src = parsed[i].source as { kind: "ai"; instruction: string };
-        const out = await writeAiValue({ workspaceId: input.workspaceId, setup, lead: input.lead, instruction: src.instruction, templateBody: body, index: i, known: values });
+        const src = parsed[i].source as { kind: "ai"; instruction: string; example?: string };
+        const out = await writeAiValue({
+            workspaceId: input.workspaceId,
+            setup,
+            lead: input.lead,
+            instruction: src.instruction,
+            templateBody: body,
+            index: i,
+            known: values,
+            ...(src.example ? { example: fillExample(src.example, input.lead) } : {}),
+        });
         if ("error" in out) {
-            const fb = parsed[i].onEmpty;
-            if (fb.mode === "default" && cleanValue(fb.value)) {
-                values[i] = cleanValue(fb.value);
+            const fallback = defaultText(parsed[i].onEmpty, input.lead);
+            if (fallback) {
+                values[i] = fallback;
                 continue;
             }
             return { ok: false, error: out.error, index: i };

@@ -7,10 +7,11 @@
  * - Never switches numbers for rate limits, template problems, payment/billing, or opt-outs.
  */
 import { detectPhoneSlot } from "@/lib/email/lead-importer";
-import { toE164 } from "./meta";
+import { readPhone, toCountry } from "@/lib/leads/phone";
 
 type PhoneLead = {
     phone_e164?: string | null;
+    country?: string | null;
     phone_numbers?: Array<AlternatePhone | string> | null;
     /** uploaded columns: a "Phone 2" or "Mobile 3" column counts as that priority */
     custom_fields?: Record<string, unknown> | null;
@@ -24,8 +25,8 @@ export function phonesFromColumns(lead: PhoneLead): AlternatePhone[] {
     for (const [k, v] of Object.entries(cols)) {
         const slot = detectPhoneSlot(k);
         if (!slot || slot === 1 || v === null || v === undefined || typeof v === "object") continue;
-        const e164 = toE164(String(v));
-        if (e164) out.push({ number: e164, priority: slot });
+        const read = readPhone(v, toCountry(lead.country) ?? "IN");
+        if (read.ok) out.push({ number: read.e164, priority: slot });
     }
     return out.sort((a, b) => a.priority - b.priority);
 }

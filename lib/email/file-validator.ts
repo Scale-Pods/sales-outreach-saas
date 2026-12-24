@@ -23,7 +23,7 @@ export type SupportedImportExtension = (typeof SUPPORTED_IMPORT_EXTENSIONS)[numb
 export interface FileValidationResult {
   valid: boolean;
   detectedFormat?: SupportedImportExtension;
-  encoding?: 'utf-8' | 'utf-16le' | 'utf-16be';
+  encoding?: 'utf-8' | 'utf-16le' | 'utf-16be' | 'windows-1252';
   decodedText?: string;
   byteLength: number;
   detectedBinaryType?: string;
@@ -183,8 +183,8 @@ function isOle2Header(bytes: Uint8Array): boolean {
 function inspectAndDecodeText(
   bytes: Uint8Array,
   ext: string
-): { valid: true; encoding: 'utf-8' | 'utf-16le' | 'utf-16be'; text: string } | { valid: false; error: string } {
-  let encoding: 'utf-8' | 'utf-16le' | 'utf-16be' = 'utf-8';
+): { valid: true; encoding: 'utf-8' | 'utf-16le' | 'utf-16be' | 'windows-1252'; text: string } | { valid: false; error: string } {
+  let encoding: 'utf-8' | 'utf-16le' | 'utf-16be' | 'windows-1252' = 'utf-8';
   let payloadBytes = bytes;
 
   if (startsWithBytes(bytes, [0xef, 0xbb, 0xbf])) {
@@ -227,7 +227,13 @@ function inspectAndDecodeText(
 
   let text = '';
   try {
-    text = new TextDecoder(encoding, { fatal: false }).decode(payloadBytes);
+    try {
+      text = new TextDecoder(encoding, { fatal: true }).decode(payloadBytes);
+    } catch {
+      // Excel's plain "CSV" on Windows isn't UTF-8: "José" would come out as "Jos\uFFFD"
+      if (encoding === 'utf-8') encoding = 'windows-1252';
+      text = new TextDecoder(encoding, { fatal: false }).decode(payloadBytes);
+    }
   } catch {
     return {
       valid: false,

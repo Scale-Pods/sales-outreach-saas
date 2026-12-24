@@ -2,6 +2,7 @@ import { z } from "zod";
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
+import { removeCampaignAi, saveCampaignAi } from "@/lib/whatsapp/campaign-ai";
 import { CampaignInput, connectionPatch, ownCampaign, replaceSteps, saveCampaignNumber, templateProblems, validTimezone } from "@/lib/whatsapp/campaign-admin";
 import { checkMissingVariableCoverage } from "@/lib/whatsapp/variables";
 
@@ -65,6 +66,7 @@ export const PATCH = handle(async (req, ctx) => {
     });
     await replaceSteps(s.workspaceId, id, c.steps);
     await saveCampaignNumber(id, numberPatch);
+    if (c.ai) await saveCampaignAi(s.workspaceId, id, c.ai, s.userId);
     return { campaign: { ...updated, ...numberPatch } };
 });
 
@@ -74,5 +76,6 @@ export const DELETE = handle(async (_req, ctx) => {
     const camp = await ownCampaign(s.workspaceId, id);
     if (camp.status === "active") throw new HttpError(409, "Pause the campaign before deleting it.");
     await db.remove(`campaigns?id=${eq(id)}`);
+    await removeCampaignAi(s.workspaceId, id);
     return { ok: true };
 });

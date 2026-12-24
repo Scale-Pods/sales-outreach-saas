@@ -403,6 +403,20 @@ async function main() {
     const onlyPhones = await importLeadsIntoWorkspace(createAdminClient(), WS2, [{ phone: "98000 00004" }]);
     ok(onlyPhones.status === 200 && T("leads").some((l) => l.phone_e164 === "+919800000004"), "a file of only phone numbers imports");
 
+    // 9b. the same people uploaded again with more columns
+    const reup = await importLeadsIntoWorkspace(createAdminClient(), WS2, [
+        { phone: "+91-98000-00002", first_name: "", custom_variables: { invoice_amount: "₹12,000" } },
+        { phone: "(0) 98000 00001", company: "Acme", custom_variables: { plan: "Pro", phone_2: "98000 00009" } },
+        { phone: "(415) 555-0199", country: "United States", first_name: "Sam" },
+        { phone: "+91 98000 0000", first_name: "Short" },
+    ]);
+    const asha = T("leads").filter((l) => l.workspace_id === WS2 && l.phone_e164 === "+919800000002");
+    ok(asha.length === 1 && asha[0].first_name === "Asha" && asha[0].custom_variables?.invoice_amount === "₹12,000", "a second upload adds its new columns to the lead already there, and an empty cell erases nothing");
+    const ravi = T("leads").filter((l) => l.workspace_id === WS2 && l.phone_e164 === "+919800000001");
+    ok(ravi.length === 1 && ravi[0].email === "ravi@acme.com" && ravi[0].company === "Acme" && ravi[0].custom_variables?.phone_2 === "+919800000009", "a number that belongs to a lead with an email updates that lead instead of making a second one");
+    ok(T("leads").some((l) => l.phone_e164 === "+14155550199" && l.phone === "+14155550199"), "a number is read with its lead's own country");
+    ok(reup.body.invalid === 1 && reup.body.whatsapp_only === 1 && reup.body.leadIds.length === 3, `one number with a digit missing is refused (${JSON.stringify(reup.body).slice(0, 120)})`);
+
     // 10. secrets
     const listed = await listConnections(WS);
     ok(listed.length === 1 && !("access_token_encrypted" in listed[0]) && !("register_pin_encrypted" in listed[0]), "the number list never carries the token or PIN");
@@ -489,6 +503,39 @@ async function main() {
     ok(pb.sent === 1 && aiParams?.[0] === "Meera" && aiParams?.[1] === "your team's manual KYC follow-ups slowing onboarding", `the AI line is sent as one clean line (${JSON.stringify(aiParams)})`);
     const aiPrompt = JSON.stringify(aiCalls.slice(aiCallsBefore).at(-1));
     ok(/manual KYC/.test(aiPrompt) && /I noticed \[\[WRITE THIS\]\]/.test(aiPrompt) && !/919811100011/.test(aiPrompt), "the AI sees the lead's upload columns and the template around its line, never the phone number");
+    aiText = "";
+
+    // an AI variable that follows the person's example, with the knowledge of an agent chosen for the campaign
+    const { saveCampaignAi, loadCampaignAi, aiSources, removeCampaignAi, DEFAULT_CAMPAIGN_AI } = await import("../lib/whatsapp/campaign-ai");
+    const { aiParam } = await import("../lib/whatsapp/variables");
+    const AGENT = "55555555-5555-4555-8555-555555555555";
+    T("workspace_agents").push({ id: AGENT, workspace_id: WS, name: "Collections", agent_type: "reply_agent", tone_instructions: "Be calm and kind.", custom_constraints: "Never threaten." });
+    T("agent_knowledge_files").push({ id: "66666666-6666-4666-8666-666666666666", workspace_id: WS, agent_id: AGENT, filename: "payments.md", extracted_text: "Customers can split a payment over three months.", created_at: new Date().toISOString() });
+    ok((await aiSources(WS)).agents.some((a) => a.name === "Collections" && a.files[0]?.name === "payments.md"), "a campaign can pick an agent the workspace created");
+    const owe = (id: string, phone: string, extra: Record<string, string>) => T("leads").push({ id, workspace_id: WS, phone_e164: phone, first_name: id, custom_variables: extra });
+    owe("Nila", "+919811100021", { invoice_amount: "₹1,50,000", invoice_id: "INV-204", due_date: "31 Dec 2026" });
+    owe("Omar", "+919811100022", { invoice_id: "INV-205", due_date: "2 Jan 2027" });
+    owe("Nila copy", "+919811100021", { invoice_amount: "₹1,50,000", invoice_id: "INV-204", due_date: "31 Dec 2026" });
+    T("campaigns").push({ id: "wa-ex", workspace_id: WS, channel: "whatsapp", name: "Dues", status: "draft", timezone: "UTC", send_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], send_window_start: "00:00", send_window_end: "23:59", stop_on_reply: true });
+    await replaceSteps(WS, "wa-ex", [{ template: "sales_intro_v1", language: "en", params: ["{{first_name}}", `${aiParam("", "you have an overdue of {invoice_amount} on report {invoice_id} since {due_date}")}|skip`], delay_days: 0, delay_hours: 0 }]);
+    await saveCampaignAi(WS, "wa-ex", { ...DEFAULT_CAMPAIGN_AI, source: "agent", agent_id: AGENT });
+    ok((await loadCampaignAi(WS, "wa-ex")).agent_id === AGENT, "the campaign keeps its knowledge choice");
+    const twice = await enrolLeads(WS, "wa-ex", { lead_ids: ["Nila", "Omar", "Nila copy"] });
+    ok(twice.added === 2 && twice.same_number === 1, `two leads with one number get one message (${JSON.stringify(twice)})`);
+    T("campaigns").find((c) => c.id === "wa-ex")!.status = "active";
+    aiText = "your report INV-204 has ₹1,05,000 pending since 31 Dec 2026"; // a wrong amount, both times
+    const exBefore = aiCalls.length;
+    const px = await runWhatsAppCampaignPass({ workspaceId: WS });
+    const exSend = metaCalls.filter((c) => c.path === "PHONE_1/messages").at(-1);
+    const exText = exSend?.body.template.components.find((c: any) => c.type === "body").parameters[1].text;
+    ok(px.sent === 1 && exSend?.body.to === "919811100021" && exText === "you have an overdue of ₹1,50,000 on report INV-204 since 31 Dec 2026", `a wrong amount from the AI never goes out: the person's own example does (${exText})`);
+    ok(aiCalls.length === exBefore + 2, "after one more try");
+    const exPrompt = JSON.stringify(aiCalls[exBefore]);
+    ok(/split a payment/.test(exPrompt) && /Be calm and kind/.test(exPrompt) && /₹1,50,000 on report INV-204/.test(exPrompt), "the AI gets the example with the lead's details, and the agent's knowledge and writing rules");
+    const omar = T("campaign_leads").find((c) => c.campaign_id === "wa-ex" && c.lead_id === "Omar")!;
+    ok(omar.status === "failed" && omar.failure_category === "missing_field" && /no invoice amount/.test(omar.last_error), "a lead without the amount is skipped with the reason, not retried every hour");
+    await removeCampaignAi(WS, "wa-ex");
+    ok((await loadCampaignAi(WS, "wa-ex")).source === "whatsapp", "a campaign with no choice uses the WhatsApp knowledge base");
     aiText = "";
 
     // 12. hourly check: templates, quality and whether replies still come here

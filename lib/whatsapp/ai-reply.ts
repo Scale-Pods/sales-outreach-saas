@@ -21,7 +21,7 @@ import { expireOpenDrafts, saveDraft } from "./ai-drafts";
 import { knowledgeFiles, knowledgeFor, type WhatsAppKbFile } from "./knowledge";
 import { detectPromptInjectionAttempt, isLowInformationReply } from "@/lib/email/reply-agent-guards";
 
-export type WhatsAppAiSetup = { config: AiConfig; kb: KnowledgeBase; files: WhatsAppKbFile[]; saved: boolean; company: string };
+export type WhatsAppAiSetup = { config: AiConfig; kb: KnowledgeBase; files: WhatsAppKbFile[]; saved: boolean; company: string; /** how to write, from the campaign's chosen agent */ guidance?: string };
 
 /** The workspace's saved AI settings and knowledge base. `saved` is false when it never saved any. */
 export async function loadAiSetup(workspaceId: string): Promise<WhatsAppAiSetup> {

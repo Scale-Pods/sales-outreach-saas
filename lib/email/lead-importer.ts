@@ -2,6 +2,8 @@ import {
   SupportedImportExtension,
   validateSpreadsheetFile,
 } from './file-validator';
+import { readPhone, visibleText } from '@/lib/leads/phone';
+import { splitName } from '@/lib/leads/names';
 
 export const MAX_CUSTOM_VARIABLES = 10;
 
@@ -51,8 +53,10 @@ export function parseCsvLine(line: string, delimiter = ','): string[] {
       if (inQuotes && line[i + 1] === '"') {
         current += '"';
         i++;
-      } else {
+      } else if (inQuotes || current.trim() === '') {
         inQuotes = !inQuotes;
+      } else {
+        current += ch; // a quote inside an unquoted cell is just text: 5" pipe
       }
     } else if (ch === delimiter && !inQuotes) {
       result.push(current.trim());
@@ -102,7 +106,10 @@ export function detectTextDelimiter(text: string, preferred?: string): ',' | '\t
       return count;
     });
 
-    const first = counts[0] || 0;
+    // the count most lines share: a title line above the header has no separator at all
+    const tally = new Map<number, number>();
+    for (const c of counts) if (c > 0) tally.set(c, (tally.get(c) ?? 0) + 1);
+    const first = [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
     if (first === 0) continue;
     const consistent = counts.filter((c) => c === first).length;
     const score = first * 10 + consistent * 50;
@@ -117,15 +124,19 @@ export function detectTextDelimiter(text: string, preferred?: string): ',' | '\t
 
 /**
  * Full RFC 4180 multi-line state-machine parser supporting `,`, `\t`, `;`, `|` and quoted embedded newlines.
+ * Returns every row as it stands, the header row included.
  */
-export function parseDelimitedTextToTable(
+export function parseDelimitedTextToMatrix(
   rawText: string,
   preferredDelimiter?: ',' | '\t' | ';' | '|'
-): ParsedTabularData & { delimiter: string } {
-  const cleaned = (rawText || '').replace(/^\uFEFF/, '');
-  if (!cleaned.trim()) return { headers: [], rows: [], delimiter: ',' };
+): { matrix: string[][]; delimiter: string } {
+  let cleaned = (rawText || '').replace(/^\uFEFF/, '');
+  if (!cleaned.trim()) return { matrix: [], delimiter: ',' };
 
-  const delimiter = preferredDelimiter || detectTextDelimiter(cleaned);
+  // Excel's own first line naming the separator: "sep=;"
+  const sep = /^\s*"?sep=([,;|\t])"?[ \t]*(?:\r?\n|$)/i.exec(cleaned);
+  if (sep) cleaned = cleaned.slice(sep[0].length);
+  const delimiter = preferredDelimiter || (sep?.[1] as ',' | '\t' | ';' | '|') || detectTextDelimiter(cleaned);
   const records: string[][] = [];
   let row: string[] = [];
   let current = '';
@@ -137,8 +148,10 @@ export function parseDelimitedTextToTable(
       if (inQuotes && cleaned[i + 1] === '"') {
         current += '"';
         i++;
-      } else {
+      } else if (inQuotes || current.trim() === '') {
         inQuotes = !inQuotes;
+      } else {
+        current += ch; // a quote inside an unquoted cell is just text: 5" pipe
       }
     } else if (ch === delimiter && !inQuotes) {
       row.push(current.trim());
@@ -163,6 +176,15 @@ export function parseDelimitedTextToTable(
     records.push(row);
   }
 
+  return { matrix: records, delimiter };
+}
+
+/** The same, with the first row taken as the header. */
+export function parseDelimitedTextToTable(
+  rawText: string,
+  preferredDelimiter?: ',' | '\t' | ';' | '|'
+): ParsedTabularData & { delimiter: string } {
+  const { matrix: records, delimiter } = parseDelimitedTextToMatrix(rawText, preferredDelimiter);
   if (records.length === 0) return { headers: [], rows: [], delimiter };
 
   const headers = records[0].map((h, idx) => h || `Column_${idx + 1}`);
@@ -172,11 +194,79 @@ export function parseDelimitedTextToTable(
 }
 
 /**
+ * Turns raw rows into a header and data rows, the way people really lay sheets out: title lines above
+ * the header are left out, a list with no header row gets "Column 1", "Column 2"… and keeps its first
+ * row, and two columns with the same name stay apart ("Phone", "Phone 2").
+ */
+export function tableFromMatrix(matrix: string[][]): ParsedTabularData {
+  const filled = matrix.filter((r) => r.some((c) => visibleText(c) !== ''));
+  if (filled.length === 0) return { headers: [], rows: [] };
+  const width = Math.max(...filled.map((r) => r.length));
+  const cells = (r: string[]) => r.map((c) => visibleText(c)).filter(Boolean);
+  const isData = (r: string[]) =>
+    cells(r).some((c) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c) || (c.replace(/\D/g, '').length >= 8 && readPhone(c, 'IN').ok));
+  const isKnown = (r: string[]) => cells(r).some((c) => c.length <= 60 && ALL_FIELDS.some((f) => scoreHeaderForField(c, f) > 0));
+
+  let headerAt = 0;
+  for (let i = 0; i < Math.min(10, filled.length); i++) {
+    const row = filled[i];
+    if (isData(row)) {
+      // the row just above the first lead is the header, when it looks like one
+      const above = filled[i - 1];
+      headerAt = above && (cells(above).length > 1 || cells(row).length === 1) ? i - 1 : -1;
+      break;
+    }
+    if (isKnown(row) && (cells(row).length > 1 || width === 1)) {
+      headerAt = i;
+      break;
+    }
+  }
+
+  const seen = new Map<string, number>();
+  const name = (raw: string, idx: number): string => {
+    const base = visibleText(raw).replace(/\s+/g, ' ') || `Column ${idx + 1}`;
+    const n = (seen.get(base.toLowerCase()) ?? 0) + 1;
+    seen.set(base.toLowerCase(), n);
+    return n === 1 ? base : name(`${base} ${n}`, idx);
+  };
+  const headers: string[] = [];
+  for (let i = 0; i < width; i++) headers.push(name(headerAt >= 0 ? (filled[headerAt][i] ?? '') : '', i));
+  const rows = (headerAt >= 0 ? filled.slice(headerAt + 1) : filled.slice()).map((r) => headers.map((_, i) => visibleText(r[i])));
+  // a column with no name and nothing in it is only the sheet's margin
+  const keep = headers.map((_, i) => rows.some((r) => r[i] !== '') || (headerAt >= 0 && visibleText(filled[headerAt][i]) !== ''));
+  return { headers: headers.filter((_, i) => keep[i]), rows: rows.map((r) => r.filter((_, i) => keep[i])) };
+}
+
+/**
  * Parses CSV/TSV/delimited text into clean headers + data rows.
  */
 export function parseCsvTextToTable(csvText: string): ParsedTabularData {
-  const { headers, rows } = parseDelimitedTextToTable(csvText);
-  return { headers, rows };
+  return tableFromMatrix(parseDelimitedTextToMatrix(csvText).matrix);
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * One spreadsheet cell as the person sees it: 15% and not 0.15, "31 Dec 2026" and not 46387, and a
+ * phone number with every digit, even where Excel shows 9.19877E+11.
+ */
+function sheetCellText(XLSX: any, cell: any): string {
+  if (!cell || cell.v === undefined || cell.v === null || cell.t === 'e' || cell.t === 'z') return '';
+  if (cell.t !== 'n') return String(cell.t === 'b' ? (cell.v ? 'Yes' : 'No') : cell.v).trim();
+  const format = String(cell.z ?? 'General');
+  const dates = XLSX.SSF ?? XLSX.default?.SSF;
+  if (dates?.is_date(format)) {
+    const d = dates.parse_date_code(cell.v);
+    if (d) {
+      const time = d.H || d.M ? `${String(d.H).padStart(2, '0')}:${String(d.M).padStart(2, '0')}` : '';
+      const day = d.y > 1900 ? `${d.d} ${MONTHS[d.m - 1]} ${d.y}` : '';
+      return [day, time].filter(Boolean).join(' ');
+    }
+  }
+  const shown = String(cell.w ?? '').trim();
+  const plain = Number.isInteger(cell.v) && Math.abs(cell.v) < 1e21 ? BigInt(cell.v).toString() : shown || String(cell.v);
+  if (/^general$/i.test(format) || /E\+?\d/i.test(shown) || /^#+$/.test(shown) || !shown) return plain;
+  return shown;
 }
 
 /**
@@ -186,30 +276,41 @@ export async function parseExcelBufferToTable(buffer: ArrayBuffer | Uint8Array):
   const XLSX = await import('xlsx');
   let workbook: any;
   try {
-    workbook = XLSX.read(buffer, { type: 'array' });
+    workbook = XLSX.read(buffer, { type: 'array', cellNF: true });
   } catch (err: any) {
     throw new Error(
       `Unsupported or corrupted spreadsheet file: ${err?.message || 'unable to read workbook'}.`
     );
   }
-  const firstSheetName = workbook?.SheetNames?.[0];
-  if (!firstSheetName) {
+  const names: string[] = workbook?.SheetNames ?? [];
+  if (names.length === 0) {
     throw new Error('Spreadsheet contains no worksheets.');
   }
 
-  const sheet = workbook.Sheets[firstSheetName];
-  const rawMatrix = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1, defval: '' });
-  const nonEmpty = rawMatrix.filter(
-    (row) => Array.isArray(row) && row.some((cell) => String(cell ?? '').trim() !== '')
-  );
-  if (nonEmpty.length === 0) return { headers: [], rows: [] };
-
-  const headers = nonEmpty[0].map((h, idx) => String(h ?? '').trim() || `Column_${idx + 1}`);
-  const rows = nonEmpty.slice(1).map((row) =>
-    headers.map((_, idx) => String(row[idx] ?? '').trim())
-  );
-
-  return { headers, rows };
+  const read = (sheetName: string): ParsedTabularData => {
+    const sheet = workbook.Sheets[sheetName];
+    if (!sheet?.['!ref']) return { headers: [], rows: [] };
+    const range = XLSX.utils.decode_range(sheet['!ref']);
+    const matrix: string[][] = [];
+    for (let r = range.s.r; r <= range.e.r; r++) {
+      const row: string[] = [];
+      for (let c = range.s.c; c <= range.e.c; c++) row.push(sheetCellText(XLSX, sheet[XLSX.utils.encode_cell({ r, c })]));
+      if (row.some((cell) => cell !== '')) matrix.push(row);
+    }
+    return tableFromMatrix(matrix);
+  };
+  // The first sheet with leads in it: people often keep a cover or notes sheet in front.
+  let first: ParsedTabularData | null = null;
+  for (const sheetName of names.slice(0, 20)) {
+    const table = read(sheetName);
+    if (table.rows.length === 0) {
+      if (!first && table.headers.length > 0) first = table;
+      continue;
+    }
+    if (table.headers.some((h) => scoreHeaderForField(h, 'email') > 0 || scoreHeaderForField(h, 'phone') > 0)) return table;
+    if (!first || first.rows.length === 0) first = table;
+  }
+  return first ?? { headers: [], rows: [] };
 }
 
 /**
@@ -295,8 +396,8 @@ export async function parseLeadImportFile(input: {
     table = await parseExcelBufferToTable(bytes);
   } else if (format === 'xls') {
     if (validation.decodedText) {
-      const parsed = parseDelimitedTextToTable(validation.decodedText, '\t');
-      table = { headers: parsed.headers, rows: parsed.rows };
+      const parsed = parseDelimitedTextToMatrix(validation.decodedText, '\t');
+      table = tableFromMatrix(parsed.matrix);
       delimiter = parsed.delimiter;
     } else {
       table = await parseExcelBufferToTable(bytes);
@@ -304,12 +405,12 @@ export async function parseLeadImportFile(input: {
   } else if (format === 'json') {
     table = parseJsonTextToTable(validation.decodedText || '');
   } else if (format === 'tsv') {
-    const parsed = parseDelimitedTextToTable(validation.decodedText || '', '\t');
-    table = { headers: parsed.headers, rows: parsed.rows };
+    const parsed = parseDelimitedTextToMatrix(validation.decodedText || '', '\t');
+    table = tableFromMatrix(parsed.matrix);
     delimiter = parsed.delimiter;
   } else {
-    const parsed = parseDelimitedTextToTable(validation.decodedText || '');
-    table = { headers: parsed.headers, rows: parsed.rows };
+    const parsed = parseDelimitedTextToMatrix(validation.decodedText || '');
+    table = tableFromMatrix(parsed.matrix);
     delimiter = parsed.delimiter;
   }
 
@@ -352,13 +453,43 @@ function isExcludedHeader(slug: string): boolean {
   return parts.some((p) => EXCLUSION_KEYWORDS.includes(p)) || /user_replied/i.test(slug);
 }
 
-function scoreHeaderForField(header: string, field: StandardLeadField): number {
-  const slug = header
-    .trim()
+/** Every field a header can be matched to. */
+const ALL_FIELDS: readonly StandardLeadField[] = STANDARD_LEAD_FIELDS;
+
+/** "Mobile No. (with country code)" → "mobile_no", "E-mail ID" → "email_id". */
+export function headerSlug(header: string): string {
+  const slug = visibleText(header)
+    .replace(/\([^)]*\)/g, ' ')
     .replace(/([a-z])([A-Z])/g, '$1_$2')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
+  return slug.replace(/(^|_)e_mail(?=_|$)/g, '$1email').replace(/(^|_)whats_app(?=_|$)/g, '$1whatsapp');
+}
+
+const PHONE_WORD = /(?:^|_)(phone|mobile|mob|tel|telephone|cell|cellphone|whatsapp|msisdn|ph|wa_number|wa_no)(?=_|\d|$)/;
+/** Columns about a phone number that aren't the number: "phone type", "whatsapp opt in", "phone country code". */
+const ABOUT_PHONE = /(?:^|_)(type|carrier|opt|optin|consent|country|code|isd|std|ext|extension|time|link|url|group|status|verified|valid|name|message|template)(?=_|$)/;
+
+/** A column with the lead's phone number, going by its header. */
+export function isPhoneHeader(header: string): boolean {
+  const slug = headerSlug(header);
+  if (/^(?:contact|calling|alternate|alternative|other|secondary)_(?:number|no|num)(?:_\d)?$/.test(slug)) return true;
+  return PHONE_WORD.test(slug) && !ABOUT_PHONE.test(slug);
+}
+
+/** A column with only the country code of the number next to it: "Country Code", "ISD code", "+91". */
+export function isDialCodeHeader(header: string): boolean {
+  return /^(?:(?:phone|mobile|tel|whatsapp|contact)_)?(?:country_code|countrycode|isd|isd_code|dial_code|dialing_code|dialling_code|calling_code|cc)$/.test(headerSlug(header));
+}
+
+/** A column holding whole names: "Name", "Full name", "Customer name", "Contact person". */
+export function isFullNameHeader(header: string): boolean {
+  return /^(?:name|full_?name|(?:contact|customer|client|lead|person|prospect|candidate|student|patient|guest|member|user|owner|founder|decision_maker|poc)(?:_person)?(?:_full)?_name|contact_person|poc|customer|client|prospect|name_of_(?:the_)?(?:person|customer|client|lead|contact))$/.test(headerSlug(header));
+}
+
+function scoreHeaderForField(header: string, field: StandardLeadField): number {
+  const slug = headerSlug(header);
 
   if (!slug) return 0;
 
@@ -390,23 +521,26 @@ function scoreHeaderForField(header: string, field: StandardLeadField): number {
   if (isExcludedHeader(slug)) return 0;
 
   // Phone must win over Company for `company_phone_number`
-  const looksLikePhone =
-    /(?:^|_)(phone|phone_number|mobile|tel|telephone|cell|whatsapp)(?:_|$)/.test(slug);
+  const looksLikePhone = isPhoneHeader(header);
 
   if (field === 'phone') {
+    if (!looksLikePhone) return 0;
+    // "Phone 2" and "Alternate mobile" are second choices, whatever else the file has
+    if ((detectPhoneSlot(header) ?? 1) > 1) return 40;
     if (slug === 'phone' || slug === 'phone_number') return 100;
+    if (/^(?:whatsapp|mobile|cell)(?:_(?:phone|number|no|num))*$/.test(slug)) return 96;
     if (slug === 'work_phone' || slug === 'company_phone_number' || slug === 'company_phone') return 92;
-    if (looksLikePhone) return 85;
-    return 0;
+    return 94;
   }
 
-  if (looksLikePhone) return 0;
+  if (looksLikePhone || isDialCodeHeader(header)) return 0;
 
   if (field === 'email') {
     if (slug === 'email' || slug === 'email_address') return 100;
     if (slug === 'work_email' || slug === 'business_email' || slug === 'corporate_email') return 95;
     if (slug === 'primary_email' || slug === 'lead_email') return 90;
     if (slug === 'personal_email') return 60;
+    if (slug === 'email_id' || slug === 'mail' || slug === 'mail_id' || slug === 'email_1') return 90;
     if (slug.endsWith('_email') || slug.includes('email')) return 45;
     return 0;
   }
@@ -414,7 +548,7 @@ function scoreHeaderForField(header: string, field: StandardLeadField): number {
   if (field === 'first_name') {
     if (slug === 'first_name' || slug === 'firstname') return 100;
     if (slug === 'fname' || slug === 'given_name') return 90;
-    if (slug === 'name' || slug === 'contact_name' || slug === 'full_name') return 55;
+    if (isFullNameHeader(header)) return 55;
     return 0;
   }
 
@@ -428,6 +562,7 @@ function scoreHeaderForField(header: string, field: StandardLeadField): number {
     if (slug === 'company' || slug === 'company_name' || slug === 'companyname') return 100;
     if (slug === 'organization' || slug === 'organisation' || slug === 'org') return 85;
     if (slug === 'account_name' || slug === 'business_name') return 75;
+    if (/^(?:firm|firm_name|business|brand|brand_name|shop_name|store_name|employer|current_company|organi[sz]ation_name|name_of_(?:the_)?(?:company|business|firm))$/.test(slug)) return 70;
     return 0;
   }
 
@@ -572,76 +707,46 @@ export function parseGoogleSheetsExportUrl(rawUrl: string): {
   }
 }
 
-/** Splits a full name into first name (first word) and last name (remaining words). */
+/** Splits a full name into the name to greet with and the rest (see lib/leads/names.ts). */
 export function splitFullName(fullName: string | null | undefined): { first_name: string; last_name: string } {
-  const cleaned = String(fullName || '').trim().replace(/\s+/g, ' ');
-  if (!cleaned) return { first_name: '', last_name: '' };
-  const parts = cleaned.split(' ');
-  return {
-    first_name: parts[0] || '',
-    last_name: parts.slice(1).join(' '),
-  };
+  return splitName(fullName);
 }
 
-/** Recognizes secondary/tertiary phone column headers for multi-phone imports (Item 10). */
+const PHONE_TOKENS = new Set(['phone', 'mobile', 'mob', 'whatsapp', 'tel', 'telephone', 'cell', 'contact', 'number', 'no', 'num', 'ph']);
+const BACKUP_TOKENS = new Set(['alt', 'alternate', 'alternative', 'secondary', 'second', '2nd', 'backup', 'other', 'additional']);
+
+/** Which of a lead's numbers a column holds: "Phone" 1, "Mobile No. 2" or "Alternate number" 2, "3rd phone" 3. */
 export function detectPhoneSlot(header: string): 1 | 2 | 3 | 4 | 5 | null {
-  const h = String(header || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-  if (/^(?:phone|mobile|whatsapp|tel|contact)(?:_?(?:1|primary|number))?$/.test(h) || /^primary_(?:phone|mobile|whatsapp|tel|contact)$/.test(h)) return 1;
-  if (/^(?:phone|mobile|whatsapp|tel|contact)_?(?:2|alt|secondary|backup)$/.test(h) || /^(?:alt|alternate|secondary|backup)_(?:phone|mobile|whatsapp|tel|contact)$/.test(h)) return 2;
-  if (/^(?:phone|mobile|whatsapp|tel|contact)_?3$/.test(h)) return 3;
-  if (/^(?:phone|mobile|whatsapp|tel|contact)_?4$/.test(h)) return 4;
-  if (/^(?:phone|mobile|whatsapp|tel|contact)_?5$/.test(h)) return 5;
-  return null;
+  const tokens = headerSlug(header)
+    .replace(/([a-z])([1-5])(?=_|$)/g, '$1_$2')
+    .split('_')
+    .filter(Boolean);
+  let slot = 1;
+  let phone = false;
+  let ranked = false;
+  for (const t of tokens) {
+    if (PHONE_TOKENS.has(t)) phone = true;
+    else if (/^[1-5]$/.test(t)) (slot = Math.max(slot, Number(t))), (ranked = true);
+    else if (BACKUP_TOKENS.has(t)) (slot = Math.max(slot, 2)), (ranked = true);
+    else if (t === 'third' || t === '3rd') (slot = 3), (ranked = true);
+    else if (t !== 'primary' && t !== 'main') return null;
+  }
+  // "Number" or "No" on its own says nothing; "Alternate number" and "Number 2" do
+  const named = tokens.some((t) => PHONE_TOKENS.has(t) && !['number', 'no', 'num'].includes(t));
+  if (!phone || (!named && !ranked)) return null;
+  return slot as 1 | 2 | 3 | 4 | 5;
 }
 
 /**
- * Normalizes messy phone strings (spaces, dashes, brackets, dots, 00 prefix, trunk 0, extensions)
- * into E.164 using `defaultCountryCode` when the country code is omitted.
+ * Normalizes messy phone strings into E.164, using `defaultCountryCode` ("+91", "IN") when the country
+ * code is omitted. See lib/leads/phone.ts for everything it reads.
  */
 export function normalizeMessyPhone(
   raw: string | null | undefined,
   defaultCountryCode = '+91'
 ): { ok: true; e164: string; assumedCountry: boolean } | { ok: false; reason: string } {
-  const cleaned = String(raw ?? '')
-    .trim()
-    .replace(/\b(?:ext|extension|x)\.?\s*\d+$/i, '')
-    .replace(/^whatsapp:\s*/i, '')
-    .replace(/^tel:\s*/i, '')
-    .replace(/^00/, '+')
-    .replace(/[\s\-().\u00A0/]+/g, '')
-    .trim();
-
-  if (!cleaned) return { ok: false, reason: 'Empty phone number' };
-  if (/[^0-9+]/.test(cleaned)) return { ok: false, reason: 'Contains letters or unsupported symbols' };
-  if (cleaned.lastIndexOf('+') > 0) return { ok: false, reason: "Invalid '+' position" };
-
-  const ccDigits = String(defaultCountryCode || '').replace(/\D/g, '');
-  if (cleaned.startsWith('+')) {
-    const digits = cleaned.slice(1);
-    if (digits.length < 8) return { ok: false, reason: 'Too short (min 8 digits)' };
-    if (digits.length > 15) return { ok: false, reason: 'Too long (max 15 digits)' };
-    return { ok: true, e164: `+${digits}`, assumedCountry: false };
-  }
-
-  if (cleaned.length < 7) return { ok: false, reason: 'Too short' };
-  if (cleaned.length > 15) return { ok: false, reason: 'Too long (max 15 digits)' };
-
-  if (ccDigits && (cleaned.length === 10 || (cleaned.length === 11 && cleaned.startsWith('0')))) {
-    const full = `${ccDigits}${cleaned.replace(/^0+/, '')}`;
-    if (full.length >= 8 && full.length <= 15) {
-      return { ok: true, e164: `+${full}`, assumedCountry: true };
-    }
-  }
-  if (cleaned.length >= 11 && cleaned.length <= 15) {
-    return { ok: true, e164: `+${cleaned}`, assumedCountry: false };
-  }
-  if (ccDigits) {
-    const full = `${ccDigits}${cleaned.replace(/^0+/, '')}`;
-    if (full.length >= 8 && full.length <= 15) {
-      return { ok: true, e164: `+${full}`, assumedCountry: true };
-    }
-  }
-  return { ok: false, reason: 'Missing country code (e.g. +91 or +1)' };
+  const read = readPhone(raw, defaultCountryCode);
+  return read.ok ? { ok: true, e164: read.e164, assumedCountry: read.assumedCountry } : read;
 }
 
 /** Detects whether pasted lines start with a phone number or an email address. */

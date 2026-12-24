@@ -5,13 +5,14 @@ import { z } from "zod";
 import { HttpError } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { SALES_TEMPLATE_PREFIX } from "./templates";
+import { CampaignAiInput } from "./campaign-ai";
 import { activeConnection } from "./connections";
 import { campaignBlockers, joinReasons, type RawMetaComponent } from "./meta-template";
 
 export const StepInput = z.object({
     template: z.string().min(1).max(512).refine((n) => n.startsWith(SALES_TEMPLATE_PREFIX), "Use one of your sales_ templates."),
     language: z.string().min(2).max(15).default("en"),
-    params: z.array(z.string().max(1000)).max(60).default([]),
+    params: z.array(z.string().max(2000)).max(60).default([]),
     delay_days: z.number().int().min(0).max(60).default(0),
     delay_hours: z.number().int().min(0).max(23).default(0),
 });
@@ -27,6 +28,8 @@ export const CampaignInput = z.object({
     /** which of the workspace's numbers sends it; null or absent means the default number */
     connection_id: z.string().uuid().nullable().optional(),
     steps: z.array(StepInput).min(1).max(10),
+    /** what the AI lines know and how they sound */
+    ai: CampaignAiInput.optional(),
 });
 
 /**
@@ -173,37 +176,65 @@ export async function enrolmentCounts(campaignIds: string[]): Promise<Record<str
 
 const AUDIENCE_CAP = 5000;
 
+/** Every row of a query, past PostgREST's 1,000-row page. `q` must not set its own limit or order. */
+async function allRows<T>(q: string, order = "id", max = 100_000): Promise<T[]> {
+    const rows: T[] = [];
+    for (let offset = 0; offset < max; offset += 1000) {
+        const page = await db.get<T[]>(`${q}&order=${order}.asc&limit=${Math.min(1000, max - offset)}&offset=${offset}`);
+        rows.push(...page);
+        if (page.length < 1000) break;
+    }
+    return rows;
+}
+
+/** Runs a lookup for many values, 200 to a request, so the address never gets too long. */
+async function inChunks<T>(values: string[], q: (list: string) => string): Promise<T[]> {
+    const rows: T[] = [];
+    for (let i = 0; i < values.length; i += 200) rows.push(...(await db.get<T[]>(q(values.slice(i, i + 200).map(encodeURIComponent).join(",")))));
+    return rows;
+}
+
 /**
- * Enrols leads that have a WhatsApp number and haven't opted out. Already-enrolled leads are skipped.
+ * Enrols leads that have a WhatsApp number and haven't opted out. Already-enrolled leads are skipped,
+ * and so is a second lead with a number that is already in, so nobody gets the same message twice.
  * New enrolments are due at once; the tick sends them inside the campaign's hours.
  */
 export async function enrolLeads(workspaceId: string, campaignId: string, src: { lead_ids?: string[]; list_id?: string; all?: boolean }) {
-    let ids: string[] = [];
-    if (src.lead_ids?.length) ids = src.lead_ids.slice(0, AUDIENCE_CAP);
-    else if (src.list_id) {
-        const [list] = await db.get<{ id: string }[]>(`lead_lists?id=${eq(src.list_id)}&workspace_id=${eq(workspaceId)}&select=id&limit=1`);
-        if (!list) throw new HttpError(404, "That lead list isn't in this workspace.");
-        const members = await db.get<{ lead_id: string }[]>(`lead_list_members?list_id=${eq(src.list_id)}&select=lead_id&limit=${AUDIENCE_CAP}`);
-        ids = members.map((m) => m.lead_id);
+    const ws = eq(workspaceId);
+    type Lead = { id: string; phone_e164: string | null };
+    let leads: Lead[];
+    if (src.all) leads = await allRows<Lead>(`leads?workspace_id=${ws}&phone_e164=not.is.null&select=id,phone_e164`, "id", AUDIENCE_CAP);
+    else {
+        let ids = [...new Set(src.lead_ids ?? [])].slice(0, AUDIENCE_CAP);
+        if (!ids.length && src.list_id) {
+            const [list] = await db.get<{ id: string }[]>(`lead_lists?id=${eq(src.list_id)}&workspace_id=${ws}&select=id&limit=1`);
+            if (!list) throw new HttpError(404, "That lead list isn't in this workspace.");
+            ids = (await allRows<{ lead_id: string }>(`lead_list_members?list_id=${eq(src.list_id)}&select=lead_id`, "lead_id", AUDIENCE_CAP)).map((m) => m.lead_id);
+        }
+        if (!ids.length) throw new HttpError(400, "Pick the leads to add.");
+        leads = await inChunks<Lead>(ids, (list) => `leads?workspace_id=${ws}&id=in.(${list})&select=id,phone_e164`);
     }
-    const filter = src.all
-        ? `leads?workspace_id=${eq(workspaceId)}&phone_e164=not.is.null&select=id,phone_e164&limit=${AUDIENCE_CAP}`
-        : ids.length
-          ? `leads?workspace_id=${eq(workspaceId)}&id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,phone_e164`
-          : null;
-    if (!filter) throw new HttpError(400, "Pick the leads to add.");
-    const leads = await db.get<{ id: string; phone_e164: string | null }[]>(filter);
     const withPhone = leads.filter((l) => l.phone_e164);
     const [blocked, existing] = await Promise.all([
-        db.get<{ value: string }[]>(`global_blocklist?workspace_id=${eq(workspaceId)}&type=eq.phone&resubscribed_at=is.null&select=value&limit=20000`),
-        db.get<{ lead_id: string }[]>(`campaign_leads?campaign_id=${eq(campaignId)}&select=lead_id&limit=20000`),
+        allRows<{ value: string }>(`global_blocklist?workspace_id=${ws}&type=eq.phone&resubscribed_at=is.null&select=value`),
+        allRows<{ lead_id: string }>(`campaign_leads?campaign_id=${eq(campaignId)}&select=lead_id`),
     ]);
     const blockedSet = new Set(blocked.map((b) => b.value));
     const existingSet = new Set(existing.map((e) => e.lead_id));
+    const candidates = withPhone.filter((l) => !blockedSet.has(l.phone_e164!) && !existingSet.has(l.id));
+    // numbers already in the campaign under another lead
+    const numbersIn = new Set<string>();
+    if (existingSet.size && candidates.length) {
+        const same = await inChunks<Lead>([...new Set(candidates.map((l) => l.phone_e164!))], (list) => `leads?workspace_id=${ws}&phone_e164=in.(${list})&select=id,phone_e164`);
+        for (const l of same) if (existingSet.has(l.id)) numbersIn.add(l.phone_e164!);
+    }
     const now = new Date().toISOString();
-    const rows = withPhone
-        .filter((l) => !blockedSet.has(l.phone_e164!) && !existingSet.has(l.id))
-        .map((l) => ({ workspace_id: workspaceId, campaign_id: campaignId, lead_id: l.id, status: "pending", current_step_order: 1, next_send_at: now }));
+    const rows: Record<string, unknown>[] = [];
+    for (const l of candidates) {
+        if (numbersIn.has(l.phone_e164!)) continue;
+        numbersIn.add(l.phone_e164!);
+        rows.push({ workspace_id: workspaceId, campaign_id: campaignId, lead_id: l.id, status: "pending", current_step_order: 1, next_send_at: now });
+    }
     for (let i = 0; i < rows.length; i += 500) {
         await db.insert("campaign_leads", rows.slice(i, i + 500), { upsert: "campaign_id,lead_id", ignoreDuplicates: true });
     }
@@ -212,5 +243,6 @@ export async function enrolLeads(workspaceId: string, campaignId: string, src: {
         no_whatsapp_number: leads.length - withPhone.length,
         opted_out: withPhone.filter((l) => blockedSet.has(l.phone_e164!)).length,
         already_in: withPhone.filter((l) => existingSet.has(l.id)).length,
+        same_number: candidates.length - rows.length,
     };
 }

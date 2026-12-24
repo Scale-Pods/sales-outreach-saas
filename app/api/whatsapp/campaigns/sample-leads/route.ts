@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
@@ -8,6 +9,7 @@ import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
  *   GET ?campaign_id=…  → the campaign's enrolled leads
  *   GET ?list_id=…      → a lead list's members who have a WhatsApp number
  *   GET (neither)       → the workspace's leads with a WhatsApp number
+ *   POST { lead_ids }   → the leads just uploaded in the editor, before they're in a campaign
  * Returns at most 200 leads (newest first) and the total, so the page can say "based on 200 of 1,240".
  */
 export const dynamic = "force-dynamic";
@@ -15,6 +17,27 @@ export const dynamic = "force-dynamic";
 const LIMIT = 200;
 const COLS = "id,first_name,last_name,company,job_title,email,website,city,country,phone_e164,custom_fields,custom_variables";
 const isId = (v: string | null) => Boolean(v && /^[0-9a-f-]{36}$/i.test(v));
+
+async function columnLabels(workspaceId: string): Promise<Record<string, string>> {
+    const [row] = await db
+        .get<{ value: Record<string, string> | null }[]>(`workspace_settings?workspace_id=${eq(workspaceId)}&key=eq.whatsapp.column_labels&select=value&limit=1`)
+        .catch(() => []);
+    return row?.value && typeof row.value === "object" ? row.value : {};
+}
+
+const Uploaded = z.object({ lead_ids: z.array(z.string().uuid()).min(1).max(5000) });
+
+export const POST = handle(async (req) => {
+    const s = await requireWhatsAppAccess();
+    const parsed = Uploaded.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) throw new HttpError(400, "Upload your leads first.");
+    const ids = [...new Set(parsed.data.lead_ids)];
+    const leads = await db.get<{ id: string }[]>(`leads?workspace_id=${eq(s.workspaceId)}&id=in.(${ids.slice(0, LIMIT).map(encodeURIComponent).join(",")})&select=${COLS}`);
+    // in the order of the file
+    const at = new Map(ids.map((id, i) => [id, i]));
+    leads.sort((a, b) => at.get(a.id)! - at.get(b.id)!);
+    return { scope: "upload", total: ids.length, leads, labels: await columnLabels(s.workspaceId) };
+});
 
 export const GET = handle(async (req) => {
     const s = await requireWhatsAppAccess();
@@ -60,9 +83,5 @@ export const GET = handle(async (req) => {
         total = await db.count(`leads?workspace_id=${ws}&phone_e164=not.is.null`).catch(() => leads.length);
     }
 
-    const [labelRow] = await db
-        .get<{ value: Record<string, string> | null }[]>(`workspace_settings?workspace_id=${ws}&key=eq.whatsapp.column_labels&select=value&limit=1`)
-        .catch(() => []);
-
-    return { scope, total: Math.max(total, leads.length), leads, labels: labelRow?.value && typeof labelRow.value === "object" ? labelRow.value : {} };
+    return { scope, total: Math.max(total, leads.length), leads, labels: await columnLabels(s.workspaceId) };
 });
