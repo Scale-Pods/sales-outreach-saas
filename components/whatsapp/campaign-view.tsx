@@ -1,0 +1,421 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { Clock, ExternalLink, Info, Layers, MessageSquare, Users } from "lucide-react";
+import { Badge, Button, Callout, EmptyState, Modal, Select, cx, fmtDate } from "@/components/saas/ui";
+import { WaPreview } from "@/components/whatsapp/wa-preview";
+import { buildPreviewFromTemplate, parseTemplateComponents, type RawMetaComponent } from "@/lib/whatsapp/template-components";
+import { parseParam } from "@/lib/whatsapp/variables";
+
+export type ViewCampaign = {
+    id: string;
+    name: string;
+    status: "draft" | "active" | "paused" | "completed";
+    whatsapp_connection_id?: string | null;
+    timezone: string;
+    send_days: string[];
+    send_window_start: string;
+    send_window_end: string;
+    stop_on_reply: boolean;
+    daily_limit?: number | null;
+    created_at: string;
+    steps: {
+        step_order: number;
+        delay_days: number;
+        delay_hours: number;
+        whatsapp_template: string;
+        whatsapp_language: string;
+        whatsapp_params: string[];
+    }[];
+    counts: {
+        total: number;
+        finished: number;
+        pending: number;
+        queued: number;
+        sent: number;
+        replied: number;
+        unsubscribed: number;
+        failed: number;
+    };
+};
+
+export type ViewTemplate = {
+    name: string;
+    language: string;
+    status: string;
+    body_text?: string | null;
+    header_format?: string | null;
+    components?: RawMetaComponent[] | null;
+    connection_id?: string | null;
+};
+
+type LeadItem = {
+    id: string;
+    lead_id: string;
+    name: string | null;
+    company: string | null;
+    phone: string | null;
+    status: string;
+    step: number;
+    next_send_at: string | null;
+    sent_at: string | null;
+    updated_at: string | null;
+    failure_category: string | null;
+    error_reason: string | null;
+    error_guidance: string | null;
+};
+
+const STATUS_TONE: Record<string, "slate" | "green" | "amber" | "blue" | "red"> = {
+    draft: "slate",
+    active: "green",
+    paused: "amber",
+    completed: "blue",
+    pending: "slate",
+    queued: "blue",
+    sent: "blue",
+    replied: "green",
+    unsubscribed: "amber",
+    failed: "red",
+};
+
+const STATUS_OPTIONS = [
+    { value: "all", label: "All statuses" },
+    { value: "pending", label: "Pending" },
+    { value: "queued", label: "Queued" },
+    { value: "sent", label: "Sent" },
+    { value: "replied", label: "Replied" },
+    { value: "unsubscribed", label: "Opted out" },
+    { value: "failed", label: "Failed" },
+];
+
+const PAGE_SIZE = 50;
+
+function formatParamLabel(p: string): string {
+    const src = parseParam(p);
+    if (src.kind === "ai") return src.instruction ? `AI: ${src.instruction}` : "AI writes it";
+    if (/^\{\{\s*[^{}]+?\s*\}\}$/.test(p.trim())) return `Field: ${p.trim()}`;
+    return p || "(empty)";
+}
+
+export function CampaignViewModal({
+    campaign,
+    templates,
+    sendingNumber,
+    onClose,
+    onPauseAndEdit,
+}: {
+    campaign: ViewCampaign;
+    templates: ViewTemplate[];
+    sendingNumber?: string | null;
+    onClose: () => void;
+    onPauseAndEdit?: () => void;
+}) {
+    const [tab, setTab] = useState<"steps" | "leads">("steps");
+    const [statusFilter, setStatusFilter] = useState("all");
+    const [items, setItems] = useState<LeadItem[]>([]);
+    const [total, setTotal] = useState(0);
+    const [hasMore, setHasMore] = useState(false);
+    const [loadingLeads, setLoadingLeads] = useState(false);
+    const [leadError, setLeadError] = useState<string | null>(null);
+
+    const fetchLeads = useCallback(
+        async (offset: number, replace: boolean) => {
+            setLoadingLeads(true);
+            setLeadError(null);
+            try {
+                const res = await fetch(
+                    `/api/whatsapp/campaigns/${campaign.id}/leads?status=${encodeURIComponent(statusFilter)}&limit=${PAGE_SIZE}&offset=${offset}`,
+                    { cache: "no-store" },
+                );
+                const json = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
+                const next = Array.isArray(json?.items) ? (json.items as LeadItem[]) : [];
+                setItems((prev) => (replace ? next : [...prev, ...next]));
+                setTotal(Number(json?.total) || 0);
+                setHasMore(Boolean(json?.has_more));
+            } catch (e: any) {
+                setLeadError(e?.message || "Could not load leads.");
+            } finally {
+                setLoadingLeads(false);
+            }
+        },
+        [campaign.id, statusFilter],
+    );
+
+    useEffect(() => {
+        if (tab !== "leads") return;
+        fetchLeads(0, true);
+    }, [tab, fetchLeads]);
+
+    const daysLabel = campaign.send_days.map((d) => d[0].toUpperCase() + d.slice(1)).join(", ");
+
+    return (
+        <Modal
+            open
+            onClose={onClose}
+            width={920}
+            title={
+                <span className="flex flex-wrap items-center gap-2">
+                    <span className="truncate">{campaign.name}</span>
+                    <Badge tone={STATUS_TONE[campaign.status] ?? "slate"} dot>
+                        {campaign.status}
+                    </Badge>
+                </span>
+            }
+            description={`Read-only view · created ${fmtDate(campaign.created_at)}. Changes nothing while the campaign runs.`}
+            footer={
+                <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                    <span className="text-[12px] text-fg-3">
+                        {sendingNumber ? `Sending from ${sendingNumber}` : "Sending from default WhatsApp number"}
+                        {campaign.daily_limit ? ` · limit ${campaign.daily_limit}/day` : ""}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                        {campaign.status === "active" && onPauseAndEdit && (
+                            <Button size="sm" variant="secondary" onClick={onPauseAndEdit}>
+                                Pause and edit
+                            </Button>
+                        )}
+                        <Button size="sm" variant="ghost" onClick={onClose}>
+                            Close
+                        </Button>
+                    </div>
+                </div>
+            }
+        >
+            <div className="space-y-4">
+                <div className="grid grid-cols-3 gap-2 text-center sm:grid-cols-6">
+                    {[
+                        ["Leads", campaign.counts.total],
+                        ["Waiting", campaign.counts.pending + campaign.counts.queued + Math.max(0, campaign.counts.sent - campaign.counts.finished)],
+                        ["Finished", campaign.counts.finished],
+                        ["Replied", campaign.counts.replied],
+                        ["Opted out", campaign.counts.unsubscribed],
+                        ["Failed", campaign.counts.failed],
+                    ].map(([label, n]) => (
+                        <div key={String(label)} className="glass-inset rounded-xl px-2 py-2">
+                            <p className={cx("text-[15px] font-semibold tabular-nums", label === "Failed" && Number(n) > 0 ? "text-danger" : "text-fg")}>{n}</p>
+                            <p className="text-[11px] text-fg-3">{label}</p>
+                        </div>
+                    ))}
+                </div>
+
+                <div className="glass-inset flex flex-wrap gap-x-5 gap-y-1.5 rounded-xl px-3.5 py-2.5 text-[12px] text-fg-2">
+                    <span className="inline-flex items-center gap-1.5">
+                        <Clock size={13} className="text-fg-3" />
+                        {campaign.send_window_start}–{campaign.send_window_end} {campaign.timezone}
+                    </span>
+                    <span>{daysLabel}</span>
+                    <span>{campaign.stop_on_reply ? "Stops on reply" : "Continues after reply"}</span>
+                    <span>{campaign.daily_limit ? `Daily cap: ${campaign.daily_limit}` : "Daily cap: Meta tier limit"}</span>
+                </div>
+
+                <div className="inline-flex rounded-lg border p-0.5" style={{ borderColor: "var(--line)", background: "rgba(255,255,255,0.02)" }}>
+                    <button
+                        type="button"
+                        onClick={() => setTab("steps")}
+                        className={cx(
+                            "inline-flex min-h-[32px] items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors",
+                            tab === "steps" ? "bg-surface-2 text-fg" : "text-fg-3 hover:text-fg",
+                        )}
+                    >
+                        <Layers size={13} /> Steps ({campaign.steps.length})
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setTab("leads")}
+                        className={cx(
+                            "inline-flex min-h-[32px] items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors",
+                            tab === "leads" ? "bg-surface-2 text-fg" : "text-fg-3 hover:text-fg",
+                        )}
+                    >
+                        <Users size={13} /> Leads ({campaign.counts.total})
+                    </button>
+                </div>
+
+                {tab === "steps" ? (
+                    <div className="space-y-3">
+                        {campaign.steps.map((s) => {
+                            const tpl = templates.find(
+                                (t) => t.name === s.whatsapp_template && (t.language || "en") === (s.whatsapp_language || "en"),
+                            );
+                            const parsed = parseTemplateComponents(tpl?.components, {
+                                body_text: tpl?.body_text,
+                                header_format: tpl?.header_format,
+                            });
+                            const previewValues = (s.whatsapp_params || []).map((p, idx) => {
+                                const src = parseParam(p);
+                                if (src.kind === "ai") return `[AI line ${idx + 1}]`;
+                                return p || parsed.samples[idx] || `{{${idx + 1}}}`;
+                            });
+                            const previewProps = buildPreviewFromTemplate(parsed, previewValues);
+                            return (
+                                <div key={s.step_order} className="glass-inset grid gap-4 rounded-xl p-3.5 md:grid-cols-[minmax(0,1fr)_320px]">
+                                    <div className="min-w-0 space-y-2.5">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <p className="text-[13.5px] font-semibold text-fg">Step {s.step_order}</p>
+                                            <Badge tone={tpl?.status === "APPROVED" ? "green" : "amber"}>
+                                                {tpl?.status ? tpl.status.toLowerCase() : "unknown"}
+                                            </Badge>
+                                            {s.step_order > 1 && (
+                                                <span className="text-[11.5px] tabular-nums text-fg-3">
+                                                    +{s.delay_days}d{s.delay_hours ? ` ${s.delay_hours}h` : ""} after step {s.step_order - 1}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <p className="truncate font-mono text-[12px] text-fg-2">
+                                            {s.whatsapp_template} ({s.whatsapp_language || "en"})
+                                        </p>
+                                        {s.whatsapp_params?.length > 0 ? (
+                                            <div className="space-y-1.5 pt-1">
+                                                <p className="text-[11px] font-semibold uppercase tracking-wider text-fg-3">Variable mapping</p>
+                                                {s.whatsapp_params.map((p, idx) => (
+                                                    <div key={idx} className="flex items-start gap-2 text-[12px]">
+                                                        <span className="shrink-0 rounded bg-tint/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-fg-3">
+                                                            {`{{${idx + 1}}}`}
+                                                        </span>
+                                                        <span className="min-w-0 break-words text-fg-2">{formatParamLabel(p)}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            <p className="text-[12px] text-fg-3">No variables in this template.</p>
+                                        )}
+                                    </div>
+                                    <div className="min-w-0">
+                                        <WaPreview {...previewProps} compact />
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                ) : (
+                    <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="w-[180px]">
+                                <Select
+                                    value={statusFilter}
+                                    onChange={(e) => setStatusFilter(e.target.value)}
+                                    options={STATUS_OPTIONS}
+                                />
+                            </div>
+                            <span className="text-[12px] tabular-nums text-fg-3">
+                                Showing {items.length} of {total}
+                            </span>
+                        </div>
+                        {leadError && <Callout tone="red" title="Could not load leads">{leadError}</Callout>}
+                        {loadingLeads && items.length === 0 ? (
+                            <p className="py-6 text-center text-[12.5px] text-fg-3">Loading leads…</p>
+                        ) : items.length === 0 ? (
+                            <EmptyState icon={Users} title="No leads found" description={statusFilter === "all" ? "Add leads to this campaign to see them here." : "No enrolled leads match that status."} />
+                        ) : (
+                            <>
+                                {/* Desktop table */}
+                                <div className="hidden w-full overflow-x-auto rounded-xl border md:block" style={{ borderColor: "var(--line)" }}>
+                                    <table className="w-full min-w-[680px] text-left text-[12px]">
+                                        <thead className="border-b text-[10.5px] uppercase tracking-wider text-fg-3" style={{ borderColor: "var(--line)" }}>
+                                            <tr>
+                                                <th className="px-3 py-2 font-medium">Lead</th>
+                                                <th className="px-3 py-2 font-medium">Phone</th>
+                                                <th className="px-3 py-2 font-medium">Status</th>
+                                                <th className="px-3 py-2 font-medium">Step</th>
+                                                <th className="px-3 py-2 font-medium">Next send</th>
+                                                <th className="px-3 py-2 font-medium">Last error</th>
+                                                <th className="px-3 py-2 text-right font-medium">Chat</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y" style={{ borderColor: "var(--line)" }}>
+                                            {items.map((l) => (
+                                                <tr key={l.id} className="align-top">
+                                                    <td className="px-3 py-2.5">
+                                                        <p className="font-medium text-fg">{l.name || "Unnamed"}</p>
+                                                        {l.company && <p className="text-[11px] text-fg-3">{l.company}</p>}
+                                                    </td>
+                                                    <td className="px-3 py-2.5 font-mono text-[11.5px] tabular-nums text-fg-2">
+                                                        {l.phone || "—"}
+                                                    </td>
+                                                    <td className="px-3 py-2.5">
+                                                        <Badge tone={STATUS_TONE[l.status] ?? "slate"}>{l.status}</Badge>
+                                                    </td>
+                                                    <td className="px-3 py-2.5 tabular-nums text-fg-2">Step {l.step}</td>
+                                                    <td className="px-3 py-2.5 text-fg-3">
+                                                        {l.next_send_at ? fmtDate(l.next_send_at, true) : "—"}
+                                                    </td>
+                                                    <td className="max-w-[220px] px-3 py-2.5">
+                                                        {l.error_reason ? (
+                                                            <span className="inline-flex items-start gap-1 text-danger" title={l.error_guidance || undefined}>
+                                                                <Info size={12} className="mt-0.5 shrink-0" />
+                                                                <span className="break-words">{l.error_reason}</span>
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-fg-3">—</span>
+                                                        )}
+                                                    </td>
+                                                    <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                                                        {l.phone ? (
+                                                            <Link
+                                                                href={`/dashboard/whatsapp/messages?contact=${encodeURIComponent(l.phone)}`}
+                                                                className="inline-flex min-h-[32px] items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-[#10B981] hover:underline"
+                                                            >
+                                                                <MessageSquare size={12} /> Open
+                                                            </Link>
+                                                        ) : (
+                                                            <span className="text-fg-3">—</span>
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                {/* Mobile stacked cards (375px safe) */}
+                                <div className="space-y-2 md:hidden">
+                                    {items.map((l) => (
+                                        <div key={l.id} className="glass-inset space-y-1.5 rounded-xl p-3 text-[12px]">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <div className="min-w-0">
+                                                    <p className="truncate font-semibold text-fg">{l.name || "Unnamed"}</p>
+                                                    <p className="truncate font-mono text-[11.5px] tabular-nums text-fg-3">{l.phone || "—"}</p>
+                                                </div>
+                                                <Badge tone={STATUS_TONE[l.status] ?? "slate"}>{l.status}</Badge>
+                                            </div>
+                                            <p className="text-[11.5px] text-fg-3">
+                                                Step {l.step}
+                                                {l.next_send_at ? ` · next ${fmtDate(l.next_send_at, true)}` : ""}
+                                            </p>
+                                            {l.error_reason && (
+                                                <p className="break-words text-[11.5px] text-danger">{l.error_reason}</p>
+                                            )}
+                                            {l.phone && (
+                                                <Link
+                                                    href={`/dashboard/whatsapp/messages?contact=${encodeURIComponent(l.phone)}`}
+                                                    className="inline-flex min-h-[32px] items-center gap-1 text-[12px] font-medium text-[#10B981]"
+                                                >
+                                                    <ExternalLink size={12} /> Open conversation
+                                                </Link>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+
+                                {hasMore && (
+                                    <div className="flex justify-center pt-1">
+                                        <Button
+                                            size="sm"
+                                            variant="secondary"
+                                            loading={loadingLeads}
+                                            onClick={() => fetchLeads(items.length, false)}
+                                        >
+                                            Load more ({total - items.length} left)
+                                        </Button>
+                                    </div>
+                                )}
+                            </>
+                        )}
+                    </div>
+                )}
+            </div>
+        </Modal>
+    );
+}

@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Eye, Sparkles, TriangleAlert } from "lucide-react";
 import { Button, Input, Select, Textarea, toast } from "@/components/saas/ui";
 import { LEAD_FIELDS, aiParam, encodeParamWithEmpty, layoutHints, parseParamWithEmpty, type EmptyBehavior } from "@/lib/whatsapp/variables";
-import { previewHtml } from "@/lib/whatsapp/template-rules";
+import { WaPreview } from "@/components/whatsapp/wa-preview";
+import { buildPreviewFromTemplate, parseTemplateComponents, type RawMetaComponent } from "@/lib/whatsapp/template-components";
 
 /**
  * What fills one {{n}} in a campaign step: a lead field, a column from the lead upload, fixed text,
@@ -149,12 +150,30 @@ export function VariablePicker({ index, value, onChange, fields }: { index: numb
     );
 }
 
-type Preview = { lead_id: string; lead: string; text?: string; error?: string };
+type Preview = { lead_id: string; lead: string; text?: string; values?: string[]; error?: string };
+type PreviewTplMeta = { header_format?: string | null; components?: RawMetaComponent[] | null };
 
-/** "See it for real leads": the step's message filled in for up to 3 leads, AI lines included. */
-export function StepPreview({ template, language, params, body, campaignId }: { template: string; language: string; params: string[]; body: string | null | undefined; campaignId?: string }) {
+/** "See it for real leads": the step's full WhatsApp message (header, body, footer, buttons) for up to 3 leads. */
+export function StepPreview({
+    template,
+    language,
+    params,
+    body,
+    headerFormat,
+    components,
+    campaignId,
+}: {
+    template: string;
+    language: string;
+    params: string[];
+    body: string | null | undefined;
+    headerFormat?: string | null;
+    components?: RawMetaComponent[] | null;
+    campaignId?: string;
+}) {
     const [busy, setBusy] = useState(false);
     const [rows, setRows] = useState<Preview[] | null>(null);
+    const [tplMeta, setTplMeta] = useState<PreviewTplMeta | null>(null);
     const [note, setNote] = useState("");
     const hints = body ? layoutHints(body, params) : [];
     const run = async () => {
@@ -164,6 +183,7 @@ export function StepPreview({ template, language, params, body, campaignId }: { 
             const j = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
             setRows(j.previews || []);
+            setTplMeta(j.template || null);
             setNote(j.note || "");
         } catch (e: any) {
             toast("Couldn't build the preview", { description: e.message, tone: "error" });
@@ -171,6 +191,10 @@ export function StepPreview({ template, language, params, body, campaignId }: { 
             setBusy(false);
         }
     };
+    const parsedTpl = parseTemplateComponents(tplMeta?.components ?? components, {
+        body_text: body,
+        header_format: tplMeta?.header_format ?? headerFormat,
+    });
     return (
         <div className="space-y-2">
             {hints.map((h, i) => (
@@ -183,12 +207,18 @@ export function StepPreview({ template, language, params, body, campaignId }: { 
             </Button>
             {note && <p className="text-[12px] text-fg-3">{note}</p>}
             {rows && rows.length > 0 && (
-                <div className="grid gap-2 md:grid-cols-3">
+                <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
                     {rows.map((r) => (
-                        <div key={r.lead_id} className="rounded-xl p-2" style={{ background: "rgba(16,185,129,0.08)" }}>
-                            <p className="mb-1 truncate text-[11px] font-semibold text-fg-3">{r.lead}</p>
+                        <div key={r.lead_id} className="min-w-0 space-y-1.5">
+                            <p className="truncate text-[11px] font-semibold text-fg-3">{r.lead}</p>
                             {r.text ? (
-                                <p className="rounded-lg px-2.5 py-2 text-[12.5px] leading-relaxed text-fg" style={{ background: "var(--surface-1, #fff)" }} dangerouslySetInnerHTML={{ __html: previewHtml(r.text) }} />
+                                <WaPreview
+                                    {...buildPreviewFromTemplate(
+                                        parsedTpl,
+                                        r.values ?? params,
+                                    )}
+                                    compact
+                                />
                             ) : (
                                 <p className="text-[12px] text-danger">{r.error}</p>
                             )}

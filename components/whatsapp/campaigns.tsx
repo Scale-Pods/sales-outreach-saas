@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FaWhatsapp } from "react-icons/fa";
-import { Info, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Send, Trash2, TriangleAlert, Upload, UserPlus, X } from "lucide-react";
+import { Eye, Info, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Send, Trash2, TriangleAlert, Upload, UserPlus, X } from "lucide-react";
 import { StepPreview, VariablePicker, type LeadFields } from "@/components/whatsapp/variable-picker";
+import { CampaignViewModal } from "@/components/whatsapp/campaign-view";
+import { WaPreview } from "@/components/whatsapp/wa-preview";
+import { buildPreviewFromTemplate, parseTemplateComponents, type RawMetaComponent } from "@/lib/whatsapp/template-components";
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, Page, PageHeader, Select, ToggleRow, fmtDate, toast } from "@/components/saas/ui";
 
 /**
@@ -30,7 +33,7 @@ type Campaign = {
     steps: { step_order: number; delay_days: number; delay_hours: number; whatsapp_template: string; whatsapp_language: string; whatsapp_params: string[] }[];
     counts: Counts;
 };
-type Template = { name: string; language: string; status: string; body_text?: string | null; connection_id?: string | null };
+type Template = { name: string; language: string; status: string; body_text?: string | null; header_format?: string | null; components?: RawMetaComponent[] | null; connection_id?: string | null };
 type Number = { id: string; display_phone_number: string | null; phone_number_id: string; status: string; is_default?: boolean };
 type Draft = {
     id?: string;
@@ -43,6 +46,9 @@ type Draft = {
     /** null: the workspace's default number */
     connection_id?: string | null;
     steps: Step[];
+    /** true when editing a paused campaign that already has enrolled leads (Item 6) */
+    hasProgress?: boolean;
+    pausedForEdit?: boolean;
 };
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -74,6 +80,7 @@ export function WhatsAppCampaigns() {
     const [templates, setTemplates] = useState<Template[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [editing, setEditing] = useState<Draft | null>(null);
+    const [viewing, setViewing] = useState<Campaign | null>(null);
     const [adding, setAdding] = useState<Campaign | null>(null);
     const [failedOf, setFailedOf] = useState<Campaign | null>(null);
 
@@ -112,7 +119,7 @@ export function WhatsAppCampaigns() {
             toast("Couldn't delete", { description: e.message, tone: "error" });
         }
     };
-    const edit = (c: Campaign) =>
+    const edit = (c: Campaign, pausedForEdit = false) =>
         setEditing({
             id: c.id,
             name: c.name,
@@ -124,7 +131,21 @@ export function WhatsAppCampaigns() {
             // only once 9_multiple_numbers.sql has added the column
             ...(c.whatsapp_connection_id !== undefined ? { connection_id: c.whatsapp_connection_id } : {}),
             steps: c.steps.map((s) => ({ template: s.whatsapp_template, language: s.whatsapp_language || "en", params: s.whatsapp_params || [], delay_days: s.delay_days, delay_hours: s.delay_hours })),
+            hasProgress: c.counts.total > 0,
+            pausedForEdit,
         });
+
+    const pauseAndEdit = async (c: Campaign) => {
+        try {
+            await api(`/api/whatsapp/campaigns/${c.id}`, { method: "PATCH", body: JSON.stringify({ status: "paused" }) });
+            toast("Campaign paused for editing", { description: "Save & resume when your changes are ready." });
+            load();
+            setViewing(null);
+            edit({ ...c, status: "paused" }, true);
+        } catch (e: any) {
+            toast("Couldn't pause campaign", { description: e.message, tone: "error" });
+        }
+    };
 
     return (
         <Page>
@@ -177,6 +198,9 @@ export function WhatsAppCampaigns() {
                                     <p className="mt-1 text-[12px] text-fg-3">{c.steps.map((s, i) => `${i ? ` → +${s.delay_days}d${s.delay_hours ? ` ${s.delay_hours}h` : ""} ` : ""}${s.whatsapp_template}`).join("")}</p>
                                 </div>
                                 <div className="flex flex-wrap gap-2">
+                                    <Button size="sm" variant="ghost" icon={Eye} onClick={() => setViewing(c)}>
+                                        View
+                                    </Button>
                                     {c.status !== "completed" && (
                                         <Button size="sm" variant="secondary" icon={UserPlus} onClick={() => setAdding(c)}>
                                             Add leads
@@ -193,9 +217,14 @@ export function WhatsAppCampaigns() {
                                         </>
                                     )}
                                     {c.status === "active" && (
-                                        <Button size="sm" variant="secondary" icon={Pause} onClick={() => setStatus(c, "paused")}>
-                                            Pause
-                                        </Button>
+                                        <>
+                                            <Button size="sm" variant="ghost" icon={Pencil} onClick={() => pauseAndEdit(c)}>
+                                                Pause and edit
+                                            </Button>
+                                            <Button size="sm" variant="secondary" icon={Pause} onClick={() => setStatus(c, "paused")}>
+                                                Pause
+                                            </Button>
+                                        </>
                                     )}
                                     {c.status !== "active" && (
                                         <Button size="sm" variant="ghost" icon={Trash2} onClick={() => remove(c)}>
@@ -236,6 +265,14 @@ export function WhatsAppCampaigns() {
                 </div>
             )}
 
+            {viewing && (
+                <CampaignViewModal
+                    campaign={viewing}
+                    templates={templates}
+                    onClose={() => setViewing(null)}
+                    onPauseAndEdit={viewing.status === "active" ? () => pauseAndEdit(viewing) : undefined}
+                />
+            )}
             {editing && <CampaignForm draft={editing} templates={templates} onClose={() => setEditing(null)} onSaved={() => (setEditing(null), load())} />}
             {failedOf && <FailedLeads campaign={failedOf} onClose={() => (setFailedOf(null), load())} />}
             {adding && <AddLeads campaign={adding} onClose={() => setAdding(null)} onDone={() => (setAdding(null), load())} />}
@@ -270,14 +307,19 @@ function CampaignForm({ draft, templates, onClose, onSaved }: { draft: Draft; te
         setStep(i, { template: name, language: t?.language || "en", params: Array.from({ length: n }, (_, k) => d.steps[i].params[k] ?? DEFAULT_PARAMS[k] ?? "") });
     };
 
-    const save = async () => {
+    const save = async (andResume = false) => {
         if (!d.name.trim()) return toast("Give the campaign a name", { tone: "error" });
         if (d.steps.some((s) => !s.template)) return toast("Choose a template for every step", { tone: "error" });
         setBusy(true);
         try {
-            const { id, ...body } = d;
+            const { id, hasProgress: _hp, pausedForEdit: _pfe, ...body } = d;
             await api(id ? `/api/whatsapp/campaigns/${id}` : "/api/whatsapp/campaigns", { method: id ? "PATCH" : "POST", body: JSON.stringify(body) });
-            toast(id ? "Campaign saved" : "Campaign created", { description: id ? undefined : "Next, add leads and start it." });
+            if (andResume && id) {
+                await api(`/api/whatsapp/campaigns/${id}`, { method: "PATCH", body: JSON.stringify({ status: "active" }) });
+                toast("Campaign saved and resumed", { description: "Updated steps apply to leads who haven't reached them yet." });
+            } else {
+                toast(id ? "Campaign saved" : "Campaign created", { description: id ? undefined : "Next, add leads and start it." });
+            }
             onSaved();
         } catch (e: any) {
             toast("Couldn't save", { description: e.message, tone: "error" });
@@ -290,21 +332,31 @@ function CampaignForm({ draft, templates, onClose, onSaved }: { draft: Draft; te
         <Modal
             open
             onClose={onClose}
-            width={720}
+            width={760}
             title={d.id ? "Edit WhatsApp campaign" : "New WhatsApp campaign"}
             description="Only approved templates can start a conversation on WhatsApp. Pending ones can be picked now; the campaign starts once they're approved."
             footer={
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                     <Button variant="ghost" onClick={onClose}>
                         Cancel
                     </Button>
-                    <Button variant="primary" loading={busy} onClick={save}>
+                    {d.id && (d.pausedForEdit || d.hasProgress) && (
+                        <Button variant="secondary" icon={Play} loading={busy} onClick={() => save(true)}>
+                            Save &amp; resume
+                        </Button>
+                    )}
+                    <Button variant="primary" loading={busy} onClick={() => save(false)}>
                         {d.id ? "Save" : "Create"}
                     </Button>
                 </div>
             }
         >
             <div className="space-y-4">
+                {d.hasProgress && (
+                    <Callout tone="amber" title="Leads are already enrolled">
+                        Changes to a step (for example, editing step 2) apply to leads who haven&apos;t reached that step yet. Messages already sent stay unchanged.
+                    </Callout>
+                )}
                 <Field label="Name" required>
                     <Input value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="December founders outreach" maxLength={120} />
                 </Field>
@@ -375,14 +427,32 @@ function CampaignForm({ draft, templates, onClose, onSaved }: { draft: Draft; te
                                         options={[{ value: "", label: usable.length ? "Choose a template" : "No templates yet (see WhatsApp settings)" }, ...usable.map((x) => ({ value: x.name, label: `${x.name}${x.status === "APPROVED" ? "" : ` (${x.status.toLowerCase()})`}` }))]}
                                     />
                                 </Field>
-                                {t?.body_text && <p className="whitespace-pre-wrap text-[12px] text-fg-3">{t.body_text}</p>}
+                                {t && (
+                                    <div className="pt-1">
+                                        <WaPreview
+                                            {...buildPreviewFromTemplate(
+                                                parseTemplateComponents(t.components, { body_text: t.body_text, header_format: t.header_format }),
+                                                s.params,
+                                            )}
+                                            compact
+                                        />
+                                    </div>
+                                )}
                                 {s.params.length > 0 && (
                                     <div className="space-y-3 border-t pt-3" style={{ borderColor: "var(--line)" }}>
                                         <p className="text-[12.5px] font-semibold text-fg">What fills each variable</p>
                                         {s.params.map((p, k) => (
                                             <VariablePicker key={`${s.template}-${k}`} index={k} value={p} fields={fields} onChange={(v) => setStep(i, { params: s.params.map((x, j) => (j === k ? v : x)) })} />
                                         ))}
-                                        <StepPreview template={s.template} language={s.language} params={s.params} body={t?.body_text} campaignId={d.id} />
+                                        <StepPreview
+                                            template={s.template}
+                                            language={s.language}
+                                            params={s.params}
+                                            body={t?.body_text}
+                                            headerFormat={t?.header_format}
+                                            components={t?.components}
+                                            campaignId={d.id}
+                                        />
                                     </div>
                                 )}
                             </div>
