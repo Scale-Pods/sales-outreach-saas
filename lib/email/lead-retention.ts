@@ -94,21 +94,90 @@ export function buildLeadCleanupNoticeEmail(p: {
 }): { subject: string; text: string; html: string } {
   const n = p.due.toLocaleString('en-US');
   const leadWord = p.due === 1 ? 'lead' : 'leads';
+  const verb = p.due === 1 ? 'is' : 'are';
   const date = formatNoticeDate(p.removeOn);
   const subject = `${n} ${leadWord} not in a campaign or list will be removed on ${date}`;
-  const lines = [
-    `${n} ${leadWord} in your ScalePods workspace ${p.due === 1 ? 'is' : 'are'} not in any campaign or list and will be removed on ${date}.`,
-    `Your ${p.planName} plan keeps leads that aren't in a campaign or list for ${p.retentionDays} days after they were added or left a campaign.`,
-    `To keep them, add them to a campaign or a list before ${date}. Leads with a deal, a task, an email conversation or a call are always kept.`,
-    `Open your leads: ${p.leadsUrl}`,
-  ];
-  const text = lines.join('\n\n');
-  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1f2937">
-<p>${escapeHtmlStrict(lines[0])}</p>
-<p>${escapeHtmlStrict(lines[1])}</p>
-<p>${escapeHtmlStrict(lines[2])}</p>
-<p><a href="${escapeHtmlStrict(p.leadsUrl)}">Open your leads</a></p>
-</div>`;
+  const summaryLine = `${n} ${leadWord} in your ScalePods workspace ${verb} not in any campaign or list and will be removed on ${date}.`;
+  const ruleLine = `Your ${p.planName} plan keeps leads that aren't in a campaign or list for ${p.retentionDays} days after they were added or left a campaign.`;
+  const keepLine = `To keep them, add them to a campaign or a list before ${date}. Leads with a deal, a task, an email conversation or a call are always kept.`;
+
+  const text = [
+    summaryLine,
+    '',
+    `SUMMARY`,
+    `- Leads scheduled for removal: ${n}`,
+    `- Scheduled removal date: ${date} (UTC)`,
+    `- Current plan: ${p.planName}`,
+    `- Idle-lead retention window: ${p.retentionDays} days`,
+    '',
+    ruleLine,
+    keepLine,
+    '',
+    `ALWAYS KEPT (never auto-removed):`,
+    `- Leads in any active or paused campaign`,
+    `- Leads saved in any list`,
+    `- Leads linked to a deal, task, email conversation, or call`,
+    '',
+    `Review & keep your leads: ${p.leadsUrl}`,
+  ].join('\n');
+
+  const safeUrl = escapeHtmlStrict(p.leadsUrl);
+  const safePlan = escapeHtmlStrict(p.planName);
+  const safeDate = escapeHtmlStrict(date);
+  const font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+  const labelStyle = 'padding:10px 14px;font-size:13px;color:#6B7280;border-bottom:1px solid #E5E7EB';
+  const valueStyle = 'padding:10px 14px;font-size:13px;font-weight:600;color:#111827;text-align:right;border-bottom:1px solid #E5E7EB';
+
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>${escapeHtmlStrict(subject)}</title>
+</head>
+<body style="margin:0;padding:0;background:#F3F4F6">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtmlStrict(summaryLine)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F3F4F6" style="background:#F3F4F6">
+<tr><td align="center" style="padding:32px 16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;font-family:${font}">
+<tr><td bgcolor="#0B0F19" style="background:#0B0F19;padding:20px 28px;border-radius:12px 12px 0 0">
+<span style="color:#FFFFFF;font-size:18px;font-weight:700;letter-spacing:-0.01em">ScalePods</span>
+<span style="color:#9CA3AF;font-size:12px;margin-left:8px">Lead Retention Notice</span>
+</td></tr>
+<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;padding:30px 28px 28px;border:1px solid #E5E7EB;border-top:0;border-radius:0 0 12px 12px">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:14px">
+<tr><td bgcolor="#FEF3C7" style="background:#FEF3C7;color:#92400E;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px">Action recommended before ${safeDate}</td></tr>
+</table>
+<h1 style="margin:0 0 10px;font-size:20px;line-height:1.35;font-weight:600;color:#111827">${escapeHtmlStrict(`${n} unused ${leadWord} scheduled for removal`)}</h1>
+<p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#374151">${escapeHtmlStrict(summaryLine)}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #E5E7EB;border-radius:8px;border-collapse:separate;border-spacing:0;overflow:hidden;margin-bottom:20px">
+<tr><td style="${labelStyle}">Leads affected</td><td style="${valueStyle}">${escapeHtmlStrict(n)} ${leadWord}</td></tr>
+<tr><td style="${labelStyle}">Removal date</td><td style="${valueStyle}">${safeDate} (UTC)</td></tr>
+<tr><td style="${labelStyle}">Current plan</td><td style="${valueStyle}">${safePlan}</td></tr>
+<tr><td style="padding:10px 14px;font-size:13px;color:#6B7280">Retention window</td><td style="padding:10px 14px;font-size:13px;font-weight:600;color:#111827;text-align:right">${p.retentionDays} days idle</td></tr>
+</table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F9FAFB" style="background:#F9FAFB;border:1px solid #E5E7EB;border-radius:8px;margin-bottom:24px">
+<tr><td style="padding:14px 16px">
+<p style="margin:0 0 6px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#374151">What is always kept</p>
+<p style="margin:0;font-size:13px;line-height:1.6;color:#4B5563">Leads in any <strong>campaign</strong> or <strong>list</strong>, and any lead linked to a <strong>deal</strong>, <strong>task</strong>, <strong>email conversation</strong>, or <strong>call</strong> are never auto-removed.</p>
+</td></tr>
+</table>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:20px">
+<tr><td bgcolor="#2563EB" style="background:#2563EB;border-radius:8px">
+<a href="${safeUrl}" target="_blank" style="display:inline-block;padding:12px 24px;font-size:14px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none">Review &amp; keep leads</a>
+</td></tr>
+</table>
+<p style="margin:0;font-size:12.5px;line-height:1.6;color:#6B7280">${escapeHtmlStrict(ruleLine)} Add the leads you want to retain to a campaign or list before ${safeDate}.</p>
+</td></tr>
+<tr><td align="center" style="padding:18px 16px 0;font-size:12px;line-height:1.6;color:#6B7280">
+Automated workspace notification from ScalePods &middot; <a href="${safeUrl}" style="color:#6B7280;text-decoration:underline">Open Leads CRM</a>
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>`;
   return { subject, text, html };
 }
 
