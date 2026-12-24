@@ -1,32 +1,36 @@
 "use client";
 
-import { ExternalLink, FileText, ImageIcon, List, Phone, Play, Reply } from "lucide-react";
+import { useState } from "react";
+import { Copy, ExternalLink, FileText, Gift, ImageIcon, List, MapPin, Phone, Play, Reply, SquareMousePointer, X } from "lucide-react";
 import { previewHtml } from "@/lib/whatsapp/template-rules";
-import type { HeaderFormat, TemplateButton } from "@/lib/whatsapp/template-rules";
+import type { PreviewButton, PreviewHeader } from "@/lib/whatsapp/template-components";
 
 /**
  * A template as the customer sees it in WhatsApp: the chat wallpaper, a received-message bubble with
  * its tail, the header (text, image, video or document), the body with WhatsApp formatting, the grey
  * footer, the time, and the buttons as rows under the message. Like WhatsApp, more than three buttons
- * show as the first two plus "See all options". Colours follow WhatsApp's own light and dark themes,
+ * show as the first two plus "See all options", which opens the whole list. Colours follow WhatsApp's own light and dark themes,
  * not the app's, so the preview reads the same as the phone.
  */
 export type WaPreviewProps = {
-    headerFormat: HeaderFormat;
+    headerFormat: PreviewHeader;
     headerText?: string;
     mediaUrl?: string | null;
     mediaName?: string | null;
     body: string;
     footer?: string;
-    buttons: TemplateButton[];
+    buttons: PreviewButton[];
     /** shown when the body is empty */
     placeholder?: string;
     compact?: boolean;
+    /** a limited-time offer's box */
+    offer?: { text: string; expires: boolean };
 };
 
-const ICON = { QUICK_REPLY: Reply, URL: ExternalLink, PHONE_NUMBER: Phone } as const;
+const ICON = { QUICK_REPLY: Reply, URL: ExternalLink, PHONE_NUMBER: Phone, COPY_CODE: Copy, VOICE_CALL: Phone, FLOW: SquareMousePointer, OTHER: SquareMousePointer } as const;
 
-export function WaPreview({ headerFormat, headerText, mediaUrl, mediaName, body, footer, buttons, placeholder = "Your message shows here.", compact }: WaPreviewProps) {
+export function WaPreview({ headerFormat, headerText, mediaUrl, mediaName, body, footer, buttons, placeholder = "Your message shows here.", compact, offer }: WaPreviewProps) {
+    const [all, setAll] = useState(false);
     const shown = buttons.length > 3 ? buttons.slice(0, 2) : buttons;
     const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     return (
@@ -58,6 +62,14 @@ export function WaPreview({ headerFormat, headerText, mediaUrl, mediaName, body,
                             </div>
                         </div>
                     )}
+                    {headerFormat === "LOCATION" && (
+                        <div className="p-1 pb-0">
+                            <div className="flex h-32 flex-col items-center justify-center gap-1 rounded-md bg-[#d1d7db] text-[#667781] dark:bg-[#111b21] dark:text-[#8696a0]">
+                                <MapPin size={28} />
+                                <span className="text-[11px]">Location</span>
+                            </div>
+                        </div>
+                    )}
                     {headerFormat === "DOCUMENT" && (
                         <div className="p-1 pb-0">
                             <div className="flex items-center gap-2.5 rounded-md bg-[#f5f6f6] px-3 py-2.5 dark:bg-[#1d282f]">
@@ -65,6 +77,17 @@ export function WaPreview({ headerFormat, headerText, mediaUrl, mediaName, body,
                                 <span className="min-w-0 truncate text-[13px]">{mediaName || "document.pdf"}</span>
                                 <FileText size={14} className="ml-auto shrink-0 text-[#8696a0]" />
                             </div>
+                        </div>
+                    )}
+                    {offer && (
+                        <div className="mx-1 mt-1 flex items-center gap-2.5 rounded-md bg-[#f5f6f6] px-3 py-2.5 dark:bg-[#1d282f]">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#d9fdd3] text-[#008069] dark:bg-[#005c4b] dark:text-[#e9edef]">
+                                <Gift size={16} />
+                            </span>
+                            <span className="min-w-0 leading-tight">
+                                <span className="block break-words text-[13.5px] font-semibold">{offer.text || "Offer heading"}</span>
+                                {offer.expires && <span className="block text-[11.5px] text-[#667781] dark:text-[#8696a0]">Offer ends soon</span>}
+                            </span>
                         </div>
                     )}
                     <div className="px-2.5 pb-1.5 pt-1.5">
@@ -87,12 +110,31 @@ export function WaPreview({ headerFormat, headerText, mediaUrl, mediaName, body,
                         );
                     })}
                     {buttons.length > 3 && (
-                        <div className="flex items-center justify-center gap-1.5 border-t border-[#e9edef] px-3 py-2.5 text-[14px] font-medium text-[#027eb5] dark:border-[#2a3942] dark:text-[#53bdeb]">
+                        <button type="button" onClick={() => setAll((x) => !x)} aria-expanded={all} className="flex w-full items-center justify-center gap-1.5 border-t border-[#e9edef] px-3 py-2.5 text-[14px] font-medium text-[#027eb5] dark:border-[#2a3942] dark:text-[#53bdeb]">
                             <List size={15} /> See all options
-                        </div>
+                        </button>
                     )}
                 </div>
             </div>
+            {all && buttons.length > 3 && (
+                <div className="mt-2 overflow-hidden rounded-xl bg-white text-[#111b21] shadow-md dark:bg-[#202c33] dark:text-[#e9edef]">
+                    <div className="flex items-center justify-between border-b border-[#e9edef] px-3 py-2 dark:border-[#2a3942]">
+                        <span className="text-[13px] font-semibold">All options</span>
+                        <button type="button" onClick={() => setAll(false)} aria-label="Close all options" className="rounded p-1 text-[#667781]">
+                            <X size={14} />
+                        </button>
+                    </div>
+                    {buttons.map((b, i) => {
+                        const Icon = ICON[b.type];
+                        return (
+                            <div key={i} className="flex items-center gap-2.5 border-b border-[#e9edef] px-3 py-2.5 text-[14px] last:border-b-0 dark:border-[#2a3942]">
+                                <Icon size={15} className="shrink-0 text-[#027eb5] dark:text-[#53bdeb]" />
+                                <span className="min-w-0 truncate">{b.text || "Button"}</span>
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
         </div>
     );
 }

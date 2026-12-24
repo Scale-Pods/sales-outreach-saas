@@ -6,11 +6,12 @@ import { HttpError } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { SALES_TEMPLATE_PREFIX } from "./templates";
 import { activeConnection } from "./connections";
+import { campaignBlockers, joinReasons, type RawMetaComponent } from "./meta-template";
 
 export const StepInput = z.object({
     template: z.string().min(1).max(512).refine((n) => n.startsWith(SALES_TEMPLATE_PREFIX), "Use one of your sales_ templates."),
     language: z.string().min(2).max(15).default("en"),
-    params: z.array(z.string().max(1000)).max(10).default([]),
+    params: z.array(z.string().max(1000)).max(60).default([]),
     delay_days: z.number().int().min(0).max(60).default(0),
     delay_hours: z.number().int().min(0).max(23).default(0),
 });
@@ -98,7 +99,7 @@ export async function templateProblems(
         const any = await db.count(`whatsapp_connections?workspace_id=${eq(workspaceId)}`);
         return any ? ["Your WhatsApp number needs attention on the WhatsApp settings page."] : []; // ScalePods' shared line: its templates are managed by ScalePods
     }
-    const rows = await db.get<{ name: string; language: string; status: string; header_format?: string | null; header_media_path?: string | null }[]>(
+    const rows = await db.get<{ name: string; language: string; status: string; category?: string | null; header_format?: string | null; header_media_path?: string | null; components?: RawMetaComponent[] | null; parameter_format?: string | null }[]>(
         `whatsapp_templates?connection_id=${eq(conn.id)}&select=*`,
     );
     const problems: string[] = [];
@@ -106,8 +107,12 @@ export async function templateProblems(
         const t = rows.find((r) => r.name === s.whatsapp_template && (r.language || "en") === (s.whatsapp_language || "en"));
         if (!t) problems.push(`${s.whatsapp_template} isn't on your WhatsApp number yet.`);
         else if (t.status !== "APPROVED") problems.push(`${s.whatsapp_template} is ${t.status.toLowerCase()} at Meta, not approved yet.`);
-        else if (["IMAGE", "VIDEO", "DOCUMENT"].includes(String(t.header_format || "").toUpperCase()) && !t.header_media_path) {
-            problems.push(`${s.whatsapp_template} has a ${String(t.header_format).toLowerCase()} header made outside this app, so there's no file to send with it. Build it again in the template builder.`);
+        else {
+            const reasons = campaignBlockers({ components: t.components, category: t.category, parameterFormat: t.parameter_format });
+            if (reasons.length) problems.push(`${s.whatsapp_template} can't go in a campaign, because ${joinReasons(reasons)}.`);
+            else if (["IMAGE", "VIDEO", "DOCUMENT"].includes(String(t.header_format || "").toUpperCase()) && !t.header_media_path) {
+                problems.push(`${s.whatsapp_template} has a ${String(t.header_format).toLowerCase()} header made outside this app, so there's no file to send with it. Build it again in the template builder.`);
+            }
         }
     }
     return problems;

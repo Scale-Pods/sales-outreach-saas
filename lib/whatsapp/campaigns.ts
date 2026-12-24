@@ -342,6 +342,12 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                 await updateEnrolment(`id=${eq(en.id)}`, { status: en.status, next_send_at: new Date(Date.now() + 3600_000).toISOString(), failure_category: "account", last_error: res.error, updated_at: now });
                 result.held++;
                 break;
+            } else if (res.code === "template_unsupported") {
+                // the template itself, so every lead would fail: keep this lead's place and pause the campaign
+                await updateEnrolment(`id=${eq(en.id)}`, { status: en.status, next_send_at: now, failure_category: "template", last_error: res.error, updated_at: now });
+                await db.update(`campaigns?id=${eq(campaign.id)}&status=eq.active`, { status: "paused", updated_at: now });
+                result.paused = [...(result.paused ?? []), `${campaign.id}:template`];
+                break;
             } else {
                 const info = describeFailure(res.metaCode ?? null, res.error);
                 if (shouldTryNextPhone(info.category)) {

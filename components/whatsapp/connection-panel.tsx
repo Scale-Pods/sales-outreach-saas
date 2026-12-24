@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FaWhatsapp } from "react-icons/fa";
 import { SiMeta } from "react-icons/si";
-import { CheckCircle2, Circle, ExternalLink, Eye, Loader2, MessageSquareText, Pencil, Phone, Plug, Plus, RefreshCw, Reply, Send, Unplug, Wrench, XCircle } from "lucide-react";
+import { CheckCircle2, Circle, ExternalLink, Eye, Loader2, MessageSquareText, Pencil, Phone, Plug, Plus, RefreshCw, Reply, Send, Unplug, Wrench, XCircle, Copy } from "lucide-react";
 import { TemplateBuilder, type EditingTemplate } from "@/components/whatsapp/template-builder";
 import { WaPreview } from "@/components/whatsapp/wa-preview";
 import { buildPreviewFromTemplate, parseTemplateComponents } from "@/lib/whatsapp/template-components";
+import { editBlockers, joinReasons } from "@/lib/whatsapp/meta-template";
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, ProviderTile, Select, StatCard, Textarea, fmtDate, toast } from "@/components/saas/ui";
 
 const ACCENT = "#10B981";
@@ -33,6 +34,8 @@ type Config = { app_id: string; config_id: string; graph_version: string; is_con
 type TemplateRow = {
     id: string;
     meta_id?: string | null;
+    parameter_format?: string | null;
+    variable_bindings?: Record<string, string> | null;
     name: string;
     language: string;
     category: string | null;
@@ -44,6 +47,8 @@ type TemplateRow = {
     connection_id?: string | null;
     synced_at: string;
 };
+/** Meta lets a template be edited only when it's approved, rejected or paused. */
+const EDITABLE_STATUS = ["APPROVED", "REJECTED", "PAUSED"];
 const footerOf = (t: TemplateRow) => String(t.components?.find((c) => String(c?.type).toUpperCase() === "FOOTER")?.text ?? "");
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -782,6 +787,7 @@ export function WhatsAppTemplatesPanel() {
                     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                         {rows.map((t) => {
                             const parsed = parseTemplateComponents(t.components, { body_text: t.body_text });
+                            const locked = editBlockers({ components: t.components, category: t.category, parameterFormat: t.parameter_format });
                             return (
                                 <div key={t.id} className="glass-inset flex min-w-0 flex-col rounded-xl p-4">
                                     <div className="flex items-center justify-between gap-2">
@@ -803,14 +809,16 @@ export function WhatsAppTemplatesPanel() {
                                             Footer: {parsed.footer}
                                         </p>
                                     )}
-                                    {parsed.buttons.length > 0 && (
+                                    {parsed.previewButtons.length > 0 && (
                                         <div className="mt-2 space-y-1 border-t pt-2" style={{ borderColor: "var(--line)" }}>
-                                            {parsed.buttons.map((b, idx) => (
+                                            {parsed.previewButtons.map((b, idx) => (
                                                 <div key={idx} className="flex min-w-0 items-center gap-1.5 text-[11px] text-fg-2">
                                                     {b.type === "URL" ? (
                                                         <ExternalLink size={11} className="shrink-0 text-fg-3" />
-                                                    ) : b.type === "PHONE_NUMBER" ? (
+                                                    ) : b.type === "PHONE_NUMBER" || b.type === "VOICE_CALL" ? (
                                                         <Phone size={11} className="shrink-0 text-fg-3" />
+                                                    ) : b.type === "COPY_CODE" ? (
+                                                        <Copy size={11} className="shrink-0 text-fg-3" />
                                                     ) : (
                                                         <Reply size={11} className="shrink-0 text-fg-3" />
                                                     )}
@@ -830,11 +838,16 @@ export function WhatsAppTemplatesPanel() {
                                             {REJECT_TEXT[String(t.rejected_reason || "").toUpperCase()] ?? (t.rejected_reason && t.rejected_reason !== "NONE" ? `Meta's reason: ${t.rejected_reason}` : "Meta didn't give a reason.")}
                                         </p>
                                     )}
+                                    {EDITABLE_STATUS.includes(t.status) && locked.length > 0 && (
+                                        <p className="mt-2 text-[11.5px]" style={{ color: "var(--text-3)" }}>
+                                            Edit this one in WhatsApp Manager: {joinReasons(locked)}.
+                                        </p>
+                                    )}
                                     <div className="mt-auto flex flex-wrap gap-2 pt-3">
                                         <Button size="sm" variant="ghost" icon={Eye} onClick={() => setPreviewing(t)}>
                                             Preview
                                         </Button>
-                                        {(t.status === "APPROVED" || t.status === "REJECTED") && (
+                                        {EDITABLE_STATUS.includes(t.status) && locked.length === 0 && (
                                             <Button
                                                 size="sm"
                                                 variant="ghost"
@@ -853,6 +866,12 @@ export function WhatsAppTemplatesPanel() {
                                                         samples: parsed.samples,
                                                         footer: parsed.footer,
                                                         buttons: parsed.buttons,
+                                                        kind: parsed.kind,
+                                                        variableType: parsed.variableType,
+                                                        headerSample: parsed.headerSample,
+                                                        offerText: parsed.offerText,
+                                                        offerExpires: parsed.offerExpires,
+                                                        bindings: t.variable_bindings ?? {},
                                                     });
                                                     requestAnimationFrame(() => builderRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
                                                 }}

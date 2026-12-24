@@ -41,7 +41,7 @@ ok(tips({ ...good, footer: "" }).some((m) => /opt out/.test(m)) && warns({ ...go
 
 // header, footer, buttons
 ok(errs({ ...good, headerFormat: "IMAGE" }).some((m) => /Upload a sample image/.test(m)), "media header needs upload");
-ok(errs({ ...good, headerFormat: "TEXT", headerText: "Hi {{1}}" }).some((m) => /Header variables/.test(m)), "no header vars");
+ok(errs({ ...good, headerFormat: "TEXT", headerText: "Hi {{1}}" }).some((m) => /sample for the header/.test(m)), "a header variable needs a sample");
 ok(errs({ ...good, buttons: [{ type: "URL", text: "Site", url: "http://x.com" }] }).some((m) => /https/.test(m)), "url needs https");
 ok(errs({ ...good, buttons: [{ type: "PHONE_NUMBER", text: "Call", phone_number: "+919876543210" }, { type: "PHONE_NUMBER", text: "Call 2", phone_number: "+919876543211" }] }).some((m) => /Only 1 call/.test(m)), "one call button");
 
@@ -54,7 +54,9 @@ const c = buildComponents({ ...base, ...good, headerFormat: "IMAGE", headerMedia
 ok((c[0] as any).type === "HEADER" && (c[0] as any).example.header_handle[0] === "4::abc", "image header handle");
 ok(JSON.stringify((c[1] as any).example.body_text) === JSON.stringify([["Priya", "your new Pune office"]]), "body samples");
 ok((c[2] as any).type === "FOOTER", "footer");
-ok((c[3] as any).buttons[0].type === "QUICK_REPLY", "quick replies grouped first");
+ok((c[3] as any).buttons.map((x: any) => x.type).join() === "URL,QUICK_REPLY", "buttons keep their order when quick replies are already together");
+const split = buildComponents({ ...base, ...good, buttons: [{ type: "QUICK_REPLY", text: "Yes" }, { type: "URL", text: "Site", url: "https://scalepods.co" }, { type: "QUICK_REPLY", text: "Stop" }] });
+ok((split.at(-1) as any).buttons.map((x: any) => x.type).join() === "QUICK_REPLY,QUICK_REPLY,URL", "split quick replies are grouped, as Meta requires");
 
 // per-lead values
 const lead = { first_name: "Asha", company: "Northline", custom_fields: { "Pain Point": "slow follow-ups", industry: "SaaS", phone: "+91999" } };

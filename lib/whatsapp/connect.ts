@@ -86,6 +86,15 @@ export async function saveTemplates(workspaceId: string, connectionId: string, t
     await db.insert("whatsapp_templates", layoutRows, { upsert: "connection_id,name,language" }).catch((e) => {
         if (!/components|header_format|column/i.test(String(e?.message))) throw e;
     });
+    // variable style, type and delivery time limit (20270101_template_format.sql adds these columns)
+    const formatRows = layoutRows.map((row) => {
+        const t = withLayout.find((x) => x.name === row.name && (x.language || "en") === row.language)!;
+        return { ...row, parameter_format: t.parameter_format ?? null, sub_category: t.sub_category ?? null, message_send_ttl_seconds: t.message_send_ttl_seconds ?? null };
+    });
+    if (formatRows.every((r) => r.parameter_format === null && r.sub_category === null && r.message_send_ttl_seconds === null)) return;
+    await db.insert("whatsapp_templates", formatRows, { upsert: "connection_id,name,language" }).catch((e) => {
+        if (!/parameter_format|sub_category|message_send_ttl|column/i.test(String(e?.message))) throw e;
+    });
 }
 
 export async function connectWhatsAppNumber(input: ConnectInput) {

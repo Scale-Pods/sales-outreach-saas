@@ -1,10 +1,11 @@
+import { fillVariables } from "@/lib/whatsapp/template-rules";
 import { z } from "zod";
 import { HttpError, handle } from "@/lib/platform/api";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { db, eq } from "@/lib/supabase/admin";
 import { stepValuesForLead } from "@/lib/whatsapp/ai-variables";
 import { loadAiSetup } from "@/lib/whatsapp/ai-reply";
-import { fillTemplate, isAiParam } from "@/lib/whatsapp/variables";
+import { isAiParam } from "@/lib/whatsapp/variables";
 
 /**
  * POST { template, language, params[], campaign_id?, lead_ids? } → how one step will read for up to
@@ -18,7 +19,7 @@ export const maxDuration = 60;
 const Body = z.object({
     template: z.string().min(1).max(512),
     language: z.string().max(15).default("en"),
-    params: z.array(z.string().max(1000)).max(10).default([]),
+    params: z.array(z.string().max(1000)).max(60).default([]),
     campaign_id: z.string().uuid().optional(),
     lead_ids: z.array(z.string().uuid()).max(3).optional(),
 });
@@ -54,7 +55,7 @@ export const POST = handle(async (req) => {
         previews.push({
             lead_id: lead.id,
             lead: [lead.first_name, lead.last_name].filter(Boolean).join(" ") || lead.company || "Lead",
-            ...(out.ok ? { values: out.values, text: fillTemplate(tpl.body_text, out.values) } : { error: out.error }),
+            ...(out.ok ? { values: out.values, text: fillVariables(tpl.body_text, out.values) } : { error: out.error }),
         });
     }
     return {

@@ -11,6 +11,8 @@ export const AI_PREFIX = "ai:";
 export const AI_VALUE_MAX = 250;
 export const EMPTY_DEFAULT_MARKER = "|default:";
 export const EMPTY_SKIP_MARKER = "|skip";
+/** A value the template doesn't need (a location's name, say), deliberately left empty. */
+export const OPTIONAL_BLANK = "|optional";
 
 export type EmptyBehavior =
     | { mode: "default"; value: string }
@@ -158,6 +160,7 @@ export function resolveParamValue(
     param: string | null | undefined,
     lead: LeadLike,
 ): { ok: true; value: string; usedDefault?: boolean } | { ok: false; reason: string } {
+    if (param === OPTIONAL_BLANK) return { ok: true, value: "" };
     const { source, onEmpty } = parseParamWithEmpty(param);
     if (source.kind === "ai") return { ok: true, value: "" };
 
@@ -191,7 +194,7 @@ export function checkMissingVariableCoverage(
         const params = step.whatsapp_params ?? [];
         params.forEach((param, idx) => {
             const { source, onEmpty } = parseParamWithEmpty(param);
-            if (source.kind === "ai") return;
+            if (source.kind === "ai" || param === OPTIONAL_BLANK) return;
             const fieldMatch = /\{\{\s*([^{}]+?)\s*\}\}/.exec(source.template.trim());
             const label = fieldMatch ? fieldMatch[1].replace(/_/g, " ") : `variable {{${idx + 1}}}`;
             let missing = 0;

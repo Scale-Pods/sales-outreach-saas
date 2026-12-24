@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 const Body = z.object({
     to: z.string().min(6).max(32),
     text: z.string().min(1).max(4096).optional(),
-    template: z.object({ name: z.string().min(1), language: z.string().optional(), bodyParams: z.array(z.string()).max(10).optional() }).optional(),
+    template: z.object({ name: z.string().min(1), language: z.string().optional(), bodyParams: z.array(z.string().max(2000)).max(60).optional() }).optional(),
     leadId: z.string().uuid().optional(),
 });
 

@@ -6,7 +6,8 @@ import { Badge, Button, Callout, Card, EmptyState, Field, Input, Select, Tabs, T
 import { WaPreview } from "@/components/whatsapp/wa-preview";
 import { StepPreview } from "@/components/whatsapp/variable-picker";
 import { buildPreviewFromTemplate, parseTemplateComponents, type RawMetaComponent } from "@/lib/whatsapp/template-components";
-import { aiParam, encodeParamWithEmpty, parseParamWithEmpty, type EmptyBehavior, type LeadLike } from "@/lib/whatsapp/variables";
+import { OPTIONAL_BLANK, aiParam, encodeParamWithEmpty, parseParamWithEmpty, type EmptyBehavior, type LeadLike } from "@/lib/whatsapp/variables";
+import { rowSlots, type Slot } from "@/lib/whatsapp/meta-template";
 import { dataColumns, leadName, leadOutcome, stepCoverage, type DataColumn } from "@/lib/whatsapp/campaign-data";
 
 /**
@@ -34,7 +35,7 @@ export type EditorDraft = {
     hasProgress?: boolean;
     pausedForEdit?: boolean;
 };
-export type EditorTemplate = { name: string; language: string; status: string; category?: string | null; body_text?: string | null; header_format?: string | null; components?: RawMetaComponent[] | null; connection_id?: string | null };
+export type EditorTemplate = { name: string; language: string; status: string; category?: string | null; body_text?: string | null; header_format?: string | null; components?: RawMetaComponent[] | null; parameter_format?: string | null; variable_bindings?: Record<string, string> | null; connection_id?: string | null };
 type Number = { id: string; display_phone_number: string | null; phone_number_id: string; status: string; is_default?: boolean };
 type SampleLead = LeadLike & { id: string; phone_e164?: string | null };
 type Sample = { scope: "campaign" | "list" | "workspace"; total: number; leads: SampleLead[]; labels: Record<string, string> };
@@ -47,10 +48,6 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
     return json as T;
 }
 
-const placeholderCount = (body?: string | null) => {
-    const nums = [...String(body || "").matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1]));
-    return nums.length ? Math.max(...nums) : 0;
-};
 const newStep = (first: boolean): EditorStep => ({ template: "", language: "en", params: [], delay_days: first ? 0 : 2, delay_hours: 0 });
 const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0);
 
@@ -73,8 +70,13 @@ function encode(source: Source, onEmpty: EmptyBehavior): string {
     return source.kind === "text" ? base : encodeParamWithEmpty(base, onEmpty);
 }
 
-/** A sensible first mapping for {{n}} from the columns the leads actually have. */
-function defaultParam(index: number, cols: DataColumn[]): string {
+/** A sensible first mapping: the column chosen in the template editor, else a likely one from the leads. */
+function defaultParam(slot: Slot, index: number, cols: DataColumn[], bindings?: Record<string, string> | null): string {
+    const bound = bindings?.[slot.key];
+    if (bound) return encodeParamWithEmpty(`{{${bound}}}`, { mode: "skip" });
+    if (slot.optional) return OPTIONAL_BLANK;
+    // links, codes, places and dates are never guessed
+    if (slot.kind !== "body") return "";
     const filled = cols.filter((c) => c.filled > 0);
     const prefer = index === 0 ? ["first_name", "full_name"] : index === 1 ? ["company"] : [];
     const pick = prefer.map((k) => filled.find((c) => c.key === k)).find(Boolean) ?? filled[index] ?? null;
@@ -123,18 +125,24 @@ export function CampaignEditor({ draft, templates, onClose, onSaved }: { draft: 
     const sendingId = d.connection_id || numbers.find((n) => n.is_default)?.id || numbers[0]?.id || null;
     // templates live on one number's account, so the campaign only offers its number's templates
     const usable = useMemo(
-        () => templates.filter((t) => t.status !== "REJECTED" && t.status !== "DISABLED" && (numbers.length < 2 || !t.connection_id || t.connection_id === sendingId)),
+        () => templates.filter((t) => t.status !== "REJECTED" && t.status !== "DISABLED" && String(t.category || "").toUpperCase() !== "AUTHENTICATION" && (numbers.length < 2 || !t.connection_id || t.connection_id === sendingId)),
         [templates, numbers.length, sendingId],
     );
     const step = d.steps[Math.min(stepIdx, d.steps.length - 1)];
-    const tpl = templates.find((t) => t.name === step?.template) ?? null;
+    // the same name can exist in several languages, so a step's template is its name and language
+    const matches = (t: EditorTemplate, name?: string, language?: string) => t.name === name && (t.language || "en") === (language || "en");
+    const tpl = usable.find((t) => matches(t, step?.template, step?.language)) ?? templates.find((t) => matches(t, step?.template, step?.language)) ?? null;
+    const slots = useMemo(() => rowSlots(tpl), [tpl]);
     const coverage = useMemo(() => (step ? stepCoverage(step.params, leads) : null), [step, leads]);
 
-    const pickTemplate = (i: number, name: string) => {
-        const t = templates.find((x) => x.name === name);
-        const n = placeholderCount(t?.body_text);
+    const pickTemplate = (i: number, key: string) => {
+        const [name, language] = key.split("|");
+        const t = usable.find((x) => matches(x, name, language));
+        const slots = rowSlots(t);
         const prev = d.steps[i].params;
-        setStep(i, { template: name, language: t?.language || "en", params: Array.from({ length: n }, (_, k) => prev[k] ?? defaultParam(k, cols)) });
+        // values carry over only where the old and new template ask for the same kind of thing
+        const before = rowSlots(templates.find((x) => matches(x, d.steps[i].template, d.steps[i].language)));
+        setStep(i, { template: name, language: language || "en", params: slots.map((s, k) => (before[k]?.kind === s.kind && prev[k] ? prev[k] : defaultParam(s, k, cols, t?.variable_bindings))) });
     };
 
     const problems = useMemo(() => {
@@ -142,17 +150,19 @@ export function CampaignEditor({ draft, templates, onClose, onSaved }: { draft: 
         if (!d.name.trim()) out.push("Give the campaign a name.");
         d.steps.forEach((s, i) => {
             if (!s.template) out.push(`Step ${i + 1}: choose a template.`);
+            const slots = rowSlots(templates.find((t) => matches(t, s.template, s.language)));
             s.params.forEach((p, k) => {
-                if (!p || !String(p).trim()) out.push(`Step ${i + 1}: choose what fills {{${k + 1}}}.`);
+                const what = slots[k]?.label ?? `{{${k + 1}}}`;
+                if (!p || !String(p).trim()) out.push(`Step ${i + 1}: choose what fills ${what}.`);
                 const { source, onEmpty } = parseParamWithEmpty(p);
-                if (source.kind === "ai" && !source.instruction.trim()) out.push(`Step ${i + 1}: tell the AI what to write for {{${k + 1}}}.`);
-                if (onEmpty.mode === "default" && !onEmpty.value.trim()) out.push(`Step ${i + 1}: type the default text for {{${k + 1}}}.`);
+                if (source.kind === "ai" && !source.instruction.trim()) out.push(`Step ${i + 1}: tell the AI what to write for ${what}.`);
+                if (onEmpty.mode === "default" && !onEmpty.value.trim()) out.push(`Step ${i + 1}: type the default text for ${what}.`);
             });
         });
         if (!d.send_days.length) out.push("Pick at least one sending day.");
         if (d.send_window_start >= d.send_window_end) out.push("Sending hours must start before they end.");
         return out;
-    }, [d]);
+    }, [d, templates]);
 
     const save = async (andResume = false) => {
         if (problems.length) return toast("Fix this first", { description: problems[0], tone: "error" });
@@ -325,11 +335,11 @@ export function CampaignEditor({ draft, templates, onClose, onSaved }: { draft: 
                                 )}
                                 <Field label="Template" hint="Only approved templates can start a WhatsApp conversation. A template still in review can be picked; the step waits until Meta approves it.">
                                     <Select
-                                        value={step.template}
+                                        value={step.template ? `${step.template}|${step.language || "en"}` : ""}
                                         onChange={(e) => pickTemplate(stepIdx, e.target.value)}
                                         options={[
                                             { value: "", label: usable.length ? "Choose a template" : "No templates yet (WhatsApp settings → Templates)" },
-                                            ...usable.map((x) => ({ value: x.name, label: x.name, hint: [x.status === "APPROVED" ? "Approved" : x.status.toLowerCase(), x.category?.toLowerCase(), placeholderCount(x.body_text) ? `${placeholderCount(x.body_text)} variables` : "no variables"].filter(Boolean).join(" · ") })),
+                                            ...usable.map((x) => ({ value: `${x.name}|${x.language || "en"}`, label: usable.filter((y) => y.name === x.name).length > 1 ? `${x.name} (${x.language})` : x.name, hint: [x.status === "APPROVED" ? "Approved" : x.status.toLowerCase(), x.category?.toLowerCase(), rowSlots(x).length ? `${rowSlots(x).length} variable${rowSlots(x).length === 1 ? "" : "s"}` : "no variables"].filter(Boolean).join(" · ") })),
                                         ]}
                                     />
                                 </Field>
@@ -345,7 +355,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved }: { draft: 
                                         {step.params.map((p, k) => (
                                             <VariableRow
                                                 key={`${step.template}-${k}`}
-                                                index={k}
+                                                slot={slots[k] ?? { key: `body:${k + 1}`, kind: "body", label: `{{${k + 1}}}` }}
                                                 value={p}
                                                 cols={cols}
                                                 total={leads.length}
@@ -370,7 +380,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved }: { draft: 
 
                     {step && (
                         <div className="lg:col-span-2 2xl:col-span-1">
-                            <LeadPreview leads={leads} params={step.params} tpl={tpl} />
+                            <LeadPreview leads={leads} params={step.params} tpl={tpl} slots={slots} />
                         </div>
                     )}
                 </div>
@@ -384,6 +394,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved }: { draft: 
                     sample={sample}
                     cols={cols}
                     steps={d.steps}
+                    labels={slots.map((s) => s.label)}
                     stepIdx={stepIdx}
                     onStep={setStepIdx}
                     canAdd={Boolean(d.id) && audience !== "campaign" && d.status !== "completed"}
@@ -457,21 +468,24 @@ function Summary({ label, value, tone }: { label: string; value: string; tone?: 
     );
 }
 
-/** One {{n}}: where its value comes from, what happens when a lead has none, and how many leads have it. */
-function VariableRow({ index, value, cols, total, coverage, onChange }: { index: number; value: string; cols: DataColumn[]; total: number; coverage: { filled: number; usedDefault: number; missing: number; ai: boolean } | null; onChange: (v: string) => void }) {
-    const parsed = sourceOf(value);
+/** One value the template needs: where it comes from, what happens when a lead has none, and how many leads have it. */
+function VariableRow({ slot, value, cols, total, coverage, onChange }: { slot: Slot; value: string; cols: DataColumn[]; total: number; coverage: { filled: number; usedDefault: number; missing: number; ai: boolean } | null; onChange: (v: string) => void }) {
+    const blank = value === OPTIONAL_BLANK;
+    const parsed = sourceOf(blank ? "" : value);
     const onEmpty = parsed.onEmpty;
     // "Fixed text" picked but nothing typed yet: keep showing the text box
     const [typing, setTyping] = useState(false);
     const source: Source = parsed.source.kind === "none" && typing ? { kind: "text", text: "" } : parsed.source;
-    const pickValue = source.kind === "column" ? `col:${source.key}` : source.kind;
+    const pickValue = source.kind === "column" ? `col:${source.key}` : blank && !typing ? "blank" : source.kind;
     const known = source.kind !== "column" || cols.some((c) => c.key === source.key);
     const options = [
         ...cols.map((c) => ({ value: `col:${c.key}`, label: c.label, hint: c.filled ? `${c.filled}/${total} leads${c.sample ? ` · e.g. ${c.sample}` : ""}` : "Not in your data" })),
         ...(known ? [] : [{ value: pickValue, label: (source as { key: string }).key, hint: "Not in these leads" }]),
         { value: "text", label: "Fixed text", hint: "the same words for everyone" },
-        { value: "ai", label: "AI writes it", hint: "a line written for each lead" },
-        ...(source.kind === "none" ? [{ value: "none", label: "Choose…" }] : []),
+        // the AI writes message text; it never makes up links, codes, places or dates
+        ...(slot.kind === "body" ? [{ value: "ai", label: "AI writes it", hint: "a line written for each lead" }] : []),
+        ...(slot.optional ? [{ value: "blank", label: "Leave empty" }] : []),
+        ...(source.kind === "none" && pickValue === "none" ? [{ value: "none", label: "Choose…" }] : []),
     ];
     const onPick = (v: string) => {
         const empty: EmptyBehavior = onEmpty.mode === "unset" ? { mode: "skip" } : onEmpty;
@@ -479,22 +493,26 @@ function VariableRow({ index, value, cols, total, coverage, onChange }: { index:
         if (v.startsWith("col:")) onChange(encode({ kind: "column", key: v.slice(4) }, empty));
         else if (v === "text") onChange("");
         else if (v === "ai") onChange(encode({ kind: "ai", instruction: "" }, empty));
+        else if (v === "blank") onChange(OPTIONAL_BLANK);
     };
     const setEmpty = (e: EmptyBehavior) => onChange(encode(source, e));
     const filledPct = coverage && total ? pct(coverage.filled, total) : 0;
     return (
         <div className="glass-inset space-y-2.5 rounded-xl p-3">
-            <div className="grid gap-2 sm:grid-cols-[64px_minmax(0,1fr)] sm:items-center">
-                <span className="font-mono text-[13px] font-semibold text-fg">{`{{${index + 1}}}`}</span>
-                <Select value={pickValue} onChange={(e) => onPick(e.target.value)} options={options} aria-label={`What fills {{${index + 1}}}`} />
+            <div className="space-y-1.5">
+                <p className="break-words text-[13px] font-semibold text-fg">
+                    <span className={slot.kind === "body" ? "font-mono" : undefined}>{slot.label}</span>
+                    {slot.optional && <span className="font-normal text-fg-3"> · optional</span>}
+                </p>
+                <Select value={pickValue} onChange={(e) => onPick(e.target.value)} options={options} aria-label={`What fills ${slot.label}`} />
             </div>
             {source.kind === "text" && (
-                <div className="sm:pl-[72px]">
-                    <Input value={source.text} maxLength={250} placeholder="e.g. ScalePods. Fields work too: {{company}}" onChange={(e) => onChange(e.target.value)} autoFocus={typing && !source.text} />
+                <div>
+                    <Input value={source.text} maxLength={250} placeholder={slot.sample ? `e.g. ${slot.sample}` : slot.kind === "expiry" ? "e.g. 2027-01-31T18:00+05:30" : "e.g. ScalePods. Fields work too: {{company}}"} onChange={(e) => onChange(e.target.value)} autoFocus={typing && !source.text} />
                 </div>
             )}
             {source.kind === "ai" && (
-                <div className="sm:pl-[72px]">
+                <div>
                     <Textarea rows={2} value={source.instruction} maxLength={500} placeholder="e.g. One line on why we fit their company, from their industry" onChange={(e) => onChange(encode({ kind: "ai", instruction: e.target.value }, onEmpty))} />
                 </div>
             )}
@@ -525,7 +543,7 @@ function VariableRow({ index, value, cols, total, coverage, onChange }: { index:
                 </div>
             )}
             {source.kind === "column" && coverage && total > 0 && (
-                <div className="sm:pl-[72px]">
+                <div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ background: "var(--line)" }}>
                         <div className="h-full rounded-full" style={{ width: `${filledPct}%`, background: filledPct === 100 ? ACCENT : "#f59e0b" }} />
                     </div>
@@ -541,14 +559,15 @@ function VariableRow({ index, value, cols, total, coverage, onChange }: { index:
 }
 
 /** The message as one lead will get it, stepping through the real leads. */
-function LeadPreview({ leads, params, tpl }: { leads: SampleLead[]; params: string[]; tpl: EditorTemplate | null }) {
+function LeadPreview({ leads, params, tpl, slots }: { leads: SampleLead[]; params: string[]; tpl: EditorTemplate | null; slots: Slot[] }) {
     const [i, setI] = useState(0);
     const [onlySkipped, setOnlySkipped] = useState(false);
     const list = useMemo(() => (onlySkipped ? leads.filter((l) => !leadOutcome(params, l).sends) : leads), [leads, params, onlySkipped]);
     const idx = Math.min(i, Math.max(0, list.length - 1));
     const lead = list[idx];
     const outcome = lead ? leadOutcome(params, lead) : null;
-    const values = outcome ? outcome.cells.map((c, k) => (c.state === "ai" ? `✦ AI line for {{${k + 1}}}` : c.value || `{{${k + 1}}}`)) : params.map((_, k) => `{{${k + 1}}}`);
+    const name = (k: number) => slots[k]?.label ?? `{{${k + 1}}}`;
+    const values = outcome ? outcome.cells.map((c, k) => (c.state === "ai" ? `✦ AI line for ${name(k)}` : c.value || name(k))) : params.map((_, k) => name(k));
     const parsed = tpl ? parseTemplateComponents(tpl.components, { body_text: tpl.body_text, header_format: tpl.header_format }) : null;
     return (
         <Card className="2xl:sticky 2xl:top-4">
@@ -599,6 +618,7 @@ function LeadsTab({
     sample,
     cols,
     steps,
+    labels,
     stepIdx,
     onStep,
     canAdd,
@@ -612,6 +632,8 @@ function LeadsTab({
     sample: Sample | null;
     cols: DataColumn[];
     steps: EditorStep[];
+    /** what the chosen step's values are called */
+    labels: string[];
     stepIdx: number;
     onStep: (i: number) => void;
     canAdd: boolean;
@@ -736,7 +758,7 @@ function LeadsTab({
                                     </div>
                                     {out.cells.map((c, k) => (
                                         <p key={k} className="text-[12px]">
-                                            <span className="font-mono text-fg-3">{`{{${k + 1}}}`}</span> <CellText c={c} />
+                                            <span className="font-mono text-fg-3">{labels[k] ?? `{{${k + 1}}}`}</span> <CellText c={c} />
                                         </p>
                                     ))}
                                 </div>
@@ -749,7 +771,7 @@ function LeadsTab({
                                     <tr className="text-[11.5px] text-fg-3">
                                         <th className="px-2 py-2 font-medium">Lead</th>
                                         {step.params.map((_, k) => (
-                                            <th key={k} className="px-2 py-2 font-mono font-medium">{`{{${k + 1}}}`}</th>
+                                            <th key={k} className="px-2 py-2 font-mono font-medium">{labels[k] ?? `{{${k + 1}}}`}</th>
                                         ))}
                                         <th className="px-2 py-2 font-medium">Result</th>
                                     </tr>
