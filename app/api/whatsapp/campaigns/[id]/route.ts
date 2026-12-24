@@ -3,6 +3,7 @@ import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { CampaignInput, connectionPatch, ownCampaign, replaceSteps, saveCampaignNumber, templateProblems, validTimezone } from "@/lib/whatsapp/campaign-admin";
+import { checkMissingVariableCoverage } from "@/lib/whatsapp/variables";
 
 /**
  *   PATCH { status: "active" | "paused" }  → launch, pause or resume (launch checks the templates are approved)
@@ -23,16 +24,27 @@ export const PATCH = handle(async (req, ctx) => {
     const st = StatusBody.safeParse(body);
     if (st.success) {
         if (camp.status === "completed") throw new HttpError(409, "This campaign has finished.");
+        let warnings: string[] = [];
         if (st.data.status === "active") {
-            const steps = await db.get<any[]>(`campaign_steps?campaign_id=${eq(id)}&select=whatsapp_template,whatsapp_language`);
+            const steps = await db.get<any[]>(`campaign_steps?campaign_id=${eq(id)}&select=step_order,whatsapp_template,whatsapp_language,whatsapp_params`);
             if (!steps.length) throw new HttpError(409, "Add at least one step first.");
             const problems = await templateProblems(s.workspaceId, steps, camp.whatsapp_connection_id ?? null);
             if (problems.length) throw new HttpError(409, `Can't start yet: ${problems.join(" ")}`);
-            const enrolled = await db.count(`campaign_leads?campaign_id=${eq(id)}`);
-            if (!enrolled) throw new HttpError(409, "Add leads with a WhatsApp number first.");
+            const enrolled = await db.get<{ lead_id: string }[]>(`campaign_leads?campaign_id=${eq(id)}&select=lead_id&limit=1000`);
+            if (!enrolled.length) throw new HttpError(409, "Add leads with a WhatsApp number first.");
+            const leadRows = await db
+                .get<any[]>(
+                    `leads?workspace_id=${eq(s.workspaceId)}&id=in.(${[...new Set(enrolled.map((e) => e.lead_id))].slice(0, 200).map(encodeURIComponent).join(",")})&select=first_name,last_name,company,job_title,email,custom_fields`,
+                )
+                .catch(() => []);
+            const coverage = checkMissingVariableCoverage(steps, leadRows);
+            if (coverage.blocking.length) {
+                throw new HttpError(409, `Can't start yet: ${coverage.blocking.join(" ")}`);
+            }
+            warnings = coverage.warnings;
         }
         const [updated] = await db.update<any[]>(`campaigns?id=${eq(id)}`, { status: st.data.status, updated_at: now });
-        return { campaign: updated };
+        return { campaign: updated, warnings };
     }
 
     if (camp.status === "active") throw new HttpError(409, "Pause the campaign before editing it.");

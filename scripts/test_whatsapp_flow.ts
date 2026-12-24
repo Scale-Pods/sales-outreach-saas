@@ -455,8 +455,7 @@ async function main() {
     ok(p2.sent === 0, "nothing goes out before the next step is due");
     en.next_send_at = new Date(Date.now() - 1000).toISOString();
     const p3 = await runWhatsAppCampaignPass();
-    const call2 = metaCalls.filter((c) => c.path === "PHONE_1/messages").at(-1);
-    ok(p3.sent === 1 && call2?.body.template.name === "sales_follow_up_v1" && call2.body.template.components[0].parameters[1].text === "there", "step 2 goes out; an empty merge value never reaches Meta empty");
+    ok(p3.failed === 1 && en.status === "failed" && /empty value/i.test(String(en.last_error || "")), "step 2 skips with a plain reason instead of sending a hidden 'there' word");
     ok(en.next_send_at === null, "after the last step nothing more is due");
     const p4 = await runWhatsAppCampaignPass();
     ok(p4.completed === 1 && T("campaigns").find((c) => c.id === "wa-camp")?.status === "completed", "the campaign completes when every lead is done");
@@ -465,7 +464,7 @@ async function main() {
     ok(p5.skipped.includes("wa-closed:outside_window"), "nothing is sent outside a campaign's hours");
     ok(!inSendWindow({ timezone: "UTC", send_days: ["mon"], send_window_start: "09:00", send_window_end: "18:00" }, new Date("2026-12-20T10:00:00Z")), "Sunday is outside a Monday-only window");
     ok(dailyLimitForTier("TIER_1K") === 1000 && dailyLimitForTier("TIER_250") === 250 && dailyLimitForTier(null) === 250, "daily limits follow Meta's messaging tier");
-    ok(renderParam("Hi {{ first_name }}\n", { first_name: "Asha" }) === "Hi Asha" && renderParam("{{company}}", {}) === "there", "merge tags fill from the lead and are never blank");
+    ok(renderParam("Hi {{ first_name }}\n", { first_name: "Asha" }) === "Hi Asha" && renderParam("{{company}}", {}) === "" && renderParam("{{company}}|default:Acme", {}) === "Acme", "merge tags fill from the lead, never inject 'there', and honor explicit defaults");
     T("campaigns").push({ id: "email-camp", workspace_id: WS, name: "Email one", status: "active" });
     ok(!(await runWhatsAppCampaignPass()).skipped.some((x) => x.startsWith("email-camp")), "email campaigns are left to the email engine");
 

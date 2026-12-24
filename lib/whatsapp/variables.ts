@@ -9,12 +9,50 @@
  */
 export const AI_PREFIX = "ai:";
 export const AI_VALUE_MAX = 250;
+export const EMPTY_DEFAULT_MARKER = "|default:";
+export const EMPTY_SKIP_MARKER = "|skip";
+
+export type EmptyBehavior =
+    | { mode: "default"; value: string }
+    | { mode: "skip" }
+    | { mode: "unset" };
 
 export type ParamSource = { kind: "ai"; instruction: string } | { kind: "text"; template: string };
 
+/** Splits an encoded step parameter into its value source and explicit "If empty" behavior. */
+export function parseParamWithEmpty(p: string | null | undefined): { source: ParamSource; onEmpty: EmptyBehavior } {
+    let s = String(p ?? "");
+    let onEmpty: EmptyBehavior = { mode: "unset" };
+
+    const defaultIdx = s.lastIndexOf(EMPTY_DEFAULT_MARKER);
+    if (defaultIdx >= 0) {
+        onEmpty = { mode: "default", value: s.slice(defaultIdx + EMPTY_DEFAULT_MARKER.length) };
+        s = s.slice(0, defaultIdx);
+    } else if (s.endsWith(EMPTY_SKIP_MARKER)) {
+        onEmpty = { mode: "skip" };
+        s = s.slice(0, -EMPTY_SKIP_MARKER.length);
+    }
+
+    const source: ParamSource = s.toLowerCase().startsWith(AI_PREFIX)
+        ? { kind: "ai", instruction: s.slice(AI_PREFIX.length).trim() }
+        : { kind: "text", template: s };
+    return { source, onEmpty };
+}
+
+/** Encodes a step parameter together with its explicit "If empty" choice. */
+export function encodeParamWithEmpty(base: string, onEmpty: EmptyBehavior): string {
+    const cleanBase = String(base ?? "")
+        .replace(/\|default:[\s\S]*$/, "")
+        .replace(/\|skip$/, "");
+    if (onEmpty.mode === "skip") return `${cleanBase}${EMPTY_SKIP_MARKER}`;
+    if (onEmpty.mode === "default" && onEmpty.value.trim()) {
+        return `${cleanBase}${EMPTY_DEFAULT_MARKER}${onEmpty.value.trim()}`;
+    }
+    return cleanBase;
+}
+
 export function parseParam(p: string | null | undefined): ParamSource {
-    const s = String(p ?? "");
-    return s.toLowerCase().startsWith(AI_PREFIX) ? { kind: "ai", instruction: s.slice(AI_PREFIX.length).trim() } : { kind: "text", template: s };
+    return parseParamWithEmpty(p).source;
 }
 export const aiParam = (instruction: string) => `${AI_PREFIX}${instruction.trim()}`;
 export const isAiParam = (p: string | null | undefined) => parseParam(p).kind === "ai";
@@ -89,6 +127,68 @@ export function leadValue(lead: LeadLike, key: string): string {
 /** Fills {{field}} tags in fixed text from the lead. Unknown fields become "". */
 export function renderText(template: string, lead: LeadLike): string {
     return String(template ?? "").replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_m, key: string) => leadValue(lead, key));
+}
+
+/**
+ * Resolves a non-AI step parameter for one lead WITHOUT any hidden "there" fallback.
+ * - If non-empty: returns { ok: true, value }.
+ * - If empty and default is set: returns { ok: true, value: default, usedDefault: true }.
+ * - If empty and skip or unset: returns { ok: false, reason }.
+ */
+export function resolveParamValue(
+    param: string | null | undefined,
+    lead: LeadLike,
+): { ok: true; value: string; usedDefault?: boolean } | { ok: false; reason: string } {
+    const { source, onEmpty } = parseParamWithEmpty(param);
+    if (source.kind === "ai") return { ok: true, value: "" };
+
+    const rendered = cleanValue(renderText(source.template, lead));
+    if (rendered) return { ok: true, value: rendered };
+
+    if (onEmpty.mode === "default" && cleanValue(onEmpty.value)) {
+        return { ok: true, value: cleanValue(onEmpty.value), usedDefault: true };
+    }
+    const labelMatch = /\{\{\s*([^{}]+?)\s*\}\}/.exec(source.template.trim());
+    const fieldName = labelMatch ? labelMatch[1].replace(/_/g, " ") : "required variable";
+    if (onEmpty.mode === "skip") {
+        return { ok: false, reason: `Skipped: no ${fieldName}` };
+    }
+    return { ok: false, reason: `Skipped: empty value for ${fieldName} (no default set)` };
+}
+
+/**
+ * Checks enrolled leads against every step variable before starting/resuming a campaign.
+ * Returns warnings (empty for some leads) and blocking errors (empty for ALL leads with no default).
+ */
+export function checkMissingVariableCoverage(
+    steps: { step_order: number; whatsapp_params?: string[] | null }[],
+    leads: LeadLike[],
+): { warnings: string[]; blocking: string[] } {
+    const warnings: string[] = [];
+    const blocking: string[] = [];
+    if (!leads.length) return { warnings, blocking };
+
+    for (const step of steps) {
+        const params = step.whatsapp_params ?? [];
+        params.forEach((param, idx) => {
+            const { source, onEmpty } = parseParamWithEmpty(param);
+            if (source.kind === "ai") return;
+            const fieldMatch = /\{\{\s*([^{}]+?)\s*\}\}/.exec(source.template.trim());
+            const label = fieldMatch ? fieldMatch[1].replace(/_/g, " ") : `variable {{${idx + 1}}}`;
+            let missing = 0;
+            for (const lead of leads) {
+                if (!cleanValue(renderText(source.template, lead))) missing++;
+            }
+            if (missing === 0) return;
+            const msg = `${missing} of ${leads.length} lead${leads.length === 1 ? "" : "s"} have no ${label} (Step ${step.step_order} {{${idx + 1}}}).`;
+            if (missing === leads.length && onEmpty.mode === "unset") {
+                blocking.push(`${msg} Choose a default value or "skip this lead".`);
+            } else if (onEmpty.mode !== "default") {
+                warnings.push(msg);
+            }
+        });
+    }
+    return { warnings, blocking };
 }
 
 /** The lead's data the AI may use, without the phone number. */

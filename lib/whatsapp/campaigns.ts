@@ -10,7 +10,8 @@
  * so two ticks can't send it twice, and leaves replies, opt-outs and stop-on-reply to the webhook,
  * which already sets those enrolments to replied or unsubscribed.
  */
-import { cleanValue, isAiParam, renderText } from "./variables";
+import { isAiParam, resolveParamValue } from "./variables";
+import { nextPhoneToTry, shouldTryNextPhone, type AlternatePhone } from "./multi-phone";
 import { stepValuesForLead } from "./ai-variables";
 import { loadAiSetup } from "./ai-reply";
 import { db, eq } from "@/lib/supabase/admin";
@@ -21,14 +22,14 @@ import { activeHolds } from "./holds";
 
 /** Automatic retries per step for failures Meta says can pass (rate limits, outages…). */
 export const MAX_AUTO_RETRIES = 3;
-const NEW_COLUMNS = ["retry_count", "failure_code", "failure_category"];
+const NEW_COLUMNS = ["retry_count", "failure_code", "failure_category", "tried_phones", "delivered_phone"];
 
 /** Updates an enrolment; before the failure-handling migration runs, the new columns are left out. */
 export async function updateEnrolment(filter: string, patch: Record<string, unknown>) {
     try {
         return await db.update<{ id: string }[]>(`campaign_leads?${filter}`, patch);
     } catch (e: any) {
-        if (!/retry_count|failure_code|failure_category/.test(String(e?.message))) throw e;
+        if (!/retry_count|failure_code|failure_category|tried_phones|delivered_phone/.test(String(e?.message))) throw e;
         const rest = Object.fromEntries(Object.entries(patch).filter(([k]) => !NEW_COLUMNS.includes(k)));
         return db.update<{ id: string }[]>(`campaign_leads?${filter}`, rest);
     }
@@ -84,15 +85,17 @@ type LeadRow = {
     job_title: string | null;
     email: string | null;
     phone_e164: string | null;
+    phone_numbers?: Array<AlternatePhone | string> | null;
     whatsapp_status?: string | null;
     custom_fields: Record<string, unknown> | null;
 };
 
 export const MERGE_FIELDS = ["first_name", "last_name", "full_name", "company", "job_title", "email"] as const;
 
-/** Fills {{first_name}}-style tags (and upload columns, by any name) from the lead. Never blank for Meta. */
+/** Fills {{first_name}}-style tags (and upload columns, by any name) from the lead without a hidden "there" word. */
 export function renderParam(template: string, lead: Partial<LeadRow>): string {
-    return cleanValue(renderText(template, lead)) || "there";
+    const res = resolveParamValue(template, lead);
+    return res.ok ? res.value : "";
 }
 
 const DAY = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -194,7 +197,7 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
         if (!steps.length) continue;
 
         const nowIso = new Date().toISOString();
-        const due = await db.get<{ id: string; lead_id: string; status: string; current_step_order: number; retry_count?: number | null }[]>(
+        const due = await db.get<{ id: string; lead_id: string; status: string; current_step_order: number; retry_count?: number | null; tried_phones?: string[] | null }[]>(
             `campaign_leads?campaign_id=${eq(campaign.id)}&status=in.(pending,sent)&next_send_at=lte.${encodeURIComponent(nowIso)}&select=*&order=next_send_at.asc&limit=${Math.min(100, budget, left)}`,
         );
         if (!due.length) {
@@ -271,12 +274,37 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                     continue;
                 }
                 bodyParams = vals.values;
-            } else bodyParams = stepParams.map((p) => renderParam(p, lead));
+            } else {
+                bodyParams = [];
+                let skipReason: string | null = null;
+                for (const p of stepParams) {
+                    const resolved = resolveParamValue(p, lead);
+                    if (!resolved.ok) {
+                        skipReason = resolved.reason;
+                        break;
+                    }
+                    bodyParams.push(resolved.value);
+                }
+                if (skipReason) {
+                    await updateEnrolment(`id=${eq(en.id)}`, {
+                        status: "failed",
+                        next_send_at: null,
+                        failure_category: "missing_field",
+                        last_error: skipReason,
+                        updated_at: now,
+                    });
+                    result.failed++;
+                    continue;
+                }
+            }
+
+            const triedPhones = Array.isArray(en.tried_phones) ? en.tried_phones : [];
+            const targetPhone = nextPhoneToTry(lead, triedPhones) || lead.phone_e164;
 
             const res = await sendWhatsApp({
                 workspaceId: campaign.workspace_id,
                 connectionId: number?.id ?? null,
-                to: lead.phone_e164,
+                to: targetPhone,
                 template: {
                     name: step.whatsapp_template,
                     language: step.whatsapp_language || "en",
@@ -303,6 +331,7 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                     retry_count: 0,
                     current_step_order: step.step_order + 1,
                     next_send_at: next ? nextAt(next) : null,
+                    delivered_phone: targetPhone,
                     updated_at: now,
                 });
             } else if (res.code === "opted_out") {
@@ -315,6 +344,21 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                 break;
             } else {
                 const info = describeFailure(res.metaCode ?? null, res.error);
+                if (shouldTryNextPhone(info.category)) {
+                    const updatedTried = triedPhones.includes(targetPhone) ? triedPhones : [...triedPhones, targetPhone];
+                    const nextPhone = nextPhoneToTry(lead, updatedTried);
+                    if (nextPhone) {
+                        await updateEnrolment(`id=${eq(en.id)}`, {
+                            status: en.status,
+                            next_send_at: now,
+                            tried_phones: updatedTried,
+                            last_error: `${targetPhone}: ${info.reason} Trying next number (${nextPhone}).`,
+                            updated_at: now,
+                        }).catch(() => undefined);
+                        result.retrying = (result.retrying ?? 0) + 1;
+                        continue;
+                    }
+                }
                 if (CAMPAIGN_WIDE.has(info.category)) {
                     // a problem with the number, billing or the template would fail every lead the same way:
                     // keep this lead's place, pause the campaign and say why
