@@ -2,6 +2,7 @@ import { z } from "zod";
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
+import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { activeConnectionWithToken } from "@/lib/whatsapp/connections";
 import { editBuiltTemplate, submitBuiltTemplate } from "@/lib/whatsapp/template-builder";
 import { saveTemplates } from "@/lib/whatsapp/connect";
@@ -51,6 +52,8 @@ export const GET = handle(async (req) => {
     const s = await requireWhatsAppAccess();
     const q = new URL(req.url).searchParams;
     if (q.get("refresh")) {
+        const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.templateRefresh, s.workspaceId, req);
+        if (limited) return limited;
         const { conn, token } = await connWithToken(s.workspaceId, q.get("connection_id"));
         const live = await fetchWabaTemplateStatuses({ wabaId: conn.waba_id, accessToken: token });
         await saveTemplates(s.workspaceId, conn.id, live.templates);
@@ -87,6 +90,8 @@ const Built = z.object({
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess({ admin: true });
+    const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.templateMutate, s.workspaceId, req);
+    if (limited) return limited;
     const body = await req.json().catch(() => null);
     // a workspace with several numbers says which one's account the template goes on; default otherwise
     const { conn, token } = await connWithToken(s.workspaceId, typeof body?.connection_id === "string" ? body.connection_id : null);

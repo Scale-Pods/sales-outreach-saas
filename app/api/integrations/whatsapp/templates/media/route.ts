@@ -1,5 +1,6 @@
 import { HttpError, handle } from "@/lib/platform/api";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
+import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { activeConnectionWithToken } from "@/lib/whatsapp/connections";
 import { MEDIA_RULES, finishMediaUpload, startMediaUpload, uploadHeaderMedia } from "@/lib/whatsapp/template-builder";
 
@@ -15,6 +16,8 @@ export const maxDuration = 120;
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess({ admin: true });
+    const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.templateMedia, s.workspaceId, req);
+    if (limited) return limited;
     if ((req.headers.get("content-type") || "").includes("application/json")) {
         const b = (await req.json().catch(() => ({}))) as { action?: string; format?: string; type?: string; size?: number; path?: string; filename?: string; connection_id?: string };
         if (b.action === "start") return startMediaUpload({ workspaceId: s.workspaceId, format: String(b.format), mime: String(b.type), size: Number(b.size) });

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
+import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { enrolLeads, ownCampaign } from "@/lib/whatsapp/campaign-admin";
 import { describeFailure } from "@/lib/whatsapp/failures";
 
@@ -90,6 +91,8 @@ const Body = z.union([
 
 export const POST = handle(async (req, ctx) => {
     const s = await requireWhatsAppAccess();
+    const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.campaignEnrol, s.workspaceId, req);
+    if (limited) return limited;
     const { id } = await ctx.params;
     const camp = await ownCampaign(s.workspaceId, id);
     if (camp.status === "completed") throw new HttpError(409, "This campaign has finished.");

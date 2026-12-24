@@ -9,6 +9,14 @@ import { describeFailure } from "@/lib/whatsapp/failures";
 import { failurePatch, updateEnrolment } from "@/lib/whatsapp/campaigns";
 import { defer } from "@/lib/whatsapp/defer";
 import { notifyWhatsAppReply } from "@/lib/whatsapp/notify";
+import {
+    MAX_WHATSAPP_WEBHOOK_BYTES,
+    canAdvanceMessageStatus,
+    isWebhookPayloadTooLarge,
+    lowerRankedStatuses,
+    verifyTokenMatches,
+} from "@/lib/whatsapp/webhook-guard";
+import { recordWhatsAppError } from "@/lib/whatsapp/error-tracking";
 
 /**
  * Meta WhatsApp webhook for numbers connected in the sales app.
@@ -24,18 +32,23 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
     const sp = new URL(req.url).searchParams;
     const { verifyToken } = metaConfig();
-    if (verifyToken && sp.get("hub.mode") === "subscribe" && sp.get("hub.verify_token") === verifyToken) {
+    if (sp.get("hub.mode") === "subscribe" && verifyTokenMatches(sp.get("hub.verify_token"), verifyToken)) {
         return new NextResponse(sp.get("hub.challenge") ?? "", { status: 200, headers: { "Content-Type": "text/plain" } });
     }
     return NextResponse.json({ error: "Verification failed" }, { status: 403 });
 }
 
 const STATUS_MAP: Record<string, string> = { sent: "sent", delivered: "delivered", read: "read", failed: "failed" };
-const STATUS_RANK: Record<string, number> = { queued: 0, sent: 1, delivered: 2, read: 3, replied: 4, failed: 5, unsubscribed: 5 };
 const ACTIVE_ENROLMENT = "status=in.(pending,queued,sent)";
 
 export async function POST(req: Request) {
+    if (isWebhookPayloadTooLarge(req.headers.get("content-length"), undefined, MAX_WHATSAPP_WEBHOOK_BYTES)) {
+        return NextResponse.json({ error: "Payload too large" }, { status: 413 });
+    }
     const raw = await req.text();
+    if (isWebhookPayloadTooLarge(null, Buffer.byteLength(raw, "utf8"), MAX_WHATSAPP_WEBHOOK_BYTES)) {
+        return NextResponse.json({ error: "Payload too large" }, { status: 413 });
+    }
     const { appSecret } = metaConfig();
     if (!verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), appSecret)) {
         return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
@@ -53,10 +66,16 @@ export async function POST(req: Request) {
                 else if (change?.field === "message_template_status_update") {
                     const wabaId = String(entry?.id || "");
                     const value = change.value ?? {};
-                    defer(() => handleTemplateStatus(wabaId, value).catch((e) => console.error("[webhooks/whatsapp] template status failed:", e?.message)));
+                    defer(() =>
+                        handleTemplateStatus(wabaId, value).catch((e) => {
+                            console.error("[webhooks/whatsapp] template status failed:", redactSecrets(e?.message));
+                            void recordWhatsAppError({ source: "worker", route: "/api/webhooks/whatsapp#template_status", error: e, metadata: { waba_id: wabaId } });
+                        }),
+                    );
                 }
             } catch (e: any) {
-                console.error("[webhooks/whatsapp] change failed:", e?.message || e);
+                console.error("[webhooks/whatsapp] change failed:", redactSecrets(e?.message || e));
+                void recordWhatsAppError({ source: "worker", route: "/api/webhooks/whatsapp#change", error: e, metadata: { field: change?.field ?? null } });
             }
         }
     }
@@ -77,11 +96,13 @@ async function handleMessagesChange(val: any) {
             `channel_messages?workspace_id=${eq(conn.workspace_id)}&channel=eq.whatsapp&provider_message_id=${eq(wamid)}&select=id,status,meta,campaign_lead_id,contact&limit=1`,
         );
         const row = rows[0];
-        if (!row || (STATUS_RANK[row.status] ?? 0) >= (STATUS_RANK[next] ?? 0)) continue;
+        if (!row || !canAdvanceMessageStatus(row.status, next)) continue;
+        const allowedPrev = lowerRankedStatuses(next);
+        const statusGuard = allowedPrev.length ? `&status=in.(${allowedPrev.join(",")})` : "";
         const errors = Array.isArray(st.errors) ? st.errors : [];
         const metaCode = typeof errors[0]?.code === "number" ? errors[0].code : null;
         const info = next === "failed" ? describeFailure(metaCode, String(errors[0]?.error_data?.details || errors[0]?.message || errors[0]?.title || "")) : null;
-        await db.update(`channel_messages?id=${eq(row.id)}`, {
+        await db.update(`channel_messages?id=${eq(row.id)}${statusGuard}`, {
             status: next,
             ...(info ? { error: info.reason.slice(0, 500) } : {}),
             meta: {
@@ -134,7 +155,10 @@ async function handleInbound(
     const lead = leads[0] ?? null;
     const campaignId: string | null = quoted[0]?.campaign_id ?? null;
     const campaignLeadId: string | null = quoted[0]?.campaign_lead_id ?? null;
-    if (quoted[0]) await db.update(`channel_messages?id=${eq(quoted[0].id)}`, { status: "replied" });
+    if (quoted[0]) {
+        const lower = lowerRankedStatuses("replied");
+        await db.update(`channel_messages?id=${eq(quoted[0].id)}&status=in.(${lower.join(",")})`, { status: "replied" });
+    }
 
     const inserted = await db
         .insert<{ id: string }[]>(
@@ -162,7 +186,10 @@ async function handleInbound(
         )
         .catch((e: any) => {
             // 23505: Meta retried a message we already have (unique provider_message_id per workspace)
-            if (e?.code !== "23505") console.error("[webhooks/whatsapp] inbound log failed:", e?.message);
+            if (e?.code !== "23505") {
+                console.error("[webhooks/whatsapp] inbound log failed:", redactSecrets(e?.message));
+                void recordWhatsAppError({ workspaceId, source: "worker", route: "/api/webhooks/whatsapp#inbound_log", error: e, metadata: { connection_id: connectionId, message_type: msg.messageType } });
+            }
             return [] as { id: string }[];
         });
     if (!inserted.length) return;
@@ -216,13 +243,15 @@ async function handleInbound(
         defer(async () => {
             const ai = isText
                 ? await maybeAutoReply(workspaceId, contact, text, lead?.id ?? null, messageId).catch((e) => {
-                      console.error("[webhooks/whatsapp] AI reply failed:", e?.message);
+                      console.error("[webhooks/whatsapp] AI reply failed:", redactSecrets(e?.message));
+                      void recordWhatsAppError({ workspaceId, source: "worker", route: "/api/webhooks/whatsapp#ai_reply", error: e, metadata: { message_id: messageId } });
                       return null;
                   })
                 : null;
-            await notifyWhatsAppReply({ workspaceId, messageId, contact, name, text, campaignId, needsPerson: ai?.needsPerson ?? null, trigger: ai?.trigger ?? null }).catch((e) =>
-                console.error("[webhooks/whatsapp] reply alert failed:", e?.message),
-            );
+            await notifyWhatsAppReply({ workspaceId, messageId, contact, name, text, campaignId, needsPerson: ai?.needsPerson ?? null, trigger: ai?.trigger ?? null }).catch((e) => {
+                console.error("[webhooks/whatsapp] reply alert failed:", redactSecrets(e?.message));
+                void recordWhatsAppError({ workspaceId, source: "worker", route: "/api/webhooks/whatsapp#reply_alert", error: e, metadata: { message_id: messageId } });
+            });
         });
     }
 }

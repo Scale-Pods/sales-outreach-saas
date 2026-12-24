@@ -87,7 +87,7 @@ function MediaDrop({ format, media, busy, onFile, onClear }: { format: MediaForm
         return (
             <div className="glass-inset flex items-center gap-3 rounded-xl p-2.5">
                 {media.previewUrl && format === "IMAGE" ? (
-                    <img src={media.previewUrl} alt="" className="h-12 w-12 shrink-0 rounded-md object-cover" />
+                    <img src={media.previewUrl} alt="" width={48} height={48} loading="lazy" decoding="async" className="h-12 w-12 shrink-0 rounded-md object-cover" />
                 ) : (
                     <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-tint/[0.06] text-fg-3">{format === "VIDEO" ? <Video size={18} /> : <FileText size={18} />}</span>
                 )}

@@ -143,7 +143,17 @@ export function WhatsAppConversations() {
                         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or number" className="pl-8" />
                     </div>
                     {list === null ? (
-                        <p className="py-8 text-center text-[12.5px] text-fg-3">Loading…</p>
+                        <div className="space-y-2 py-2 animate-pulse" aria-busy="true" aria-label="Loading conversations">
+                            {[0, 1, 2, 3, 4].map((i) => (
+                                <div key={i} className="flex items-start gap-3 px-2 py-2">
+                                    <div className="h-8 w-8 shrink-0 rounded-full bg-tint/[0.08]" />
+                                    <div className="min-w-0 flex-1 space-y-1.5 pt-0.5">
+                                        <div className="h-3.5 w-28 rounded bg-tint/[0.08]" />
+                                        <div className="h-3 w-44 max-w-full rounded bg-tint/[0.06]" />
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
                     ) : list.length === 0 ? (
                         <EmptyState icon={MessageSquare} title="No conversations" description={query ? "Nothing matches that search." : "Messages you send and replies you get will show here."} />
                     ) : (
@@ -153,7 +163,7 @@ export function WhatsAppConversations() {
                                     key={c.contact}
                                     type="button"
                                     onClick={() => open(c.contact)}
-                                    className={cx("flex w-full items-start gap-3 rounded-lg px-2 py-2.5 text-left", active === c.contact && "glass-inset")}
+                                    className={cx("flex w-full items-start gap-3 rounded-lg px-2 py-2.5 text-left transition-all duration-150 hover:bg-tint/[0.04] active:scale-[0.99]", active === c.contact && "glass-inset")}
                                 >
                                     <span className="relative mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: "rgba(16,185,129,0.14)", color: ACCENT }}>
                                         <FaWhatsapp size={15} />
@@ -214,7 +224,9 @@ function ThreadView({ contact, takeOver, onBack, onChanged }: { contact: string;
         const i = setInterval(load, 15_000);
         return () => clearInterval(i);
     }, [load]);
-    useEffect(() => bottom.current?.scrollIntoView({ block: "end" }), [t?.messages.length]);
+    useEffect(() => {
+        bottom.current?.scrollIntoView({ block: "end" });
+    }, [t?.messages.length]);
     // from the alert e-mail's "Take over" link
     useEffect(() => {
         if (takeOver && t && !t.hold) setPausing(true);
@@ -276,7 +288,13 @@ function ThreadView({ contact, takeOver, onBack, onChanged }: { contact: string;
                         </p>
                     )}
                     <div className="max-h-[52vh] min-h-[240px] space-y-2 overflow-y-auto pr-1">
-                        {t === null ? <p className="py-8 text-center text-[12.5px] text-fg-3">Loading…</p> : t.messages.map((m) => <Bubble key={m.id} m={m} />)}
+                        {t === null ? (
+                            <div className="space-y-3 py-4 animate-pulse" aria-busy="true" aria-label="Loading messages">
+                                <div className="h-12 w-2/3 rounded-xl bg-tint/[0.06]" />
+                                <div className="ml-auto h-10 w-1/2 rounded-xl bg-tint/[0.08]" />
+                                <div className="h-14 w-3/5 rounded-xl bg-tint/[0.06]" />
+                            </div>
+                        ) : t.messages.map((m) => <Bubble key={m.id} m={m} />)}
                         <div ref={bottom} />
                     </div>
                     {t && t.drafts.length > 0 && !t.opted_out && <DraftCard draft={t.drafts[0]} onDone={changed} />}

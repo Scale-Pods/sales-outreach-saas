@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { HttpError, handle } from "@/lib/platform/api";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
+import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { draftWhatsAppReply } from "@/lib/whatsapp/ai-reply";
 import { toE164 } from "@/lib/whatsapp/meta";
 
@@ -14,6 +15,8 @@ const Body = z.object({ to: z.string().min(6).max(32) });
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();
+    const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.aiDraft, s.workspaceId, req);
+    if (limited) return limited;
     const parsed = Body.safeParse(await req.json().catch(() => null));
     const contact = parsed.success ? toE164(parsed.data.to) : null;
     if (!contact) throw new HttpError(400, "That isn't a valid WhatsApp number.");

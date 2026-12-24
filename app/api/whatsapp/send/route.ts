@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { HttpError, handle } from "@/lib/platform/api";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
+import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
 import { activeHold } from "@/lib/whatsapp/holds";
 import { aiMode } from "@/lib/whatsapp/ai-reply";
@@ -24,6 +25,8 @@ const Body = z.object({
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();
+    const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.send, s.workspaceId, req);
+    if (limited) return limited;
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success || (!parsed.data.text && !parsed.data.template)) throw new HttpError(400, "Add a number and a message or template.");
     const contact = toE164(parsed.data.to);

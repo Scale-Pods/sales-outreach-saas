@@ -1,6 +1,7 @@
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
+import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { extractKnowledgeText } from "@/lib/email/kb-extract";
 import { MAX_KB_CHARS, MAX_KB_FILES, MAX_KB_FILE_BYTES } from "@/lib/whatsapp/knowledge";
 
@@ -34,6 +35,8 @@ export const GET = handle(async () => {
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess({ admin: true });
+    const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.knowledgeUpload, s.workspaceId, req);
+    if (limited) return limited;
     const count = await db.count(`whatsapp_knowledge_files?workspace_id=${eq(s.workspaceId)}`).catch((e) => {
         if (missingTable(e)) throw new HttpError(503, MIGRATION);
         throw e;

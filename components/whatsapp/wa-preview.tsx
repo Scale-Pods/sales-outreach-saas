@@ -40,7 +40,7 @@ export function WaPreview({ headerFormat, headerText, mediaUrl, mediaName, body,
                     {headerFormat === "IMAGE" && (
                         <div className="p-1 pb-0">
                             {mediaUrl ? (
-                                <img src={mediaUrl} alt="" className="max-h-48 w-full rounded-md object-cover" />
+                                <img src={mediaUrl} alt="" loading="lazy" decoding="async" className="max-h-48 w-full rounded-md object-cover" />
                             ) : (
                                 <div className="flex h-32 items-center justify-center rounded-md bg-[#d1d7db] text-[#8696a0] dark:bg-[#111b21]">
                                     <ImageIcon size={30} />

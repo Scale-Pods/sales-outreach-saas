@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { createAdminClient } from './supabase/admin';
 import { sanitizeTransportError } from './transport-resilience';
+import { redactSecrets } from '../whatsapp/meta';
 
 export function getOpsDb() {
   return createAdminClient().schema('ops');
@@ -225,7 +226,7 @@ export async function recordOpsErrorEvent(input: {
           ? Math.round(input.statusCode)
           : null,
       error_code: input.errorCode ? String(input.errorCode).slice(0, 100) : null,
-      message: sanitizeTransportError(input.message || 'Unknown error').slice(0, 1200),
+      message: redactSecrets(sanitizeTransportError(input.message || 'Unknown error')).slice(0, 1200),
       correlation_id: input.correlationId ? String(input.correlationId).slice(0, 100) : null,
       metadata: input.metadata || {},
     });

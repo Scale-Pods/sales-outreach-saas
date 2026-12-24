@@ -6,6 +6,7 @@ import { Clock, ExternalLink, Info, Layers, MessageSquare, Users } from "lucide-
 import { Badge, Button, Callout, EmptyState, Modal, Select, cx, fmtDate } from "@/components/saas/ui";
 import { WaPreview } from "@/components/whatsapp/wa-preview";
 import { buildPreviewFromTemplate, parseTemplateComponents, type RawMetaComponent } from "@/lib/whatsapp/template-components";
+import type { DeliveryFunnel } from "@/lib/whatsapp/funnel";
 import { parseParam } from "@/lib/whatsapp/variables";
 
 export type ViewCampaign = {
@@ -118,6 +119,28 @@ export function CampaignViewModal({
     const [hasMore, setHasMore] = useState(false);
     const [loadingLeads, setLoadingLeads] = useState(false);
     const [leadError, setLeadError] = useState<string | null>(null);
+    const [funnel, setFunnel] = useState<DeliveryFunnel | null>(null);
+    const [loadingFunnel, setLoadingFunnel] = useState(true);
+
+    useEffect(() => {
+        let active = true;
+        setLoadingFunnel(true);
+        fetch(`/api/whatsapp/campaigns/${campaign.id}/funnel`, { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((json) => {
+                if (!active) return;
+                setFunnel(json?.funnel ?? json ?? null);
+            })
+            .catch(() => {
+                if (active) setFunnel(null);
+            })
+            .finally(() => {
+                if (active) setLoadingFunnel(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [campaign.id]);
 
     const fetchLeads = useCallback(
         async (offset: number, replace: boolean) => {
@@ -210,13 +233,82 @@ export function CampaignViewModal({
                     <span>{campaign.daily_limit ? `Daily cap: ${campaign.daily_limit}` : "Daily cap: Meta tier limit"}</span>
                 </div>
 
+                {/* Delivery Funnel (Item 15) — CSS width transitions, zero heavy charting lib */}
+                <div className="glass-inset rounded-xl p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-fg-3">Delivery funnel</p>
+                        {funnel && (
+                            <span className="text-[11.5px] tabular-nums text-fg-3">
+                                {funnel.sent} sent
+                            </span>
+                        )}
+                    </div>
+                    {loadingFunnel ? (
+                        <div className="space-y-2 animate-pulse" aria-busy="true" aria-label="Loading delivery funnel">
+                            <div className="h-2.5 w-full rounded-full bg-tint/[0.06]" />
+                            <div className="grid grid-cols-4 gap-2">
+                                {[0, 1, 2, 3].map((k) => (
+                                    <div key={k} className="h-8 rounded-lg bg-tint/[0.06]" />
+                                ))}
+                            </div>
+                        </div>
+                    ) : funnel && funnel.sent > 0 ? (
+                        <>
+                            <div className="flex h-2 w-full overflow-hidden rounded-full bg-tint/[0.06]">
+                                <div
+                                    className="h-full bg-emerald-500/80 transition-[width] duration-500 ease-out"
+                                    style={{ width: `${Math.min(100, Math.max(0, funnel.delivered_pct || 0))}%` }}
+                                    title={`Delivered: ${funnel.delivered_pct}%`}
+                                />
+                                <div
+                                    className="h-full bg-red-500/70 transition-[width] duration-500 ease-out"
+                                    style={{ width: `${Math.min(100, Math.max(0, funnel.failed_pct || 0))}%` }}
+                                    title={`Failed: ${funnel.failed_pct}%`}
+                                />
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                {[
+                                    ["Delivered", funnel.delivered, funnel.delivered_pct],
+                                    ["Read", funnel.read, funnel.read_pct],
+                                    ["Replied", funnel.replied, funnel.replied_pct],
+                                    ["Failed", funnel.failed, funnel.failed_pct],
+                                ].map(([label, count, pct]) => (
+                                    <div key={String(label)} className="rounded-lg border px-2.5 py-1.5" style={{ borderColor: "var(--line)" }}>
+                                        <p className={cx("text-[13px] font-semibold tabular-nums", label === "Failed" && Number(count) > 0 ? "text-danger" : "text-fg")}>
+                                            {count} <span className="text-[11px] font-normal text-fg-3">({pct}%)</span>
+                                        </p>
+                                        <p className="text-[10.5px] text-fg-3">{label}</p>
+                                    </div>
+                                ))}
+                            </div>
+                            {Array.isArray(funnel.failures_by_reason) && funnel.failures_by_reason.length > 0 && (
+                                <details className="group pt-1">
+                                    <summary className="cursor-pointer select-none text-[11.5px] font-medium text-fg-3 transition-colors hover:text-fg">
+                                        Failure breakdown ({funnel.failures_by_reason.length})
+                                    </summary>
+                                    <div className="mt-2 space-y-1">
+                                        {funnel.failures_by_reason.map((f) => (
+                                            <div key={`${f.category}:${f.reason}`} className="flex items-center justify-between gap-2 text-[11.5px]">
+                                                <span className="min-w-0 truncate text-fg-2">{f.reason}</span>
+                                                <span className="shrink-0 tabular-nums text-fg-3">{f.count}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </details>
+                            )}
+                        </>
+                    ) : (
+                        <p className="text-[12px] text-fg-3">No sent messages yet. Delivery metrics appear once this campaign starts sending.</p>
+                    )}
+                </div>
+
                 <div className="inline-flex rounded-lg border p-0.5" style={{ borderColor: "var(--line)", background: "rgba(255,255,255,0.02)" }}>
                     <button
                         type="button"
                         onClick={() => setTab("steps")}
                         className={cx(
-                            "inline-flex min-h-[32px] items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors",
-                            tab === "steps" ? "bg-surface-2 text-fg" : "text-fg-3 hover:text-fg",
+                            "inline-flex min-h-[32px] items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-all duration-150 active:scale-[0.98]",
+                            tab === "steps" ? "bg-surface-2 text-fg shadow-sm" : "text-fg-3 hover:text-fg",
                         )}
                     >
                         <Layers size={13} /> Steps ({campaign.steps.length})
@@ -225,8 +317,8 @@ export function CampaignViewModal({
                         type="button"
                         onClick={() => setTab("leads")}
                         className={cx(
-                            "inline-flex min-h-[32px] items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors",
-                            tab === "leads" ? "bg-surface-2 text-fg" : "text-fg-3 hover:text-fg",
+                            "inline-flex min-h-[32px] items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-all duration-150 active:scale-[0.98]",
+                            tab === "leads" ? "bg-surface-2 text-fg shadow-sm" : "text-fg-3 hover:text-fg",
                         )}
                     >
                         <Users size={13} /> Leads ({campaign.counts.total})
@@ -305,7 +397,16 @@ export function CampaignViewModal({
                         </div>
                         {leadError && <Callout tone="red" title="Could not load leads">{leadError}</Callout>}
                         {loadingLeads && items.length === 0 ? (
-                            <p className="py-6 text-center text-[12.5px] text-fg-3">Loading leads…</p>
+                            <div className="space-y-2 rounded-xl border p-3 animate-pulse" style={{ borderColor: "var(--line)" }} aria-busy="true" aria-label="Loading leads">
+                                {[0, 1, 2, 3, 4].map((i) => (
+                                    <div key={i} className="flex items-center justify-between gap-4 py-1.5">
+                                        <div className="h-3.5 w-36 rounded bg-tint/[0.08]" />
+                                        <div className="h-3.5 w-28 rounded bg-tint/[0.06]" />
+                                        <div className="h-5 w-16 rounded-full bg-tint/[0.06]" />
+                                        <div className="hidden h-3.5 w-20 rounded bg-tint/[0.06] sm:block" />
+                                    </div>
+                                ))}
+                            </div>
                         ) : items.length === 0 ? (
                             <EmptyState icon={Users} title="No leads found" description={statusFilter === "all" ? "Add leads to this campaign to see them here." : "No enrolled leads match that status."} />
                         ) : (

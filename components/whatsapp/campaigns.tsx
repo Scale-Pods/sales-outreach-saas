@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FaWhatsapp } from "react-icons/fa";
 import { Eye, Info, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Send, Trash2, TriangleAlert, Upload, UserPlus, X } from "lucide-react";
+import { toast as sonnerToast } from "sonner";
 import { StepPreview, VariablePicker, type LeadFields } from "@/components/whatsapp/variable-picker";
 import { CampaignViewModal } from "@/components/whatsapp/campaign-view";
 import { WaPreview } from "@/components/whatsapp/wa-preview";
@@ -100,11 +101,28 @@ export function WhatsAppCampaigns() {
     }, [load]);
 
     const setStatus = async (c: Campaign, status: "active" | "paused") => {
+        const previous = c.status;
         try {
             await api(`/api/whatsapp/campaigns/${c.id}`, { method: "PATCH", body: JSON.stringify({ status }) });
-            toast(status === "active" ? (c.status === "paused" ? "Campaign resumed" : "Campaign started") : "Campaign paused", {
-                description: status === "active" ? "Messages go out within its sending hours." : undefined,
-            });
+            const title = status === "active" ? (previous === "paused" ? "Campaign resumed" : "Campaign started") : "Campaign paused";
+            if (previous === "active" || previous === "paused") {
+                sonnerToast(title, {
+                    description: status === "active" ? "Messages go out within its sending hours." : "No new messages will go out until you resume.",
+                    duration: 5000,
+                    action: {
+                        label: "Undo",
+                        onClick: () => {
+                            void api(`/api/whatsapp/campaigns/${c.id}`, { method: "PATCH", body: JSON.stringify({ status: previous }) })
+                                .then(() => load())
+                                .catch((err: any) => toast("Couldn't undo", { description: err.message, tone: "error" }));
+                        },
+                    },
+                });
+            } else {
+                toast(title, {
+                    description: status === "active" ? "Messages go out within its sending hours." : undefined,
+                });
+            }
             load();
         } catch (e: any) {
             toast("Couldn't change the campaign", { description: e.message, tone: "error" });
@@ -173,9 +191,29 @@ export function WhatsAppCampaigns() {
             {data?.configured === false && <Callout tone="amber" title="One database step left">{data.message}</Callout>}
 
             {data === null ? (
-                <Card>
-                    <p className="py-8 text-center text-[12.5px] text-fg-3">Loading…</p>
-                </Card>
+                <div className="space-y-3" aria-busy="true" aria-label="Loading campaigns">
+                    {[0, 1].map((i) => (
+                        <Card key={i}>
+                            <div className="animate-pulse space-y-4">
+                                <div className="flex items-start justify-between gap-4">
+                                    <div className="space-y-2">
+                                        <div className="h-4 w-44 rounded bg-tint/[0.08]" />
+                                        <div className="h-3 w-64 rounded bg-tint/[0.06]" />
+                                    </div>
+                                    <div className="flex gap-2">
+                                        <div className="h-8 w-20 rounded-lg bg-tint/[0.06]" />
+                                        <div className="h-8 w-20 rounded-lg bg-tint/[0.08]" />
+                                    </div>
+                                </div>
+                                <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                                    {[0, 1, 2, 3, 4, 5].map((k) => (
+                                        <div key={k} className="h-14 rounded-xl bg-tint/[0.06]" />
+                                    ))}
+                                </div>
+                            </div>
+                        </Card>
+                    ))}
+                </div>
             ) : data.campaigns.length === 0 ? (
                 <Card>
                     <EmptyState icon={Send} title="No WhatsApp campaigns yet" description="Create one, add leads with a WhatsApp number, then start it." />

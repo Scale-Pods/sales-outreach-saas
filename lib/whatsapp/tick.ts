@@ -77,6 +77,7 @@ export async function checkConnection(conn: WhatsAppConnectionRow): Promise<{ ok
 
 export async function runWhatsAppTick(opts: { deadlineMs?: number } = {}) {
     const deadline = opts.deadlineMs ?? Date.now() + 90_000;
+    let partial = false;
     const campaigns = await runWhatsAppCampaignPass({ deadlineMs: deadline - 15_000 }).catch((e) => ({ error: String(e?.message || e) }));
     // AI replies held back by a trigger's delay
     const scheduled = await sendDueDrafts().catch((e) => ({ error: String(e?.message || e) }));
@@ -89,12 +90,20 @@ export async function runWhatsAppTick(opts: { deadlineMs?: number } = {}) {
         .catch(() => [] as WhatsAppConnectionRow[]);
     const checks: Record<string, string> = {};
     for (const c of conns) {
-        if (Date.now() > deadline) break;
+        if (Date.now() > deadline) {
+            partial = true;
+            break;
+        }
         const r = await checkConnection(c);
         checks[c.id] = r.ok ? "ok" : r.issue || "issue";
     }
-    const pending = Date.now() < deadline ? await refreshPendingTemplates(deadline).catch((e) => ({ error: String(e?.message || e) })) : null;
-    return { campaigns, scheduled, checks, pending };
+    let pending: { checked: number } | { error: string } | null = null;
+    if (Date.now() < deadline) {
+        pending = await refreshPendingTemplates(deadline).catch((e) => ({ error: String(e?.message || e) }));
+    } else {
+        partial = true;
+    }
+    return { campaigns, scheduled, checks, pending, partial };
 }
 
 /** Re-reads templates still in Meta's review, at most every 5 minutes per number. */
