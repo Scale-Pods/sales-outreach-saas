@@ -227,7 +227,7 @@ export function MediaDrop({ format, media, busy, onFile, onClear }: { format: Me
             style={over ? undefined : { borderColor: "var(--line-strong)" }}
         >
             {busy ? <Loader2 size={20} className="animate-spin text-fg-3" /> : <Upload size={20} className="text-fg-3" />}
-            <p className="text-[13px] font-medium text-fg">{busy ? "Uploading to Meta…" : `Drag a ${format.toLowerCase()} here, or click to choose`}</p>
+            <p className="text-[13px] font-medium text-fg">{busy ? "Uploading to Meta…" : `Drag ${format === "IMAGE" ? "an" : "a"} ${format.toLowerCase()} here, or click to choose`}</p>
             <p className="text-[11.5px] text-fg-3">{rule.label}</p>
             <input
                 ref={input}
@@ -322,12 +322,12 @@ export function ButtonRow({
             <div className="flex min-w-0 flex-1 flex-wrap items-start gap-2">
                 <Cell label={b.type === "QUICK_REPLY" ? "Type" : "Type of action"} className="w-full sm:w-[170px]">
                     {b.type === "QUICK_REPLY" ? (
-                        <p className="sp-input flex items-center text-fg-2">Custom</p>
+                        <p className="sp-input flex items-center truncate text-fg-2">{b.text === "Stop promotions" ? "Marketing opt-out" : "Custom"}</p>
                     ) : (
                         <Select value={b.type} onChange={(e) => onChange(blankButton(e.target.value as TemplateButton["type"]))} options={actions} aria-label="Type of action" />
                     )}
                 </Cell>
-                <Cell label="Button text" className="w-full sm:w-[220px] sm:flex-1">
+                <Cell label="Button text" className="w-full sm:min-w-[190px] sm:flex-1">
                     {b.type === "COPY_CODE" ? (
                         <p className="sp-input flex items-center text-fg-2">{b.text}</p>
                     ) : (
