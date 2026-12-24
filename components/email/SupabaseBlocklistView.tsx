@@ -207,8 +207,8 @@ export function SupabaseBlocklistView({
             <span>Add Suppression Entry</span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className="sm:col-span-6">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3">
+            <div className="sm:flex-1 sm:min-w-[240px]">
               <input
                 type="text"
                 placeholder="e.g. competitor.com or alex@donotemail.com"
@@ -218,7 +218,7 @@ export function SupabaseBlocklistView({
               />
             </div>
 
-            <div className="sm:col-span-2">
+            <div className="sm:w-[170px]">
               <Select
                 value={formType}
                 onValueChange={(val) => setFormType(val as any)}
@@ -230,7 +230,7 @@ export function SupabaseBlocklistView({
               />
             </div>
 
-            <div className="sm:col-span-2">
+            <div className="sm:w-[170px]">
               <Select
                 value={formReason}
                 onValueChange={(val) => setFormReason(val as any)}
@@ -243,11 +243,11 @@ export function SupabaseBlocklistView({
               />
             </div>
 
-            <div className="sm:col-span-2">
+            <div>
               <button
                 type="submit"
                 disabled={isSubmitting || !formValue.trim()}
-                className="w-full py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
               >
                 {isSubmitting ? (
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />

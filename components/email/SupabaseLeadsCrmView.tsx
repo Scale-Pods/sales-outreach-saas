@@ -1095,7 +1095,7 @@ export function SupabaseLeadsCrmView() {
                       }
                     />
                   </th>
-                  <th className="px-2.5 py-2.5 font-medium sticky left-9 z-10 bg-surface-2 border-r border-line min-w-[180px] whitespace-nowrap">Email / phone</th>
+                  <th className="px-2.5 py-2.5 font-medium sticky left-9 z-10 bg-surface-2 border-r border-line min-w-[130px] whitespace-nowrap">Email / phone</th>
                   <th className="px-2.5 py-2.5 font-medium">Name</th>
                   <th className="px-2.5 py-2.5 font-medium">Company</th>
                   <th className="px-2.5 py-2.5 font-medium whitespace-nowrap">
