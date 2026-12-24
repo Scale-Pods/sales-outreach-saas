@@ -437,7 +437,6 @@ export function DateTimePicker({
                       updateDraftTime(parseInt(v, 10), draftMinute, draftPeriod)
                     }
                     className="w-16"
-                    className="w-auto flex-1"
                     triggerClassName="w-full flex items-center justify-between gap-1 px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] text-xs tabular-nums text-fg"
                     options={[12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((h) => ({
                       value: String(h),
@@ -454,7 +453,6 @@ export function DateTimePicker({
                       updateDraftTime(draftHour12, parseInt(v, 10), draftPeriod)
                     }
                     className="w-16"
-                    className="w-auto flex-1"
                     triggerClassName="w-full flex items-center justify-between gap-1 px-2 py-1 rounded-md bg-surface-2 border border-tint/[0.08] text-xs tabular-nums text-fg"
                     options={[0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55].map((m) => ({
                       value: String(m),
