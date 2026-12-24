@@ -121,10 +121,10 @@ export default function LeadsPage() {
             <div className="flex flex-col gap-2 sm:flex-row">
                 <div className="relative flex-1">
                     <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-fg-3" />
-                    <Input className="w-full pl-9" placeholder="Search name, phone, company or email" value={q} onChange={(e) => setQ(e.target.value)} />
+                    <Input className="w-full !pl-9" placeholder="Search name, phone, company or email" value={q} onChange={(e) => setQ(e.target.value)} />
                 </div>
-                <Select className="sm:w-[220px]" value={campaign} onChange={(e) => { setCampaign(e.target.value); setPage(0); }} options={[{ value: "", label: "All campaigns" }, ...(data?.campaigns ?? []).map((c) => ({ value: c.id, label: c.name }))]} />
-                <Select className="sm:w-[230px]" value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }} options={statusOptions} />
+                <Select className="sm:!w-[220px]" value={campaign} onChange={(e) => { setCampaign(e.target.value); setPage(0); }} options={[{ value: "", label: "All campaigns" }, ...(data?.campaigns ?? []).map((c) => ({ value: c.id, label: c.name }))]} />
+                <Select className="sm:!w-[230px]" value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }} options={statusOptions} />
             </div>
 
             {error ? (

@@ -203,7 +203,7 @@ function formatRelativeTime(dateString: string): string {
     const diffHours = Math.floor(diffMins / 60);
     const diffDays = Math.floor(diffHours / 24);
 
-    if (diffMins < 1) return 'Just now';
+    if (diffMins < 1) return 'just now';
     if (diffMins < 60) return `${diffMins}m ago`;
     if (diffHours < 24) return `${diffHours}h ago`;
     if (diffDays === 1) return 'Yesterday';
@@ -1597,7 +1597,7 @@ export function SupabaseUniboxView({
   };
 
   return (
-    <div className="h-[calc(100vh-80px)] flex flex-col bg-canvas rounded-xl border border-line overflow-hidden text-fg">
+    <div className="h-[calc(100dvh-11rem)] lg:h-[calc(100dvh-13rem)] min-h-[480px] flex flex-col bg-canvas rounded-xl border border-line overflow-hidden text-fg">
       <div className="sr-only" aria-live="polite">
         {pendingPolledThreads ? `${pendingPolledThreads.count} new replies available` : syncNotice || ''}
       </div>
@@ -1682,14 +1682,13 @@ export function SupabaseUniboxView({
                     onClick={handleSyncNow}
                     disabled={isSyncing}
                     aria-label="Sync inboxes now"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-surface-2 border border-line text-fg-2 hover:text-fg transition-colors disabled:opacity-50 shrink-0"
+                    className="inline-flex items-center justify-center p-1.5 rounded bg-surface-2 border border-line text-fg-2 hover:text-fg transition-colors disabled:opacity-50 shrink-0"
                   >
                     {isSyncing ? (
                       <ScalePodsSignalRadar size={13} fast className="text-brand" />
                     ) : (
                       <RefreshCw className="w-3 h-3" />
                     )}
-                    <span>Sync now</span>
                   </button>
                 </ScalePodsTooltip>
               </div>

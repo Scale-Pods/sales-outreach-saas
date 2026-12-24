@@ -781,7 +781,7 @@ export function SupabaseEmailAccountsView({
   return (
     <div className="space-y-6 max-w-7xl mx-auto min-w-0 w-full">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-line">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-2 border-b border-line">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold text-fg tracking-tight flex items-center gap-2">
             <Mail className="w-4 h-4 text-brand shrink-0" />
@@ -792,7 +792,7 @@ export function SupabaseEmailAccountsView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5 lg:shrink-0 lg:flex-nowrap">
           {!canDeleteAccount && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-line text-[11px] text-fg-3">
               Role: <strong className="text-fg capitalize">{workspaceRole}</strong>
@@ -1058,7 +1058,7 @@ export function SupabaseEmailAccountsView({
                     <InfoTooltip label="About provider" content={EMAIL_HELP.mailboxProvider} side="bottom" />
                   </span>
                 </th>
-                <th className="py-3 px-2 whitespace-nowrap">
+                <th className="hidden 2xl:table-cell py-3 px-2 whitespace-nowrap">
                   <span className="inline-flex items-center gap-1">
                     ESP
                     <InfoTooltip label="About esp" content={EMAIL_HELP.mailboxEsp} side="bottom" />
@@ -1090,7 +1090,7 @@ export function SupabaseEmailAccountsView({
                     <InfoTooltip label="About daily limit" content={EMAIL_HELP.dailyLimit} side="bottom" />
                   </span>
                 </th>
-                <th className="py-3 px-2 whitespace-nowrap">
+                <th className="hidden 2xl:table-cell py-3 px-2 whitespace-nowrap">
                   <span className="inline-flex items-center gap-1">
                     Sent today
                     <InfoTooltip label="About sent today" content={EMAIL_HELP.sentToday} side="bottom" />
@@ -1102,7 +1102,7 @@ export function SupabaseEmailAccountsView({
                     <InfoTooltip label="About status" content={EMAIL_HELP.mailboxStatus} side="bottom" />
                   </span>
                 </th>
-                <th className="sticky right-0 z-[1] py-3 pl-3 pr-3 text-right whitespace-nowrap bg-surface border-l border-line shadow-[-10px_0_12px_-12px_rgb(0_0_0/0.45)]">Actions</th>
+                <th className="md:sticky md:right-0 md:z-[1] py-3 pl-3 pr-3 text-right whitespace-nowrap bg-surface border-l border-line shadow-[-10px_0_12px_-12px_rgb(0_0_0/0.45)]">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line/70">
@@ -1172,7 +1172,7 @@ export function SupabaseEmailAccountsView({
                     <td className="py-3 px-2 whitespace-nowrap">{formatProvider(acc.provider)}</td>
 
                     {/* ESP */}
-                    <td className="py-3 px-2 whitespace-nowrap">
+                    <td className="hidden 2xl:table-cell py-3 px-2 whitespace-nowrap">
                       {acc.esp_type === 'google' ? (
                         <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-brand/10 text-brand border border-brand/20">
                           Google
@@ -1346,10 +1346,14 @@ export function SupabaseEmailAccountsView({
                           <Edit2 className="w-3 h-3 text-fg-3 opacity-60 group-hover:opacity-100 group-hover:text-brand transition-opacity" />
                         </button>
                       )}
+                      {/* narrower screens fold "Sent today" in here so the Status column isn't hidden behind Actions */}
+                      <div className="2xl:hidden text-[10px] text-fg-3">
+                        {(acc.emails_sent_today || 0).toLocaleString()} sent today
+                      </div>
                     </td>
 
                     {/* Sent Today */}
-                    <td className="py-3 px-2 font-mono text-fg-2 whitespace-nowrap">
+                    <td className="hidden 2xl:table-cell py-3 px-2 font-mono text-fg-2 whitespace-nowrap">
                       {(acc.emails_sent_today || 0).toLocaleString()}
                     </td>
 
@@ -1430,7 +1434,7 @@ export function SupabaseEmailAccountsView({
                     </td>
 
                     {/* Actions: pinned to the right edge so they stay visible while the wide table scrolls */}
-                    <td className="sticky right-0 z-[1] py-3 pl-3 pr-3 text-right whitespace-nowrap bg-surface group-hover/row:bg-surface-2 transition-colors border-l border-line shadow-[-10px_0_12px_-12px_rgb(0_0_0/0.45)]">
+                    <td className="md:sticky md:right-0 md:z-[1] py-3 pl-3 pr-3 text-right whitespace-nowrap bg-surface group-hover/row:bg-surface-2 transition-colors border-l border-line shadow-[-10px_0_12px_-12px_rgb(0_0_0/0.45)]">
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
@@ -1834,7 +1838,7 @@ export function SupabaseEmailAccountsView({
                     {showAdminGuideInConnectModal && (
                       <div className="space-y-2.5 text-[11px] text-fg-3 border-t border-line pt-2.5">
                         <p className="text-fg-2">
-                          Follow these 6 steps to whitelist ScalePods and prevent <code className="text-danger font-mono">admin_policy_enforced</code> or <code className="text-danger font-mono">Access blocked</code> errors:
+                          Follow these 7 steps to whitelist ScalePods and prevent <code className="text-danger font-mono">admin_policy_enforced</code> or <code className="text-danger font-mono">Access blocked</code> errors:
                         </p>
                         <ol className="space-y-2 list-decimal list-inside pl-1 text-fg-2 leading-relaxed">
                           <li>
