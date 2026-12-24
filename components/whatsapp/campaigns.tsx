@@ -494,7 +494,7 @@ function FailedLeads({ campaign, onClose }: { campaign: Campaign; onClose: () =>
                     {retryable.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2 border-t pt-3" style={{ borderColor: "var(--line)" }}>
                             <Select
-                                className="w-[170px]"
+                                className="!w-[210px]"
                                 value={String(hours)}
                                 onChange={(e) => setWait(Number(e.target.value))}
                                 options={WAITS.map((w) => ({ value: String(w.h), label: `${w.label}${w.h === suggested ? " (suggested)" : ""}` }))}

@@ -22,7 +22,10 @@ interface SupabaseReportsViewProps {
 }
 
 function DeltaBadge({ delta }: { delta: number }) {
-  const isPositive = delta >= 0;
+  if (delta === 0) {
+    return <span className="text-[11px] font-medium text-fg-3">No change vs previous period</span>;
+  }
+  const isPositive = delta > 0;
   return (
     <span
       className={`inline-flex items-center gap-0.5 text-[11px] font-medium tabular-nums ${

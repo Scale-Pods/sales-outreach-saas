@@ -188,7 +188,7 @@ export function CampaignViewModal({
                     </Badge>
                 </span>
             }
-            description={`Read-only view · created ${fmtDate(campaign.created_at)}. Changes nothing while the campaign runs.`}
+            description={`Read-only view · created ${fmtDate(campaign.created_at)}. Looking here changes nothing.`}
             footer={
                 <div className="flex w-full flex-wrap items-center justify-between gap-2">
                     <span className="text-[12px] text-fg-3">
@@ -259,12 +259,12 @@ export function CampaignViewModal({
                             <div className="flex h-2 w-full overflow-hidden rounded-full bg-tint/[0.06]">
                                 <div
                                     className="h-full bg-emerald-500/80 transition-[width] duration-500 ease-out"
-                                    style={{ width: `${Math.min(100, Math.max(0, funnel.delivered_pct || 0))}%` }}
+                                    style={{ width: `${(funnel.delivered / (funnel.sent + funnel.failed)) * 100}%` }}
                                     title={`Delivered: ${funnel.delivered_pct}%`}
                                 />
                                 <div
                                     className="h-full bg-red-500/70 transition-[width] duration-500 ease-out"
-                                    style={{ width: `${Math.min(100, Math.max(0, funnel.failed_pct || 0))}%` }}
+                                    style={{ width: `${(funnel.failed / (funnel.sent + funnel.failed)) * 100}%` }}
                                     title={`Failed: ${funnel.failed_pct}%`}
                                 />
                             </div>

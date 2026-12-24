@@ -461,7 +461,7 @@ function Summary({ label, value, tone }: { label: string; value: string; tone?: 
     return (
         <div className="glass-inset rounded-xl px-3 py-2.5">
             <p className="text-[11.5px] text-fg-3">{label}</p>
-            <p className="text-[18px] font-semibold tabular-nums" style={{ color: tone === "green" ? ACCENT : tone === "amber" ? "var(--warning, #f59e0b)" : undefined }}>
+            <p className="text-[18px] font-semibold tabular-nums" style={{ color: tone === "green" ? ACCENT : tone === "amber" ? "rgb(var(--warning))" : undefined }}>
                 {value}
             </p>
         </div>
@@ -520,7 +520,7 @@ function VariableRow({ slot, value, cols, total, coverage, onChange }: { slot: S
                 <div className="grid gap-2 sm:grid-cols-[64px_minmax(0,1fr)] sm:items-center">
                     <span className="text-[11.5px] text-fg-3">If empty</span>
                     <div className="flex flex-wrap gap-2">
-                        <div className="w-full sm:w-[190px]">
+                        <div className="w-full sm:w-[230px]">
                             <Select
                                 value={onEmpty.mode}
                                 onChange={(e) => {
@@ -767,7 +767,7 @@ function LeadsTab({
                         {/* desktop: a table */}
                         <div className="hidden max-h-[60vh] overflow-auto md:block">
                             <table className="w-full text-left text-[12.5px]">
-                                <thead className="sticky top-0" style={{ background: "var(--surface-1, var(--bg))" }}>
+                                <thead className="sticky top-0 bg-surface">
                                     <tr className="text-[11.5px] text-fg-3">
                                         <th className="px-2 py-2 font-medium">Lead</th>
                                         {step.params.map((_, k) => (

@@ -302,10 +302,10 @@ export function ChannelMessages({ channel }: { channel: ChannelKey }) {
                     ]}
                 />
                 <div className="flex flex-1 gap-2 md:justify-end">
-                    <Select className="w-[180px]" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: "", label: "Any status" }, ...statuses.map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))]} />
+                    <Select className="!w-[180px] shrink-0" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: "", label: "Any status" }, ...statuses.map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))]} />
                     <div className="relative w-full max-w-[280px]">
                         <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-fg-3" />
-                        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={channel === "email" ? "Search name, e-mail, subject" : "Search name or number"} className="pl-8" />
+                        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={channel === "email" ? "Search name, e-mail, subject" : "Search name or number"} className="!pl-8" />
                     </div>
                 </div>
             </div>

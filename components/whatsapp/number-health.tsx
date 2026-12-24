@@ -79,14 +79,14 @@ export function WhatsAppNumberHealth() {
                                 <Badge tone={tone} dot>
                                     {q === "GREEN" ? (
                                         <span className="inline-flex items-center gap-1">
-                                            <CheckCircle2 size={11} /> Good ({q})
+                                            <CheckCircle2 size={11} /> Good quality
                                         </span>
                                     ) : q === "YELLOW" ? (
-                                        "Medium (YELLOW)"
+                                        "Medium quality"
                                     ) : q === "RED" ? (
-                                        "Low (RED)"
+                                        "Low quality"
                                     ) : (
-                                        "Unknown"
+                                        "Quality unknown"
                                     )}
                                 </Badge>
                             </div>

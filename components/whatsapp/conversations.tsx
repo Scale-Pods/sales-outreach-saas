@@ -137,11 +137,11 @@ export function WhatsAppConversations() {
                 }
             />
             {error && <Callout tone="red" icon={TriangleAlert} title="Could not load">{error}</Callout>}
-            <div className="grid gap-4 lg:grid-cols-[340px_1fr]">
+            <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
                 <Card className={cx(active && "hidden lg:block")}>
                     <div className="relative mb-3">
                         <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-fg-3" />
-                        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or number" className="pl-8" />
+                        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or number" className="!pl-8" />
                     </div>
                     {list === null ? (
                         <div className="space-y-2 py-2 animate-pulse" aria-busy="true" aria-label="Loading conversations">
@@ -158,7 +158,7 @@ export function WhatsAppConversations() {
                     ) : list.length === 0 ? (
                         <EmptyState icon={MessageSquare} title="No conversations" description={query ? "Nothing matches that search." : "Messages you send and replies you get will show here."} />
                     ) : (
-                        <div className="max-h-[68vh] divide-y overflow-y-auto" style={{ borderColor: "var(--line)" }}>
+                        <div className="max-h-[68vh] space-y-0.5 overflow-y-auto">
                             {list.map((c) => (
                                 <button
                                     key={c.contact}
@@ -275,7 +275,7 @@ function ThreadView({ contact, takeOver, onBack, onChanged }: { contact: string;
                 )}
             </div>
             {error && <Callout tone="red" title="Could not load">{error}</Callout>}
-            <div className="grid gap-4 xl:grid-cols-[1fr_220px]">
+            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_220px]">
                 <div className="min-w-0">
                     {t?.hold && (
                         <p className="glass-inset mb-2 flex items-start gap-2 rounded-xl px-3 py-2 text-[12px] text-fg-2">
@@ -460,7 +460,7 @@ function PauseDialog({ contact, onClose, onDone }: { contact: string; onClose: (
                                 {d} day{d === 1 ? "" : "s"}
                             </button>
                         ))}
-                        <Input className="w-[120px]" inputMode="numeric" value={custom} onChange={(e) => setCustom(e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="Custom days" />
+                        <Input className="!w-[140px]" inputMode="numeric" value={custom} onChange={(e) => setCustom(e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="Custom days" />
                     </div>
                     {custom && !validDays && <p className="mt-1 text-[12px] text-danger">Enter 1 to 365 days.</p>}
                 </div>
@@ -524,8 +524,8 @@ function Bubble({ m }: { m: Message }) {
     return (
         <div className={cx("flex", out ? "justify-end" : "justify-start")}>
             <div
-                className="max-w-[78%] whitespace-pre-wrap rounded-2xl px-3.5 py-2 text-[13px] leading-relaxed text-fg"
-                style={{ background: out ? "rgba(16,185,129,0.14)" : "var(--surface-2, rgba(148,163,184,0.12))" }}
+                className="max-w-[85%] whitespace-pre-wrap break-words [overflow-wrap:anywhere] sm:max-w-[78%] rounded-2xl px-3.5 py-2 text-[13px] leading-relaxed text-fg"
+                style={{ background: out ? "rgba(16,185,129,0.14)" : "rgb(var(--tint) / 0.07)" }}
             >
                 <p className="mb-1 flex items-center gap-1 text-[10.5px] font-medium uppercase tracking-wide text-fg-3">
                     {senderLabel(m)}
