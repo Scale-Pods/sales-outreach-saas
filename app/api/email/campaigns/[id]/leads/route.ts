@@ -85,18 +85,6 @@ export async function GET(
             : 0;
         const page = Math.floor(offset / limit) + 1;
 
-        // Verify campaign in workspace
-        const { data: campaign } = await supabase
-          .from('campaigns')
-          .select('id, name, timezone, send_days, send_window_start, send_window_end, skip_if_in_other_campaign')
-          .eq('id', params.id)
-          .eq('workspace_id', workspace.id)
-          .single();
-
-        if (!campaign) {
-          return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
-        }
-
         let query = supabase
           .from('campaign_leads')
             .select(`
@@ -159,6 +147,7 @@ export async function GET(
           }
 
           const [
+            { data: campaign },
             { data: rows, count: totalMatchedCount, error: leadsErr },
             totalCountRes,
             safeCountRes,
@@ -168,6 +157,13 @@ export async function GET(
             reachedCountRes,
             quota,
           ] = await Promise.all([
+            // Checks the campaign is in this workspace; every other read is limited to it as well.
+            supabase
+              .from('campaigns')
+              .select('id, name')
+              .eq('id', params.id)
+              .eq('workspace_id', workspace.id)
+              .single(),
             query,
             supabase
               .from('campaign_leads')
@@ -206,6 +202,10 @@ export async function GET(
               .or('sent_at.not.is.null,status.in.(sent,replied,bounced,unsubscribed,completed)'),
             getWorkspaceLeadQuotaStatus(workspace.id),
           ]);
+
+          if (!campaign) {
+            return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
+          }
 
           if (!leadsErr) {
             const openedLeadIds = new Set<string>();

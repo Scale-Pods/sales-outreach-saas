@@ -13,6 +13,7 @@ import { Logo, LogoMark } from "@/components/brand/logo";
 import { cx, toast } from "@/components/saas/ui";
 import { NetworkGuard } from "@/components/platform/network-guard";
 import { VoiceGuideProvider, useVoiceGuide } from "@/components/voice/guide/voice-guide";
+import { cachedFetchJson } from "@/lib/email/client-cache";
 import { resolveEmailTabKey, resolveEmailTabLabel } from "@/lib/email/tab-labels";
 import { useWorkspacePlan } from "@/lib/platform/use-workspace-plan";
 import { usePersistentState } from "@/lib/saas/store";
@@ -170,9 +171,9 @@ function Shell({ children }: { children: ReactNode }) {
     }, []);
     useEffect(() => {
         let cancelled = false;
-        const loadProfile = () => {
-            fetch("/api/email/profile", { cache: "no-store" })
-                .then((r) => (r.ok ? r.json() : null))
+        // shared with the email pages, which ask for the same profile as they open
+        const loadProfile = (force = false) => {
+            cachedFetchJson("/api/email/profile", { force })
                 .then((d) => {
                     if (cancelled || !d?.success) return;
                     setUserAvatarUrl(d.profile?.avatar_url || null);
@@ -181,10 +182,11 @@ function Shell({ children }: { children: ReactNode }) {
                 .catch(() => {});
         };
         loadProfile();
-        window.addEventListener("scalepods:profile-updated", loadProfile);
+        const onUpdated = () => loadProfile(true);
+        window.addEventListener("scalepods:profile-updated", onUpdated);
         return () => {
             cancelled = true;
-            window.removeEventListener("scalepods:profile-updated", loadProfile);
+            window.removeEventListener("scalepods:profile-updated", onUpdated);
         };
     }, []);
     useEffect(() => setMobileOpen(false), [pathname]);

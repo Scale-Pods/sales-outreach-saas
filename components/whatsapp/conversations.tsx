@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { pollWhileVisible } from "@/lib/platform/poll-while-visible";
 import { FaWhatsapp } from "react-icons/fa";
 import { Bot, Check, CheckCheck, Clock, Hand, Info, MessageSquare, PauseCircle, PlayCircle, RefreshCw, Search, Send, ShieldOff, Sparkles, TriangleAlert } from "lucide-react";
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, Page, PageHeader, Select, Textarea, cx, fmtDate, toast } from "@/components/saas/ui";
@@ -96,8 +97,7 @@ export function WhatsAppConversations() {
 
     useEffect(() => {
         loadList();
-        const t = setInterval(loadList, 30_000);
-        return () => clearInterval(t);
+        return pollWhileVisible(loadList, 30_000);
     }, [loadList]);
 
     // the alert e-mail's link: ?contact=+91… opens that chat, &take_over=1 opens "Pause AI" on it
@@ -222,8 +222,7 @@ function ThreadView({ contact, takeOver, onBack, onChanged }: { contact: string;
 
     useEffect(() => {
         load();
-        const i = setInterval(load, 15_000);
-        return () => clearInterval(i);
+        return pollWhileVisible(load, 15_000);
     }, [load]);
     useEffect(() => {
         bottom.current?.scrollIntoView({ block: "end" });

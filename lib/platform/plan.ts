@@ -85,9 +85,11 @@ async function carriedCalls(id: string, l: TierLimits, key: "calls" | "inbound" 
     const rows = await db.get<{ metadata: Record<string, number> | null }[]>(`audit_logs?${ws(id)}&action=eq.voice.usage_carried&created_at=gte.${await periodStart(id, l)}&select=metadata&limit=1000`).catch(() => []);
     return rows.reduce((n, r) => n + (Number(r.metadata?.[key]) || 0), 0);
 }
-export const callsUsed = async (id: string, l: TierLimits) => (await callsIn(id, l, "source=in.(scheduler,manual)")) + (await carriedCalls(id, l, "calls"));
-export const inboundCallsUsed = async (id: string, l: TierLimits) => (await callsIn(id, l, "source=eq.inbound")) + (await carriedCalls(id, l, "inbound"));
-export const testCallsUsed = async (id: string, l: TierLimits) => (await callsIn(id, l, "source=eq.test")) + (await carriedCalls(id, l, "test"));
+/** Both reads at once. */
+const sum = async (a: Promise<number>, b: Promise<number>) => (await Promise.all([a, b])).reduce((x, y) => x + y, 0);
+export const callsUsed = async (id: string, l: TierLimits) => sum(callsIn(id, l, "source=in.(scheduler,manual)"), carriedCalls(id, l, "calls"));
+export const inboundCallsUsed = async (id: string, l: TierLimits) => sum(callsIn(id, l, "source=eq.inbound"), carriedCalls(id, l, "inbound"));
+export const testCallsUsed = async (id: string, l: TierLimits) => sum(callsIn(id, l, "source=eq.test"), carriedCalls(id, l, "test"));
 /**
  * Before a workspace is erased: writes the calls counted against the plan so far into the audit log (which an erase keeps),
  * so erasing and starting again never gives the call allowances back. Returns the entry id so a failed erase can withdraw it.

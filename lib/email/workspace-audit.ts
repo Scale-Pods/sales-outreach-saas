@@ -1,3 +1,4 @@
+import { escapeCsvCell } from './csv-cell';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 
 const SENSITIVE_KEY_RE = /(password|token|secret|api_?key|authorization|cookie|private_?key|credentials)/i;
@@ -34,17 +35,7 @@ export function extractClientIp(request?: Request | null): string | null {
   return realIp ? realIp.slice(0, 100) : null;
 }
 
-export function escapeCsvCell(raw: unknown): string {
-  let str = raw === null || raw === undefined ? '' : String(raw);
-  // Neutralize CSV/Excel formula injection
-  if (/^[=+\-@\t\r]/.test(str)) {
-    str = `'${str}`;
-  }
-  if (/[",\n\r]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
+export { escapeCsvCell };
 
 export interface WorkspaceAuditLogRow {
   id: string;

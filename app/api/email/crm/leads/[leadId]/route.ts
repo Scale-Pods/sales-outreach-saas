@@ -53,54 +53,55 @@ export async function GET(
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
-    const entitlements = await getWorkspaceEntitlements(workspace.id);
-    const hasSalesCrm = Boolean(entitlements.features.sales_crm);
-
     if (!UUID_REGEX.test(params.leadId || '')) {
       return NextResponse.json({ success: false, error: 'Contact not found' }, { status: 404 });
     }
 
     const admin = createAdminClient();
 
-    const { data: lead, error: leadErr } = await admin
-      .from('leads')
-      .select(`
-        id,
-        workspace_id,
-        email,
-        first_name,
-        last_name,
-        company,
-        job_title,
-        phone,
-        website,
-        esp_type,
-        verification_status,
-        buyer_role,
-        icp_fit_score,
-        scored_at,
-        custom_variables,
-        custom_fields,
-        created_at
-      `)
-      .eq('id', params.leadId)
-      .eq('workspace_id', workspace.id)
-      .maybeSingle();
+    const [entitlements, { data: lead, error: leadErr }, { data: locRow, error: locErr }] = await Promise.all([
+      getWorkspaceEntitlements(workspace.id),
+      admin
+        .from('leads')
+        .select(`
+          id,
+          workspace_id,
+          email,
+          first_name,
+          last_name,
+          company,
+          job_title,
+          phone,
+          website,
+          esp_type,
+          verification_status,
+          buyer_role,
+          icp_fit_score,
+          scored_at,
+          custom_variables,
+          custom_fields,
+          created_at
+        `)
+        .eq('id', params.leadId)
+        .eq('workspace_id', workspace.id)
+        .maybeSingle(),
+      // Location columns come from migration 064; read them separately so the
+      // contact still loads on a database that doesn't have them yet.
+      admin
+        .from('leads')
+        .select('country, state, city, timezone, timezone_source')
+        .eq('id', params.leadId)
+        .eq('workspace_id', workspace.id)
+        .maybeSingle(),
+    ]);
+    const hasSalesCrm = Boolean(entitlements.features.sales_crm);
 
     if (leadErr || !lead) {
       return NextResponse.json({ success: false, error: 'Contact not found' }, { status: 404 });
     }
 
-    // Location columns come from migration 064; read them separately so the
-    // contact still loads on a database that doesn't have them yet.
     let location: Record<string, any> = {};
     let locationSupported = true;
-    const { data: locRow, error: locErr } = await admin
-      .from('leads')
-      .select('country, state, city, timezone, timezone_source')
-      .eq('id', params.leadId)
-      .eq('workspace_id', workspace.id)
-      .maybeSingle();
     if (locErr) {
       locationSupported = !isMissingColumnError(locErr);
     } else if (locRow) {
