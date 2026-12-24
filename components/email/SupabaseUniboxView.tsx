@@ -2457,6 +2457,7 @@ export function SupabaseUniboxView({
                         disabled={isSavingCrm}
                         onValueChange={(val) => handleCrmStatusChange(val)}
                         align="right"
+                        className="w-auto"
                         triggerClassName={`px-2.5 py-1 text-xs font-medium rounded-lg border border-line bg-canvas cursor-pointer disabled:opacity-50 transition-colors flex items-center gap-1.5 whitespace-nowrap ${curCfg.color}`}
                         options={Object.entries(CRM_STATUS_CONFIG).map(([k, cfg]) => ({
                           value: k,
