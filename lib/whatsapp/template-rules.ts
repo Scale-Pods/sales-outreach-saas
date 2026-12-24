@@ -3,7 +3,8 @@
  * before submitting, plus the helpers the builder uses for {{n}} variables. No server imports: this
  * file runs in the browser too.
  *
- * Each check is one of three levels, so nothing here blocks a template Meta would accept:
+ * Every rule is listed once, in RULES below, with its level and where it comes from. Three levels, so
+ * nothing here blocks a template Meta would accept:
  *   error    Meta documents it as a rejection reason or a hard limit (template review guide and
  *            template component limits): body over 1024 characters, header/footer over 60, button
  *            text over 25, more than 10 buttons / 2 website / 1 call; variables not in order, without
@@ -36,7 +37,56 @@ export type TemplateDraft = {
     existing?: { name: string; body: string; footer?: string | null }[];
 };
 
-export type Issue = { level: "error" | "warning" | "tip"; field: "name" | "header" | "body" | "samples" | "footer" | "buttons" | "category"; message: string };
+export type Issue = { level: "error" | "warning" | "tip"; field: "name" | "header" | "body" | "samples" | "footer" | "buttons" | "category"; message: string; rule: RuleId };
+
+const DOCS = "https://developers.facebook.com/documentation/business-messaging/whatsapp";
+const FUNDAMENTALS = `${DOCS}/templates/overview`;
+const COMPONENTS = `${DOCS}/templates/components`;
+const REVIEW = `${DOCS}/templates/template-review/`;
+const CATEGORIES = `${DOCS}/templates/template-categorization`;
+const ERRORS = `${DOCS}/support/error-codes`;
+
+/**
+ * source is Meta's page for the rule, or:
+ *   "estimate"  Meta has the rule but publishes no number, so the threshold is ours
+ *   "app"       something this app needs or can't do yet, not a Meta rule
+ *   "unconfirmed"  not found in Meta's documentation; never blocks
+ */
+export const RULES = {
+    name_required: { level: "error", field: "name", source: FUNDAMENTALS },
+    name_format: { level: "error", field: "name", source: FUNDAMENTALS },
+    header_text_required: { level: "error", field: "header", source: "app" },
+    header_length: { level: "error", field: "header", source: COMPONENTS },
+    header_variable: { level: "error", field: "header", source: "app" },
+    header_formatting: { level: "error", field: "header", source: COMPONENTS },
+    header_emoji_or_break: { level: "warning", field: "header", source: "unconfirmed" },
+    header_media_required: { level: "error", field: "header", source: COMPONENTS },
+    body_required: { level: "error", field: "body", source: COMPONENTS },
+    body_length: { level: "error", field: "body", source: COMPONENTS },
+    variables_in_order: { level: "error", field: "body", source: REVIEW },
+    variables_at_edge: { level: "error", field: "body", source: REVIEW },
+    variable_before_punctuation: { level: "warning", field: "body", source: "estimate" },
+    more_variables_than_words: { level: "error", field: "body", source: ERRORS },
+    few_words_per_variable: { level: "warning", field: "body", source: "estimate" },
+    braces: { level: "error", field: "body", source: REVIEW },
+    blank_lines: { level: "tip", field: "body", source: "unconfirmed" },
+    duplicate: { level: "error", field: "body", source: REVIEW },
+    sample_required: { level: "error", field: "samples", source: FUNDAMENTALS },
+    sample_whitespace: { level: "error", field: "samples", source: ERRORS },
+    footer_length: { level: "error", field: "footer", source: COMPONENTS },
+    footer_variable: { level: "error", field: "footer", source: COMPONENTS },
+    buttons_total: { level: "error", field: "buttons", source: COMPONENTS },
+    buttons_url_count: { level: "error", field: "buttons", source: COMPONENTS },
+    buttons_phone_count: { level: "error", field: "buttons", source: COMPONENTS },
+    button_text_required: { level: "error", field: "buttons", source: COMPONENTS },
+    button_text_length: { level: "error", field: "buttons", source: COMPONENTS },
+    button_url_length: { level: "error", field: "buttons", source: COMPONENTS },
+    button_url_format: { level: "error", field: "buttons", source: "app" },
+    button_phone_format: { level: "error", field: "buttons", source: COMPONENTS },
+    category_promotional: { level: "tip", field: "category", source: CATEGORIES },
+    category_opt_out: { level: "tip", field: "category", source: "app" },
+} as const satisfies Record<string, { level: "error" | "warning" | "tip"; field: string; source: string }>;
+export type RuleId = keyof typeof RULES;
 
 export const LIMITS = { body: 1024, header: 60, footer: 60, buttonText: 25, buttons: 10, urlButtons: 2, phoneButtons: 1, url: 2000 } as const;
 
@@ -103,79 +153,81 @@ const PROMO = /\b(offer|discount|sale|deal|% ?off|free trial|promo|coupon|buy no
 
 export function checkTemplate(t: TemplateDraft): Issue[] {
     const issues: Issue[] = [];
-    const add = (level: Issue["level"], field: Issue["field"], message: string) => issues.push({ level, field, message });
+    const add = (rule: RuleId, message: string) => issues.push({ level: RULES[rule].level, field: RULES[rule].field, message, rule });
 
     const name = String(t.name || "").trim();
-    if (!name) add("error", "name", "Give the template a name.");
-    else if (!/^[a-z0-9_]{1,512}$/.test(name)) add("error", "name", "Use lowercase letters, numbers and _ only.");
+    if (!name) add("name_required", "Give the template a name.");
+    else if (!/^[a-z0-9_]{1,512}$/.test(name)) add("name_format", "Use lowercase letters, numbers and _ only.");
 
     // header
     if (t.headerFormat === "TEXT") {
         const h = String(t.headerText || "");
-        if (!h.trim()) add("error", "header", "Write the header, or choose no header.");
-        if (h.length > LIMITS.header) add("error", "header", `The header can be ${LIMITS.header} characters at most.`);
-        if (variablesIn(h).length) add("error", "header", "Header variables aren't supported here yet. Keep the header fixed and put personal details in the body.");
-        if (/[\n*_~`]/.test(h) || /\p{Extended_Pictographic}/u.test(h)) add("error", "header", "Headers can't have line breaks, formatting or emoji.");
+        if (!h.trim()) add("header_text_required", "Write the header, or choose no header.");
+        if (h.length > LIMITS.header) add("header_length", `The header can be ${LIMITS.header} characters at most.`);
+        if (variablesIn(h).length) add("header_variable", "Header variables aren't supported here yet. Keep the header fixed and put personal details in the body.");
+        if (/[*_~`]/.test(h)) add("header_formatting", "Headers can't have formatting marks (* _ ~ `).");
+        if (/\n/.test(h) || /\p{Extended_Pictographic}/u.test(h)) add("header_emoji_or_break", "Meta may refuse a header with emoji or a line break.");
     } else if (t.headerFormat !== "NONE" && !t.headerMediaHandle) {
-        add("error", "header", `Upload a sample ${t.headerFormat.toLowerCase()} for the header.`);
+        add("header_media_required", `Upload a sample ${t.headerFormat.toLowerCase()} for the header.`);
     }
 
     // body
     const body = String(t.body || "");
     const footerText = String(t.footer || "");
     const trimmed = body.trim();
-    if (!trimmed) add("error", "body", "Write the message.");
-    if (body.length > LIMITS.body) add("error", "body", `The message can be ${LIMITS.body} characters at most (it's ${body.length}).`);
+    if (!trimmed) add("body_required", "Write the message.");
+    if (body.length > LIMITS.body) add("body_length", `The message can be ${LIMITS.body} characters at most (it's ${body.length}).`);
     const vars = variablesIn(body);
     const n = variableCount(body);
     if (n) {
         const missing = Array.from({ length: n }, (_, i) => i + 1).filter((k) => !vars.includes(k));
-        if (missing.length) add("error", "body", `Variables must be numbered in order from {{1}}. Missing: ${missing.map((k) => `{{${k}}}`).join(", ")}.`);
-        if (/^\{\{\s*\d+\s*\}\}/.test(trimmed) || /\{\{\s*\d+\s*\}\}$/.test(trimmed)) add("error", "body", "Variables can't be at the very start or end of the message. Add words before and after.");
-        else if (/\{\{\s*\d+\s*\}\}[.!?,;:]+$/.test(trimmed)) add("warning", "body", "The message ends right after a variable. Meta may count that as ending with a variable, so a closing line is safer.");
+        if (missing.length) add("variables_in_order", `Variables must be numbered in order from {{1}}. Missing: ${missing.map((k) => `{{${k}}}`).join(", ")}.`);
+        if (/^\{\{\s*\d+\s*\}\}/.test(trimmed) || /\{\{\s*\d+\s*\}\}$/.test(trimmed)) add("variables_at_edge", "Variables can't be at the very start or end of the message. Add words before and after.");
+        else if (/\{\{\s*\d+\s*\}\}[.!?,;:]+$/.test(trimmed)) add("variable_before_punctuation", "The message ends right after a variable. Meta may count that as ending with a variable, so a closing line is safer.");
         const words = wordCount(body);
         if (words < vars.length) {
-            add("error", "body", `This template has more variables than words, so Meta will refuse it as too many variables for its length. Add more fixed text.`);
+            add("more_variables_than_words", `This template has more variables than words, so Meta will refuse it as too many variables for its length. Add more fixed text.`);
         } else if (words < minWordsFor(n)) {
-            add("warning", "body", `Meta may say this has too many variables for its length. With ${n} variable${n === 1 ? "" : "s"}, about ${minWordsFor(n)} fixed words is safer (now ${words}).`);
+            add("few_words_per_variable", `Meta may say this has too many variables for its length. With ${n} variable${n === 1 ? "" : "s"}, about ${minWordsFor(n)} fixed words is safer (now ${words}).`);
         }
         const samples = t.samples ?? [];
         for (let i = 0; i < n; i++) {
             const v = String(samples[i] ?? "");
-            if (!v.trim()) add("error", "samples", `Add a sample for {{${i + 1}}} so Meta can review the template.`);
-            else if (/[\n\t]| {4,}/.test(v)) add("error", "samples", `The sample for {{${i + 1}}} can't have line breaks, tabs or long runs of spaces.`);
+            if (!v.trim()) add("sample_required", `Add a sample for {{${i + 1}}} so Meta can review the template.`);
+            else if (/[\n\t]| {4,}/.test(v)) add("sample_whitespace", `The sample for {{${i + 1}}} can't have line breaks, tabs or long runs of spaces.`);
         }
     }
     const loose = body.replace(VAR_RE, "");
-    if (/\{\{|\}\}/.test(loose)) add("error", "body", "Some {{ or }} braces don't form a variable. Variables look like {{1}}, {{2}}.");
-    if (/\n{3,}/.test(body)) add("tip", "body", "WhatsApp shows at most one empty line in a row.");
+    if (/\{\{|\}\}/.test(loose)) add("braces", "Some {{ or }} braces don't form a variable. Variables look like {{1}}, {{2}}.");
+    if (/\n{3,}/.test(body)) add("blank_lines", "WhatsApp shows at most one empty line in a row.");
     if (t.existing?.some((e) => e.body.trim() === trimmed && (e.footer ?? "").trim() === footerText.trim() && e.name !== t.name)) {
-        add("error", "body", "Another template already has this exact body and footer. Meta rejects duplicates, so change the wording.");
+        add("duplicate", "Another template already has this exact body and footer. Meta rejects duplicates, so change the wording.");
     }
 
     // footer
     const footer = footerText;
-    if (footer.length > LIMITS.footer) add("error", "footer", `The footer can be ${LIMITS.footer} characters at most.`);
-    if (variablesIn(footer).length) add("error", "footer", "The footer can't have variables.");
+    if (footer.length > LIMITS.footer) add("footer_length", `The footer can be ${LIMITS.footer} characters at most.`);
+    if (/\{\{/.test(footer)) add("footer_variable", "The footer can't have variables.");
 
     // buttons
     const b = t.buttons ?? [];
-    if (b.length > LIMITS.buttons) add("error", "buttons", `Up to ${LIMITS.buttons} buttons.`);
-    if (b.filter((x) => x.type === "URL").length > LIMITS.urlButtons) add("error", "buttons", "Up to 2 website buttons.");
-    if (b.filter((x) => x.type === "PHONE_NUMBER").length > LIMITS.phoneButtons) add("error", "buttons", "Only 1 call button.");
+    if (b.length > LIMITS.buttons) add("buttons_total", `Up to ${LIMITS.buttons} buttons.`);
+    if (b.filter((x) => x.type === "URL").length > LIMITS.urlButtons) add("buttons_url_count", "Up to 2 website buttons.");
+    if (b.filter((x) => x.type === "PHONE_NUMBER").length > LIMITS.phoneButtons) add("buttons_phone_count", "Only 1 call button.");
     for (const x of b) {
-        if (!x.text.trim()) add("error", "buttons", "Every button needs its text.");
-        if (x.text.length > LIMITS.buttonText) add("error", "buttons", `Button text can be ${LIMITS.buttonText} characters at most.`);
-        if (x.type === "URL" && !/^https:\/\/[^\s{}]+$/.test(x.url)) add("error", "buttons", "Website buttons need a full https:// address, without variables.");
-        if (x.type === "PHONE_NUMBER" && !/^\+\d{7,15}$/.test(x.phone_number.replace(/[\s-]/g, ""))) add("error", "buttons", "Call buttons need the number with its country code, like +919876543210.");
+        if (!x.text.trim()) add("button_text_required", "Every button needs its text.");
+        if (x.text.length > LIMITS.buttonText) add("button_text_length", `Button text can be ${LIMITS.buttonText} characters at most.`);
+        if (x.type === "URL" && x.url.length > LIMITS.url) add("button_url_length", `A link can be ${LIMITS.url} characters at most.`);
+        if (x.type === "URL" && !/^https:\/\/[^\s{}]+$/.test(x.url)) add("button_url_format", "Website buttons need a full https:// address, without variables.");
+        if (x.type === "PHONE_NUMBER" && !/^\+\d{7,15}$/.test(x.phone_number.replace(/[\s-]/g, ""))) add("button_phone_format", "Call buttons need the number with its country code, like +919876543210.");
     }
 
     // category
     if (t.category === "UTILITY" && PROMO.test(`${t.headerText ?? ""} ${body} ${footer}`)) {
-        add("tip", "category", "This reads like marketing (offers, demos, introductions). Meta may move it to Marketing, which is priced differently.");
+        add("category_promotional", "This reads like marketing (offers, demos, introductions). Meta may move it to Marketing, which is priced differently.");
     }
     if (t.category === "MARKETING" && !/stop|opt.?out|unsubscribe/i.test(`${body} ${footer} ${b.map((x) => x.text).join(" ")}`)) {
-        add("tip", "category", "Tip: add a way to opt out, like a \"Stop\" quick reply or \"Reply STOP to opt out\" in the footer.");
+        add("category_opt_out", "Tip: add a way to opt out, like a \"Stop\" quick reply or \"Reply STOP to opt out\" in the footer.");
     }
     return issues;
 }

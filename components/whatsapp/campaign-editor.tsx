@@ -127,14 +127,17 @@ export function CampaignEditor({ draft, templates, onClose, onSaved }: { draft: 
         [templates, numbers.length, sendingId],
     );
     const step = d.steps[Math.min(stepIdx, d.steps.length - 1)];
-    const tpl = templates.find((t) => t.name === step?.template) ?? null;
+    // the same name can exist in several languages, so a step's template is its name and language
+    const matches = (t: EditorTemplate, name?: string, language?: string) => t.name === name && (t.language || "en") === (language || "en");
+    const tpl = usable.find((t) => matches(t, step?.template, step?.language)) ?? templates.find((t) => matches(t, step?.template, step?.language)) ?? null;
     const coverage = useMemo(() => (step ? stepCoverage(step.params, leads) : null), [step, leads]);
 
-    const pickTemplate = (i: number, name: string) => {
-        const t = templates.find((x) => x.name === name);
+    const pickTemplate = (i: number, key: string) => {
+        const [name, language] = key.split("|");
+        const t = usable.find((x) => matches(x, name, language));
         const n = placeholderCount(t?.body_text);
         const prev = d.steps[i].params;
-        setStep(i, { template: name, language: t?.language || "en", params: Array.from({ length: n }, (_, k) => prev[k] ?? defaultParam(k, cols)) });
+        setStep(i, { template: name, language: language || "en", params: Array.from({ length: n }, (_, k) => prev[k] ?? defaultParam(k, cols)) });
     };
 
     const problems = useMemo(() => {
@@ -325,11 +328,11 @@ export function CampaignEditor({ draft, templates, onClose, onSaved }: { draft: 
                                 )}
                                 <Field label="Template" hint="Only approved templates can start a WhatsApp conversation. A template still in review can be picked; the step waits until Meta approves it.">
                                     <Select
-                                        value={step.template}
+                                        value={step.template ? `${step.template}|${step.language || "en"}` : ""}
                                         onChange={(e) => pickTemplate(stepIdx, e.target.value)}
                                         options={[
                                             { value: "", label: usable.length ? "Choose a template" : "No templates yet (WhatsApp settings → Templates)" },
-                                            ...usable.map((x) => ({ value: x.name, label: x.name, hint: [x.status === "APPROVED" ? "Approved" : x.status.toLowerCase(), x.category?.toLowerCase(), placeholderCount(x.body_text) ? `${placeholderCount(x.body_text)} variables` : "no variables"].filter(Boolean).join(" · ") })),
+                                            ...usable.map((x) => ({ value: `${x.name}|${x.language || "en"}`, label: usable.filter((y) => y.name === x.name).length > 1 ? `${x.name} (${x.language})` : x.name, hint: [x.status === "APPROVED" ? "Approved" : x.status.toLowerCase(), x.category?.toLowerCase(), placeholderCount(x.body_text) ? `${placeholderCount(x.body_text)} variables` : "no variables"].filter(Boolean).join(" · ") })),
                                         ]}
                                     />
                                 </Field>

@@ -1,8 +1,8 @@
 "use client";
 
-import { ExternalLink, FileText, ImageIcon, List, Phone, Play, Reply } from "lucide-react";
+import { Copy, ExternalLink, FileText, ImageIcon, List, MapPin, Phone, Play, Reply, SquareMousePointer } from "lucide-react";
 import { previewHtml } from "@/lib/whatsapp/template-rules";
-import type { HeaderFormat, TemplateButton } from "@/lib/whatsapp/template-rules";
+import type { PreviewButton, PreviewHeader } from "@/lib/whatsapp/template-components";
 
 /**
  * A template as the customer sees it in WhatsApp: the chat wallpaper, a received-message bubble with
@@ -12,19 +12,19 @@ import type { HeaderFormat, TemplateButton } from "@/lib/whatsapp/template-rules
  * not the app's, so the preview reads the same as the phone.
  */
 export type WaPreviewProps = {
-    headerFormat: HeaderFormat;
+    headerFormat: PreviewHeader;
     headerText?: string;
     mediaUrl?: string | null;
     mediaName?: string | null;
     body: string;
     footer?: string;
-    buttons: TemplateButton[];
+    buttons: PreviewButton[];
     /** shown when the body is empty */
     placeholder?: string;
     compact?: boolean;
 };
 
-const ICON = { QUICK_REPLY: Reply, URL: ExternalLink, PHONE_NUMBER: Phone } as const;
+const ICON = { QUICK_REPLY: Reply, URL: ExternalLink, PHONE_NUMBER: Phone, COPY_CODE: Copy, OTHER: SquareMousePointer } as const;
 
 export function WaPreview({ headerFormat, headerText, mediaUrl, mediaName, body, footer, buttons, placeholder = "Your message shows here.", compact }: WaPreviewProps) {
     const shown = buttons.length > 3 ? buttons.slice(0, 2) : buttons;
@@ -55,6 +55,14 @@ export function WaPreview({ headerFormat, headerText, mediaUrl, mediaName, body,
                                 <span className="relative flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white">
                                     <Play size={20} fill="currentColor" />
                                 </span>
+                            </div>
+                        </div>
+                    )}
+                    {headerFormat === "LOCATION" && (
+                        <div className="p-1 pb-0">
+                            <div className="flex h-32 flex-col items-center justify-center gap-1 rounded-md bg-[#d1d7db] text-[#667781] dark:bg-[#111b21] dark:text-[#8696a0]">
+                                <MapPin size={28} />
+                                <span className="text-[11px]">Location</span>
                             </div>
                         </div>
                     )}

@@ -3,7 +3,7 @@
  * Ported from the HR app (scalepods-hr-saas apps/web/src/lib/whatsapp-templates.ts) with a sales catalog;
  * only templates whose names start with `sales_` are treated as this app's.
  */
-import { redactSecrets } from "./meta";
+import { metaConfig, redactSecrets } from "./meta";
 
 /** Meta's paging links carry access_token in the query; the token is sent in the header instead. */
 function stripTokenFromUrl(url: string | undefined): string | undefined {
@@ -48,6 +48,10 @@ export interface WhatsAppTemplateStatusRecord {
   body_text?: string;
   /** Meta's own layout of the template (header, body, footer, buttons), when read from Meta. */
   components?: Array<Record<string, unknown>>;
+  /** POSITIONAL or NAMED variables, template type and delivery time limit, when Meta returns them. */
+  parameter_format?: string | null;
+  sub_category?: string | null;
+  message_send_ttl_seconds?: number | null;
   updated_at: string;
 }
 
@@ -105,6 +109,9 @@ interface MetaTemplateApiItem {
   category?: string;
   rejected_reason?: string;
   components?: Array<Record<string, unknown>>;
+  parameter_format?: string;
+  sub_category?: string;
+  message_send_ttl_seconds?: number | string;
 }
 
 function bodyOf(item: MetaTemplateApiItem | undefined): string | undefined {
@@ -168,14 +175,19 @@ export function summarizeWhatsAppTemplates(
   return { total, approved, pending, rejected, missing };
 }
 
+const BASE_FIELDS = "id,name,status,language,category,rejected_reason,components";
+const EXTRA_FIELDS = "parameter_format,sub_category,message_send_ttl_seconds";
+
+/** Every template on the account. The same name in two languages is two templates. */
 async function fetchMetaTemplatesForWaba(
   wabaId: string,
   accessToken: string,
   graphVersion: string,
-): Promise<Map<string, MetaTemplateApiItem>> {
-  const map = new Map<string, MetaTemplateApiItem>();
-  let nextUrl: string | undefined =
-    `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(wabaId)}/message_templates?fields=id,name,status,language,category,rejected_reason,components&limit=200`;
+): Promise<MetaTemplateApiItem[]> {
+  const items: MetaTemplateApiItem[] = [];
+  const first = (fields: string) => `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(wabaId)}/message_templates?fields=${fields}&limit=200`;
+  let extra = true;
+  let nextUrl: string | undefined = first(`${BASE_FIELDS},${EXTRA_FIELDS}`);
 
   for (let page = 0; page < 10 && nextUrl; page += 1) {
     const res = await fetch(nextUrl, {
@@ -185,6 +197,13 @@ async function fetchMetaTemplatesForWaba(
 
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
+      // an API version without one of the extra fields refuses the whole request: read without them
+      if (extra && res.status === 400 && /nonexisting field|parameter_format|sub_category|message_send_ttl/i.test(errText)) {
+        extra = false;
+        nextUrl = first(BASE_FIELDS);
+        page -= 1;
+        continue;
+      }
       throw new Error(`Meta message_templates GET failed (${res.status}): ${redactSecrets(errText).slice(0, 300)}`);
     }
 
@@ -193,15 +212,51 @@ async function fetchMetaTemplatesForWaba(
       paging?: { next?: string };
     };
     for (const item of json.data || []) {
-      if (item.name) {
-        map.set(item.name, item);
-      }
+      if (item.name) items.push(item);
     }
     // Meta puts the access token in paging.next; drop it and keep sending it in the header only
     nextUrl = stripTokenFromUrl(json.paging?.next);
   }
 
-  return map;
+  return items;
+}
+
+/** One stored record from Meta's copy of a template. */
+function recordFromMeta(item: MetaTemplateApiItem, now: string, def?: WhatsAppTemplateDefinition, isCustom = false): WhatsAppTemplateStatusRecord {
+  return {
+    name: item.name!,
+    body_text: bodyOf(item) ?? def?.bodyText,
+    language: item.language || def?.language || "en",
+    status: normalizeStatus(item.status),
+    category: item.category || def?.category || "UTILITY",
+    meta_id: item.id,
+    rejected_reason: item.rejected_reason,
+    is_custom: isCustom,
+    ...(item.components ? { components: item.components } : {}),
+    ...(item.parameter_format ? { parameter_format: item.parameter_format } : {}),
+    ...(item.sub_category ? { sub_category: item.sub_category } : {}),
+    ...(item.message_send_ttl_seconds !== undefined ? { message_send_ttl_seconds: Number(item.message_send_ttl_seconds) } : {}),
+    updated_at: now,
+  };
+}
+
+/** The version of a default template this app means: its own language if the account has it. */
+const defaultVariant = (items: MetaTemplateApiItem[], def: WhatsAppTemplateDefinition) => {
+  const named = items.filter((i) => i.name === def.name);
+  return named.find((i) => i.language === def.language) ?? named[0];
+};
+
+/** Adds every other template and language of ours, keyed by name and language so none hides another. */
+function addOtherTemplates(records: Record<string, WhatsAppTemplateStatusRecord>, items: MetaTemplateApiItem[], catalog: readonly WhatsAppTemplateDefinition[], now: string) {
+  const used = new Set(Object.values(records).map((r) => `${r.name}|${r.language}`));
+  for (const item of items) {
+    const name = item.name!;
+    if (!name.startsWith(SALES_TEMPLATE_PREFIX)) continue;
+    const key = `${name}|${item.language || "en"}`;
+    if (used.has(key)) continue;
+    used.add(key);
+    records[key] = recordFromMeta(item, now, undefined, !catalog.some((d) => d.name === name));
+  }
 }
 
 async function fetchSingleMetaTemplateByName(
@@ -230,16 +285,16 @@ async function fetchSingleMetaTemplateByName(
  */
 async function fetchFallbackTemplateOverrides(
   graphVersion: string,
-): Promise<Map<string, MetaTemplateApiItem>> {
+): Promise<MetaTemplateApiItem[]> {
   const fallbackWabaId = process.env.META_FALLBACK_WABA_ID;
   const systemToken = process.env.META_SYSTEM_USER_TOKEN;
-  if (!fallbackWabaId || !systemToken) return new Map();
+  if (!fallbackWabaId || !systemToken) return [];
 
   try {
     return await fetchMetaTemplatesForWaba(fallbackWabaId, systemToken, graphVersion);
   } catch (err) {
     console.warn("[whatsapp-templates] Unable to load fallback WABA templates:", redactSecrets(err instanceof Error ? err.message : err));
-    return new Map();
+    return [];
   }
 }
 
@@ -283,7 +338,7 @@ function buildCreatePayload(
 export async function fetchWabaTemplateStatuses({
   wabaId,
   accessToken,
-  graphVersion = process.env.META_GRAPH_VERSION || "v25.0",
+  graphVersion = metaConfig().graphVersion,
 }: {
   wabaId: string;
   accessToken: string;
@@ -301,36 +356,12 @@ export async function fetchWabaTemplateStatuses({
   const templates: Record<string, WhatsAppTemplateStatusRecord> = {};
 
   for (const def of catalog) {
-    const item = existing.get(def.name);
-    templates[def.name] = {
-      name: def.name,
-      body_text: def.bodyText,
-      language: item?.language || def.language,
-      status: item ? normalizeStatus(item.status) : "MISSING",
-      category: item?.category || def.category,
-      meta_id: item?.id,
-      rejected_reason: item?.rejected_reason,
-      is_custom: false,
-      ...(item?.components ? { components: item.components } : {}),
-      updated_at: now,
-    };
+    const item = defaultVariant(existing, def);
+    templates[def.name] = item
+      ? recordFromMeta(item, now, def)
+      : { name: def.name, body_text: def.bodyText, language: def.language, status: "MISSING", category: def.category, is_custom: false, updated_at: now };
   }
-
-  for (const [name, item] of existing.entries()) {
-    if (templates[name] || !name.startsWith(SALES_TEMPLATE_PREFIX)) continue;
-    templates[name] = {
-      name,
-      body_text: bodyOf(item),
-      language: item.language || "en",
-      status: normalizeStatus(item.status),
-      category: item.category || "UTILITY",
-      meta_id: item.id,
-      rejected_reason: item.rejected_reason,
-      is_custom: true,
-      ...(item.components ? { components: item.components } : {}),
-      updated_at: now,
-    };
-  }
+  addOtherTemplates(templates, existing, catalog, now);
 
   return {
     templates,
@@ -370,7 +401,7 @@ async function postTemplateWithRetry(
 export async function provisionWhatsAppTemplates({
   wabaId,
   accessToken,
-  graphVersion = process.env.META_GRAPH_VERSION || "v25.0",
+  graphVersion = metaConfig().graphVersion,
 }: {
   wabaId: string;
   accessToken: string;
@@ -392,22 +423,13 @@ export async function provisionWhatsAppTemplates({
   let createdCount = 0;
 
   for (const def of catalog) {
-    const current = existing.get(def.name);
+    const current = defaultVariant(existing, def);
     if (current) {
-      templates[def.name] = {
-        name: def.name,
-      body_text: def.bodyText,
-        language: current.language || def.language,
-        status: normalizeStatus(current.status),
-        category: current.category || def.category,
-        meta_id: current.id,
-        rejected_reason: current.rejected_reason,
-        updated_at: now,
-      };
+      templates[def.name] = recordFromMeta(current, now, def);
       continue;
     }
 
-    const payload = buildCreatePayload(def, fallbackOverrides.get(def.name));
+    const payload = buildCreatePayload(def, defaultVariant(fallbackOverrides, def));
     try {
       const createRes = await postTemplateWithRetry(
         `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(wabaId)}/message_templates`,
@@ -475,20 +497,7 @@ export async function provisionWhatsAppTemplates({
     }
   }
 
-  for (const [name, item] of existing.entries()) {
-    if (templates[name] || !name.startsWith(SALES_TEMPLATE_PREFIX)) continue;
-    templates[name] = {
-      name,
-      body_text: bodyOf(item),
-      language: item.language || "en",
-      status: normalizeStatus(item.status),
-      category: item.category || "UTILITY",
-      meta_id: item.id,
-      rejected_reason: item.rejected_reason,
-      is_custom: true,
-      updated_at: now,
-    };
-  }
+  addOtherTemplates(templates, existing, catalog, now);
 
   return {
     templates,
@@ -550,7 +559,7 @@ export async function createCustomWhatsAppTemplate({
   wabaId,
   accessToken,
   input,
-  graphVersion = process.env.META_GRAPH_VERSION || "v25.0",
+  graphVersion = metaConfig().graphVersion,
 }: {
   wabaId: string;
   accessToken: string;

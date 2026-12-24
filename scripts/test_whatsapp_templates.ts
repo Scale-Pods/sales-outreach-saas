@@ -54,7 +54,9 @@ const c = buildComponents({ ...base, ...good, headerFormat: "IMAGE", headerMedia
 ok((c[0] as any).type === "HEADER" && (c[0] as any).example.header_handle[0] === "4::abc", "image header handle");
 ok(JSON.stringify((c[1] as any).example.body_text) === JSON.stringify([["Priya", "your new Pune office"]]), "body samples");
 ok((c[2] as any).type === "FOOTER", "footer");
-ok((c[3] as any).buttons[0].type === "QUICK_REPLY", "quick replies grouped first");
+ok((c[3] as any).buttons.map((x: any) => x.type).join() === "URL,QUICK_REPLY", "buttons keep their order when quick replies are already together");
+const split = buildComponents({ ...base, ...good, buttons: [{ type: "QUICK_REPLY", text: "Yes" }, { type: "URL", text: "Site", url: "https://scalepods.co" }, { type: "QUICK_REPLY", text: "Stop" }] });
+ok((split.at(-1) as any).buttons.map((x: any) => x.type).join() === "QUICK_REPLY,QUICK_REPLY,URL", "split quick replies are grouped, as Meta requires");
 
 // per-lead values
 const lead = { first_name: "Asha", company: "Northline", custom_fields: { "Pain Point": "slow follow-ups", industry: "SaaS", phone: "+91999" } };

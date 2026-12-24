@@ -268,7 +268,9 @@ async function handleTemplateStatus(wabaId: string, val: any) {
     if (!wabaId || !name.startsWith("sales_")) return;
     const conns = await db.get<{ id: string }[]>(`whatsapp_connections?waba_id=${eq(wabaId)}&select=id`);
     if (!conns.length) return;
-    await db.update(`whatsapp_templates?connection_id=in.(${conns.map((c) => encodeURIComponent(c.id)).join(",")})&name=${eq(name)}`, {
+    // a decision is about one language of the template, not every language with that name
+    const language = String(val?.message_template_language || "");
+    await db.update(`whatsapp_templates?connection_id=in.(${conns.map((c) => encodeURIComponent(c.id)).join(",")})&name=${eq(name)}${language ? `&language=${eq(language)}` : ""}`, {
         status: String(val?.event || "PENDING").toUpperCase(),
         rejected_reason: val?.reason && val.reason !== "NONE" ? String(val.reason) : null,
         synced_at: new Date().toISOString(),

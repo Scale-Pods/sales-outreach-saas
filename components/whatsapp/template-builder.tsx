@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Bold, Braces, Code, FileText, Image as ImageIcon, Info, Italic, Link2, Loader2, MessageSquareReply, Phone, Plus, Send, Strikethrough, TriangleAlert, Upload, Video, X } from "lucide-react";
 import { Button, Callout, Card, Field, Input, Select, cx, toast } from "@/components/saas/ui";
 import { WaPreview } from "@/components/whatsapp/wa-preview";
+import { orderButtons } from "@/lib/whatsapp/meta-template";
 import {
     LIMITS,
     MEDIA_RULES,
@@ -494,7 +495,7 @@ export function TemplateBuilder({
                         mediaName={t.media?.filename}
                         body={fillVariables(t.body, t.samples)}
                         footer={t.footer}
-                        buttons={t.buttons}
+                        buttons={orderButtons(t.buttons)}
                     />
                     <p className="mt-2 text-[11.5px] text-fg-3">Shown with your samples. Each lead sees their own values.</p>
                 </div>

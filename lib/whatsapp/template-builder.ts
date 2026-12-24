@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import { HttpError } from "@/lib/platform/api";
 import { storage } from "@/lib/supabase/admin";
 import { graph, MetaApiError, metaConfig } from "./meta";
+import { editBlockers, joinReasons, orderButtons, type RawMetaComponent } from "./meta-template";
 import { MEDIA_RULES, checkTemplate, variableCount, type TemplateDraft } from "./template-rules";
 
 export const MEDIA_BUCKET = "whatsapp-media";
@@ -85,8 +86,7 @@ export function buildComponents(t: TemplateDraft) {
     components.push({ type: "BODY", text: t.body.trim(), ...(n ? { example: { body_text: [t.samples.slice(0, n).map((v) => v.trim())] } } : {}) });
     if (t.footer?.trim()) components.push({ type: "FOOTER", text: t.footer.trim() });
     if (t.buttons.length) {
-        // Meta wants quick replies and call-to-action buttons grouped, not mixed
-        const ordered = [...t.buttons.filter((b) => b.type === "QUICK_REPLY"), ...t.buttons.filter((b) => b.type !== "QUICK_REPLY")];
+        const ordered = orderButtons(t.buttons);
         components.push({
             type: "BUTTONS",
             buttons: ordered.map((b) =>
@@ -138,6 +138,23 @@ export function formatMetaEditError(status: number, message: string): string {
         return `This template is already in review at Meta and cannot be edited right now. (${m})`;
     }
     return `Meta didn't accept the edit: ${m || `HTTP ${status}`}`;
+}
+
+/**
+ * The template as Meta has it now, checked before an edit: an edit replaces the whole template, so it
+ * is refused when the editor couldn't write part of it back (or when Meta's copy can't be read).
+ */
+export async function readTemplateForEdit(input: { metaId: string; token: string }) {
+    let live: { status?: string; category?: string; parameter_format?: string; components?: RawMetaComponent[] };
+    try {
+        live = await graph(`${encodeURIComponent(input.metaId)}?fields=status,category,components`, input.token);
+    } catch (e) {
+        throw new HttpError(502, `Couldn't read the template from Meta, so it wasn't changed: ${e instanceof MetaApiError ? e.message : "unknown error"}`);
+    }
+    if (!live.components?.length) throw new HttpError(502, "Meta didn't return the template's layout, so it wasn't changed. Press Check status and try again.");
+    const reasons = editBlockers({ components: live.components, category: live.category });
+    if (reasons.length) throw new HttpError(409, `This template can't be edited here yet, because ${joinReasons(reasons)}. Editing it would remove that, so change it in WhatsApp Manager.`);
+    return { status: String(live.status || "").toUpperCase(), category: live.category ? String(live.category).toUpperCase() : null };
 }
 
 /** Edits an existing REJECTED or APPROVED template via POST /{meta_template_id}. */

@@ -55,6 +55,10 @@ type Thread = {
 };
 type Template = { name: string; language: string; status: string; body_text?: string | null };
 
+const templateKey = (t: Template) => `${t.name}|${t.language || "en"}`;
+/** The language is shown only when the name alone would be ambiguous. */
+const templateLabel = (t: Template, all: Template[]) => (all.filter((x) => x.name === t.name).length > 1 ? `${t.name} (${t.language})` : t.name);
+
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
     const res = await fetch(url, { cache: "no-store", ...init, headers: { "Content-Type": "application/json", ...(init?.headers || {}) } });
     const json = await res.json().catch(() => ({}));
@@ -603,7 +607,8 @@ function TextComposer({ contact, onSent }: { contact: string; onSent: () => void
 
 function TemplateComposer({ contact, lead, onSent }: { contact: string; lead: Thread["lead"]; onSent: () => void }) {
     const [templates, setTemplates] = useState<Template[] | null>(null);
-    const [name, setName] = useState("");
+    // "name|language": the same template name can exist in several languages
+    const [picked, setPicked] = useState("");
     const [params, setParams] = useState<string[]>([]);
     const [busy, setBusy] = useState(false);
 
@@ -612,7 +617,7 @@ function TemplateComposer({ contact, lead, onSent }: { contact: string; lead: Th
             .then((d) => setTemplates((d.templates || []).filter((x) => x.status === "APPROVED")))
             .catch(() => setTemplates([]));
     }, []);
-    const tpl = useMemo(() => templates?.find((x) => x.name === name) ?? null, [templates, name]);
+    const tpl = useMemo(() => templates?.find((x) => templateKey(x) === picked) ?? null, [templates, picked]);
     useEffect(() => {
         const n = placeholderCount(tpl?.body_text);
         const guess = [lead?.first_name || "", lead?.company || ""];
@@ -646,7 +651,11 @@ function TemplateComposer({ contact, lead, onSent }: { contact: string; lead: Th
     return (
         <div className="space-y-2">
             <p className="text-[12px] text-fg-3">More than 24 hours since their last message, so Meta only allows an approved template.</p>
-            <Select value={name} onChange={(e) => setName(e.target.value)} options={[{ value: "", label: "Choose a template" }, ...templates.map((x) => ({ value: x.name, label: x.name }))]} />
+            <Select
+                value={picked}
+                onChange={(e) => setPicked(e.target.value)}
+                options={[{ value: "", label: "Choose a template" }, ...templates.map((x) => ({ value: templateKey(x), label: templateLabel(x, templates) }))]}
+            />
             {params.map((p, i) => (
                 <Input key={i} value={p} onChange={(e) => setParams(params.map((v, j) => (j === i ? e.target.value : v)))} placeholder={`Value for {{${i + 1}}}`} />
             ))}

@@ -4,7 +4,7 @@ import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { activeConnectionWithToken } from "@/lib/whatsapp/connections";
-import { editBuiltTemplate, submitBuiltTemplate } from "@/lib/whatsapp/template-builder";
+import { editBuiltTemplate, readTemplateForEdit, submitBuiltTemplate } from "@/lib/whatsapp/template-builder";
 import { saveTemplates } from "@/lib/whatsapp/connect";
 import {
     SALES_TEMPLATE_PREFIX,
@@ -33,7 +33,7 @@ const list = (workspaceId: string) =>
     db.get<any[]>(`whatsapp_templates?workspace_id=${eq(workspaceId)}&select=*&order=name.asc`).then((rows) =>
         rows.map((r) => ({
             id: r.id,
-            meta_id: r.meta_id ?? null,
+            meta_id: r.meta_template_id ?? null,
             connection_id: r.connection_id,
             name: r.name,
             language: r.language,
@@ -44,6 +44,8 @@ const list = (workspaceId: string) =>
             body_text: r.body_text,
             header_format: r.header_format ?? null,
             components: r.components ?? null,
+            parameter_format: r.parameter_format ?? null,
+            sub_category: r.sub_category ?? null,
             synced_at: r.synced_at,
         })),
     );
@@ -162,7 +164,7 @@ export const PATCH = handle(async (req) => {
         `whatsapp_templates?id=${eq(d.id)}&workspace_id=${eq(s.workspaceId)}&select=*&limit=1`,
     );
     if (!row) throw new HttpError(404, "That template isn't in this workspace.");
-    if (!row.meta_id) {
+    if (!row.meta_template_id) {
         throw new HttpError(409, "This template doesn't have a Meta ID saved yet. Click Check status first, then try editing again.");
     }
     if (d.headerMedia && !d.headerMedia.path.startsWith(`${s.workspaceId}/`)) {
@@ -182,14 +184,17 @@ export const PATCH = handle(async (req) => {
             footer: String(o.components?.find((c) => String(c?.type).toUpperCase() === "FOOTER")?.text ?? ""),
         }));
 
+    // what Meta has now, not our stored copy, decides whether this edit is safe
+    const live = await readTemplateForEdit({ metaId: String(row.meta_template_id), token });
+    const status = live.status || String(row.status || "").toUpperCase();
     const out = await editBuiltTemplate({
-        metaId: String(row.meta_id),
+        metaId: String(row.meta_template_id),
         token,
-        currentStatus: String(row.status || ""),
+        currentStatus: status,
         draft: {
             name: row.name,
             language: row.language || "en",
-            category: String(row.status || "").toUpperCase() === "REJECTED" ? d.category : (row.category || d.category),
+            category: status === "REJECTED" ? d.category : ((live.category || row.category || d.category) as "MARKETING" | "UTILITY"),
             headerFormat: d.headerFormat,
             headerText: d.headerText,
             headerMediaHandle: d.headerMedia?.handle ?? null,

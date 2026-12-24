@@ -8,6 +8,7 @@ import { computeWhatsAppWindow, type WhatsAppWindowStatus } from "./inbound";
 import { graph, MetaApiError, redactSecrets, toE164, toWhatsAppDigits } from "./meta";
 import { resolveSender } from "./connections";
 import { describeFailure, type FailureCategory } from "./failures";
+import { joinReasons, sendBlockers, type RawMetaComponent } from "./meta-template";
 import { MEDIA_BUCKET } from "./template-builder";
 
 /** Remembers what Meta told us about a lead's number, so campaigns stop trying a number that can't get messages. */
@@ -58,21 +59,26 @@ export async function isPhoneOptedOut(workspaceId: string, contactE164: string):
 
 /**
  * A template with an image, video or document header needs that file on every send: attach the copy
- * kept when the template was built, through a link that works for an hour.
+ * kept when the template was built, through a link that works for an hour. A template that needs
+ * anything else with each message (a link variable, a coupon code...) is reported in `blocked`.
  */
-async function templateInfo(connectionId: string, name: string, language: string): Promise<{ header: Record<string, unknown> | null; category: string | null }> {
+async function templateInfo(connectionId: string, name: string, language: string): Promise<{ header: Record<string, unknown> | null; category: string | null; blocked: string | null }> {
     const [t] = await db
-        .get<{ category?: string | null; header_format?: string | null; header_media_path?: string | null }[]>(
+        .get<{ category?: string | null; header_format?: string | null; header_media_path?: string | null; components?: RawMetaComponent[] | null; parameter_format?: string | null }[]>(
             `whatsapp_templates?connection_id=${eq(connectionId)}&name=${eq(name)}&language=${eq(language)}&select=*&limit=1`,
         )
         .catch(() => []);
     const category = t?.category ? String(t.category).toUpperCase() : null;
     const format = String(t?.header_format || "").toUpperCase();
-    if (!t?.header_media_path || !["IMAGE", "VIDEO", "DOCUMENT"].includes(format)) return { header: null, category };
-    const link = await storage.signedUrl(MEDIA_BUCKET, t.header_media_path, 3600).catch(() => null);
-    if (!link) return { header: null, category };
+    const reasons = t ? sendBlockers({ components: t.components, category, parameterFormat: t.parameter_format }) : [];
+    const media = ["IMAGE", "VIDEO", "DOCUMENT"].includes(format);
+    if (media && !t?.header_media_path) reasons.push(`its ${format.toLowerCase()} header was made outside this app, so there's no file to send`);
+    if (reasons.length) return { header: null, category, blocked: `${name} can't be sent from this app yet, because ${joinReasons(reasons)}.` };
+    if (!media) return { header: null, category, blocked: null };
+    const link = await storage.signedUrl(MEDIA_BUCKET, t!.header_media_path!, 3600).catch(() => null);
+    if (!link) return { header: null, category, blocked: null };
     const kind = format.toLowerCase();
-    return { header: { type: kind, [kind]: { link, ...(kind === "document" ? { filename: t.header_media_path.split("/").pop() } : {}) } }, category };
+    return { header: { type: kind, [kind]: { link, ...(kind === "document" ? { filename: t!.header_media_path!.split("/").pop() } : {}) } }, category, blocked: null };
 }
 
 /**
@@ -127,7 +133,8 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
     if (input.template) {
         const params = (input.template.bodyParams ?? []).map((t) => ({ type: "text", text: String(t ?? "").slice(0, 1000) || "-" }));
         const components: Record<string, unknown>[] = [];
-        const info = sender.connection ? await templateInfo(sender.connection.id, input.template.name, input.template.language || "en") : { header: null, category: null };
+        const info = sender.connection ? await templateInfo(sender.connection.id, input.template.name, input.template.language || "en") : { header: null, category: null, blocked: null };
+        if (info.blocked) return { ok: false, status: 409, code: "template_unsupported", error: info.blocked };
         const header = info.header;
         marketing = info.category === "MARKETING";
         if (header) components.push({ type: "header", parameters: [header] });
