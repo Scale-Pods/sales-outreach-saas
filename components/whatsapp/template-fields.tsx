@@ -110,7 +110,13 @@ export function SearchSelect({ value, shown, options, onChange, disabled, label,
 export type Column = { key: string; label: string };
 
 /** "Add variable": an empty one, or one already filled from a column of the lead data. */
-export function VariableMenu({ columns, onPick, disabled, title }: { columns: Column[]; onPick: (column: string | null) => void; disabled?: boolean; title?: string }) {
+export function VariableMenu({ columns, onPick, disabled, title, keepsFocus }: { columns: Column[]; onPick: (column: string | null) => void; disabled?: boolean; title?: string; keepsFocus?: boolean }) {
+    // the menu would otherwise take the cursor back from the field the variable went into
+    const picked = useRef(false);
+    const pick = (column: string | null) => {
+        picked.current = true;
+        onPick(column);
+    };
     return (
         <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
@@ -118,14 +124,22 @@ export function VariableMenu({ columns, onPick, disabled, title }: { columns: Co
                     Add variable
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="max-h-[300px] w-[240px] overflow-y-auto" style={{ background: "rgb(var(--surface))" }}>
-                <DropdownMenuItem onSelect={() => onPick(null)}>Variable, fill it later</DropdownMenuItem>
+            <DropdownMenuContent
+                align="end"
+                className="max-h-[300px] w-[240px] overflow-y-auto"
+                style={{ background: "rgb(var(--surface))" }}
+                onCloseAutoFocus={(e) => {
+                    if (keepsFocus && picked.current) e.preventDefault();
+                    picked.current = false;
+                }}
+            >
+                <DropdownMenuItem onSelect={() => pick(null)}>Variable, fill it later</DropdownMenuItem>
                 {columns.length > 0 && (
                     <>
                         <DropdownMenuSeparator />
                         <DropdownMenuLabel className="text-[11px] font-semibold text-fg-3">Filled from your lead data</DropdownMenuLabel>
                         {columns.map((c) => (
-                            <DropdownMenuItem key={c.key} onSelect={() => onPick(c.key)}>
+                            <DropdownMenuItem key={c.key} onSelect={() => pick(c.key)}>
                                 <span className="min-w-0 truncate">{c.label}</span>
                             </DropdownMenuItem>
                         ))}
@@ -140,6 +154,7 @@ const EMOJI = ["👋", "🙂", "😊", "😉", "🙏", "👍", "🤝", "🎉", "
 
 export function EmojiButton({ onPick }: { onPick: (e: string) => void }) {
     const [open, setOpen] = useState(false);
+    const picked = useRef(false);
     return (
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>
@@ -147,10 +162,19 @@ export function EmojiButton({ onPick }: { onPick: (e: string) => void }) {
                     <span aria-hidden>🙂</span>
                 </button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-[264px] p-2" style={{ background: "rgb(var(--surface))" }}>
+            <PopoverContent
+                align="end"
+                className="w-[264px] p-2"
+                style={{ background: "rgb(var(--surface))" }}
+                onCloseAutoFocus={(e) => {
+                    // the cursor stays in the message, after the emoji
+                    if (picked.current) e.preventDefault();
+                    picked.current = false;
+                }}
+            >
                 <div className="grid grid-cols-8 gap-0.5">
                     {EMOJI.map((e) => (
-                        <button key={e} type="button" onClick={() => (onPick(e), setOpen(false))} className="rounded-md py-1 text-[17px] hover:bg-tint/10">
+                        <button key={e} type="button" onClick={() => ((picked.current = true), onPick(e), setOpen(false))} className="rounded-md py-1 text-[17px] hover:bg-tint/10">
                             {e}
                         </button>
                     ))}

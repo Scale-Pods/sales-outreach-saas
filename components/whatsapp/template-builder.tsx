@@ -361,7 +361,13 @@ export function TemplateBuilder({
     const [touched, setTouched] = useState(false);
     const [columns, setColumns] = useState<Column[]>([]);
     const bodyRef = useRef<HTMLTextAreaElement>(null);
+    const topRef = useRef<HTMLDivElement>(null);
     const set = (p: Partial<State>) => setT((x) => ({ ...x, ...p }));
+    // the two steps differ a lot in height, so each opens at its top
+    const goTo = (next: 1 | 2) => {
+        setStep(next);
+        requestAnimationFrame(() => topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    };
 
     useEffect(() => {
         setT(editing ? fromExisting(editing) : blank());
@@ -608,7 +614,9 @@ export function TemplateBuilder({
                 ) : undefined
             }
         >
-            <Stepper step={step} submitting={busy === "submit"} />
+            <div ref={topRef} className="scroll-mt-20">
+                <Stepper step={step} submitting={busy === "submit"} />
+            </div>
             {isEditing && (
                 <div className="mb-4">
                     <Callout tone="amber" title="Meta's limits on edits">
@@ -820,7 +828,7 @@ export function TemplateBuilder({
                                                 <Button size="sm" variant="ghost" icon={Italic} onClick={() => insertAtCaret("_", "_")} title="Italic" aria-label="Italic" />
                                                 <Button size="sm" variant="ghost" icon={Strikethrough} onClick={() => insertAtCaret("~", "~")} title="Strikethrough" aria-label="Strikethrough" />
                                                 <Button size="sm" variant="ghost" icon={Code} onClick={() => insertAtCaret("```", "```")} title="Monospace" aria-label="Monospace" />
-                                                <VariableMenu columns={columns} onPick={addBodyVariable} />
+                                                <VariableMenu columns={columns} onPick={addBodyVariable} keepsFocus />
                                             </div>
                                             <IssueLines items={of("body")} />
                                         </div>
@@ -994,13 +1002,13 @@ export function TemplateBuilder({
                 {step === 1 ? (
                     <>
                         <Button onClick={() => (setT(blank()), setTouched(false))}>Discard</Button>
-                        <Button variant="primary" onClick={() => setStep(2)}>
+                        <Button variant="primary" onClick={() => goTo(2)}>
                             Next
                         </Button>
                     </>
                 ) : (
                     <>
-                        <Button disabled={busy !== ""} onClick={() => (isEditing ? onCancelEdit?.() : setStep(1))}>
+                        <Button disabled={busy !== ""} onClick={() => (isEditing ? onCancelEdit?.() : goTo(1))}>
                             {isEditing ? "Cancel" : "Previous"}
                         </Button>
                         <p className="order-last w-full min-w-0 text-[12px] text-fg-3 sm:order-none sm:w-auto sm:flex-1 sm:text-right">
