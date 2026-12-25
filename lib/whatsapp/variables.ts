@@ -205,6 +205,29 @@ export function renderText(template: string, lead: LeadLike, saidToo: string[] =
     return text.replace(FIELD_TAG, (_m, key: string) => leadValue(lead, key) || otherName(lead, key, [...saidToo, ...own.filter((t) => t !== key)]));
 }
 
+/**
+ * A message with both a first and a last name, for a lead who has only one of them: "Hi there Rahul"
+ * in place of "Hi Rahul ___", so a missing last name never leaves anyone out. Text a person typed for
+ * the missing name wins. null when this isn't such a message or such a lead.
+ */
+function onlyName(param: string | null | undefined, lead: LeadLike, step: readonly (string | null | undefined)[]): string | null {
+    const slot = (p: string | null | undefined) => {
+        const { source } = parseParamWithEmpty(p);
+        const tag = source.kind === "text" ? /^\{\{\s*([^{}]+?)\s*\}\}$/.exec(source.template.trim())?.[1] : undefined;
+        const k = tag ? fieldKey(tag) : "";
+        return k === "first_name" || k === "last_name" ? k : null;
+    };
+    const mine = slot(param);
+    if (!mine) return null;
+    const { first, last } = leadNames(lead);
+    if (Boolean(first) === Boolean(last)) return null;
+    const order = step.map(slot).filter(Boolean);
+    if (order.length !== 2 || order[0] === order[1]) return null;
+    const missing = step.find((p) => slot(p) === (first ? "last_name" : "first_name"));
+    if (defaultText(parseParamWithEmpty(missing).onEmpty, lead)) return null;
+    return order[0] === mine ? "there" : first || last;
+}
+
 const TAG = /\{\{\s*([^{}]+?)\s*\}\}|\{\s*([^{}]+?)\s*\}/g;
 /** The columns an example names, as {invoice_amount} or {{invoice_amount}}. */
 export const exampleTags = (text: string): string[] => [...new Set([...String(text ?? "").matchAll(TAG)].map((m) => m[1] ?? m[2]))];
@@ -265,6 +288,8 @@ export function resolveParamValue(
         return fallback ? { ok: true, value: fallback, usedDefault: true } : { ok: false, reason: `Skipped: no ${spoken(missing)} for the AI line` };
     }
 
+    const only = onlyName(param, lead, step);
+    if (only) return { ok: true, value: only, otherName: true };
     const said = saidBy(step, param);
     const rendered = cleanValue(renderText(source.template, lead, said));
     if (rendered) {
@@ -303,7 +328,7 @@ export function checkMissingVariableCoverage(
             const label = named || `variable {{${idx + 1}}}`;
             let missing = 0;
             for (const lead of leads) {
-                if (source.kind === "ai" ? aiMissing(source, lead).length : !cleanValue(renderText(source.template, lead, saidBy(params, param)))) missing++;
+                if (source.kind === "ai" ? aiMissing(source, lead).length : !onlyName(param, lead, params) && !cleanValue(renderText(source.template, lead, saidBy(params, param)))) missing++;
             }
             if (missing === 0) return;
             const msg = `${missing} of ${leads.length} lead${leads.length === 1 ? "" : "s"} have no ${label} (Step ${step.step_order} {{${idx + 1}}}).`;
@@ -336,7 +361,7 @@ const STAND_IN: Record<string, string> = {
     email: "your email",
 };
 export function emptyChoice(key: string, step: readonly (string | null | undefined)[] = []): EmptyBehavior {
-    // next to the first name, "there" would read "Hi Rahul there": the person decides what suits
+    // next to the first name, "there" would read "Hi Rahul there": onlyName() handles a lead with one name
     if (/^(first|last)_name$/.test(fieldKey(key)) && saidBy(step, null).some((t) => /^(first|last|full)_name$/.test(fieldKey(t)) && fieldKey(t) !== fieldKey(key))) return { mode: "skip" };
     const text = STAND_IN[fieldKey(key)];
     return text ? { mode: "default", value: text } : { mode: "skip" };

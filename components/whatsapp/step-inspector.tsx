@@ -201,10 +201,9 @@ function VariableRow({ slot, value, others, cols, leads, lead, coverage, onChang
     const pickValue = source.kind === "column" ? `col:${source.key}` : blank && !typing ? "blank" : source.kind;
     const known = source.kind !== "column" || cols.some((c) => c.key === source.key);
     const total = leads.length;
-    // a missing first or last name becomes the one the lead has, unless the message says that one already
+    // a lead with only one of the two names is greeted by the one they have
     const isName = source.kind === "column" && /^(first|last)_name$/.test(source.key);
-    const anyName = isName && emptyChoice(source.key, others).mode === "default";
-    const oneName = isName && !anyName;
+    const bothNames = isName && emptyChoice(source.key, others).mode === "skip";
     const options = [
         ...(source.kind === "none" && pickValue === "none" ? [{ value: "none", label: "Choose…" }] : []),
         ...cols.filter((c) => c.filled > 0).map((c) => ({ value: `col:${c.key}`, label: c.label, hint: `${c.filled} of ${total} leads${c.sample ? `, like ${c.sample}` : ""}` })),
@@ -235,7 +234,7 @@ function VariableRow({ slot, value, others, cols, leads, lead, coverage, onChang
             {source.kind === "ai" && <AiFields source={source} cols={cols} lead={lead} locked={locked} onChange={(s) => onChange(encode(s, onEmpty))} onKnowledge={onKnowledge} />}
             {(source.kind === "column" || source.kind === "ai") && (
                 <div className="space-y-2">
-                    <p className="text-[12px] text-fg-3">{source.kind === "ai" ? "If a detail in your example is missing" : anyName ? "If a lead has no name at all" : "If a lead has nothing here"}</p>
+                    <p className="text-[12px] text-fg-3">{source.kind === "ai" ? "If a detail in your example is missing" : isName ? "If a lead has no name at all" : "If a lead has nothing here"}</p>
                     <Select
                         value={onEmpty.mode}
                         disabled={locked}
@@ -251,7 +250,7 @@ function VariableRow({ slot, value, others, cols, leads, lead, coverage, onChang
                         aria-label="When it's missing"
                     />
                     {onEmpty.mode === "default" && <Input value={other} disabled={locked} maxLength={250} placeholder={source.kind === "ai" ? "Like your account has a pending balance" : "Like there, or your team"} onChange={(e) => (setOther(e.target.value), onChange(encode(source, { mode: "default", value: e.target.value })))} aria-label="Text to use instead" />}
-                    {oneName && coverage && coverage.missing > 0 && <p className="text-[11.5px] text-warning">{coverage.missing === 1 ? "1 lead has" : `${coverage.missing} leads have`} only one name, and this message already says it. Type other text here so they aren&apos;t skipped.</p>}
+                    {bothNames && onEmpty.mode !== "default" && <p className="text-[11.5px] text-fg-3">A lead with only one name reads &quot;there&quot; first and then their name, like &quot;Hi there Rahul&quot;.</p>}
                     {source.kind === "ai" && <p className="text-[11.5px] text-fg-3">{onEmpty.mode === "default" && onEmpty.value.trim() ? "This text also goes out if the AI is unavailable." : "If the AI is unavailable, the message waits and tries again in an hour."}</p>}
                 </div>
             )}

@@ -168,7 +168,7 @@ export function LeadMappingEditor({
                 <Group title="WhatsApp numbers" hint="Number 2 and 3 are only used when the one before isn't on WhatsApp.">
                     {NUMBERS.map(field)}
                 </Group>
-                <Group title="Name" hint="Any of these is enough. Nobody is left out for a missing name.">
+                <Group title="Name" hint="Any of these is enough. Nobody is left out for a missing last name.">
                     {NAMES.map(field)}
                 </Group>
                 <Group title="Details" hint="All optional. Country, state or city help send at each lead's local time.">
