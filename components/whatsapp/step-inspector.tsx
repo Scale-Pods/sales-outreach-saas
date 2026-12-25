@@ -350,6 +350,8 @@ function LeadPreview({ list, pos, onIndex, onlySkipped, onOnlySkipped, step, tpl
     const usesAi = Boolean(outcome?.cells.some((c) => c.state === "ai"));
     const cacheKey = lead ? JSON.stringify([lead.id, step.template, step.language, params, ai]) : "";
     const lines = written[cacheKey];
+    const bare = (s: string) => s.replace(/[\s.,!?;:]+$/, "").trim();
+    const copied = Boolean(lines && outcome?.cells.some((c) => c.state === "ai" && c.value) && outcome.cells.every((c, k) => c.state !== "ai" || bare(lines[k] ?? "") === bare(c.value)));
     const name = (k: number) => slots[k]?.label ?? `{{${k + 1}}}`;
     const values = outcome ? outcome.cells.map((c, k) => (lines?.[k] ?? (c.state === "ai" ? c.value || `✦ AI line for ${name(k)}` : c.value || name(k)))) : params.map((_, k) => name(k));
     const parsed = tpl ? parseTemplateComponents(tpl.components, { body_text: tpl.body_text, header_format: tpl.header_format }) : null;
@@ -409,7 +411,7 @@ function LeadPreview({ list, pos, onIndex, onlySkipped, onOnlySkipped, step, tpl
                         )}
                     </div>
                     {parsed && <WaPreview {...buildPreviewFromTemplate(parsed, values)} />}
-                    {usesAi && <p className="text-[11.5px] text-fg-3">{lines ? "Written by the AI just now. The wording can differ a little when it sends." : "The AI writes its line when the message goes out."}</p>}
+                    {usesAi && <p className="text-[11.5px] text-fg-3">{copied ? "The AI kept your example as it is for this lead." : lines ? "Written by the AI just now. The wording can differ a little when it sends." : "The AI writes its line when the message goes out."}</p>}
                 </>
             )}
         </div>

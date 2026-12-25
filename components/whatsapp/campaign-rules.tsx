@@ -76,6 +76,7 @@ function AiKnowledge({ ai, locked, onChange }: { ai: CampaignAi; locked: boolean
         onChange({ ...ai, file_ids: next.length === files.length ? null : next });
     };
     const about = sources?.whatsapp;
+    const nothing = Boolean(about && value === "whatsapp" && !about.brief && !about.faqs && !about.files.length);
     return (
         <div id="ai-knowledge" className="space-y-3 border-t pt-4" style={{ borderColor: "var(--line)" }}>
             <div>
@@ -98,6 +99,7 @@ function AiKnowledge({ ai, locked, onChange }: { ai: CampaignAi; locked: boolean
                 aria-label="Knowledge for AI lines"
             />
             {failed && <p className="text-[12px] text-warning">The list of agents and documents couldn&apos;t be loaded.</p>}
+            {nothing && <p className="text-[12px] text-warning">This knowledge base is empty, so the AI only has the lead&apos;s data and your example. Add your company details in WhatsApp settings.</p>}
             {files.length > 0 && (
                 <div className="space-y-2">
                     {files.map((f) => (

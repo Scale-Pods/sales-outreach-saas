@@ -11,6 +11,20 @@ let fail = 0;
 const ok = (c: unknown, name: string) => (c ? pass++ : (fail++, console.log("FAIL:", name)));
 const same = (got: unknown, want: unknown, name: string) => ok(JSON.stringify(got) === JSON.stringify(want), `${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
 
+/* 0. pasted lists where some lines are typed without separators */
+const pasted = (text: string) => {
+    const t = tableFromPaste(text);
+    return buildLeadRows({ headers: t.headers, rows: t.rows, map: guessMapping(t.headers, t.rows, { keepExtra: true }), need: "phone" }).rows.map((r) => [r.lead.first_name ?? "", r.lead.last_name ?? "", r.lead.phone ?? "", r.lead.company ?? ""].join("|"));
+};
+same(pasted("Test One, +91 98765-43210, Acme\nTest Two - 98765 43211\n(+91) 98765 43212"), ["Test|One|+919876543210|Acme", "Test|Two|+919876543211|", "||+919876543212|"], "a line without commas among lines with them keeps its name and number");
+same(pasted("Name,Phone\nAsha Rao,98765 43210\nTest Two - 98765 43211"), ["Asha|Rao|+919876543210|", "Test|Two|+919876543211|"], "the same under a header");
+same(pasted("Phone\nTest Two - 98765 43211\nwhatsapp 98765 43212\nRavi (98765 43213)\nMob: 98765 43214"), ["Test|Two|+919876543211|", "||+919876543212|", "Ravi||+919876543213|", "||+919876543214|"], "a label next to a number is never taken for a name");
+same(
+    buildLeadRows({ headers: ["Phone"], rows: [["Test Two - 98765 43211"], ["Office 98765 43212"], ["98765 43213 R. Naveen"]], map: { Phone: "phone" }, need: "phone" }).rows.map((r) => `${r.lead.first_name ?? ""}|${r.lead.last_name ?? ""}`),
+    ["Test|Two", "|", "Naveen|R."],
+    "a name typed in the phone column is kept when there is no name column",
+);
+
 /* 1. phone numbers: [cell, country, wanted] (null = must be refused, never guessed) */
 const IN = "+919876543210";
 const phones: [string, string, string | null][] = [

@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { dayOf, gapToIndex, insertStep, moveStep, removeStep, waitText, type FlowStep } from "../lib/whatsapp/flow";
 import { dataColumns, leadOutcome, stepCoverage, suggestColumn } from "../lib/whatsapp/campaign-data";
 import { aiParam, checkMissingVariableCoverage, encodeParamWithEmpty, exampleTags, fillExample, parseParamWithEmpty, resolveParamValue } from "../lib/whatsapp/variables";
-import { factProblem } from "../lib/whatsapp/ai-variables";
+import { factProblem, fitToTemplate, repeatedSentence } from "../lib/whatsapp/ai-variables";
 import { rowSlots } from "../lib/whatsapp/meta-template";
 import { parseTemplateComponents } from "../lib/whatsapp/template-components";
 import { FlowCanvas, templateTitle } from "../components/whatsapp/flow-canvas";
@@ -94,6 +94,26 @@ same(factProblem("Your report INV-204 has ₹150,000 pending since 31 Dec 2026",
 ok(/₹1,50,000/.test(factProblem("Your report INV-204 has ₹1,05,000 pending since 31 Dec 2026", facts, src) || ""), "a changed amount is caught");
 ok(/2 percent|number 12/.test(factProblem("Your report INV-204 has ₹1,50,000 pending since 31 Dec 2026, with 12% interest", facts, src) || ""), "an invented number is caught");
 ok(/INV-204/.test(factProblem("You owe ₹1,50,000 since 31 Dec 2026", facts, src) || ""), "a dropped id is caught");
+
+const followUp = "Hi {{1}}, just following up from {{2}}. Happy to share a short example of how this works for companies like yours. Interested? Reply STOP to opt out.";
+const at = followUp.replace("{{1}}", "Priya").replace("{{2}}", "[[WRITE THIS]]");
+same(fitToTemplate("from the ScalePods team about replies at Acme.", at), "the ScalePods team about replies at Acme", "a word the template has just said and its full stop aren't sent twice");
+same(fitToTemplate("Hi Priya, just following up from the ScalePods team", at), "the ScalePods team", "a line that starts the message again keeps only its own words");
+same(fitToTemplate("the ScalePods team. Happy to share a short example of how this works", at), "the ScalePods team", "a line that runs on into the template's words stops before them");
+same(fitToTemplate("the ScalePods team, who help Acme Pvt. Ltd.", at), "the ScalePods team, who help Acme Pvt. Ltd", "one full stop at the end");
+same(fitToTemplate("Priya, your invoice INV-204 is open", "Hi Priya, [[WRITE THIS]]\nThanks"), "your invoice INV-204 is open", "the greeting's name isn't said twice");
+same(fitToTemplate("Acme owes ₹500.", "A note for Acme. [[WRITE THIS]]\nThanks"), "Acme owes ₹500.", "a new sentence may start with the last word of the one before");
+same(fitToTemplate("your balance is pending on", "Hi Priya, [[WRITE THIS]] on our report"), "your balance is pending", "a word the template says next isn't sent twice");
+same(repeatedSentence("our team. Happy to share a two-minute demo. Interested? Reply STOP to opt out.", followUp), 1, "a sentence that says the template's offer again is found");
+same(repeatedSentence("our team. Interested?", followUp), 1, "so is a short one");
+same(repeatedSentence("our team, about more replies at Acme. We can show you a two minute demo", followUp), -1, "a sentence of its own is fine");
+same(repeatedSentence("our team. Reply STOP to opt out.", followUp, "our team. Reply STOP to opt out."), -1, "words of the person's own example stay");
+ok(/earlier chat/.test(factProblem("our chat with your team about replies", [], ["Hi, following up from us"]) || ""), "an earlier chat that never happened is caught");
+same(factProblem("as we discussed, the report is ready", [], ["Mention what we agreed as we discussed"]), null, "unless the person said so");
+same(factProblem("see how our chat platform helps", [], [""]), null, "a product called chat is not an earlier chat");
+const bare = leadOutcome([aiParam("")], leads[0]);
+ok(!bare.sends && bare.cells[0].state === "unset" && /hasn't been told/.test(bare.reason || ""), "an AI variable with nothing to write from doesn't read as ready");
+ok(leadOutcome([aiParam("mention their city")], leads[0]).sends, "an instruction alone is enough");
 
 /* 4. the pages render */
 const tpl = { name: "sales_payment_reminder", language: "en", status: "APPROVED", category: "UTILITY", body_text: numbered, components: [{ type: "HEADER", format: "TEXT", text: "Payment" }, { type: "BODY", text: numbered }, { type: "FOOTER", text: "ScalePods" }, { type: "BUTTONS", buttons: [{ type: "QUICK_REPLY", text: "Paid" }] }] } as any;

@@ -64,28 +64,62 @@ export function cleanEmail(raw: unknown): string {
 
 /* ───────────── pasted text ───────────── */
 
+const isNumberCell = (c: string) => /^[+(\d][\d\s()+.\-]{6,}$/.test(c.trim());
+/** Words people write next to a number that say what it is, not whose it is. Nobody is greeted "Hi Whatsapp". */
+const NOT_A_NAME = /(?:^|[\s.])(?:mob(?:ile)?|ph(?:one)?|tel(?:ephone)?|cell|handphone|whats\s?app|wa|wsp|office|off|home|res(?:idence)?|work|ext(?:ension)?|numbers?|no|num|contact|fax|direct|landline|call|personal|primary|alternate|alt|main|desk|reception|hq|customer care|helpline|support|sales|accounts?|new|old|only|or|and|[a-z])(?=$|[\s.])/i;
+/** "Naveen 98765 43210" or "98765 43210 - Naveen": no separator, but plainly two things. */
+function nameAndNumber(cell: string): [name: string, number: string] | null {
+    const c = cell.trim();
+    const m = /^(\p{L}[\p{L}\p{M}.'’ ]*?)[\s:\-–]+(\+?[\d(][\d\s()+.\-]{6,})$/u.exec(c);
+    const r = m ? null : /^(\+?[\d(][\d\s()+.\-]{6,}\d)[\s:\-–]+(\p{L}[\p{L}\p{M}.'’ ]*)$/u.exec(c);
+    if (!m && !r) return null;
+    const [name, number] = m ? [m[1], m[2]] : [r![2], r![1]];
+    // an initial is part of a name ("R. Naveen"); a label or a lone letter isn't one
+    const words = name.split(/\s+/).filter((w) => w.replace(/\./g, "").length > 1);
+    return [!words.length || words.some((w) => NOT_A_NAME.test(w)) ? "" : name.trim(), number];
+}
+
+/**
+ * In a pasted table, a line typed without separators ("Test Two - 98765 43211") lands whole in one
+ * cell. Its name and number go to the columns the other lines have them in.
+ */
+function spreadLooseRows(matrix: string[][]): string[][] {
+    const width = Math.max(...matrix.map((r) => r.length));
+    const counts = Array.from({ length: width }, (_, i) => matrix.filter((r) => r.filter((c) => c.trim()).length > 1 && isNumberCell(r[i] ?? "")).length);
+    const phone = counts.indexOf(Math.max(...counts));
+    if (width < 2 || !counts[phone]) return matrix;
+    const titled = matrix[0].findIndex((h, i) => i !== phone && /name/i.test(h));
+    const name = titled >= 0 ? titled : phone === 0 ? 1 : 0;
+    return matrix.map((r) => {
+        const filled = r.map((c, i) => ({ c, i })).filter(({ c }) => c.trim());
+        if (filled.length !== 1) return r;
+        const [{ c }] = filled;
+        const pair = isNumberCell(c) ? ["", c] : nameAndNumber(c);
+        if (!pair) return r;
+        const out = Array.from({ length: width }, () => "");
+        out[name] = pair[0];
+        out[phone] = pair[1];
+        return out;
+    });
+}
+
 /** Cells copied from Excel or Sheets, a comma list, or just numbers, one per line or all on one line. */
 export function tableFromPaste(text: string): ParsedTabularData {
     const { matrix } = parseDelimitedTextToMatrix(text);
     const cells = matrix.map((r) => r.filter((c) => c.trim()));
-    const isNumber = (c: string) => /^[+(\d][\d\s()+.\-]{6,}$/.test(c.trim());
-    if (cells.some((r) => r.length > 1) && cells.every((r) => r.length > 0 && r.every(isNumber))) {
+    if (cells.some((r) => r.length > 1) && cells.every((r) => r.length > 0 && r.every(isNumberCell))) {
         // only numbers, several to a line: each one is a lead
         return tableFromMatrix([["Phone"], ...cells.flat().map((c) => [c])]);
     }
     if (cells.length && cells.every((r) => r.length === 1)) {
-        // "Naveen 98765 43210" or "98765 43210 - Naveen": no separator, but plainly two things
-        const pairs = cells.map(([c]) => {
-            const m = /^(\p{L}[\p{L}\p{M}.'’ ]*?)[\s:\-–]+(\+?[\d(][\d\s()+.\-]{6,})$/u.exec(c.trim());
-            if (m) return [m[1], m[2]];
-            const r = /^(\+?[\d(][\d\s()+.\-]{6,}\d)[\s:\-–]+(\p{L}[\p{L}\p{M}.'’ ]*)$/u.exec(c.trim());
-            return r ? [r[2], r[1]] : null;
-        });
+        const list = cells.map(([c]) => c);
+        const pairs = list.map(nameAndNumber);
         if (pairs.filter(Boolean).length > cells.length / 2) {
-            return tableFromMatrix([["Name", "Phone"], ...cells.map(([c], i) => pairs[i] ?? (isNumber(c) ? ["", c] : [c, ""]))]);
+            const titled = !pairs[0] && isPhoneHeader(list[0]) ? 1 : 0;
+            return tableFromMatrix([["Name", "Phone"], ...list.map((c, i) => pairs[i] ?? (isNumberCell(c) ? ["", c] : [c, ""])).slice(titled)]);
         }
     }
-    return tableFromMatrix(matrix);
+    return tableFromMatrix(matrix.length ? spreadLooseRows(matrix) : matrix);
 }
 
 /* ───────────── which column is what ───────────── */
@@ -305,6 +339,12 @@ export function buildLeadRows(input: {
             const last = tidyName(get(at("last_name")));
             if (first) lead.first_name = first;
             if (last) lead.last_name = last;
+            // no name column at all: "Test Two - 98765 43211" in the phone column says whose number it is
+            if (at("first_name") < 0 && at("last_name") < 0) {
+                const n = splitName(nameAndNumber(get(idx.phone))?.[0] ?? "");
+                if (n.first_name) lead.first_name = n.first_name;
+                if (n.last_name) lead.last_name = n.last_name;
+            }
         }
         for (const [t, i] of plain) if (get(i)) lead[t] = get(i);
         for (const [k, i] of custom) if (get(i)) vars[k] = get(i);

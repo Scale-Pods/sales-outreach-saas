@@ -15,7 +15,7 @@ import { guessMapping } from '@/lib/leads/lead-rows';
 export const dynamic = 'force-dynamic';
 
 const ACCESS_DENIED_MESSAGE =
-  "Google denied access to this sheet. Open the sheet → click Share → change General access from 'Restricted' to 'Anyone with the link' (Viewer), then click Load Sheet again.";
+  "Google denied access to this sheet. Open the sheet → click Share → change General access from 'Restricted' to 'Anyone with the link' (Viewer), then load it again.";
 
 async function fetchGoogleSheetCsvWithSafeRedirects(initialUrl: string): Promise<
   | { ok: true; csvText: string }
@@ -146,7 +146,7 @@ export async function POST(request: NextRequest) {
         {
           success: false,
           error:
-            'No email or phone column found in this sheet. Name one column "email" or "phone" and click Load Sheet again.',
+            'No email or phone column found in this sheet. Name one column "email" or "phone" and load the sheet again.',
         },
         { status: 422 }
       );

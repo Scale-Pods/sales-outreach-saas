@@ -117,6 +117,11 @@ export function leadOutcome(params: string[], lead: LeadLike): LeadOutcome {
             return;
         }
         const { source } = parseParamWithEmpty(p);
+        if (source.kind === "ai" && !source.instruction && !source.example) {
+            cells.push({ value: "", state: "unset" });
+            reason ??= `the AI hasn't been told what to write for {{${i + 1}}}`;
+            return;
+        }
         const r = resolveParamValue(p, lead);
         // the AI writes it when the message goes out, unless its example needs something this lead lacks
         if (source.kind === "ai" && r.ok && !r.usedDefault) return void cells.push({ value: source.example ? fillExample(source.example, lead).text : "", state: "ai" });
