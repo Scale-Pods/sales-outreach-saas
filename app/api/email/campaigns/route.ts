@@ -177,7 +177,7 @@ export async function POST(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
-    const parsedBody = await readBoundedJson<Record<string, any>>(request);
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: { names: { name: 'Campaign name' } } });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
 

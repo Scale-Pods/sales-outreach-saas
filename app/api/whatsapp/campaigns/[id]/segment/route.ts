@@ -5,6 +5,7 @@ import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { ownCampaign } from "@/lib/whatsapp/campaign-admin";
 import { campaignClicks } from "@/lib/whatsapp/clicks";
 import { SEGMENTS, segmentLeads, type SegmentEnrolment, type SegmentMessage } from "@/lib/whatsapp/segments";
+import { readInput } from '@/lib/validation/input';
 
 /**
  * POST { segment } → saves the people of a campaign who clicked, or read without replying, or never read,
@@ -28,7 +29,7 @@ export const POST = handle(async (req, ctx) => {
     const s = await requireWhatsAppAccess();
     const { id } = await ctx.params;
     const camp = await ownCampaign(s.workspaceId, id);
-    const parsed = Body.safeParse(await req.json().catch(() => null));
+    const parsed = Body.safeParse(await readInput(req, null));
     if (!parsed.success) throw new HttpError(400, "Choose which people.");
     const segment = parsed.data.segment;
     const [enrolments, messages, clicks] = await Promise.all([

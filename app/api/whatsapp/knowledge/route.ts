@@ -4,6 +4,7 @@ import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { extractKnowledgeText } from "@/lib/email/kb-extract";
 import { MAX_KB_CHARS, MAX_KB_FILES, MAX_KB_FILE_BYTES } from "@/lib/whatsapp/knowledge";
+import { readInput } from '@/lib/validation/input';
 
 /**
  * Documents the WhatsApp AI answers from (text only, same extraction as the email Reply Agent).
@@ -58,7 +59,7 @@ export const POST = handle(async (req) => {
         if ("error" in out) throw new HttpError(400, out.error);
         text = out.text;
     } else {
-        const b = (await req.json().catch(() => ({}))) as { filename?: string; content?: string };
+        const b = (await readInput(req, {}, { limits: { content: 1_000_000 } })) as { filename?: string; content?: string };
         text = String(b.content || "").trim();
         if (!text) throw new HttpError(400, "Paste some text first.");
         filename = String(b.filename || "").trim().slice(0, 200) || filename;

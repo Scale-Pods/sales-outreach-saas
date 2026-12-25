@@ -8,6 +8,7 @@ import {
   pollPendingVerificationJobs,
   InsufficientCreditsError,
 } from '@/lib/email/verification-jobs';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -69,6 +70,8 @@ export async function POST(request: NextRequest) {
 
     if (!roleGuard.authorized) return roleGuard.response;
     const body = await request.json();
+    const badInput = inputError(body);
+    if (badInput) return badInput;
 
     const leadIds = Array.isArray(body.leadIds)
       ? body.leadIds.filter((x: any) => typeof x === 'string' && x.trim())

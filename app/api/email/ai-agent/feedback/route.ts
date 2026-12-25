@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +15,8 @@ export async function PATCH(request: NextRequest) {
 
     const workspace = await getActiveWorkspace(supabase, user);
     const body = await request.json();
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const messageId = typeof body.messageId === 'string' ? body.messageId : '';
     const feedback = body.feedback === 'up' || body.feedback === 'down' ? body.feedback : null;
 

@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
       .update(ipAddress || 'unknown')
       .digest('hex');
 
-    const parsed = await readBoundedJson(request, { maxBytes: 4 * 1024 });
+    const parsed = await readBoundedJson(request, { input: {}, maxBytes: 4 * 1024 });
     if (!parsed.ok) return parsed.response;
     const body: Record<string, any> = parsed.data && typeof parsed.data === 'object' ? parsed.data : {};
     const rawEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';

@@ -21,6 +21,7 @@ import {
 import { Checkbox, InfoTooltip, ConfirmDialog, PlanFeatureGateCard } from '@/components/email/ui';
 import type { WorkspaceRole } from '@/lib/email/workspace';
 import ApiKeysPanel from '@/components/email/ApiKeysPanel';
+import { MAX } from '@/lib/validation/limits';
 
 interface WebhookItem {
   id: string;
@@ -652,7 +653,7 @@ export function SupabaseWebhooksView({
                   type="text"
                   required
                   placeholder="e.g. Production n8n CRM Sync"
-                  value={name}
+                  value={name} maxLength={MAX.name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full px-3 py-2 text-xs bg-canvas border border-line rounded-lg text-fg placeholder-fg-4 focus:outline-none focus:border-brand"
                 />

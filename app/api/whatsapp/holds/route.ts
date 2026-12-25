@@ -4,6 +4,7 @@ import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { releaseHold, setHold } from "@/lib/whatsapp/holds";
 import { toE164 } from "@/lib/whatsapp/meta";
+import { readInput } from '@/lib/validation/input';
 
 /**
  * Human handoff for one WhatsApp contact.
@@ -17,7 +18,7 @@ const MIGRATION = "Run supabase/migrations/whatsapp/20261223_failures_and_handof
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();
-    const parsed = Body.safeParse(await req.json().catch(() => null));
+    const parsed = Body.safeParse(await readInput(req, null));
     const contact = parsed.success ? toE164(parsed.data.contact) : null;
     if (!parsed.success || !contact) throw new HttpError(400, "Pick a contact and how long to pause.");
     const [lead] = await db.get<{ id: string }[]>(`leads?workspace_id=${eq(s.workspaceId)}&phone_e164=${eq(contact)}&select=id&limit=1`).catch(() => []);

@@ -5,6 +5,7 @@ import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { DAILY_LIMIT_MESSAGE, aiLimits, takeAiTurn } from "@/lib/whatsapp/ai-limits";
 import { runTestChat } from "@/lib/whatsapp/test-chat";
+import { readInput } from '@/lib/validation/input';
 
 /**
  * The AI test chat. Sends nothing.
@@ -58,7 +59,7 @@ export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();
     const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.aiTest, s.workspaceId, req);
     if (limited) return limited;
-    const parsed = Body.safeParse(await req.json().catch(() => null));
+    const parsed = Body.safeParse(await readInput(req, null));
     if (!parsed.success) throw new HttpError(400, "That test chat is too long. Start over.");
     const turn = await takeAiTurn(s.workspaceId, "test");
     if (!turn.ok) throw new HttpError(429, DAILY_LIMIT_MESSAGE);

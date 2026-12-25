@@ -8,6 +8,7 @@ import { CookieConsent } from "@/components/legal/cookie-consent";
 import { AnalyticsTracker } from "@/components/legal/analytics-tracker";
 import { AppThemeProvider } from "@/components/platform/theme";
 import { ScalePodsTooltipProvider } from "@/components/email/ui/Tooltip";
+import { InputLimits } from "@/components/platform/input-limits";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 
@@ -28,6 +29,7 @@ export default function RootLayout({
                 <AppThemeProvider>
                     <ScalePodsTooltipProvider>{children}</ScalePodsTooltipProvider>
                     <AppDialogs />
+                    <InputLimits />
                     <CookieConsent />
                     <AnalyticsTracker />
                 </AppThemeProvider>

@@ -654,6 +654,7 @@ export function SupportTicketDrawer({
                 <textarea
                   rows={2}
                   value={replyBody}
+                  maxLength={8000}
                   onChange={(e) => setReplyBody(e.target.value)}
                   placeholder="Write a reply to engineering..."
                   className="flex-1 bg-surface-2 border border-tint/[0.08] focus:border-brand rounded-lg px-3 py-2 text-xs text-fg outline-none resize-none"

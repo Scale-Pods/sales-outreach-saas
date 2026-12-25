@@ -19,6 +19,7 @@ import {
 import { WorkspaceAiSettings, DEFAULT_AI_SETTINGS } from '@/lib/email/ai-settings-defaults';
 import { Slider, Select } from '@/components/email/ui';
 import { ScalePodsOrbitalLoader, ScalePodsStatusBeacon } from '@/components/email/ui/animations';
+import { MAX } from '@/lib/validation/limits';
 
 export default function SupabaseAiSettingsView() {
   const [settings, setSettings] = useState<WorkspaceAiSettings>({
@@ -317,7 +318,7 @@ export default function SupabaseAiSettingsView() {
             <Field label="Company name">
               <input
                 type="text"
-                value={settings.company_name || ''}
+                value={settings.company_name || ''} maxLength={MAX.title}
                 onChange={(e) => setSettings({ ...settings, company_name: e.target.value })}
                 placeholder="ScalePods"
                 className={inputCls}

@@ -10,6 +10,7 @@ import { expireOpenDrafts } from "@/lib/whatsapp/ai-drafts";
 import { toE164 } from "@/lib/whatsapp/meta";
 import { MEDIA_TYPES, type ChatMedia } from "@/lib/whatsapp/media-rules";
 import { ownsMediaPath } from "@/lib/whatsapp/media";
+import { readInput } from '@/lib/validation/input';
 
 /**
  * One WhatsApp message from the messages page: free text inside the 24-hour window, or an approved template.
@@ -34,7 +35,7 @@ export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();
     const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.send, s.workspaceId, req);
     if (limited) return limited;
-    const parsed = Body.safeParse(await req.json().catch(() => null));
+    const parsed = Body.safeParse(await readInput(req, null));
     if (!parsed.success || (!parsed.data.text && !parsed.data.template && !parsed.data.media)) throw new HttpError(400, "Add a number and a message or template.");
     const contact = toE164(parsed.data.to);
     const { takeOver, media, ...message } = parsed.data;

@@ -40,6 +40,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { MAX } from '@/lib/validation/limits';
 
 const CONTACT_TIMEZONE_OPTIONS: string[] = getAllTimezoneOptions().map((o) => o.value);
 
@@ -598,7 +599,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
               <input
                 type="text"
                 required
-                value={taskTitle}
+                value={taskTitle} maxLength={MAX.title}
                 onChange={(e) => setTaskTitle(e.target.value)}
                 placeholder="e.g. Send tailored Loom video..."
                 className="flex-1 min-w-[180px] h-9 px-2.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
@@ -790,7 +791,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                     <label className="text-[11px] text-fg-3 block mb-1.5">Job Title</label>
                     <input
                       type="text"
-                      value={jobTitle}
+                      value={jobTitle} maxLength={MAX.title}
                       onChange={(e) => setJobTitle(e.target.value)}
                       onBlur={() => autoSavePatch({ job_title: jobTitle })}
                       placeholder="Role / title"

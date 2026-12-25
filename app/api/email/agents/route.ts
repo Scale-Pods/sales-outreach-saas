@@ -11,6 +11,7 @@ import {
 } from '@/lib/email/agent-audience';
 import { checkLegacyGuidanceLength, parseReplyAgentSettingsPatch } from '@/lib/email/reply-agent-settings';
 import { publicAgentRow } from '@/lib/email/slack-alerts';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -157,6 +158,8 @@ export async function POST(request: NextRequest) {
     }
     const workspace = await getActiveWorkspace(supabase, user);
     const body = await request.json();
+    const badInput = inputError(body, { names: { name: 'Agent name' } });
+    if (badInput) return badInput;
 
     const name = typeof body.name === 'string' && body.name.trim()
       ? body.name.trim()

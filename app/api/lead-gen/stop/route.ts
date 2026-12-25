@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
     const limited = enforceRateLimit({ namespace: 'lead_gen_stop', limit: 30, windowMs: 60_000, userId: user.id, request });
     if (limited) return limited;
     const workspace = await getActiveWorkspace(supabase, user, request);
-    const parsedJson = await readBoundedJson<Record<string, any>>(request, { maxBytes: 4 * 1024 });
+    const parsedJson = await readBoundedJson<Record<string, any>>(request, { input: {}, maxBytes: 4 * 1024 });
     if (!parsedJson.ok) return parsedJson.response;
     const parsed = StopSchema.safeParse(parsedJson.data);
     if (!parsed.success) return NextResponse.json({ ok: false, error: 'Invalid stop request' }, { status: 400 });

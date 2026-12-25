@@ -5,6 +5,7 @@ import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { setWorkspaceCookie } from '@/lib/email/cookies';
 import { recordAuditLog } from '@/lib/email/audit-log';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -75,6 +76,8 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => ({}));
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const token = typeof body.token === 'string' ? body.token.trim() : '';
     if (!token) {
       return NextResponse.json({ success: false, error: 'Invite token is required' }, { status: 400 });

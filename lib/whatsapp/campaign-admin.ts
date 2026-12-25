@@ -11,6 +11,7 @@ import { activeConnection } from "./connections";
 import { campaignBlockers, joinReasons, trackedButtons, type RawMetaComponent } from "./meta-template";
 import { leadsWithoutOptIn, sendingRules } from "./opt-in";
 import { isSendIf, versionB } from "./step-options";
+import { MAX } from "@/lib/validation/limits";
 
 const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const Version = {
@@ -39,7 +40,7 @@ export const StepInput = z.object({
 });
 
 export const CampaignInput = z.object({
-    name: z.string().trim().min(1).max(120),
+    name: z.string().trim().min(1).max(MAX.name),
     timezone: z.string().min(1).max(64).default("Asia/Kolkata"),
     send_days: z.array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])).min(1).default(["mon", "tue", "wed", "thu", "fri"]),
     send_window_start: HHMM.default("10:00"),

@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
     const featureGate = await requirePlanFeature(workspace.id, 'sales_crm');
     if (featureGate) return featureGate;
 
-    const parsedBody = await readBoundedJson<Record<string, any>>(request);
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: {} });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
 

@@ -62,6 +62,7 @@ import {
   ScalePodsEmptyEmblem,
   ScalePodsHealthOrb,
 } from '@/components/email/ui/animations';
+import { MAX } from '@/lib/validation/limits';
 
 interface AgentSummary {
   id: string;
@@ -836,7 +837,7 @@ export function SupabaseAgentsView() {
                 <div className="min-w-0">
                   <input
                     type="text"
-                    value={editingAgent.name}
+                    value={editingAgent.name} maxLength={MAX.name}
                     onChange={(e) => setEditingAgent({ ...editingAgent, name: e.target.value })}
                     className="bg-transparent text-base font-semibold text-fg focus:outline-none border-b border-transparent focus:border-brand pb-0.5"
                     aria-label="Agent Name"
@@ -2199,7 +2200,7 @@ export function SupabaseAgentsView() {
                 <input
                   type="text"
                   placeholder="pricing-and-faq.md"
-                  value={pasteTitle}
+                  value={pasteTitle} maxLength={MAX.name}
                   onChange={(e) => setPasteTitle(e.target.value)}
                   className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg"
                 />

@@ -265,6 +265,7 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
                         <Textarea
                             rows={6}
                             value={pasted}
+                            maxLength={MAX_PASTE_CHARS + 1}
                             onChange={(e) => setPasted(e.target.value)}
                             placeholder={"Paste rows from Excel or Sheets, or a list like:\n+91 98765 43210, Priya Nair, Acme\n98765 43211, Ravi Kumar, Northline"}
                             aria-label="Paste your leads"

@@ -82,6 +82,7 @@ import {
   Ban,
   Image as ImageIcon,
 } from 'lucide-react';
+import { CampaignIcon } from '@/components/platform/campaign-icon';
 import {
   DEFAULT_BUSINESS_DAYS,
   DEFAULT_WINDOW_END,
@@ -138,6 +139,7 @@ import {
   ScalePodsCampaignIgnition,
   ScalePodsHeroReveal,
 } from '@/components/email/ui/animations';
+import { MAX } from '@/lib/validation/limits';
 
 /**
  * Controlled integer input that strips leading zeros cleanly when typing (e.g. 0 -> 15, never 015).
@@ -2394,7 +2396,7 @@ export function SupabaseCampaignsView({
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <input
                   type="text"
-                  value={currentCampaign.name}
+                  value={currentCampaign.name} maxLength={MAX.name}
                   onChange={(e) =>
                     setCurrentCampaign({ ...currentCampaign, name: e.target.value })
                   }
@@ -3153,7 +3155,7 @@ export function SupabaseCampaignsView({
                           <input
                             type="text"
                             placeholder="Variant A"
-                            value={currentVariant.name || (currentVariant as any).label || ''}
+                            value={currentVariant.name || (currentVariant as any).label || ''} maxLength={MAX.name}
                             onChange={(e) => updateCurrentVariant({ name: e.target.value })}
                             className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
                           />
@@ -3207,7 +3209,7 @@ export function SupabaseCampaignsView({
                           id="campaign-subject-input"
                           ref={subjectInputRef}
                           type="text"
-                          value={currentVariant.subject}
+                          value={currentVariant.subject} maxLength={MAX.subject}
                           onChange={(e) => updateCurrentVariant({ subject: e.target.value })}
                           placeholder={selectedStepIndex > 0 ? 'Leave empty to reply in the same thread' : 'e.g. Quick question for {{company}}'}
                           className="w-full bg-canvas border border-line rounded-lg px-3 py-2.5 text-sm text-fg focus:outline-none focus:border-brand"
@@ -4145,7 +4147,7 @@ export function SupabaseCampaignsView({
                 <input
                   type="text"
                   required
-                  value={newSubseqForm.name}
+                  value={newSubseqForm.name} maxLength={MAX.name}
                   onChange={(e) => setNewSubseqForm({ ...newSubseqForm, name: e.target.value })}
                   placeholder="e.g. Interested Follow-up or OOO Resume"
                   className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
@@ -4243,7 +4245,7 @@ export function SupabaseCampaignsView({
                 </label>
                 <input
                   type="text"
-                  value={newSubseqForm.subject}
+                  value={newSubseqForm.subject} maxLength={MAX.subject}
                   onChange={(e) => setNewSubseqForm({ ...newSubseqForm, subject: e.target.value })}
                   placeholder="Optional custom subject"
                   className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
@@ -6239,7 +6241,7 @@ export function SupabaseCampaignsView({
                     </label>
                     <input
                       type="text"
-                      value={editLeadForm.first_name}
+                      value={editLeadForm.first_name} maxLength={MAX.personName}
                       onChange={(e) =>
                         setEditLeadForm({ ...editLeadForm, first_name: e.target.value })
                       }
@@ -6253,7 +6255,7 @@ export function SupabaseCampaignsView({
                     </label>
                     <input
                       type="text"
-                      value={editLeadForm.last_name}
+                      value={editLeadForm.last_name} maxLength={MAX.personName}
                       onChange={(e) =>
                         setEditLeadForm({ ...editLeadForm, last_name: e.target.value })
                       }
@@ -6299,7 +6301,7 @@ export function SupabaseCampaignsView({
                     </label>
                     <input
                       type="text"
-                      value={editLeadForm.job_title}
+                      value={editLeadForm.job_title} maxLength={MAX.title}
                       onChange={(e) =>
                         setEditLeadForm({ ...editLeadForm, job_title: e.target.value })
                       }
@@ -6707,12 +6709,17 @@ export function SupabaseCampaignsView({
                     onClick={() => setSelectedCampaignId(camp.id)}
                     className="hover:bg-surface-2 cursor-pointer transition-colors group"
                   >
-                    <td className="py-3.5 px-4 max-w-[260px]">
-                      <div className="font-medium text-xs text-fg group-hover:text-brand transition-colors truncate">
-                        {camp.name}
-                      </div>
-                      <div className="text-[11px] text-fg-3 mt-0.5 truncate">
-                        {camp.steps_count || 1} email step{(camp.steps_count || 1) === 1 ? '' : 's'} · {new Date(camp.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                    <td className="py-3.5 px-4 max-w-[300px]">
+                      <div className="flex items-center gap-2.5">
+                        <CampaignIcon seed={camp.id} size={32} />
+                        <div className="min-w-0">
+                          <div className="font-medium text-xs text-fg group-hover:text-brand transition-colors truncate">
+                            {camp.name}
+                          </div>
+                          <div className="text-[11px] text-fg-3 mt-0.5 truncate">
+                            {camp.steps_count || 1} email step{(camp.steps_count || 1) === 1 ? '' : 's'} · {new Date(camp.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                          </div>
+                        </div>
                       </div>
                     </td>
 
@@ -6845,7 +6852,7 @@ export function SupabaseCampaignsView({
                   type="text"
                   required
                   placeholder="For example: Founders, January"
-                  value={newCampaignName}
+                  value={newCampaignName} maxLength={MAX.name}
                   onChange={(e) => setNewCampaignName(e.target.value)}
                   className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand"
                 />

@@ -18,6 +18,7 @@ import {
     Send,
     X,
 } from "lucide-react";
+import { MAX } from '@/lib/validation/limits';
 
 const BLUE = "#0066FF";
 const GREEN = "#00C48C";
@@ -463,7 +464,7 @@ export function TicketCenter() {
                                 id="ticket-name"
                                 type="text"
                                 className={inputClass}
-                                value={form.name}
+                                value={form.name} maxLength={MAX.name}
                                 onChange={(event) => setField("name", event.target.value)}
                                 placeholder="Your full name"
                                 aria-invalid={Boolean(errors.name)}
@@ -522,7 +523,7 @@ export function TicketCenter() {
                             id="ticket-subject"
                             type="text"
                             className={inputClass}
-                            value={form.subject}
+                            value={form.subject} maxLength={200}
                             onChange={(event) => setField("subject", event.target.value)}
                             placeholder="A short summary of the issue"
                             aria-invalid={Boolean(errors.subject)}
@@ -536,7 +537,7 @@ export function TicketCenter() {
                             id="ticket-description"
                             rows={5}
                             className={`${inputClass} resize-y`}
-                            value={form.description}
+                            value={form.description} maxLength={8000}
                             onChange={(event) => setField("description", event.target.value)}
                             placeholder="What happened, what did you expect, and any steps we can take to reproduce it?"
                             aria-invalid={Boolean(errors.description)}
@@ -760,7 +761,7 @@ export function TicketCenter() {
                                                                     aria-label={`Reply to ${ticket.id}`}
                                                                     placeholder="Add a reply or note…"
                                                                     className={`${inputClass} min-h-[62px] flex-1 resize-y`}
-                                                                    value={replyDrafts[ticket.id] ?? ""}
+                                                                    value={replyDrafts[ticket.id] ?? ""} maxLength={8000}
                                                                     onChange={(event) =>
                                                                         setReplyDrafts((previous) => ({ ...previous, [ticket.id]: event.target.value }))
                                                                     }

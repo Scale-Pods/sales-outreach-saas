@@ -9,6 +9,7 @@ import { CampaignAiInput, applyCampaignAi, loadCampaignAi } from "@/lib/whatsapp
 import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { isAiParam } from "@/lib/whatsapp/variables";
 import { DAILY_LIMIT_MESSAGE, takeAiTurn } from "@/lib/whatsapp/ai-limits";
+import { readInput } from '@/lib/validation/input';
 
 /**
  * POST { template, language, params[], campaign_id?, lead_ids? } → how one step will read for up to
@@ -34,7 +35,7 @@ const COLS = "id,first_name,last_name,company,job_title,email,website,city,state
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();
-    const parsed = Body.safeParse(await req.json().catch(() => null));
+    const parsed = Body.safeParse(await readInput(req, null));
     if (!parsed.success) throw new HttpError(400, "Choose a template first.");
     const b = parsed.data;
 

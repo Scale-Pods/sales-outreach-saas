@@ -65,6 +65,7 @@ import type {
   SeniorityLevel,
   WaterfallDiscoveryResult,
 } from '@/lib/lead-gen/types';
+import { CreditCoin } from '@/components/platform/credit-coin';
 
 interface CampaignOption {
   id: string;
@@ -1739,6 +1740,7 @@ export function LeadDiscoverView() {
 
           <div className="flex items-start justify-between gap-2 rounded-lg bg-canvas border border-tint/[0.08] px-2.5 py-2 text-[11px] text-fg-3" aria-live="polite">
             <span className="min-w-0">
+              <CreditCoin size={13} className="mr-1.5" />
               {runEstimate === null
                 ? 'Sandbox mode uses no credits.'
                 : runEstimate.max === 0
@@ -1905,7 +1907,7 @@ export function LeadDiscoverView() {
 
                 {expansionStats ? (
                   <div className="px-2.5 py-1 rounded-lg bg-success/10 text-[11px] text-success tabular-nums">
-                    {expansionStats.companiesFound} companies found · {expansionStats.contactsPulled} contacts pulled from {expansionStats.domainsExpanded} domain{expansionStats.domainsExpanded === 1 ? '' : 's'} · {expansionStats.creditsUsed} cr used
+                    {expansionStats.companiesFound} companies found · {expansionStats.contactsPulled} contacts pulled from {expansionStats.domainsExpanded} domain{expansionStats.domainsExpanded === 1 ? '' : 's'} · <CreditCoin size={12} /> {expansionStats.creditsUsed} cr used
                   </div>
                 ) : (
                   <div className="flex items-center gap-2">
@@ -3027,6 +3029,7 @@ export function LeadDiscoverView() {
                         </span>
                         {inspectedLead.credits_used != null && (
                           <span className="px-2 py-0.5 rounded bg-brand/15 text-[10px] text-brand tabular-nums">
+                            <CreditCoin size={11} className="mr-1" />
                             Credits Used: {inspectedLead.credits_used}
                           </span>
                         )}

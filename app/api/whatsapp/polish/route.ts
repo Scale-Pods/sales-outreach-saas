@@ -5,6 +5,7 @@ import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-li
 import { DAILY_LIMIT_MESSAGE, takeAiTurn } from "@/lib/whatsapp/ai-limits";
 import { POLISH_MAX_CHARS, polishReply } from "@/lib/whatsapp/polish";
 import { toE164 } from "@/lib/whatsapp/meta";
+import { readInput } from '@/lib/validation/input';
 
 /** POST { to, text } → { text } : the person's own typed message, rewritten. Sends nothing. */
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();
     const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.aiDraft, s.workspaceId, req);
     if (limited) return limited;
-    const parsed = Body.safeParse(await req.json().catch(() => null));
+    const parsed = Body.safeParse(await readInput(req, null));
     const contact = parsed.success ? toE164(parsed.data.to) : null;
     if (!parsed.success || !contact) throw new HttpError(400, "Type a message first.");
     if (parsed.data.text.length > POLISH_MAX_CHARS) throw new HttpError(413, `Polish works on up to ${POLISH_MAX_CHARS} characters at a time.`);

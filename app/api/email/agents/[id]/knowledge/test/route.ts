@@ -4,6 +4,7 @@ import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace'
 import { enforceRateLimit } from '@/lib/email/rate-limit';
 import { safeApiError } from '@/lib/email/security';
 import { selectKnowledgeBase } from '@/lib/email/kb-retrieval';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -30,6 +31,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     } catch {
       return NextResponse.json({ success: false, error: 'Invalid JSON body.' }, { status: 400 });
     }
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const question = typeof body?.question === 'string' ? body.question.trim().slice(0, 2000) : '';
     if (!question) {
       return NextResponse.json({ success: false, error: 'Type a sample prospect message to test.' }, { status: 400 });

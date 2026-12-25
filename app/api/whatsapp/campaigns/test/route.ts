@@ -12,6 +12,7 @@ import { sendWhatsApp } from "@/lib/whatsapp/send";
 import { toE164 } from "@/lib/whatsapp/meta";
 import { isAiParam } from "@/lib/whatsapp/variables";
 import { DAILY_LIMIT_MESSAGE, takeAiTurn } from "@/lib/whatsapp/ai-limits";
+import { readInput } from '@/lib/validation/input';
 
 /**
  * POST { to, template, language, params[], lead_id?, connection_id?, campaign_id?, ai? } → sends one step
@@ -35,7 +36,7 @@ export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();
     const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.testSend, s.workspaceId, req);
     if (limited) return limited;
-    const parsed = Body.safeParse(await req.json().catch(() => null));
+    const parsed = Body.safeParse(await readInput(req, null));
     if (!parsed.success) throw new HttpError(400, "Choose a template and type your number.");
     const b = parsed.data;
     const to = toE164(b.to);

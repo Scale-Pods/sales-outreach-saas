@@ -4,6 +4,7 @@ import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { sendUniboxReply, ThreadConflictError, ThreadNotFoundError } from '@/lib/email/supabase-unibox';
 import { MailInputError, parseAttachments, requireAddresses } from '@/lib/email/mail-extras';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,8 @@ export async function POST(
     const workspace = await getActiveWorkspace(supabase, user, request);
     const threadKey = decodeURIComponent(params.threadKey);
     const body = await request.json();
+    const badInput = inputError(body);
+    if (badInput) return badInput;
 
     if (!body.bodyHtml && !body.bodyText && !body.body) {
       return NextResponse.json(

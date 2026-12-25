@@ -9,6 +9,8 @@ import { removeCampaignAi, saveCampaignAi } from "@/lib/whatsapp/campaign-ai";
 import { reconsiderWaiting, removeCampaignSchedule, saveCampaignSchedule } from "@/lib/whatsapp/campaign-schedule";
 import { CampaignInput, connectionPatch, ownCampaign, replaceSteps, saveCampaignNumber, templateProblems, validTimezone } from "@/lib/whatsapp/campaign-admin";
 import { checkMissingVariableCoverage } from "@/lib/whatsapp/variables";
+import { readInput } from '@/lib/validation/input';
+import { plainIssue } from '@/lib/validation/limits';
 
 /**
  *   PATCH { status: "active" | "paused" }  → launch, pause or resume (launch checks the templates are approved
@@ -37,7 +39,7 @@ export const PATCH = handle(async (req, ctx) => {
     const s = await requireWhatsAppAccess();
     const { id } = await ctx.params;
     const camp = await ownCampaign(s.workspaceId, id);
-    const body = await req.json().catch(() => null);
+    const body = await readInput(req, null, { names: { name: 'Campaign name' } });
     const now = new Date().toISOString();
 
     const keep = KeepBody.safeParse(body);
@@ -90,7 +92,7 @@ export const PATCH = handle(async (req, ctx) => {
 
     if (camp.status === "active") throw new HttpError(409, "Pause the campaign before editing it.");
     const parsed = CampaignInput.safeParse(body);
-    if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Check the campaign details.");
+    if (!parsed.success) throw new HttpError(400, plainIssue(parsed.error, "Check the campaign details."));
     const c = parsed.data;
     if (!validTimezone(c.timezone)) throw new HttpError(400, "That time zone isn't recognised.");
     if (c.send_window_start === c.send_window_end) throw new HttpError(400, "The sending hours can't start and end at the same time.");
