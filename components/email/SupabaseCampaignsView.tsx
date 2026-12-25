@@ -139,6 +139,7 @@ import {
   ScalePodsHeroReveal,
 } from '@/components/email/ui/animations';
 import { MAX } from '@/lib/validation/limits';
+import { FieldSelect } from '@/components/email/ui/FieldSelect';
 
 /**
  * Controlled integer input that strips leading zeros cleanly when typing (e.g. 0 -> 15, never 015).
@@ -4036,7 +4037,7 @@ export function SupabaseCampaignsView({
                         of <strong className="text-fg">{leadPagination.total.toLocaleString()}</strong> leads
                       </div>
                       <div className="flex items-center gap-2">
-                        <select
+                        <FieldSelect
                           aria-label="Campaign leads per page"
                           value={leadPageSize}
                           onChange={(e) => setLeadPageSize(Number(e.target.value) || 50)}
@@ -4045,7 +4046,7 @@ export function SupabaseCampaignsView({
                           <option value={25}>25 / page</option>
                           <option value={50}>50 / page</option>
                           <option value={100}>100 / page</option>
-                        </select>
+                        </FieldSelect>
                         <button
                           type="button"
                           disabled={leadPage <= 1 || isLoadingLeads}
@@ -5819,7 +5820,7 @@ export function SupabaseCampaignsView({
                                   className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-canvas border border-line text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-brand"
                                 />
                               </div>
-                              <select
+                              <FieldSelect
                                 value={bounceTypeFilter}
                                 onChange={(e) => setBounceTypeFilter(e.target.value as any)}
                                 aria-label="Filter bounce type"
@@ -5829,7 +5830,7 @@ export function SupabaseCampaignsView({
                                 <option value="hard">Hard only</option>
                                 <option value="soft">Soft only</option>
                                 <option value="unknown">Unknown</option>
-                              </select>
+                              </FieldSelect>
                             </div>
                             <button
                               type="button"

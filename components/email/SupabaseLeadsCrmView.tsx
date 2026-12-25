@@ -56,6 +56,7 @@ import {
 } from 'lucide-react';
 import { MAX } from '@/lib/validation/limits';
 import { CreditCoin } from '@/components/platform/credit-coin';
+import { FieldSelect } from '@/components/email/ui/FieldSelect';
 
 export function SupabaseLeadsCrmView() {
   const [leads, setLeads] = useState<any[]>([]);
@@ -1265,7 +1266,7 @@ export function SupabaseLeadsCrmView() {
                 of <strong className="text-fg">{pagination.total.toLocaleString()}</strong> leads
               </div>
               <div className="flex items-center gap-2">
-                <select
+                <FieldSelect
                   aria-label="Rows per page"
                   value={pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value) || 50)}
@@ -1274,7 +1275,7 @@ export function SupabaseLeadsCrmView() {
                   <option value={25}>25 / page</option>
                   <option value={50}>50 / page</option>
                   <option value={100}>100 / page</option>
-                </select>
+                </FieldSelect>
                 <button
                   type="button"
                   disabled={page <= 1 || loading}

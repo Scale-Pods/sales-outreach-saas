@@ -26,6 +26,7 @@ import { SkeletonBlock, KpiRowSkeleton, CardGridSkeleton, PlanFeatureGateCard, I
 import { cachedFetchJson, invalidateClientCache } from '@/lib/email/client-cache';
 import { formatCompactQuotaLimit, formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from '@/lib/email/billing/format';
 import { MAX } from '@/lib/validation/limits';
+import { FieldSelect } from '@/components/email/ui/FieldSelect';
 export { PlanFeatureGateCard };
 
 declare global {
@@ -1246,7 +1247,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
             </div>
             <div className="min-w-0">
               <label className="text-[11px] text-fg-3 block mb-1">State / Place of Supply</label>
-              <select
+              <FieldSelect
                 value={billingProfile.billing_country !== 'IN' ? 'EXPORT' : (billingProfile.billing_state || 'KA')}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -1260,11 +1261,11 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                 className="w-full min-w-0 truncate pl-3 pr-8 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand disabled:opacity-60"
               >
                 {INDIAN_STATES.map((st) => (
-                  <option key={st.code} value={st.code} className="bg-surface">
+                  <option key={st.code} value={st.code}>
                     {st.label}
                   </option>
                 ))}
-              </select>
+              </FieldSelect>
             </div>
             <div className="min-w-0">
               <label className="text-[11px] text-fg-3 block mb-1">Billing Email</label>

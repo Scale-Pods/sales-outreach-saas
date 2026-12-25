@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type { SupportAttachmentRef } from '@/lib/email/support-attachments';
+import { FieldSelect } from '@/components/email/ui/FieldSelect';
 
 interface SupportTicket {
   id: string;
@@ -440,7 +441,7 @@ export function SupportTicketDrawer({
             <div className="grid grid-cols-2 gap-3">
               <div className="min-w-0">
                 <label className="block text-[11px] font-medium text-fg-2 mb-1">Category</label>
-                <select
+                <FieldSelect
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   className="w-full min-w-0 truncate pr-8 bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-2 text-xs text-fg outline-none"
@@ -450,11 +451,11 @@ export function SupportTicketDrawer({
                       {c.label}
                     </option>
                   ))}
-                </select>
+                </FieldSelect>
               </div>
               <div className="min-w-0">
                 <label className="block text-[11px] font-medium text-fg-2 mb-1">Priority</label>
-                <select
+                <FieldSelect
                   value={priority}
                   onChange={(e) => setPriority(e.target.value as any)}
                   className="w-full min-w-0 truncate pr-8 bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-2 text-xs text-fg outline-none"
@@ -463,7 +464,7 @@ export function SupportTicketDrawer({
                   <option value="normal">Normal</option>
                   <option value="high">High</option>
                   <option value="urgent">Urgent</option>
-                </select>
+                </FieldSelect>
               </div>
             </div>
 
