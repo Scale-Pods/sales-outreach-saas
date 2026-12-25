@@ -11,6 +11,14 @@ export const clock = (t: string) => {
     return `${((h + 11) % 12) + 1}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`;
 };
 const cap = (d: string) => d[0].toUpperCase() + d.slice(1);
+/** "India Standard Time" rather than "Asia/Calcutta". */
+export function zoneText(zone: string): string {
+    try {
+        return new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longGeneric" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value ?? zone;
+    } catch {
+        return zone;
+    }
+}
 export function daysText(days: readonly string[]): string {
     const on = WEEK.filter((d) => days.includes(d));
     // the week may start on Sunday

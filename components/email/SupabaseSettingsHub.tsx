@@ -152,12 +152,12 @@ export function SupabaseSettingsHub({
         <aside className="w-full lg:w-[240px] lg:sticky lg:top-4 shrink-0 rounded-xl border border-line bg-surface p-2 space-y-2 lg:space-y-1">
           <div className="px-2.5 py-1 flex items-center justify-between gap-2 text-[11.5px] font-medium text-fg-3">
             <span>Settings</span>
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-2 border border-line text-[10px] font-mono text-fg-2 normal-case">
-              Role: <span className="capitalize text-fg">{workspaceRole}</span>
-              {workspaceRole === 'member' && (
-                <InfoTooltip content="Requires Workspace Admin or Owner permission" />
-              )}
-            </span>
+            {workspaceRole === 'member' && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-2 border border-line text-[11px] text-fg-2 normal-case">
+                Member
+                <InfoTooltip content="Only the workspace owner or an admin can change these" />
+              </span>
+            )}
           </div>
           <nav
             aria-label="Settings sections"

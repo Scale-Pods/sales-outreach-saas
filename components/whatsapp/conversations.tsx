@@ -259,6 +259,16 @@ function ThreadView({ contact, takeOver, onBack, onChanged }: { contact: string;
         const el = scroller.current;
         if (el && atBottom.current) el.scrollTop = el.scrollHeight;
     }, [t?.messages.length, t?.drafts.length]);
+    // the message box below grows once templates load, which would hide the newest message
+    useEffect(() => {
+        const el = scroller.current;
+        if (!el) return;
+        const stick = new ResizeObserver(() => {
+            if (atBottom.current) el.scrollTop = el.scrollHeight;
+        });
+        stick.observe(el);
+        return () => stick.disconnect();
+    }, []);
     // from the alert e-mail's "Take over" link
     useEffect(() => {
         if (takeOver && t && !t.hold) setPausing(true);

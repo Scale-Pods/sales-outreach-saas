@@ -366,7 +366,7 @@ export function SupabaseBlocklistView({
                     </td>
 
                     <td className="py-3 px-4 text-xs text-fg-3 tabular-nums whitespace-nowrap">
-                      {new Date(item.unsubscribed_at || item.created_at).toLocaleDateString()}
+                      {new Date(item.unsubscribed_at || item.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
                     </td>
 
                     <td className="py-3 px-4 text-right">

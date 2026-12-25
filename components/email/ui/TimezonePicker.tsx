@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { Globe, Search, Check, ChevronDown } from 'lucide-react';
 import { Popover, PopoverTrigger, PopoverContent } from './Popover';
-import { formatTimezoneDisplay, getAllTimezoneOptions } from '@/lib/email/timezones';
+import { currentZoneName, formatTimezoneDisplay, getAllTimezoneOptions } from '@/lib/email/timezones';
 
 export interface TimezonePickerProps {
   value: string;
@@ -82,7 +82,7 @@ export function TimezonePicker({
             </div>
           ) : (
             filteredOptions.map((opt) => {
-              const isSelected = opt.value === value;
+              const isSelected = opt.value === currentZoneName(value);
               return (
                 <button
                   key={opt.value}

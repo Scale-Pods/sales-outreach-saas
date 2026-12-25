@@ -1,5 +1,7 @@
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { SupabaseError, db, eq } from "@/lib/supabase/admin";
+import { readableBody } from "@/lib/whatsapp/chat";
+import { templateTexts } from "@/lib/whatsapp/template-texts";
 
 /**
  * Email / WhatsApp channel data for this workspace (table channel_messages, migration 7).
@@ -49,6 +51,13 @@ export const GET = handle(async (req, ctx: { params: Promise<{ channel: string }
               : creds.map((c) => ({ provider: c.provider, label: c.label, paused: false }));
     const connection = { connected: accounts.length > 0, accounts };
 
+    // a sent WhatsApp template is logged as its name and values: show the words the customer read
+    const asRead = async (list: { body: string | null }[]) => {
+        if (channel !== "whatsapp") return list;
+        const texts = await templateTexts(s.workspaceId, list.map((m) => m.body));
+        return list.map((m) => ({ ...m, body: readableBody(m.body, texts) }));
+    };
+
     try {
         if (sp.get("view") === "messages") {
             const dir = sp.get("direction");
@@ -63,7 +72,7 @@ export const GET = handle(async (req, ctx: { params: Promise<{ channel: string }
                 .filter(Boolean)
                 .join("&");
             const messages = await db.get<any[]>(`channel_messages?${filter}&select=${COLS}&order=sent_at.desc&limit=200`);
-            return { configured: true, connection, messages };
+            return { configured: true, connection, messages: await asRead(messages) };
         }
 
         const since = new Date(Date.now() - 30 * 86400_000).toISOString();
@@ -98,7 +107,7 @@ export const GET = handle(async (req, ctx: { params: Promise<{ channel: string }
                 replyRate: sent ? Math.round((replied / sent) * 1000) / 10 : 0,
             },
             trend: Object.values(days),
-            recent,
+            recent: await asRead(recent),
         };
     } catch (e) {
         if (missing(e)) return { configured: false, connection, totals: null, trend: [], recent: [], messages: [] };

@@ -2,7 +2,7 @@
 
 import type { CampaignSchedule } from "@/lib/whatsapp/country-hours";
 import type { StepTiming } from "@/lib/whatsapp/timing";
-import { campaignHours, extraFacts, hoursText, stepWhen } from "@/components/whatsapp/schedule-text";
+import { campaignHours, extraFacts, hoursText, stepWhen, zoneText } from "@/components/whatsapp/schedule-text";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Clock, ExternalLink, Info, Layers, MessageSquare, Users } from "lucide-react";
@@ -257,7 +257,7 @@ export function CampaignViewModal({
                 <div className="glass-inset flex flex-wrap gap-x-5 gap-y-1.5 rounded-xl px-3.5 py-2.5 text-[12px] text-fg-2">
                     <span className="inline-flex items-center gap-1.5">
                         <Clock size={13} className="text-fg-3" />
-                        {hoursText(campaignHours(campaign))}, {campaign.schedule?.lead_time ? "each lead's local time" : `${campaign.timezone} time`}
+                        {hoursText(campaignHours(campaign))}, {campaign.schedule?.lead_time ? "each lead's local time" : zoneText(campaign.timezone)}
                     </span>
                     {extraFacts(campaign).map((f) => (
                         <span key={f}>{f}</span>

@@ -2634,7 +2634,7 @@ export function SupabaseUniboxView({
                         value={internalNoteInput}
                         onChange={(e) => setInternalNoteInput(e.target.value)}
                         placeholder="Leave an internal note for teammates..."
-                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-canvas border border-warning/30 text-xs text-fg focus:outline-none focus:border-warning"
+                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-canvas border border-line text-xs text-fg focus:outline-none focus:border-brand"
                       />
                       <button
                         type="button"
@@ -2799,13 +2799,13 @@ export function SupabaseUniboxView({
                       <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="text-xs font-semibold text-warning">
-                          Reply Collision Guard
+                          Someone else just replied
                         </div>
                         <p className="text-[11px] text-warning/90 leading-relaxed">
                           {replyCollision.message}
                         </p>
                         {replyCollision.latestMessage?.body_preview && (
-                          <p className="text-[11px] text-fg bg-canvas/70 border border-warning/20 rounded-lg px-2.5 py-1.5 truncate">
+                          <p className="text-[11px] text-fg bg-canvas/70 border border-line rounded-lg px-2.5 py-1.5 truncate">
                             <span className="font-semibold text-warning mr-1.5">
                               {replyCollision.latestMessage.sent_by_name ||
                                 replyCollision.latestMessage.from_email}:
@@ -3167,10 +3167,9 @@ export function SupabaseUniboxView({
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3 text-fg-3">
               <ScalePodsEmptyEmblem size={48} icon={<Inbox className="w-5 h-5 text-fg-3" />} />
-              <h4 className="text-sm font-semibold text-fg-2">Select a thread to view</h4>
+              <h4 className="text-sm font-semibold text-fg-2">Pick a conversation to read it</h4>
               <p className="text-xs text-fg-3 max-w-sm">
-                Choose a conversation from the middle list to view message history, update CRM status,
-                or send a direct reply via the prospect's assigned inbox.
+                Choose one from the list to read the messages, mark how it&apos;s going, or reply.
               </p>
             </div>
           )}

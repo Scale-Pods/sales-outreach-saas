@@ -442,18 +442,18 @@ export default function SupabaseAiSettingsView() {
           </div>
 
           {settings.auto_reply_mode === 'autopilot' && (
-            <div className="mt-4 space-y-3 rounded-xl border border-warning/30 bg-warning/[0.06] p-4">
-              <div className="flex items-center gap-2 text-xs font-semibold text-warning">
-                <ShieldAlert className="h-4 w-4" />
-                Autopilot safety rules
+            <div className="mt-4 space-y-3 rounded-lg border border-line bg-surface-2 p-4">
+              <div className="flex items-center gap-2 text-xs font-semibold text-fg">
+                <ShieldAlert className="h-4 w-4 text-fg-3" />
+                What the AI sticks to when it replies by itself
               </div>
               <ul className="list-disc space-y-1 pl-5 text-[11.5px] leading-relaxed text-fg-2">
-                <li>Only replies the AI is at least 85% sure are &quot;interested&quot; get an answer.</li>
-                <li>Opt-outs and out-of-office replies never get an automatic answer.</li>
-                <li>Replies stay in the same email thread.</li>
+                <li>It answers only people it is at least 85% sure are interested.</li>
+                <li>It never answers people who ask to stop, or away messages.</li>
+                <li>Its answer stays in the same email conversation.</li>
               </ul>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-warning/20 pt-3">
-                <span className="text-xs font-medium text-fg-2">Most automatic replies in one thread</span>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+                <span className="text-xs font-medium text-fg-2">Most automatic replies per conversation</span>
                 <Select
                   value={String(settings.max_autopilot_replies_per_thread)}
                   onValueChange={(val) => setSettings({ ...settings, max_autopilot_replies_per_thread: parseInt(val, 10) })}
