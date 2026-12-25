@@ -173,7 +173,7 @@ export function SupabaseSettingsHub({
                   onClick={() => handleSelectSection(item.id)}
                   className={`shrink-0 lg:w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
                     active
-                      ? 'bg-brand/15 text-brand border border-brand/30'
+                      ? 'bg-brand/15 text-brand border border-transparent'
                       : 'text-fg-3 hover:text-fg hover:bg-surface-2 border border-transparent'
                   }`}
                 >

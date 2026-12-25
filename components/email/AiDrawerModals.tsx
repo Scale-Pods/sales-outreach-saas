@@ -202,7 +202,7 @@ export function SourcesAndArticleModal({
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {loadError && (
-            <div className="p-2.5 rounded-lg border border-danger/30 bg-danger/10 text-xs text-danger">
+            <div className="p-2.5 rounded-lg border border-transparent bg-danger/10 text-xs text-danger">
               {loadError}
             </div>
           )}
@@ -461,7 +461,7 @@ export function SupportConsentModal({
           </label>
 
           {error && (
-            <div className="p-2.5 rounded-lg border border-danger/30 bg-danger/10 text-danger">
+            <div className="p-2.5 rounded-lg border border-transparent bg-danger/10 text-danger">
               {error}
             </div>
           )}

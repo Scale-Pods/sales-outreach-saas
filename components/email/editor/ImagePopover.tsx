@@ -198,7 +198,7 @@ export function ImagePopover({
           }}
           className="space-y-3"
         >
-          <div className="flex items-start gap-2 p-2.5 rounded-lg bg-warning/10 border border-warning/30 text-[11px] text-warning leading-relaxed">
+          <div className="flex items-start gap-2 p-2.5 rounded-lg bg-warning/10 border border-transparent text-[11px] text-warning leading-relaxed">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
             <span>Images can lower inbox placement in cold emails. Keep it to one small image with real text around it.</span>
           </div>

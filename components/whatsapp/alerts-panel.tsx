@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BellRing } from "lucide-react";
 import { Card, Field, Input, SaveBar, ToggleRow, toast } from "@/components/saas/ui";
 import { useDraft } from "@/lib/saas/store";
 import { NotificationRecipientsCard } from "@/components/email/notifications/NotificationRecipientsCard";
@@ -33,7 +32,7 @@ export function WhatsAppAlertsPanel() {
     const { draft, set, save, reset, dirty } = useDraft<NotifySettings>("whatsapp.notify", DEFAULTS);
     return (
         <div className="space-y-5">
-            <Card title="Reply alerts" description="An e-mail when a WhatsApp reply needs you. At most one per contact per hour." icon={BellRing} accent="#10B981">
+            <Card title="Reply alerts" description="We email you when a WhatsApp reply needs you, at most once an hour for each person.">
                 <div className="space-y-3">
                     <ToggleRow title="Interested replies" description="Replies that express interest or ask about pricing." checked={draft.positive} onChange={(v) => set({ positive: v })} />
                     <ToggleRow title="Callback requests" description="Replies asking you to call them back or ring them later." checked={draft.callback} onChange={(v) => set({ callback: v })} />

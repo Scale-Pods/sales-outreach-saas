@@ -181,7 +181,7 @@ export function AccountSecurityModal({
       <div className="w-full max-w-lg rounded-xl border border-line bg-surface shadow-2xl animate-modal-enter">
         <div className="flex items-center justify-between px-5 py-4 border-b border-line">
           <div className="flex items-center gap-2.5">
-            <div className="p-1.5 rounded-lg bg-brand/10 border border-brand/20 text-brand">
+            <div className="p-1.5 rounded-lg bg-brand/10 border border-transparent text-brand">
               <ShieldCheck className="w-4 h-4" />
             </div>
             <div>
@@ -203,8 +203,8 @@ export function AccountSecurityModal({
             <div
               className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
                 statusMsg.type === 'success'
-                  ? 'bg-success/10 border-success/30 text-success'
-                  : 'bg-danger/10 border-danger/30 text-danger'
+                  ? 'bg-success/10 border-transparent text-success'
+                  : 'bg-danger/10 border-transparent text-danger'
               }`}
             >
               {statusMsg.type === 'success' ? (
@@ -231,7 +231,7 @@ export function AccountSecurityModal({
               <span
                 className={`px-2 py-0.5 rounded-full text-[11.5px] font-medium r shrink-0 ${
                   totpFactors.length > 0
-                    ? 'bg-success/10 text-success border border-success/30'
+                    ? 'bg-success/10 text-success border border-transparent'
                     : 'bg-surface-3 text-fg-3 border border-tint/[0.16]'
                 }`}
               >
@@ -331,7 +331,7 @@ export function AccountSecurityModal({
             <button
               onClick={handleSignOutAllDevices}
               disabled={signingOutAll}
-              className="px-3 py-1.5 rounded-lg bg-danger/10 hover:bg-danger/20 border border-danger/30 text-xs font-medium text-danger transition-colors shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
+              className="px-3 py-1.5 rounded-lg bg-danger/10 hover:bg-danger/20 border border-transparent text-xs font-medium text-danger transition-colors shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               <LogOut className="w-3.5 h-3.5" />
               {signingOutAll ? 'Signing out...' : 'Log out all devices'}

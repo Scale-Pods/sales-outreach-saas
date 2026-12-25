@@ -145,13 +145,13 @@ export function WorkspaceAuditLogsView() {
       </div>
 
       {!tableReady && (
-        <div className="rounded-lg bg-warning/10 border border-warning/20 px-3.5 py-2.5 text-xs text-warning">
+        <div className="rounded-lg bg-warning/10 border border-transparent px-3.5 py-2.5 text-xs text-warning">
           Workspace audit log table (migration 045) is pending application; new events will appear once applied.
         </div>
       )}
 
       {error && (
-        <div className="rounded-lg bg-danger/10 border border-danger/20 px-3.5 py-2.5 text-xs text-danger">
+        <div className="rounded-lg bg-danger/10 border border-transparent px-3.5 py-2.5 text-xs text-danger">
           {error}
         </div>
       )}

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Circle, Info, X } from "lucide-react";
+import { CheckCircle2, Circle, X } from "lucide-react";
 import { Button, Card } from "@/components/saas/ui";
 
 /**
@@ -47,8 +47,6 @@ export function WhatsAppGettingStarted() {
         <Card
             title={`Get WhatsApp outreach going · ${done} of ${STEPS.length} done`}
             description="Hover a step to see why it matters. Only connecting and an approved template are needed; the rest is optional."
-            icon={Info}
-            accent="#10B981"
         >
             <ol className="grid gap-x-8 gap-y-1.5 md:grid-flow-col md:grid-rows-5">
                 {STEPS.map((s) => {

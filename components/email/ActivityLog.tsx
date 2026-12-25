@@ -131,7 +131,7 @@ export function ActivityLog({
       {subTab === 'security' ? (
         <div className="mt-4 space-y-3">
           {!auditTableReady && (
-            <div className="p-3 rounded-lg bg-warning/10 border border-warning/30 text-warning text-xs">
+            <div className="p-3 rounded-lg bg-warning/10 border border-transparent text-warning text-xs">
               Run <code className="font-mono">supabase/migrations/email/011_security_audit_logs.sql</code> in your Supabase SQL Editor to persist security audit events.
             </div>
           )}
@@ -175,7 +175,7 @@ export function ActivityLog({
                         {formatDate(entry.created_at)}
                       </td>
                       <td className="px-4 py-2.5">
-                        <span className="px-2 py-0.5 rounded bg-brand/10 text-brand border border-brand/20 font-mono text-[11px]">
+                        <span className="px-2 py-0.5 rounded bg-brand/10 text-brand border border-transparent font-mono text-[11px]">
                           {entry.action}
                         </span>
                       </td>
@@ -254,8 +254,8 @@ export function ActivityLog({
                     <span
                       className={`px-2 py-0.5 rounded-full text-[11.5px] font-medium r ${
                         log.status === 'sent'
-                          ? 'bg-success/10 text-success border border-success/30'
-                          : 'bg-danger/10 text-danger border border-danger/30'
+                          ? 'bg-success/10 text-success border border-transparent'
+                          : 'bg-danger/10 text-danger border border-transparent'
                       }`}
                     >
                       {log.status}

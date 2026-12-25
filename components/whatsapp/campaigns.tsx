@@ -14,7 +14,7 @@ import { confirmDialog } from "@/components/platform/dialogs";
 import { campaignHours, dateState, extraFacts, firstSend, hoursText, stepWhen } from "@/components/whatsapp/schedule-text";
 import { momentText, type StepTiming } from "@/lib/whatsapp/timing";
 import { NATURAL } from "@/lib/whatsapp/pacing";
-import { Badge, Button, Callout, Card, EmptyState, Field, Modal, Page, PageHeader, Select, fmtDate, toast } from "@/components/saas/ui";
+import { Badge, Button, Callout, Card, EmptyState, Field, Modal, Page, PageHeader, Select, StatRow, fmtDate, toast } from "@/components/saas/ui";
 
 /**
  * WhatsApp campaigns: a few approved templates sent in order, days apart, to leads with a WhatsApp
@@ -193,7 +193,7 @@ export function WhatsAppCampaigns() {
                 accent={ACCENT}
                 eyebrow="WhatsApp · Campaigns"
                 title="WhatsApp campaigns"
-                description="Approved templates sent in order to leads with a WhatsApp number, inside the hours you choose. A reply stops the sequence for that lead."
+                description="Send your approved messages to leads, one after another, in the hours you choose. When someone replies, their follow-ups stop."
                 actions={
                     <>
                         <Button variant="ghost" icon={RefreshCw} onClick={load}>
@@ -226,11 +226,7 @@ export function WhatsAppCampaigns() {
                                         <div className="h-8 w-20 rounded-lg bg-tint/[0.08]" />
                                     </div>
                                 </div>
-                                <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-                                    {[0, 1, 2, 3, 4, 5].map((k) => (
-                                        <div key={k} className="h-14 rounded-xl bg-tint/[0.06]" />
-                                    ))}
-                                </div>
+                                <div className="h-10 rounded bg-tint/[0.06]" />
                             </div>
                         </Card>
                     ))}
@@ -247,7 +243,7 @@ export function WhatsAppCampaigns() {
                                 <div className="min-w-0">
                                     <div className="flex items-center gap-2">
                                         <p className="truncate text-[15px] font-semibold text-fg">{c.name}</p>
-                                        <Badge tone={STATUS_TONE[c.status]} dot>
+                                        <Badge tone={STATUS_TONE[c.status]} dot className="capitalize">
                                             {c.status}
                                         </Badge>
                                         {c.status !== "completed" && dateState(c) && <Badge tone={dateState(c)!.startsWith("Ended") ? "amber" : "blue"}>{dateState(c)}</Badge>}
@@ -298,28 +294,20 @@ export function WhatsAppCampaigns() {
                                     {c.problem.last_error} Fix it, then press Resume.
                                 </Callout>
                             )}
-                            <div className="mt-3 grid grid-cols-3 gap-2 text-center md:grid-cols-6">
-                                {[
-                                    ["Leads", c.counts.total],
-                                    ["Waiting", c.counts.pending + c.counts.queued + (c.counts.sent - c.counts.finished)],
-                                    ["Finished", c.counts.finished],
-                                    ["Replied", c.counts.replied],
-                                    ["Opted out", c.counts.unsubscribed],
-                                    ["Failed", c.counts.failed],
-                                ].map(([label, n]) =>
-                                    label === "Failed" && Number(n) > 0 ? (
-                                        <button key={label} type="button" className="glass-inset rounded-xl px-2 py-2 text-danger" title="See why and retry" onClick={() => setFailedOf(c)}>
-                                            <p className="text-[15px] font-semibold">{n}</p>
-                                            <p className="text-[11px] underline">Failed · review</p>
-                                        </button>
-                                    ) : (
-                                        <div key={label} className="glass-inset rounded-xl px-2 py-2">
-                                            <p className="text-[15px] font-semibold text-fg">{n}</p>
-                                            <p className="text-[11px] text-fg-3">{label}</p>
-                                        </div>
-                                    ),
-                                )}
-                            </div>
+                            <StatRow
+                                bare
+                                className="mt-3 border-t border-tint/[0.08] pt-3"
+                                items={[
+                                    { label: "Leads", value: c.counts.total },
+                                    { label: "Waiting", value: c.counts.pending + c.counts.queued + (c.counts.sent - c.counts.finished) },
+                                    { label: "Finished", value: c.counts.finished },
+                                    { label: "Replied", value: c.counts.replied },
+                                    { label: "Asked to stop", value: c.counts.unsubscribed },
+                                    Number(c.counts.failed) > 0
+                                        ? { label: "Failed", value: <span className="text-danger">{c.counts.failed}</span>, hint: <span className="underline">See why</span>, onClick: () => setFailedOf(c) }
+                                        : { label: "Failed", value: c.counts.failed },
+                                ]}
+                            />
                         </Card>
                     ))}
                 </div>

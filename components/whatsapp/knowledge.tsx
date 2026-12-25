@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, ClipboardPaste, CloudUpload, FileText, HelpCircle, Loader2, Trash2 } from "lucide-react";
-import { Button, Callout, Card, EmptyState, Field, Input, StatCard, Tabs, Textarea, cx, fmtDate, toast } from "@/components/saas/ui";
+import { Button, Callout, Card, EmptyState, Field, Input, Tabs, Textarea, cx, fmtDate, toast } from "@/components/saas/ui";
 import { confirmDialog } from "@/components/platform/dialogs";
 import { FaqPanel } from "@/components/saas/knowledge-base";
 import { usePersistentState } from "@/lib/saas/store";
@@ -34,30 +34,23 @@ export function WhatsAppKnowledge({ accent }: { accent: string }) {
     const chars = (docs ?? []).reduce((a, d) => a + d.chars, 0) + kb.companyBrief.length + kb.faqs.reduce((a, f) => a + f.question.length + f.answer.length, 0);
     return (
         <div className="space-y-5">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <StatCard label="Documents" value={docs?.length ?? "…"} hint="PDF, Word, text, Markdown, CSV" icon={FileText} accent={accent} />
-                <StatCard label="FAQ answers" value={kb.faqs.length} hint="Used word for word" icon={HelpCircle} accent="#F59E0B" />
-                <StatCard
-                    label="Knowledge size"
-                    value={`${Math.round(chars / 1000)}k characters`}
-                    hint={chars > 6500 ? "Each reply uses only the matching passages" : "Small enough to send whole"}
-                    icon={BookOpen}
-                    accent="#14B8A6"
-                />
-            </div>
+            <p className="text-[12.5px] text-fg-3">
+                The AI answers only from what you add here: {docs?.length ?? "…"} document{docs?.length === 1 ? "" : "s"} and {kb.faqs.length} question{kb.faqs.length === 1 ? "" : "s"} with answers so far.
+                {chars > 6500 ? " For each reply it reads only the parts that match the customer's message." : ""}
+            </p>
             <Tabs
                 value={tab}
                 onChange={setTab}
                 tabs={[
                     { value: "docs", label: "Documents", icon: FileText },
-                    { value: "faqs", label: "FAQs", icon: HelpCircle },
-                    { value: "brief", label: "Company brief", icon: BookOpen },
+                    { value: "faqs", label: "Questions and answers", icon: HelpCircle },
+                    { value: "brief", label: "About your company", icon: BookOpen },
                 ]}
             />
             {tab === "docs" && <Documents docs={docs} note={note} accent={accent} onChange={load} />}
             {tab === "faqs" && <FaqPanel kb={kb} patch={patch} />}
             {tab === "brief" && (
-                <Card title="Company brief" description="Who you are, what you sell, who you sell to and what you never promise. Always the first thing the AI reads." icon={BookOpen} accent={accent}>
+                <Card title="About your company" description="Who you are, what you sell, who you sell to and what you never promise. The AI always reads this first.">
                     <Textarea
                         rows={10}
                         value={kb.companyBrief}
@@ -110,9 +103,7 @@ function Documents({ docs, note, accent, onChange }: { docs: Doc[] | null; note:
     return (
         <Card
             title="Documents"
-            description="Price lists, product sheets, case studies and policies. The AI quotes only what's in here and the FAQs."
-            icon={FileText}
-            accent={accent}
+            description="Price lists, product sheets, case studies and policies."
             actions={
                 <Button size="sm" variant="ghost" icon={ClipboardPaste} onClick={() => setPaste((p) => ({ ...p, open: !p.open }))}>
                     Paste text
@@ -125,7 +116,7 @@ function Documents({ docs, note, accent, onChange }: { docs: Doc[] | null; note:
                 </Callout>
             )}
             {paste.open && (
-                <div className="glass-inset mb-4 space-y-2 rounded-xl p-3">
+                <div className="mb-4 space-y-2 border-b border-tint/[0.08] pb-4">
                     <Field label="Title">
                         <Input value={paste.title} maxLength={120} placeholder="Pricing notes" onChange={(e) => setPaste((p) => ({ ...p, title: e.target.value }))} />
                     </Field>
@@ -152,7 +143,7 @@ function Documents({ docs, note, accent, onChange }: { docs: Doc[] | null; note:
                     setOver(false);
                     if (!busy) void upload(e.dataTransfer.files);
                 }}
-                className={cx("flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border border-dashed px-4 py-6 text-center transition-colors", over ? "border-brand bg-brand/5" : "hover:bg-tint/[0.03]")}
+                className={cx("flex cursor-pointer flex-col items-center gap-1.5 rounded-lg border border-dashed px-4 py-6 text-center transition-colors", over ? "border-brand bg-brand/5" : "hover:bg-tint/[0.03]")}
                 style={over ? undefined : { borderColor: "var(--line)" }}
             >
                 {busy === "upload" ? <Loader2 size={20} className="animate-spin text-fg-3" /> : <CloudUpload size={20} className="text-fg-3" />}
@@ -160,19 +151,19 @@ function Documents({ docs, note, accent, onChange }: { docs: Doc[] | null; note:
                 <p className="text-[11.5px] text-fg-3">PDF, Word (.docx), .txt, .md or .csv, up to 2 MB each, 10 documents</p>
                 <input ref={input} type="file" multiple accept=".pdf,.docx,.txt,.md,.csv" className="hidden" onChange={(e) => void upload(e.target.files)} />
             </div>
-            <div className="mt-4 space-y-2">
+            <div className="mt-3 divide-y divide-tint/[0.08]">
                 {docs === null ? (
                     <p className="text-[13px] text-fg-3">Loading…</p>
                 ) : docs.length === 0 ? (
                     <EmptyState icon={FileText} title="No documents yet" description="Add the facts you want the AI to answer from." />
                 ) : (
                     docs.map((d) => (
-                        <div key={d.id} className="glass-inset flex items-start gap-3 rounded-xl p-3">
+                        <div key={d.id} className="flex items-start gap-3 py-3">
                             <FileText size={16} className="mt-0.5 shrink-0 text-fg-3" />
                             <div className="min-w-0 flex-1">
                                 <p className="truncate text-[13px] font-medium text-fg">{d.filename}</p>
                                 <p className="text-[11.5px] text-fg-3">
-                                    {formatBytes(d.size_bytes)} · {d.chars.toLocaleString("en-US")} characters read · added {fmtDate(d.created_at)}
+                                    {formatBytes(d.size_bytes)} · added {fmtDate(d.created_at)}
                                 </p>
                                 {d.preview && <p className="mt-1 line-clamp-2 text-[12px] text-fg-2">{d.preview}</p>}
                             </div>

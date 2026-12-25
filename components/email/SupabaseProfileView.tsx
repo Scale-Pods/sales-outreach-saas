@@ -279,7 +279,7 @@ export function SupabaseProfileView({
               className="w-12 h-12 rounded-2xl object-cover border border-brand/30 shrink-0"
             />
           ) : (
-            <div className="w-12 h-12 rounded-2xl bg-brand/20 border border-brand/30 flex items-center justify-center text-base font-bold text-brand shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-brand/20 border border-transparent flex items-center justify-center text-base font-bold text-brand shrink-0">
               {initials}
             </div>
           )}
@@ -354,7 +354,7 @@ export function SupabaseProfileView({
                     className="w-11 h-11 rounded-full object-cover border border-tint/[0.14] shrink-0"
                   />
                 ) : (
-                  <div className="w-11 h-11 rounded-full bg-brand/20 border border-brand/30 flex items-center justify-center text-sm font-bold text-brand shrink-0">
+                  <div className="w-11 h-11 rounded-full bg-brand/20 border border-transparent flex items-center justify-center text-sm font-bold text-brand shrink-0">
                     {initials}
                   </div>
                 )}
@@ -436,7 +436,7 @@ export function SupabaseProfileView({
                 <Building2 className="w-4 h-4 text-brand" />
                 <h3 className="text-sm font-semibold text-fg">Workspace &amp; Plan Quotas</h3>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-brand/15 border border-brand/30 text-[10px] font-mono uppercase text-brand">
+              <span className="px-2 py-0.5 rounded-full bg-brand/15 border border-transparent text-[10px] font-mono uppercase text-brand">
                 {usage?.plan_tier || 'free'} plan
               </span>
             </div>
@@ -511,11 +511,11 @@ export function SupabaseProfileView({
                   : Shield;
               const badgeCls =
                 planSlug === 'enterprise_monthly'
-                  ? 'bg-warning/15 text-warning border-warning/35'
+                  ? 'bg-warning/15 text-warning border-transparent'
                   : planSlug === 'pro_monthly'
                   ? 'bg-brand/20 text-brand border-indigo-400/35'
                   : planSlug === 'basic_monthly'
-                  ? 'bg-brand/15 text-brand border-brand/30'
+                  ? 'bg-brand/15 text-brand border-transparent'
                   : 'bg-surface-3/70 text-fg-2 border-tint/[0.16]';
               const pillText =
                 subStatus === 'halted'
@@ -593,7 +593,7 @@ export function SupabaseProfileView({
               <div className="p-3 rounded-xl bg-canvas border border-brand/25 space-y-2">
                 <div className="flex items-center justify-between text-xs tabular-nums">
                   <span className="font-medium text-fg">Credits</span>
-                  <span className="px-2 py-0.5 rounded-full bg-brand/15 border border-brand/30 text-brand font-semibold">
+                  <span className="px-2 py-0.5 rounded-full bg-brand/15 border border-transparent text-brand font-semibold">
                     {creditWallet.balance.toLocaleString()} available
                   </span>
                 </div>

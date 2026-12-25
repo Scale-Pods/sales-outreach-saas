@@ -468,10 +468,10 @@ export function EmailSetupGuideHeaderPill() {
             aria-label="Toggle Email Setup Guide"
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors shrink-0 tabular-nums ${
               isCoachOpen
-                ? 'bg-brand/20 border-brand/40 text-brand'
+                ? 'bg-brand/20 border-transparent text-brand'
                 : allDone
                   ? 'bg-surface-2 border-tint/[0.1] hover:border-tint/[0.2] text-fg-2 hover:text-fg'
-                  : 'bg-success/10 border-success/30 hover:border-success/50 text-success'
+                  : 'bg-success/10 border-transparent hover:border-success/50 text-success'
             }`}
           >
             <Compass className="w-3.5 h-3.5 shrink-0" />
@@ -801,7 +801,7 @@ export function EmailSetupGuide() {
           className="sp-solid bg-surface text-fg border border-tint/[0.08] shadow-2xl z-[120] max-w-lg p-6"
         >
           <DialogHeader>
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-brand/20 border border-brand/30 text-brand">
+            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-brand/20 border border-transparent text-brand">
               <Sparkles className="w-5 h-5" />
             </div>
             <DialogTitle className="text-lg font-semibold text-fg tracking-tight">
@@ -1024,7 +1024,7 @@ export function EmailSetupGuide() {
             ) : (
               <>
                 {error && (
-                  <div className="flex items-start gap-2 rounded-xl bg-danger/10 border border-danger/30 px-3 py-2 text-xs text-danger">
+                  <div className="flex items-start gap-2 rounded-xl bg-danger/10 border border-transparent px-3 py-2 text-xs text-danger">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-danger" />
                     <div className="flex-1 min-w-0">
                       <p>{error}</p>
@@ -1050,14 +1050,14 @@ export function EmailSetupGuide() {
                   {attentionWarning ? (
                     <Badge
                       variant="outline"
-                      className="shrink-0 bg-danger/15 text-danger border-danger/30 text-[10px]"
+                      className="shrink-0 bg-danger/15 text-danger border-transparent text-[10px]"
                     >
                       {currentStep.id === 'connect-inbox' ? 'Needs reconnect' : 'Needs inbox'}
                     </Badge>
                   ) : isCurrentComplete ? (
                     <Badge
                       variant="outline"
-                      className="shrink-0 bg-success/15 text-success border-success/30 text-[10px] gap-1"
+                      className="shrink-0 bg-success/15 text-success border-transparent text-[10px] gap-1"
                     >
                       <CheckCircle2 className="w-3 h-3" />
                       Completed
@@ -1065,7 +1065,7 @@ export function EmailSetupGuide() {
                   ) : (
                     <Badge
                       variant="outline"
-                      className="shrink-0 bg-warning/15 text-warning border-warning/30 text-[10px] gap-1"
+                      className="shrink-0 bg-warning/15 text-warning border-transparent text-[10px] gap-1"
                     >
                       <Circle className="w-2.5 h-2.5" />
                       Needs action
@@ -1074,7 +1074,7 @@ export function EmailSetupGuide() {
                 </div>
 
                 {attentionWarning && (
-                  <div className="rounded-xl bg-danger/10 border border-danger/30 px-3 py-2 text-xs text-danger">
+                  <div className="rounded-xl bg-danger/10 border border-transparent px-3 py-2 text-xs text-danger">
                     {attentionWarning}
                     {currentStep.id === 'connect-inbox' ? '. Use Reconnect inbox below to sign in to them again.' : ''}
                   </div>
@@ -1262,7 +1262,7 @@ export function EmailSetupGuide() {
                   {moreHelpOpen && (
                     <div className="pt-2 space-y-3">
                 {/* Pro Tip */}
-                <div className="rounded-xl bg-brand/10 border border-brand/25 px-3 py-2 text-xs text-brand leading-relaxed">
+                <div className="rounded-xl bg-brand/10 border border-transparent px-3 py-2 text-xs text-brand leading-relaxed">
                   <span className="font-semibold text-brand">Tip: </span>
                   {currentStep.proTip}
                 </div>
@@ -1287,7 +1287,7 @@ export function EmailSetupGuide() {
                           key={`${resLink.label}-${resLink.href}`}
                           type="button"
                           onClick={() => navigateInApp(resLink.href)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-brand/10 hover:bg-brand/20 border border-brand/25 text-[11px] font-medium text-brand transition-colors"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-brand/10 hover:bg-brand/20 border border-transparent text-[11px] font-medium text-brand transition-colors"
                         >
                           <span>{resLink.label}</span>
                           <ArrowRight className="w-3 h-3 shrink-0" />
@@ -1346,7 +1346,7 @@ export function EmailSetupGuide() {
                 </div>
 
                 {allDone && (
-                  <div className="flex items-center justify-between gap-2 rounded-xl bg-success/10 border border-success/30 px-3 py-2 text-xs text-success">
+                  <div className="flex items-center justify-between gap-2 rounded-xl bg-success/10 border border-transparent px-3 py-2 text-xs text-success">
                     <span className="font-medium">You're all set up. Your first campaign is ready to go.</span>
                     <button
                       type="button"

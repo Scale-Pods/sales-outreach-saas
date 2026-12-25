@@ -47,8 +47,8 @@ export const BUNDLED_HELP_ARTICLES: HelpKbArticle[] = [
 
 Open **Email Accounts** (\`/dashboard/email?tab=fleet\`) and press **Connect inbox**. There are three tabs.
 
-### Gmail or Google Workspace: Google OAuth (easiest)
-1. Keep **Google OAuth** selected and press connect.
+### Gmail or Google Workspace: Google (easiest)
+1. Keep **Google** selected and press Continue with Google.
 2. Sign in with the Google account you send from and allow access.
 3. The inbox appears in the list as **Connected**.
 
@@ -59,14 +59,14 @@ If Google says **access blocked** or your admin doesn't allow the app, your Goog
 2. Create an app password at myaccount.google.com/apppasswords. Google shows 16 letters.
 3. In ScalePods, open the **App Password** tab and enter your email and those 16 letters.
 
-### Any other provider: IMAP / SMTP
+### Any other provider
 Use this for Zoho, Hostinger, Titan, GoDaddy and most others.
-1. Open the **IMAP / SMTP** tab.
+1. Open the **Other provider** tab.
 2. Pick your provider under **Quick Provider Presets**, or type the SMTP and IMAP server and port from your provider's help page.
 3. Enter your email address and password. Some providers need an app password here too.
 
 ### Outlook and Microsoft 365
-One-click Microsoft sign-in is coming soon. Until then, the **Outlook / 365** preset in the IMAP / SMTP tab works if your Microsoft admin allows SMTP sign-in for your mailbox.
+One-click Microsoft sign-in is coming soon. Until then, the **Outlook / 365** preset in the Other provider tab works if your Microsoft admin allows SMTP sign-in for your mailbox.
 
 ## After you connect
 Press the pencil on the inbox to set the name people see, your signature, a daily limit (around 30 to start) and **Slow Ramp**, which starts a new inbox slowly and builds up over two weeks.

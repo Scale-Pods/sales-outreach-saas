@@ -427,9 +427,9 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
 
             const statusBadgeClass = (s: string) => {
               const st = String(s || '').toLowerCase();
-              if (st === 'active') return 'bg-success/15 text-success border-success/30';
-              if (st === 'paused') return 'bg-warning/15 text-warning border-warning/30';
-              if (st === 'error') return 'bg-danger/15 text-danger border-danger/30';
+              if (st === 'active') return 'bg-success/15 text-success border-transparent';
+              if (st === 'paused') return 'bg-warning/15 text-warning border-transparent';
+              if (st === 'error') return 'bg-danger/15 text-danger border-transparent';
               return 'bg-surface-3 text-fg-2 border-tint/[0.08]';
             };
 

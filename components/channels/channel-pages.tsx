@@ -12,8 +12,7 @@ import Link from "next/link";
 import { ArrowRight, BookOpen, Bot, Mail, CheckCircle2, Circle, Clock, Inbox, MailOpen, MessageSquare, RefreshCw, Reply, Search, Send, Settings2, TriangleAlert } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 
-import { WhatsAppReplyBox } from "@/components/whatsapp/reply-box";
-import { Badge, Button, Callout, Card, EmptyState, Input, Page, PageHeader, Select, StatCard, Tabs, fmtDate } from "@/components/saas/ui";
+import { Badge, Button, Callout, Card, EmptyState, Input, Page, PageHeader, Select, StatRow, Tabs, fmtDate } from "@/components/saas/ui";
 
 export type ChannelKey = "email" | "whatsapp";
 
@@ -58,7 +57,7 @@ const META: Record<ChannelKey, { label: string; color: string; icon: ComponentTy
         base: "/dashboard/whatsapp",
         account: "WhatsApp Business number",
         messagesLabel: "Conversations",
-        intro: "Approved WhatsApp templates to your leads and an AI that answers their replies, alongside your voice calls.",
+        intro: "Send WhatsApp messages to your leads and answer their replies, yourself or with AI.",
     },
 };
 
@@ -115,7 +114,7 @@ export function ChannelOverview({ channel, top }: { channel: ChannelKey; top?: R
                 icon={m.icon}
                 accent={m.color}
                 eyebrow={`${m.label} · Overview`}
-                title={`${m.label} outreach`}
+                title={`${m.label} overview`}
                 description={m.intro}
                 actions={
                     <>
@@ -133,16 +132,18 @@ export function ChannelOverview({ channel, top }: { channel: ChannelKey; top?: R
             {error && <Callout tone="red" icon={TriangleAlert} title="Could not load">{error}</Callout>}
             {d && !d.configured && <Callout tone="amber" title="One database step left">Run supabase/migrations/shared/20261203_channel_messages.sql in Supabase to store {m.label} messages for your workspace.</Callout>}
 
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-                <StatCard label="Sent (30 days)" value={t ? t.sent.toLocaleString("en-US") : "—"} icon={Send} accent={m.color} />
-                <StatCard label={channel === "email" ? "Opened" : "Read"} value={t ? t.opened.toLocaleString("en-US") : "—"} icon={MailOpen} accent="#8B5CF6" />
-                <StatCard label="Replies" value={t ? t.replied.toLocaleString("en-US") : "—"} icon={Reply} accent="#10B981" />
-                <StatCard label="Reply rate" value={t ? `${t.replyRate}%` : "—"} icon={CheckCircle2} accent="#14B8A6" />
-                <StatCard label={channel === "email" ? "Bounced" : "Failed"} value={t ? t.bounced.toLocaleString("en-US") : "—"} icon={TriangleAlert} accent="#EF4444" />
-            </div>
+            <StatRow
+                items={[
+                    { label: "Sent in 30 days", value: t ? t.sent.toLocaleString("en-US") : "—" },
+                    { label: channel === "email" ? "Opened" : "Read", value: t ? t.opened.toLocaleString("en-US") : "—" },
+                    { label: "Replies", value: t ? t.replied.toLocaleString("en-US") : "—" },
+                    { label: "Reply rate", value: t ? `${t.replyRate}%` : "—" },
+                    { label: channel === "email" ? "Bounced" : "Not delivered", value: t ? t.bounced.toLocaleString("en-US") : "—" },
+                ]}
+            />
 
             <div className={top ? "grid gap-4" : "grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]"}>
-                <Card title="Last 30 days" description="Messages sent and replies received per day." icon={Send} accent={m.color}>
+                <Card title="Last 30 days" description="Messages sent and replies received each day.">
                     {t && t.sent + t.replied > 0 ? (
                         <div className="flex h-40 items-end gap-[3px]">
                             {d!.trend.map((x) => (
@@ -188,8 +189,6 @@ export function ChannelOverview({ channel, top }: { channel: ChannelKey; top?: R
 
             <Card
                 title="Latest messages"
-                icon={channel === "email" ? Inbox : MessageSquare}
-                accent={m.color}
                 actions={
                     <Link href={`${m.base}/messages`} className="text-[12.5px] font-semibold" style={{ color: m.color }}>
                         See all →
@@ -202,7 +201,7 @@ export function ChannelOverview({ channel, top }: { channel: ChannelKey; top?: R
     );
 }
 
-function MessageList({ channel, items, onChanged }: { channel: ChannelKey; items: Msg[]; onChanged?: () => void }) {
+function MessageList({ channel, items }: { channel: ChannelKey; items: Msg[] }) {
     const [open, setOpen] = useState<string | null>(null);
     return (
         <div className="divide-y" style={{ borderColor: "var(--line)" }}>
@@ -222,7 +221,7 @@ function MessageList({ channel, items, onChanged }: { channel: ChannelKey; items
                                 {(x.body ?? "").slice(0, 140)}
                             </span>
                         </span>
-                        <Badge tone={STATUS_TONE[x.status] ?? "slate"}>{x.status}</Badge>
+                        <Badge tone={STATUS_TONE[x.status] ?? "slate"} dot className="capitalize">{x.status}</Badge>
                         <span className="hidden w-[120px] text-right text-[11.5px] text-fg-3 md:block">{fmtDate(x.sent_at, true)}</span>
                     </button>
                     {open === x.id && (
@@ -232,7 +231,11 @@ function MessageList({ channel, items, onChanged }: { channel: ChannelKey; items
                             {x.error && <p className="mt-2 text-[12px] text-danger">{x.error}</p>}
                         </div>
                     )}
-                    {open === x.id && channel === "whatsapp" && x.direction === "inbound" && x.contact && <WhatsAppReplyBox to={x.contact} onSent={onChanged} />}
+                    {open === x.id && channel === "whatsapp" && x.contact && (
+                        <Link href={`/dashboard/whatsapp/messages?contact=${encodeURIComponent(x.contact)}`} className="ml-10 mt-2 inline-block text-[12.5px] font-medium text-brand hover:underline">
+                            Open this chat to reply
+                        </Link>
+                    )}
                 </div>
             ))}
         </div>
@@ -314,7 +317,7 @@ export function ChannelMessages({ channel }: { channel: ChannelKey }) {
                 {d === null ? (
                     <p className="py-10 text-center text-[12.5px]" style={{ color: "var(--text-3)" }}>Loading…</p>
                 ) : d.messages.length ? (
-                    <MessageList channel={channel} items={d.messages} onChanged={load} />
+                    <MessageList channel={channel} items={d.messages} />
                 ) : (
                     <EmptyState icon={channel === "email" ? Inbox : MessageSquare} title="No messages" description={query || status || dir !== "all" ? "Nothing matches these filters." : `Nothing has been sent on ${m.label} yet.`} />
                 )}

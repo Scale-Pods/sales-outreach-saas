@@ -60,11 +60,11 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
 
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2 text-xs tabular-nums">
-              <span className="px-2.5 py-1 rounded-lg bg-success/10 border border-success/30 text-success">
+              <span className="px-2.5 py-1 rounded-lg bg-success/10 border border-transparent text-success">
                 {healthyCount} Healthy
               </span>
               {pausedOrIssueCount > 0 && (
-                <span className="px-2.5 py-1 rounded-lg bg-warning/10 border border-warning/30 text-warning">
+                <span className="px-2.5 py-1 rounded-lg bg-warning/10 border border-transparent text-warning">
                   {pausedOrIssueCount} Paused / Attention
                 </span>
               )}
@@ -117,7 +117,7 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="h-8 w-8 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center text-brand font-semibold text-xs shrink-0">
+                          <div className="h-8 w-8 rounded-lg bg-brand/15 border border-transparent flex items-center justify-center text-brand font-semibold text-xs shrink-0">
                             {acc.email.charAt(0).toUpperCase()}
                           </div>
                           <div className="min-w-0">
@@ -129,17 +129,17 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
                         </div>
 
                         {needsReconnect ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-danger/10 text-danger border border-danger/30 shrink-0 inline-flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-danger/10 text-danger border border-transparent shrink-0 inline-flex items-center gap-1">
                             <AlertTriangle className="w-3 h-3" />
                             Reconnect
                           </span>
                         ) : isPaused ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-warning/10 text-warning border border-warning/30 shrink-0 inline-flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-warning/10 text-warning border border-transparent shrink-0 inline-flex items-center gap-1">
                             <PauseCircle className="w-3 h-3" />
                             Paused
                           </span>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-success/10 text-success border border-success/30 shrink-0">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-success/10 text-success border border-transparent shrink-0">
                             Healthy
                           </span>
                         )}

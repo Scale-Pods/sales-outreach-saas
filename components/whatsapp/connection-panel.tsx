@@ -8,7 +8,7 @@ import { TemplateBuilder, type EditingTemplate } from "@/components/whatsapp/tem
 import { WaPreview } from "@/components/whatsapp/wa-preview";
 import { buildPreviewFromTemplate, parseTemplateComponents } from "@/lib/whatsapp/template-components";
 import { editBlockers, joinReasons } from "@/lib/whatsapp/meta-template";
-import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, ProviderTile, Select, StatCard, Textarea, fmtDate, toast } from "@/components/saas/ui";
+import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, ProviderTile, Select, StatRow, Textarea, fmtDate, toast } from "@/components/saas/ui";
 import { confirmDialog } from "@/components/platform/dialogs";
 
 const ACCENT = "#10B981";
@@ -345,7 +345,7 @@ export function WhatsAppConnectionPanel() {
             ))}
 
             {conns.length > 0 && (
-                <div className="glass-inset flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-3 border-t border-tint/[0.08] pt-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <p className="text-[13.5px] font-semibold text-fg">Add another number</p>
                         <p className="text-[12.5px] text-fg-3">
@@ -359,10 +359,10 @@ export function WhatsAppConnectionPanel() {
             )}
 
             {conns.length === 0 && (
-                <Card title="Connect your WhatsApp Business number" description="Customers see your business name and number. Replies come straight back into ScalePods." icon={Plug} accent={ACCENT}>
+                <Card title="Connect your WhatsApp Business number" description="Customers see your business name and number. Their replies show up here.">
                     {!config?.is_configured && (
                         <Callout tone="amber" title="WhatsApp isn't set up on the server yet">
-                            The Meta app settings (META_APP_ID, META_CONFIG_ID, META_APP_SECRET, WHATSAPP_VERIFY_TOKEN) are missing.
+                            <span title="Missing on the server: META_APP_ID, META_CONFIG_ID, META_APP_SECRET, WHATSAPP_VERIFY_TOKEN">Ask your ScalePods admin to finish the Meta setup.</span>
                         </Callout>
                     )}
                     <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -390,12 +390,12 @@ function ConnectedNumber({ c, several, onDisconnect, onAction }: { c: Connection
     const live = c.status === "active";
     return (
         <div className="space-y-4">
-            <div className="glass relative overflow-hidden rounded-2xl p-5">
-                <div className="relative flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div className="glass rounded-lg p-4">
+                <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                     <div className="flex items-center gap-4">
-                        <ProviderTile icon={FaWhatsapp} color={ACCENT} size={52} />
+                        <ProviderTile icon={FaWhatsapp} color={ACCENT} size={40} />
                         <div className="min-w-0">
-                            <p className="text-[18px] font-semibold tracking-[-0.02em] text-fg">{c.verified_name || "WhatsApp Business"}</p>
+                            <p className="text-[15.5px] font-semibold text-fg">{c.verified_name || "WhatsApp Business"}</p>
                             <p className="mt-0.5 text-[13px]" style={{ color: "var(--text-2)" }}>
                                 {c.display_phone_number || c.phone_number_id} · {c.provider === "meta_embedded" ? "connected with Meta" : "manual connection"}
                             </p>
@@ -425,22 +425,14 @@ function ConnectedNumber({ c, several, onDisconnect, onAction }: { c: Connection
             </div>
             {c.last_error && <Callout tone="red" title="This number isn't fully set up">{c.last_error}</Callout>}
             <AccountStatus c={c} onCheck={() => run("check")} onRecheck={() => onAction("recheck")} onConfirm={() => run("payment_added")} checking={busy === "check"} />
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatCard
-                    label="Quality rating"
-                    value={<span title={QUALITY_HELP[String(c.quality_rating || "UNKNOWN").toUpperCase()] ?? ""}>{qualityLabel(c.quality_rating)}</span>}
-                    hint="From Meta, based on blocks and reports"
-                    icon={MessageSquareText}
-                />
-                <StatCard
-                    label="Messaging limit"
-                    value={<span title="How many people your number can start a conversation with in 24 hours. Meta raises it as you send good-quality messages.">{limitLabel(c.messaging_limit_tier)}</span>}
-                    hint="New conversations you start / 24h"
-                    icon={Send}
-                />
-                <StatCard label="Replies" value={c.webhook_url ? "Coming here" : "Not set"} hint="This number's webhook" icon={Plug} />
-                <StatCard label="Last checked" value={c.checked_at ? fmtDate(c.checked_at, true) : "—"} hint="Checked with Meta every hour; templates in review every 5 minutes" icon={FaWhatsapp} />
-            </div>
+            <StatRow
+                items={[
+                    { label: "Quality rating", value: qualityLabel(c.quality_rating), hint: "Meta's score, from blocks and reports", title: QUALITY_HELP[String(c.quality_rating || "UNKNOWN").toUpperCase()] },
+                    { label: "Daily limit", value: limitLabel(c.messaging_limit_tier), hint: "New chats you can start in 24 hours", title: "Meta raises it as you send messages people want." },
+                    { label: "Replies", value: c.webhook_url ? "Arriving here" : "Not set up", hint: "Where customers' messages go" },
+                    { label: "Last checked", value: c.checked_at ? fmtDate(c.checked_at, true) : "—", hint: "Checked with Meta every hour" },
+                ]}
+            />
         </div>
     );
 }
@@ -612,7 +604,7 @@ function AccountStatus({ c, onCheck, onRecheck, onConfirm, checking }: { c: Conn
         setDialog(kind);
     };
     return (
-        <div className="glass-inset rounded-xl p-4">
+        <div className="glass rounded-lg p-4">
             <div className="grid gap-3 sm:grid-cols-3">
                 <div title={review?.help}>
                     <p className="text-[11.5px] text-fg-3">Account review</p>

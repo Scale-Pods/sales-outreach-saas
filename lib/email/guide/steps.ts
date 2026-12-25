@@ -86,7 +86,7 @@ export const EMAIL_GUIDE_STEPS: EmailGuideStep[] = [
         badge: 'Most common',
         tasks: [
           { text: 'In Email Accounts, press Connect inbox.', target: 'email-connect-inbox' },
-          { text: 'Keep Google OAuth selected and sign in with the Google account you send from.' },
+          { text: 'Keep Google selected and sign in with the Google account you send from.' },
           {
             text: 'If Google says your admin blocks the app, send your Workspace admin the link below, or use the App Password tab instead.',
           },
@@ -100,7 +100,7 @@ export const EMAIL_GUIDE_STEPS: EmailGuideStep[] = [
         hint: 'Zoho, Hostinger, Titan, GoDaddy and others (SMTP / IMAP)',
         tasks: [
           { text: 'In Email Accounts, press Connect inbox.', target: 'email-connect-inbox' },
-          { text: 'Open the IMAP / SMTP tab and pick your provider under Quick Provider Presets.' },
+          { text: 'Open the Other provider tab and pick your provider.' },
           {
             text: "Not listed? Copy the SMTP and IMAP server and port from your provider's help page.",
           },
@@ -115,7 +115,7 @@ export const EMAIL_GUIDE_STEPS: EmailGuideStep[] = [
         tasks: [
           { text: 'In Email Accounts, press Connect inbox.', target: 'email-connect-inbox' },
           {
-            text: 'Open the IMAP / SMTP tab and pick Outlook / 365. This works only if your Microsoft admin allows SMTP sign-in.',
+            text: 'Open the Other provider tab and pick Outlook / 365. This works only if your Microsoft admin allows SMTP sign-in.',
           },
           { text: 'If it fails, ask your admin to turn on SMTP AUTH for your mailbox, or wait for one-click sign-in.' },
         ],

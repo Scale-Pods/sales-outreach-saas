@@ -61,7 +61,7 @@ function StatusBadge({
     return (
       <Badge
         variant="outline"
-        className="gap-1 border-warning/35 bg-warning/10 text-warning font-medium"
+        className="gap-1 border-transparent bg-warning/10 text-warning font-medium"
       >
         <PauseCircle className="w-3 h-3 shrink-0" />
         <span>Stopped alerts</span>
@@ -72,7 +72,7 @@ function StatusBadge({
     return (
       <Badge
         variant="outline"
-        className="gap-1 border-success/35 bg-success/10 text-success font-medium"
+        className="gap-1 border-transparent bg-success/10 text-success font-medium"
       >
         <CheckCircle2 className="w-3 h-3 shrink-0" />
         <span>Verified</span>
@@ -83,7 +83,7 @@ function StatusBadge({
     return (
       <Badge
         variant="outline"
-        className="gap-1 border-warning/35 bg-warning/10 text-warning font-medium"
+        className="gap-1 border-transparent bg-warning/10 text-warning font-medium"
       >
         <Clock className="w-3 h-3 shrink-0" />
         <span>Pending verification</span>
@@ -94,7 +94,7 @@ function StatusBadge({
     return (
       <Badge
         variant="outline"
-        className="gap-1 border-danger/40 bg-danger/15 text-danger font-medium"
+        className="gap-1 border-transparent bg-danger/15 text-danger font-medium"
       >
         <AlertTriangle className="w-3 h-3 shrink-0" />
         <span>Bouncing</span>
@@ -456,7 +456,7 @@ export function NotificationRecipientsCard({
       {errorMessage && (
         <div
           role="alert"
-          className="rounded-lg border border-danger/35 bg-danger/10 px-3.5 py-2.5 text-xs text-danger flex items-center gap-2"
+          className="rounded-lg border border-transparent bg-danger/10 px-3.5 py-2.5 text-xs text-danger flex items-center gap-2"
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{errorMessage}</span>
@@ -464,7 +464,7 @@ export function NotificationRecipientsCard({
       )}
 
       {!tableReady && !isLoading ? (
-        <div className="rounded-xl border border-warning/30 bg-warning/10 p-4 text-xs text-warning space-y-1">
+        <div className="rounded-xl border border-transparent bg-warning/10 p-4 text-xs text-warning space-y-1">
           <p className="font-medium">Database migration pending</p>
           <p className="opacity-90">
             Apply <code className="font-mono">048_notification_recipients_and_deliveries.sql</code> to enable multi-recipient management.
@@ -586,7 +586,7 @@ export function NotificationRecipientsCard({
                       <div className="flex items-start gap-3 min-w-0 flex-1">
                         <div
                           aria-hidden="true"
-                          className="w-8 h-8 rounded-full bg-brand/15 border border-brand/30 flex items-center justify-center text-[11px] font-semibold text-brand shrink-0 mt-0.5"
+                          className="w-8 h-8 rounded-full bg-brand/15 border border-transparent flex items-center justify-center text-[11px] font-semibold text-brand shrink-0 mt-0.5"
                         >
                           {getInitials(item.display_name, item.email)}
                         </div>
@@ -739,7 +739,7 @@ export function NotificationRecipientsCard({
                                 onClick={() => handleToggleCategory(item, desc.key)}
                                 className={`text-left rounded-lg border px-2.5 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
                                   active
-                                    ? 'border-brand/45 bg-brand/15 text-fg'
+                                    ? 'border-transparent bg-brand/15 text-fg'
                                     : 'border-line bg-surface-2 text-fg-3 hover:text-fg'
                                 }`}
                               >

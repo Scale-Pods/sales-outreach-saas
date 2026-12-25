@@ -65,7 +65,7 @@ export function Card({
 }) {
     const hasHeader = title || actions;
     return (
-        <section className={cx("glass flex min-w-0 flex-col rounded-2xl", className)}>
+        <section className={cx("glass flex min-w-0 flex-col rounded-lg", className)}>
             {hasHeader && (
                 <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-4 pb-4 pt-5 sm:px-5">
                     <div className="flex min-w-0 flex-[1_1_220px] items-start gap-3">
@@ -507,12 +507,13 @@ const TONES: Record<Tone, { fg: string; bg: string; bd: string }> = {
     slate: { fg: "rgb(var(--fg-2))", bg: "rgb(var(--tint) / 0.05)", bd: "rgb(var(--tint) / 0.12)" },
 };
 
+/** A short state label. With a dot it's plain text and the dot carries the colour; without one, a soft grey chip. */
 export function Badge({ tone = "slate", children, dot, className }: { tone?: Tone; children: ReactNode; dot?: boolean; className?: string }) {
     const t = TONES[tone];
     return (
         <span
-            className={cx("inline-flex h-[22px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[11.5px] font-medium", className)}
-            style={{ color: t.fg, background: t.bg, border: `1px solid ${t.bd}` }}
+            className={cx("inline-flex h-[20px] shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] font-medium", dot ? "text-fg-2" : "rounded bg-tint/[0.06] px-1.5", className)}
+            style={dot ? undefined : { color: t.fg }}
         >
             {dot && <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.fg }} />}
             {children}
@@ -647,12 +648,39 @@ export function Callout({ tone = "blue", title, children, icon }: { tone?: Tone;
     const t = TONES[tone];
     const Icon = icon ?? (tone === "amber" || tone === "red" ? AlertTriangle : Info);
     return (
-        <div className="flex items-start gap-3 rounded-xl px-4 py-3" style={{ background: t.bg, border: `1px solid ${t.bd}` }}>
+        <div className="flex items-start gap-2.5 rounded-lg border bg-surface px-3.5 py-3" style={{ borderColor: "var(--line)" }}>
             <Icon size={15} className="mt-0.5 shrink-0" style={{ color: t.fg }} />
             <div className="min-w-0 text-[12.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
                 {title && <p className="mb-0.5 font-semibold text-fg">{title}</p>}
                 {children}
             </div>
+        </div>
+    );
+}
+
+/** A row of figures in one panel (or bare, inside a card), instead of a box per figure. */
+export function StatRow({ items, bare, className }: { items: { label: string; value: ReactNode; hint?: ReactNode; title?: string; onClick?: () => void }[]; bare?: boolean; className?: string }) {
+    return (
+        <div className={cx("flex flex-wrap gap-y-1", !bare && "glass rounded-lg px-1 py-1", className)}>
+            {items.map((it) => {
+                const body = (
+                    <>
+                        <span className="block text-[12px] text-fg-3">{it.label}</span>
+                        <span className="block text-[18px] font-semibold tabular-nums leading-snug text-fg">{it.value}</span>
+                        {it.hint && <span className="block text-[11.5px] text-fg-3">{it.hint}</span>}
+                    </>
+                );
+                const cls = cx("min-w-[96px] flex-1 text-left", bare ? "py-1 pr-4" : "px-4 py-3");
+                return it.onClick ? (
+                    <button key={it.label} type="button" className={cx(cls, "rounded hover:bg-tint/[0.04]")} title={it.title} onClick={it.onClick}>
+                        {body}
+                    </button>
+                ) : (
+                    <div key={it.label} className={cls} title={it.title}>
+                        {body}
+                    </div>
+                );
+            })}
         </div>
     );
 }

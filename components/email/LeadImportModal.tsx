@@ -665,7 +665,7 @@ export function LeadImportModal({
               }}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                 tab === 'csv'
-                  ? 'bg-brand/15 text-brand border border-brand/30'
+                  ? 'bg-brand/15 text-brand border border-transparent'
                   : 'text-fg-3 hover:text-fg'
               }`}
             >
@@ -679,7 +679,7 @@ export function LeadImportModal({
               }}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                 tab === 'sheets'
-                  ? 'bg-brand/15 text-brand border border-brand/30'
+                  ? 'bg-brand/15 text-brand border border-transparent'
                   : 'text-fg-3 hover:text-fg'
               }`}
             >
@@ -693,7 +693,7 @@ export function LeadImportModal({
               }}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                 tab === 'manual'
-                  ? 'bg-brand/15 text-brand border border-brand/30'
+                  ? 'bg-brand/15 text-brand border border-transparent'
                   : 'text-fg-3 hover:text-fg'
               }`}
             >
@@ -849,7 +849,7 @@ export function LeadImportModal({
                 {parseError && (
                   <div
                     role="alert"
-                    className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-xs text-danger flex items-start gap-2"
+                    className="p-3 rounded-lg bg-danger/10 border border-transparent text-xs text-danger flex items-start gap-2"
                   >
                     <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                     <div className="min-w-0 flex-1 space-y-0.5">
@@ -897,7 +897,7 @@ export function LeadImportModal({
                 <div
                   className={`mx-auto mb-2.5 w-11 h-11 rounded-xl flex items-center justify-center border transition-transform duration-200 will-change-transform ${
                     isDragOver
-                      ? 'bg-brand/20 border-brand/50 -translate-y-1.5 scale-105 text-brand'
+                      ? 'bg-brand/20 border-transparent -translate-y-1.5 scale-105 text-brand'
                       : 'bg-surface-2 border-tint/[0.08] group-hover:-translate-y-0.5 text-brand'
                   }`}
                 >
@@ -928,7 +928,7 @@ export function LeadImportModal({
                 <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-surface-2 border border-success/25 text-xs">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <FileCheck2 className="w-4 h-4 text-success shrink-0" />
-                    <span className="px-1.5 py-0.5 rounded bg-brand/20 border border-brand/30 text-[10px] font-mono font-semibold text-brand shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-brand/20 border border-transparent text-[10px] font-mono font-semibold text-brand shrink-0">
                       {importFileFormat || 'FILE'}
                     </span>
                     <span className="font-medium text-fg truncate">{importFileName}</span>
@@ -961,7 +961,7 @@ export function LeadImportModal({
               {parseError && (
                 <div
                   role="alert"
-                  className="p-3.5 rounded-xl bg-danger/10 border border-danger/40 text-xs text-danger flex items-start gap-2.5"
+                  className="p-3.5 rounded-xl bg-danger/10 border border-transparent text-xs text-danger flex items-start gap-2.5"
                 >
                   <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                   <div className="space-y-0.5">
@@ -985,7 +985,7 @@ export function LeadImportModal({
                   <span
                     className={`px-2.5 py-1 rounded-full border text-[11px] tabular-nums font-medium ${
                       customCount >= MAX_CUSTOM_VARIABLES
-                        ? 'bg-warning/15 border-warning/30 text-warning'
+                        ? 'bg-warning/15 border-transparent text-warning'
                         : 'bg-surface-2 border-tint/[0.08] text-fg-2'
                     }`}
                   >
@@ -1092,8 +1092,8 @@ export function LeadImportModal({
               role="alert"
               className={`p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ${
                 quotaPreview.remaining_leads === 0
-                  ? 'bg-danger/10 border-danger/40 text-danger'
-                  : 'bg-warning/10 border-warning/40 text-warning'
+                  ? 'bg-danger/10 border-transparent text-danger'
+                  : 'bg-warning/10 border-transparent text-warning'
               }`}
             >
               <AlertTriangle
@@ -1202,8 +1202,8 @@ export function LeadImportModal({
             <div
               className={`p-3.5 rounded-xl border text-xs ${
                 uploadSummary.error
-                  ? 'bg-danger/10 border-danger/30 text-danger'
-                  : 'bg-success/10 border-success/30 text-success'
+                  ? 'bg-danger/10 border-transparent text-danger'
+                  : 'bg-success/10 border-transparent text-success'
               }`}
             >
               {uploadSummary.error ? (
@@ -1215,13 +1215,13 @@ export function LeadImportModal({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-fg">Upload Complete:</span>
                   <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
-                    <span className="px-2 py-0.5 rounded bg-success/15 text-success border border-success/30 whitespace-nowrap">
+                    <span className="px-2 py-0.5 rounded bg-success/15 text-success border border-transparent whitespace-nowrap">
                       Added: {uploadSummary.imported.toLocaleString()}
                     </span>
                     <span className="px-2 py-0.5 rounded bg-surface-3 text-fg-2 border border-line whitespace-nowrap">
                       Skipped Duplicates: {uploadSummary.duplicates.toLocaleString()}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-danger/15 text-danger border border-danger/30 whitespace-nowrap">
+                    <span className="px-2 py-0.5 rounded bg-danger/15 text-danger border border-transparent whitespace-nowrap">
                       On your blocklist: {uploadSummary.blocked_dnc.toLocaleString()}
                     </span>
                   </div>
@@ -1256,7 +1256,7 @@ export function LeadImportModal({
               type="button"
               onClick={() => executeImport(true)}
               disabled={isImporting || isCheckingQuota}
-              className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+              className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
             >
               {isImporting && <ScalePodsMicroLoader variant="thinking" size={14} />}
               <span>Import First {quotaPreview.remaining_leads.toLocaleString()} Leads</span>
