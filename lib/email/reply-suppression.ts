@@ -179,8 +179,11 @@ export function detectRfcAutoReply(params: {
   const hdrs = params.headers || {};
   for (const [rawKey, rawVal] of Object.entries(hdrs)) {
     const k = rawKey.toLowerCase();
-    const v = String(rawVal || '').toLowerCase();
-    if (k === 'auto-submitted' && v !== 'no') return true;
+    const v = String(rawVal || '').toLowerCase().trim();
+    // Gmail sync passes '' for headers the message doesn't have. An absent header says nothing:
+    // reading it as "not 'no'" made every reply in a Google inbox look like an auto-reply.
+    if (!v) continue;
+    if (k === 'auto-submitted' && !/^no\b/.test(v)) return true;
     if (k === 'x-autoreply' && (v === 'yes' || v === 'true' || v === '1')) return true;
     if (k === 'precedence' && /\b(bulk|auto_reply|junk|list)\b/.test(v)) return true;
     if (k === 'x-auto-response-suppress' && v.length > 0) return true;
@@ -319,6 +322,8 @@ export async function enforceCampaignAutoSuppression(params: {
           value: cleanEmail,
           type: 'email',
           reason,
+          // An earlier re-subscribe on this address must not cancel the new block.
+          resubscribed_at: null,
           ...(isHardUnsub ? { source: 'reply_optout' } : {}),
         },
         { onConflict: 'workspace_id,value' }
@@ -335,6 +340,7 @@ export async function enforceCampaignAutoSuppression(params: {
               value: cleanEmail,
               type: 'email',
               reason,
+              resubscribed_at: null,
             },
             { onConflict: 'workspace_id,value' }
           );
@@ -349,6 +355,7 @@ export async function enforceCampaignAutoSuppression(params: {
                 value: cleanEmail,
                 type: 'email',
                 reason: 'unsubscribed',
+                resubscribed_at: null,
               },
               { onConflict: 'workspace_id,value' }
             );

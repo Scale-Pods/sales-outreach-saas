@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
+import { detachWaitingLeads } from '@/lib/email/subsequence-state';
 
 export const dynamic = 'force-dynamic';
 
@@ -75,6 +76,13 @@ export async function DELETE(
     }
 
     const workspace = await getActiveWorkspace(supabase, user);
+
+    // Leads still waiting for it go back to where they were, instead of getting an old step again.
+    await detachWaitingLeads(supabase, {
+      workspaceId: workspace.id,
+      campaignId: params.id,
+      subsequenceId: params.subId,
+    });
 
     const { error } = await supabase
       .from('campaign_subsequences')

@@ -67,6 +67,9 @@ import {
   resolveTouchTrackingFlags,
 } from './esp-matcher';
 import { logger } from './logger';
+import { decodeHtmlUrl } from './html-url';
+import { resolveCurrentStep, resolveNextStep } from './step-removal';
+import { leaveSubsequencePatch } from './subsequence-state';
 import { extractProviderCode, recordJobEvent, recordSendAttempt } from './ops-telemetry';
 
 // Global dispatch mutex on globalThis to prevent overlapping background execution
@@ -193,6 +196,9 @@ export async function rewriteHtmlLinksForTracking(
       continue;
     }
     const clickToken = crypto.randomBytes(24).toString('base64url');
+    // In HTML an address is written with "&amp;". The redirect needs the real address, or
+    // everything after the first "&" (UTM tags, for example) arrives broken.
+    const destinationUrl = decodeHtmlUrl(rawUrl);
     planned.push({
       fullMatch: m.fullMatch,
       newTag: `<a${m.before}href="${opts.baseUrl}/api/email/t/c/${clickToken}"${m.after}>`,
@@ -202,7 +208,7 @@ export async function rewriteHtmlLinksForTracking(
         campaign_id: opts.campaignId,
         campaign_lead_id: opts.campaignLeadId,
         type: 'click',
-        destination_url: rawUrl,
+        destination_url: destinationUrl,
       },
     });
   }
@@ -220,7 +226,8 @@ export async function rewriteHtmlLinksForTracking(
   }
 
   let rewritten = html;
-  for (const p of planned) rewritten = rewritten.replace(p.fullMatch, p.newTag);
+  // A function, so "$&" or "$1" inside a link is never read as a replacement pattern.
+  for (const p of planned) rewritten = rewritten.replace(p.fullMatch, () => p.newTag);
   return rewritten;
 }
 
@@ -817,7 +824,7 @@ export async function runDispatchPass(
         }
 
         // DNC Scrubbing: Check active workspace suppression (respecting resubscribed_at)
-        const blocklistHit = await isEmailSuppressed(admin, campaign.workspace_id, leadEmail);
+        const blocklistHit = await isEmailSuppressed(admin, campaign.workspace_id, leadEmail, { strict: true });
 
         if (blocklistHit) {
           await admin
@@ -877,8 +884,7 @@ export async function runDispatchPass(
         // Determine step (or active subsequence follow-up)
         let isSubsequenceDispatch = false;
         let currentStepOrder = claimedLead.current_step_order || 1;
-        let currentStep =
-          steps.find((s) => s.step_order === currentStepOrder) || steps[0];
+        let currentStep: any = null;
 
         if (claimedLead.subsequence_id) {
           const { data: subseq } = await admin
@@ -906,7 +912,51 @@ export async function runDispatchPass(
                 },
               ],
             };
+          } else {
+            // The subsequence was paused or deleted while this lead waited for it. A lead that
+            // replied or finished the campaign must not get its last step a second time.
+            const leavePatch = await leaveSubsequencePatch(admin, claimedLead, nowIso);
+            if (leavePatch) {
+              await admin.from('campaign_leads').update(leavePatch).eq('id', claimedLead.id);
+              result.skipped++;
+              result.details.push({
+                campaignId: campaign.id,
+                campaignName: campaign.name,
+                leadEmail,
+                action: 'skipped_subsequence_off',
+                reason: 'The follow-up this lead was waiting for is paused or deleted',
+              });
+              continue;
+            }
           }
+        }
+
+        if (!isSubsequenceDispatch) {
+          // The step this lead waits for, or the next one when that step was removed.
+          currentStep = resolveCurrentStep(steps as any[], currentStepOrder);
+          if (!currentStep) {
+            // Steps were removed and nothing is left for this lead: it is done.
+            await admin
+              .from('campaign_leads')
+              .update({
+                status: 'sent',
+                next_send_at: null,
+                dispatch_lock_until: null,
+                subsequence_id: null,
+                updated_at: nowIso,
+              })
+              .eq('id', claimedLead.id);
+            result.skipped++;
+            result.details.push({
+              campaignId: campaign.id,
+              campaignName: campaign.name,
+              leadEmail,
+              action: 'skipped_no_step_left',
+              reason: 'The step this lead was waiting for was removed; no steps are left',
+            });
+            continue;
+          }
+          currentStepOrder = currentStep.step_order;
         }
 
         // Belt-and-suspenders step-level timing gate:
@@ -1303,14 +1353,20 @@ export async function runDispatchPass(
         });
 
         // FINAL PRE-SEND SUPPRESSION GATE (right before SMTP / Gmail transport)
-        const [finalSuppression, freshLeadRow] = await Promise.all([
-          isEmailSuppressed(admin, campaign.workspace_id, leadEmail),
+        const [finalSuppression, freshLeadRow, freshCampaignRow] = await Promise.all([
+          isEmailSuppressed(admin, campaign.workspace_id, leadEmail, { strict: true }),
           admin
             .from('campaign_leads')
             .select('status')
             .eq('id', claimedLead.id)
             .maybeSingle(),
+          admin.from('campaigns').select('status').eq('id', campaign.id).maybeSingle(),
         ]);
+        if (freshLeadRow?.error || freshCampaignRow?.error) {
+          throw new Error(
+            `Could not re-check the lead before sending: ${(freshLeadRow?.error || freshCampaignRow?.error)?.message}`
+          );
+        }
 
         if (finalSuppression || freshLeadRow?.data?.status === 'unsubscribed') {
           await admin
@@ -1335,6 +1391,39 @@ export async function runDispatchPass(
             reason: 'suppressed: unsubscribed',
           });
           continue;
+        }
+
+        // The lead replied, bounced or was removed from the campaign since it was picked up:
+        // leave it as it now is and don't send. ('pending' = its lock ran out; still ours to send.)
+        const freshLeadStatus = freshLeadRow?.data?.status;
+        if (!['queued', 'pending'].includes(String(freshLeadStatus || ''))) {
+          result.skipped++;
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            leadEmail,
+            action: 'skipped_lead_changed',
+            reason: `Lead is now ${freshLeadStatus || 'removed'}`,
+          });
+          continue;
+        }
+
+        // The campaign was paused (or deleted) after this run started: put the lead back and stop.
+        if (freshCampaignRow?.data?.status !== 'active') {
+          await admin
+            .from('campaign_leads')
+            .update({ status: 'pending', dispatch_lock_until: null, updated_at: nowIso })
+            .eq('id', claimedLead.id)
+            .eq('status', 'queued');
+          result.skipped++;
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            leadEmail,
+            action: 'stopped_campaign_not_active',
+            reason: `Campaign is now ${freshCampaignRow?.data?.status || 'deleted'}`,
+          });
+          break;
         }
 
         // Duplicate-send guard: if an earlier run already sent this step (the email went out
@@ -1507,7 +1596,9 @@ export async function runDispatchPass(
               const withVariant = {
                 ...outboundRow,
                 step_order: isSubsequenceDispatch ? null : currentStepOrder,
-                variant_id: isSubsequenceDispatch ? null : (variant?.id ? String(variant.id) : null),
+                // A subsequence email carries the subsequence's id, so it is never sent twice
+                // (see subsequenceAlreadySent). Step statistics skip rows without a step_order.
+                variant_id: variant?.id ? String(variant.id) : null,
               };
               const first = await admin.from('messages').upsert(withVariant, { onConflict: 'email_account_id,message_id' });
               if (first?.error && isMissingColumnError(first.error, ['step_order', 'variant_id'])) {
@@ -1529,7 +1620,7 @@ export async function runDispatchPass(
           // Check for next sequence step (subsequence dispatches finish after sending)
           const nextStep = isSubsequenceDispatch
             ? null
-            : steps.find((s) => s.step_order === currentStepOrder + 1);
+            : resolveNextStep(steps as any[], currentStepOrder);
 
           if (nextStep) {
             // Compute next send time via Slice 2 scheduling engine
@@ -2041,9 +2132,14 @@ export async function findPriorDispatchSend(
   }
 }
 
+/** Statuses that say the lead's sequence is over; a finished send must not reopen it. */
+const LEAD_STOPPED_STATUSES = ['replied', 'auto_replied', 'unsubscribed', 'bounced'];
+
 /**
  * Moves a lead on after its email went out. Checks the result and retries, because a
  * silent failure here leaves the lead due again and it would get the same email twice.
+ * If the lead replied, unsubscribed or bounced while the email was going out, that status
+ * stays and only the record of the send is saved, so no further follow-up goes out.
  */
 export async function updateCampaignLeadAfterSend(
   admin: DispatchDb,
@@ -2053,7 +2149,17 @@ export async function updateCampaignLeadAfterSend(
 ): Promise<boolean> {
   for (let i = 1; i <= attempts; i++) {
     try {
-      const res = await admin.from('campaign_leads').update(patch).eq('id', campaignLeadId);
+      const { data: current } = await admin
+        .from('campaign_leads')
+        .select('status')
+        .eq('id', campaignLeadId)
+        .maybeSingle();
+      let toSave = patch;
+      if (LEAD_STOPPED_STATUSES.includes(String(current?.status || ''))) {
+        const { status: _status, next_send_at: _nextSendAt, ...sendRecord } = patch;
+        toSave = { ...sendRecord, next_send_at: null };
+      }
+      const res = await admin.from('campaign_leads').update(toSave).eq('id', campaignLeadId);
       if (!res?.error) return true;
       console.error(`[dispatch] lead update after send failed (try ${i}/${attempts}):`, res.error?.message);
     } catch (err: any) {

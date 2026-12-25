@@ -91,6 +91,7 @@ export async function POST(request: NextRequest) {
 
     // Immediately suppress active outreach across any matching workspaces without
     // exposing whether the email existed in any workspace.
+    let blockFailure: string | null = null;
     if (requestType === 'opt_out' || requestType === 'data_deletion') {
       const { data: matchingLeads } = await admin
         .from('leads')
@@ -106,20 +107,26 @@ export async function POST(request: NextRequest) {
           .update({
             status: 'unsubscribed',
             unsubscribed_at: nowIso,
+            next_send_at: null,
+            dispatch_lock_until: null,
             updated_at: nowIso,
           })
           .in('lead_id', leadIds)
           .in('status', ['pending', 'queued', 'sent']);
 
-        await admin.from('global_blocklist').upsert(
+        // The database only accepts a fixed list of reasons. The request itself is kept in
+        // privacy_requests, so a deletion request is stored here as an ordinary opt-out.
+        const { error: blockErr } = await admin.from('global_blocklist').upsert(
           workspaceIds.map((wsId) => ({
             workspace_id: wsId,
             value: rawEmail,
             type: 'email',
-            reason: requestType === 'data_deletion' ? 'privacy_deletion' : 'unsubscribed',
+            reason: 'unsubscribed',
+            resubscribed_at: null,
           })),
           { onConflict: 'workspace_id,value' }
         );
+        if (blockErr) blockFailure = blockErr.message || 'unknown error';
       }
     }
 
@@ -133,6 +140,9 @@ export async function POST(request: NextRequest) {
       });
       if (!sent) console.error('[privacy/request] team not emailed, request is pending:', requestId);
     }
+
+    // Never say that outreach has stopped when the block could not be saved.
+    if (blockFailure) throw new Error(`Could not block the address: ${blockFailure}`);
 
     return NextResponse.json({
       success: true,

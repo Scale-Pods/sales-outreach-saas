@@ -1,4 +1,5 @@
 import { escapeLikePattern } from './postgrest-filter';
+import { isMissingColumn, isOlderSchemaError } from './missing-column';
 import { after } from 'next/server';
 import { createAdminClient } from './supabase/admin';
 import { buildInternalAccountRecord } from './supabase-dispatch';
@@ -417,7 +418,7 @@ export function defaultSupabasePipelineDeps(admin: ReturnType<typeof createAdmin
         .eq('id', rowId);
 
       // Tolerate pre-hardened 048 schema (missing updated_at 42703 or old CHECK constraint 23514 for 'sending')
-      if (updErr && (updErr.code === '42703' || updErr.code === '23514')) {
+      if (isOlderSchemaError(updErr)) {
         await admin
           .from('notification_deliveries')
           .update({
@@ -604,22 +605,32 @@ function scheduleBackgroundDelivery(task: () => Promise<void>) {
 }
 
 export const STALE_INFLIGHT_MS = 5 * 60_000;
+/** An alert older than this is history: sending "you got a reply" days late only confuses. */
+export const MAX_ALERT_AGE_MS = 24 * 3_600_000;
 
 /**
  * Pure recovery decision for rows stuck in 'queued' or 'sending' beyond timeout:
- * - 'queued' with attempts < maxAttempts -> 'failed' due immediately so cron retries cleanly.
+ * - anything older than MAX_ALERT_AGE_MS -> 'ambiguous': never sent late.
+ * - 'queued' with no attempt yet -> 'failed' due immediately so cron retries cleanly.
+ * - 'queued' with an attempt (how a database without the 'sending' status stores an in-flight
+ *   send) -> 'ambiguous', because the email may already have gone out.
  * - 'sending' that may already have submitted post-DATA -> 'ambiguous' (never auto-resend) when attempts > 0.
  * - 'sending' with attempts === 0 (never started transport) -> 'failed' due immediately.
  */
 export function classifyStaleDeliveryRecovery(row: {
   status: string;
   attempts: number;
+  created_at?: string | null;
 }): {
   nextStatus: 'failed' | 'ambiguous';
   nextAttemptAt: string | null;
   lastError: string;
 } {
-  if (row.status === 'sending' && Number(row.attempts || 0) > 0) {
+  const createdMs = row.created_at ? Date.parse(row.created_at) : NaN;
+  if (Number.isFinite(createdMs) && Date.now() - createdMs > MAX_ALERT_AGE_MS) {
+    return { nextStatus: 'ambiguous', nextAttemptAt: null, lastError: 'Not sent: this alert is more than a day old' };
+  }
+  if (Number(row.attempts || 0) > 0) {
     return {
       nextStatus: 'ambiguous',
       nextAttemptAt: null,
@@ -633,17 +644,27 @@ export function classifyStaleDeliveryRecovery(row: {
   };
 }
 
-async function recoverStuckNotificationDeliveries(
+/** Set once this process has seen that notification_deliveries has no updated_at column. */
+let deliveriesLackUpdatedAt = false;
+
+export async function recoverStuckNotificationDeliveries(
   admin: ReturnType<typeof createAdminClient>,
   limit = 20
 ): Promise<{ recoveredRetryable: number; recoveredAmbiguous: number }> {
   const cutoffIso = new Date(Date.now() - STALE_INFLIGHT_MS).toISOString();
-  const { data: stuckRows, error } = await admin
-    .from('notification_deliveries')
-    .select('id, status, attempts')
-    .in('status', ['queued', 'sending'])
-    .lte('updated_at', cutoffIso)
-    .limit(limit);
+  const readStuck = (ageColumn: 'updated_at' | 'created_at') =>
+    admin
+      .from('notification_deliveries')
+      .select('id, status, attempts, created_at')
+      .in('status', ['queued', 'sending'])
+      .lte(ageColumn, cutoffIso)
+      .limit(limit);
+  // Remembered, so a database without updated_at doesn't log an error on every tick.
+  let { data: stuckRows, error } = await readStuck(deliveriesLackUpdatedAt ? 'created_at' : 'updated_at');
+  if (isMissingColumn(error)) {
+    deliveriesLackUpdatedAt = true;
+    ({ data: stuckRows, error } = await readStuck('created_at'));
+  }
 
   if (error || !stuckRows || stuckRows.length === 0) {
     return { recoveredRetryable: 0, recoveredAmbiguous: 0 };
@@ -653,18 +674,21 @@ async function recoverStuckNotificationDeliveries(
   let recoveredAmbiguous = 0;
   const nowIso = new Date().toISOString();
 
-  for (const row of stuckRows as Array<{ id: string; status: string; attempts: number }>) {
+  for (const row of stuckRows as Array<{ id: string; status: string; attempts: number; created_at?: string | null }>) {
     const decision = classifyStaleDeliveryRecovery(row);
-    const { error: updErr } = await admin
-      .from('notification_deliveries')
-      .update({
-        status: decision.nextStatus,
-        next_attempt_at: decision.nextAttemptAt,
-        last_error: decision.lastError,
-        updated_at: nowIso,
-      })
-      .eq('id', row.id)
-      .in('status', ['queued', 'sending']);
+    const save = (extra: Record<string, unknown>) =>
+      admin
+        .from('notification_deliveries')
+        .update({
+          status: decision.nextStatus,
+          next_attempt_at: decision.nextAttemptAt,
+          last_error: decision.lastError,
+          ...extra,
+        })
+        .eq('id', row.id)
+        .in('status', ['queued', 'sending']);
+    let { error: updErr } = await save(deliveriesLackUpdatedAt ? {} : { updated_at: nowIso });
+    if (isMissingColumn(updErr)) ({ error: updErr } = await save({}));
 
     if (!updErr) {
       if (decision.nextStatus === 'ambiguous') recoveredAmbiguous += 1;
@@ -721,7 +745,7 @@ export async function retryDueNotificationDeliveries(limit = 20): Promise<{
       .select('id')
       .maybeSingle();
 
-    if (claimRes.error && (claimRes.error.code === '42703' || claimRes.error.code === '23514')) {
+    if (isOlderSchemaError(claimRes.error)) {
       claimRes = await admin
         .from('notification_deliveries')
         .update({ attempts: nextAttempt })
@@ -752,7 +776,7 @@ export async function retryDueNotificationDeliveries(limit = 20): Promise<{
         .from('notification_deliveries')
         .update({ ...fields, updated_at: finishIso })
         .eq('id', row.id);
-      if (uErr && (uErr.code === '42703' || uErr.code === '23514')) {
+      if (isOlderSchemaError(uErr)) {
         await admin.from('notification_deliveries').update(fields).eq('id', row.id);
       }
     };
@@ -830,6 +854,41 @@ export function shouldSuppressAccountErrorAlert(opts: {
   return true;
 }
 
+/**
+ * The timezone for the times in an alert: the campaign's, else the workspace owner's own, else
+ * the newest campaign's. The workspace itself has no timezone setting.
+ */
+export async function resolveAlertTimezone(
+  admin: ReturnType<typeof createAdminClient>,
+  workspaceId: string,
+  campaignTimezone?: string | null
+): Promise<string> {
+  if (campaignTimezone) return campaignTimezone;
+  try {
+    const { data: ws } = await admin.from('workspaces').select('owner_id').eq('id', workspaceId).maybeSingle();
+    const ownerId = (ws as { owner_id?: string | null } | null)?.owner_id;
+    if (ownerId) {
+      const { data: profile } = await admin
+        .from('user_profiles')
+        .select('default_timezone')
+        .eq('user_id', ownerId)
+        .maybeSingle();
+      const own = (profile as { default_timezone?: string | null } | null)?.default_timezone;
+      if (own) return own;
+    }
+    const { data: camp } = await admin
+      .from('campaigns')
+      .select('timezone')
+      .eq('workspace_id', workspaceId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return (camp as { timezone?: string | null } | null)?.timezone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
 export async function evaluateAndNotifyAccountError(params: {
   workspaceId: string;
   accountId: string;
@@ -878,13 +937,7 @@ export async function evaluateAndNotifyAccountError(params: {
       return { triggered: false, notifiedCount: 0, suppressed: true };
     }
 
-    const { data: ws } = await admin
-      .from('workspaces')
-      .select('default_timezone, timezone')
-      .eq('id', params.workspaceId)
-      .maybeSingle();
-
-    const timezone = (ws as any)?.timezone || (ws as any)?.default_timezone || 'UTC';
+    const timezone = await resolveAlertTimezone(admin, params.workspaceId);
     const appBaseUrl = resolveAlertAppBaseUrl();
     const pipelineDeps = defaultSupabasePipelineDeps(admin);
     const cycleMarker = effectiveLastConnectedAt
@@ -965,12 +1018,7 @@ export async function notifyWebhookAutoPaused(params: {
       return { triggered: false, notifiedCount: 0 };
     }
 
-    const { data: ws } = await admin
-      .from('workspaces')
-      .select('default_timezone, timezone')
-      .eq('id', params.workspaceId)
-      .maybeSingle();
-    const timezone = (ws as any)?.timezone || (ws as any)?.default_timezone || 'UTC';
+    const timezone = await resolveAlertTimezone(admin, params.workspaceId);
     const appBaseUrl = resolveAlertAppBaseUrl();
     const pipelineDeps = defaultSupabasePipelineDeps(admin);
     const dayMarker = new Date().toISOString().slice(0, 10);
@@ -1079,8 +1127,7 @@ export async function evaluateAndNotifyInboundReply(params: {
     }
 
     // Enrich template context non-fatally
-    const [wsRes, campRes, msgRes, leadRes] = await Promise.all([
-      admin.from('workspaces').select('default_timezone, timezone').eq('id', params.workspaceId).maybeSingle(),
+    const [campRes, msgRes, leadRes] = await Promise.all([
       params.campaignId
         ? admin.from('campaigns').select('name, timezone').eq('id', params.campaignId).maybeSingle()
         : Promise.resolve({ data: null as any }),
@@ -1102,11 +1149,7 @@ export async function evaluateAndNotifyInboundReply(params: {
         .maybeSingle(),
     ]);
 
-    const timezone =
-      (wsRes.data as any)?.timezone ||
-      (wsRes.data as any)?.default_timezone ||
-      (campRes.data as any)?.timezone ||
-      'UTC';
+    const timezone = await resolveAlertTimezone(admin, params.workspaceId, (campRes.data as any)?.timezone);
 
     const campaignName = params.campaignName || (campRes.data as any)?.name || 'Outreach Campaign';
     const leadName =
@@ -1219,11 +1262,7 @@ export async function sendTestReplyNotification(params: {
   const appBaseUrl = resolveAlertAppBaseUrl();
   const cleanEmail = normalizeRecipientEmail(params.notifyEmail);
 
-  const { data: ws } = await admin
-    .from('workspaces')
-    .select('default_timezone, timezone')
-    .eq('id', params.workspaceId)
-    .maybeSingle();
+  const timezone = await resolveAlertTimezone(admin, params.workspaceId);
 
   const stopToken = createStopAlertsToken({
     recipientId: `test_${params.workspaceId}`,
@@ -1244,7 +1283,7 @@ export async function sendTestReplyNotification(params: {
     detectedIntent: 'interested',
     aiSummary: 'Interested in a 15-minute walkthrough this Thursday.',
     receivedAt: new Date().toISOString(),
-    timezone: (ws as any)?.timezone || (ws as any)?.default_timezone || 'UTC',
+    timezone,
     replySubject: 'Re: Quick question about outbound automation',
     replyBodyText:
       'Hi Sam,\n\nThanks for reaching out — we are evaluating outbound automation right now and would love to book a quick 15-minute walkthrough this Thursday afternoon.\n\nBest,\nAlex',
@@ -1299,7 +1338,7 @@ export async function sendTestReplyNotification(params: {
   const { error: tdErr } = await admin
     .from('notification_deliveries')
     .insert({ ...testDeliveryRow, updated_at: new Date().toISOString() });
-  if (tdErr && tdErr.code === '42703') {
+  if (isMissingColumn(tdErr)) {
     await admin
       .from('notification_deliveries')
       .insert(testDeliveryRow)

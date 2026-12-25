@@ -8,6 +8,7 @@ import { maybeAutoReply } from "@/lib/whatsapp/ai-reply";
 import { describeFailure } from "@/lib/whatsapp/failures";
 import { failurePatch, updateEnrolment } from "@/lib/whatsapp/campaigns";
 import { defer } from "@/lib/whatsapp/defer";
+import { nextPhoneToTry, shouldTryNextPhone } from "@/lib/whatsapp/multi-phone";
 import { notifyWhatsAppReply } from "@/lib/whatsapp/notify";
 import {
     MAX_WHATSAPP_WEBHOOK_BYTES,
@@ -23,7 +24,8 @@ import { recordWhatsAppError } from "@/lib/whatsapp/error-tracking";
  * Each of those numbers has its own webhook address pointing here (set when it connects); the shared
  * Meta app's main address belongs to the HR app. Events for numbers that aren't ours are ignored.
  *   GET  → Meta's verify handshake (WHATSAPP_VERIFY_TOKEN)
- *   POST → delivery statuses and incoming messages; checks X-Hub-Signature-256; always answers 200
+ *   POST → delivery statuses and incoming messages; checks X-Hub-Signature-256; answers 200, or 500
+ *          when an incoming message couldn't be saved, so Meta sends it again
  * Messages and statuses are saved before answering, so a Meta retry never loses one. AI replies and
  * template status updates run after the answer (next/server after()), so Meta isn't kept waiting.
  */
@@ -39,6 +41,8 @@ export async function GET(req: Request) {
 }
 
 const STATUS_MAP: Record<string, string> = { sent: "sent", delivered: "delivered", read: "read", failed: "failed" };
+/** An incoming message the database didn't take: answered with a 500 so Meta sends it again. */
+class InboundNotSavedError extends Error {}
 const ACTIVE_ENROLMENT = "status=in.(pending,queued,sent)";
 
 export async function POST(req: Request) {
@@ -59,6 +63,7 @@ export async function POST(req: Request) {
     } catch {
         return NextResponse.json({ status: "ignored" });
     }
+    let resend = false;
     for (const entry of Array.isArray(body?.entry) ? body.entry : []) {
         for (const change of Array.isArray(entry?.changes) ? entry.changes : []) {
             try {
@@ -74,11 +79,13 @@ export async function POST(req: Request) {
                     );
                 }
             } catch (e: any) {
+                if (e instanceof InboundNotSavedError) resend = true;
                 console.error("[webhooks/whatsapp] change failed:", redactSecrets(e?.message || e));
                 void recordWhatsAppError({ source: "worker", route: "/api/webhooks/whatsapp#change", error: e, metadata: { field: change?.field ?? null } });
             }
         }
     }
+    if (resend) return NextResponse.json({ error: "Not saved, please send again" }, { status: 500 });
     return NextResponse.json({ status: "ok" });
 }
 
@@ -118,7 +125,7 @@ async function handleMessagesChange(val: any) {
         if (info && row.contact) {
             if (info.stopLead) await markLeadWhatsAppStatus(conn.workspace_id, row.contact, info.category).catch(() => undefined);
             // a campaign step that failed after Meta accepted it: retry the same step later, or mark the lead failed
-            if (row.campaign_lead_id) await campaignStepFailed(row.campaign_lead_id, Number(row.meta?.step_order) || null, info);
+            if (row.campaign_lead_id) await campaignStepFailed(row.campaign_lead_id, Number(row.meta?.step_order) || null, info, row.contact);
         }
     }
 
@@ -126,12 +133,21 @@ async function handleMessagesChange(val: any) {
     for (const c of Array.isArray(val.contacts) ? val.contacts : []) {
         if (c?.wa_id) names.set(String(c.wa_id), String(c?.profile?.name || ""));
     }
+    let notSaved: InboundNotSavedError | null = null;
     for (const m of Array.isArray(val.messages) ? val.messages : []) {
         const parsed = parseInboundWhatsAppMessage(m);
         if (!parsed) continue;
-        await handleInbound(conn.workspace_id, conn.id, conn.display_phone_number || phoneNumberId, parsed, names.get(parsed.fromDigits) || null);
+        try {
+            await handleInbound(conn.workspace_id, conn.id, conn.display_phone_number || phoneNumberId, parsed, names.get(parsed.fromDigits) || null);
+        } catch (e) {
+            if (!(e instanceof InboundNotSavedError)) throw e;
+            notSaved = e; // the other messages in this delivery are still handled
+        }
     }
+    if (notSaved) throw notSaved;
 }
+
+type LeadName = { id: string; first_name: string | null; last_name: string | null };
 
 async function handleInbound(
     workspaceId: string,
@@ -142,22 +158,33 @@ async function handleInbound(
 ) {
     const contact = `+${msg.fromDigits}`;
     // the lead, and the outbound message it quotes (that message's campaign is the one it answers)
-    const [leads, quoted] = await Promise.all([
-        db.get<{ id: string; first_name: string | null; last_name: string | null }[]>(
-            `leads?workspace_id=${eq(workspaceId)}&phone_e164=${eq(contact)}&select=id,first_name,last_name&limit=1`,
+    const [byPhone, lastSent, quoted] = await Promise.all([
+        db.get<LeadName[]>(`leads?workspace_id=${eq(workspaceId)}&phone_e164=${eq(contact)}&select=id,first_name,last_name&limit=50`),
+        // a campaign may have reached the lead on their second or third number, which isn't phone_e164
+        db.get<{ lead_id: string | null }[]>(
+            `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.outbound&contact=${eq(contact)}&lead_id=not.is.null&select=lead_id&order=sent_at.desc&limit=1`,
         ),
         msg.replyToWamid
             ? db.get<{ id: string; campaign_id: string | null; campaign_lead_id: string | null }[]>(
                   `channel_messages?workspace_id=${eq(workspaceId)}&provider_message_id=${eq(msg.replyToWamid)}&select=id,campaign_id,campaign_lead_id&limit=1`,
               )
             : Promise.resolve([] as { id: string; campaign_id: string | null; campaign_lead_id: string | null }[]),
-    ]);
-    const lead = leads[0] ?? null;
+    ]).catch((e) => {
+        throw new InboundNotSavedError(String(e?.message || e));
+    });
+    const messagedId = lastSent[0]?.lead_id ?? null;
+    const leads =
+        messagedId && !byPhone.some((l) => l.id === messagedId)
+            ? [...byPhone, ...(await db.get<LeadName[]>(`leads?workspace_id=${eq(workspaceId)}&id=${eq(messagedId)}&select=id,first_name,last_name&limit=1`).catch(() => [] as LeadName[]))]
+            : byPhone;
+    // the same number can sit on more than one lead: the one we last wrote to is the one answering
+    const lead = leads.find((l) => l.id === messagedId) ?? leads[0] ?? null;
+    const leadIds = `lead_id=in.(${leads.map((l) => encodeURIComponent(l.id)).join(",")})`;
     const campaignId: string | null = quoted[0]?.campaign_id ?? null;
     const campaignLeadId: string | null = quoted[0]?.campaign_lead_id ?? null;
     if (quoted[0]) {
         const lower = lowerRankedStatuses("replied");
-        await db.update(`channel_messages?id=${eq(quoted[0].id)}&status=in.(${lower.join(",")})`, { status: "replied" });
+        await db.update(`channel_messages?id=${eq(quoted[0].id)}&status=in.(${lower.join(",")})`, { status: "replied" }).catch(() => undefined);
     }
 
     const inserted = await db
@@ -190,6 +217,7 @@ async function handleInbound(
                 console.error("[webhooks/whatsapp] inbound log failed:", redactSecrets(e?.message));
                 void recordWhatsAppError({ workspaceId, source: "worker", route: "/api/webhooks/whatsapp#inbound_log", error: e, metadata: { connection_id: connectionId, message_type: msg.messageType } });
             }
+            if (e?.code !== "23505") throw new InboundNotSavedError(String(e?.message || e));
             return [] as { id: string }[];
         });
     if (!inserted.length) return;
@@ -212,7 +240,7 @@ async function handleInbound(
             },
             { upsert: "workspace_id,value" },
         );
-        if (lead) await db.update(`campaign_leads?workspace_id=${eq(workspaceId)}&lead_id=${eq(lead.id)}&${ACTIVE_ENROLMENT}`, { status: "unsubscribed", updated_at: new Date().toISOString() });
+        if (lead) await db.update(`campaign_leads?workspace_id=${eq(workspaceId)}&${leadIds}&${ACTIVE_ENROLMENT}`, { status: "unsubscribed", updated_at: new Date().toISOString() });
         return;
     }
 
@@ -220,7 +248,7 @@ async function handleInbound(
     if (lead) {
         const now = new Date().toISOString();
         const enrolments = await db.get<{ id: string; campaign_id: string }[]>(
-            `campaign_leads?workspace_id=${eq(workspaceId)}&lead_id=${eq(lead.id)}&${ACTIVE_ENROLMENT}&select=id,campaign_id`,
+            `campaign_leads?workspace_id=${eq(workspaceId)}&${leadIds}&${ACTIVE_ENROLMENT}&select=id,campaign_id`,
         );
         if (enrolments.length) {
             const campaignIds = [...new Set(enrolments.map((e) => e.campaign_id))];
@@ -256,10 +284,28 @@ async function handleInbound(
     }
 }
 
-async function campaignStepFailed(campaignLeadId: string, stepOrder: number | null, info: ReturnType<typeof describeFailure>) {
-    const [en] = await db.get<{ id: string; status: string; current_step_order: number; retry_count?: number | null }[]>(`campaign_leads?id=${eq(campaignLeadId)}&select=*&limit=1`);
+async function campaignStepFailed(campaignLeadId: string, stepOrder: number | null, info: ReturnType<typeof describeFailure>, contact: string) {
+    const [en] = await db.get<{ id: string; lead_id: string; status: string; current_step_order: number; retry_count?: number | null; tried_phones?: string[] | null }[]>(`campaign_leads?id=${eq(campaignLeadId)}&select=*&limit=1`);
     if (!en || !["sent", "pending", "queued"].includes(en.status)) return; // replied, unsubscribed or already failed: leave it
     const step = stepOrder ?? Math.max(1, en.current_step_order - 1);
+    if (info.stopLead && shouldTryNextPhone(info.category)) {
+        // this number can't get WhatsApp: send the same step to the lead's next number, if there is one
+        const [lead] = await db.get<any[]>(`leads?id=${eq(en.lead_id)}&select=*&limit=1`);
+        const tried = [...new Set([...(en.tried_phones ?? []), contact])];
+        const next = lead ? nextPhoneToTry(lead, tried) : null;
+        if (next) {
+            const now = new Date().toISOString();
+            await updateEnrolment(`id=${eq(en.id)}`, {
+                status: step > 1 ? "sent" : "pending",
+                current_step_order: step,
+                next_send_at: now,
+                tried_phones: tried,
+                last_error: `${contact}: ${info.reason} Trying next number (${next}).`,
+                updated_at: now,
+            });
+            return;
+        }
+    }
     await updateEnrolment(`id=${eq(en.id)}`, failurePatch(info, { ...en, current_step_order: step }));
 }
 

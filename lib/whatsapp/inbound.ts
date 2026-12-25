@@ -136,7 +136,8 @@ export function parseInboundWhatsAppMessage(
     bodyText = `[${rawType} message]`;
   }
 
-  const normalized = bodyText.trim().toLowerCase();
+  // "STOP." and "Stop!" count too
+  const normalized = bodyText.trim().toLowerCase().replace(/[\s.!]+$/, "").replace(/\s+/g, " ");
   const isOptOut = OPT_OUT_KEYWORDS.has(normalized);
 
   return {

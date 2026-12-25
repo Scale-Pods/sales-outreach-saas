@@ -207,6 +207,15 @@ async function resolveWorkspaceCampaign(
   return { found: true as const, campaign: data[0] };
 }
 
+/** Replaces a lead's embedded campaign rows with one crm_status: the most recently changed. */
+export function withLatestCrmStatus(lead: any): any {
+  const { campaign_leads: links, ...rest } = lead || {};
+  const newest = [...(Array.isArray(links) ? links : links ? [links] : [])].sort((a: any, b: any) =>
+    String(b?.updated_at || '').localeCompare(String(a?.updated_at || ''))
+  )[0];
+  return { ...rest, crm_status: newest?.crm_status || 'lead' };
+}
+
 export async function executeCrossChannelReadTool(params: {
   fnName: string;
   args: Record<string, any>;
@@ -242,7 +251,7 @@ export async function executeCrossChannelReadTool(params: {
       latest.lead_id
         ? admin
             .from('leads')
-            .select('id, email, first_name, last_name, company, job_title, crm_status')
+            .select('id, email, first_name, last_name, company, job_title, campaign_leads(crm_status, updated_at)')
             .eq('workspace_id', workspaceId)
             .eq('id', latest.lead_id)
             .maybeSingle()
@@ -261,7 +270,7 @@ export async function executeCrossChannelReadTool(params: {
     return trimToolResultPayload({
       thread_key: threadKey,
       intent_hint: args.intent_hint || null,
-      lead: leadRes.data || null,
+      lead: leadRes.data ? withLatestCrmStatus(leadRes.data) : null,
       campaign: campRes.data || null,
       recent_messages_newest_first: threadMsgs.map((m: any) => ({
         direction: m.direction,
@@ -281,13 +290,18 @@ export async function executeCrossChannelReadTool(params: {
     const limit = Math.min(25, Math.max(1, Number(args.limit || 15)));
     let q = admin
       .from('leads')
-      .select('id, email, first_name, last_name, company, job_title, phone, crm_status, created_at')
+      .select(
+        // The CRM status is stored per campaign (campaign_leads), not on the lead itself.
+        `id, email, first_name, last_name, company, job_title, phone, created_at, campaign_leads${
+          args.crm_status ? '!inner' : ''
+        }(crm_status, updated_at)`
+      )
       .eq('workspace_id', workspaceId)
       .order('created_at', { ascending: false })
       .limit(limit);
 
     if (args.crm_status) {
-      q = q.eq('crm_status', String(args.crm_status));
+      q = q.eq('campaign_leads.crm_status', String(args.crm_status));
     }
     if (term) {
       q = q.or(orIlikeContains(['email', 'first_name', 'last_name', 'company', 'phone'], term));
@@ -296,7 +310,8 @@ export async function executeCrossChannelReadTool(params: {
     const { data: leads, error } = await q;
     if (error) return { error: error.message };
     addSource({ title: 'Workspace Leads CRM', url: '/dashboard/leads', type: 'live_data' });
-    return trimToolResultPayload({ count: (leads || []).length, leads: leads || [] });
+    const rows = (leads || []).map(withLatestCrmStatus);
+    return trimToolResultPayload({ count: rows.length, leads: rows });
   }
 
   if (fnName === 'get_workspace_health_and_quotas') {

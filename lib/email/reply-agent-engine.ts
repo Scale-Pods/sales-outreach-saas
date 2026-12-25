@@ -1022,6 +1022,7 @@ export async function executeReplyAgentForInbound(
             type: 'email',
             reason: 'auto_suppressed_by_gemini_decision_1:reply_optout',
             source: 'reply_optout',
+            resubscribed_at: null,
           },
           { onConflict: 'workspace_id,value' }
         );
@@ -1032,6 +1033,7 @@ export async function executeReplyAgentForInbound(
               value: cleanEmail,
               type: 'email',
               reason: 'auto_suppressed_by_gemini_decision_1:reply_optout',
+              resubscribed_at: null,
             },
             { onConflict: 'workspace_id,value' }
           );
@@ -1159,6 +1161,7 @@ export async function executeReplyAgentForInbound(
             type: 'email',
             reason: 'unsubscribed',
             source: 'reply_optout',
+            resubscribed_at: null,
           },
           { onConflict: 'workspace_id,value' }
         );
@@ -1251,7 +1254,7 @@ export async function executeReplyAgentForInbound(
         .order('created_at', { ascending: true }),
       admin
         .from('messages')
-        .select('direction, from_email, body_text, sent_at, received_at')
+        .select('direction, from_email, body_text, received_at')
         .eq('workspace_id', input.workspaceId)
         .eq('thread_key', input.threadKey)
         // Newest 8 (reversed below); ascending + limit returned the OLDEST messages of long threads.
@@ -1260,14 +1263,19 @@ export async function executeReplyAgentForInbound(
       admin.from('workspaces').select('name').eq('id', input.workspaceId).maybeSingle(),
       admin.from('leads').select('first_name').eq('id', input.leadId).maybeSingle(),
       input.preferredAccountId
-        ? admin.from('email_accounts').select('display_name, from_name').eq('id', input.preferredAccountId).maybeSingle()
+        ? admin.from('email_accounts').select('display_name, sender_first_name, sender_last_name').eq('id', input.preferredAccountId).maybeSingle()
         : Promise.resolve({ data: null }),
     ]);
 
   const workspaceName = (wsBrandRow as { name?: string | null } | null)?.name || null;
   const senderDisplayName =
-    (acctBrandRow as { display_name?: string | null; from_name?: string | null } | null)?.display_name ||
-    (acctBrandRow as { from_name?: string | null } | null)?.from_name ||
+    (acctBrandRow as { display_name?: string | null } | null)?.display_name ||
+    [
+      (acctBrandRow as { sender_first_name?: string | null } | null)?.sender_first_name,
+      (acctBrandRow as { sender_last_name?: string | null } | null)?.sender_last_name,
+    ]
+      .filter(Boolean)
+      .join(' ') ||
     null;
   const signOff = resolveAgentSignOff({
     agentSignature: agent.signature,
@@ -1781,7 +1789,8 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
             .from('global_blocklist')
             .select('id', { count: 'exact', head: true })
             .eq('workspace_id', draft.workspace_id)
-            .in('value', domain ? [email, domain] : [email]);
+            .in('value', domain ? [email, domain] : [email])
+            .is('resubscribed_at', null);
           if ((dncCount || 0) > 0) blocked = true;
         }
       }

@@ -134,7 +134,7 @@ export async function sendUniboxReply(params: SendUniboxReplyParams) {
 
   // Final pre-send suppression check across Unibox / AI Reply Agent sends
   if (recipient) {
-    const suppressionHit = await isEmailSuppressed(admin, workspaceId, recipient);
+    const suppressionHit = await isEmailSuppressed(admin, workspaceId, recipient, { strict: true });
     if (suppressionHit) {
       throw new Error(
         `Recipient ${recipient} is suppressed (${suppressionHit.source || suppressionHit.reason || 'unsubscribed'}) in Global Blocklist.`
