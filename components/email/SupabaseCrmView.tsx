@@ -40,6 +40,7 @@ import { cachedFetchJson, invalidateClientCache } from '@/lib/email/client-cache
 import { weightedForecastExplanation, MAX_DEAL_VALUE_CENTS, resolveWinChances, type WinChancePercents } from '@/lib/email/crm-pipeline';
 import { MAX } from '@/lib/validation/limits';
 import { FieldSelect } from '@/components/email/ui/FieldSelect';
+import { DateField } from '@/components/whatsapp/date-field';
 
 interface CrmDeal {
   id: string;
@@ -1811,12 +1812,7 @@ export function SupabaseCrmView() {
                 </div>
                 <div>
                   <label className="block text-fg-3 mb-1">Close Date</label>
-                  <input
-                    type="date"
-                    value={newCloseDate}
-                    onChange={(e) => setNewCloseDate(e.target.value)}
-                    className="w-full px-2 py-2 rounded-lg bg-canvas border border-tint/[0.1] text-fg"
-                  />
+                  <DateField label="Close date" placeholder="Pick a date" value={newCloseDate || null} onChange={(date) => setNewCloseDate(date)} onClear={() => setNewCloseDate('')} className="w-full h-9" />
                 </div>
               </div>
             </div>
@@ -1970,12 +1966,7 @@ export function SupabaseCrmView() {
                           placeholder="Add follow-up task..."
                           className="flex-1 px-3 py-1.5 rounded-lg bg-surface border border-tint/[0.1] text-xs text-fg"
                         />
-                        <input
-                          type="date"
-                          value={newTaskDue}
-                          onChange={(e) => setNewTaskDue(e.target.value)}
-                          className="px-2 py-1.5 rounded-lg bg-surface border border-tint/[0.1] text-xs text-fg-2"
-                        />
+                        <DateField label="Task due date" placeholder="Due date" value={newTaskDue || null} onChange={(date) => setNewTaskDue(date)} onClear={() => setNewTaskDue('')} className="h-8" />
                         <button
                           type="submit"
                           disabled={savingDetail || !newTaskTitle.trim()}
@@ -2138,12 +2129,7 @@ export function SupabaseCrmView() {
                           <label className="block text-[11.5px] r text-fg-3 mb-1">
                             Close Date
                           </label>
-                          <input
-                            type="date"
-                            value={editCloseDate}
-                            onChange={(e) => setEditCloseDate(e.target.value)}
-                            className="w-full px-2 py-1.5 rounded-lg bg-canvas border border-tint/[0.1] text-xs text-fg"
-                          />
+                          <DateField label="Close date" placeholder="Pick a date" value={editCloseDate || null} onChange={(date) => setEditCloseDate(date)} onClear={() => setEditCloseDate('')} className="w-full h-8 text-xs" />
                         </div>
                       </div>
 

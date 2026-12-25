@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlarmClock } from 'lucide-react';
 import { toast } from 'sonner';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/email/ui';
+import { DateTimePicker, Popover, PopoverContent, PopoverTrigger } from '@/components/email/ui';
 
 export type Reminder = {
   thread_key: string;
@@ -129,12 +129,11 @@ export function ReminderButton({
           ))}
         </div>
         <div className="flex items-center gap-1.5">
-          <input
-            type="datetime-local"
-            value={custom}
-            onChange={(e) => setCustom(e.target.value)}
-            aria-label="Pick a date and time"
-            className="min-w-0 flex-1 px-2 py-1.5 rounded-lg bg-surface-2 border border-line text-[11px] text-fg"
+          <DateTimePicker
+            value={custom || null}
+            onValueChange={(iso) => setCustom(iso || '')}
+            placeholder="Pick a date and time"
+            className="min-w-0 flex-1"
           />
           <button
             type="button"

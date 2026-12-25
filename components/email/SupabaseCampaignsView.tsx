@@ -140,6 +140,7 @@ import {
 } from '@/components/email/ui/animations';
 import { MAX } from '@/lib/validation/limits';
 import { FieldSelect } from '@/components/email/ui/FieldSelect';
+import { DateField } from '@/components/whatsapp/date-field';
 
 /**
  * Controlled integer input that strips leading zeros cleanly when typing (e.g. 0 -> 15, never 015).
@@ -4748,16 +4749,13 @@ export function SupabaseCampaignsView({
                           content="The campaign won't send anything before this date (in the campaign's time zone)."
                         />
                       </label>
-                      <input
-                        type="date"
-                        value={currentCampaign.start_date ? String(currentCampaign.start_date).slice(0, 10) : ''}
-                        onChange={(e) =>
-                          setCurrentCampaign({
-                            ...currentCampaign,
-                            start_date: e.target.value || null,
-                          })
-                        }
-                        className="w-full bg-canvas border border-tint/[0.08] rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand font-mono tabular-nums"
+                      <DateField
+                        label="Campaign start date"
+                        placeholder="Pick a date"
+                        value={currentCampaign.start_date ? String(currentCampaign.start_date).slice(0, 10) : null}
+                        onChange={(date) => setCurrentCampaign({ ...currentCampaign, start_date: date })}
+                        onClear={() => setCurrentCampaign({ ...currentCampaign, start_date: null })}
+                        className="w-full h-9 text-xs"
                       />
                     </div>
 
@@ -4769,16 +4767,13 @@ export function SupabaseCampaignsView({
                           content="The campaign stops sending after this date (in the campaign's time zone)."
                         />
                       </label>
-                      <input
-                        type="date"
-                        value={currentCampaign.end_date ? String(currentCampaign.end_date).slice(0, 10) : ''}
-                        onChange={(e) =>
-                          setCurrentCampaign({
-                            ...currentCampaign,
-                            end_date: e.target.value || null,
-                          })
-                        }
-                        className="w-full bg-canvas border border-tint/[0.08] rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand font-mono tabular-nums"
+                      <DateField
+                        label="Campaign end date"
+                        placeholder="Pick a date"
+                        value={currentCampaign.end_date ? String(currentCampaign.end_date).slice(0, 10) : null}
+                        onChange={(date) => setCurrentCampaign({ ...currentCampaign, end_date: date })}
+                        onClear={() => setCurrentCampaign({ ...currentCampaign, end_date: null })}
+                        className="w-full h-9 text-xs"
                       />
                     </div>
                   </div>

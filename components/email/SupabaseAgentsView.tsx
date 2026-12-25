@@ -1518,12 +1518,7 @@ export function SupabaseAgentsView() {
                               className="flex items-center justify-between gap-2 p-2 rounded-lg bg-surface-2 border border-tint/[0.06] hover:border-tint/[0.14] cursor-pointer text-xs"
                             >
                               <span className="flex items-center gap-2 min-w-0">
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() => toggleCampaignSelection(cmp.id)}
-                                  className="rounded border-tint/[0.16] bg-canvas text-brand"
-                                />
+                                <Checkbox checked={checked} onCheckedChange={() => toggleCampaignSelection(cmp.id)} aria-label={cmp.name} />
                                 <span className="truncate text-fg">{cmp.name}</span>
                               </span>
                               <span className="text-[11.5px] px-1.5 py-0.5 rounded bg-canvas border border-tint/[0.08] text-fg-3 shrink-0">

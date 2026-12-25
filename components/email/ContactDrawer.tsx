@@ -41,6 +41,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { MAX } from '@/lib/validation/limits';
+import { DateField } from '@/components/whatsapp/date-field';
 
 const CONTACT_TIMEZONE_OPTIONS: string[] = getAllTimezoneOptions().map((o) => o.value);
 
@@ -604,12 +605,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 placeholder="e.g. Send tailored Loom video..."
                 className="flex-1 min-w-[180px] h-9 px-2.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
               />
-              <input
-                type="date"
-                value={taskDue}
-                onChange={(e) => setTaskDue(e.target.value)}
-                className="h-9 px-2.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
-              />
+              <DateField label="Task due date" placeholder="Due date" value={taskDue || null} onChange={(date) => setTaskDue(date)} onClear={() => setTaskDue('')} className="h-9 text-xs" />
               <button
                 type="submit"
                 disabled={actionBusy === 'task'}

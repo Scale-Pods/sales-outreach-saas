@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, MessageSquareText, Sparkles, UploadCloud } from "lucide-react";
-import { Badge, Button, EmptyState, Field, Input, Select, Textarea, cx, toast } from "@/components/saas/ui";
+import { Badge, Button, Checkbox, EmptyState, Field, Input, Select, Textarea, cx, toast } from "@/components/saas/ui";
 import { MessageCanvas, type VariableChip } from "@/components/whatsapp/message-canvas";
 import { WaPreview } from "@/components/whatsapp/wa-preview";
 import { buildPreviewFromTemplate, parseTemplateComponents } from "@/lib/whatsapp/template-components";
@@ -391,9 +391,7 @@ function LeadPreview({ list, pos, onIndex, onlySkipped, onOnlySkipped, whenFor, 
         <div className="space-y-3 border-t pt-4" style={{ borderColor: "var(--line)" }}>
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[13px] font-semibold text-fg">Preview for a real lead</p>
-                <label className="flex cursor-pointer items-center gap-1.5 text-[12px] text-fg-3">
-                    <input type="checkbox" checked={onlySkipped} onChange={(e) => onOnlySkipped(e.target.checked)} /> Only skipped
-                </label>
+                <Checkbox checked={onlySkipped} onChange={onOnlySkipped} label="Only skipped" />
             </div>
             {!lead ? (
                 <p className="text-[12.5px] text-fg-3">{onlySkipped ? "No lead is skipped at this step." : "No leads to preview yet."}</p>
