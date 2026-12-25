@@ -12,6 +12,8 @@ import {
   flattenHtmlForPlainText,
   hasUnsubscribeLink,
 } from './unsubscribe';
+import { rewriteStoredImageUrls } from './email-image-url';
+import { getPublicLinkBase } from './app-url';
 
 export {
   hasUnsubscribeLink,
@@ -277,6 +279,13 @@ export function sanitizeRenderedHtmlUrls(html: string): string {
   });
 }
 
+/** Pictures saved with the storage address go out with the app's own address instead. */
+function withAppImageAddress(html: string): string {
+  const storage = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  const base = getPublicLinkBase();
+  return base.reachable ? rewriteStoredImageUrls(html, storage, base.origin) : html;
+}
+
 /**
  * Render/send-time pipeline shared by live dispatch and test-send:
  * 1) Preserves author's {{unsubscribe_url}} placeholders via a per-send unforgeable slot
@@ -323,6 +332,7 @@ export function renderSafeEmailTemplate(params: {
   // Also restore unsub slot AFTER lead vars & Spintax are resolved (lead {{unsubscribe_url}} strings are already gone)
   body = body.split(unsubSlot).join(params.unsubscribeUrl);
   body = sanitizeRenderedHtmlUrls(body);
+  body = withAppImageAddress(body);
 
   return { subject, body };
 }
@@ -332,8 +342,8 @@ export function renderSafeEmailTemplate(params: {
  */
 export type MarkdownMediaToken =
   | { kind: 'text'; text: string }
-  | { kind: 'link'; label: string; url: string }
-  | { kind: 'image'; alt: string; url: string };
+  | { kind: 'link'; label: string; url: string; raw?: string }
+  | { kind: 'image'; alt: string; url: string; raw?: string };
 
 function tryParseLinkOrImageAt(
   input: string,
@@ -415,7 +425,7 @@ export function tokenizeMarkdownLinksAndImages(input: string): MarkdownMediaToke
         if (i > textStart) {
           tokens.push({ kind: 'text', text: input.slice(textStart, i) });
         }
-        tokens.push(parsed.token);
+        tokens.push({ ...parsed.token, raw: input.slice(i, parsed.nextIdx) } as MarkdownMediaToken);
         i = parsed.nextIdx;
         textStart = i;
         continue;

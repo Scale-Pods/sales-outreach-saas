@@ -6,6 +6,7 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/compon
 import { ScalePodsTooltip } from '@/components/email/ui/Tooltip';
 import { formatImageSnippet, sanitizeUrl } from '@/lib/email/body-composer';
 import { usePopoverFocusRestore } from './editor-utils';
+import { PreviewPicture } from './PreviewPicture';
 import { compressImageForUpload } from '@/lib/email/compress-image';
 import { EMAIL_IMAGE_MAX_BYTES, EMAIL_IMAGE_MAX_WIDTH } from '@/lib/email/email-image-upload';
 
@@ -38,6 +39,8 @@ export function ImagePopover({
   onCancelFocusRestore,
 }: ImagePopoverProps) {
   const [url, setUrl] = useState('');
+  // an uploaded picture is shown as itself; only a pasted web address is shown as text
+  const [uploaded, setUploaded] = useState('');
   const [altText, setAltText] = useState('');
   const [widthInput, setWidthInput] = useState('');
   const [touched, setTouched] = useState(false);
@@ -55,6 +58,7 @@ export function ImagePopover({
   useEffect(() => {
     if (!open) return;
     setUrl('');
+    setUploaded('');
     setAltText(initialAlt.replace(/[\r\n]+/g, ' ').trim());
     setWidthInput('');
     setTouched(false);
@@ -120,6 +124,7 @@ export function ImagePopover({
         throw new Error(data?.error || 'Upload failed. Please try again.');
       }
       setUrl(data.url);
+      setUploaded(data.url);
       setTouched(true);
       if (!altText.trim()) {
         const guess = picked.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
@@ -129,7 +134,7 @@ export function ImagePopover({
         setWidthInput(String(EMAIL_DISPLAY_WIDTH));
       }
       const kb = Math.max(1, Math.round((data.bytes || compressed.file.size) / 1024));
-      setUploadNote(`Uploaded (${kb} KB). Check the alt text, then insert.`);
+      setUploadNote(`Uploaded (${kb} KB). Check the description, then insert.`);
     } catch (err: any) {
       setUploadError(err?.message || 'Upload failed. Please try again.');
     } finally {
@@ -206,7 +211,7 @@ export function ImagePopover({
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="editor-img-url" className="block text-xs font-medium text-fg">
-                Image URL
+                {uploaded && url === uploaded ? 'Your picture' : 'Web address of a picture'}
               </label>
               <button
                 type="button"
@@ -215,7 +220,7 @@ export function ImagePopover({
                 className="inline-flex items-center gap-1 h-6 px-2 rounded-md bg-surface-2 border border-line hover:border-brand/50 text-[11px] font-medium text-fg-2 hover:text-fg transition-colors disabled:opacity-60"
               >
                 {uploading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3 text-brand" />}
-                {uploading ? 'Uploading…' : 'Upload image'}
+                {uploading ? 'Uploading…' : uploaded ? 'Upload another' : 'Upload picture'}
               </button>
               <input
                 ref={fileRef}
@@ -225,22 +230,39 @@ export function ImagePopover({
                 onChange={handleFileChosen}
               />
             </div>
-            <input
-              id="editor-img-url"
-              ref={urlRef}
-              type="text"
-              value={url}
-              onChange={(e) => {
-                setUrl(e.target.value);
-                if (!touched) setTouched(true);
-              }}
-              placeholder="https://cdn.yourdomain.com/banner.png"
-              className={`w-full h-9 px-2.5 rounded-lg bg-canvas border text-xs text-fg placeholder:text-fg-3 focus:outline-none ${
-                urlInvalid
-                  ? 'border-rose-500 focus:border-rose-400'
-                  : 'border-line focus:border-brand'
-              }`}
-            />
+            {uploaded && url === uploaded ? (
+              <div className="flex items-center gap-2">
+                <PreviewPicture url={uploaded} label={altText || 'Uploaded picture'} className="max-h-20 max-w-[180px] rounded-md border border-line" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUrl('');
+                    setUploaded('');
+                    setUploadNote(null);
+                  }}
+                  className="text-[11px] text-fg-3 hover:text-fg"
+                >
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <input
+                id="editor-img-url"
+                ref={urlRef}
+                type="text"
+                value={url}
+                onChange={(e) => {
+                  setUrl(e.target.value);
+                  if (!touched) setTouched(true);
+                }}
+                placeholder="https://cdn.yourdomain.com/banner.png"
+                className={`w-full h-9 px-2.5 rounded-lg bg-canvas border text-xs text-fg placeholder:text-fg-3 focus:outline-none ${
+                  urlInvalid
+                    ? 'border-rose-500 focus:border-rose-400'
+                    : 'border-line focus:border-brand'
+                }`}
+              />
+            )}
             {urlInvalid && (
               <p className="text-[11px] text-danger" role="alert">
                 Enter a valid https:// or http:// image URL.
@@ -253,14 +275,14 @@ export function ImagePopover({
             )}
             {uploadNote && !uploadError && <p className="text-[11px] text-success">{uploadNote}</p>}
             <p className="text-[11px] text-fg-3">
-              Paste a link, or upload a PNG, JPG or GIF. Uploads are resized to {EMAIL_IMAGE_MAX_WIDTH}px wide at most and stored for your workspace.
+              Upload a PNG, JPG or GIF, or paste a picture&apos;s web address. Uploads are resized to {EMAIL_IMAGE_MAX_WIDTH}px wide at most.
             </p>
           </div>
 
           <div className="grid grid-cols-3 gap-2">
             <div className="col-span-2 space-y-1">
               <label htmlFor="editor-img-alt" className="block text-xs font-medium text-fg">
-                Alt text <span className="text-danger">*</span>
+                Description <span className="text-danger">*</span>
               </label>
               <input
                 id="editor-img-alt"
@@ -299,7 +321,7 @@ export function ImagePopover({
 
           {altInvalid && (
             <p className="text-[11px] text-danger" role="alert">
-              Alt text is required for accessibility and plain-text email fallback.
+              Add a short description. People see it if the picture does not load.
             </p>
           )}
           {!parsedWidth.valid && (

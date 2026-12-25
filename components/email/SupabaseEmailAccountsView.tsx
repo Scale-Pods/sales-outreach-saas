@@ -2,6 +2,7 @@
 
 import { MailSearch } from 'lucide-react';
 import { PlacementTestDialog } from '@/components/email/PlacementTestDialog';
+import { RichTextField } from '@/components/email/editor/RichTextField';
 import { computeEffectiveDailyLimit } from '@/lib/email/send-ramp';
 import { isTrackingDomainsEnabled } from '@/lib/email/tracking-flag';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -2095,7 +2096,7 @@ export function SupabaseEmailAccountsView({
       {/* ======================================================== */}
       {signatureAccount && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
-          <div className="w-full max-w-lg rounded-xl border border-line bg-surface shadow-2xl animate-modal-enter">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-line bg-surface shadow-2xl animate-modal-enter">
             <div className="flex items-center justify-between px-5 py-4 border-b border-line">
               <div>
                 <h3 className="text-sm font-semibold text-fg">Edit Inbox Signature & Identity</h3>
@@ -2140,14 +2141,15 @@ export function SupabaseEmailAccountsView({
 
               <div className="space-y-1">
                 <label className="block text-[11px] font-medium text-fg-3">
-                  Signature HTML / Text (<code className="text-fg-2">{`{{signature}}`}</code>)
+                  Signature (<code className="text-fg-2">{`{{signature}}`}</code>)
                 </label>
-                <textarea
-                  rows={5}
+                <RichTextField
+                  kind="signature"
+                  recordKey={signatureAccount.id}
+                  ariaLabel="Signature"
                   value={signatureHtmlInput}
-                  onChange={(e) => setSignatureHtmlInput(e.target.value)}
-                  placeholder={'Best,<br/>Naveen R<br/>Founder, ScalePods'}
-                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono focus:outline-none focus:border-brand"
+                  onChange={setSignatureHtmlInput}
+                  placeholder={'Best,\nNaveen R\nFounder, ScalePods'}
                 />
                 <p className="text-[11px] text-fg-3">
                   Automatically substituted whenever <code className="text-fg-2">{`{{signature}}`}</code> is used in campaign steps during multi-inbox rotation.

@@ -15,6 +15,9 @@ import {
 } from '@/lib/email/body-composer';
 import { Switch } from '@/components/ui/switch';
 import { StepEditorToolbar, BodyPopoverKind } from '@/components/email/editor/StepEditorToolbar';
+import { VisualBodyEditor, VisualEditorHandle } from '@/components/email/editor/VisualBodyEditor';
+import { RichTextField } from '@/components/email/editor/RichTextField';
+import { PreviewPicture } from '@/components/email/editor/PreviewPicture';
 import { SubjectToolbar, SubjectPopoverKind } from '@/components/email/editor/SubjectToolbar';
 import {
   captureElementSelection,
@@ -78,7 +81,6 @@ import {
   Plane,
   XCircle,
   Ban,
-  Image as ImageIcon,
 } from 'lucide-react';
 import { CampaignIcon } from '@/components/platform/campaign-icon';
 import {
@@ -488,6 +490,7 @@ export function SupabaseCampaignsView({
   );
   const subjectInputRef = useRef<HTMLInputElement | null>(null);
   const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const visualEditorRef = useRef<VisualEditorHandle | null>(null);
 
   useEffect(() => {
     onActiveCampaignContextChange?.({
@@ -1675,8 +1678,13 @@ export function SupabaseCampaignsView({
       return;
     }
     if (!activeEditorPopover || activeEditorPopover.target !== 'body') {
-      const cap = captureElementSelection(bodyTextareaRef.current);
-      setCapturedSelection({ range: cap.range, text: cap.selectedText });
+      const visual = bodyEditorMode === 'visual' ? visualEditorRef.current : null;
+      if (visual) {
+        setCapturedSelection({ range: { start: visual.selectionStart, end: visual.selectionEnd }, text: visual.selectedText });
+      } else {
+        const cap = captureElementSelection(bodyTextareaRef.current);
+        setCapturedSelection({ range: cap.range, text: cap.selectedText });
+      }
     }
     setActiveEditorPopover({ target: 'body', kind });
   };
@@ -1708,16 +1716,7 @@ export function SupabaseCampaignsView({
 
     const targetRange = explicitRange ?? capturedSelection.range;
     if (bodyEditorMode === 'visual') {
-      insertTextWithUndoFallback(
-        bodyTextareaRef.current,
-        visualBodyDraft,
-        snippet,
-        targetRange,
-        (nextVal) => {
-          setVisualBodyDraft(nextVal);
-          updateCurrentVariant({ body: editableTextToHtml(nextVal) });
-        }
-      );
+      visualEditorRef.current?.insert(snippet, targetRange);
     } else {
       insertTextWithUndoFallback(
         bodyTextareaRef.current,
@@ -1753,14 +1752,7 @@ export function SupabaseCampaignsView({
               {seg.text}
             </span>
           ) : seg.kind === 'image' ? (
-            <span
-              key={sIdx}
-              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 mx-0.5 rounded-md bg-surface-2 border border-line text-xs text-fg-2 align-middle"
-              title={seg.url ? `Hosted image: ${seg.url}` : 'Image placeholder'}
-            >
-              <ImageIcon className="w-3.5 h-3.5 text-brand shrink-0" />
-              <span>Image: {seg.text || 'Embedded image'}</span>
-            </span>
+            <PreviewPicture key={sIdx} url={seg.url || ''} label={seg.text || 'Picture'} />
           ) : (
             <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
           )
@@ -1914,6 +1906,10 @@ export function SupabaseCampaignsView({
   const handleCreateSubsequence = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentCampaign) return;
+    if (!newSubseqForm.body.trim()) {
+      showToast('error', 'Write the follow-up email first.');
+      return;
+    }
     setIsCreatingSubseq(true);
     const payload = {
       name: newSubseqForm.name,
@@ -3192,7 +3188,7 @@ export function SupabaseCampaignsView({
                               }
                               setBodyEditorMode(nextMode);
                             }}
-                            editorRef={bodyTextareaRef}
+                            editorRef={bodyEditorMode === 'visual' ? (visualEditorRef as unknown as React.RefObject<HTMLTextAreaElement | null>) : bodyTextareaRef}
                             activePopover={
                               activeEditorPopover?.target === 'body'
                                 ? activeEditorPopover.kind
@@ -3208,22 +3204,21 @@ export function SupabaseCampaignsView({
                               setPreviewModalOpen(true);
                             }}
                             onRestoreFocus={() => {
-                              bodyTextareaRef.current?.focus();
+                              (bodyEditorMode === 'visual' ? visualEditorRef : bodyTextareaRef).current?.focus();
                             }}
                           />
 
                           {bodyEditorMode === 'visual' ? (
-                            <textarea
+                            <VisualBodyEditor
                               id="campaign-body-textarea"
-                              ref={bodyTextareaRef}
-                              rows={13}
+                              ref={visualEditorRef}
+                              ariaLabel="Email body"
                               value={visualBodyDraft}
-                              onChange={(e) => {
-                                const next = e.target.value;
+                              onChange={(next) => {
                                 setVisualBodyDraft(next);
                                 updateCurrentVariant({ body: editableTextToHtml(next) });
                               }}
-                              className="w-full bg-canvas border border-line rounded-b-lg rounded-t-none p-3.5 text-sm text-fg focus:outline-none focus:border-brand leading-relaxed"
+                              className="rounded-b-lg"
                               placeholder="Write your email in plain paragraphs. Blank lines create paragraphs; use {{first_name}}, {{company}}, and {Hi|Hello|Hey} for personalization."
                             />
                           ) : (
@@ -4219,13 +4214,13 @@ export function SupabaseCampaignsView({
 
               <div className="space-y-1.5">
                 <label className="block text-[11px] font-medium text-fg-3">Follow-up Body</label>
-                <textarea
-                  rows={4}
-                  required
+                <RichTextField
+                  kind="body"
+                  recordKey={editingSubseqId || 'new'}
+                  ariaLabel="Follow-up body"
                   value={newSubseqForm.body}
-                  onChange={(e) => setNewSubseqForm({ ...newSubseqForm, body: e.target.value })}
-                  placeholder={`Hi {{first_name}}, following up as requested...\n\n{{signature}}`}
-                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono focus:outline-none focus:border-brand"
+                  onChange={(body) => setNewSubseqForm((form) => ({ ...form, body }))}
+                  placeholder="Hi {{first_name}}, following up as requested..."
                 />
               </div>
 
