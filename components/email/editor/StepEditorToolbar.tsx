@@ -338,7 +338,7 @@ export function StepEditorToolbar({
             className="inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded-md bg-transparent hover:bg-tint/[0.06] text-xs font-medium text-brand transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
           >
             <Eye className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">Preview</span>
+            <span className="hidden sm:inline">Preview &amp; test</span>
           </button>
         </ScalePodsTooltip>
       </div>

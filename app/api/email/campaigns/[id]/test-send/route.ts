@@ -7,25 +7,20 @@ import {
   requireWorkspaceRole,
 } from '@/lib/email/workspace';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
-import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
-import {
-  applyUnsubscribeBodyAndFooter,
-  buildUnsubscribeUrl,
-  flattenHtmlForPlainText,
-  formatListUnsubscribeHeader,
-} from '@/lib/email/unsubscribe';
-import { renderSafeEmailTemplate } from '@/lib/email/body-composer';
+import { enforcePersistentRateLimit, enforceRateLimit } from '@/lib/email/rate-limit';
+import { buildUnsubscribeUrl } from '@/lib/email/unsubscribe';
+import { buildTestEmail, testSampleLead } from '@/lib/email/test-send-build';
 import { getAppUrl } from '@/lib/email/config';
 import { buildInternalAccountRecord } from '@/lib/email/supabase-dispatch';
 import { sendEmailViaGmail } from '@/lib/email/google';
 import { ensureFreshGoogleAccessToken } from '@/lib/email/google-auth';
 import { sendEmailViaSmtp } from '@/lib/email/smtp-imap';
 import { sendEmailViaMicrosoft } from '@/lib/email/microsoft';
-import { resolveTouchTrackingFlags } from '@/lib/email/esp-matcher';
 import {
   hasCampaignEditRole,
   isAllowedTestSendRecipient,
   resolveAllowedTestSendRecipients,
+  TEST_PREVIEW_PER_MINUTE_LIMIT,
   TEST_SEND_DAILY_LIMIT,
   TEST_SEND_PER_MINUTE_LIMIT,
 } from '@/lib/email/test-send-policy';
@@ -78,16 +73,32 @@ export async function POST(
     }
 
     const parsedBody = await readBoundedJson<{
+      action?: 'preview' | 'send';
+      withRecipients?: boolean;
       toEmail?: string;
       accountId?: string;
       stepOrder?: number;
       subject?: string;
+      firstSubject?: string;
       body?: string;
       textOnly?: boolean;
+      format?: string;
+      lead?: unknown;
+      seed?: number;
+      unsubscribeHeader?: boolean;
+      unsubscribeFooter?: boolean;
+      includeAddress?: boolean;
+      markAsTest?: boolean;
     }>(request, { input: {} });
     if (!parsedBody.ok) return parsedBody.response;
+    const data = parsedBody.data;
 
-    const toEmail = String(parsedBody.data.toEmail || '').toLowerCase().trim();
+    // 'preview' renders the email and returns it; only 'send' (the default) puts it on the wire.
+    const isPreview = data.action === 'preview';
+
+    const callerEmail = String(user.email || '').toLowerCase().trim();
+    const requestedTo = String(data.toEmail || '').toLowerCase().trim();
+    const toEmail = requestedTo || (isPreview ? callerEmail : '');
     if (!toEmail || !EMAIL_REGEX.test(toEmail)) {
       return NextResponse.json(
         { success: false, error: 'Please enter a valid recipient test email address.' },
@@ -96,8 +107,11 @@ export async function POST(
     }
 
     // 2. Prevent spam-relay abuse: allow ONLY caller's email or verified workspace members
-    const allowedRecipients = await resolveAllowedTestSendRecipients(admin, workspace, user);
-    if (!isAllowedTestSendRecipient(toEmail, allowedRecipients)) {
+    let allowedRecipients: Set<string> | null = null;
+    if (!isPreview || data.withRecipients) {
+      allowedRecipients = await resolveAllowedTestSendRecipients(admin, workspace, user);
+    }
+    if (!isPreview && !isAllowedTestSendRecipient(toEmail, allowedRecipients || [])) {
       return NextResponse.json(
         {
           success: false,
@@ -109,32 +123,43 @@ export async function POST(
       );
     }
 
-    // 3. Enforce per-minute AND daily workspace test-send caps
-    const perMinuteLimited = await enforcePersistentRateLimit({
-      namespace: 'campaign_test_send',
-      limit: TEST_SEND_PER_MINUTE_LIMIT,
-      windowMs: 60_000,
-      userId: workspace.id,
-      request,
-    });
-    if (perMinuteLimited) return perMinuteLimited;
+    // 3. Enforce caps: previews only render; sends have per-minute AND daily workspace caps
+    if (isPreview) {
+      const previewLimited = enforceRateLimit({
+        namespace: 'campaign_test_preview',
+        limit: TEST_PREVIEW_PER_MINUTE_LIMIT,
+        windowMs: 60_000,
+        userId: `${workspace.id}:${user.id}`,
+        request,
+      });
+      if (previewLimited) return previewLimited;
+    } else {
+      const perMinuteLimited = await enforcePersistentRateLimit({
+        namespace: 'campaign_test_send',
+        limit: TEST_SEND_PER_MINUTE_LIMIT,
+        windowMs: 60_000,
+        userId: workspace.id,
+        request,
+      });
+      if (perMinuteLimited) return perMinuteLimited;
 
-    const dailyLimited = await enforcePersistentRateLimit({
-      namespace: 'campaign_test_send_daily',
-      limit: TEST_SEND_DAILY_LIMIT,
-      windowMs: 86_400_000,
-      userId: `${workspace.id}:${user.id}`,
-      request,
-    });
-    if (dailyLimited) {
-      return NextResponse.json(
-        {
-          success: false,
-          code: 'DAILY_TEST_SEND_LIMIT_EXCEEDED',
-          error: `Daily test-send limit (${TEST_SEND_DAILY_LIMIT}/day per workspace) reached. Please try again tomorrow.`,
-        },
-        { status: 429 }
-      );
+      const dailyLimited = await enforcePersistentRateLimit({
+        namespace: 'campaign_test_send_daily',
+        limit: TEST_SEND_DAILY_LIMIT,
+        windowMs: 86_400_000,
+        userId: `${workspace.id}:${user.id}`,
+        request,
+      });
+      if (dailyLimited) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'DAILY_TEST_SEND_LIMIT_EXCEEDED',
+            error: `Daily test-send limit (${TEST_SEND_DAILY_LIMIT}/day per workspace) reached. Please try again tomorrow.`,
+          },
+          { status: 429 }
+        );
+      }
     }
 
     const [{ data: campaign, error: campErr }, { data: wsRow }] = await Promise.all([
@@ -156,17 +181,22 @@ export async function POST(
     }
 
     let accountRow: any = null;
-    if (parsedBody.data.accountId) {
+    if (data.accountId) {
       const { data: acc } = await admin
         .from('email_accounts')
         .select('*')
-        .eq('id', parsedBody.data.accountId)
+        .eq('id', data.accountId)
         .eq('workspace_id', workspace.id)
         .maybeSingle();
       accountRow = acc;
-    }
-
-    if (!accountRow) {
+      // never send from a different inbox than the one that was picked
+      if (!accountRow) {
+        return NextResponse.json(
+          { success: false, error: 'That sending inbox is no longer connected. Choose another one.' },
+          { status: 404 }
+        );
+      }
+    } else {
       const { data: fallbackAccs } = await admin
         .from('email_accounts')
         .select('*')
@@ -184,14 +214,15 @@ export async function POST(
     }
 
     const physicalAddress = String(wsRow?.physical_address || '').trim();
-    const senderWithAddress = { ...accountRow, physical_address: physicalAddress };
-    const sampleLead = {
-      email: toEmail,
-      first_name: user.user_metadata?.first_name || 'Alex',
-      last_name: user.user_metadata?.last_name || 'Rider',
-      company: 'Acme Global',
-      job_title: 'Founder',
-    };
+    const sampleLead = testSampleLead(
+      data.lead || {
+        first_name: user.user_metadata?.first_name || 'Alex',
+        last_name: user.user_metadata?.last_name || 'Rider',
+        company: 'Acme Global',
+        job_title: 'Founder',
+      },
+      toEmail
+    );
 
     const baseUrl = getAppUrl(request);
     const unsubUrl = buildUnsubscribeUrl(baseUrl, {
@@ -201,57 +232,47 @@ export async function POST(
       isTest: true,
     });
 
-    const rawSubject = parsedBody.data.subject || `[Test] ${campaign.name}`;
-    const rawBody = parsedBody.data.body || '<p>Test email body.</p>';
-    let { subject, body } = renderSafeEmailTemplate({
-      subjectTemplate: rawSubject,
-      bodyTemplate: rawBody,
-      lead: sampleLead,
-      sender: senderWithAddress,
-      unsubscribeUrl: unsubUrl,
-    });
-
-    const stepOrder = Number(parsedBody.data.stepOrder || 1);
-    const trackingFlags = resolveTouchTrackingFlags({
-      stepOrder,
-      stepTextOnly: parsedBody.data.textOnly,
-      campaignTextOnlyFirstTouch: campaign.text_only_first_touch,
-      campaignTrackOpens: false,
-      campaignTrackClicks: false,
-    });
-
-    if (!trackingFlags.isPlaintext) {
-      if (!/<(p|div|table|ul|ol|blockquote|h[1-6])\b/i.test(body)) {
-        body = body.replace(/(<br\s*\/?>)?\r?\n/gi, (_m, existingBr) =>
-          existingBr ? `${existingBr}\n` : '<br />\n'
-        );
-      }
-    } else {
-      body = flattenHtmlForPlainText(body)
-        .replace(/<br\s*\/?>/gi, '\n')
-        .replace(/<\/?(p|div)[^>]*>/gi, '\n')
-        .replace(/<[^>]+>/g, '');
-    }
-
-    let listUnsubscribe: string | null = null;
-    let listUnsubscribePost: string | null = null;
-    if (campaign.insert_unsubscribe_header !== false) {
-      const monitoredReply = accountRow.reply_to_email || accountRow.email;
-      const hdrs = formatListUnsubscribeHeader(unsubUrl, monitoredReply);
-      listUnsubscribe = hdrs.listUnsubscribe;
-      listUnsubscribePost = hdrs.listUnsubscribePost;
-    }
-
-    body = applyUnsubscribeBodyAndFooter({
-      body,
-      isHtml: !trackingFlags.isPlaintext,
-      unsubscribeUrl: unsubUrl,
-      shouldAppendFallbackFooter:
-        campaign.insert_unsubscribe_header !== false &&
-        campaign.append_unsubscribe_footer !== false,
+    const flag = (v: unknown) => (typeof v === 'boolean' ? v : undefined);
+    const { subject, body, isHtml, listUnsubscribe, listUnsubscribePost } = buildTestEmail({
+      campaign,
+      account: accountRow,
       physicalAddress,
-      includePhysicalAddress: Boolean(campaign.include_physical_address),
+      lead: sampleLead,
+      unsubscribeUrl: unsubUrl,
+      options: {
+        stepOrder: Number(data.stepOrder || 1),
+        stepTextOnly: data.textOnly === true,
+        format: data.format === 'html' || data.format === 'text' ? data.format : 'campaign',
+        subject: String(data.subject || ''),
+        firstSubject: String(data.firstSubject || ''),
+        body: String(data.body || '<p>Test email body.</p>'),
+        seed: Number(data.seed) || 1,
+        unsubscribeHeader: flag(data.unsubscribeHeader),
+        unsubscribeFooter: flag(data.unsubscribeFooter),
+        includeAddress: flag(data.includeAddress),
+        markAsTest: data.markAsTest === true,
+      },
     });
+
+    if (isPreview) {
+      return NextResponse.json({
+        success: true,
+        preview: {
+          subject,
+          body,
+          isHtml,
+          from: accountRow.email,
+          fromName: accountRow.display_name || String(accountRow.email).split('@')[0],
+          replyTo: accountRow.reply_to_email || null,
+          to: toEmail,
+          listUnsubscribe: Boolean(listUnsubscribe),
+          hasPhysicalAddress: Boolean(physicalAddress),
+        },
+        ...(allowedRecipients
+          ? { me: callerEmail, recipients: Array.from(allowedRecipients).sort() }
+          : {}),
+      });
+    }
 
     const internalAccount = buildInternalAccountRecord(accountRow);
     let messageId: string | null = null;
@@ -266,7 +287,7 @@ export async function POST(
         to: toEmail,
         subject,
         body,
-        isHtml: !trackingFlags.isPlaintext,
+        isHtml,
         listUnsubscribe,
         listUnsubscribePost,
         replyTo: accountRow.reply_to_email || null,
@@ -277,7 +298,7 @@ export async function POST(
         to: toEmail,
         subject,
         body,
-        isHtml: !trackingFlags.isPlaintext,
+        isHtml,
         listUnsubscribe,
         listUnsubscribePost,
         replyTo: accountRow.reply_to_email || null,
@@ -289,7 +310,7 @@ export async function POST(
         to: toEmail,
         subject,
         body,
-        isHtml: !trackingFlags.isPlaintext,
+        isHtml,
         listUnsubscribe,
         listUnsubscribePost,
         replyTo: accountRow.reply_to_email || null,

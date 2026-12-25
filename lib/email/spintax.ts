@@ -246,7 +246,7 @@ export function findUnrecognizedVariables(
   return unknown;
 }
 
-export function parseSpintax(text: string): string {
+export function parseSpintax(text: string, random: () => number = Math.random): string {
   if (!text) return '';
   let result = text;
   let hasMatch = true;
@@ -261,7 +261,7 @@ export function parseSpintax(text: string): string {
     result = result.replace(/\{\{\s*RANDOM\s*\|([^{}]+?)\}\}/gi, (_, optionsStr) => {
       hasMatch = true;
       const options = optionsStr.split('|').map((o: string) => o.trim());
-      const chosen = options[Math.floor(Math.random() * options.length)];
+      const chosen = options[Math.floor(random() * options.length)];
       return chosen !== undefined ? chosen : '';
     });
 
@@ -269,7 +269,7 @@ export function parseSpintax(text: string): string {
     result = result.replace(/\{([^{}|]+\|[^{}]+)\}/g, (_, optionsStr) => {
       hasMatch = true;
       const options = optionsStr.split('|').map((o: string) => o.trim());
-      const chosen = options[Math.floor(Math.random() * options.length)];
+      const chosen = options[Math.floor(random() * options.length)];
       return chosen !== undefined ? chosen : '';
     });
   }
@@ -373,7 +373,8 @@ export function renderEmailTemplate(
     signature_html?: string | null;
     physical_address?: string | null;
     email?: string | null;
-  }
+  },
+  random: () => number = Math.random
 ): string {
   if (!template) return '';
 
@@ -411,7 +412,7 @@ export function renderEmailTemplate(
   );
 
   // Step 2: Resolve Spintax ({{RANDOM | ...}} and {a|b|c})
-  const spintaxResolved = parseSpintax(variablesResolved);
+  const spintaxResolved = parseSpintax(variablesResolved, random);
 
   // Step 3: Clean up any stray unresolved tokens
   return spintaxResolved.replace(/\{\{[^{}]*\}\}/g, '');

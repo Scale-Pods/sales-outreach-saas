@@ -2,6 +2,8 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const TEST_SEND_PER_MINUTE_LIMIT = 15;
 export const TEST_SEND_DAILY_LIMIT = 50;
+/** Previews only render, so they get far more room than sends. */
+export const TEST_PREVIEW_PER_MINUTE_LIMIT = 90;
 
 /**
  * Pure role guard confirming the caller holds campaign edit privileges
