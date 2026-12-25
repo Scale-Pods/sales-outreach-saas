@@ -8,6 +8,7 @@ import { WhatsAppKnowledge } from "@/components/whatsapp/knowledge";
 import { AiPrompts } from "@/components/saas/ai-prompts";
 import { WhatsAppConnectionPanel, WhatsAppTemplatesPanel } from "@/components/whatsapp/connection-panel";
 import { WhatsAppAlertsPanel } from "@/components/whatsapp/alerts-panel";
+import { SendingRulesCard } from "@/components/whatsapp/sending-rules";
 
 const ACCENT = "#10B981";
 type TabKey = "connection" | "templates" | "kb" | "ai" | "alerts";
@@ -43,7 +44,12 @@ export default function WhatsAppSettingsPage() {
                     { value: "alerts", label: "Alerts", icon: BellRing },
                 ]}
             />
-            {tab === "connection" && <WhatsAppConnectionPanel />}
+            {tab === "connection" && (
+                <>
+                    <WhatsAppConnectionPanel />
+                    <SendingRulesCard />
+                </>
+            )}
             {tab === "templates" && <WhatsAppTemplatesPanel />}
             {tab === "kb" && <WhatsAppKnowledge accent={ACCENT} />}
             {tab === "ai" && <AiPrompts />}

@@ -21,7 +21,7 @@ function tierLabel(tier: string | null): string {
     const m = t.match(/(\d+)\s*(K)?/);
     if (!m) return t;
     const n = Number(m[1]) * (m[2] ? 1000 : 1);
-    return `${n.toLocaleString()} new chats a day`;
+    return `${n.toLocaleString()} people a day, shared by all your numbers`;
 }
 
 /** Shows each connected WhatsApp number's quality rating, daily messaging tier, and last check time (Item 16). */
@@ -48,14 +48,14 @@ export function WhatsAppNumberHealth() {
     return (
         <Card
             title="Your numbers"
-            description="How Meta rates each number, and how many new chats it can start in a day."
+            description="How Meta rates each number, and how many people your business can message first in a day."
         >
             <div className="space-y-3">
                 {degraded.length > 0 && (
                     <Callout tone="amber" title="Quality rating needs attention">
                         {degraded.map((r) => r.display_phone_number || r.phone_number_id).join(", ")} has a{" "}
                         {degraded.some((r) => String(r.quality_rating).toUpperCase() === "RED") ? "low (RED)" : "medium (YELLOW)"}{" "}
-                        rating on Meta. Send less to people who don&apos;t know you, so Meta doesn&apos;t limit your number.
+                        rating on Meta. {degraded.some((r) => String(r.quality_rating).toUpperCase() === "RED") ? "Campaigns on a low-rated number wait until it recovers." : "Campaigns on it send half as much until it recovers."} Write only to people who expect you.
                     </Callout>
                 )}
                 <div className="divide-y divide-tint/[0.08]">

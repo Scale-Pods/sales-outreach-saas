@@ -20,6 +20,8 @@ import {
     verifyTokenMatches,
 } from "@/lib/whatsapp/webhook-guard";
 import { recordWhatsAppError } from "@/lib/whatsapp/error-tracking";
+import { recordReplyInCrm } from "@/lib/whatsapp/crm";
+import { keepInboundMedia } from "@/lib/whatsapp/media";
 
 /**
  * Meta WhatsApp webhook for numbers connected in the sales app.
@@ -231,6 +233,16 @@ async function handleInbound(
         });
     if (!inserted.length) return;
 
+    // a photo, voice note or document: fetched now, since Meta keeps it only for a few days
+    if (msg.mediaId) defer(() => keepInboundMedia(workspaceId, inserted[0].id).catch((e) => console.error("[webhooks/whatsapp] media:", redactSecrets(e?.message))));
+
+    const crm = { workspaceId, contact, name: profileName || [lead?.first_name, lead?.last_name].filter(Boolean).join(" ") || null, text: msg.bodyText, leadId: lead?.id ?? null, campaignId, campaignLeadId };
+    const tellCrm = (extra: { sort: Awaited<ReturnType<typeof sortReply>>; optedOut?: boolean }) =>
+        recordReplyInCrm({ ...crm, ...extra }).catch((e) => {
+            console.error("[webhooks/whatsapp] CRM update failed:", redactSecrets(e?.message));
+            void recordWhatsAppError({ workspaceId, source: "worker", route: "/api/webhooks/whatsapp#crm", error: e, metadata: { message_id: inserted[0].id } });
+        });
+
     if (msg.isOptOut) {
         // confirm first: once the number is blocklisted nothing more can go to it
         await sendWhatsApp({ workspaceId, to: contact, text: "You won't get any more WhatsApp messages from us.", leadId: lead?.id ?? null }).catch(() => null);
@@ -250,6 +262,9 @@ async function handleInbound(
             { upsert: "workspace_id,value" },
         );
         if (lead) await db.update(`campaign_leads?workspace_id=${eq(workspaceId)}&${leadIds}&${ACTIVE_ENROLMENT}`, { status: "unsubscribed", updated_at: new Date().toISOString() });
+        // saying stop withdraws their agreement to messages
+        await db.remove(`whatsapp_opt_ins?workspace_id=${eq(workspaceId)}&phone=${eq(contact)}`).catch(() => undefined);
+        defer(async () => void (await tellCrm({ sort: null, optedOut: true })));
         return;
     }
 
@@ -281,6 +296,7 @@ async function handleInbound(
         defer(async () => {
             // sorted once, by the same model as email replies; the AI, the alert and the analytics page use it
             const sort = written ? await sortReply({ workspaceId, messageId, contact, text, receivedAt: msg.sentAt }).catch(() => null) : null;
+            await tellCrm({ sort });
             const ai = isText
                 ? await maybeAutoReply(workspaceId, contact, text, lead?.id ?? null, messageId, sort).catch((e) => {
                       console.error("[webhooks/whatsapp] AI reply failed:", redactSecrets(e?.message));

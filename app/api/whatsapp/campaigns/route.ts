@@ -5,6 +5,9 @@ import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-li
 import { DEFAULT_CAMPAIGN_AI, campaignAiSettings, saveCampaignAi } from "@/lib/whatsapp/campaign-ai";
 import { campaignSchedules, saveCampaignSchedule } from "@/lib/whatsapp/campaign-schedule";
 import { CAMPAIGN_TIME } from "@/lib/whatsapp/country-hours";
+import { sendingRules } from "@/lib/whatsapp/opt-in";
+import { ratingOf } from "@/lib/whatsapp/protection";
+import { defaultOf } from "@/lib/whatsapp/connections";
 import { CampaignInput, connectionPatch, enrolmentCounts, replaceSteps, saveCampaignNumber, validTimezone } from "@/lib/whatsapp/campaign-admin";
 
 /**
@@ -41,15 +44,24 @@ export const GET = handle(async () => {
               .catch(() => [])
         : Promise.resolve([]);
 
-    const [ai, schedules, problemRows, steps, counts] = await Promise.all([
+    const [ai, schedules, problemRows, steps, counts, numbers, rules] = await Promise.all([
         campaignAiSettings(s.workspaceId),
         campaignSchedules(s.workspaceId),
         problemsQuery,
         db.get<any[]>(
-            `campaign_steps?campaign_id=in.(${ids.map(encodeURIComponent).join(",")})&select=campaign_id,step_order,schedule_mode,delay_days,delay_hours,allowed_days,window_start,window_end,exact_send_at,whatsapp_template,whatsapp_language,whatsapp_params&order=step_order.asc`,
+            `campaign_steps?campaign_id=in.(${ids.map(encodeURIComponent).join(",")})&select=*&order=step_order.asc`,
         ),
         enrolmentCounts(ids),
+        db.get<{ id: string; status: string; quality_rating: string | null; is_default?: boolean | null }[]>(`whatsapp_connections?workspace_id=${eq(s.workspaceId)}&select=*&order=connected_at.desc`).catch(() => []),
+        sendingRules(s.workspaceId).catch(() => null),
     ]);
+    // a running campaign that is easing off because of its number's rating says so
+    const ratingHold = (c: { status: string; whatsapp_connection_id?: string | null }) => {
+        if (c.status !== "active" || !rules?.protectRating) return null;
+        const number = c.whatsapp_connection_id ? numbers.find((n) => n.id === c.whatsapp_connection_id) : defaultOf(numbers);
+        const rating = ratingOf(number?.quality_rating);
+        return rating === "low" || rating === "medium" ? rating : null;
+    };
 
     const problemByCampaign = new Map<string, { last_error: string | null; failure_category: string }>();
     for (const row of problemRows) {
@@ -70,6 +82,7 @@ export const GET = handle(async () => {
             ai: ai.get(c.id) ?? DEFAULT_CAMPAIGN_AI,
             schedule: schedules.get(c.id) ?? CAMPAIGN_TIME,
             problem: c.status === "paused" ? (problemByCampaign.get(c.id) ?? null) : null,
+            rating_hold: ratingHold(c),
         })),
     };
 });

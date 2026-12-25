@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { NextResponse } from "next/server";
+import { leadsWithoutOptIn, sendingRules } from "@/lib/whatsapp/opt-in";
+import { versionB } from "@/lib/whatsapp/step-options";
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
@@ -8,13 +11,27 @@ import { CampaignInput, connectionPatch, ownCampaign, replaceSteps, saveCampaign
 import { checkMissingVariableCoverage } from "@/lib/whatsapp/variables";
 
 /**
- *   PATCH { status: "active" | "paused" }  → launch, pause or resume (launch checks the templates are approved)
+ *   PATCH { status: "active" | "paused" }  → launch, pause or resume (launch checks the templates are approved
+ *                                             and, unless turned off, that everyone waiting agreed to messages)
+ *   PATCH { keep: { step_order, version } } → end a step's A/B test: everyone still to get it gets that version
  *   PATCH { ...campaign fields, steps }     → edit a draft or paused campaign
  *   DELETE                                  → delete a draft, paused or completed campaign
  */
 export const dynamic = "force-dynamic";
 
 const StatusBody = z.object({ status: z.enum(["active", "paused"]) });
+const KeepBody = z.object({ keep: z.object({ step_order: z.number().int().min(1).max(10), version: z.enum(["a", "b"]) }) });
+
+/** People still waiting for their first message. */
+async function waitingForFirst(campaignId: string): Promise<string[]> {
+    const ids: string[] = [];
+    for (let offset = 0; offset < 50_000; offset += 1000) {
+        const page = await db.get<{ lead_id: string }[]>(`campaign_leads?campaign_id=${eq(campaignId)}&status=eq.pending&current_step_order=eq.1&select=lead_id&order=id.asc&limit=1000&offset=${offset}`);
+        ids.push(...page.map((r) => r.lead_id));
+        if (page.length < 1000) break;
+    }
+    return ids;
+}
 
 export const PATCH = handle(async (req, ctx) => {
     const s = await requireWhatsAppAccess();
@@ -23,12 +40,22 @@ export const PATCH = handle(async (req, ctx) => {
     const body = await req.json().catch(() => null);
     const now = new Date().toISOString();
 
+    const keep = KeepBody.safeParse(body);
+    if (keep.success) {
+        const { step_order, version } = keep.data.keep;
+        const [step] = await db.get<any[]>(`campaign_steps?campaign_id=${eq(id)}&step_order=eq.${step_order}&select=*&limit=1`);
+        const b = versionB(step?.variants);
+        if (!step || !b) throw new HttpError(409, "That step isn't comparing two messages.");
+        await db.update(`campaign_steps?id=${eq(step.id)}`, { ...(version === "b" ? { whatsapp_template: b.template, whatsapp_language: b.language, whatsapp_params: b.params } : {}), variants: [] });
+        return { ok: true };
+    }
+
     const st = StatusBody.safeParse(body);
     if (st.success) {
         if (camp.status === "completed") throw new HttpError(409, "This campaign has finished.");
         let warnings: string[] = [];
         if (st.data.status === "active") {
-            const steps = await db.get<any[]>(`campaign_steps?campaign_id=${eq(id)}&select=step_order,whatsapp_template,whatsapp_language,whatsapp_params`);
+            const steps = await db.get<any[]>(`campaign_steps?campaign_id=${eq(id)}&select=step_order,whatsapp_template,whatsapp_language,whatsapp_params,variants`);
             if (!steps.length) throw new HttpError(409, "Add at least one step first.");
             const problems = await templateProblems(s.workspaceId, steps, camp.whatsapp_connection_id ?? null);
             if (problems.length) throw new HttpError(409, `Can't start yet: ${problems.join(" ")}`);
@@ -39,11 +66,23 @@ export const PATCH = handle(async (req, ctx) => {
                     `leads?workspace_id=${eq(s.workspaceId)}&id=in.(${[...new Set(enrolled.map((e) => e.lead_id))].slice(0, 200).map(encodeURIComponent).join(",")})&select=first_name,last_name,company,job_title,email,website,city,state,country,custom_fields,custom_variables`,
                 )
                 .catch(() => []);
-            const coverage = checkMissingVariableCoverage(steps, leadRows);
+            const versions = steps.flatMap((x) => {
+                const b = versionB(x.variants);
+                return b ? [x, { ...x, whatsapp_template: b.template, whatsapp_language: b.language, whatsapp_params: b.params }] : [x];
+            });
+            const coverage = checkMissingVariableCoverage(versions, leadRows);
             if (coverage.blocking.length) {
                 throw new HttpError(409, `Can't start yet: ${coverage.blocking.join(" ")}`);
             }
             warnings = coverage.warnings;
+            if ((await sendingRules(s.workspaceId)).requireOptIn) {
+                const unrecorded = await leadsWithoutOptIn(s.workspaceId, await waitingForFirst(id));
+                if (unrecorded.size) {
+                    const n = unrecorded.size;
+                    // the campaign list offers to record it; other screens show the sentence
+                    return NextResponse.json({ error: `${n.toLocaleString()} ${n === 1 ? "person in this campaign has" : "people in this campaign have"} no record that they agreed to get WhatsApp messages. Press ${camp.status === "paused" ? "Resume" : "Start"} on the campaign list to record how they agreed.`, code: "needs_opt_in", count: n }, { status: 409 });
+                }
+            }
         }
         const [updated] = await db.update<any[]>(`campaigns?id=${eq(id)}`, { status: st.data.status, updated_at: now });
         return { campaign: updated, warnings };

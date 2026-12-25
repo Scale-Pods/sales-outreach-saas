@@ -8,7 +8,9 @@ import { computeWhatsAppWindow, type WhatsAppWindowStatus } from "./inbound";
 import { graph, MetaApiError, redactSecrets, toE164, toWhatsAppDigits } from "./meta";
 import { resolveSender } from "./connections";
 import { describeFailure, type FailureCategory } from "./failures";
-import { campaignBlockers, joinReasons, sendBlockers, sendComponents, type MetaTemplateShape, type RawMetaComponent } from "./meta-template";
+import { campaignBlockers, joinReasons, sendBlockers, sendComponents, trackedButtons, type MetaTemplateShape, type RawMetaComponent } from "./meta-template";
+import { createLinks } from "./clicks";
+import { CHAT_BUCKET, type ChatMedia } from "./media-rules";
 import { MEDIA_BUCKET } from "./template-builder";
 
 /** Remembers what Meta told us about a lead's number, so campaigns stop trying a number that can't get messages. */
@@ -27,6 +29,8 @@ export type SendWhatsAppInput = {
     text?: string;
     /** bodyParams: one value per slot of the template (lib/whatsapp/meta-template.ts), body variables first. */
     template?: { name: string; language?: string; bodyParams?: string[] };
+    /** A file a person attached in a chat, already in private storage. Like text, only inside the 24-hour window. */
+    media?: ChatMedia;
     leadId?: string | null;
     campaignId?: string | null;
     campaignLeadId?: string | null;
@@ -65,6 +69,8 @@ type TemplateInfo = {
     media: Record<string, unknown> | null;
     category: string | null;
     blocked: string | null;
+    /** where each counted button leads, by button position */
+    links: Record<number, string>;
 };
 
 /**
@@ -73,7 +79,7 @@ type TemplateInfo = {
  */
 async function templateInfo(connectionId: string, name: string, language: string, inCampaign: boolean): Promise<TemplateInfo> {
     const [t] = await db
-        .get<{ category?: string | null; header_format?: string | null; header_media_path?: string | null; components?: RawMetaComponent[] | null; parameter_format?: string | null }[]>(
+        .get<{ category?: string | null; header_format?: string | null; header_media_path?: string | null; components?: RawMetaComponent[] | null; parameter_format?: string | null; tracked_links?: Record<string, string> | null }[]>(
             `whatsapp_templates?connection_id=${eq(connectionId)}&name=${eq(name)}&language=${eq(language)}&select=*&limit=1`,
         )
         .catch(() => []);
@@ -83,11 +89,17 @@ async function templateInfo(connectionId: string, name: string, language: string
     const reasons = shape ? (inCampaign ? campaignBlockers(shape) : sendBlockers(shape)) : [];
     const hasMedia = ["IMAGE", "VIDEO", "DOCUMENT"].includes(format);
     if (hasMedia && !t?.header_media_path) reasons.push(`its ${format.toLowerCase()} header was made outside this app, so there's no file to send`);
-    if (reasons.length) return { shape, media: null, category, blocked: `${name} can't be sent from this app, because ${joinReasons(reasons)}.` };
+    const links: Record<number, string> = {};
+    for (const i of trackedButtons(shape?.components)) {
+        const to = t?.tracked_links?.[String(i)];
+        if (to) links[i] = to;
+        else reasons.push("the page its counted button opens isn't saved in this app");
+    }
+    if (reasons.length) return { shape, media: null, category, links, blocked: `${name} can't be sent from this app, because ${joinReasons(reasons)}.` };
     const link = hasMedia ? await storage.signedUrl(MEDIA_BUCKET, t!.header_media_path!, 3600).catch(() => null) : null;
-    if (!link) return { shape, media: null, category, blocked: null };
+    if (!link) return { shape, media: null, category, links, blocked: null };
     const kind = format.toLowerCase();
-    return { shape, media: { type: kind, [kind]: { link, ...(kind === "document" ? { filename: t!.header_media_path!.split("/").pop() } : {}) } }, category, blocked: null };
+    return { shape, media: { type: kind, [kind]: { link, ...(kind === "document" ? { filename: t!.header_media_path!.split("/").pop() } : {}) } }, category, links, blocked: null };
 }
 
 /**
@@ -110,10 +122,10 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
     const digits = toWhatsAppDigits(input.to);
     const contact = toE164(input.to);
     if (!digits || !contact) return { ok: false, status: 400, code: "invalid_number", error: "That isn't a valid WhatsApp number." };
-    if (!input.text && !input.template) return { ok: false, status: 400, code: "empty", error: "Nothing to send." };
+    if (!input.text && !input.template && !input.media) return { ok: false, status: 400, code: "empty", error: "Nothing to send." };
 
     // the three lookups don't depend on each other
-    const needWindow = Boolean(input.text && !input.template);
+    const needWindow = Boolean((input.text || input.media) && !input.template);
     const [optedOut, lastIn, senderRes] = await Promise.all([
         input.prechecked ? Promise.resolve(false) : isPhoneOptedOut(input.workspaceId, contact),
         needWindow && !input.prechecked ? lastInboundAt(input.workspaceId, contact) : Promise.resolve(null),
@@ -143,12 +155,21 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
         const values = (input.template.bodyParams ?? []).map((t) => String(t ?? ""));
         const info: TemplateInfo = sender.connection
             ? await templateInfo(sender.connection.id, input.template.name, input.template.language || "en", Boolean(input.campaignId))
-            : { shape: null, media: null, category: null, blocked: null };
+            : { shape: null, media: null, category: null, blocked: null, links: {} };
         if (info.blocked) return { ok: false, status: 409, code: "template_unsupported", error: info.blocked };
         marketing = info.category === "MARKETING";
         let components: Record<string, unknown>[];
         if (info.shape) {
-            const built = sendComponents(info.shape, values, info.media);
+            let tokens: Record<number, string> = {};
+            if (Object.keys(info.links).length) {
+                try {
+                    tokens = await createLinks({ workspaceId: input.workspaceId, contact, leadId: input.leadId, campaignId: input.campaignId, campaignLeadId: input.campaignLeadId, stepOrder: typeof input.meta?.step_order === "number" ? input.meta.step_order : null }, info.links);
+                } catch (e: any) {
+                    console.error("[whatsapp/send] click link:", redactSecrets(e?.message));
+                    return { ok: false, status: 503, code: "not_configured", error: "The link that counts clicks couldn't be saved, so nothing was sent." };
+                }
+            }
+            const built = sendComponents(info.shape, values, info.media, tokens);
             if ("missing" in built) return { ok: false, status: 400, code: "template_unsupported", error: `${input.template.name} needs ${built.missing}.` };
             components = built.components;
         } else {
@@ -163,6 +184,17 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
             name: input.template.name,
             language: { code: input.template.language || "en" },
             ...(components.length ? { components } : {}),
+        };
+    } else if (input.media) {
+        const m = input.media;
+        const link = await storage.signedUrl(CHAT_BUCKET, m.path, 3600).catch(() => null);
+        if (!link) return { ok: false, status: 404, code: "empty", error: "That file didn't arrive. Attach it again." };
+        payload.type = m.kind;
+        payload[m.kind] = {
+            link,
+            // Meta takes no caption on audio, and a file name only on documents
+            ...(m.caption && m.kind !== "audio" ? { caption: m.caption.slice(0, 1024) } : {}),
+            ...(m.kind === "document" && m.filename ? { filename: m.filename.slice(0, 240) } : {}),
         };
     } else {
         payload.type = "text";
@@ -213,11 +245,11 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
         contact,
         contact_name: input.contactName ?? null,
         sender: sender.displayPhoneNumber || sender.phoneNumberId,
-        body: input.template ? `[template ${input.template.name}] ${(input.template.bodyParams ?? []).join(" | ")}` : input.text,
+        body: input.template ? `[template ${input.template.name}] ${(input.template.bodyParams ?? []).join(" | ")}` : input.media ? input.media.caption || input.media.filename || `Sent ${input.media.kind}` : input.text,
         thread_id: contact,
         provider_message_id: wamid,
         error,
-        message_type: input.template ? "template" : "text",
+        message_type: input.template ? "template" : (input.media?.kind ?? "text"),
         connection_id: sender.connection?.id ?? null,
         fallback_used: sender.isFallback,
         meta: {
@@ -225,6 +257,7 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
             phone_number_id: sender.phoneNumberId,
             ...(input.template ? { route } : {}),
             ...(input.template ? { template: input.template.name } : {}),
+            ...(input.media ? { media_path: input.media.path, media_mime: input.media.mime, media_filename: input.media.filename ?? null, ...(input.media.caption ? { caption: input.media.caption } : {}) } : {}),
             ...(error ? { error_code: metaCode, failure_category: describeFailure(metaCode, error).category } : {}),
         },
     };

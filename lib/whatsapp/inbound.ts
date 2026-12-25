@@ -122,7 +122,8 @@ export function parseInboundWhatsAppMessage(
     rawType === "document" ||
     rawType === "image" ||
     rawType === "audio" ||
-    rawType === "video"
+    rawType === "video" ||
+    rawType === "sticker"
   ) {
     const mediaObj = msg[rawType] as Record<string, unknown> | undefined;
     mediaId = mediaObj?.id ? String(mediaObj.id) : null;
@@ -132,6 +133,14 @@ export function parseInboundWhatsAppMessage(
     bodyText =
       caption ||
       (mediaFilename ? `Sent ${rawType}: ${mediaFilename}` : `Sent ${rawType} attachment`);
+  } else if (rawType === "location") {
+    const loc = msg.location as Record<string, unknown> | undefined;
+    const place = [loc?.name, loc?.address].filter(Boolean).join(", ");
+    bodyText = `Shared a location${place ? `: ${place}` : ""}${loc?.latitude != null && loc?.longitude != null ? ` (${loc.latitude}, ${loc.longitude})` : ""}`;
+  } else if (rawType === "contacts") {
+    const list = Array.isArray(msg.contacts) ? (msg.contacts as Record<string, any>[]) : [];
+    const cards = list.map((c) => [c?.name?.formatted_name, c?.phones?.[0]?.phone].filter(Boolean).join(" ")).filter(Boolean);
+    bodyText = `Shared a contact${cards.length ? `: ${cards.join("; ")}` : ""}`;
   } else {
     bodyText = `[${rawType} message]`;
   }

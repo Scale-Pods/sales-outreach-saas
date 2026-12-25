@@ -247,7 +247,7 @@ export function MediaDrop({ format, media, busy, onFile, onClear }: { format: Me
 /* ───────────── button rows ───────────── */
 
 /** A button as the editor holds it: `column` is the lead data filling its variable, `country` the dial code shown. */
-export type EditorButton = TemplateButton & { column?: string; country?: string };
+export type EditorButton = TemplateButton & { column?: string; country?: string; /** count who clicks this website button */ count?: boolean };
 
 export const ACTION_LABELS: Record<Exclude<TemplateButton["type"], "QUICK_REPLY">, string> = {
     URL: "Visit website",
@@ -341,7 +341,7 @@ export function ButtonRow({
                             <Select
                                 value={dynamic ? "dynamic" : "static"}
                                 aria-label="URL type"
-                                onChange={(e) => onChange({ ...b, url: e.target.value === "dynamic" ? `${b.url.replace(/\{\{[^{}]*\}\}/g, "")}{{1}}` : b.url.replace(/\{\{[^{}]*\}\}/g, ""), sample: undefined, column: undefined })}
+                                onChange={(e) => onChange({ ...b, url: e.target.value === "dynamic" ? `${b.url.replace(/\{\{[^{}]*\}\}/g, "")}{{1}}` : b.url.replace(/\{\{[^{}]*\}\}/g, ""), sample: undefined, column: undefined, count: false })}
                                 options={[
                                     { value: "static", label: "Static" },
                                     { value: "dynamic", label: "Dynamic" },
@@ -362,6 +362,15 @@ export function ButtonRow({
                                 {dynamic && <span className="shrink-0 font-mono text-[12px] text-fg-3">{"{{1}}"}</span>}
                             </div>
                         </Cell>
+                        {!dynamic && (
+                            <label className="flex w-full items-start gap-2 text-[12px] text-fg-2">
+                                <input type="checkbox" className="mt-[3px]" checked={Boolean(b.count)} onChange={(e) => onChange({ ...b, count: e.target.checked })} />
+                                <span>
+                                    Count who clicks
+                                    <span className="block text-fg-3">You see who opened it and can follow up with them. The button goes through this app for a moment, then to your page.</span>
+                                </span>
+                            </label>
+                        )}
                         {dynamic && (
                             <>
                                 <Cell label="Sample link (the whole address)" className="w-full sm:min-w-[260px] sm:flex-[2]">

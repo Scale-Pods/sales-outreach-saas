@@ -9,12 +9,15 @@ import { openDraftCounts, openDrafts } from "@/lib/whatsapp/ai-drafts";
 import { aiMode } from "@/lib/whatsapp/ai-reply";
 import { readableBody } from "@/lib/whatsapp/chat";
 import { templateTexts } from "@/lib/whatsapp/template-texts";
+import { chatMetas, notesFor } from "@/lib/whatsapp/inbox";
+import { optInsFor } from "@/lib/whatsapp/opt-in";
 
 /**
  * WhatsApp conversations, one per contact.
  *   GET ?q=            → the latest conversations (who, last message, whether the 24-hour reply window is open)
  *   GET ?contact=+91…  → one conversation's messages, oldest first, plus the lead, window and opt-out state,
- *                        whether the AI or a person is handling it, AI replies waiting for approval and counts
+ *                        whether the AI or a person is handling it, AI replies waiting for approval and counts,
+ *                        who it's assigned to, the team's notes, their agreement to messages and files
  */
 export const dynamic = "force-dynamic";
 
@@ -34,6 +37,19 @@ type Row = {
 };
 const COLS = "id,direction,status,contact,contact_name,body,sent_at,lead_id,campaign_id,message_type,error,meta";
 
+const FILE_TYPES = new Set(["image", "video", "audio", "document", "sticker"]);
+/** What a message's file is called when it came without words of its own. */
+const NO_CAPTION = /^Sent (image|video|audio|document|sticker)(: .*| attachment)?$/;
+
+/** A message's file, and the words that came with it. */
+function fileOf(r: Row) {
+    const type = String(r.message_type || "");
+    if (!FILE_TYPES.has(type) || !(r.meta?.media_id || r.meta?.media_path)) return {};
+    const name = typeof r.meta?.media_filename === "string" ? r.meta.media_filename : null;
+    const caption = r.direction === "outbound" ? (typeof r.meta?.caption === "string" ? r.meta.caption : "") : NO_CAPTION.test(r.body || "") ? "" : (r.body ?? "");
+    return { body: caption, file: { kind: type === "sticker" ? "image" : type, url: `/api/whatsapp/media/${r.id}`, name } };
+}
+
 export const GET = handle(async (req) => {
     const s = await requireWhatsAppAccess();
     const sp = new URL(req.url).searchParams;
@@ -43,7 +59,7 @@ export const GET = handle(async (req) => {
     if (contactParam) {
         const contact = toE164(contactParam);
         if (!contact) throw new HttpError(400, "That isn't a valid WhatsApp number.");
-        const [rows, blocked, lead, hold, drafts, mode, counts] = await Promise.all([
+        const [rows, blocked, lead, hold, drafts, mode, counts, metas, notes, optIns, clicks] = await Promise.all([
             db.get<Row[]>(`${base}&contact=${eq(contact)}&select=${COLS}&order=sent_at.desc&limit=300`),
             db.get<{ id: string }[]>(`global_blocklist?workspace_id=${eq(s.workspaceId)}&type=eq.phone&value=${eq(contact)}&resubscribed_at=is.null&select=id&limit=1`),
             db.get<any[]>(`leads?workspace_id=${eq(s.workspaceId)}&phone_e164=${eq(contact)}&select=*&limit=1`),
@@ -54,6 +70,10 @@ export const GET = handle(async (req) => {
                 db.count(`${base}&contact=${eq(contact)}&direction=eq.inbound`).catch(() => 0),
                 db.count(`${base}&contact=${eq(contact)}&direction=eq.outbound`).catch(() => 0),
             ]),
+            chatMetas(s.workspaceId, [contact]),
+            notesFor(s.workspaceId, contact),
+            optInsFor(s.workspaceId, [contact]).catch(() => null),
+            db.get<{ last_clicked_at: string }[]>(`whatsapp_links?workspace_id=${eq(s.workspaceId)}&contact=${eq(contact)}&clicks=gt.0&select=last_clicked_at&order=last_clicked_at.desc&limit=1`).catch(() => [] as { last_clicked_at: string }[]),
         ]);
         const lastIn = rows.find((r) => r.direction === "inbound")?.sent_at ?? null;
         const texts = await templateTexts(s.workspaceId, rows.map((r) => r.body));
@@ -67,11 +87,19 @@ export const GET = handle(async (req) => {
             ai: { mode, paused: Boolean(hold) },
             drafts,
             stats: { inbound: counts[0], outbound: counts[1], total: counts[0] + counts[1] },
+            assigned_to: metas.get(contact)?.assigned_to ?? null,
+            assigned_email: metas.get(contact)?.assigned_email ?? null,
+            labels: metas.get(contact)?.labels ?? [],
+            notes,
+            /** null: not kept yet (the database script hasn't run); false: no record */
+            opt_in: optIns === null ? null : (optIns.get(contact) ?? false),
+            clicked_at: clicks[0]?.last_clicked_at ?? null,
             opted_out: blocked.length > 0,
             window: computeWhatsAppWindow(lastIn),
             messages: rows.reverse().map(({ meta, ...r }) => ({
                 ...r,
                 body: readableBody(r.body, texts),
+                ...fileOf({ ...r, meta }),
                 ai: meta?.ai === true,
                 // who sent it: a person (their e-mail), the AI (approved by someone, or on its own), or a campaign
                 by: typeof meta?.sent_by === "string" ? meta.sent_by : typeof meta?.approved_by === "string" ? meta.approved_by : null,
@@ -119,13 +147,16 @@ export const GET = handle(async (req) => {
         else byContact.get(r.contact).unanswered++;
     }
     const list = [...byContact.values()].slice(0, 200);
-    const [holds, drafts] = await Promise.all([activeHolds(s.workspaceId, list.map((c) => c.contact)), openDraftCounts(s.workspaceId)]);
+    const [holds, drafts, metas] = await Promise.all([activeHolds(s.workspaceId, list.map((c) => c.contact)), openDraftCounts(s.workspaceId), chatMetas(s.workspaceId, list.map((c) => c.contact))]);
     const texts = await templateTexts(s.workspaceId, list.map((c) => c.last_body));
     for (const c of list) {
         c.last_body = readableBody(c.last_body, texts);
         c.window_open = computeWhatsAppWindow(c.last_inbound_at).windowOpen;
         c.paused = holds.has(c.contact);
         c.drafts = drafts.get(c.contact) ?? 0;
+        c.assigned_to = metas.get(c.contact)?.assigned_to ?? null;
+        c.assigned_email = metas.get(c.contact)?.assigned_email ?? null;
+        c.labels = metas.get(c.contact)?.labels ?? [];
     }
     return { conversations: list };
 });
