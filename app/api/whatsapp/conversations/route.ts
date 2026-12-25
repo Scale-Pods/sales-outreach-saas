@@ -7,7 +7,8 @@ import { describeFailure } from "@/lib/whatsapp/failures";
 import { activeHold, activeHolds } from "@/lib/whatsapp/holds";
 import { openDraftCounts, openDrafts } from "@/lib/whatsapp/ai-drafts";
 import { aiMode } from "@/lib/whatsapp/ai-reply";
-import { readableBody, templateName } from "@/lib/whatsapp/chat";
+import { readableBody } from "@/lib/whatsapp/chat";
+import { templateTexts } from "@/lib/whatsapp/template-texts";
 
 /**
  * WhatsApp conversations, one per contact.
@@ -32,16 +33,6 @@ type Row = {
     meta: Record<string, unknown> | null;
 };
 const COLS = "id,direction,status,contact,contact_name,body,sent_at,lead_id,campaign_id,message_type,error,meta";
-
-/** The wording of the templates these messages used, so a chat shows what the customer actually read. */
-async function templateTexts(workspaceId: string, bodies: (string | null)[]): Promise<Map<string, string>> {
-    const names = [...new Set(bodies.map(templateName).filter((n): n is string => Boolean(n)))];
-    if (!names.length) return new Map();
-    const rows = await db
-        .get<{ name: string; body_text: string | null }[]>(`whatsapp_templates?workspace_id=${eq(workspaceId)}&name=in.(${names.map((n) => `"${encodeURIComponent(n)}"`).join(",")})&select=name,body_text`)
-        .catch(() => []);
-    return new Map(rows.filter((r) => r.body_text).map((r) => [r.name, r.body_text!]));
-}
 
 export const GET = handle(async (req) => {
     const s = await requireWhatsAppAccess();

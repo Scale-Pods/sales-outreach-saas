@@ -6420,7 +6420,7 @@ export function SupabaseCampaignsView({
                         {camp.name}
                       </div>
                       <div className="text-[11px] text-fg-3 mt-0.5 truncate">
-                        {camp.steps_count || 1} email step{(camp.steps_count || 1) === 1 ? '' : 's'} · {new Date(camp.created_at).toLocaleDateString()}
+                        {camp.steps_count || 1} email step{(camp.steps_count || 1) === 1 ? '' : 's'} · {new Date(camp.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
                       </div>
                     </td>
 

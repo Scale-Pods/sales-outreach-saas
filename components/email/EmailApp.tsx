@@ -719,15 +719,15 @@ function DashboardContent() {
       case 'campaigns':
         return 'Campaigns';
       case 'leads':
-        return 'Master Leads CRM';
+        return 'Leads';
       case 'unibox':
         return 'Unibox';
       case 'crm':
-        return 'Sales CRM Pipeline';
+        return 'Sales CRM';
       case 'reports':
-        return 'Reports & Analytics';
+        return 'Reports';
       case 'agents':
-        return 'AI Agents Hub';
+        return 'AI agents';
       case 'ai-settings':
         return 'AI Copilot & Settings';
       case 'settings':

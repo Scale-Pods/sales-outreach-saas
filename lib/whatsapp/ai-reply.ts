@@ -10,6 +10,8 @@
  * The model runs on the platform's AI keys through lib/email/ai-model-router (monthly AI budget and
  * usage log included). No key or token is ever put in the prompt.
  */
+import { readableBody } from "./chat";
+import { templateTexts } from "./template-texts";
 import { db, eq } from "@/lib/supabase/admin";
 import { runRoutedAgentTurn, type ModelSelectionDecision, type RoutedChatMessage } from "@/lib/email/ai-model-router";
 import { DEFAULT_KB, defaultAiConfig, type AiConfig, type KnowledgeBase, type ReplyTrigger } from "@/lib/saas/channels";
@@ -46,9 +48,12 @@ type HistoryRow = { direction: "inbound" | "outbound"; body: string | null; sent
 
 async function conversation(workspaceId: string, contact: string, limit = 12): Promise<HistoryRow[]> {
     const rows = await db.get<HistoryRow[]>(
-        `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&contact=${eq(contact)}&select=direction,body,sent_at,message_type&order=sent_at.desc&limit=${limit}`,
+        // a message that failed never reached them, so the AI mustn't think they read it
+        `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&contact=${eq(contact)}&status=neq.failed&select=direction,body,sent_at,message_type&order=sent_at.desc&limit=${limit}`,
     );
-    return rows.reverse();
+    // templates are logged as name and values: the AI gets the words the customer read
+    const texts = await templateTexts(workspaceId, rows.map((r) => r.body));
+    return rows.reverse().map((r) => ({ ...r, body: readableBody(r.body, texts) }));
 }
 
 /** The booking link, unless it is still the example one the settings page starts with. */

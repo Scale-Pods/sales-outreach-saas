@@ -11,7 +11,7 @@ import { LEAD_TIME, type CampaignSchedule } from "@/lib/whatsapp/country-hours";
 import { CampaignViewModal } from "@/components/whatsapp/campaign-view";
 import type { RawMetaComponent } from "@/lib/whatsapp/template-components";
 import { confirmDialog } from "@/components/platform/dialogs";
-import { campaignHours, dateState, extraFacts, firstSend, hoursText, stepWhen } from "@/components/whatsapp/schedule-text";
+import { campaignHours, dateState, extraFacts, firstSend, hoursText, stepWhen, zoneText } from "@/components/whatsapp/schedule-text";
 import { momentText, type StepTiming } from "@/lib/whatsapp/timing";
 import { NATURAL } from "@/lib/whatsapp/pacing";
 import { Badge, Button, Callout, Card, EmptyState, Field, Modal, Page, PageHeader, Select, StatRow, fmtDate, toast } from "@/components/saas/ui";
@@ -249,7 +249,7 @@ export function WhatsAppCampaigns() {
                                         {c.status !== "completed" && dateState(c) && <Badge tone={dateState(c)!.startsWith("Ended") ? "amber" : "blue"}>{dateState(c)}</Badge>}
                                     </div>
                                     <p className="mt-0.5 text-[12px] text-fg-3">
-                                        {[`${c.steps.length} step${c.steps.length === 1 ? "" : "s"}`, hoursText(campaignHours(c)), c.schedule?.lead_time ? "each lead's local time" : `${c.timezone} time`, ...extraFacts(c), `created ${fmtDate(c.created_at)}`].join(" · ")}
+                                        {[`${c.steps.length} step${c.steps.length === 1 ? "" : "s"}`, hoursText(campaignHours(c)), c.schedule?.lead_time ? "each lead's local time" : zoneText(c.timezone), ...extraFacts(c), `created ${fmtDate(c.created_at)}`].join(" · ")}
                                     </p>
                                     <p className="mt-1 text-[12px] text-fg-3">{c.steps.map((s, i) => `${i ? ` → ${stepWhen(s, c.timezone).replace(/^[AO]/, (x) => x.toLowerCase())}: ` : ""}${templateTitle(s.whatsapp_template)}`).join("")}</p>
                                 </div>

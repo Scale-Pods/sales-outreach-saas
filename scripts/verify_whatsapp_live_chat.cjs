@@ -6,6 +6,7 @@
  *  D. while a person has the chat (paused), typing keeps working
  *  E. more than 24 hours later the typed message is refused and only a template can go
  *  F. a sent template shows as the words the customer read
+ *  G. the WhatsApp overview and the AI's chat history use those words too, and the AI never sees a failed send
  * Run: node scripts/verify_whatsapp_live_chat.cjs
  */
 require('tsx/cjs');
@@ -24,6 +25,14 @@ const mock = (rel, exports) => {
 };
 mock('lib/whatsapp/auth.ts', { requireWhatsAppAccess: async () => ({ workspaceId: 'ws1', userId: 'u1', email: 'sam@example.com' }) });
 mock('lib/whatsapp/rate-limit.ts', { WA_RATE_LIMITS: { send: {} }, enforceWhatsAppRateLimit: async () => null });
+/** what the AI was last asked */
+let asked;
+mock('lib/email/ai-model-router.ts', {
+  runRoutedAgentTurn: async (input) => {
+    asked = input.messages;
+    return { text: 'Happy to help.', usage: { completion: 3 } };
+  },
+});
 
 let tables;
 let metaFails = false;
@@ -163,6 +172,22 @@ const activeHolds = () => tables.contact_holds.filter((h) => !h.released_at);
   assert.equal(readableBody('[template sales_gone_now] Naveen | -', new Map()), 'Template “gone now”: Naveen');
   assert.equal(readableBody('plain words', new Map()), 'plain words');
   console.log('PASS F: templates read as the customer saw them');
+
+  // G
+  const realApi = require(path.join(root, 'lib/platform/api.ts'));
+  mock('lib/platform/api.ts', { ...realApi, requireRealWorkspace: async () => ({ workspaceId: 'ws1' }) });
+  const overview = require(path.join(root, 'app/api/channels/[channel]/route.ts'));
+  const o = await (await overview.GET(new Request('https://app.test/api/channels/whatsapp?view=overview'), { params: Promise.resolve({ channel: 'whatsapp' }) })).json();
+  assert.ok(o.recent.some((m) => m.body === 'Hi Naveen, a quick note from ScalePods.'), JSON.stringify(o.recent));
+  assert.ok(!o.recent.some((m) => m.body.startsWith('[template')));
+  tables.channel_messages.push({ id: 'failed', workspace_id: 'ws1', channel: 'whatsapp', direction: 'outbound', status: 'failed', contact: CONTACT, body: 'never arrived', sent_at: new Date().toISOString(), message_type: 'text', meta: {} });
+  const { draftWhatsAppReply } = require(path.join(root, 'lib/whatsapp/ai-reply.ts'));
+  const draft = await draftWhatsAppReply('ws1', CONTACT);
+  assert.equal(draft.ok, true, JSON.stringify(draft));
+  const said = asked.map((m) => m.content);
+  assert.ok(said.includes('Hi Naveen, a quick note from ScalePods.'), JSON.stringify(said));
+  assert.ok(!said.includes('never arrived'));
+  console.log('PASS G: the overview and the AI see what the customer read');
   console.log('\nAll live chat checks passed.');
 })().catch((e) => {
   console.error(e);
