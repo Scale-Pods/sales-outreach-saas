@@ -1,3 +1,4 @@
+import { createAdminClient } from '@/lib/email/supabase/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
@@ -90,7 +91,8 @@ export async function POST(
 
     const keptCount = Math.max(0, jobLeadIds.length - removedCount);
 
-    const { data: resolvedJob } = await supabase
+    // With the service key: signed-in users can't change verification jobs themselves (migration 084).
+    const { data: resolvedJob } = await createAdminClient()
       .from('verification_jobs')
       .update({ status: 'resolved' })
       .eq('id', job.id)

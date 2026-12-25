@@ -5,6 +5,7 @@
  */
 import { runRoutedAgentTurn, type RoutedChatMessage } from "@/lib/email/ai-model-router";
 import { loadAiSetup } from "./ai-reply";
+import { DAILY_LIMIT_MESSAGE, refusalOf, takeAiTurn } from "./ai-limits";
 
 export type CopyDraft = { category: string; header?: string; body: string; footer?: string; buttons?: string[] };
 export type CopyVerdict = { verdict: "good" | "improve"; points: string[] };
@@ -39,6 +40,7 @@ export function readVerdict(text: string): CopyVerdict | null {
 }
 
 export async function checkCopy(workspaceId: string, draft: CopyDraft): Promise<CopyVerdict | { error: string }> {
+    if (!(await takeAiTurn(workspaceId, "assist")).ok) return { error: DAILY_LIMIT_MESSAGE };
     const setup = await loadAiSetup(workspaceId);
     const anthropic = setup.config.provider === "anthropic";
     try {
@@ -46,10 +48,13 @@ export async function checkCopy(workspaceId: string, draft: CopyDraft): Promise<
             selection: { provider: anthropic ? "anthropic" : "openai", model: anthropic ? "claude-haiku-5-5" : "gpt-6-luna", fallbackProvider: anthropic ? "openai" : "anthropic", fallbackModel: anthropic ? "gpt-6-luna" : "claude-haiku-5-5", reason: "whatsapp_copy_check", isComplex: false },
             messages: copyPrompt(draft),
             tools: [],
+            maxTokens: 500,
             workspaceId,
             feature: "whatsapp.copy_check",
+            charge: true,
         });
-        if (turn.fallbackReason === "ai_budget_reached") return { error: "The monthly AI budget is used up." };
+        const refused = refusalOf(turn);
+        if (refused) return { error: refused };
         return readVerdict(String(turn.text || "")) ?? { error: "The AI couldn't check it just now. Try again." };
     } catch {
         return { error: "The AI couldn't check it just now. Try again." };

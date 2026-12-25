@@ -4,6 +4,7 @@ import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { draftWhatsAppReply } from "@/lib/whatsapp/ai-reply";
 import { toE164 } from "@/lib/whatsapp/meta";
+import { DAILY_LIMIT_MESSAGE, takeAiTurn } from "@/lib/whatsapp/ai-limits";
 
 /**
  * POST { to } → { text } : an AI reply to the contact's latest WhatsApp message, written with the
@@ -20,6 +21,7 @@ export const POST = handle(async (req) => {
     const parsed = Body.safeParse(await req.json().catch(() => null));
     const contact = parsed.success ? toE164(parsed.data.to) : null;
     if (!contact) throw new HttpError(400, "That isn't a valid WhatsApp number.");
+    if (!(await takeAiTurn(s.workspaceId, "assist")).ok) throw new HttpError(429, DAILY_LIMIT_MESSAGE);
     const res = await draftWhatsAppReply(s.workspaceId, contact);
     if (!res.ok) throw new HttpError(409, res.error);
     return { text: res.text, trigger: res.trigger };

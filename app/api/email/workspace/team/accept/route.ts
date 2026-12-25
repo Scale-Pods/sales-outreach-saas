@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
+import { alertTeamChange } from '@/lib/security/alerts';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
@@ -158,6 +159,8 @@ export async function POST(request: NextRequest) {
       request,
       metadata: { role: assignedRole },
     });
+
+    after(() => alertTeamChange(invite.workspace_id, `${user.email} joined your team as ${assignedRole}`));
 
     const res = NextResponse.json({
       success: true,

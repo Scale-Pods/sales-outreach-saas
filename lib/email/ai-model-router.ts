@@ -1,5 +1,7 @@
 import { recordLlm } from '@/lib/platform/llm-usage';
 import { isWorkspaceOverAiBudget } from './ai-budget';
+import { chargeWorkspaceCredits, creditsForModelCall, isOutOfCredits } from '@/lib/credits/charge';
+import { randomUUID } from 'node:crypto';
 /**
  * Multi-Provider AI Operations Model Router (Slice 25C)
  *
@@ -73,6 +75,8 @@ export interface RoutedTurnResult {
   fallbackUsed: boolean;
   fallbackReason?: string;
   usage: RoutedTokenUsage;
+  /** set when the call was charged to the workspace's credits here */
+  creditsCharged?: number;
 }
 
 export function selectOpsModel(params: {
@@ -506,33 +510,61 @@ async function callOpenAiOnce(params: {
   throw new Error(`OpenAI request failed: ${lastErrorText.slice(0, 220)}`);
 }
 
-/** One model turn on the platform's keys; what it used is recorded in ai_usage_log. */
+/**
+ * One model turn on the platform's keys; what it used is recorded in ai_usage_log.
+ * With `charge`, the workspace's credits are checked first and charged for the tokens used. The copilot
+ * leaves it off because it reserves and settles credits itself.
+ */
 export async function runRoutedAgentTurn(
-  params: Parameters<typeof routeAgentTurn>[0] & { workspaceId?: string; feature?: string }
+  params: Parameters<typeof routeAgentTurn>[0] & { workspaceId?: string; feature?: string; charge?: boolean }
 ): Promise<RoutedTurnResult> {
+  const refused = (text: string, reason: string): RoutedTurnResult => ({
+    text,
+    toolCalls: [],
+    modelUsed: params.selection.model,
+    provider: params.selection.provider,
+    fallbackUsed: true,
+    fallbackReason: reason,
+    usage: { prompt: 0, completion: 0, total: 0 },
+  });
+  if (params.charge && (await isOutOfCredits(params.workspaceId))) {
+    return refused("This workspace has no AI credits left, so I can't answer right now. They refill with your plan each month.", 'ai_credits_exhausted');
+  }
   // Same monthly cap as every other email AI feature: no model call once it's reached.
   if (await isWorkspaceOverAiBudget(params.workspaceId)) {
-    return {
-      text: "This workspace has used its AI budget for this month, so I can't answer right now. It resets on the 1st of next month.",
-      toolCalls: [],
-      modelUsed: params.selection.model,
-      provider: params.selection.provider,
-      fallbackUsed: true,
-      fallbackReason: 'ai_budget_reached',
-      usage: { prompt: 0, completion: 0, total: 0 },
-    };
+    return refused("This workspace has used its AI budget for this month, so I can't answer right now. It resets on the 1st of next month.", 'ai_budget_reached');
   }
   const turn = await routeAgentTurn(params);
   const u = turn.usage;
+  const feature = params.feature ?? 'assistant.chat';
+  const input = turn.provider === 'anthropic' ? u.prompt : Math.max(0, u.prompt - (u.cachedInput || 0));
   await recordLlm({
-    feature: params.feature ?? 'assistant.chat',
+    feature,
     workspaceId: params.workspaceId,
     provider: turn.provider,
     model: turn.modelUsed,
-    input: turn.provider === 'anthropic' ? u.prompt : Math.max(0, u.prompt - (u.cachedInput || 0)),
+    input,
     cached: u.cachedInput,
     output: u.completion,
   });
+  if (params.charge && params.workspaceId) {
+    const { credits, costUsd } = creditsForModelCall(turn.modelUsed, input, u.cachedInput || 0, u.completion);
+    if (credits > 0) {
+      await chargeWorkspaceCredits({
+        workspaceId: params.workspaceId,
+        feature,
+        credits,
+        providerCostUsd: costUsd,
+        model: turn.modelUsed,
+        inputTokens: input + (u.cachedInput || 0),
+        outputTokens: u.completion,
+        idempotencyKey: `llm:${feature}:${randomUUID()}`,
+        // the model has already run: take what is left rather than nothing
+        allowPartial: true,
+      });
+    }
+    turn.creditsCharged = credits;
+  }
   return turn;
 }
 

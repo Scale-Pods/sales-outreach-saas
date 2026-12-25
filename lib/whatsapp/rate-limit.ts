@@ -14,6 +14,7 @@ export type WhatsAppRateLimitPolicy = {
 export const WA_RATE_LIMITS = {
     send: { namespace: "wa:send", limit: 60, windowMs: 60_000 },
     aiDraft: { namespace: "wa:ai_draft", limit: 20, windowMs: 60_000 },
+    aiTest: { namespace: "wa:ai_test", limit: 10, windowMs: 60_000 },
     campaignCreate: { namespace: "wa:campaign_create", limit: 15, windowMs: 60_000 },
     campaignEnrol: { namespace: "wa:campaign_enrol", limit: 10, windowMs: 60_000 },
     templateMutate: { namespace: "wa:template_mutate", limit: 20, windowMs: 60_000 },

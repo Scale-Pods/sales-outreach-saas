@@ -8,6 +8,7 @@
 import { runRoutedAgentTurn, type ModelSelectionDecision, type RoutedChatMessage } from "@/lib/email/ai-model-router";
 import { loadAiSetup, type WhatsAppAiSetup } from "./ai-reply";
 import { knowledgeFor } from "./knowledge";
+import { refusalOf } from "./ai-limits";
 import { fillVariables } from "./template-rules";
 import { AI_EXAMPLE_MAX, AI_VALUE_MAX, OPTIONAL_BLANK, cleanValue, defaultText, fillExample, leadFacts, parseParamWithEmpty, resolveParamValue, type LeadLike } from "./variables";
 
@@ -134,11 +135,11 @@ function systemPrompt(setup: WhatsAppAiSetup, knowledge: string, maxLen: number,
     const tone = controls?.tone?.trim() || setup.config.tone || "friendly and professional";
     return [
         `You write one short personalised line for a WhatsApp sales message sent by ${setup.company}.`,
-        setup.config.persona ? `You write as ${setup.config.persona}.` : "",
+        setup.config.persona ? `You write as ${setup.config.persona.slice(0, 200)}.` : "",
         `Tone: ${tone}. Language: ${setup.config.language || "English"}.`,
         knowledge ? `About ${setup.company} (from its knowledge base):\n${knowledge}` : "",
         setup.guidance ? `How to write: ${setup.guidance}` : "",
-        setup.config.blockedTopics ? `Never mention: ${setup.config.blockedTopics}.` : "",
+        setup.config.blockedTopics ? `Never mention: ${setup.config.blockedTopics.slice(0, 600)}.` : "",
         "Rules:",
         "- Reply with only the text that replaces the placeholder. No quotes, no greeting or sign-off unless the template needs one there.",
         "- One line. No line breaks, bullet points, lists, tabs, markdown or emoji.",
@@ -186,7 +187,7 @@ export async function writeAiValue(input: {
     const user = [
         `Template (your line replaces ${MARK}):\n${marked.slice(0, 1500)}`,
         [head.trim() ? `Your line comes right after: "${head.slice(-60).trim()}"` : "", tail.trim() ? `Right after your line comes: "${tail.slice(0, 60).trim()}"` : ""].filter(Boolean).join("\n"),
-        `What to write: ${input.instruction || (input.example ? "this lead's version of the example" : "a short personalised line that fits this lead")}`,
+        `What to write: ${input.instruction.slice(0, 1000) || (input.example ? "this lead's version of the example" : "a short personalised line that fits this lead")}`,
         input.example
             ? `Example to follow, with this lead's details already in it:\n${input.example.text}\nSay the same thing in the same format. Keep every amount, date, id and name in it exactly as written. Change only the wording, so it reads as written for this lead and fits the template, and don't copy the example word for word.`
             : "",
@@ -209,8 +210,9 @@ export async function writeAiValue(input: {
     let problem: string | null = null;
     try {
         for (let attempt = 0; attempt < 2; attempt++) {
-            const turn = await runRoutedAgentTurn({ selection: model(input.setup), messages, tools: [], workspaceId: input.workspaceId, feature: "whatsapp.variable" });
-            if (turn.fallbackReason === "ai_budget_reached") return { error: "The monthly AI budget is used up, so the AI line couldn't be written." };
+            const turn = await runRoutedAgentTurn({ selection: model(input.setup), messages, tools: [], maxTokens: 250, workspaceId: input.workspaceId, feature: "whatsapp.variable", charge: true });
+            const refused = refusalOf(turn);
+            if (refused) return { error: `The AI line couldn't be written. ${refused}` };
             tokens += turn.usage?.total || (turn.usage?.prompt || 0) + (turn.usage?.completion || 0);
             let text = cleanValue(String(turn.text || ""), maxLen + 50);
             if (text.length > maxLen) text = text.slice(0, maxLen).replace(/\s+\S*$/, "").replace(/[,;:\-–]$/, "");

@@ -1,0 +1,89 @@
+/**
+ * The test chat on the AI replies settings: a person writes as the customer and sees what the AI would
+ * do, with the same rules, prompt and knowledge as a real chat. Nothing is sent, saved or put in the CRM.
+ * It costs credits like a real reply and has its own daily limit (ai-limits.ts).
+ */
+import { classifyInboundReply } from "@/lib/email/reply-classifier";
+import { isOutOfCredits } from "@/lib/credits/charge";
+import { db, eq } from "@/lib/supabase/admin";
+import type { AiConfig } from "@/lib/saas/channels";
+import { composeReply, leadCard, leadCardText, loadAiSetup, planReply, type LeadCard } from "./ai-reply";
+import { NO_CREDITS_MESSAGE } from "./ai-limits";
+import { isOptOutText } from "./inbound";
+import { groupOf } from "./reply-groups";
+
+export type TestTurn = { from: "customer" | "business"; text: string };
+
+export type TestResult =
+    | { ok: false; error: string }
+    | {
+          ok: true;
+          /** what would happen to the customer's last message */
+          outcome: "send" | "approve" | "later" | "handoff" | "stop" | "opted_out" | "quiet";
+          /** in plain words */
+          note: string;
+          reply: string | null;
+          rule: string | null;
+          /** which knowledge the reply was written from, and what the AI was told about the lead */
+          sources: string[];
+          lead: string;
+          credits: number;
+      };
+
+const QUIET: Record<string, string> = {
+    low_information: "No reply: a short “ok” or “thanks” needs no answer.",
+    automated_message: "No reply: this reads like an automatic message.",
+    no_trigger: "No rule fits, so your team answers this one.",
+    action_not_on_whatsapp: "This rule sends nothing on WhatsApp yet, so your team answers.",
+};
+
+async function testLead(workspaceId: string, leadId: string): Promise<LeadCard | null> {
+    const [lead] = await db.get<{ id: string }[]>(`leads?workspace_id=${eq(workspaceId)}&id=${eq(leadId)}&select=id&limit=1`);
+    return lead ? leadCard(workspaceId, "", lead.id) : null;
+}
+
+export async function runTestChat(input: { workspaceId: string; transcript: TestTurn[]; leadId?: string | null; config?: Partial<AiConfig> }): Promise<TestResult> {
+    const { workspaceId, transcript } = input;
+    const last = transcript[transcript.length - 1];
+    if (!last || last.from !== "customer") return { ok: false, error: "Write a message as the customer first." };
+    if (await isOutOfCredits(workspaceId)) return { ok: false, error: NO_CREDITS_MESSAGE };
+    const saved = await loadAiSetup(workspaceId);
+    // what's on screen, saved or not; knowledge is the saved one
+    const setup = { ...saved, config: { ...saved.config, ...(input.config ?? {}) } };
+    const { config } = setup;
+    const lead = input.leadId ? await testLead(workspaceId, input.leadId) : { firstName: "", text: leadCardText(null) };
+    if (!lead) return { ok: false, error: "That lead isn't in this workspace any more." };
+    const done = (outcome: Extract<TestResult, { ok: true }>["outcome"], note: string, rule: string | null = null) =>
+        ({ ok: true, outcome, note, reply: null, rule, sources: [], lead: lead.text, credits: 0 }) as TestResult;
+
+    if (isOptOutText(last.text)) return done("opted_out", "They're opted out: they get one confirmation and no more messages.");
+    const before = [...transcript.slice(0, -1)].reverse().find((t) => t.from === "business")?.text ?? null;
+    const triage = await classifyInboundReply({ workspaceId, inboundBody: last.text, lastOutboundTouch: before }).catch(() => null);
+    const sort = triage
+        ? { triage, sorted: { group: groupOf({ intent: triage.crm_intent, autoProb: triage.is_auto_reply_prob, text: last.text, seconds: null }), intent: triage.crm_intent, confidence: triage.confidence, urgency: triage.urgency_score, model: triage.classifier_model } }
+        : null;
+    const plan = await planReply(config, last.text, { workspaceId, sort });
+    if (plan.kind === "handoff") return done("handoff", "The AI stops here and your team takes over for 7 days.", plan.trigger);
+    if (plan.kind === "stop") return done("stop", "The AI stops all messages to this person.", plan.trigger);
+    if (plan.kind === "quiet") return done("quiet", QUIET[plan.reason], plan.trigger ?? null);
+
+    const { trigger, asDraft } = plan;
+    const earlier = transcript.filter((t) => t.from === "business").length;
+    const cap = Math.max(0, config.maxAutoReplies || 0);
+    if (!asDraft && earlier >= cap) return done("handoff", `The AI has replied ${earlier} times, your limit per person per day, so your team takes over.`, trigger.name);
+
+    const history = transcript.map((t) => ({ direction: t.from === "customer" ? ("inbound" as const) : ("outbound" as const), body: t.text }));
+    const out = await composeReply({ workspaceId, setup, history, trigger, lead, feature: "whatsapp.test_chat" });
+    if (!out.ok) return out;
+    const delay = Math.max(0, trigger.delayMinutes || 0);
+    const outcome = asDraft ? "approve" : delay > 0 ? "later" : "send";
+    const note =
+        outcome === "approve"
+            ? "This reply would wait for you to check and send it."
+            : outcome === "later"
+              ? `The AI would send this after ${delay} minutes.`
+              : config.businessHoursOnly
+                ? "The AI would send this by itself in office hours; outside them it waits for you."
+                : "The AI would send this by itself.";
+    return { ok: true, outcome, note, reply: out.text, rule: trigger.name, sources: out.sources, lead: lead.text, credits: out.credits };
+}

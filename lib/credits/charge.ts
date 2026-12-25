@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getModelPricing } from '@/lib/ai/core/pricing';
 import { creditsForProviderCost, monthlyCreditsForPlan } from './pricing';
+import { isMissingFunction, topUpUnpaidPlan } from '@/lib/email/billing/plan-credits';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const AVAIL_CACHE_MS = 30_000;
@@ -142,21 +143,26 @@ export function __resetCreditCache() {
 }
 
 /**
- * Sets the workspace's monthly credit allowance from its plan (set_workspace_ai_allowance, migration 056).
- * On an upgrade the extra credits are added once per month; a downgrade keeps the current balance.
+ * Records the plan's monthly credit allowance after a plan change. Credits themselves arrive with the payment
+ * (lib/email/billing/plan-credits.ts); a plan that isn't paid by a subscription is topped up here.
  * Never throws: plan changes must not fail because of the credit pool.
  */
 export async function syncWorkspaceAiCreditAllowance(workspaceId: string, planSlug: string, admin?: Admin): Promise<void> {
   if (!workspaceId || !UUID.test(workspaceId)) return;
-  const allowance = monthlyCreditsForPlan(planSlug);
+  const slug = planSlug || 'free';
+  const args = { p_workspace_id: workspaceId, p_allowance: monthlyCreditsForPlan(slug), p_plan_key: slug };
   try {
     const client = admin || createAdminClient();
-    const { error } = await client.rpc('set_workspace_ai_allowance', {
-      p_workspace_id: workspaceId,
-      p_allowance: allowance,
-      p_plan_key: planSlug || 'free',
-    });
-    if (error) console.warn('[credits] allowance not synced:', String(error.message).slice(0, 160));
+    const { error } = await client.rpc('set_workspace_ai_plan_allowance', args);
+    if (error && isMissingFunction(error)) {
+      // Before migration 085: the 056 function, as before.
+      const old = await client.rpc('set_workspace_ai_allowance', args);
+      if (old.error) console.warn('[credits] allowance not synced:', String(old.error.message).slice(0, 160));
+    } else if (error) {
+      console.warn('[credits] allowance not synced:', String(error.message).slice(0, 160));
+    } else {
+      await topUpUnpaidPlan(workspaceId, slug, client);
+    }
     availCache.delete(workspaceId);
   } catch (e: any) {
     console.warn('[credits] allowance sync error:', String(e?.message || e).slice(0, 160));

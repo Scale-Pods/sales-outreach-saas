@@ -15,6 +15,7 @@ import { isAiParam, resolveParamValue } from "./variables";
 import { deadNumbers, noNumberLeft } from "./dead-numbers";
 import { nextPhoneToTry, orderedLeadPhones, shouldTryNextPhone, type AlternatePhone } from "./multi-phone";
 import { stepValuesForLead } from "./ai-variables";
+import { takeAiTurn } from "./ai-limits";
 import { loadAiSetup } from "./ai-reply";
 import { applyCampaignAi, loadCampaignAi } from "./campaign-ai";
 import { loadCampaignSchedule } from "./campaign-schedule";
@@ -404,6 +405,19 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
             const stepParams = step.whatsapp_params ?? [];
             let bodyParams: string[];
             if (stepParams.some(isAiParam)) {
+                // a send that keeps failing must not keep paying for new lines (ai-limits.ts)
+                const tries = await takeAiTurn(campaign.workspace_id, "lineTries", `${en.id}:${step.step_order}`);
+                const room = tries.ok ? await takeAiTurn(campaign.workspace_id, "lines") : tries;
+                if (!room.ok) {
+                    await updateEnrolment(`id=${eq(en.id)}`, {
+                        status: en.status,
+                        next_send_at: new Date(Date.now() + 6 * 3600_000).toISOString(),
+                        last_error: tries.ok ? "Today's limit of AI-written lines is used up. It goes on tomorrow." : "The AI line was tried several times for this person today. It tries again later.",
+                        updated_at: now,
+                    });
+                    result.retrying = (result.retrying ?? 0) + 1;
+                    continue;
+                }
                 const vals = await stepValuesForLead({ workspaceId: campaign.workspace_id, lead, params: stepParams, templateBody: bodies.get(`${step.whatsapp_template}|${step.whatsapp_language || "en"}`) ?? null, setup: aiSetup });
                 if (!vals.ok && vals.skip) {
                     // the lead lacks something the message needs: waiting won't bring it
@@ -492,6 +506,8 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                 // the number needs attention: put it back and try again in an hour
                 await updateEnrolment(claimedRow, { status: en.status, next_send_at: new Date(Date.now() + 3600_000).toISOString(), failure_category: "account", last_error: res.error, updated_at: now });
                 result.held++;
+                // with AI lines, trying the next lead next minute would pay for another line each time
+                if (needsAi) await db.update(`campaign_leads?id=in.(${due.map((d) => encodeURIComponent(d.id)).join(",")})&status=in.(pending,sent)`, { next_send_at: new Date(Date.now() + 3600_000).toISOString() }).catch(() => undefined);
                 break;
             } else if (res.code === "template_unsupported") {
                 // the template itself, so every lead would fail: keep this lead's place and pause the campaign

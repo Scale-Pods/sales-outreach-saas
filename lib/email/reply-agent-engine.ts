@@ -1776,6 +1776,7 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
         .from('campaign_leads')
         .select('status, leads(email)')
         .eq('id', draft.campaign_lead_id)
+        .eq('workspace_id', draft.workspace_id)
         .maybeSingle();
 
       if (clRow?.status === 'unsubscribed' || clRow?.status === 'bounced') {
@@ -1818,6 +1819,7 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
             .from('workspace_agents')
             .select('*')
             .eq('id', draft.agent_id)
+            .eq('workspace_id', draft.workspace_id)
             .maybeSingle()
         : Promise.resolve({ data: null }),
       draft.campaign_lead_id
@@ -1825,6 +1827,7 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
             .from('campaign_leads')
             .select('id, campaign_id, lead_id, status, crm_status, leads(id, email)')
             .eq('id', draft.campaign_lead_id)
+            .eq('workspace_id', draft.workspace_id)
             .maybeSingle()
         : Promise.resolve({ data: null }),
     ]);

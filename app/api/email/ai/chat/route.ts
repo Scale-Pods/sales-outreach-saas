@@ -1,3 +1,4 @@
+import { inWorkspaceFolder } from '@/lib/email/storage-paths';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
@@ -135,7 +136,7 @@ export async function POST(request: NextRequest) {
         for (const u of upRows as any[]) {
           attachmentKinds.push({ kind: u.kind });
           let signedUrl: string | null = null;
-          if (u.kind === 'image') {
+          if (u.kind === 'image' && inWorkspaceFolder(workspace.id, u.storage_path)) {
             try {
               const { data: sData } = await admin.storage
                 .from('ai-agent-uploads')

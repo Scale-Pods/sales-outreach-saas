@@ -10,6 +10,7 @@ import {
   isPaidPlanSlug,
 } from '@/lib/email/billing/plans';
 import { syncWorkspaceQuotasRow } from '@/lib/email/billing/quotas';
+import { grantPaidCycle } from '@/lib/email/billing/plan-credits';
 import { enforceBillingRateLimit, isWorkspaceOwner } from '@/lib/email/billing/security';
 import { readBoundedJson } from '@/lib/email/security';
 import { extractSafePaymentMetadata, upsertWorkspaceInvoice } from '@/lib/email/billing/invoices';
@@ -114,6 +115,14 @@ export async function POST(request: NextRequest) {
     }
 
     const rzpSubStatus = String(fetched?.status || '').toLowerCase();
+    // A saved payment id and signature stay valid for ever, so they must not switch a plan back on after
+    // its subscription was cancelled, replaced, finished or halted.
+    if (['cancelled', 'completed', 'expired', 'halted', 'paused'].includes(rzpSubStatus)) {
+      return NextResponse.json(
+        { success: false, code: 'SUBSCRIPTION_NOT_ACTIVE', error: 'This subscription is no longer active. No plan changes were applied.' },
+        { status: 400 }
+      );
+    }
     const rzpPayStatus = String(payEntity?.status || '').toLowerCase();
     const isSubEntitled = rzpSubStatus === 'active' || rzpSubStatus === 'authenticated';
     const isPayHealthy = rzpPayStatus === 'captured' || rzpPayStatus === 'authorized';
@@ -179,6 +188,17 @@ export async function POST(request: NextRequest) {
       );
 
     await syncWorkspaceQuotasRow(workspace.id, derivedPlanSlug);
+
+    // Credits arrive with a charged period. If Razorpay hasn't charged it yet, the webhook adds them.
+    if (nextStatus === 'active' && Number(fetched?.paid_count || 0) > 0 && fetched?.current_start) {
+      await grantPaidCycle({
+        workspaceId: workspace.id,
+        planSlug: derivedPlanSlug,
+        subscriptionId: targetSubId,
+        periodStart: new Date(Number(fetched.current_start) * 1000),
+        periodEnd: fetched?.current_end ? new Date(Number(fetched.current_end) * 1000) : null,
+      }).catch((e) => console.error('[razorpay/verify-subscription] credits:', e?.message || e));
+    }
 
     if (oldSubIdToReplace) {
       await finalizeReplacedSubscription({

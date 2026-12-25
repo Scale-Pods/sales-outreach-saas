@@ -1,3 +1,4 @@
+import { inWorkspaceFolder } from '@/lib/email/storage-paths';
 import { NextRequest, NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { getSessionUser } from '@/lib/email/supabase/server';
@@ -57,7 +58,7 @@ export async function POST(
     if (!parsed.ok) return parsed.response;
 
     const attachments = (parsed.data.attachments || []).filter((att) =>
-      att.storage_path.startsWith(`${workspace.id}/${ticketId}/`)
+      inWorkspaceFolder(workspace.id, att.storage_path, ticketId)
     );
     const bodyText = (parsed.data.body || '').trim();
     if (!bodyText && attachments.length === 0) {
