@@ -9,7 +9,10 @@ import { Clock, ExternalLink, Info, Layers, MessageSquare, Users } from "lucide-
 import { Badge, Button, Callout, EmptyState, Modal, Select, cx, fmtDate } from "@/components/saas/ui";
 import { WaPreview } from "@/components/whatsapp/wa-preview";
 import { buildPreviewFromTemplate, parseTemplateComponents, type RawMetaComponent } from "@/lib/whatsapp/template-components";
-import type { DeliveryFunnel } from "@/lib/whatsapp/funnel";
+import type { DeliveryFunnel, VersionResult } from "@/lib/whatsapp/funnel";
+import { SEND_IF, isSendIf, versionB } from "@/lib/whatsapp/step-options";
+import { SEGMENTS, type Segment } from "@/lib/whatsapp/segments";
+import { toast } from "@/components/saas/ui";
 import { parseParam, OPTIONAL_BLANK } from "@/lib/whatsapp/variables";
 import { rowSlots } from "@/lib/whatsapp/meta-template";
 
@@ -33,6 +36,8 @@ export type ViewCampaign = {
         whatsapp_template: string;
         whatsapp_language: string;
         whatsapp_params: string[];
+        variants?: unknown;
+        whatsapp_send_if?: string | null;
     } & StepTiming)[];
     counts: {
         total: number;
@@ -138,12 +143,18 @@ export function CampaignViewModal({
     sendingNumber,
     onClose,
     onPauseAndEdit,
+    onChanged,
+    onFollowUp,
 }: {
     campaign: ViewCampaign;
     templates: ViewTemplate[];
     sendingNumber?: string | null;
     onClose: () => void;
     onPauseAndEdit?: () => void;
+    /** a step's A/B test was ended */
+    onChanged?: () => void;
+    /** a follow-up list was made: start a campaign with it */
+    onFollowUp?: (listId: string) => void;
 }) {
     const [tab, setTab] = useState<"steps" | "leads">("steps");
     const [statusFilter, setStatusFilter] = useState("all");
@@ -154,6 +165,39 @@ export function CampaignViewModal({
     const [leadError, setLeadError] = useState<string | null>(null);
     const [funnel, setFunnel] = useState<DeliveryFunnel | null>(null);
     const [loadingFunnel, setLoadingFunnel] = useState(true);
+    const [versions, setVersions] = useState<VersionResult[]>([]);
+    const [clicked, setClicked] = useState(0);
+    const [working, setWorking] = useState<string | null>(null);
+
+    const post = async (url: string, method: string, body: unknown) => {
+        const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
+        return json;
+    };
+    const keep = async (step_order: number, version: "a" | "b") => {
+        setWorking(`keep${step_order}${version}`);
+        try {
+            await post(`/api/whatsapp/campaigns/${campaign.id}`, "PATCH", { keep: { step_order, version } });
+            toast(`Version ${version.toUpperCase()} is now used for everyone`);
+            onChanged?.();
+        } catch (e: any) {
+            toast("Couldn't change the step", { description: e.message, tone: "error" });
+            setWorking(null);
+        }
+    };
+    const followUp = async (segment: Segment) => {
+        setWorking(segment);
+        try {
+            const out = await post(`/api/whatsapp/campaigns/${campaign.id}/segment`, "POST", { segment });
+            toast(`${out.count} ${out.count === 1 ? "person" : "people"} saved as a list`, { description: out.name });
+            onFollowUp?.(out.list_id);
+        } catch (e: any) {
+            toast("Couldn't make the list", { description: e.message, tone: "error" });
+        } finally {
+            setWorking(null);
+        }
+    };
 
     useEffect(() => {
         let active = true;
@@ -163,6 +207,8 @@ export function CampaignViewModal({
             .then((json) => {
                 if (!active) return;
                 setFunnel(json?.funnel ?? json ?? null);
+                setVersions(Array.isArray(json?.versions) ? json.versions : []);
+                setClicked(Number(json?.clicked) || 0);
             })
             .catch(() => {
                 if (active) setFunnel(null);
@@ -333,7 +379,26 @@ export function CampaignViewModal({
                     ) : (
                         <p className="text-[12px] text-fg-3">No sent messages yet. Delivery metrics appear once this campaign starts sending.</p>
                     )}
+                    {clicked > 0 && (
+                        <p className="text-[12px] text-fg-2">
+                            {clicked} {clicked === 1 ? "person" : "people"} clicked a button link.
+                        </p>
+                    )}
                 </div>
+
+                {funnel && funnel.sent > 0 && onFollowUp && (
+                    <div className="glass-inset rounded-xl p-3.5">
+                        <p className="text-[13px] font-semibold text-fg">Follow up with some of them</p>
+                        <p className="mt-0.5 text-[12px] text-fg-3">Saves them as a lead list and opens a new campaign for it. People who replied or opted out are left out.</p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                            {(Object.keys(SEGMENTS) as Segment[]).map((k) => (
+                                <Button key={k} size="sm" variant="secondary" loading={working === k} disabled={!!working} onClick={() => followUp(k)}>
+                                    {SEGMENTS[k].label}
+                                </Button>
+                            ))}
+                        </div>
+                    </div>
+                )}
 
                 <div className="inline-flex rounded-lg border p-0.5" style={{ borderColor: "var(--line)", background: "rgba(255,255,255,0.02)" }}>
                     <button
@@ -374,6 +439,8 @@ export function CampaignViewModal({
                                 return p || parsed.samples[idx] || `{{${idx + 1}}}`;
                             });
                             const previewProps = buildPreviewFromTemplate(parsed, previewValues);
+                            const second = versionB(s.variants);
+                            const results = versions.filter((v) => v.step_order === s.step_order);
                             return (
                                 <div key={s.step_order} className="glass-inset grid gap-4 rounded-xl p-3.5 md:grid-cols-[minmax(0,1fr)_320px]">
                                     <div className="min-w-0 space-y-2.5">
@@ -391,6 +458,29 @@ export function CampaignViewModal({
                                         <p className="truncate font-mono text-[12px] text-fg-2">
                                             {s.whatsapp_template} ({s.whatsapp_language || "en"})
                                         </p>
+                                        {s.step_order > 1 && isSendIf(s.whatsapp_send_if) && <p className="text-[12px] text-fg-2">Goes to: {SEND_IF[s.whatsapp_send_if].toLowerCase()}</p>}
+                                        {second && (
+                                            <div className="space-y-1.5 rounded-lg border p-2.5" style={{ borderColor: "var(--line)" }}>
+                                                <p className="text-[12px] text-fg-2">
+                                                    Testing two messages: <span className="font-mono">{s.whatsapp_template}</span> (A) and <span className="font-mono">{second.template}</span> (B), about half each.
+                                                </p>
+                                                {(["a", "b"] as const).map((v) => {
+                                                    const r = results.find((x) => x.version === v);
+                                                    return (
+                                                        <div key={v} className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-fg-3">
+                                                            <span className="tabular-nums">
+                                                                {v.toUpperCase()}: {r ? `${r.sent} sent, ${r.read} read, ${r.replied} replied${r.clicked ? `, ${r.clicked} clicked` : ""}` : "nothing sent yet"}
+                                                            </span>
+                                                            {onChanged && campaign.status !== "completed" && (
+                                                                <Button size="sm" variant="ghost" loading={working === `keep${s.step_order}${v}`} disabled={!!working} onClick={() => keep(s.step_order, v)}>
+                                                                    Use {v.toUpperCase()} for everyone
+                                                                </Button>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
                                         {s.whatsapp_params?.length > 0 ? (
                                             <div className="space-y-1.5 pt-1">
                                                 <p className="text-[11px] font-semibold uppercase tracking-wider text-fg-3">Variable mapping</p>

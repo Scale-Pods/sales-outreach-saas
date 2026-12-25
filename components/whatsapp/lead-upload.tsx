@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, ClipboardPaste, Download, FileSpreadsheet, Link2, Loader2, UploadCloud, X } from "lucide-react";
-import { Badge, Button, Callout, Field, Input, Select, Tabs, Textarea, cx } from "@/components/saas/ui";
+import { Badge, Button, Callout, Field, Input, Select, Tabs, Textarea, cx, toast } from "@/components/saas/ui";
 import { parseLeadImportFile } from "@/lib/email/lead-importer";
 import { MAX_IMPORT_FILE_BYTES } from "@/lib/email/file-validator";
 import { escapeCsvCell } from "@/lib/email/csv-cell";
 import { LeadMappingEditor } from "@/components/whatsapp/lead-mapping";
+import { ConsentFields } from "@/components/whatsapp/chat-extras";
 import { buildLeadRows, customColumns, guessMapping, leadsToSave, tableFromPaste, type LeadMapping, type LeadRowStatus } from "@/lib/leads/lead-rows";
 import { MAX_PASTE_CHARS, WHATSAPP_IMPORT_LIMITS, tooManyColumns, tooManyRows } from "@/lib/leads/limits";
 import { countryOfTimezone, countryOptions, guessCountry, prettyPhone } from "@/lib/leads/phone";
@@ -83,6 +84,9 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
     const [over, setOver] = useState(false);
     const [pasted, setPasted] = useState("");
     const [link, setLink] = useState("");
+    // how these people agreed to get messages; left empty, nothing is recorded
+    const [consent, setConsent] = useState("");
+    const [consentNote, setConsentNote] = useState("");
     const fileInput = useRef<HTMLInputElement>(null);
     const review = useRef<HTMLDivElement>(null);
     const countries = useMemo(() => {
@@ -200,6 +204,17 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
             const labels = Object.fromEntries(Object.entries(result.keys).map(([h, key]) => [key, (names[h] || h).replace(/[<>]/g, "").trim().slice(0, 40)]).filter(([key, label]) => label && label !== key));
             if (Object.keys(labels).length) {
                 await fetch("/api/whatsapp/lead-fields", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ labels }) }).catch(() => undefined);
+            }
+            if (consent) {
+                const all = [...new Set(ids)];
+                for (let i = 0; i < all.length; i += 5000) {
+                    const res = await fetch("/api/whatsapp/opt-ins", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lead_ids: all.slice(i, i + 5000), source: consent, note: consentNote.trim() || undefined }) });
+                    // the leads are in; the record can still be added when the campaign starts
+                    if (!res.ok) {
+                        toast("Leads saved, but not how they agreed", { description: (await res.json().catch(() => ({})))?.error || "You can record it when you start the campaign.", tone: "warning" });
+                        break;
+                    }
+                }
             }
             await onDone({ ids: [...new Set(ids)], added, updated, blocked, name: table.name });
         } catch (e: any) {
@@ -405,6 +420,12 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
                     <p className="mt-1 text-[12px] text-fg-3">
                         Saving {saving.done.toLocaleString()} of {plural(saving.of, "lead")}…
                     </p>
+                </div>
+            )}
+            {usable > 0 && hasPhone && (
+                <div className="glass-inset space-y-2 rounded-xl p-3">
+                    <ConsentFields source={consent} note={consentNote} onSource={setConsent} onNote={setConsentNote} />
+                    <p className="text-[11.5px] text-fg-3">Kept as your record for everyone in this upload. Choose it only if it is true for all of them; you can also add it later.</p>
                 </div>
             )}
             <div className="flex flex-wrap items-center gap-2">

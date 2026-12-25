@@ -8,13 +8,22 @@ import { SALES_TEMPLATE_PREFIX } from "./templates";
 import { CampaignAiInput } from "./campaign-ai";
 import { CampaignScheduleInput } from "./campaign-schedule";
 import { activeConnection } from "./connections";
-import { campaignBlockers, joinReasons, type RawMetaComponent } from "./meta-template";
+import { campaignBlockers, joinReasons, trackedButtons, type RawMetaComponent } from "./meta-template";
+import { leadsWithoutOptIn, sendingRules } from "./opt-in";
+import { isSendIf, versionB } from "./step-options";
 
 const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
-export const StepInput = z.object({
+const Version = {
     template: z.string().min(1).max(512).refine((n) => n.startsWith(SALES_TEMPLATE_PREFIX), "Use one of your sales_ templates."),
     language: z.string().min(2).max(15).default("en"),
     params: z.array(z.string().max(2000)).max(60).default([]),
+};
+export const StepInput = z.object({
+    ...Version,
+    /** a second version of the message: about half the people get it, to compare */
+    variant_b: z.object(Version).nullable().optional(),
+    /** who gets this follow-up; absent means everyone who hasn't replied */
+    send_if: z.enum(["always", "read", "not_read", "clicked", "not_clicked"]).nullable().optional(),
     delay_days: z.number().int().min(0).max(60).default(0),
     delay_hours: z.number().int().min(0).max(23).default(0),
     /** absent means after a wait; the other two are the email steps' "window" and "exact" */
@@ -97,6 +106,15 @@ function stepTiming(s: Partial<z.infer<typeof StepInput>>) {
 }
 
 export async function replaceSteps(workspaceId: string, campaignId: string, steps: z.infer<typeof StepInput>[]) {
+    // the first message goes to everyone; a condition is about what they did with an earlier one
+    const conditions = steps.map((s, i) => (i > 0 && isSendIf(s.send_if) ? s.send_if : null));
+    const conditional = conditions.some(Boolean);
+    // asked before the old steps are removed, so a missing column can't leave the campaign without steps
+    if (conditional) {
+        await db.get(`campaign_steps?select=whatsapp_send_if&limit=1`).catch(() => {
+            throw new HttpError(503, "To choose who gets a follow-up, run 20270110_whatsapp_optin_inbox_clicks.sql in Supabase first.");
+        });
+    }
     await db.remove(`campaign_steps?campaign_id=${eq(campaignId)}`);
     await db.insert(
         "campaign_steps",
@@ -110,7 +128,8 @@ export async function replaceSteps(workspaceId: string, campaignId: string, step
             whatsapp_template: s.template,
             whatsapp_language: s.language,
             whatsapp_params: s.params,
-            variants: [],
+            variants: s.variant_b ? [s.variant_b] : [],
+            ...(conditional ? { whatsapp_send_if: conditions[i] } : {}),
         })),
     );
 }
@@ -118,7 +137,7 @@ export async function replaceSteps(workspaceId: string, campaignId: string, step
 /** Template problems that would stop a launch: missing or not approved on the workspace's number. */
 export async function templateProblems(
     workspaceId: string,
-    steps: { whatsapp_template: string | null; whatsapp_language: string | null }[],
+    steps: { whatsapp_template: string | null; whatsapp_language: string | null; variants?: unknown }[],
     connectionId?: string | null,
 ): Promise<string[]> {
     // templates live on the sending number's WhatsApp Business account
@@ -128,11 +147,15 @@ export async function templateProblems(
         const any = await db.count(`whatsapp_connections?workspace_id=${eq(workspaceId)}`);
         return any ? ["Your WhatsApp number needs attention on the WhatsApp settings page."] : []; // ScalePods' shared line: its templates are managed by ScalePods
     }
-    const rows = await db.get<{ name: string; language: string; status: string; category?: string | null; header_format?: string | null; header_media_path?: string | null; components?: RawMetaComponent[] | null; parameter_format?: string | null }[]>(
+    const rows = await db.get<{ name: string; language: string; status: string; category?: string | null; header_format?: string | null; header_media_path?: string | null; components?: RawMetaComponent[] | null; parameter_format?: string | null; tracked_links?: Record<string, string> | null }[]>(
         `whatsapp_templates?connection_id=${eq(conn.id)}&select=*`,
     );
     const problems: string[] = [];
-    for (const s of steps) {
+    const all = steps.flatMap((s) => {
+        const b = versionB(s.variants);
+        return b ? [s, { whatsapp_template: b.template, whatsapp_language: b.language }] : [s];
+    });
+    for (const s of all) {
         const t = rows.find((r) => r.name === s.whatsapp_template && (r.language || "en") === (s.whatsapp_language || "en"));
         if (!t) problems.push(`${s.whatsapp_template} isn't on your WhatsApp number yet.`);
         else if (t.status !== "APPROVED") problems.push(`${s.whatsapp_template} is ${t.status.toLowerCase()} at Meta, not approved yet.`);
@@ -141,6 +164,8 @@ export async function templateProblems(
             if (reasons.length) problems.push(`${s.whatsapp_template} can't go in a campaign, because ${joinReasons(reasons)}.`);
             else if (["IMAGE", "VIDEO", "DOCUMENT"].includes(String(t.header_format || "").toUpperCase()) && !t.header_media_path) {
                 problems.push(`${s.whatsapp_template} has a ${String(t.header_format).toLowerCase()} header made outside this app, so there's no file to send with it. Build it again in the template builder.`);
+            } else if (trackedButtons(t.components).some((i) => !t.tracked_links?.[String(i)])) {
+                problems.push(`${s.whatsapp_template} counts clicks, but the page its button opens isn't saved in this app. Build it again in the template builder.`);
             }
         }
     }
@@ -237,7 +262,7 @@ export async function enrolLeads(workspaceId: string, campaignId: string, src: {
     ]);
     const blockedSet = new Set(blocked.map((b) => b.value));
     const existingSet = new Set(existing.map((e) => e.lead_id));
-    const out = { added: 0, no_whatsapp_number: 0, opted_out: 0, already_in: 0, same_number: 0, more: false };
+    const out = { added: 0, no_whatsapp_number: 0, opted_out: 0, already_in: 0, same_number: 0, no_opt_in: 0, more: false };
     const candidates: Lead[] = [];
     const consider = (l: Lead) => {
         if (!l.phone_e164) out.no_whatsapp_number++;
@@ -284,15 +309,24 @@ export async function enrolLeads(workspaceId: string, campaignId: string, src: {
         const same = await inChunks<Lead>([...new Set(candidates.map((l) => l.phone_e164!))], (list) => `leads?workspace_id=${ws}&phone_e164=in.(${list})&select=id,phone_e164`);
         for (const l of same) if (existingSet.has(l.id)) numbersIn.add(l.phone_e164!);
     }
+    // a running campaign sends at once, so only people with a record that they agreed may join it;
+    // a draft or paused one is checked when it starts, where the record can still be added
+    const [camp] = await db.get<{ status: string }[]>(`campaigns?id=${eq(campaignId)}&select=status&limit=1`);
+    let unrecorded = new Set<string>();
+    if (camp?.status === "active" && candidates.length && (await sendingRules(workspaceId)).requireOptIn) {
+        unrecorded = await leadsWithoutOptIn(workspaceId, candidates.map((l) => l.id));
+    }
+    out.no_opt_in = unrecorded.size;
+
     const now = new Date().toISOString();
     const rows: Record<string, unknown>[] = [];
     for (const l of candidates) {
-        if (numbersIn.has(l.phone_e164!)) continue;
+        if (numbersIn.has(l.phone_e164!) || unrecorded.has(l.id)) continue;
         numbersIn.add(l.phone_e164!);
         rows.push({ workspace_id: workspaceId, campaign_id: campaignId, lead_id: l.id, status: "pending", current_step_order: 1, next_send_at: now });
     }
     for (let i = 0; i < rows.length; i += 500) {
         await db.insert("campaign_leads", rows.slice(i, i + 500), { upsert: "campaign_id,lead_id", ignoreDuplicates: true });
     }
-    return { ...out, added: rows.length, same_number: candidates.length - rows.length };
+    return { ...out, added: rows.length, same_number: candidates.length - rows.length - out.no_opt_in };
 }

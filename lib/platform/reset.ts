@@ -20,6 +20,8 @@ export async function resetWorkspace(workspaceId: string, opts: { providers?: bo
     await disconnectDialnexa(workspaceId).catch(() => undefined);
     await disconnectMaqsam(workspaceId).catch(() => undefined);
     const recordings = await storage.removeFolder("voice-recordings", workspaceId).catch(() => 0);
+    // files sent and received in WhatsApp chats
+    await storage.removeFolder("whatsapp-chat-media", workspaceId).catch(() => 0);
     // ready-made Google Sheets go to the trash too (the campaigns that point at them are erased below)
     await trashWorkspaceSheets(workspaceId).catch(() => 0);
 

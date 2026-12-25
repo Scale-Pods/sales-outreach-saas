@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bell, Bold, Check, CircleDot, Code, Eye, Italic, KeyRound, Megaphone, Send, Strikethrough } from "lucide-react";
+import { Bell, Bold, Check, CircleDot, Code, Eye, Italic, KeyRound, Megaphone, Send, Strikethrough, Sparkles } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button, Callout, Card, Checkbox, Input, Select, Toggle, cx, toast } from "@/components/saas/ui";
 import { WaPreview, type WaPreviewProps } from "@/components/whatsapp/wa-preview";
@@ -21,7 +21,7 @@ import {
     type Media,
     type MediaFormat,
 } from "@/components/whatsapp/template-fields";
-import { orderButtons, placeholders, variableNames } from "@/lib/whatsapp/meta-template";
+import { orderButtons, placeholders, variableNames, isTrackedUrl } from "@/lib/whatsapp/meta-template";
 import { LANGUAGES, TTL_CHOICES, languageName } from "@/lib/whatsapp/template-options";
 import {
     DEFAULT_AUTH,
@@ -121,6 +121,8 @@ export type EditingTemplate = {
     offerExpires?: boolean;
     ttlSeconds?: number | null;
     bindings?: Record<string, string>;
+    /** where each button that counts clicks leads, by button position */
+    trackedLinks?: Record<string, string>;
 };
 
 function fromExisting(e: EditingTemplate): State {
@@ -140,7 +142,12 @@ function fromExisting(e: EditingTemplate): State {
         body: e.body,
         samples: Object.fromEntries(names.map((n, i) => [n, e.samples[i] ?? ""])),
         footer: e.footer,
-        buttons: e.buttons.map((b, i) => ({ ...b, column: bindings[`url:${i}`] ?? bindings[`code:${i}`] })),
+        buttons: e.buttons.map((b, i) => {
+            const column = bindings[`url:${i}`] ?? bindings[`code:${i}`];
+            // a counted button is shown with the page it opens, not the address that counts
+            if (b.type === "URL" && isTrackedUrl(b.url)) return { ...b, url: e.trackedLinks?.[String(i)] ?? "", sample: undefined, count: true, column };
+            return { ...b, column };
+        }),
         ttlSeconds: e.ttlSeconds ?? null,
         offerText: e.offerText ?? "",
         offerExpires: e.offerExpires ?? false,
@@ -248,6 +255,50 @@ function previewOf(s: State): WaPreviewProps {
         buttons,
         ...(s.kind === "LIMITED_TIME_OFFER" ? { offer: { text: s.offerText, expires: s.offerExpires } } : {}),
     };
+}
+
+/** An AI second opinion on the wording before it goes to Meta. */
+function CopyCheck({ draft }: { draft: TemplateDraft }) {
+    const [busy, setBusy] = useState(false);
+    const [out, setOut] = useState<{ for: string; verdict: "good" | "improve"; points: string[] } | null>(null);
+    const parts = { category: draft.category, header: draft.headerText || undefined, body: draft.body, footer: draft.footer || undefined, buttons: draft.buttons.map((b) => b.text).filter(Boolean) };
+    const key = JSON.stringify(parts);
+    // advice about wording that has since changed is taken away
+    const current = out?.for === key ? out : null;
+    const check = async () => {
+        setBusy(true);
+        try {
+            const res = await fetch("/api/integrations/whatsapp/templates/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: key });
+            const j = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+            setOut({ for: key, verdict: j.verdict, points: j.points ?? [] });
+        } catch (e: any) {
+            toast("Couldn't check it", { description: e.message, tone: "error" });
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <div className="mt-3 space-y-2">
+            <Button size="sm" variant="secondary" icon={Sparkles} loading={busy} disabled={busy || !draft.body.trim()} onClick={check}>
+                Check my message with AI
+            </Button>
+            {current && (
+                <div className="glass-inset rounded-xl p-3 text-[12px] text-fg-2">
+                    {current.verdict === "good" ? (
+                        <p>It reads well: nothing to change.</p>
+                    ) : (
+                        <ul className="list-disc space-y-1 pl-4">
+                            {current.points.map((p) => (
+                                <li key={p}>{p}</li>
+                            ))}
+                        </ul>
+                    )}
+                    <p className="mt-1.5 text-[11px] text-fg-3">AI advice. Meta makes the decision.</p>
+                </div>
+            )}
+        </div>
+    );
 }
 
 /* ───────────── step 1: category and type ───────────── */
@@ -997,6 +1048,7 @@ export function TemplateBuilder({
                         ) : (
                             <p className="mt-2 text-[11.5px] text-fg-3">{auth ? "The code shown is an example." : "Shown with your samples. Each lead gets their own values."}</p>
                         )}
+                        {step === 2 && !auth && <CopyCheck draft={draft} />}
                     </div>
                 </div>
             </div>

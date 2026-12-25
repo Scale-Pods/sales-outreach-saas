@@ -137,6 +137,17 @@ export type Slot = {
     sample?: string;
 };
 
+/**
+ * A website button whose clicks are counted: Meta holds our own short address with a variable at the
+ * end, and each message fills it with that person's own code (lib/whatsapp/clicks.ts). Nobody types
+ * that value, so it isn't one of the template's slots.
+ */
+export const isTrackedUrl = (url: unknown) => /^https:\/\/[^/\s]+\/w\/\{\{\s*1\s*\}\}$/.test(String(url ?? ""));
+
+/** The positions of the buttons whose clicks are counted. */
+export const trackedButtons = (components: MetaTemplateShape["components"]): number[] =>
+    buttonsOf(components).flatMap((b, i) => (upper(b?.type) === "URL" && isTrackedUrl(b.url) ? [i] : []));
+
 export function templateSlots(t: MetaTemplateShape): Slot[] {
     if (upper(t.category) === "AUTHENTICATION") return [{ key: "otp", kind: "otp", label: "Passcode" }];
     const named = usesNamedVariables(t);
@@ -161,7 +172,7 @@ export function templateSlots(t: MetaTemplateShape): Slot[] {
     }
 
     buttonsOf(t.components).forEach((b, i) => {
-        if (upper(b?.type) === "URL" && placeholders(b.url).length) slots.push({ key: `url:${i}`, kind: "url", label: `Link ending for "${b.text}"`, button: i, sample: b.example?.[0] });
+        if (upper(b?.type) === "URL" && placeholders(b.url).length && !isTrackedUrl(b.url)) slots.push({ key: `url:${i}`, kind: "url", label: `Link ending for "${b.text}"`, button: i, sample: b.example?.[0] });
         if (upper(b?.type) === "COPY_CODE") slots.push({ key: `code:${i}`, kind: "code", label: "Coupon code", button: i, sample: Array.isArray(b.example) ? b.example[0] : b.example });
     });
 
@@ -194,7 +205,7 @@ export function linkEnding(url: string, value: string): string {
  * The `components` of a send, from one value per slot and, for a media header, the file to attach.
  * Returns what is missing instead when a value Meta requires wasn't given.
  */
-export function sendComponents(t: MetaTemplateShape, values: string[], media?: RawMetaComponent | null): { components: RawMetaComponent[] } | { missing: string } {
+export function sendComponents(t: MetaTemplateShape, values: string[], media?: RawMetaComponent | null, /** by button position: the code of a counted link */ tokens: Record<number, string> = {}): { components: RawMetaComponent[] } | { missing: string } {
     const slots = templateSlots(t);
     const named = usesNamedVariables(t);
     const value = new Map<string, string>();
@@ -240,6 +251,10 @@ export function sendComponents(t: MetaTemplateShape, values: string[], media?: R
     for (const s of slots) {
         if (s.kind === "url") components.push({ type: "button", sub_type: "url", index: String(s.button), parameters: [{ type: "text", text: linkEnding(String(buttons[s.button!].url), value.get(s.key)!) }] });
         if (s.kind === "code") components.push({ type: "button", sub_type: "copy_code", index: String(s.button), parameters: [{ type: "coupon_code", coupon_code: value.get(s.key)! }] });
+    }
+    for (const i of trackedButtons(t.components)) {
+        if (!tokens[i]) return { missing: "the link that counts clicks" };
+        components.push({ type: "button", sub_type: "url", index: String(i), parameters: [{ type: "text", text: tokens[i] }] });
     }
     return { components };
 }

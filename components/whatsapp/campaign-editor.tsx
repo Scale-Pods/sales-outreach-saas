@@ -17,11 +17,13 @@ import { campaignHours, extraFacts, firstSendText, hoursText, validHours } from 
 import { CAMPAIGN_TIME, countryName, hoursFor, localTime, meet, type CampaignSchedule } from "@/lib/whatsapp/country-hours";
 import { endMoment, localDate, momentText, stepHours, type StepTiming } from "@/lib/whatsapp/timing";
 import type { CountryCount } from "@/components/whatsapp/country-hours";
-import { rowSlots, type Slot } from "@/lib/whatsapp/meta-template";
+import { rowSlots, trackedButtons, type Slot } from "@/lib/whatsapp/meta-template";
 import { fillVariables } from "@/lib/whatsapp/template-rules";
 import { OPTIONAL_BLANK, emptyChoice, encodeParamWithEmpty, parseParamWithEmpty, type LeadLike } from "@/lib/whatsapp/variables";
 import { dataColumns, leadOutcome, stepCoverage, suggestColumn, type DataColumn } from "@/lib/whatsapp/campaign-data";
 import { MAX_STEPS, insertStep, moveStep, placeText, removeStep } from "@/lib/whatsapp/flow";
+import { type SendIf, type StepVersion } from "@/lib/whatsapp/step-options";
+import { TestSend, VersionBar, FollowUpRule } from "@/components/whatsapp/step-extras";
 
 /**
  * The WhatsApp campaign editor: the outreach as a flow of messages, one approved template a step, with
@@ -33,7 +35,7 @@ export const ACCENT = "#10B981";
 export const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 export const DEFAULT_AI: CampaignAi = { source: "whatsapp", agent_id: null, file_ids: null, tone: "" };
 
-export type EditorStep = { uid: string; template: string; language: string; params: string[]; delay_days: number; delay_hours: number } & Omit<StepTiming, "delay_days" | "delay_hours">;
+export type EditorStep = { uid: string; template: string; language: string; params: string[]; delay_days: number; delay_hours: number; /** a second message to compare, on about half the leads */ variant_b?: StepVersion | null; /** who gets this follow-up */ send_if?: SendIf | null } & Omit<StepTiming, "delay_days" | "delay_hours">;
 export type EditorDraft = {
     id?: string;
     status?: string;
@@ -66,6 +68,9 @@ export async function api<T>(url: string, init?: RequestInit): Promise<T> {
     return json as T;
 }
 
+/** Whether a template has a website button whose clicks are counted. */
+const hasCountedButton = (t: EditorTemplate | null) => trackedButtons(t?.components).length > 0;
+
 let count = 0;
 const uid = () => `step-${++count}`;
 const plural = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
@@ -93,7 +98,7 @@ function firstParams(slots: Slot[], t: EditorTemplate | null | undefined, cols: 
     return { params, guessed };
 }
 
-export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload }: { draft: EditorInput; templates: EditorTemplate[]; onClose: () => void; onSaved: (id: string) => void; /** start on the upload */ openUpload?: boolean }) {
+export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload, initialList }: { draft: EditorInput; templates: EditorTemplate[]; onClose: () => void; onSaved: (id: string) => void; /** start on the upload */ openUpload?: boolean; /** a lead list to start with, like a follow-up list */ initialList?: string | null }) {
     const [d, setD] = useState<EditorDraft>(() => ({ ...draft, ai: draft.ai ?? DEFAULT_AI, schedule: draft.schedule ?? CAMPAIGN_TIME, steps: draft.steps.map((s) => ({ ...s, uid: uid() })) }));
     const [dirty, setDirty] = useState(false);
     const [busy, setBusy] = useState<"" | "save" | "resume" | "add">("");
@@ -101,7 +106,9 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
     const [selected, setSelected] = useState<FlowSelection>(() => d.steps[0]?.uid ?? "start");
     const [numbers, setNumbers] = useState<NumberRow[]>([]);
     const [lists, setLists] = useState<{ id: string; name: string; member_count?: number }[]>([]);
-    const [audience, setAudience] = useState<string>(draft.id && draft.hasProgress ? "campaign" : "all");
+    const [audience, setAudience] = useState<string>(draft.id && draft.hasProgress ? "campaign" : (initialList ?? "all"));
+    // which of a step's two messages the panel is showing
+    const [shownVersion, setShownVersion] = useState<"a" | "b">("a");
     const [sample, setSample] = useState<Sample | null>(null);
     const [sampleError, setSampleError] = useState<string | null>(null);
     const [uploading, setUploading] = useState(Boolean(openUpload));
@@ -211,8 +218,33 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
 
     const index = Math.max(0, d.steps.findIndex((s) => s.uid === selected));
     const step = d.steps[index];
-    const tpl = step ? find(step) : null;
+    // the panel works on whichever of the step's two messages is picked
+    const second = step?.variant_b ?? null;
+    const version: "a" | "b" = second && shownVersion === "b" ? "b" : "a";
+    const shownStep = useMemo(() => (step && version === "b" ? { ...step, ...second! } : step), [step, second, version]);
+    useEffect(() => setShownVersion("a"), [selected]);
+    const tpl = shownStep ? find(shownStep) : null;
     const slots = useMemo(() => rowSlots(tpl), [tpl]);
+    /** changes the shown message of a step */
+    const editShown = (uidOf: string, change: (m: EditorStep) => EditorStep) =>
+        setSteps((steps) =>
+            steps.map((s) => {
+                if (s.uid !== uidOf) return s;
+                if (version !== "b" || !s.variant_b) return change(s);
+                const next = change({ ...s, ...s.variant_b });
+                return { ...s, variant_b: { template: next.template, language: next.language, params: next.params } };
+            }),
+        );
+    const startTest = () => {
+        if (!step) return;
+        setSteps((steps) => steps.map((s) => (s.uid === step.uid ? { ...s, variant_b: { template: s.template, language: s.language, params: [...s.params] } } : s)));
+        setShownVersion("b");
+    };
+    const stopTest = () => {
+        if (!step) return;
+        setSteps((steps) => steps.map((s) => (s.uid === step.uid ? { ...s, variant_b: null } : s)));
+        setShownVersion("a");
+    };
 
     const withTemplate = (s: EditorStep, key: string): EditorStep => {
         const t = usable.find((x) => templateKey(x) === key);
@@ -301,16 +333,26 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
         (s: EditorStep): string | null => {
             if (!s.template) return "Choose a template";
             if (templates.length && !usable.some((t) => templateKey(t) === templateKey({ name: s.template, language: s.language }))) return ["REJECTED", "DISABLED"].includes(find(s)?.status ?? "") ? "Meta turned this template down, choose another" : "This template isn't on the chosen number";
-            const names = rowSlots(find(s));
-            if (find(s)?.body_text && names.length !== s.params.length) return "The template's variables changed, choose it again";
-            for (const [k, p] of s.params.entries()) {
-                const what = names[k]?.label ?? `{{${k + 1}}}`;
-                if (!p || !String(p).trim()) return `Choose what fills ${what}`;
-                const { source, onEmpty } = parseParamWithEmpty(p);
-                if (source.kind === "ai" && !source.instruction.trim() && !source.example?.trim()) return `Tell the AI what to write for ${what}`;
-                if (onEmpty.mode === "default" && !onEmpty.value.trim()) return `Type the other text for ${what}`;
-            }
-            return null;
+            const fillProblem = (message: { template: string; language: string; params: string[] }) => {
+                const names = rowSlots(find(message));
+                if (find(message)?.body_text && names.length !== message.params.length) return "The template's variables changed, choose it again";
+                for (const [k, p] of message.params.entries()) {
+                    const what = names[k]?.label ?? `{{${k + 1}}}`;
+                    if (!p || !String(p).trim()) return `Choose what fills ${what}`;
+                    const { source, onEmpty } = parseParamWithEmpty(p);
+                    if (source.kind === "ai" && !source.instruction.trim() && !source.example?.trim()) return `Tell the AI what to write for ${what}`;
+                    if (onEmpty.mode === "default" && !onEmpty.value.trim()) return `Type the other text for ${what}`;
+                }
+                return null;
+            };
+            const first = fillProblem(s);
+            if (first) return first;
+            const b = s.variant_b;
+            if (!b) return null;
+            if (!b.template) return "Choose a template for version B";
+            if (b.template === s.template && b.language === s.language && JSON.stringify(b.params) === JSON.stringify(s.params)) return "Version B is the same as version A, so change it or remove the test";
+            const other = fillProblem(b);
+            return other ? `Version B: ${other.charAt(0).toLowerCase()}${other.slice(1)}` : null;
         },
         [find, templates.length, usable],
     );
@@ -373,6 +415,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
     };
 
     const coverages = useMemo(() => d.steps.map((s) => stepCoverage(s.params, leads)), [d.steps, leads]);
+    const shownCoverage = useMemo(() => stepCoverage(shownStep?.params ?? [], leads), [shownStep, leads]);
     const views = useMemo<StepView[]>(
         () =>
             d.steps.map((s, i) => {
@@ -387,19 +430,20 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
     );
 
     const enrol = async (campaignId: string, ids: string[]) => {
-        const sum = { added: 0, no_whatsapp_number: 0, opted_out: 0, already_in: 0, same_number: 0 };
+        const sum = { added: 0, no_whatsapp_number: 0, opted_out: 0, already_in: 0, same_number: 0, no_opt_in: 0 };
         for (let i = 0; i < ids.length; i += 5000) {
             const out = await api<typeof sum>(`/api/whatsapp/campaigns/${campaignId}/leads`, { method: "POST", body: JSON.stringify({ lead_ids: ids.slice(i, i + 5000) }) });
             for (const k of Object.keys(sum) as (keyof typeof sum)[]) sum[k] += out[k] ?? 0;
         }
         return sum;
     };
-    const told = (out: { added: number; no_whatsapp_number: number; opted_out: number; already_in: number; same_number?: number }) => {
+    const told = (out: { added: number; no_whatsapp_number: number; opted_out: number; already_in: number; same_number?: number; no_opt_in?: number }) => {
         const skipped = [
             out.no_whatsapp_number ? `${out.no_whatsapp_number} without a WhatsApp number` : "",
             out.opted_out ? `${out.opted_out} opted out` : "",
             out.already_in ? `${out.already_in} already in` : "",
             out.same_number ? `${out.same_number} with a number that's already in` : "",
+            out.no_opt_in ? `${out.no_opt_in} with no record that they agreed (pause the campaign to add them, then record it when you resume)` : "",
         ].filter(Boolean);
         toast(`${plural(out.added, "lead")} added`, { description: skipped.length ? `Left out: ${skipped.join(", ")}.` : undefined });
     };
@@ -609,12 +653,15 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
                             <CampaignRules d={d} numbers={numbers} countries={countries} people={sample?.total ?? 0} locked={locked} onChange={set} />
                         ) : (
                             step && (
+                                <div className="space-y-4">
+                                <VersionBar step={step} version={version} locked={locked} onVersion={setShownVersion} onStart={startTest} onStop={stopTest} />
                                 <StepInspector
-                                    key={step.uid}
-                                    step={step}
+                                    key={`${step.uid}-${version}`}
+                                    step={shownStep!}
                                     place={placeText(d.steps, index, d.timezone)}
                                     when={
                                         index > 0 ? (
+                                            <>
                                             <StepTimingEditor
                                                 timing={step}
                                                 index={index}
@@ -625,6 +672,8 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
                                                 problem={timingProblem(index)}
                                                 onChange={(p) => setSteps((steps) => steps.map((s) => (s.uid === step.uid ? ({ ...s, ...p } as EditorStep) : s)))}
                                             />
+                                            <FollowUpRule value={step.send_if ?? "always"} locked={locked} tracked={d.steps.slice(0, index).some((s) => hasCountedButton(find(s)))} onChange={(send_if) => setSteps((steps) => steps.map((s) => (s.uid === step.uid ? { ...s, send_if } : s)))} />
+                                            </>
                                         ) : (
                                             <button type="button" onClick={() => choose("rules")} className="glass-inset flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[12.5px] text-fg-2 transition-colors hover:text-fg">
                                                 <CalendarClock size={15} className="shrink-0" style={{ color: ACCENT }} />
@@ -638,7 +687,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
                                     slots={slots}
                                     templates={usable}
                                     cols={cols}
-                                    coverage={coverages[index].params}
+                                    coverage={version === "b" ? shownCoverage.params : coverages[index].params}
                                     leads={leads}
                                     leadAt={leadAt}
                                     onLead={setLeadAt}
@@ -648,10 +697,10 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
                                     ai={d.ai}
                                     campaignId={d.id}
                                     locked={locked}
-                                    onTemplate={(key) => key && setSteps((steps) => steps.map((s) => (s.uid === step.uid ? withTemplate(s, key) : s)))}
+                                    onTemplate={(key) => key && editShown(step.uid, (s) => withTemplate(s, key))}
                                     onParam={(k, v) => {
                                         guessed.current.delete(`${step.uid}:${k}`);
-                                        setSteps((steps) => steps.map((s) => (s.uid === step.uid ? { ...s, params: s.params.map((x, j) => (j === k ? v : x)) } : s)));
+                                        editShown(step.uid, (s) => ({ ...s, params: s.params.map((x, j) => (j === k ? v : x)) }));
                                     }}
                                     onKnowledge={() => {
                                         choose("rules");
@@ -659,6 +708,18 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
                                     }}
                                     onUpload={openUploader}
                                 />
+                                {shownStep!.template && (
+                                    <TestSend
+                                        template={shownStep!.template}
+                                        language={shownStep!.language}
+                                        params={shownStep!.params}
+                                        leadId={(leads[leadAt] ?? leads[0])?.id}
+                                        connectionId={sendingId}
+                                        campaignId={d.id}
+                                        ai={d.ai}
+                                    />
+                                )}
+                                </div>
                             )
                         )}
                     </div>

@@ -104,6 +104,7 @@ export const DELETE = handle(async (req, ctx: Ctx) => {
 
     const members = await db.get<{ user_id: string }[]>(`workspace_members?workspace_id=${eq(w.id)}&select=user_id`).catch(() => []);
     const recordings = await storage.removeFolder("voice-recordings", w.id).catch(() => 0);
+    await storage.removeFolder("whatsapp-chat-media", w.id).catch(() => 0);
     const sheetsTrashed = await trashWorkspaceSheets(w.id).catch(() => 0);
     let result: { ok: boolean; deleted?: Record<string, number>; error?: string };
     try {

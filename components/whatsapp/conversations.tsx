@@ -7,6 +7,7 @@ import { Button, Callout, Field, Input, Modal, Page, PageHeader, Select, Textare
 import { rowSlots, type RawMetaComponent } from "@/lib/whatsapp/meta-template";
 import { fillVariables } from "@/lib/whatsapp/template-rules";
 import { composerState } from "@/lib/whatsapp/chat";
+import { AttachButton, ChatBar, FileView, NoteBubble, SavedReplies, inboxAction, type ChatFile, type ChatNote, type Inbox, type OptInInfo } from "@/components/whatsapp/chat-extras";
 
 /**
  * WhatsApp chats, laid out like a messaging app: the list on the left, the open chat on the right.
@@ -31,6 +32,9 @@ type Conversation = {
     paused?: boolean;
     /** AI replies waiting for approval */
     drafts?: number;
+    assigned_to?: string | null;
+    assigned_email?: string | null;
+    labels?: string[];
 };
 type Message = {
     id: string;
@@ -44,6 +48,7 @@ type Message = {
     ai: boolean;
     by: string | null;
     failure: { reason: string; guidance: string; category: string } | null;
+    file?: ChatFile;
 };
 type Draft = { id: string; body: string; status: "pending" | "scheduled"; send_at: string | null; trigger_name: string | null; created_at: string };
 type Thread = {
@@ -56,8 +61,16 @@ type Thread = {
     opted_out: boolean;
     window: { windowOpen: boolean; windowExpiresAt: string | null; remainingMs: number };
     messages: Message[];
+    assigned_to: string | null;
+    labels: string[];
+    notes: ChatNote[];
+    /** null: not recorded here yet; false: no record */
+    opt_in: OptInInfo | false | null;
+    clicked_at: string | null;
 };
 type Template = { name: string; language: string; status: string; category?: string | null; body_text?: string | null; components?: RawMetaComponent[] | null; parameter_format?: string | null };
+
+const NO_INBOX: Inbox = { ready: false, me: null, members: [], saved: [], labels: [] };
 
 const templateKey = (t: Template) => `${t.name}|${t.language || "en"}`;
 /** The language is shown only when the name alone would be ambiguous. */
@@ -109,6 +122,27 @@ export function WhatsAppConversations() {
     const [query, setQuery] = useState("");
     const [active, setActive] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [inbox, setInbox] = useState<Inbox>(NO_INBOX);
+    const [filter, setFilter] = useState("all");
+
+    const loadInbox = useCallback(() => {
+        api<Inbox>("/api/whatsapp/inbox")
+            .then(setInbox)
+            .catch(() => undefined);
+    }, []);
+    useEffect(() => loadInbox(), [loadInbox]);
+    const changedInbox = () => {
+        loadInbox();
+        loadList();
+    };
+
+    const shown = useMemo(
+        () =>
+            list?.filter((c) =>
+                filter === "waiting" ? c.unanswered > 0 : filter === "mine" ? c.assigned_to === inbox.me : filter === "unassigned" ? !c.assigned_to : filter.startsWith("label:") ? c.labels?.includes(filter.slice(6)) : true,
+            ) ?? null,
+        [list, filter, inbox.me],
+    );
 
     useEffect(() => {
         const t = setTimeout(() => setQuery(q), 300);
@@ -169,8 +203,23 @@ export function WhatsAppConversations() {
                         <Search size={14} className="pointer-events-none absolute left-6 top-1/2 -translate-y-1/2 text-fg-3" />
                         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or number" aria-label="Search chats" className="!pl-8" />
                     </div>
+                    <div className="border-b px-3 py-2" style={{ borderColor: "var(--line)" }}>
+                        <Select
+                            aria-label="Which chats to show"
+                            className="!min-h-[30px] !py-1 !text-[12px]"
+                            value={filter}
+                            onChange={(e) => setFilter(e.target.value)}
+                            options={[
+                                { value: "all", label: "All chats" },
+                                { value: "waiting", label: "Waiting for a reply" },
+                                ...(inbox.ready
+                                    ? [{ value: "mine", label: "Assigned to me" }, { value: "unassigned", label: "Not assigned" }, ...inbox.labels.map((l) => ({ value: `label:${l}`, label: `Label: ${l}` }))]
+                                    : []),
+                            ]}
+                        />
+                    </div>
                     <div className="sp-scroll min-h-0 flex-1 overflow-y-auto">
-                        {list === null ? (
+                        {shown === null ? (
                             <div className="animate-pulse" aria-busy="true" aria-label="Loading chats">
                                 {[0, 1, 2, 3, 4].map((i) => (
                                     <div key={i} className="flex items-center gap-3 px-3 py-3">
@@ -182,10 +231,10 @@ export function WhatsAppConversations() {
                                     </div>
                                 ))}
                             </div>
-                        ) : list.length === 0 ? (
-                            <p className="px-4 py-10 text-center text-[13px] text-fg-3">{query ? "No chat matches that search." : "Messages you send and replies you get show here."}</p>
+                        ) : shown.length === 0 ? (
+                            <p className="px-4 py-10 text-center text-[13px] text-fg-3">{query ? "No chat matches that search." : filter !== "all" ? "No chat matches that filter." : "Messages you send and replies you get show here."}</p>
                         ) : (
-                            list.map((c) => (
+                            shown.map((c) => (
                                 <button
                                     key={c.contact}
                                     type="button"
@@ -211,9 +260,9 @@ export function WhatsAppConversations() {
                                                 </span>
                                             )}
                                         </span>
-                                        {(c.drafts || c.paused || c.number) && (
+                                        {Boolean(c.drafts || c.paused || c.number || c.assigned_email || c.labels?.length) && (
                                             <span className="block truncate text-[11px] text-fg-3">
-                                                {[c.drafts ? "Suggested reply ready" : "", c.paused ? "Your team is replying" : "", c.number ? `on ${c.number}` : ""].filter(Boolean).join(" · ")}
+                                                {[c.drafts ? "Suggested reply ready" : "", c.paused ? "Your team is replying" : "", c.assigned_email ? (c.assigned_to === inbox.me ? "Yours" : c.assigned_email.split("@")[0]) : "", ...(c.labels ?? []), c.number ? `on ${c.number}` : ""].filter(Boolean).join(" · ")}
                                             </span>
                                         )}
                                     </span>
@@ -223,7 +272,7 @@ export function WhatsAppConversations() {
                     </div>
                 </div>
                 {active ? (
-                    <ThreadView key={active} contact={active} takeOver={takeOver} onBack={() => open(null)} onChanged={loadList} />
+                    <ThreadView key={active} contact={active} takeOver={takeOver} inbox={inbox} onBack={() => open(null)} onChanged={changedInbox} />
                 ) : (
                     <div className="hidden items-center justify-center lg:flex">
                         <p className="text-[13px] text-fg-3">Pick a chat on the left to read it and reply.</p>
@@ -234,7 +283,7 @@ export function WhatsAppConversations() {
     );
 }
 
-function ThreadView({ contact, takeOver, onBack, onChanged }: { contact: string; takeOver?: boolean; onBack: () => void; onChanged: () => void }) {
+function ThreadView({ contact, takeOver, inbox, onBack, onChanged }: { contact: string; takeOver?: boolean; inbox: Inbox; onBack: () => void; onChanged: () => void }) {
     const [t, setT] = useState<Thread | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [pausing, setPausing] = useState(false);
@@ -258,7 +307,7 @@ function ThreadView({ contact, takeOver, onBack, onChanged }: { contact: string;
     useEffect(() => {
         const el = scroller.current;
         if (el && atBottom.current) el.scrollTop = el.scrollHeight;
-    }, [t?.messages.length, t?.drafts.length]);
+    }, [t?.messages.length, t?.drafts.length, t?.notes?.length]);
     // the message box below grows once templates load, which would hide the newest message
     useEffect(() => {
         const el = scroller.current;
@@ -309,6 +358,7 @@ function ThreadView({ contact, takeOver, onBack, onChanged }: { contact: string;
                     </div>
                 )}
             </div>
+            {t && <ChatBar contact={contact} inbox={inbox} assignedTo={t.assigned_to} labels={t.labels ?? []} optIn={t.opted_out ? null : t.opt_in} clickedAt={t.clicked_at} onChanged={changed} />}
             {t?.hold && (
                 <p className="border-b px-4 py-2 text-[12px] text-fg-3" style={{ borderColor: "var(--line)" }}>
                     {t.ai.mode === "off" ? "Campaign messages are paused for this person" : "The AI and campaign messages are paused for this person"}
@@ -343,17 +393,27 @@ function ThreadView({ contact, takeOver, onBack, onChanged }: { contact: string;
                         const prev = t.messages[i - 1];
                         const newDay = !prev || dayOf(prev.sent_at) !== dayOf(m.sent_at);
                         const sender = senderLabel(m);
+                        // the team's notes sit among the messages, where they were written
+                        const before = (t.notes ?? []).filter((n) => n.created_at <= m.sent_at && (!prev || n.created_at > prev.sent_at));
                         return (
                             <Fragment key={m.id}>
+                                {before.map((n) => (
+                                    <NoteBubble key={n.id} note={n} onDeleted={changed} />
+                                ))}
                                 {newDay && <p className={cx("pb-3 text-center text-[11.5px] text-fg-3", i > 0 && "pt-4")}>{dayOf(m.sent_at)}</p>}
                                 <Bubble m={m} sender={newDay || !prev || senderLabel(prev) !== sender ? sender : null} />
                             </Fragment>
                         );
                     })
                 )}
+                {t &&
+                    (t.notes ?? [])
+                        .filter((n) => !t.messages.length || n.created_at > t.messages[t.messages.length - 1].sent_at)
+                        .map((n) => <NoteBubble key={n.id} note={n} onDeleted={changed} />)}
             </div>
 
             {t && t.drafts.length > 0 && !t.opted_out && <DraftCard key={t.drafts[0].id} draft={t.drafts[0]} onDone={changed} />}
+            {t && inbox.ready && <NoteBox contact={contact} onSaved={changed} />}
             {t && state && (
                 <div className="border-t px-4 py-3" style={{ borderColor: "var(--line)" }}>
                     {state === "opted_out" ? (
@@ -363,6 +423,9 @@ function ThreadView({ contact, takeOver, onBack, onChanged }: { contact: string;
                     ) : (
                         <TextComposer
                             contact={contact}
+                            inbox={inbox}
+                            firstName={t.lead?.first_name ?? ""}
+                            onInboxChanged={onChanged}
                             takesOver={state === "type_takes_over"}
                             openUntil={t.window.windowExpiresAt}
                             remaining={t.window.remainingMs}
@@ -547,7 +610,8 @@ function Bubble({ m, sender }: { m: Message; sender: string | null }) {
                 className={cx("max-w-[85%] rounded-lg px-3 py-1.5 text-[13.5px] leading-relaxed text-fg sm:max-w-[72%]", !out && "border bg-surface")}
                 style={out ? { background: "rgb(var(--success) / 0.14)" } : { borderColor: "var(--line)" }}
             >
-                <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{m.body || "(no text)"}</span>
+                {m.file && <FileView file={m.file} />}
+                <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{m.body || (m.file ? "" : "(no text)")}</span>
                 <span className="float-right ml-3 mt-1.5 inline-flex items-center gap-1 text-[10.5px] leading-none text-fg-3">
                     {timeOf(m.sent_at)}
                     {out && m.status !== "failed" && <Tick size={13} aria-label={read ? "Read" : m.status === "delivered" ? "Delivered" : "Sent"} style={{ color: read ? "#3B82F6" : undefined }} />}
@@ -562,8 +626,53 @@ function Bubble({ m, sender }: { m: Message; sender: string | null }) {
     );
 }
 
-function TextComposer({ contact, takesOver, openUntil, remaining, onSent }: { contact: string; takesOver: boolean; openUntil: string | null; remaining: number; onSent: () => void }) {
+/** A note for teammates, kept out of the customer's sight. */
+function NoteBox({ contact, onSaved }: { contact: string; onSaved: () => void }) {
+    const [open, setOpen] = useState(false);
+    const [body, setBody] = useState("");
+    const [busy, setBusy] = useState(false);
+    const save = async () => {
+        if (!body.trim()) return;
+        setBusy(true);
+        try {
+            await inboxAction({ action: "note", contact, body: body.trim() });
+            setBody("");
+            setOpen(false);
+            onSaved();
+        } catch (e: any) {
+            toast("Couldn't save the note", { description: e.message, tone: "error" });
+        } finally {
+            setBusy(false);
+        }
+    };
+    if (!open)
+        return (
+            <div className="border-t px-4 py-1.5 text-right" style={{ borderColor: "var(--line)" }}>
+                <button type="button" className="text-[12px] text-fg-3 hover:text-fg" onClick={() => setOpen(true)}>
+                    Add a team note
+                </button>
+            </div>
+        );
+    return (
+        <div className="border-t bg-amber-500/[0.06] px-4 py-2.5" style={{ borderColor: "var(--line)" }}>
+            <Textarea autoFocus rows={2} className="!min-h-0" value={body} maxLength={2000} placeholder="Only your team sees this" aria-label="Team note" onChange={(e) => setBody(e.target.value)} />
+            <div className="mt-2 flex justify-end gap-2">
+                <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+                    Cancel
+                </Button>
+                <Button size="sm" variant="primary" loading={busy} disabled={!body.trim()} onClick={save}>
+                    Save note
+                </Button>
+            </div>
+        </div>
+    );
+}
+
+type Attached = { path: string; mime: string; filename: string; kind: string };
+
+function TextComposer({ contact, inbox, firstName, takesOver, openUntil, remaining, onSent, onInboxChanged }: { contact: string; inbox: Inbox; firstName: string; takesOver: boolean; openUntil: string | null; remaining: number; onSent: () => void; onInboxChanged: () => void }) {
     const [text, setText] = useState("");
+    const [file, setFile] = useState<Attached | null>(null);
     const [busy, setBusy] = useState<"ai" | "send" | null>(null);
     const box = useRef<HTMLTextAreaElement>(null);
     // the box grows with the message, up to a few lines
@@ -586,10 +695,17 @@ function TextComposer({ contact, takesOver, openUntil, remaining, onSent }: { co
         }
     };
     const send = async () => {
-        if (!text.trim() || busy) return;
+        if ((!text.trim() && !file) || busy) return;
         setBusy("send");
         try {
-            await api("/api/whatsapp/send", { method: "POST", body: JSON.stringify({ to: contact, text: text.trim(), ...(takesOver ? { takeOver: true } : {}) }) });
+            // with a file, the typed words go along as its caption (audio can't carry one, so they follow it)
+            const caption = file && file.kind !== "audio" && text.trim().length <= 1024 ? text.trim() : "";
+            const over = takesOver ? { takeOver: true } : {};
+            if (file) {
+                await api("/api/whatsapp/send", { method: "POST", body: JSON.stringify({ to: contact, media: { path: file.path, mime: file.mime, filename: file.filename, ...(caption ? { caption } : {}) }, ...over }) });
+                setFile(null);
+            }
+            if (text.trim() && !caption) await api("/api/whatsapp/send", { method: "POST", body: JSON.stringify({ to: contact, text: text.trim(), ...over }) });
             setText("");
             onSent();
         } catch (e: any) {
@@ -600,7 +716,17 @@ function TextComposer({ contact, takesOver, openUntil, remaining, onSent }: { co
     };
     return (
         <div>
+            {file && (
+                <p className="mb-2 flex items-center gap-2 rounded-lg bg-tint/[0.05] px-3 py-1.5 text-[12.5px] text-fg">
+                    <span className="min-w-0 flex-1 truncate">Ready to send: {file.filename}</span>
+                    <button type="button" className="text-fg-3 underline hover:text-fg" onClick={() => setFile(null)}>
+                        Remove
+                    </button>
+                </p>
+            )}
             <div className="flex items-end gap-2">
+                <AttachButton disabled={!!busy} onReady={setFile} />
+                {inbox.ready && <SavedReplies saved={inbox.saved} current={text} firstName={firstName} onPick={setText} onChanged={onInboxChanged} />}
                 <textarea
                     ref={box}
                     rows={1}
@@ -614,14 +740,14 @@ function TextComposer({ contact, takesOver, openUntil, remaining, onSent }: { co
                             void send();
                         }
                     }}
-                    placeholder="Type a message"
+                    placeholder={file ? "Add a few words (optional)" : "Type a message"}
                     aria-label="Message"
                     className="sp-input !min-h-[36px] min-w-0 flex-1 !resize-none !py-[7px]"
                 />
                 <Button variant="secondary" icon={Sparkles} loading={busy === "ai"} disabled={!!busy} onClick={draft} title="Let the AI write a reply you can change">
                     <span className="hidden sm:inline">Write with AI</span>
                 </Button>
-                <Button variant="primary" icon={Send} loading={busy === "send"} disabled={!!busy || !text.trim()} onClick={send}>
+                <Button variant="primary" icon={Send} loading={busy === "send"} disabled={!!busy || (!text.trim() && !file)} onClick={send}>
                     Send
                 </Button>
             </div>

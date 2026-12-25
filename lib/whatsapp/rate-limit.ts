@@ -20,6 +20,9 @@ export const WA_RATE_LIMITS = {
     templateRefresh: { namespace: "wa:template_refresh", limit: 10, windowMs: 60_000 },
     templateMedia: { namespace: "wa:template_media", limit: 15, windowMs: 60_000 },
     knowledgeUpload: { namespace: "wa:knowledge_upload", limit: 15, windowMs: 60_000 },
+    chatMedia: { namespace: "wa:chat_media", limit: 30, windowMs: 60_000 },
+    testSend: { namespace: "wa:test_send", limit: 10, windowMs: 60_000 },
+    copyCheck: { namespace: "wa:copy_check", limit: 10, windowMs: 60_000 },
 } as const satisfies Record<string, WhatsAppRateLimitPolicy>;
 
 /** Pure formatter returning HTTP 429 with standard Retry-After and X-RateLimit-* headers. */

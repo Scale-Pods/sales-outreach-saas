@@ -54,6 +54,8 @@ const AVAILABLE_EVENTS = [
   { id: 'lead.status_changed', label: 'CRM Status Changed', desc: 'Fires when CRM status updates (Interested, Meeting Booked, etc.)' },
   { id: 'email.bounced', label: 'Email Bounced', desc: 'Fires when a DSN or hard bounce is detected' },
   { id: 'email.unsubscribed', label: 'Lead Unsubscribed', desc: 'Fires when a lead opts out via one-click unsubscribe' },
+  { id: 'whatsapp.replied', label: 'WhatsApp Reply', desc: 'Fires when someone replies to you on WhatsApp' },
+  { id: 'whatsapp.unsubscribed', label: 'WhatsApp Opt-out', desc: 'Fires when someone asks to stop WhatsApp messages' },
 ];
 
 export function SupabaseWebhooksView({

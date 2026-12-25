@@ -10,7 +10,8 @@ export type FunnelMessageRow = {
     status: string | null;
     error?: string | null;
     contact?: string | null;
-    meta?: { error_code?: number | null; failure_category?: string | null; reply?: { group?: string } } | null;
+    meta?: { error_code?: number | null; failure_category?: string | null; reply?: { group?: string }; step_order?: number; variant?: string } | null;
+    campaign_lead_id?: string | null;
 };
 
 export type DeliveryFunnel = {
@@ -78,4 +79,27 @@ export function computeDeliveryFunnel(messages: FunnelMessageRow[]): DeliveryFun
         failed_pct: pct(failed, totalAttempted),
         failures_by_reason: [...failureCounts.values()].sort((a, b) => b.count - a.count),
     };
+}
+
+export type VersionResult = { step_order: number; version: "a" | "b"; sent: number; read: number; replied: number; clicked: number };
+
+/** How each version of an A/B step did, counted per person. */
+export function computeVersionResults(messages: FunnelMessageRow[], clicks: { campaign_lead_id: string | null; step_order: number | null }[]): VersionResult[] {
+    // a reply is a person writing back at all; their phone's automatic greeting doesn't count
+    const replied = new Set(messages.filter((m) => m.direction === "inbound" && m.meta?.reply?.group !== "auto" && m.meta?.reply?.group !== "ooo").map((m) => m.contact));
+    const clicked = new Set(clicks.map((c) => `${c.campaign_lead_id}:${c.step_order}`));
+    const out = new Map<string, VersionResult>();
+    for (const m of messages) {
+        const version = m.meta?.variant;
+        const step = m.meta?.step_order;
+        if (m.direction !== "outbound" || !step || (version !== "a" && version !== "b") || m.status === "failed") continue;
+        const key = `${step}:${version}`;
+        const row = out.get(key) ?? { step_order: step, version, sent: 0, read: 0, replied: 0, clicked: 0 };
+        out.set(key, row);
+        row.sent++;
+        if (m.status === "read" || m.status === "replied") row.read++;
+        if (m.contact && replied.has(m.contact)) row.replied++;
+        if (clicked.has(`${m.campaign_lead_id}:${step}`)) row.clicked++;
+    }
+    return [...out.values()].sort((a, b) => a.step_order - b.step_order || a.version.localeCompare(b.version));
 }

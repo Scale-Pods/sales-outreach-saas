@@ -142,6 +142,7 @@ export function enrolmentReason(r: { failure_code?: number | null; failure_categ
         const what = own.replace(/^Skipped: /, "");
         return { category: "missing_field", reason: what ? `Skipped: ${what}` : "Skipped: a value was missing.", guidance: "Add it to the lead, or choose other text for it in the step, then retry.", retryAfterHours: 0 };
     }
+    if (r.failure_category === "no_opt_in") return { category: "no_opt_in", reason: "There's no record that they agreed to get WhatsApp messages.", guidance: "Record how they agreed (open their chat, or press Start on the campaign), then retry.", retryAfterHours: 0 };
     const info = describeFailure(r.failure_code ?? null, own || null);
     if (r.failure_category === "not_on_whatsapp" && /so they were stopped\.$/.test(own)) return { ...info, category: "not_on_whatsapp", reason: own, guidance: "Add another number for this lead, or reach them by email or a call." };
     return { category: r.failure_category || info.category, reason: info.reason, guidance: info.guidance, retryAfterHours: info.retryAfterHours };

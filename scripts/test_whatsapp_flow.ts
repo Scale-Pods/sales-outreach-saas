@@ -68,9 +68,13 @@ function uniqueClash(table: string, row: Row, except?: Row) {
     return null;
 }
 let inboundDown = false;
+/** the workspaces' own rule when a test hasn't saved one: the older checks don't record who agreed */
+let askForOptIn = false;
 /** numbers Meta answers "not on WhatsApp" for */
 const offWhatsApp = ["919800000999"];
 const stored: Record<string, { bytes: Uint8Array; type: string }> = {};
+/** what the workspace's webhook was told */
+const hooks: { event: string; data: Record<string, any> }[] = [];
 function rest(url: URL, init: RequestInit) {
     if (url.pathname.startsWith("/storage/v1/object/upload/sign/")) {
         const path = url.pathname.replace("/storage/v1/object/upload/sign/", "");
@@ -79,6 +83,11 @@ function rest(url: URL, init: RequestInit) {
     if (url.pathname.startsWith("/storage/v1/object/whatsapp-media/") && (init.method || "GET") === "GET") {
         const hit = stored[url.pathname.replace("/storage/v1/object/whatsapp-media/", "")];
         return hit ? new Response(new Blob([hit.bytes as BlobPart]), { status: 200, headers: { "content-type": hit.type } }) : new Response("{}", { status: 404 });
+    }
+    if (url.pathname.startsWith("/storage/v1/object/whatsapp-chat-media/") && init.method === "POST") {
+        const type = String((init.headers as any)?.["Content-Type"] || "");
+        stored[url.pathname.replace("/storage/v1/object/whatsapp-chat-media/", "")] = { bytes: new Uint8Array(init.body as ArrayBuffer), type };
+        return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
     }
     if (url.pathname.startsWith("/storage/v1/object/sign/")) {
         const path = url.pathname.replace("/storage/v1/object/sign/", "");
@@ -89,6 +98,12 @@ function rest(url: URL, init: RequestInit) {
     if (table.startsWith("rpc/")) {
         // import lock: always free in this test
         const fn = table.slice(4);
+        if (fn === "whatsapp_open_link") {
+            const args = JSON.parse(String(init.body));
+            const link = T("whatsapp_links").find((l) => l.token === args.p_token);
+            if (link && args.p_count) link.clicks = (link.clicks ?? 0) + 1;
+            return new Response(JSON.stringify(link?.url ?? null), { status: 200, headers: { "content-type": "application/json" } });
+        }
         const body = fn === "try_acquire_worker_lock_owned" ? JSON.stringify("lock-token") : "null";
         return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
     }
@@ -98,6 +113,7 @@ function rest(url: URL, init: RequestInit) {
     const json = (status: number, body: unknown) => new Response(body === undefined ? "" : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     if (method === "GET" || method === "HEAD") {
         let rows = T(table).filter((r) => matches(r, sp));
+        if (table === "workspace_settings" && sp.get("key") === "eq.whatsapp.sending" && !rows.length) rows = [{ value: { requireOptIn: askForOptIn, protectRating: true } }];
         if (method === "HEAD") return new Response(null, { status: 200, headers: { "content-range": `0-${Math.max(0, rows.length - 1)}/${rows.length}` } });
         const order = sp.get("order");
         if (order) {
@@ -161,6 +177,7 @@ async function meta(url: URL, init: RequestInit) {
     const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
     if (path === "oauth/access_token") return body?.code === "good-code" && body?.client_secret === "test-app-secret" ? ok({ access_token: "customer-token" }) : new Response(JSON.stringify({ error: { message: "Invalid code" } }), { status: 400 });
     const [id, edge] = path.split("/");
+    if (method === "GET" && path.startsWith("MEDIA_")) return ok({ url: `https://lookaside.fbsbx.com/${path}`, mime_type: "image/jpeg", file_size: 4 });
     if (path === "app-1/uploads" && method === "POST") return ok({ id: "upload:SESSION1" });
     if (path === "upload:SESSION1" && method === "POST") return String((init.headers as any)?.Authorization || "").startsWith("OAuth ") ? ok({ h: "4::handle" }) : new Response("{}", { status: 401 });
     if (method === "GET" && !edge && url.searchParams.get("fields") === "primary_funding_id") return ok({ id, primary_funding_id: "FUND_1" });
@@ -228,6 +245,12 @@ globalThis.fetch = (async (input: any, init: RequestInit = {}) => {
     if (url.host === "supabase.test") return rest(url, init);
     if (url.host === "graph.facebook.com") return meta(url, init);
     if (url.host === "api.openai.com") return openai(init);
+    if (url.host === "lookaside.fbsbx.com") return new Response(new Uint8Array([255, 216, 255, 224]), { status: 200, headers: { "content-type": "image/jpeg" } });
+    // a workspace's own webhook (an address literal, so no name lookup)
+    if (url.host === "93.184.216.34") {
+        hooks.push(JSON.parse(String(init.body)));
+        return new Response("ok", { status: 200 });
+    }
     if (url.host === "generativelanguage.googleapis.com") {
         const body = JSON.parse(String(init.body));
         decisions.push(body);
@@ -1249,6 +1272,144 @@ async function main() {
     ok(a.groups.map((g) => `${g.group}${g.count}`).join() === "booking1,not_interested1,auto1", `replies by what they say: ${JSON.stringify(a.groups)}`);
     ok(a.steps.find((x) => x.key === "2")?.booking === 1 && a.steps.find((x) => x.key === "1")?.replied === 1, "a reply counts for the last step they got");
     ok(a.countries[0].key === "IN" && a.countries[0].sent === 3 && a.countries[1].replied === 1, "by country");
+
+    // 26. the newer features, each in a workspace of its own
+    {
+        const { replaceSteps, enrolLeads } = await import("../lib/whatsapp/campaign-admin");
+        const { runWhatsAppCampaignPass } = await import("../lib/whatsapp/campaigns");
+        const { recordOptIns } = await import("../lib/whatsapp/opt-in");
+        const { versionFor } = await import("../lib/whatsapp/step-options");
+        const openLink = (await import("../app/w/[token]/route")).GET;
+        const N = "77777777-7777-4777-8777-777777777777";
+        const number = (id: string, phoneId: string, extra: Row) => {
+            const row: Row = { id, workspace_id: N, status: "active", phone_number_id: phoneId, waba_id: "WABA_N", business_id: "BIZ_N", access_token_encrypted: "token-n", quality_rating: "GREEN", messaging_limit_tier: "TIER_2", connected_at: new Date().toISOString(), ...extra };
+            T("whatsapp_connections").push(row);
+            return row;
+        };
+        const n1 = number("conn-n1", "PHONE_N1", { is_default: true });
+        const n2 = number("conn-n2", "PHONE_N2", { is_default: false });
+        const both = (extra: Row) => [n1, n2].forEach((n) => Object.assign(n, extra));
+        const body = "Hi {{1}}, here is a quick note for your team today.";
+        const template = (name: string, extra: Row = {}) =>
+            T("whatsapp_templates").push({ id: `t-${name}`, workspace_id: N, connection_id: "conn-n1", name, language: "en", status: "APPROVED", category: "MARKETING", body_text: body, components: [{ type: "BODY", text: body }], ...extra });
+        template("sales_hi");
+        template("sales_hi_b");
+        const linkParts = [{ type: "BODY", text: body }, { type: "BUTTONS", buttons: [{ type: "URL", text: "See pricing", url: "https://sales.example.com/w/{{1}}" }] }];
+        template("sales_link", { components: linkParts, tracked_links: { "0": "https://acme.example/pricing" } });
+        template("sales_link_lost", { components: linkParts });
+
+        let phone = 0;
+        const lead = (id: string) => {
+            const row = { id, workspace_id: N, phone_e164: `+9197000${String(++phone).padStart(5, "0")}`, first_name: id, email: null };
+            T("leads").push(row);
+            return row;
+        };
+        const campaign = async (id: string, people: string[], steps: Row[] = [{ template: "sales_hi" }]) => {
+            T("campaigns").push({ id, workspace_id: N, channel: "whatsapp", name: id, status: "active", timezone: "UTC", send_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], send_window_start: "00:00", send_window_end: "23:59", stop_on_reply: true });
+            await replaceSteps(N, id, steps.map((s) => ({ language: "en", params: ["{{first_name}}"], delay_days: 0, delay_hours: 0, ...s })) as any);
+            for (const p of people) T("campaign_leads").push({ id: `${id}-${p}`, workspace_id: N, campaign_id: id, lead_id: lead(p).id, status: "pending", current_step_order: 1, next_send_at: new Date(Date.now() - 1000).toISOString() });
+        };
+        const pass = () => runWhatsAppCampaignPass({ workspaceId: N });
+        const finish = (id: string) => (T("campaigns").find((c) => c.id === id)!.status = "paused");
+        const sentIn = (id: string) => T("channel_messages").filter((m) => m.campaign_id === id && m.direction === "outbound");
+        const callTo = (number: string) => metaCalls.filter((c) => c.path === "PHONE_N1/messages" && c.body?.to === number.replace("+", "")).at(-1);
+        const due = (id: string) => T("campaign_leads").filter((c) => c.campaign_id === id && c.status !== "failed").forEach((c) => (c.next_send_at = new Date(Date.now() - 1000).toISOString()));
+
+        // Meta's daily limit is shared by the business's numbers, and counts people, not messages
+        const elsewhere = { workspace_id: N, connection_id: "conn-n2", channel: "whatsapp", direction: "outbound", message_type: "template", status: "sent", contact: "+919611111111", sent_at: new Date().toISOString() };
+        T("channel_messages").push({ id: "m-n2a", ...elsewhere }, { id: "m-n2b", ...elsewhere });
+        await campaign("n-limit", ["lim1", "lim2", "lim3"]);
+        const l1 = await pass();
+        ok(l1.sent === 1, `what the other number sent counts, one person once (${JSON.stringify(l1)})`);
+        ok((await pass()).skipped.includes("n-limit:daily_limit"), "and then the business's limit is reached");
+        finish("n-limit");
+
+        // a low rating holds campaigns, a medium one halves the limit
+        both({ quality_rating: "RED", messaging_limit_tier: "TIER_1K" });
+        await campaign("n-rate", ["rate1", "rate2"]);
+        const low = await pass();
+        ok(low.sent === 0 && low.skipped.includes("n-rate:low_rating"), `nothing goes on a low rating (${JSON.stringify(low)})`);
+        both({ quality_rating: "YELLOW", messaging_limit_tier: "TIER_6" });
+        const mid = await pass();
+        ok(mid.sent === 1, `half the limit on a medium rating (${JSON.stringify(mid)})`);
+        both({ quality_rating: "GREEN", messaging_limit_tier: "TIER_1K" });
+        finish("n-rate");
+
+        // only people who agreed can join a running campaign, and STOP takes the record away
+        askForOptIn = true;
+        await campaign("n-consent", []);
+        const asked = lead("asked");
+        const first = await enrolLeads(N, "n-consent", { lead_ids: ["asked"] });
+        ok(first.added === 0 && first.no_opt_in === 1, `no record, not added (${JSON.stringify(first)})`);
+        ok((await recordOptIns({ workspaceId: N, phones: [asked.phone_e164], source: "website_form" })) === 1, "the yes is recorded");
+        const second = await enrolLeads(N, "n-consent", { lead_ids: ["asked"] });
+        ok(second.added === 1 && second.no_opt_in === 0, `with a record they are added (${JSON.stringify(second)})`);
+        askForOptIn = false;
+        finish("n-consent");
+
+        // "only send if they read it"
+        await campaign("n-if", ["reader", "skipper"], [{ template: "sales_hi" }, { template: "sales_hi_b", send_if: "read" }]);
+        await pass();
+        sentIn("n-if").find((m) => m.campaign_lead_id === "n-if-reader")!.status = "read";
+        due("n-if");
+        const follow = await pass();
+        ok(follow.sent === 1 && follow.notNeeded === 1 && sentIn("n-if").length === 3, `the follow-up goes to the reader only (${JSON.stringify(follow)})`);
+        finish("n-if");
+
+        // two versions, each person always the same one
+        const testers = Array.from({ length: 10 }, (_, i) => `ab${i}`);
+        await campaign("n-ab", testers, [{ template: "sales_hi", variant_b: { template: "sales_hi_b", language: "en", params: ["{{first_name}}"] } }]);
+        await pass();
+        const ab = sentIn("n-ab");
+        ok(ab.length === 10 && ab.every((m) => m.meta.variant === versionFor(m.campaign_lead_id, 1) && m.meta.template === (m.meta.variant === "b" ? "sales_hi_b" : "sales_hi")), `each gets their version: ${ab.map((m) => `${m.meta.template}/${m.meta.variant}`).join()}`);
+        ok(new Set(ab.map((m) => m.meta.variant)).size === 2, "both versions are used");
+        finish("n-ab");
+
+        // a counted button, and a follow-up for people who opened it
+        await campaign("n-click", ["clicker", "ignorer"], [{ template: "sales_link" }, { template: "sales_hi", send_if: "clicked" }]);
+        await pass();
+        const clickerPhone = T("leads").find((l) => l.id === "clicker")!.phone_e164;
+        const button = callTo(clickerPhone)?.body.template.components.find((c: any) => c.type === "button");
+        const link = T("whatsapp_links").find((l) => l.campaign_lead_id === "n-click-clicker")!;
+        ok(button?.sub_type === "url" && button.parameters[0].text === link?.token && link.url === "https://acme.example/pricing", `the button carries the person's own code (${JSON.stringify(button)})`);
+        const open = (agent: string) => openLink(new Request(`https://sales.example.com/w/${link.token}`, { headers: { "user-agent": agent } }), { params: Promise.resolve({ token: link.token }) });
+        const robot = await open("facebookexternalhit/1.1");
+        ok(robot.headers.get("location") === "https://acme.example/pricing" && !link.clicks, "a preview robot is sent on but not counted");
+        const person = await open("Mozilla/5.0 (iPhone)");
+        ok(person.status === 302 && person.headers.get("location") === "https://acme.example/pricing" && link.clicks === 1, "a person's click is counted");
+        due("n-click");
+        const clicked = await pass();
+        ok(clicked.sent === 1 && clicked.notNeeded === 1 && callTo(clickerPhone)?.body.template.name === "sales_hi", `only the clicker is followed up (${JSON.stringify(clicked)})`);
+        const lost = await sendWhatsApp({ workspaceId: N, to: "+919622222222", template: { name: "sales_link_lost", bodyParams: ["Sam"] } });
+        ok(!lost.ok, "a counted button with no saved destination isn't sent");
+        finish("n-click");
+
+        // a customer's photo is kept, and a file can be sent back inside the 24 hours
+        const from = (id: string, message: Row) => ({ entry: [{ id: "WABA_N", changes: [{ field: "messages", value: { metadata: { phone_number_id: "PHONE_N1" }, messages: [{ id, timestamp: String(Math.floor(Date.now() / 1000)), ...message }] } }] }] });
+        const writer = T("leads").find((l) => l.id === "clicker")!.phone_e164;
+        await post(from("wamid.photo", { from: writer.replace("+", ""), type: "image", image: { id: "MEDIA_1", mime_type: "image/jpeg" } }));
+        const photo = T("channel_messages").find((m) => m.provider_message_id === "wamid.photo")!;
+        ok(String(photo?.meta?.media_path || "").startsWith(`${N}/`) && stored[`${photo.meta.media_path}`]?.bytes.length === 4, `the photo is kept (${JSON.stringify(photo?.meta)})`);
+        const file = { kind: "image" as const, path: `${N}/99999999-9999-4999-8999-999999999999.jpg`, mime: "image/jpeg", caption: "Here it is" };
+        const out = await sendWhatsApp({ workspaceId: N, to: writer, media: file });
+        const outCall = callTo(writer);
+        ok(out.ok && outCall?.body.type === "image" && /whatsapp-chat-media/.test(outCall.body.image.link) && outCall.body.image.caption === "Here it is", `a photo is sent back (${JSON.stringify(outCall?.body)})`);
+        const cold = await sendWhatsApp({ workspaceId: N, to: "+919633333333", media: file });
+        ok(!cold.ok && cold.code === "whatsapp_window_closed", "no files outside the 24-hour window");
+
+        // a reply moves the pipeline and tells the workspace's webhooks
+        T("webhooks").push({ id: "hook-n", workspace_id: N, url: "https://93.184.216.34/hook", secret: "s", is_active: true, events: ["*"] });
+        const buyer = T("leads").find((l) => l.id === "reader")!;
+        T("crm_deals").push({ id: "deal-open", workspace_id: N, lead_id: "reader", stage: "lead" }, { id: "deal-won", workspace_id: N, lead_id: "reader", stage: "won" });
+        await post(from("wamid.yes", { from: buyer.phone_e164.replace("+", ""), type: "text", text: { body: "Yes, I'm interested" } }));
+        ok(T("campaign_leads").find((c) => c.id === "n-if-reader")?.crm_status === "interested", "their CRM status moves");
+        ok(T("crm_deals").find((d) => d.id === "deal-open")?.stage === "interested" && T("crm_deals").find((d) => d.id === "deal-won")?.stage === "won", "an open deal moves forward, a won one stays");
+        ok(hooks.some((h) => h.event === "whatsapp.replied" && h.data.lead_id === "reader") && hooks.some((h) => h.event === "lead.status_changed"), `webhooks are told (${hooks.map((h) => h.event).join()})`);
+        await recordOptIns({ workspaceId: N, phones: [buyer.phone_e164], source: "website_form" });
+        await post(from("wamid.stop-n", { from: buyer.phone_e164.replace("+", ""), type: "text", text: { body: "STOP" } }));
+        ok(!T("whatsapp_opt_ins").some((o) => o.workspace_id === N && o.phone === buyer.phone_e164), "STOP withdraws the yes");
+        ok(hooks.some((h) => h.event === "whatsapp.unsubscribed"), "and the webhook hears of it");
+    }
 
     console.log(`${pass} passed, ${fail} failed`);
     process.exit(fail ? 1 : 0);

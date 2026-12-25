@@ -14,6 +14,8 @@ import { confirmDialog } from "@/components/platform/dialogs";
 import { campaignHours, dateState, extraFacts, firstSend, hoursText, stepWhen, zoneText } from "@/components/whatsapp/schedule-text";
 import { momentText, type StepTiming } from "@/lib/whatsapp/timing";
 import { NATURAL } from "@/lib/whatsapp/pacing";
+import { ConsentFields } from "@/components/whatsapp/chat-extras";
+import { versionB, type SendIf } from "@/lib/whatsapp/step-options";
 import { Badge, Button, Callout, Card, EmptyState, Field, Modal, Page, PageHeader, Select, StatRow, fmtDate, toast } from "@/components/saas/ui";
 
 /**
@@ -37,9 +39,11 @@ type Campaign = {
     stop_on_reply: boolean;
     created_at: string;
     problem: { last_error: string | null; failure_category: string } | null;
+    /** its number's rating is medium (sending half) or low (waiting) */
+    rating_hold?: "low" | "medium" | null;
     ai?: CampaignAi;
     schedule?: CampaignSchedule;
-    steps: ({ step_order: number; delay_days: number; delay_hours: number; whatsapp_template: string; whatsapp_language: string; whatsapp_params: string[] } & StepTiming)[];
+    steps: ({ step_order: number; delay_days: number; delay_hours: number; whatsapp_template: string; whatsapp_language: string; whatsapp_params: string[]; variants?: unknown; whatsapp_send_if?: string | null } & StepTiming)[];
     counts: Counts;
 };
 type Template = { name: string; language: string; status: string; body_text?: string | null; header_format?: string | null; components?: RawMetaComponent[] | null; connection_id?: string | null };
@@ -66,7 +70,7 @@ type Draft = {
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
     const res = await fetch(url, { cache: "no-store", ...init, headers: { "Content-Type": "application/json", ...(init?.headers || {}) } });
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error(json?.error || `HTTP ${res.status}`), { code: json?.code as string | undefined, count: json?.count as number | undefined });
     return json as T;
 }
 
@@ -93,6 +97,8 @@ export function WhatsAppCampaigns() {
     const [viewing, setViewing] = useState<Campaign | null>(null);
     const [adding, setAdding] = useState<Campaign | null>(null);
     const [failedOf, setFailedOf] = useState<Campaign | null>(null);
+    const [consent, setConsent] = useState<{ campaign: Campaign; count: number } | null>(null);
+    const [followUpList, setFollowUpList] = useState<string | null>(null);
 
     const load = useCallback(() => {
         api<{ configured: boolean; message?: string; campaigns: Campaign[] }>("/api/whatsapp/campaigns")
@@ -136,6 +142,7 @@ export function WhatsAppCampaigns() {
             }
             load();
         } catch (e: any) {
+            if (e.code === "needs_opt_in") return setConsent({ campaign: c, count: e.count });
             toast("Couldn't change the campaign", { description: e.message, tone: "error" });
         }
     };
@@ -159,7 +166,7 @@ export function WhatsAppCampaigns() {
             stop_on_reply: c.stop_on_reply,
             // only once 9_multiple_numbers.sql has added the column
             ...(c.whatsapp_connection_id !== undefined ? { connection_id: c.whatsapp_connection_id } : {}),
-            steps: c.steps.map((s) => ({ template: s.whatsapp_template, language: s.whatsapp_language || "en", params: s.whatsapp_params || [], delay_days: s.delay_days, delay_hours: s.delay_hours, schedule_mode: s.schedule_mode ?? undefined, allowed_days: s.allowed_days, window_start: s.window_start?.slice(0, 5), window_end: s.window_end?.slice(0, 5), exact_send_at: s.exact_send_at })),
+            steps: c.steps.map((s) => ({ template: s.whatsapp_template, language: s.whatsapp_language || "en", params: s.whatsapp_params || [], variant_b: versionB(s.variants), send_if: (s.whatsapp_send_if as SendIf | null) ?? "always", delay_days: s.delay_days, delay_hours: s.delay_hours, schedule_mode: s.schedule_mode ?? undefined, allowed_days: s.allowed_days, window_start: s.window_start?.slice(0, 5), window_end: s.window_end?.slice(0, 5), exact_send_at: s.exact_send_at })),
             ai: c.ai,
             schedule: c.schedule,
             status: c.status,
@@ -182,7 +189,7 @@ export function WhatsAppCampaigns() {
     if (editing)
         return (
             <Page width="max-w-7xl">
-                <CampaignEditor draft={editing} templates={templates} openUpload={openUpload} onClose={() => (setEditing(null), setOpenUpload(false), load())} onSaved={() => load()} />
+                <CampaignEditor draft={editing} templates={templates} openUpload={openUpload} initialList={followUpList} onClose={() => (setEditing(null), setOpenUpload(false), setFollowUpList(null), load())} onSaved={() => load()} />
             </Page>
         );
 
@@ -289,6 +296,11 @@ export function WhatsAppCampaigns() {
                                     )}
                                 </div>
                             </div>
+                            {c.rating_hold && (
+                                <Callout tone="amber" title={c.rating_hold === "low" ? "Waiting for your number's rating to recover" : "Sending half as much for now"}>
+                                    WhatsApp rates this number {c.rating_hold === "low" ? "low, so nothing goes out until it recovers" : "medium, so the campaign has slowed down"}. You can change this under WhatsApp settings, Sending rules.
+                                </Callout>
+                            )}
                             {c.problem && (
                                 <Callout tone="amber" title="Paused by itself">
                                     {c.problem.last_error} Fix it, then press Resume.
@@ -319,6 +331,24 @@ export function WhatsAppCampaigns() {
                     templates={templates}
                     onClose={() => setViewing(null)}
                     onPauseAndEdit={viewing.status === "active" ? () => pauseAndEdit(viewing) : undefined}
+                    onChanged={() => (setViewing(null), load())}
+                    onFollowUp={(listId) => {
+                        setViewing(null);
+                        setFollowUpList(listId);
+                        setEditing(blank());
+                    }}
+                />
+            )}
+            {consent && (
+                <ConsentStart
+                    campaign={consent.campaign}
+                    count={consent.count}
+                    onClose={() => setConsent(null)}
+                    onDone={() => {
+                        const c = consent.campaign;
+                        setConsent(null);
+                        void setStatus(c, "active");
+                    }}
                 />
             )}
             {failedOf && <FailedLeads campaign={failedOf} onClose={() => (setFailedOf(null), load())} />}
@@ -340,13 +370,14 @@ function AddLeads({ campaign, onUpload, onClose, onDone }: { campaign: Campaign;
     const add = async () => {
         setBusy(true);
         try {
-            const out = await api<{ added: number; no_whatsapp_number: number; opted_out: number; already_in: number }>(`/api/whatsapp/campaigns/${campaign.id}/leads`, {
+            const out = await api<{ added: number; no_whatsapp_number: number; opted_out: number; already_in: number; no_opt_in?: number }>(`/api/whatsapp/campaigns/${campaign.id}/leads`, {
                 method: "POST",
                 body: JSON.stringify(source === "all" ? { all: true } : { list_id: source }),
             });
             const skipped = [
                 out.no_whatsapp_number ? `${out.no_whatsapp_number} without a WhatsApp number` : "",
                 out.opted_out ? `${out.opted_out} opted out` : "",
+                out.no_opt_in ? `${out.no_opt_in} with no record that they agreed (pause the campaign to add them, then record it when you resume)` : "",
                 out.already_in ? `${out.already_in} already in` : "",
             ].filter(Boolean);
             toast(`${out.added} lead${out.added === 1 ? "" : "s"} added`, { description: skipped.length ? `Skipped: ${skipped.join(", ")}.` : undefined });
@@ -402,6 +433,45 @@ type FailedItem = {
     can_retry: boolean;
     failed_at: string;
 };
+/** Before a start: people waiting with no record that they agreed. Record how they did, or leave them out. */
+function ConsentStart({ campaign, count, onClose, onDone }: { campaign: Campaign; count: number; onClose: () => void; onDone: () => void }) {
+    const [source, setSource] = useState("");
+    const [note, setNote] = useState("");
+    const [busy, setBusy] = useState<"record" | "skip" | null>(null);
+    const act = async (action: "record" | "skip") => {
+        setBusy(action);
+        try {
+            await api(`/api/whatsapp/campaigns/${campaign.id}/consent`, { method: "POST", body: JSON.stringify(action === "record" ? { action, source, note: note.trim() || undefined } : { action }) });
+            onDone();
+        } catch (e: any) {
+            toast("Couldn't do that", { description: e.message, tone: "error" });
+            setBusy(null);
+        }
+    };
+    const them = count === 1 ? "person has" : "people have";
+    return (
+        <Modal
+            open
+            onClose={onClose}
+            width={520}
+            title={`${count.toLocaleString()} ${them} no record of agreeing`}
+            description="WhatsApp only lets you message first people who agreed to it. Messaging others gets numbers blocked and reported."
+            footer={
+                <div className="flex w-full flex-wrap justify-end gap-2">
+                    <Button size="sm" variant="ghost" loading={busy === "skip"} disabled={!!busy} onClick={() => act("skip")}>
+                        Leave them out and start
+                    </Button>
+                    <Button size="sm" variant="primary" loading={busy === "record"} disabled={!!busy || !source} onClick={() => act("record")}>
+                        Save and start
+                    </Button>
+                </div>
+            }
+        >
+            <ConsentFields source={source} note={note} onSource={setSource} onNote={setNote} />
+        </Modal>
+    );
+}
+
 const CATEGORY_LABEL: Record<string, string> = {
     not_on_whatsapp: "Not on WhatsApp",
     marketing_opt_out: "Opted out",
@@ -414,6 +484,7 @@ const CATEGORY_LABEL: Record<string, string> = {
     temporary: "WhatsApp briefly down",
     invalid: "Bad number or message",
     handoff: "Stopped by a person",
+    no_opt_in: "No record they agreed",
     unknown: "Other",
 };
 const WAITS = [

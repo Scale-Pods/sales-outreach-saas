@@ -33,6 +33,7 @@ type Connection = {
 };
 type Config = { app_id: string; config_id: string; graph_version: string; is_configured: boolean; platform_line_configured: boolean; mm_api_signup?: boolean };
 type TemplateRow = {
+    tracked_links?: Record<string, string> | null;
     id: string;
     meta_id?: string | null;
     parameter_format?: string | null;
@@ -100,7 +101,7 @@ const isFacebookOrigin = (origin: string) => {
 const QUALITY_HELP: Record<string, string> = {
     GREEN: "High quality: people aren't blocking or reporting your messages.",
     YELLOW: "Medium quality: some people are blocking or reporting. Send fewer, more useful messages.",
-    RED: "Low quality: many blocks or reports. Meta may lower your limit. Pause marketing and review your templates.",
+    RED: "Low quality: many blocks or reports. Campaigns on this number wait until the rating recovers (see Sending rules below).",
     UNKNOWN: "Meta hasn't rated this number yet. New numbers get a rating after they've sent enough messages.",
 };
 const qualityLabel = (q: string | null) => {
@@ -428,7 +429,7 @@ function ConnectedNumber({ c, several, onDisconnect, onAction }: { c: Connection
             <StatRow
                 items={[
                     { label: "Quality rating", value: qualityLabel(c.quality_rating), hint: "Meta's score, from blocks and reports", title: QUALITY_HELP[String(c.quality_rating || "UNKNOWN").toUpperCase()] },
-                    { label: "Daily limit", value: limitLabel(c.messaging_limit_tier), hint: "New chats you can start in 24 hours", title: "Meta raises it as you send messages people want." },
+                    { label: "Daily limit", value: limitLabel(c.messaging_limit_tier), hint: "People you can message first in 24 hours, across all your numbers", title: "Meta sets this for your whole business, not for one number, and raises it as you send messages people want." },
                     { label: "Replies", value: c.webhook_url ? "Arriving here" : "Not set up", hint: "Where customers' messages go" },
                     { label: "Last checked", value: c.checked_at ? fmtDate(c.checked_at, true) : "—", hint: "Checked with Meta every hour" },
                 ]}
@@ -859,6 +860,7 @@ export function WhatsAppTemplatesPanel() {
                                                         samples: parsed.samples,
                                                         footer: parsed.footer,
                                                         buttons: parsed.buttons,
+                                                        trackedLinks: t.tracked_links ?? undefined,
                                                         kind: parsed.kind,
                                                         variableType: parsed.variableType,
                                                         headerSample: parsed.headerSample,

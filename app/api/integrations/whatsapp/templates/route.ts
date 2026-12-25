@@ -5,6 +5,8 @@ import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { activeConnectionWithToken } from "@/lib/whatsapp/connections";
 import { editBuiltTemplate, readTemplateForEdit, submitBuiltTemplate } from "@/lib/whatsapp/template-builder";
+import { orderButtons } from "@/lib/whatsapp/meta-template";
+import { clickBase } from "@/lib/whatsapp/clicks";
 import { saveTemplates } from "@/lib/whatsapp/connect";
 import {
     SALES_TEMPLATE_PREFIX,
@@ -47,6 +49,7 @@ const list = (workspaceId: string) =>
             parameter_format: r.parameter_format ?? null,
             sub_category: r.sub_category ?? null,
             variable_bindings: r.variable_bindings ?? null,
+            tracked_links: r.tracked_links ?? null,
             synced_at: r.synced_at,
         })),
     );
@@ -75,7 +78,7 @@ const Custom = z.object({
 const text = z.string().max(40);
 const Button = z.discriminatedUnion("type", [
     z.object({ type: z.literal("QUICK_REPLY"), text }),
-    z.object({ type: z.literal("URL"), text, url: z.string().max(2000), sample: z.string().max(2000).optional() }),
+    z.object({ type: z.literal("URL"), text, url: z.string().max(2000), sample: z.string().max(2000).optional(), count: z.boolean().optional() }),
     z.object({ type: z.literal("PHONE_NUMBER"), text, phone_number: z.string().max(20) }),
     z.object({ type: z.literal("COPY_CODE"), text, example: z.string().max(20) }),
     z.object({ type: z.literal("VOICE_CALL"), text, activeDays: z.number().int().min(1).max(30).optional() }),
@@ -120,6 +123,28 @@ const Built = z.object({
     ...Parts,
 });
 
+/**
+ * A website button with "count who clicks" on: Meta gets our own short address in its place, and the
+ * page it should open is kept here. Refused before anything goes to Meta when it couldn't work.
+ */
+async function withCountedLinks(req: Request, buttons: z.infer<typeof Button>[]) {
+    const ordered = orderButtons(buttons);
+    const links: Record<string, string> = {};
+    if (!ordered.some((b) => b.type === "URL" && b.count)) return { buttons: ordered, links };
+    const base = clickBase(new URL(req.url).origin);
+    if (!base) throw new HttpError(409, "Counting clicks needs the app to be on an https address.");
+    await db.get("whatsapp_templates?select=tracked_links&limit=1").catch(() => {
+        throw new HttpError(503, "To count clicks, run 20270110_whatsapp_optin_inbox_clicks.sql in Supabase first.");
+    });
+    const out = ordered.map((b, i) => {
+        if (b.type !== "URL" || !b.count) return b;
+        if (!/^https:\/\/[^\s{}]+$/.test(b.url.trim())) throw new HttpError(400, "A button that counts clicks needs one full https:// address, without a variable.");
+        links[String(i)] = b.url.trim();
+        return { ...b, url: `${base}/w/{{1}}`, sample: `${base}/w/example` };
+    });
+    return { buttons: out, links };
+}
+
 /** Remembers the column choices. False when the database doesn't have the column for them yet. */
 const saveBindings = (filter: string, bindings: Record<string, string>) =>
     db.update(`whatsapp_templates?${filter}`, { variable_bindings: bindings }).then(
@@ -151,7 +176,8 @@ export const POST = handle(async (req) => {
             .filter((o) => o.body_text)
             .map((o) => ({ name: o.name, body: String(o.body_text), footer: String(o.components?.find((c) => String(c?.type).toUpperCase() === "FOOTER")?.text ?? "") }));
         if (name.length > 512) throw new HttpError(400, "The name is too long (512 characters at most, including sales_).");
-        const draft = { ...d, name, headerMediaHandle: d.headerMedia?.handle ?? null, existing };
+        const counted = await withCountedLinks(req, d.buttons);
+        const draft = { ...d, buttons: counted.buttons, name, headerMediaHandle: d.headerMedia?.handle ?? null, existing };
         const out = await submitBuiltTemplate({ wabaId: conn.waba_id, token, draft });
         await saveTemplates(s.workspaceId, conn.id, {
             [name]: { name, language: d.language, status: out.status as any, category: out.category, meta_id: out.metaId ?? undefined, is_custom: true, body_text: d.category === "AUTHENTICATION" ? PASSCODE_BODY : d.body, updated_at: new Date().toISOString() },
@@ -164,6 +190,7 @@ export const POST = handle(async (req) => {
                 header_media_mime: d.headerMedia?.mime ?? null,
             })
             .catch(() => undefined); // before the template-builder migration runs, the layout isn't stored
+        if (Object.keys(counted.links).length) await db.update(`whatsapp_templates?connection_id=${eq(conn.id)}&name=${eq(name)}&language=${eq(d.language)}`, { tracked_links: counted.links });
         const bindingsSaved = !Object.keys(d.bindings).length || (await saveBindings(`connection_id=${eq(conn.id)}&name=${eq(name)}&language=${eq(d.language)}`, d.bindings));
         return { template: { name, status: out.status }, bindingsSaved, templates: await list(s.workspaceId) };
     }
@@ -223,12 +250,14 @@ export const PATCH = handle(async (req) => {
     // what Meta has now, not our stored copy, decides whether this edit is safe
     const live = await readTemplateForEdit({ metaId: String(row.meta_template_id), token });
     const status = live.status || String(row.status || "").toUpperCase();
+    const counted = await withCountedLinks(req, d.buttons);
     const out = await editBuiltTemplate({
         metaId: String(row.meta_template_id),
         token,
         currentStatus: status,
         draft: {
             ...d,
+            buttons: counted.buttons,
             name: row.name,
             language: row.language || "en",
             category: status === "REJECTED" ? d.category : ((live.category || row.category || d.category) as "MARKETING" | "UTILITY"),
@@ -247,6 +276,8 @@ export const PATCH = handle(async (req) => {
         ...(d.headerMedia ? { header_media_path: d.headerMedia.path, header_media_mime: d.headerMedia.mime } : {}),
         synced_at: new Date().toISOString(),
     });
+    // cleared too when counting was switched off, so an old destination can't come back
+    if (Object.keys(counted.links).length || row.tracked_links) await db.update(`whatsapp_templates?id=${eq(row.id)}`, { tracked_links: Object.keys(counted.links).length ? counted.links : null });
     const bindingsSaved = await saveBindings(`id=${eq(row.id)}`, d.bindings);
     return { template: { id: row.id, name: row.name, status: "PENDING" }, bindingsSaved: bindingsSaved || !Object.keys(d.bindings).length, templates: await list(s.workspaceId) };
 });

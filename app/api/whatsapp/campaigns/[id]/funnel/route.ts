@@ -2,9 +2,11 @@ import { handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { ownCampaign } from "@/lib/whatsapp/campaign-admin";
-import { computeDeliveryFunnel, type FunnelMessageRow } from "@/lib/whatsapp/funnel";
+import { computeDeliveryFunnel, computeVersionResults, type FunnelMessageRow } from "@/lib/whatsapp/funnel";
+import { campaignClicks } from "@/lib/whatsapp/clicks";
 
-/** GET → delivery funnel (sent, delivered, read, replied, failed by Meta reason) for one WhatsApp campaign. */
+/** GET → delivery funnel (sent, delivered, read, replied, failed by Meta reason), how many people clicked,
+ *  and how each version of an A/B step did, for one WhatsApp campaign. */
 export const dynamic = "force-dynamic";
 
 export const GET = handle(async (_req, ctx) => {
@@ -16,11 +18,12 @@ export const GET = handle(async (_req, ctx) => {
     const rows: FunnelMessageRow[] = [];
     for (let offset = 0; offset < 50_000; offset += 1000) {
         const page = await db
-            .get<FunnelMessageRow[]>(`channel_messages?workspace_id=${eq(s.workspaceId)}&channel=eq.whatsapp&campaign_id=${eq(id)}&select=direction,status,error,meta,contact&order=id.asc&limit=1000&offset=${offset}`)
+            .get<FunnelMessageRow[]>(`channel_messages?workspace_id=${eq(s.workspaceId)}&channel=eq.whatsapp&campaign_id=${eq(id)}&select=direction,status,error,meta,contact,campaign_lead_id&order=id.asc&limit=1000&offset=${offset}`)
             .catch(() => [] as FunnelMessageRow[]);
         rows.push(...page);
         if (page.length < 1000) break;
     }
 
-    return { funnel: computeDeliveryFunnel(rows) };
+    const clicks = await campaignClicks(id);
+    return { funnel: computeDeliveryFunnel(rows), clicked: new Set(clicks.map((c) => c.contact)).size, versions: computeVersionResults(rows, clicks) };
 });
