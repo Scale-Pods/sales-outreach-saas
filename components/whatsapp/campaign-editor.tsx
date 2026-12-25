@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Database, Play, Save, TriangleAlert, UploadCloud, Workflow } from "lucide-react";
+import { ArrowLeft, CalendarClock, Database, Play, Save, TriangleAlert, UploadCloud, Workflow } from "lucide-react";
 import { Badge, Button, Callout, Field, Input, Select, Tabs, toast } from "@/components/saas/ui";
 import { FlowCanvas, templateKey, type FlowSelection, type StepView } from "@/components/whatsapp/flow-canvas";
 import { StepInspector } from "@/components/whatsapp/step-inspector";
@@ -10,13 +10,18 @@ import { LeadsTab } from "@/components/whatsapp/campaign-leads";
 import type { UploadedLeads } from "@/components/whatsapp/lead-upload";
 import type { RawMetaComponent } from "@/lib/whatsapp/template-components";
 import type { CampaignAi } from "@/lib/whatsapp/campaign-ai";
-import { CAMPAIGN_TIME, countryName, hoursFor, localTime, type CampaignSchedule } from "@/lib/whatsapp/country-hours";
-import { hoursText, type CountryCount } from "@/components/whatsapp/country-hours";
+import { toast as sonnerToast } from "sonner";
+import { confirmDialog } from "@/components/platform/dialogs";
+import { StepTimingEditor } from "@/components/whatsapp/step-timing";
+import { campaignHours, extraFacts, firstSendText, hoursText, validHours } from "@/components/whatsapp/schedule-text";
+import { CAMPAIGN_TIME, countryName, hoursFor, localTime, meet, type CampaignSchedule } from "@/lib/whatsapp/country-hours";
+import { endMoment, localDate, momentText, stepHours, type StepTiming } from "@/lib/whatsapp/timing";
+import type { CountryCount } from "@/components/whatsapp/country-hours";
 import { rowSlots, type Slot } from "@/lib/whatsapp/meta-template";
 import { fillVariables } from "@/lib/whatsapp/template-rules";
 import { OPTIONAL_BLANK, emptyChoice, encodeParamWithEmpty, parseParamWithEmpty, type LeadLike } from "@/lib/whatsapp/variables";
 import { dataColumns, leadOutcome, stepCoverage, suggestColumn, type DataColumn } from "@/lib/whatsapp/campaign-data";
-import { MAX_STEPS, dayOf, insertStep, moveStep, removeStep } from "@/lib/whatsapp/flow";
+import { MAX_STEPS, insertStep, moveStep, placeText, removeStep } from "@/lib/whatsapp/flow";
 
 /**
  * The WhatsApp campaign editor: the outreach as a flow of messages, one approved template a step, with
@@ -28,7 +33,7 @@ export const ACCENT = "#10B981";
 export const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 export const DEFAULT_AI: CampaignAi = { source: "whatsapp", agent_id: null, file_ids: null, tone: "" };
 
-export type EditorStep = { uid: string; template: string; language: string; params: string[]; delay_days: number; delay_hours: number };
+export type EditorStep = { uid: string; template: string; language: string; params: string[]; delay_days: number; delay_hours: number } & Omit<StepTiming, "delay_days" | "delay_hours">;
 export type EditorDraft = {
     id?: string;
     status?: string;
@@ -64,12 +69,6 @@ export async function api<T>(url: string, init?: RequestInit): Promise<T> {
 let count = 0;
 const uid = () => `step-${++count}`;
 const plural = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
-const dayList = (days: string[]) => {
-    const at = DAYS.filter((d) => days.includes(d)).map((d) => d[0].toUpperCase() + d.slice(1));
-    if (at.length === 7) return "every day";
-    const span = DAYS.findIndex((d) => days.includes(d));
-    return at.length > 2 && DAYS.slice(span, span + at.length).every((d) => days.includes(d)) ? `${at[0]} to ${at[at.length - 1]}` : at.join(", ");
-};
 
 /** The values a template starts with: the column chosen in the template editor, else one its text points to. */
 function firstParams(slots: Slot[], t: EditorTemplate | null | undefined, cols: DataColumn[], keep: (k: number) => string | null = () => null): { params: string[]; guessed: number[] } {
@@ -237,12 +236,12 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
     };
     // leads remember their place by step number, so a new order changes what is next for them
     const reorderOk = useRef(false);
-    const mayReorder = () => {
+    const mayReorder = async (title = "Change the order?", confirmLabel = "Change it") => {
         if (!d.hasProgress || reorderOk.current) return true;
-        reorderOk.current = confirm("Leads already in this campaign keep their place by step number. Changing the order can make some of them miss a message or get one twice. Change it anyway?");
+        reorderOk.current = await confirmDialog({ title, description: "Leads already in this campaign go on from the step number they've reached. Some could miss a message or get one twice.", confirmLabel, cancelLabel: "Keep it as it is" });
         return reorderOk.current;
     };
-    const add = (at: number, key: string) => {
+    const add = async (at: number, key: string) => {
         if (d.steps.length >= MAX_STEPS) return toast(`Up to ${MAX_STEPS} steps`, { tone: "error" });
         // an empty step waiting for a template takes it, instead of a second one appearing
         const empty = key ? d.steps.findIndex((s) => !s.template) : -1;
@@ -250,15 +249,15 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
             setSteps((steps) => steps.map((s, i) => (i === empty ? withTemplate(s, key) : s)));
             return choose(d.steps[empty].uid);
         }
-        if (at < d.steps.length && !mayReorder()) return;
+        if (at < d.steps.length && !(await mayReorder("Add a message in between?", "Add it"))) return;
         const id = uid();
         const blank: EditorStep = { uid: id, template: "", language: "en", params: [], delay_days: 0, delay_hours: 0 };
         const message = key ? withTemplate(blank, key) : blank;
         setSteps((steps) => insertStep(steps, at, { ...message, uid: id } as EditorStep));
         choose(id);
     };
-    const move = (from: number, to: number) => {
-        if (!mayReorder()) return false;
+    const move = async (from: number, to: number) => {
+        if (!(await mayReorder())) return false;
         setSteps((steps) => {
             // the step keeps its identity when it moves, so it stays selected and open
             const ids = steps.map((s) => s.uid);
@@ -267,15 +266,32 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
         });
         return true;
     };
-    const remove = (at: number) => {
+    const remove = async (at: number) => {
         const gone = d.steps[at];
-        if (at < d.steps.length - 1 && !mayReorder()) return;
-        if (gone.template && !confirm(`Remove step ${at + 1}?`)) return;
-        if (gone.uid === selected) setSelected(d.steps[at + 1]?.uid ?? d.steps[at - 1]?.uid ?? "start");
+        const after = d.steps[at + 1];
+        if (after && !(await mayReorder(`Remove step ${at + 1}?`, "Remove it"))) return;
+        if (gone.uid === selected) setSelected(after?.uid ?? d.steps[at - 1]?.uid ?? "start");
         setSteps((steps) => removeStep(steps, at));
+        if (!gone.template) return;
+        sonnerToast(`Step ${at + 1} removed`, {
+            duration: 7000,
+            action: {
+                label: "Undo",
+                onClick: () => {
+                    setSteps((steps) => {
+                        if (steps.length >= MAX_STEPS || steps.some((s) => s.uid === gone.uid)) return steps;
+                        const next = [...steps];
+                        next.splice(Math.min(at, next.length), 0, gone);
+                        // the one that became the first message gets its own timing back
+                        return next.map((s, i) => (at === 0 && i === 1 && after && s.uid === after.uid ? { ...after, template: s.template, language: s.language, params: s.params } : s));
+                    });
+                    setSelected(gone.uid);
+                },
+            },
+        });
     };
-    const duplicate = (at: number) => {
-        if (at < d.steps.length - 1 && !mayReorder()) return;
+    const duplicate = async (at: number) => {
+        if (at < d.steps.length - 1 && !(await mayReorder("Add a message in between?", "Add it"))) return;
         const id = uid();
         setSteps((steps) => insertStep(steps, at + 1, { ...steps[at], uid: id } as EditorStep));
         choose(id);
@@ -298,19 +314,46 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
         },
         [find, templates.length, usable],
     );
+    /** what is wrong with when a later step goes out */
+    const timingProblem = useCallback(
+        (at: number): string | null => {
+            const s = d.steps[at];
+            if (!at || !s) return null;
+            if (s.schedule_mode === "window") {
+                const own = stepHours(s);
+                if (!s.allowed_days?.length) return "Pick at least one day";
+                if (!own || !validHours(own)) return "Pick two different times";
+                const hours = campaignHours(d);
+                return validHours(hours) && !meet(hours, own) ? "These days and hours are outside the campaign's sending hours" : null;
+            }
+            if (s.schedule_mode !== "exact") return null;
+            if (!s.exact_send_at) return "Pick a date and time";
+            const t = Date.parse(s.exact_send_at);
+            // leads already on their way may be past it
+            if (!d.hasProgress && t < Date.now()) return "This date has passed";
+            if (d.schedule.end_date && t >= endMoment(d.schedule.end_date, d.timezone, campaignHours(d)).getTime()) return "This date is after the campaign's last day";
+            if (d.schedule.start_date && localDate(d.timezone, new Date(t)) < d.schedule.start_date) return "This date is before the campaign's first day";
+            const before = d.steps.slice(1, at).findIndex((x) => x.schedule_mode === "exact" && x.exact_send_at && Date.parse(x.exact_send_at) >= t);
+            return before >= 0 ? `This date is before step ${before + 2}'s` : null;
+        },
+        [d],
+    );
     const problems = useMemo(() => {
         const out: string[] = [];
         if (!d.name.trim()) out.push("Give the campaign a name.");
         d.steps.forEach((s, i) => {
-            const p = problemOf(s);
+            const p = problemOf(s) ?? timingProblem(i);
             if (p) out.push(`Step ${i + 1}: ${p.charAt(0).toLowerCase()}${p.slice(1)}.`);
         });
         if (!d.send_days.length) out.push("Pick at least one sending day.");
-        if (d.send_window_start >= d.send_window_end) out.push("Sending hours must start before they end.");
+        if (d.send_window_start === d.send_window_end) out.push("Pick two different times for the sending hours.");
+        const { start_date, end_date } = d.schedule;
+        if (start_date && end_date && end_date < start_date) out.push("The last day is before the first day.");
+        else if (end_date && !d.hasProgress && Date.now() >= endMoment(end_date, d.timezone, campaignHours(d)).getTime()) out.push("The last day has passed. Pick a later one.");
         if (d.schedule.lead_time)
-            for (const [iso, h] of Object.entries(d.schedule.countries)) if (h.start >= h.end || !h.days.length) out.push(`Hours for ${countryName(iso)}: pick a day, and a start before the end.`);
+            for (const [iso, h] of Object.entries(d.schedule.countries)) if (!validHours(h)) out.push(`Hours for ${countryName(iso)}: pick a day and two different times.`);
         return out;
-    }, [d, problemOf]);
+    }, [d, problemOf, timingProblem]);
 
     /** where the leads being looked at are, most first */
     const countries = useMemo<CountryCount[]>(() => {
@@ -320,6 +363,9 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
     }, [leads]);
     /** "10 AM to 7 PM, Mon to Fri in India, where it's 15:20 now": the same rule the sender uses */
     const whenFor = (lead: SampleLead): string | null => {
+        if (index > 0 && step?.schedule_mode === "exact") return step.exact_send_at ? `Goes out ${momentText(step.exact_send_at, d.timezone)}` : null;
+        const own = index > 0 && step ? stepHours(step) : null;
+        if (own) return `Goes out ${hoursText(own)}${d.schedule.lead_time ? ", their time" : ""}`;
         if (!d.schedule.lead_time || !lead.place) return null;
         const { country, zones } = lead.place;
         const now = zones[0] ? localTime(zones[0], new Date()) : null;
@@ -335,9 +381,9 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
                 const first = leads.find((l) => leadOutcome(s.params, l).sends) ?? leads[0];
                 const cells = first ? leadOutcome(s.params, first).cells : [];
                 const text = fillVariables(String(t?.body_text ?? ""), names.filter((n) => n.kind === "body").map((_, k) => cells[k]?.value || (cells[k]?.state === "ai" ? "✦ AI line" : undefined)));
-                return { sends: coverages[i].sends, skips: coverages[i].skipped, total: leads.length, text: text.replace(/[*_~]/g, "").replace(/\s+/g, " ").trim(), problem: problemOf(s) };
+                return { sends: coverages[i].sends, skips: coverages[i].skipped, total: leads.length, text: text.replace(/[*_~]/g, "").replace(/\s+/g, " ").trim(), problem: problemOf(s) ?? timingProblem(i) };
             }),
-        [d.steps, leads, find, coverages, problemOf],
+        [d.steps, leads, find, coverages, problemOf, timingProblem],
     );
 
     const enrol = async (campaignId: string, ids: string[]) => {
@@ -360,7 +406,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
 
     const save = async (andResume = false) => {
         if (problems.length) {
-            const bad = d.steps.find((s) => problemOf(s));
+            const bad = d.steps.find((s, i) => problemOf(s) ?? timingProblem(i));
             if (bad && d.name.trim()) (setTab("flow"), choose(bad.uid));
             return toast("Fix this first", { description: problems[0], tone: "error" });
         }
@@ -465,7 +511,9 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
             {/* header */}
             <div className="glass flex flex-col gap-3 rounded-2xl p-4 md:flex-row md:items-center md:justify-between">
                 <div className="flex min-w-0 flex-1 items-center gap-3">
-                    <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={() => (!dirty || confirm("Leave without saving your changes?")) && onClose()} aria-label="Back to campaigns">
+                    <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={async () => {
+                            if (!dirty || (await confirmDialog({ title: "Leave without saving?", description: "Your changes to this campaign will be lost.", confirmLabel: "Leave", cancelLabel: "Keep editing", danger: true }))) onClose();
+                        }} aria-label="Back to campaigns">
                         <span className="hidden sm:inline">Campaigns</span>
                     </Button>
                     <div className="min-w-0 flex-1">
@@ -525,7 +573,8 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
                         onSelect={choose}
                         locked={locked}
                         start={{ title: sample ? plural(sample.total, "lead") : "Leads", detail: sample ? (sample.total ? startDetail : "Upload your data to begin") : "Loading…", warn: Boolean(sample && !sample.total) }}
-                        rules={{ title: `${d.send_window_start} to ${d.send_window_end}`, detail: `${dayList(d.send_days) || "No days picked"} · ${d.schedule.lead_time ? "each lead's local time" : d.timezone}` }}
+                        rules={{ title: d.send_days.length ? hoursText(campaignHours(d)) : "No days picked", detail: [...extraFacts(d), d.schedule.lead_time ? "Each lead's local time" : `${d.timezone} time`].join(" · ") }}
+                        zone={d.timezone}
                         end={d.stop_on_reply ? "Ends here, or as soon as they reply" : "Ends here"}
                         onInsert={add}
                         onReplace={(i, key) => {
@@ -557,13 +606,33 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
                                 </div>
                             </div>
                         ) : selected === "rules" ? (
-                            <CampaignRules d={d} numbers={numbers} countries={countries} locked={locked} onChange={set} />
+                            <CampaignRules d={d} numbers={numbers} countries={countries} people={sample?.total ?? 0} locked={locked} onChange={set} />
                         ) : (
                             step && (
                                 <StepInspector
                                     key={step.uid}
                                     step={step}
-                                    day={dayOf(d.steps, index)}
+                                    place={placeText(d.steps, index, d.timezone)}
+                                    when={
+                                        index > 0 ? (
+                                            <StepTimingEditor
+                                                timing={step}
+                                                index={index}
+                                                hours={campaignHours(d)}
+                                                zone={d.timezone}
+                                                start={d.schedule.start_date}
+                                                locked={locked}
+                                                problem={timingProblem(index)}
+                                                onChange={(p) => setSteps((steps) => steps.map((s) => (s.uid === step.uid ? ({ ...s, ...p } as EditorStep) : s)))}
+                                            />
+                                        ) : (
+                                            <button type="button" onClick={() => choose("rules")} className="glass-inset flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[12.5px] text-fg-2 transition-colors hover:text-fg">
+                                                <CalendarClock size={15} className="shrink-0" style={{ color: ACCENT }} />
+                                                <span className="min-w-0 flex-1">{locked ? "Goes out first" : firstSendText(d) ? `Goes out first, from ${firstSendText(d)}` : "Goes out as soon as you start the campaign"}</span>
+                                                <span className="shrink-0 font-medium text-fg">{locked ? "See" : "Change"}</span>
+                                            </button>
+                                        )
+                                    }
                                     index={index}
                                     tpl={tpl}
                                     slots={slots}

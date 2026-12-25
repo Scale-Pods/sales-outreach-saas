@@ -5,10 +5,15 @@ import { FaWhatsapp } from "react-icons/fa";
 import { Eye, Info, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Send, Trash2, TriangleAlert, Upload, UserPlus } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
 import { CampaignEditor } from "@/components/whatsapp/campaign-editor";
+import { templateTitle } from "@/components/whatsapp/flow-canvas";
 import type { CampaignAi } from "@/lib/whatsapp/campaign-ai";
 import { LEAD_TIME, type CampaignSchedule } from "@/lib/whatsapp/country-hours";
 import { CampaignViewModal } from "@/components/whatsapp/campaign-view";
 import type { RawMetaComponent } from "@/lib/whatsapp/template-components";
+import { confirmDialog } from "@/components/platform/dialogs";
+import { campaignHours, dateState, extraFacts, firstSend, hoursText, stepWhen } from "@/components/whatsapp/schedule-text";
+import { momentText, type StepTiming } from "@/lib/whatsapp/timing";
+import { NATURAL } from "@/lib/whatsapp/pacing";
 import { Badge, Button, Callout, Card, EmptyState, Field, Modal, Page, PageHeader, Select, fmtDate, toast } from "@/components/saas/ui";
 
 /**
@@ -18,7 +23,7 @@ import { Badge, Button, Callout, Card, EmptyState, Field, Modal, Page, PageHeade
 const ACCENT = "#10B981";
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 
-type Step = { template: string; language: string; params: string[]; delay_days: number; delay_hours: number };
+type Step = { template: string; language: string; params: string[]; delay_days: number; delay_hours: number } & Omit<StepTiming, "delay_days" | "delay_hours">;
 type Counts = { total: number; finished: number; pending: number; queued: number; sent: number; replied: number; unsubscribed: number; failed: number };
 type Campaign = {
     id: string;
@@ -34,7 +39,7 @@ type Campaign = {
     problem: { last_error: string | null; failure_category: string } | null;
     ai?: CampaignAi;
     schedule?: CampaignSchedule;
-    steps: { step_order: number; delay_days: number; delay_hours: number; whatsapp_template: string; whatsapp_language: string; whatsapp_params: string[] }[];
+    steps: ({ step_order: number; delay_days: number; delay_hours: number; whatsapp_template: string; whatsapp_language: string; whatsapp_params: string[] } & StepTiming)[];
     counts: Counts;
 };
 type Template = { name: string; language: string; status: string; body_text?: string | null; header_format?: string | null; components?: RawMetaComponent[] | null; connection_id?: string | null };
@@ -73,7 +78,8 @@ const blank = (): Draft => ({
     send_window_start: "10:00",
     send_window_end: "19:00",
     stop_on_reply: true,
-    schedule: LEAD_TIME,
+    // a wait that varies, so messages don't all go out in one burst
+    schedule: { ...LEAD_TIME, pace: NATURAL },
     steps: [newStep(true)],
 });
 const STATUS_TONE: Record<string, any> = { draft: "slate", active: "green", paused: "amber", completed: "blue" };
@@ -104,13 +110,15 @@ export function WhatsAppCampaigns() {
     }, [load]);
 
     const setStatus = async (c: Campaign, status: "active" | "paused") => {
+        const first = firstSend(c);
+        const next = !first ? "Its last day has passed, so nothing will go out. Edit it to change that." : c.schedule?.lead_time && !c.schedule.start_date ? "Each lead gets it when it's time where they are." : first.getTime() > Date.now() + 60_000 ? `Messages go out from ${momentText(first, c.timezone)}${c.schedule?.lead_time ? ", each lead's local time" : ""}.` : "Messages are going out now.";
         const previous = c.status;
         try {
             await api(`/api/whatsapp/campaigns/${c.id}`, { method: "PATCH", body: JSON.stringify({ status }) });
             const title = status === "active" ? (previous === "paused" ? "Campaign resumed" : "Campaign started") : "Campaign paused";
             if (previous === "active" || previous === "paused") {
                 sonnerToast(title, {
-                    description: status === "active" ? "Messages go out within its sending hours." : "No new messages will go out until you resume.",
+                    description: status === "active" ? next : "No new messages will go out until you resume.",
                     duration: 5000,
                     action: {
                         label: "Undo",
@@ -123,7 +131,7 @@ export function WhatsAppCampaigns() {
                 });
             } else {
                 toast(title, {
-                    description: status === "active" ? "Messages go out within its sending hours." : undefined,
+                    description: status === "active" ? next : undefined,
                 });
             }
             load();
@@ -132,7 +140,7 @@ export function WhatsAppCampaigns() {
         }
     };
     const remove = async (c: Campaign) => {
-        if (!confirm(`Delete "${c.name}"? Its leads stay in your lead list; the messages already sent stay in Conversations.`)) return;
+        if (!(await confirmDialog({ title: `Delete "${c.name}"?`, description: "Your leads and the messages already sent stay.", confirmLabel: "Delete campaign", danger: true }))) return;
         try {
             await api(`/api/whatsapp/campaigns/${c.id}`, { method: "DELETE" });
             load();
@@ -151,7 +159,7 @@ export function WhatsAppCampaigns() {
             stop_on_reply: c.stop_on_reply,
             // only once 9_multiple_numbers.sql has added the column
             ...(c.whatsapp_connection_id !== undefined ? { connection_id: c.whatsapp_connection_id } : {}),
-            steps: c.steps.map((s) => ({ template: s.whatsapp_template, language: s.whatsapp_language || "en", params: s.whatsapp_params || [], delay_days: s.delay_days, delay_hours: s.delay_hours })),
+            steps: c.steps.map((s) => ({ template: s.whatsapp_template, language: s.whatsapp_language || "en", params: s.whatsapp_params || [], delay_days: s.delay_days, delay_hours: s.delay_hours, schedule_mode: s.schedule_mode ?? undefined, allowed_days: s.allowed_days, window_start: s.window_start?.slice(0, 5), window_end: s.window_end?.slice(0, 5), exact_send_at: s.exact_send_at })),
             ai: c.ai,
             schedule: c.schedule,
             status: c.status,
@@ -242,11 +250,12 @@ export function WhatsAppCampaigns() {
                                         <Badge tone={STATUS_TONE[c.status]} dot>
                                             {c.status}
                                         </Badge>
+                                        {c.status !== "completed" && dateState(c) && <Badge tone={dateState(c)!.startsWith("Ended") ? "amber" : "blue"}>{dateState(c)}</Badge>}
                                     </div>
                                     <p className="mt-0.5 text-[12px] text-fg-3">
-                                        {c.steps.length} step{c.steps.length === 1 ? "" : "s"} · {c.send_days.map((d) => d[0].toUpperCase() + d.slice(1)).join(", ")} · {c.send_window_start}–{c.send_window_end} {c.schedule?.lead_time ? "in each lead's local time" : c.timezone} · created {fmtDate(c.created_at)}
+                                        {[`${c.steps.length} step${c.steps.length === 1 ? "" : "s"}`, hoursText(campaignHours(c)), c.schedule?.lead_time ? "each lead's local time" : `${c.timezone} time`, ...extraFacts(c), `created ${fmtDate(c.created_at)}`].join(" · ")}
                                     </p>
-                                    <p className="mt-1 text-[12px] text-fg-3">{c.steps.map((s, i) => `${i ? ` → +${s.delay_days}d${s.delay_hours ? ` ${s.delay_hours}h` : ""} ` : ""}${s.whatsapp_template}`).join("")}</p>
+                                    <p className="mt-1 text-[12px] text-fg-3">{c.steps.map((s, i) => `${i ? ` → ${stepWhen(s, c.timezone).replace(/^[AO]/, (x) => x.toLowerCase())}: ` : ""}${templateTitle(s.whatsapp_template)}`).join("")}</p>
                                 </div>
                                 <div className="flex flex-wrap gap-2">
                                     <Button size="sm" variant="ghost" icon={Eye} onClick={() => setViewing(c)}>

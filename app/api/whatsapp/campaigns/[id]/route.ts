@@ -54,7 +54,7 @@ export const PATCH = handle(async (req, ctx) => {
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Check the campaign details.");
     const c = parsed.data;
     if (!validTimezone(c.timezone)) throw new HttpError(400, "That time zone isn't recognised.");
-    if (c.send_window_start >= c.send_window_end) throw new HttpError(400, "The sending hours must start before they end.");
+    if (c.send_window_start === c.send_window_end) throw new HttpError(400, "The sending hours can't start and end at the same time.");
     const numberPatch = await connectionPatch(s.workspaceId, c.connection_id);
     const [updated] = await db.update<any[]>(`campaigns?id=${eq(id)}`, {
         name: c.name,
@@ -69,7 +69,7 @@ export const PATCH = handle(async (req, ctx) => {
     await saveCampaignNumber(id, numberPatch);
     if (c.ai) await saveCampaignAi(s.workspaceId, id, c.ai, s.userId);
     if (c.schedule) await saveCampaignSchedule(s.workspaceId, id, c.schedule, s.userId);
-    await reconsiderWaiting(id);
+    await reconsiderWaiting(id, c.steps.map((st, i) => ({ ...st, step_order: i + 1 })));
     return { campaign: { ...updated, ...numberPatch } };
 });
 

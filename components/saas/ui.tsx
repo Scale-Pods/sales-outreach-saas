@@ -333,7 +333,7 @@ export function TimeSelect({ value, onChange, step = 15, className, disabled }: 
 }
 
 /** Number with − / + buttons, clamped to [min, max]. */
-export function NumberStepper({ value, onChange, min = 0, max = 1_000_000, step = 1, suffix, className, disabled }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; suffix?: string; className?: string; disabled?: boolean }) {
+export function NumberStepper({ value, onChange, min = 0, max = 1_000_000, step = 1, suffix, className, disabled, "aria-label": ariaLabel }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; suffix?: string; className?: string; disabled?: boolean; "aria-label"?: string }) {
     const clamp = (v: number) => Math.min(max, Math.max(min, Number.isFinite(v) ? v : min));
     const [text, setText] = useState(String(value));
     useEffect(() => setText(String(value)), [value]);
@@ -346,6 +346,7 @@ export function NumberStepper({ value, onChange, min = 0, max = 1_000_000, step 
             <input
                 className="min-w-0 flex-1 bg-transparent text-center text-[13px] tabular-nums text-fg outline-none"
                 inputMode="numeric"
+                aria-label={ariaLabel}
                 value={text}
                 disabled={disabled}
                 onChange={(e) => setText(e.target.value.replace(/[^\d-]/g, ""))}

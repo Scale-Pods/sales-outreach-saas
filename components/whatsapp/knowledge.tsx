@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, ClipboardPaste, CloudUpload, FileText, HelpCircle, Loader2, Trash2 } from "lucide-react";
 import { Button, Callout, Card, EmptyState, Field, Input, StatCard, Tabs, Textarea, cx, fmtDate, toast } from "@/components/saas/ui";
+import { confirmDialog } from "@/components/platform/dialogs";
 import { FaqPanel } from "@/components/saas/knowledge-base";
 import { usePersistentState } from "@/lib/saas/store";
 import { DEFAULT_KB, formatBytes, type KnowledgeBase as KB } from "@/lib/saas/channels";
@@ -99,7 +100,7 @@ function Documents({ docs, note, accent, onChange }: { docs: Doc[] | null; note:
         }
     };
     const remove = async (d: Doc) => {
-        if (!confirm(`Remove ${d.filename}? The AI stops using it right away.`)) return;
+        if (!(await confirmDialog({ title: `Remove ${d.filename}?`, description: "The AI stops using it right away.", confirmLabel: "Remove", danger: true }))) return;
         setBusy(d.id);
         await fetch(`/api/whatsapp/knowledge?id=${encodeURIComponent(d.id)}`, { method: "DELETE" }).catch(() => undefined);
         await onChange();

@@ -988,7 +988,7 @@ async function main() {
     ok(sentTo().at(-1) === "919800000832", "and runs again when that message has to go to the second number");
 
     // 22. each lead's local time, by country
-    const { hoursFor, nextAllowed, inHours, COUNTRY_LIMITS } = await import("../lib/whatsapp/country-hours");
+    const { hoursFor, nextAllowed, inHours, COUNTRY_LIMITS, WEEK, localTime } = await import("../lib/whatsapp/country-hours");
     const { leadPlace, leadClock } = await import("../lib/whatsapp/lead-hours");
     const { CampaignScheduleInput, saveCampaignSchedule } = await import("../lib/whatsapp/campaign-schedule");
     const place = (l: Row) => { const p = leadPlace(l); return `${p.country}:${p.zones.join("+")}`; };
@@ -1015,7 +1015,7 @@ async function main() {
     ok(nextAllowed(hoursFor(S, week, "IN"), ["Asia/Kolkata"], at("2027-01-08T14:00:00Z"))?.toISOString() === "2027-01-11T04:30:00.000Z", "Friday evening waits for Monday 10 AM in India");
     ok(nextAllowed({ start: "09:00", end: "10:00", days: ["mon"] }, ["Europe/Moscow", "Asia/Vladivostok"], at("2027-01-05T00:00:00Z")) !== null, "hours that never meet across a wide country still come round");
     ok(nextAllowed({ start: "02:15", end: "02:45", days: ["sun"] }, ["America/New_York"], at("2027-03-14T05:00:00Z")) !== null, "a daylight saving gap doesn't loop");
-    ok(!CampaignScheduleInput.safeParse({ lead_time: true, countries: { US: { start: "20:00", end: "08:00", days: ["mon"] } } }).success, "hours that end before they start aren't saved");
+    ok(!CampaignScheduleInput.safeParse({ lead_time: true, countries: { US: { start: "20:00", end: "20:00", days: ["mon"] } } }).success, "hours that start and end at the same time aren't saved");
 
     T("workspace_settings").length = 0;
     const clock = new Date();
@@ -1089,8 +1089,8 @@ async function main() {
     ok(wholeSentences("We can help. It costs 500 and incl") === "We can help." && wholeSentences("no end at all") === "" && wholeSentences("Yes. It is 4.5 lakh on acme.com an") === "Yes.", "a reply cut by the limit ends at a whole sentence");
 
     // 24. what the editor shows is what is stored, and what is stored is what is sent
-    const { CampaignInput } = await import("../lib/whatsapp/campaign-admin");
-    const { loadCampaignSchedule, campaignSchedules } = await import("../lib/whatsapp/campaign-schedule");
+    const { CampaignInput, StepInput } = await import("../lib/whatsapp/campaign-admin");
+    const { loadCampaignSchedule, campaignSchedules, reconsiderWaiting } = await import("../lib/whatsapp/campaign-schedule");
     const { leadOutcome } = await import("../lib/whatsapp/campaign-data");
     const onScreen = {
         name: "Round trip",
@@ -1129,6 +1129,103 @@ async function main() {
         ok(JSON.stringify(sentParams(l.phone_e164)) === JSON.stringify(shown), `what the preview shows is what Meta gets: ${JSON.stringify(shown)} / ${JSON.stringify(sentParams(l.phone_e164))}`);
     }
     ok(JSON.stringify(people.map((l) => sentParams(l.phone_e164)?.[0])) === JSON.stringify(["Rahul", "Rao", "Iyer", "there"]), "nobody is left out for a missing last name");
+
+    // 24b. starting on a date, waits between messages, limits, and steps with days or a date of their own
+    {
+        for (const c of T("campaigns")) if (c.status === "active") c.status = "paused";
+        const open247 = { timezone: "Asia/Kolkata", send_days: [...all7], send_window_start: "00:00", send_window_end: "23:59" };
+        const day = (n: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(Date.now() + n * 86_400_000));
+        let nr = 100;
+        const make = async (id: string, schedule: Row, leads: number, steps: Row[] = [{}], campaign: Row = {}) => {
+            T("campaigns").push({ id, workspace_id: WS, channel: "whatsapp", status: "active", ...open247, stop_on_reply: true, ...campaign });
+            await replaceSteps(WS, id, CampaignInput.parse({ name: id, ...open247, steps: steps.map((x) => ({ template: "sales_intro_v1", language: "en", params: ["Asha", "Acme"], delay_days: 0, delay_hours: 0, ...x })) }).steps);
+            await saveCampaignSchedule(WS, id, CampaignScheduleInput.parse({ lead_time: false, countries: {}, ...schedule }));
+            for (let i = 0; i < leads; i++) {
+                const n = ++nr;
+                T("leads").push({ id: `pace-${n}`, workspace_id: WS, first_name: "Asha", phone_e164: `+919811000${n}` });
+                T("campaign_leads").push({ id: `en-pace-${n}`, workspace_id: WS, campaign_id: id, lead_id: `pace-${n}`, status: "pending", current_step_order: 1, next_send_at: new Date(Date.now() - 1000).toISOString() });
+            }
+        };
+        const run = () => runWhatsAppCampaignPass({ workspaceId: WS });
+        const sentBy = (id: string) => T("channel_messages").filter((m) => m.campaign_id === id && m.direction === "outbound");
+        const older = (id: string, ms: number) => sentBy(id).forEach((m) => (m.sent_at = new Date(Date.parse(m.sent_at ?? new Date().toISOString()) - ms).toISOString()));
+        const stamp = (id: string) => sentBy(id).forEach((m) => (m.sent_at ??= new Date().toISOString()));
+        const done = (id: string) => (T("campaigns").find((c) => c.id === id)!.status = "paused");
+
+        await make("p-fixed", { pace: { mode: "fixed", every: 5 } }, 3);
+        await run();
+        stamp("p-fixed");
+        ok(sentBy("p-fixed").length === 1, `a steady wait sends one at a time: ${sentBy("p-fixed").length}`);
+        const again = await run();
+        ok(sentBy("p-fixed").length === 1 && again.skipped.includes("p-fixed:paced"), "and nothing until the wait is over");
+        older("p-fixed", 4 * 60_000);
+        await run();
+        ok(sentBy("p-fixed").length === 1, "not after four minutes");
+        older("p-fixed", 60_000);
+        await run();
+        stamp("p-fixed");
+        ok(sentBy("p-fixed").length === 2, "but after five");
+        done("p-fixed");
+
+        await make("p-limit", { limit: { max: 2, per: "day", count: "sent" } }, 5);
+        await run();
+        stamp("p-limit");
+        await run();
+        ok(sentBy("p-limit").length === 2, `a daily limit holds over several runs: ${sentBy("p-limit").length}`);
+        older("p-limit", 25 * 3600_000);
+        await run();
+        stamp("p-limit");
+        ok(sentBy("p-limit").length === 4, "and starts again the next day");
+        done("p-limit");
+
+        await make("p-arrive", { limit: { max: 2, per: "hour", count: "delivered" } }, 5);
+        await run();
+        stamp("p-arrive");
+        ok(sentBy("p-arrive").length === 2, "messages on their way hold a place in a limit on delivered ones");
+        sentBy("p-arrive")[0].status = "delivered";
+        older("p-arrive", 20 * 60_000);
+        await run();
+        stamp("p-arrive");
+        ok(sentBy("p-arrive").length === 3, `one that didn't arrive gives its place back: ${sentBy("p-arrive").length}`);
+        done("p-arrive");
+
+        await make("p-later", { start_date: day(3) }, 1);
+        ok((await run()).skipped.includes("p-later:starts_later") && !sentBy("p-later").length, "nothing goes out before the first day");
+        done("p-later");
+        await make("p-today", { start_date: day(0), end_date: day(0) }, 1);
+        await run();
+        ok(sentBy("p-today").length === 1, "it does on the day itself");
+        done("p-today");
+        await make("p-over", { end_date: day(-1) }, 1);
+        ok((await run()).skipped.includes("p-over:ended") && !sentBy("p-over").length, "and nothing after the last day");
+        done("p-over");
+        await make("p-world", { lead_time: true, start_date: day(3), countries: { IN: { start: "00:00", end: "23:59", days: [...all7] } } }, 1);
+        await run();
+        const later = T("campaign_leads").find((x) => x.campaign_id === "p-world")!;
+        ok(!sentBy("p-world").length && later.next_send_at.startsWith(new Date(Date.parse(`${day(3)}T00:00:00+05:30`)).toISOString().slice(0, 16)), `on local time the first day starts on the lead's own clock: ${later.next_send_at}`);
+        done("p-world");
+
+        const exact = new Date(Math.ceil(Date.now() / 60_000) * 60_000 + 50 * 3600_000).toISOString();
+        const w = (n: number) => WEEK[(new Date(Date.now() + 19_800_000 + n * 86_400_000).getUTCDay() + 6) % 7];
+        await make("p-steps", {}, 2, [{}, { schedule_mode: "exact", exact_send_at: exact }, { schedule_mode: "window", allowed_days: [w(2)], window_start: "10:00", window_end: "12:00" }]);
+        await run();
+        const rows = T("campaign_leads").filter((x) => x.campaign_id === "p-steps");
+        ok(rows.every((x) => x.current_step_order === 2 && x.next_send_at === exact), "a step on a date waits for that moment");
+        const moved = new Date(Date.parse(exact) + 3600_000).toISOString();
+        await reconsiderWaiting("p-steps", [{ step_order: 1 }, { step_order: 2, schedule_mode: "exact", exact_send_at: moved }]);
+        ok(rows.every((x) => T("campaign_leads").find((y) => y.id === x.id)!.next_send_at === moved), "and follows a changed date");
+        for (const x of T("campaign_leads")) if (x.campaign_id === "p-steps") Object.assign(x, { current_step_order: 3, next_send_at: new Date(Date.now() - 1000).toISOString() });
+        const before3 = sentBy("p-steps").length;
+        await run();
+        const t3 = localTime("Asia/Kolkata", new Date(T("campaign_leads").find((x) => x.campaign_id === "p-steps")!.next_send_at))!;
+        ok(sentBy("p-steps").length === before3 && t3.day === w(2) && t3.time === "10:00", `a step with its own days waits for them: ${t3.day} ${t3.time}`);
+        done("p-steps");
+        const kept = T("campaign_steps").filter((x) => x.campaign_id === "p-steps").sort((a, b) => a.step_order - b.step_order);
+        ok(kept[0].schedule_mode === "relative" && kept[1].exact_send_at === exact && kept[1].allowed_days === null && kept[2].window_start === "10:00" && kept[2].exact_send_at === null, "each step keeps only what its timing uses");
+        ok(!StepInput.safeParse({ template: "sales_intro_v1", schedule_mode: "exact" }).success && !StepInput.safeParse({ template: "sales_intro_v1", schedule_mode: "window", allowed_days: [] }).success, "a step without its date or days isn't saved");
+        ok(!CampaignScheduleInput.safeParse({ lead_time: false, countries: {}, start_date: "2027-02-30" }).success && !CampaignScheduleInput.safeParse({ lead_time: false, countries: {}, start_date: "2027-02-10", end_date: "2027-02-09" }).success && !CampaignScheduleInput.safeParse({ lead_time: false, countries: {}, pace: { mode: "spread" } }).success && !CampaignScheduleInput.safeParse({ lead_time: false, countries: {}, pace: { mode: "random", min: 5, max: 2 } }).success, "impossible dates and waits aren't saved");
+        ok(CampaignInput.safeParse({ ...onScreen, send_window_start: "22:00", send_window_end: "05:00" }).success, "hours through the night are");
+    }
 
     // 25. the analytics page's numbers
     const { computeAnalytics } = await import("../lib/whatsapp/analytics");

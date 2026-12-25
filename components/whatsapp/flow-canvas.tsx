@@ -1,9 +1,11 @@
 "use client";
 
 import { Fragment, useMemo, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, CalendarClock, CircleCheck, Clock, Copy, GripVertical, MessageSquareText, Plus, Search, Trash2, TriangleAlert, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarClock, CircleCheck, Clock, Copy, Settings2, GripVertical, MessageSquareText, Plus, Search, Trash2, TriangleAlert, Users } from "lucide-react";
 import { Badge, Input, cx } from "@/components/saas/ui";
-import { MAX_STEPS, dayOf, gapToIndex, waitText } from "@/lib/whatsapp/flow";
+import { Tip } from "@/components/whatsapp/hint";
+import { stepWhen } from "@/components/whatsapp/schedule-text";
+import { MAX_STEPS, gapToIndex, placeText } from "@/lib/whatsapp/flow";
 import type { EditorStep, EditorTemplate } from "@/components/whatsapp/campaign-editor";
 
 /**
@@ -33,6 +35,7 @@ export function FlowCanvas({
     start,
     rules,
     end,
+    zone,
     onInsert,
     onReplace,
     onMove,
@@ -49,11 +52,13 @@ export function FlowCanvas({
     start: { title: string; detail: string; warn: boolean };
     rules: { title: string; detail: string };
     end: string;
+    /** the campaign's time zone, for steps that go out on a date */
+    zone: string;
     /** adds a message at a place; an empty template key leaves the choice to the panel */
     onInsert: (at: number, template: string) => void;
     onReplace: (at: number, template: string) => void;
     /** false when the person decided against it */
-    onMove: (from: number, to: number) => boolean;
+    onMove: (from: number, to: number) => boolean | Promise<boolean>;
     onDuplicate: (at: number) => void;
     onRemove: (at: number) => void;
     onWait: (at: number, wait: { delay_days?: number; delay_hours?: number }) => void;
@@ -80,13 +85,13 @@ export function FlowCanvas({
     const dropOnGap = (gap: number) => {
         if (drag && canDrop(gap)) {
             if (drag.kind === "template") onInsert(gap, drag.key);
-            else move(drag.from, gapToIndex(drag.from, gap));
+            else void move(drag.from, gapToIndex(drag.from, gap));
         }
         finish();
     };
-    const move = (from: number, to: number) => {
+    const move = async (from: number, to: number) => {
         if (to < 0 || to >= steps.length) return;
-        if (!onMove(from, to)) return;
+        if (!(await onMove(from, to))) return;
         setSaid(`Message moved to step ${to + 1} of ${steps.length}`);
     };
 
@@ -145,16 +150,16 @@ export function FlowCanvas({
                         const onKey = (e: KeyboardEvent) => {
                             if (e.target !== e.currentTarget) return;
                             if (e.key === "Enter" || e.key === " ") (e.preventDefault(), onSelect(s.uid));
-                            if (e.altKey && !locked && (e.key === "ArrowUp" || e.key === "ArrowDown")) (e.preventDefault(), move(i, i + (e.key === "ArrowUp" ? -1 : 1)));
+                            if (e.altKey && !locked && (e.key === "ArrowUp" || e.key === "ArrowDown")) (e.preventDefault(), void move(i, i + (e.key === "ArrowUp" ? -1 : 1)));
                         };
                         return (
                             <Fragment key={s.uid}>
-                                {gap(i, i > 0 ? <Wait step={s} index={i} locked={locked} onWait={onWait} /> : undefined)}
+                                {gap(i, i > 0 ? <Wait step={s} index={i} zone={zone} locked={locked} onWait={onWait} onOpen={() => onSelect(s.uid)} /> : undefined)}
                                 <div
                                     role="button"
                                     tabIndex={0}
                                     aria-pressed={selected === s.uid}
-                                    aria-label={`Step ${i + 1}, day ${dayOf(steps, i)}: ${s.template ? templateTitle(s.template) : "no template yet"}. Alt and arrow keys move it`}
+                                    aria-label={`Step ${i + 1}, ${placeText(steps, i, zone)}: ${s.template ? templateTitle(s.template) : "no template yet"}. Alt and arrow keys move it`}
                                     draggable={!locked}
                                     onDragStart={(e) => begin(e, { kind: "step", from: i })}
                                     onDragEnd={finish}
@@ -183,7 +188,7 @@ export function FlowCanvas({
                                         </span>
                                         <div className="min-w-0 flex-1">
                                             <p className="text-[11.5px] font-medium text-fg-3">
-                                                Day {dayOf(steps, i)} · Step {i + 1}
+                                                {placeText(steps, i, zone)} · Step {i + 1}
                                             </p>
                                             <p className="truncate text-[14px] font-semibold text-fg">{s.template ? templateTitle(s.template) : "Choose a template"}</p>
                                         </div>
@@ -238,19 +243,20 @@ const Connector = () => (
 
 function NodeAction({ icon: Icon, label, disabled, onClick }: { icon: typeof Copy; label: string; disabled?: boolean; onClick: () => void }) {
     return (
-        <button
-            type="button"
-            title={label}
-            aria-label={label}
-            disabled={disabled}
-            onClick={(e) => {
-                e.stopPropagation();
-                onClick();
-            }}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-fg-3 transition-colors hover:bg-tint/[0.07] hover:text-fg disabled:pointer-events-none disabled:opacity-30"
-        >
-            <Icon size={14} />
-        </button>
+        <Tip text={label}>
+            <button
+                type="button"
+                aria-label={label}
+                disabled={disabled}
+                onClick={(e) => {
+                    e.stopPropagation();
+                    onClick();
+                }}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-fg-3 transition-colors hover:bg-tint/[0.07] hover:text-fg disabled:pointer-events-none disabled:opacity-30"
+            >
+                <Icon size={14} />
+            </button>
+        </Tip>
     );
 }
 
@@ -268,20 +274,25 @@ function SmallNode({ icon: Icon, title, detail, warn, active, onClick }: { icon:
             </span>
             <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13.5px] font-semibold text-fg">{title}</span>
-                <span className={cx("block truncate text-[12px]", warn ? "text-warning" : "text-fg-3")}>{detail}</span>
+                <span className={cx("line-clamp-2 text-[12px] leading-[17px]", warn ? "text-warning" : "text-fg-3")}>{detail}</span>
             </span>
         </button>
     );
 }
 
-/** The wait before a message, changed in place. */
-function Wait({ step, index, locked, onWait }: { step: EditorStep; index: number; locked: boolean; onWait: (at: number, w: { delay_days?: number; delay_hours?: number }) => void }) {
+/** The wait before a message, changed in place. Days, hours or a date of its own are set in the panel. */
+function Wait({ step, index, zone, locked, onWait, onOpen }: { step: EditorStep; index: number; zone: string; locked: boolean; onWait: (at: number, w: { delay_days?: number; delay_hours?: number }) => void; onOpen: () => void }) {
+    const own = step.schedule_mode === "window" || step.schedule_mode === "exact";
     const box = "h-6 w-10 rounded-md border bg-transparent text-center text-[12.5px] tabular-nums text-fg outline-none focus:border-emerald-500";
     return (
-        <div className="flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12.5px] text-fg-2" style={{ borderColor: "var(--line-strong)", background: "rgb(var(--surface))" }}>
-            <Clock size={13} className="text-fg-3" />
+        <div className="flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1 text-[12.5px] text-fg-2" style={{ borderColor: "var(--line-strong)", background: "rgb(var(--surface))" }}>
+            {own ? <CalendarClock size={13} className="shrink-0" style={{ color: ACCENT }} /> : <Clock size={13} className="shrink-0 text-fg-3" />}
             {locked ? (
-                <span>Wait {waitText(step).toLowerCase()}</span>
+                <span className="min-w-0 truncate">{stepWhen(step, zone)}</span>
+            ) : own ? (
+                <button type="button" onClick={onOpen} className="min-w-0 truncate hover:text-fg hover:underline" aria-label={`Change when step ${index + 1} goes out`}>
+                    {stepWhen(step, zone)}
+                </button>
             ) : (
                 <>
                     Wait
@@ -289,6 +300,11 @@ function Wait({ step, index, locked, onWait }: { step: EditorStep; index: number
                     {step.delay_days === 1 ? "day" : "days"}
                     <input type="number" min={0} max={23} value={step.delay_hours} onFocus={(e) => e.target.select()} onChange={(e) => onWait(index, { delay_hours: Math.max(0, Math.min(23, Math.floor(Number(e.target.value)) || 0)) })} className={box} style={{ borderColor: "var(--line-strong)" }} aria-label={`Hours to wait before step ${index + 1}`} />
                     {step.delay_hours === 1 ? "hour" : "hours"}
+                    <Tip text="Set days or a date instead">
+                        <button type="button" onClick={onOpen} aria-label={`Set days or a date for step ${index + 1}`} className="-mr-1.5 flex h-6 w-6 items-center justify-center rounded-full text-fg-3 transition-colors hover:bg-tint/[0.07] hover:text-fg">
+                            <Settings2 size={13} />
+                        </button>
+                    </Tip>
                 </>
             )}
         </div>

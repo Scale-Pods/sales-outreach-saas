@@ -5,7 +5,8 @@
  */
 import { resolveLeadTimezone, normalizeCountry } from "@/lib/email/lead-timezone";
 import { readPhone } from "@/lib/leads/phone";
-import { hoursFor, inHours, nextAllowed, type CampaignSchedule, type Hours } from "./country-hours";
+import { hoursFor, type CampaignSchedule, type Hours } from "./country-hours";
+import { whenAllowed, type StepTiming } from "./timing";
 
 export type LeadPlace = {
     /** ISO code, null when nothing says */
@@ -58,18 +59,20 @@ export function leadPlace(lead: Record<string, any>): LeadPlace {
 
 type Campaign = { timezone?: string | null; send_days?: string[] | null; send_window_start?: string | null; send_window_end?: string | null };
 
-/** Decides for many leads of one campaign at one moment, working each kind of place out only once. */
+/**
+ * Decides for many leads of one campaign at one moment, working each kind of place out only once: is it
+ * time for this lead's step, and else when. Without local time every lead is on the campaign's clock.
+ */
 export function leadClock(schedule: CampaignSchedule, campaign: Campaign, now: Date) {
     const seen = new Map<string, { hours: Hours; now: boolean; next: Date | null }>();
-    return (lead: Record<string, any>) => {
-        const place = leadPlace(lead);
+    return (lead: Record<string, any>, step?: (StepTiming & { step_order?: number }) | null) => {
+        const place: LeadPlace = schedule.lead_time ? leadPlace(lead) : { country: null, zones: [] };
         const zones = place.zones.length ? place.zones : [campaign.timezone || "UTC"];
-        const key = `${place.country}|${zones.join()}`;
+        const key = `${place.country}|${zones.join()}|${step?.step_order ?? ""}`;
         let hit = seen.get(key);
         if (!hit) {
             const hours = hoursFor(schedule, campaign, place.country);
-            const allowed = inHours(hours, zones, now);
-            hit = { hours, now: allowed, next: allowed ? now : nextAllowed(hours, zones, now) };
+            hit = { hours, ...whenAllowed({ hours, step, zones, start: schedule.start_date, now }) };
             seen.set(key, hit);
         }
         return { ...place, zones, ...hit };

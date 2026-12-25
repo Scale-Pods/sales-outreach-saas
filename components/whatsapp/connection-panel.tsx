@@ -9,6 +9,7 @@ import { WaPreview } from "@/components/whatsapp/wa-preview";
 import { buildPreviewFromTemplate, parseTemplateComponents } from "@/lib/whatsapp/template-components";
 import { editBlockers, joinReasons } from "@/lib/whatsapp/meta-template";
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, ProviderTile, Select, StatCard, Textarea, fmtDate, toast } from "@/components/saas/ui";
+import { confirmDialog } from "@/components/platform/dialogs";
 
 const ACCENT = "#10B981";
 
@@ -279,7 +280,7 @@ export function WhatsAppConnectionPanel() {
     };
 
     const disconnect = async (c: Connection) => {
-        if (!confirm(`Disconnect ${c.display_phone_number || c.phone_number_id}? Campaign steps on WhatsApp will stop sending from this number.`)) return;
+        if (!(await confirmDialog({ title: `Disconnect ${c.display_phone_number || c.phone_number_id}?`, description: "WhatsApp campaigns stop sending from this number.", confirmLabel: "Disconnect", danger: true }))) return;
         try {
             const out = await api<{ warning: string | null }>(`/api/integrations/whatsapp?id=${encodeURIComponent(c.id)}`, { method: "DELETE" });
             toast("WhatsApp disconnected", { description: out.warning || undefined, tone: out.warning ? "error" : "info" });
@@ -316,7 +317,7 @@ export function WhatsAppConnectionPanel() {
             await load();
             return;
         }
-        if (action === "repair" && !confirm("Point this number's messages back at the sales app? If another ScalePods tool uses this number, it will stop getting its replies.")) return;
+        if (action === "repair" && !(await confirmDialog({ title: "Send this number's messages to the sales app?", description: "If another ScalePods tool uses this number, it stops getting the replies.", confirmLabel: "Send them here" }))) return;
         try {
             const out = await api<{ ok: boolean; issue: string | null }>("/api/integrations/whatsapp", { method: "POST", body: JSON.stringify({ id: c.id, action }) });
             toast(out.ok ? "Number checked: all good" : "Checked: something needs attention", { tone: out.ok ? "info" : "error" });
