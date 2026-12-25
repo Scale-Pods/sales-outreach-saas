@@ -172,6 +172,13 @@ export function TestEmailDialog({
     setAccountId((current) => initialAccountId || current);
     setSeed(newSeed());
     setResult(null);
+    // another campaign may be open now: don't show its predecessor's preview or lead
+    setPreview(null);
+    setPreviewError('');
+    setLeadId('sample');
+    setValues({ ...SAMPLE });
+    setFormat('campaign');
+    setMarkAsTest(false);
     setHeader(campaign.insert_unsubscribe_header !== false);
     setFooter(campaign.insert_unsubscribe_header !== false && campaign.append_unsubscribe_footer !== false);
     setAddress(Boolean(campaign.include_physical_address));

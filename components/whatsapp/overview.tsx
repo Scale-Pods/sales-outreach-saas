@@ -124,6 +124,7 @@ export function WhatsAppOverview() {
                 }
             />
             <WhatsAppGettingStarted />
+            <WhatsAppNumberHealth />
             {errors.length > 0 && (
                 <Callout tone="red" icon={TriangleAlert} title="Some of this page couldn't load">
                     {errors[0]}
@@ -266,8 +267,6 @@ export function WhatsAppOverview() {
                         )}
                     </Card>
                 </div>
-
-                <WhatsAppNumberHealth />
 
                 <Card title="Latest messages" actions={<More href="/dashboard/whatsapp/messages">See all</More>}>
                     {!latest.data && !latest.error ? (
