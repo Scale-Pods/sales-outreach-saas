@@ -8,6 +8,19 @@ import { ScalePodsTooltip, InfoTooltip } from '@/components/email/ui/Tooltip';
 import { SkeletonBlock } from '@/components/email/ui';
 import { UniboxMessageBody } from '@/components/email/UniboxMessageBody';
 import {
+  AttachButton,
+  CopyFields,
+  EMPTY_EXTRAS,
+  FileChips,
+  ForwardDialog,
+  MessageFiles,
+  loadOriginal,
+  type ComposerExtras,
+  type ForwardTarget,
+} from '@/components/email/UniboxMailExtras';
+import { ReminderButton, ReminderStrip, useReminders } from '@/components/email/UniboxReminders';
+import { isEmailAddress, parseAddressList } from '@/lib/email/mail-extras';
+import {
   Inbox,
   Search,
   RefreshCw,
@@ -432,6 +445,16 @@ export function SupabaseUniboxView({
   const [isSendingReply, setIsSendingReply] = useState(false);
   const replySendLockRef = useRef(false);
 
+  // CC, BCC and files being added to the reply, kept per conversation.
+  const [extrasByThread, setExtrasByThread] = useState<Record<string, ComposerExtras>>({});
+  const extras = (selectedThreadKey && extrasByThread[selectedThreadKey]) || EMPTY_EXTRAS;
+  const patchExtras = (patch: Partial<ComposerExtras>, key: string | null = selectedThreadKey) => {
+    if (!key) return;
+    setExtrasByThread((prev) => ({ ...prev, [key]: { ...(prev[key] || EMPTY_EXTRAS), ...patch } }));
+  };
+  const [forwardTarget, setForwardTarget] = useState<ForwardTarget | null>(null);
+  const [isLoadingReplyAll, setIsLoadingReplyAll] = useState(false);
+
   // Persist unsaved Unibox reply draft across navigation or expired-session re-auth
   useEffect(() => {
     if (!selectedThreadKey) return;
@@ -466,6 +489,8 @@ export function SupabaseUniboxView({
       sent_by_name?: string | null;
     } | null;
   } | null>(null);
+
+  const reminderState = useReminders(threadMessages.length ? threadMessages[threadMessages.length - 1].id : null);
 
   // AI Copilot State (default closed on viewports < 1600px so thread pane stays wide)
   const [aiPanelOpen, setAiPanelOpen] = useState(false);
@@ -1177,11 +1202,15 @@ export function SupabaseUniboxView({
         threadMessages[threadMessages.length - 1]?.id ||
         threadContext?.latest_message_id ||
         null;
+      const sending = extrasByThread[sendKey] || EMPTY_EXTRAS;
       const res = await fetch(`/api/email/unibox/threads/${encoded}/reply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           bodyText: bodyToSend,
+          cc: sending.cc,
+          bcc: sending.bcc,
+          attachments: sending.files,
           expected_last_message_id: expectedLastMessageId,
           expected_message_count: threadMessages.length,
           ...(forceSend ? { force_send: true } : {}),
@@ -1211,6 +1240,8 @@ export function SupabaseUniboxView({
           setOriginalUserDraft(null);
         }
         setReplyCollision(null);
+        setExtrasByThread(({ [sendKey]: _sent, ...rest }) => rest);
+        reminderState.reload();
         setReplyNotification({ type: 'success', message: 'Reply sent successfully' });
         await fetchThreadDetail(selectedThreadKey);
         await fetchThreads(undefined, true);
@@ -1233,6 +1264,28 @@ export function SupabaseUniboxView({
     }
   };
 
+  // Puts everyone else from their latest email into CC.
+  const handleReplyAll = async () => {
+    const inbound = [...threadMessages].reverse().find((m) => m.direction === 'inbound');
+    const key = selectedThreadKey;
+    if (!inbound || !key) return;
+    setIsLoadingReplyAll(true);
+    try {
+      const info = await loadOriginal(inbound.id);
+      if (info.replyAll.length === 0) {
+        setReplyNotification({ type: 'success', message: 'Nobody else was on their email.' });
+      } else {
+        patchExtras({ cc: info.replyAll.join(', '), showCc: true }, key);
+        setReplyNotification(null);
+      }
+      composerRef.current?.focus();
+    } catch (err: any) {
+      setReplyNotification({ type: 'error', message: err?.message || "Couldn't read who was copied." });
+    } finally {
+      setIsLoadingReplyAll(false);
+    }
+  };
+
   const cancelUndoSend = useCallback(() => {
     if (undoTimerRef.current) {
       clearInterval(undoTimerRef.current);
@@ -1249,6 +1302,11 @@ export function SupabaseUniboxView({
     if (!selectedThreadKey || !bodyToSend || isSendingReply || pendingUndoSend) return;
     if (threadContext?.is_suppressed && !forceSend && !confirmSuppressedSend) {
       setConfirmSuppressedSend(true);
+      return;
+    }
+    const badAddress = [...parseAddressList(extras.cc), ...parseAddressList(extras.bcc)].find((a) => !isEmailAddress(a));
+    if (badAddress) {
+      setReplyNotification({ type: 'error', message: `"${badAddress}" is not a valid email address.` });
       return;
     }
     setConfirmSuppressedSend(false);
@@ -1580,6 +1638,8 @@ export function SupabaseUniboxView({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [displayedThreads, selectedThreadKey]);
+
+  const latestInboundId = [...threadMessages].reverse().find((m) => m.direction === 'inbound')?.id || null;
 
   const clearAllFilters = () => {
     setPrimaryView('replies');
@@ -2144,6 +2204,10 @@ export function SupabaseUniboxView({
             </div>
           )}
 
+          {reminderState.supported && (
+            <ReminderStrip reminders={reminderState.reminders} onOpen={setSelectedThreadKey} />
+          )}
+
           {/* Thread Cards List */}
           <div className="flex-1 overflow-y-auto divide-y divide-line/60">
             {pendingPolledThreads && pendingPolledThreads.count > 0 && (
@@ -2497,6 +2561,14 @@ export function SupabaseUniboxView({
                     </button>
                   </ScalePodsTooltip>
 
+                  {reminderState.supported && selectedThreadKey && (
+                    <ReminderButton
+                      threadKey={selectedThreadKey}
+                      current={reminderState.reminders.find((r) => r.thread_key === selectedThreadKey)}
+                      onSaved={reminderState.reload}
+                    />
+                  )}
+
                   <ScalePodsTooltip content="Notes" side="bottom">
                     <button
                       type="button"
@@ -2781,6 +2853,35 @@ export function SupabaseUniboxView({
                             bodyText={msg.body_text}
                             direction={msg.direction}
                           />
+
+                          {isInbound ? (
+                            <MessageFiles key={msg.id} messageId={msg.id} auto={msg.id === latestInboundId} />
+                          ) : (
+                            ((msg as any).cc_emails || (msg as any).attachment_names) && (
+                              <div className="mt-3 pt-2 border-t border-line text-[11px] text-fg-3 space-y-0.5 break-all">
+                                {(msg as any).cc_emails && <p>Cc: {(msg as any).cc_emails}</p>}
+                                {(msg as any).attachment_names && <p>Files sent: {(msg as any).attachment_names}</p>}
+                              </div>
+                            )
+                          )}
+                          <div className="mt-2 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                selectedThreadKey &&
+                                setForwardTarget({
+                                  threadKey: selectedThreadKey,
+                                  messageId: msg.id,
+                                  subject: msg.subject,
+                                  inbound: isInbound,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 text-[11px] text-fg-3 hover:text-brand"
+                            >
+                              <CornerUpRight className="w-3 h-3" />
+                              Forward
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
@@ -2964,8 +3065,24 @@ export function SupabaseUniboxView({
                       <span className="text-fg-2">{threadContext.account?.email || 'assigned inbox'}</span>
                     </span>
                   </span>
-                  <span className="hidden sm:inline text-[10.5px] text-fg-3 whitespace-nowrap">Ctrl+Enter to send</span>
+                  <span className="flex items-center gap-3 shrink-0">
+                    {latestInboundId && (
+                      <button type="button" onClick={handleReplyAll} disabled={isLoadingReplyAll} className="hover:text-brand disabled:opacity-50">
+                        {isLoadingReplyAll ? 'Checking...' : 'Reply all'}
+                      </button>
+                    )}
+                    <button type="button" onClick={() => patchExtras({ showCc: !extras.showCc })} aria-expanded={extras.showCc} className="hover:text-brand">
+                      Cc / Bcc
+                    </button>
+                    <span className="hidden xl:inline text-[10.5px] whitespace-nowrap">Ctrl+Enter to send</span>
+                  </span>
                 </div>
+
+                {(extras.showCc || extras.cc || extras.bcc) && (
+                  <div className="px-3 pt-2">
+                    <CopyFields extras={extras} onChange={patchExtras} />
+                  </div>
+                )}
 
                 <div className="relative">
                   <textarea
@@ -2989,8 +3106,15 @@ export function SupabaseUniboxView({
                   />
                 </div>
 
+                {extras.files.length > 0 && (
+                  <div className="px-3 pb-2">
+                    <FileChips files={extras.files} onChange={(files) => patchExtras({ files })} />
+                  </div>
+                )}
+
                 <div className="flex items-center justify-between gap-2 flex-wrap px-2.5 py-2 border-t border-line">
                   <div className="flex items-center gap-2 flex-wrap">
+                    <AttachButton files={extras.files} onChange={(files) => patchExtras({ files })} />
                     {/* AI Quick Draft Selector */}
                     <div className="relative shrink-0">
                       <button
@@ -3531,6 +3655,22 @@ export function SupabaseUniboxView({
           </aside>
         )}
       </div>
+
+      <ForwardDialog
+        target={forwardTarget}
+        onClose={() => setForwardTarget(null)}
+        onSent={() => {
+          threadDetailCacheRef.current.delete(selectedThreadKey || '');
+          if (selectedThreadKey) {
+            void fetchThreadDetail(selectedThreadKey);
+            fetch(`/api/email/unibox/threads/${encodeURIComponent(selectedThreadKey)}/notes`)
+              .then((r) => r.json())
+              .then((d) => d.success && setInternalNotes(d.notes || []))
+              .catch(() => {});
+          }
+          void fetchThreads(undefined, true);
+        }}
+      />
 
       {showShortcutsModal && (
         <div
