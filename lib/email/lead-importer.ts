@@ -557,7 +557,7 @@ function scoreHeaderForField(header: string, field: StandardLeadField): number {
 
   // Location fields are matched before the exclusion list (which contains "state").
   if (field === 'country') {
-    if (slug === 'country' || slug === 'country_name' || slug === 'country_code') return 100;
+    if (slug === 'country' || slug === 'country_name' || slug === 'nation' || slug === 'country_code') return 100;
     if (slug === 'person_country' || slug === 'lead_country' || slug === 'contact_country') return 95;
     if (slug === 'company_country' || slug === 'hq_country') return 70;
     return 0;

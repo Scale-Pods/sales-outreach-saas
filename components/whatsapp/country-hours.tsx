@@ -108,14 +108,14 @@ export function CountryHours({
                     <Select
                         value=""
                         disabled={locked}
-                        placeholder="Set hours for another country"
                         onChange={(e) => {
                             const iso: string = e.target.value;
+                            if (!iso) return;
                             const { from: _from, ...hours } = hoursFor(schedule, campaign, iso);
                             setHours(iso, hours);
                             setOpen(iso);
                         }}
-                        options={others}
+                        options={[{ value: "", label: "Set hours for another country" }, ...others]}
                         aria-label="Set hours for another country"
                     />
                     <p className="text-[11.5px] text-fg-3">Suggested limits are a starting point, not legal advice.</p>

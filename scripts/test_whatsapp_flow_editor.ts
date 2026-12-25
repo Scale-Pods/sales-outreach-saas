@@ -148,6 +148,8 @@ ok(/1 lead has no known country/.test(rulesHtml.replace(/&#x27;/g, "'")), "and w
 const mapHeaders = ["employeeName", "Mobile", "Alt Mobile", "Amount", "Due"];
 const mapRows = [["Asha Rao", "9876543210", "9876543211", "500", "31 Dec 2026"]];
 const mapHtml = render(React.createElement(LeadMappingEditor, { headers: mapHeaders, rows: mapRows, map: { ...guessMapping(mapHeaders, mapRows, { whatsapp: true }), Amount: "custom" }, names: { Amount: "Invoice amount" }, disabled: false, onChange: noop })).replace(/<[^>]+>/g, " ");
+ok(/Country/.test(mapHtml) && /Time zone/.test(mapHtml) && !/Column for Country/.test(mapHtml) && !/Show \d+ more/.test(mapHtml), "optional fields without a column are places to drop on, always in view");
+ok(guessMapping(["Mobile", "Nation"], [["9876543210", "India"]], { whatsapp: true }).Nation === "country", "Nation is read as the country");
 ok(/WhatsApp number 1/.test(mapHtml) && /WhatsApp number 3/.test(mapHtml) && /9876543211/.test(mapHtml) && /Not imported/.test(mapHtml) && /1 of 10/.test(mapHtml) && /Add another custom field/.test(mapHtml), "the mapping page shows the fields, what fills them and what is left out");
 ok(/Loading analytics|WhatsApp analytics/.test(render(React.createElement(WhatsAppAnalytics))), "the analytics page renders");
 ok(/What the AI knows/.test(render(React.createElement(CampaignRules, { d: { ...draft, steps: es, ai: DEFAULT_AI }, numbers: [], countries: [{ country: "IN", count: 2 }, { country: "US", count: 1 }, { country: null, count: 1 }], locked: false, onChange: noop }))), "the sending panel renders with the AI's knowledge");

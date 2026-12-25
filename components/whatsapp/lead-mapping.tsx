@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type DragEvent, type ReactNode } from "react";
-import { ChevronDown, GripVertical, Plus, X } from "lucide-react";
+import { GripVertical, Plus, X } from "lucide-react";
 import { Badge, Button, Input, Select, cx } from "@/components/saas/ui";
 import { customColumns, customCount, remap, type LeadMapping, type LeadTarget } from "@/lib/leads/lead-rows";
 import { MAX_CUSTOM_FIELDS } from "@/lib/leads/limits";
@@ -55,7 +55,8 @@ export function LeadMappingEditor({
 }) {
     const [dragging, setDragging] = useState<string | null>(null);
     const [over, setOver] = useState<string | null>(null);
-    const [all, setAll] = useState(false);
+    /** optional fields opened with a click, to pick their column from the list */
+    const [opened, setOpened] = useState<LeadTarget[]>([]);
     const [fresh, setFresh] = useState<string | null>(null);
 
     const samples = useMemo(() => Object.fromEntries(headers.map((h, i) => [h, [...new Set(rows.slice(0, 200).map((r) => r[i]).filter(Boolean))].slice(0, 3).map((v) => v.slice(0, 60))])), [headers, rows]);
@@ -125,8 +126,11 @@ export function LeadMappingEditor({
             </div>
         );
     };
-    const details = DETAILS.filter((f) => all || dragging || columnOf(f.target));
-    const hidden = DETAILS.length - details.length;
+    // nothing may move while a column is being dragged, or it lands on the field that slid under it:
+    // the optional fields without a column are small places to drop on, always there
+    const inUse = (f: FieldRow) => Boolean(columnOf(f.target)) || opened.includes(f.target);
+    const details = DETAILS.filter(inUse);
+    const rest = DETAILS.filter((f) => !inUse(f));
 
     return (
         <div className="grid gap-4 lg:grid-cols-[230px_minmax(0,1fr)]">
@@ -173,10 +177,23 @@ export function LeadMappingEditor({
                 </Group>
                 <Group title="Details" hint="All optional. Country, state or city help send at each lead's local time.">
                     {details.map(field)}
-                    {(hidden > 0 || all) && !dragging && (
-                        <Button size="sm" variant="ghost" icon={ChevronDown} aria-expanded={all} onClick={() => setAll((x) => !x)}>
-                            {all ? "Show only the ones in use" : `Show ${hidden} more`}
-                        </Button>
+                    {rest.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Optional fields without a column">
+                            {rest.map((f) => (
+                                <button
+                                    key={f.target}
+                                    type="button"
+                                    disabled={disabled}
+                                    onClick={() => setOpened((o) => [...o, f.target])}
+                                    {...zone(f.target, (h) => place(f.target, h))}
+                                    aria-label={`Add ${f.label}`}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-dashed px-2.5 py-2 text-[12.5px] text-fg-2 transition-colors hover:bg-tint/[0.04] hover:text-fg disabled:opacity-50"
+                                    style={over === f.target ? { borderColor: ACCENT, background: "rgba(16,185,129,0.08)" } : { borderColor: "var(--line-strong)" }}
+                                >
+                                    <Plus size={12} /> {f.label}
+                                </button>
+                            ))}
+                        </div>
                     )}
                 </Group>
                 <Group title="Custom fields" hint="Anything else your message needs, like an amount or a due date." side={used ? `${used} of ${MAX_CUSTOM_FIELDS}` : undefined}>
