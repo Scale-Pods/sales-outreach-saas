@@ -1,7 +1,6 @@
 "use client";
 
 import { confirmDialog } from "@/components/platform/dialogs";
-import { pollWhileVisible } from "@/lib/platform/poll-while-visible";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Brain, CalendarClock, CheckCircle2, Pause, PhoneCall, PhoneOff, Play, Radio, RefreshCw, Trash2, Upload, Users } from "lucide-react";
@@ -86,7 +85,8 @@ export function CampaignDetail({ id, limits, inboundAgents, onBack }: { id: stri
     const running = data?.campaign.status === "active" || (data?.live.length ?? 0) > 0;
     useEffect(() => {
         if (!running) return;
-        return pollWhileVisible(load, 5000);
+        const t = setInterval(load, 5000);
+        return () => clearInterval(t);
     }, [running, load]);
 
     const act = async (key: string, init: RequestInit, ok: string) => {

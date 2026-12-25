@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, ClipboardPaste, CloudUpload, FileText, HelpCircle, Loader2, Trash2 } from "lucide-react";
 import { Button, Callout, Card, EmptyState, Field, Input, Tabs, Textarea, cx, fmtDate, toast } from "@/components/saas/ui";
 import { confirmDialog } from "@/components/platform/dialogs";
-import { FaqPanel } from "@/components/saas/knowledge-base";
+import { WhatsAppFaqPanel } from "@/components/whatsapp/faq-panel";
 import { usePersistentState } from "@/lib/saas/store";
 import { DEFAULT_KB, formatBytes, type KnowledgeBase as KB } from "@/lib/saas/channels";
 
@@ -48,7 +48,7 @@ export function WhatsAppKnowledge({ accent }: { accent: string }) {
                 ]}
             />
             {tab === "docs" && <Documents docs={docs} note={note} accent={accent} onChange={load} />}
-            {tab === "faqs" && <FaqPanel kb={kb} patch={patch} />}
+            {tab === "faqs" && <WhatsAppFaqPanel kb={kb} patch={patch} />}
             {tab === "brief" && (
                 <Card title="About your company" description="Who you are, what you sell, who you sell to and what you never promise. The AI always reads this first.">
                     <Textarea

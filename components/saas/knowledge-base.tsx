@@ -241,11 +241,11 @@ export function FaqPanel({ kb, patch }: PanelProps) {
         patch({ faqs: [{ id: uid("faq"), question: q.trim(), answer: a.trim() }, ...kb.faqs] });
         setQ("");
         setA("");
-        toast("Added");
+        toast("FAQ added");
     };
     return (
         <div className="space-y-4">
-            <Card title="Add a question and its answer" description="When a customer asks this, the AI uses your answer word for word. Good for prices, policies and opening hours.">
+            <Card title="Add a FAQ" description="FAQ answers are used word-for-word when a question matches — perfect for pricing, policies and hours." icon={HelpCircle} accent="#F59E0B">
                 <div className="space-y-3">
                     <Field label="Question">
                         <Input value={q} placeholder="Do you offer a free trial?" onChange={(e) => setQ(e.target.value)} />
@@ -255,27 +255,26 @@ export function FaqPanel({ kb, patch }: PanelProps) {
                     </Field>
                     <div className="flex justify-end">
                         <Button variant="primary" icon={Plus} onClick={add} disabled={!q.trim() || !a.trim()}>
-                            Add
+                            Add FAQ
                         </Button>
                     </div>
                 </div>
             </Card>
             {kb.faqs.length === 0 ? (
-                <EmptyState icon={HelpCircle} title="No questions yet" description="Add the questions customers ask most often." />
+                <EmptyState icon={HelpCircle} title="No FAQs yet" description="Add the questions prospects ask most often." />
             ) : (
-                <Card>
-                    <div className="-my-2 divide-y divide-tint/[0.08]">
-                        {kb.faqs.map((f) => (
-                            <div key={f.id} className="flex items-start gap-3 py-3">
-                                <div className="min-w-0 flex-1">
-                                    <p className="text-[13px] font-semibold text-fg">{f.question}</p>
-                                    <p className="mt-1 whitespace-pre-wrap text-[12.5px] leading-relaxed text-fg-2">{f.answer}</p>
-                                </div>
-                                <Button variant="ghost" size="sm" icon={Trash2} aria-label="Remove question" onClick={() => patch({ faqs: kb.faqs.filter((x) => x.id !== f.id) })} />
+                <div className="grid gap-3">
+                    {kb.faqs.map((f) => (
+                        <div key={f.id} className="glass flex items-start gap-3 rounded-2xl p-4">
+                            <HelpCircle size={16} className="mt-0.5 shrink-0" style={{ color: "rgb(var(--warning))" }} />
+                            <div className="min-w-0 flex-1">
+                                <p className="text-[13px] font-semibold text-fg">{f.question}</p>
+                                <p className="mt-1 whitespace-pre-wrap text-[12.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>{f.answer}</p>
                             </div>
-                        ))}
-                    </div>
-                </Card>
+                            <Button variant="ghost" size="sm" icon={Trash2} aria-label="Remove FAQ" onClick={() => patch({ faqs: kb.faqs.filter((x) => x.id !== f.id) })} />
+                        </div>
+                    ))}
+                </div>
             )}
         </div>
     );

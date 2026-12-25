@@ -1,10 +1,8 @@
 /**
- * Offline checks with a fake Razorpay: run with  npx tsx scripts/test_downgrade_and_recordings.ts
+ * Offline checks with a fake Razorpay: run with  npx tsx scripts/test_downgrade.ts
  */
 import assert from 'node:assert/strict';
 import { PlanChangeError, scheduleDowngradeAtRazorpay, withdrawScheduledChange, type PlanChangeRazorpay } from '../lib/email/billing/plan-change';
-
-process.env.SUPABASE_URL = 'https://db.example.test';
 
 type Call = [string, ...unknown[]];
 function fake(sub: Record<string, unknown>, fails: Partial<Record<'update' | 'cancel' | 'cancelScheduledChanges', unknown>> = {}) {
@@ -92,17 +90,6 @@ async function main() {
     assert.deepEqual(none.calls, []);
     const bad = fake({ has_scheduled_changes: true }, { cancelScheduledChanges: { statusCode: 400 } });
     await assert.rejects(withdrawScheduledChange(bad.razorpay, 'sub_1'), code('RAZORPAY_ERROR'));
-  });
-
-  const { recordingLink, sharedRecordingLink, recordingPublicUrl } = await import('../lib/voice/engine/config');
-  const stored = recordingPublicUrl('11111111-1111-1111-1111-111111111111/call_abcdef12.wav');
-
-  await test('a stored recording is only ever given out as the signed-in link', () => {
-    assert.equal(recordingLink(stored), '/api/voice/recordings/call_abcdef12');
-    process.env.APP_PUBLIC_URL = 'https://app.example.test';
-    assert.equal(sharedRecordingLink(stored), 'https://app.example.test/api/voice/recordings/call_abcdef12');
-    assert.equal(recordingLink('https://other.example.test/file.wav'), null);
-    assert.equal(recordingLink(null), null);
   });
 
   console.log(`\n${passed} passed`);

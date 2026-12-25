@@ -1,7 +1,6 @@
 "use client";
 
 import { Pager, usePaged } from "@/components/ui/pager";
-import { pollWhileVisible } from "@/lib/platform/poll-while-visible";
 import { useDateRange } from "@/components/ui/date-range-picker";
 import { useEffect, useState } from "react";
 import { Activity, Brain, ChevronDown, ChevronUp, PhoneOutgoing, RefreshCw } from "lucide-react";
@@ -44,7 +43,8 @@ export function AutomationRuns() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     useEffect(load, [wf, query]);
     useEffect(() => {
-        return pollWhileVisible(load, 20000);
+        const t = setInterval(load, 20000);
+        return () => clearInterval(t);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [wf, query]);
 

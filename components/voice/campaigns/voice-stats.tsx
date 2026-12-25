@@ -1,7 +1,6 @@
 "use client";
 
 import { Pager, usePaged } from "@/components/ui/pager";
-import { pollWhileVisible } from "@/lib/platform/poll-while-visible";
 import { useEffect, useState } from "react";
 import { CostPanel } from "@/components/voice/costs/cost-panel";
 import { BarChart3, Bot, CheckCircle2, Clock, DollarSign, Phone, PhoneMissed, Rocket, Sparkles, Voicemail } from "lucide-react";
@@ -56,10 +55,10 @@ export function VoiceStats({ detailed = false }: { detailed?: boolean }) {
                 })
                 .catch((e) => live && setError(e.message));
         load();
-        const stop = pollWhileVisible(load, 15000);
+        const t = setInterval(load, 15000);
         return () => {
             live = false;
-            stop();
+            clearInterval(t);
         };
     }, [query]);
 

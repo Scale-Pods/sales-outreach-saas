@@ -13,7 +13,6 @@ import { auth, db, eq } from "@/lib/supabase/admin";
 import { createAdminClient } from "@/lib/email/supabase/admin";
 import { isPlatformAdmin } from "@/lib/admin/server";
 import { billingPeriod } from "./plan-period";
-import { allowanceWindow, type CycleSubscription } from "@/lib/email/billing/cycle";
 import { PLAN_LIMITS, TIER_OF_SLUG, type Tier, type TierLimits } from "./plan-limits";
 
 /** Usage before plan limits started does not count against anyone. */
@@ -72,14 +71,9 @@ async function createdAt(id: string): Promise<string | null> {
     createdCache.set(id, { at: Date.now(), created });
     return created;
 }
-/**
- * The current period of a workspace's allowance: the subscription's billing period for a paying workspace
- * (it moves on only when a renewal is recorded), otherwise monthly from the account's creation day.
- */
+/** The current period of a workspace's allowance (monthly from the account's creation day). */
 export async function periodOf(id: string) {
-    const subs = await db.get<CycleSubscription[]>(`workspace_subscriptions?workspace_id=${eq(id)}&select=plan_slug,subscription_status,current_period_start,current_period_end`);
-    const w = allowanceWindow(subs[0], await createdAt(id));
-    return { start: w.start, next: w.end };
+    return billingPeriod(await createdAt(id));
 }
 /** Start of the period the plan's allowance is counted over. */
 const periodStart = async (id: string, l: TierLimits) => since(l.period === "total" ? PLAN_LIMITS_FROM : (await periodOf(id)).start.toISOString());
@@ -91,11 +85,9 @@ async function carriedCalls(id: string, l: TierLimits, key: "calls" | "inbound" 
     const rows = await db.get<{ metadata: Record<string, number> | null }[]>(`audit_logs?${ws(id)}&action=eq.voice.usage_carried&created_at=gte.${await periodStart(id, l)}&select=metadata&limit=1000`).catch(() => []);
     return rows.reduce((n, r) => n + (Number(r.metadata?.[key]) || 0), 0);
 }
-/** Both reads at once. */
-const sum = async (a: Promise<number>, b: Promise<number>) => (await Promise.all([a, b])).reduce((x, y) => x + y, 0);
-export const callsUsed = async (id: string, l: TierLimits) => sum(callsIn(id, l, "source=in.(scheduler,manual)"), carriedCalls(id, l, "calls"));
-export const inboundCallsUsed = async (id: string, l: TierLimits) => sum(callsIn(id, l, "source=eq.inbound"), carriedCalls(id, l, "inbound"));
-export const testCallsUsed = async (id: string, l: TierLimits) => sum(callsIn(id, l, "source=eq.test"), carriedCalls(id, l, "test"));
+export const callsUsed = async (id: string, l: TierLimits) => (await callsIn(id, l, "source=in.(scheduler,manual)")) + (await carriedCalls(id, l, "calls"));
+export const inboundCallsUsed = async (id: string, l: TierLimits) => (await callsIn(id, l, "source=eq.inbound")) + (await carriedCalls(id, l, "inbound"));
+export const testCallsUsed = async (id: string, l: TierLimits) => (await callsIn(id, l, "source=eq.test")) + (await carriedCalls(id, l, "test"));
 /**
  * Before a workspace is erased: writes the calls counted against the plan so far into the audit log (which an erase keeps),
  * so erasing and starting again never gives the call allowances back. Returns the entry id so a failed erase can withdraw it.
