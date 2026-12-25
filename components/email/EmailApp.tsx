@@ -737,6 +737,9 @@ function DashboardContent() {
     }
   };
 
+  // These sections print their own title, so the top bar doesn't repeat it.
+  const hasOwnTitle = ['fleet', 'campaigns', 'unibox', 'ai-settings', 'settings'].includes(activeTab);
+
   return (
     <EmailGuideProvider onNavigateTab={navigateToTab}>
       <div className={`email-app ${inter.variable} ${jetbrainsMono.variable} bg-canvas text-fg flex rounded-2xl border border-tint/[0.06] overflow-hidden`}>
@@ -758,10 +761,14 @@ function DashboardContent() {
             >
               <Menu className="w-4 h-4" />
             </button>
-            <h1 className="text-sm font-semibold text-fg tracking-tight truncate max-w-[220px] sm:max-w-none">
-              {getSectionTitle()}
-            </h1>
-            <div className="hidden md:block h-4 w-px bg-surface-3" />
+            {!hasOwnTitle && (
+              <>
+                <h1 className="text-sm font-semibold text-fg tracking-tight truncate max-w-[220px] sm:max-w-none">
+                  {getSectionTitle()}
+                </h1>
+                <div className="hidden md:block h-4 w-px bg-surface-3" />
+              </>
+            )}
             {workspaces.length > 1 ? (
               <div className="hidden md:flex items-center gap-1.5 max-w-[230px]">
                 <Select
@@ -780,12 +787,11 @@ function DashboardContent() {
                 <span className="font-medium text-fg truncate">{workspaceName}</span>
               </div>
             )}
-            {workspaceRole && (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface border border-line text-[10px] font-mono text-fg-2 shrink-0">
-                Role: <span className="capitalize text-fg">{workspaceRole}</span>
-                {workspaceRole === 'member' && (
-                  <InfoTooltip content="Requires Workspace Admin or Owner permission for workspace administration" />
-                )}
+            {/* Only members need telling: some settings are closed to them. */}
+            {workspaceRole === 'member' && activeTab !== 'fleet' && activeTab !== 'settings' && (
+              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface border border-line text-[11px] text-fg-2 shrink-0">
+                Member
+                <InfoTooltip content="Only the workspace owner or an admin can change workspace settings" />
               </span>
             )}
           </div>
@@ -824,7 +830,7 @@ function DashboardContent() {
                   {(userFullName || userEmail || 'U')[0].toUpperCase()}
                 </div>
               )}
-              <span className="hidden xl:inline font-mono text-fg-2 max-w-[180px] truncate">
+              <span className="hidden xl:inline text-fg-2 max-w-[180px] truncate">
                 {userFullName || userEmail || 'Account'}
               </span>
             </button>
