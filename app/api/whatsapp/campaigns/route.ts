@@ -3,6 +3,8 @@ import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { DEFAULT_CAMPAIGN_AI, campaignAiSettings, saveCampaignAi } from "@/lib/whatsapp/campaign-ai";
+import { campaignSchedules, saveCampaignSchedule } from "@/lib/whatsapp/campaign-schedule";
+import { CAMPAIGN_TIME } from "@/lib/whatsapp/country-hours";
 import { CampaignInput, connectionPatch, enrolmentCounts, replaceSteps, saveCampaignNumber, validTimezone } from "@/lib/whatsapp/campaign-admin";
 
 /**
@@ -39,8 +41,9 @@ export const GET = handle(async () => {
               .catch(() => [])
         : Promise.resolve([]);
 
-    const [ai, problemRows, steps, counts] = await Promise.all([
+    const [ai, schedules, problemRows, steps, counts] = await Promise.all([
         campaignAiSettings(s.workspaceId),
+        campaignSchedules(s.workspaceId),
         problemsQuery,
         db.get<any[]>(
             `campaign_steps?campaign_id=in.(${ids.map(encodeURIComponent).join(",")})&select=campaign_id,step_order,delay_days,delay_hours,whatsapp_template,whatsapp_language,whatsapp_params&order=step_order.asc`,
@@ -65,6 +68,7 @@ export const GET = handle(async () => {
             steps: steps.filter((st) => st.campaign_id === c.id),
             counts: counts[c.id],
             ai: ai.get(c.id) ?? DEFAULT_CAMPAIGN_AI,
+            schedule: schedules.get(c.id) ?? CAMPAIGN_TIME,
             problem: c.status === "paused" ? (problemByCampaign.get(c.id) ?? null) : null,
         })),
     };
@@ -103,5 +107,6 @@ export const POST = handle(async (req) => {
     await replaceSteps(s.workspaceId, created[0].id, c.steps);
     await saveCampaignNumber(created[0].id, numberPatch);
     if (c.ai) await saveCampaignAi(s.workspaceId, created[0].id, c.ai, s.userId);
+    if (c.schedule) await saveCampaignSchedule(s.workspaceId, created[0].id, c.schedule, s.userId);
     return { campaign: { ...created[0], ...numberPatch } };
 });

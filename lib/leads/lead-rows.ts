@@ -22,54 +22,43 @@ import {
 } from "@/lib/email/lead-importer";
 import { readPhone, toCountry, visibleText, type PhoneRead } from "./phone";
 import { splitName, tidyName } from "./names";
+import { MAX_CUSTOM_CHARS, MAX_FIELD_CHARS, MAX_URL_CHARS, type TableLimits } from "./limits";
 
 export type LeadTarget = ImportTargetField | "full_name" | "dial_code" | "phone_2" | "phone_3";
 export type LeadMapping = Record<string, LeadTarget>;
-
-/** What a column can be, in the order a picker shows them. */
-export const LEAD_TARGETS: { value: LeadTarget; label: string }[] = [
-    { value: "phone", label: "Phone" },
-    { value: "phone_2", label: "Phone 2 (backup)" },
-    { value: "phone_3", label: "Phone 3 (backup)" },
-    { value: "dial_code", label: "Phone country code" },
-    { value: "full_name", label: "Full name" },
-    { value: "first_name", label: "First name" },
-    { value: "last_name", label: "Last name" },
-    { value: "company", label: "Company" },
-    { value: "job_title", label: "Job title" },
-    { value: "email", label: "Email" },
-    { value: "website", label: "Website" },
-    { value: "city", label: "City" },
-    { value: "state", label: "State or region" },
-    { value: "country", label: "Country" },
-    { value: "timezone", label: "Time zone" },
-    { value: "custom", label: "Custom variable" },
-    { value: "skip", label: "Don't import" },
-];
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** What exports write for "nothing here". Never sent to anyone as if it were a value. */
 const NOTHING = /^(?:n\/?a|null|none|undefined|nan|not (?:available|applicable|provided)|-+|–|—|\.|#(?:n\/a|ref!?|value!?|name\??|div\/0!?|num!?))$/i;
 export const cellValue = (raw: unknown): string => {
-    const v = visibleText(raw).replace(/\s*\r?\n\s*/g, " ");
+    const text = visibleText(raw);
+    const v = /[\r\n]/.test(text) ? text.replace(/[^\S\r\n]*[\r\n]\s*/g, " ") : text;
     return NOTHING.test(v) ? "" : v;
 };
 
 /** "Priya <priya@acme.com>; other@acme.com" → "priya@acme.com". */
 export function cleanEmail(raw: unknown): string {
-    const found = cellValue(raw).replace(/^mailto:/i, "").match(/[^\s<>;,"()]+@[^\s<>;,"()]+\.[^\s<>;,"()]+/);
+    const text = cellValue(raw).slice(0, 400);
+    if (!text.includes("@")) return "";
+    // word by word, so a cell full of "@" can't send one pattern searching over and over
+    const found = text
+        .replace(/^mailto:/i, "")
+        .split(/[\s<>;,"()]+/)
+        .find((w) => EMAIL.test(w.replace(/^'+|['.]+$/g, "")));
     // o'brien@acme.com keeps its apostrophe; quotes around the whole address go
-    return found ? found[0].replace(/^'+|['.]+$/g, "").toLowerCase() : "";
+    return found ? found.replace(/^'+|['.]+$/g, "").toLowerCase() : "";
 }
 
 /* ───────────── pasted text ───────────── */
 
-const isNumberCell = (c: string) => /^[+(\d][\d\s()+.\-]{6,}$/.test(c.trim());
+const isNumberCell = (c: string) => c.length < 60 && /^[+(\d][\d\s()+.\-]{6,}$/.test(c.trim());
 /** Words people write next to a number that say what it is, not whose it is. Nobody is greeted "Hi Whatsapp". */
 const NOT_A_NAME = /(?:^|[\s.])(?:mob(?:ile)?|ph(?:one)?|tel(?:ephone)?|cell|handphone|whats\s?app|wa|wsp|office|off|home|res(?:idence)?|work|ext(?:ension)?|numbers?|no|num|contact|fax|direct|landline|call|personal|primary|alternate|alt|main|desk|reception|hq|customer care|helpline|support|sales|accounts?|new|old|only|or|and|[a-z])(?=$|[\s.])/i;
 /** "Naveen 98765 43210" or "98765 43210 - Naveen": no separator, but plainly two things. */
 function nameAndNumber(cell: string): [name: string, number: string] | null {
     const c = cell.trim();
+    // a name and a number are short; a cell of notes isn't worth a slow search
+    if (c.length > 120) return null;
     const m = /^(\p{L}[\p{L}\p{M}.'’ ]*?)[\s:\-–]+(\+?[\d(][\d\s()+.\-]{6,})$/u.exec(c);
     const r = m ? null : /^(\+?[\d(][\d\s()+.\-]{6,}\d)[\s:\-–]+(\p{L}[\p{L}\p{M}.'’ ]*)$/u.exec(c);
     if (!m && !r) return null;
@@ -104,8 +93,8 @@ function spreadLooseRows(matrix: string[][]): string[][] {
 }
 
 /** Cells copied from Excel or Sheets, a comma list, or just numbers, one per line or all on one line. */
-export function tableFromPaste(text: string): ParsedTabularData {
-    const { matrix } = parseDelimitedTextToMatrix(text);
+export function tableFromPaste(text: string, limits?: TableLimits): ParsedTabularData {
+    const { matrix } = parseDelimitedTextToMatrix(text, undefined, limits);
     const cells = matrix.map((r) => r.filter((c) => c.trim()));
     if (cells.some((r) => r.length > 1) && cells.every((r) => r.length > 0 && r.every(isNumberCell))) {
         // only numbers, several to a line: each one is a lead
@@ -141,10 +130,10 @@ const share = (values: string[], test: (v: string) => boolean) => (values.length
 
 /**
  * A first mapping of a sheet's columns. Headers decide where they are clear; the values decide where
- * they aren't ("Contact", "फ़ोन", or no header at all). `keepExtra` keeps every other filled column as
- * a custom variable, up to the limit, so it can be used in a message.
+ * they aren't ("Contact", "फ़ोन", or no header at all). `whatsapp` prefers a WhatsApp column as the
+ * number. Other columns are left out until the person adds them as custom fields.
  */
-export function guessMapping(headers: string[], rows: string[][], opts: { keepExtra?: boolean; country?: string } = {}): LeadMapping {
+export function guessMapping(headers: string[], rows: string[][], opts: { whatsapp?: boolean; country?: string } = {}): LeadMapping {
     const map: LeadMapping = { ...autoMapImportHeaders(headers) };
     const values = headers.map((_, i) => column(rows, i));
     const isNumber = (v: string) => readPhone(v, opts.country || "IN").ok || readPhone(v, "US").ok;
@@ -180,7 +169,7 @@ export function guessMapping(headers: string[], rows: string[][], opts: { keepEx
     }
 
     // for WhatsApp, a WhatsApp column that is mostly filled beats a plain Phone column
-    if (opts.keepExtra) {
+    if (opts.whatsapp) {
         const now = headers.findIndex((h) => map[h] === "phone");
         const wa = headers.findIndex((h, i) => i !== now && /(?:^|_)(?:whatsapp|wa)(?=_|$)/.test(headerSlug(h)) && isPhoneHeader(h) && phones[i] > 0.5 && rows.filter((r) => cellValue(r[i])).length >= rows.length / 2);
         if (now >= 0 && wa >= 0 && !/whatsapp|(?:^|_)wa(?=_|$)/.test(headerSlug(headers[now]))) {
@@ -209,30 +198,31 @@ export function guessMapping(headers: string[], rows: string[][], opts: { keepEx
         if (next) map[next.h] = "company";
     }
 
-    if (opts.keepExtra) {
-        let room = MAX_CUSTOM_VARIABLES - headers.filter((h) => ["custom", "phone_2", "phone_3"].includes(map[h])).length;
-        for (const { h, i } of free()) {
-            if (map[h] !== "skip" || room <= 0 || !values[i].length || isDialCodeHeader(h)) continue;
-            map[h] = "custom";
-            room--;
-        }
+    // a whole-name column next to first and last name fills in for rows where those are empty
+    if (!has("full_name")) {
+        const hit = free().find(({ h, i }) => isFullNameHeader(h) && values[i].length > 0);
+        if (hit) map[hit.h] = "full_name";
     }
     return map;
 }
+
+/** The columns saved as custom fields, in the order the person added them (`names` gets one entry per add). */
+export const customColumns = (headers: string[], map: LeadMapping, names: Record<string, string>): string[] => {
+    const order = Object.keys(names);
+    const at = (h: string) => (order.includes(h) ? order.indexOf(h) : headers.length + headers.indexOf(h));
+    return headers.filter((h) => map[h] === "custom").sort((a, b) => at(a) - at(b));
+};
 
 /** Changes one column's target, keeping every target except custom and skip on a single column. */
 export function remap(map: LeadMapping, header: string, target: LeadTarget): LeadMapping {
     const next = { ...map };
     if (target !== "custom" && target !== "skip") for (const h of Object.keys(next)) if (h !== header && next[h] === target) next[h] = "skip";
     next[header] = target;
-    // a full name replaces the split ones, and the other way round
-    if (target === "full_name") for (const h of Object.keys(next)) if (h !== header && (next[h] === "first_name" || next[h] === "last_name")) next[h] = "skip";
-    if (target === "first_name" || target === "last_name") for (const h of Object.keys(next)) if (h !== header && next[h] === "full_name") next[h] = "skip";
     return next;
 }
 
-/** How many of the custom variable slots a mapping uses (backup numbers are saved as custom ones). */
-export const customCount = (map: LeadMapping) => Object.values(map).filter((t) => t === "custom" || t === "phone_2" || t === "phone_3").length;
+/** How many of the custom fields a mapping uses. Backup numbers don't count: they have their own places. */
+export const customCount = (map: LeadMapping) => Object.values(map).filter((t) => t === "custom").length;
 
 const RESERVED = new Set<string>([...STANDARD_LEAD_FIELDS, "full_name", "phone_2", "phone_3", "phone_e164"]);
 
@@ -285,7 +275,7 @@ export type LeadRowsResult = { rows: LeadRow[]; leads: ImportLead[]; counts: Rec
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 /** The server refuses a lead with more than 8 KB of custom values, so the longest ones are cut first. */
 function fit(vars: Record<string, string>): Record<string, string> {
-    for (const k of Object.keys(vars)) if (vars[k].length > 500) vars[k] = `${vars[k].slice(0, 497)}...`;
+    for (const k of Object.keys(vars)) if (vars[k].length > MAX_CUSTOM_CHARS) vars[k] = `${vars[k].slice(0, MAX_CUSTOM_CHARS - 3)}...`;
     while (bytes(JSON.stringify(vars)) > 8000) {
         const longest = Object.keys(vars).sort((a, b) => vars[b].length - vars[a].length)[0];
         vars[longest] = `${vars[longest].slice(0, Math.floor(vars[longest].length / 2))}...`;
@@ -314,9 +304,10 @@ export function buildLeadRows(input: {
     const idx = { email: at("email"), phone: at("phone"), phone_2: at("phone_2"), phone_3: at("phone_3"), dial: at("dial_code"), full: at("full_name"), country: at("country") };
     const plain = (["company", "job_title", "website", "country", "state", "city", "timezone"] as const).map((t) => [t, at(t)] as const).filter(([, i]) => i >= 0);
     const custom = headers.map((h, i) => [keys[h], i] as const).filter(([k]) => k);
-    let room = MAX_CUSTOM_VARIABLES - customCount(map);
-    const extraSlots: ("phone_2" | "phone_3")[] = [];
-    for (const slot of ["phone_2", "phone_3"] as const) if (idx[slot] < 0 && room-- > 0) extraSlots.push(slot);
+    // a cell with two numbers in it fills the places no column was chosen for
+    const extraSlots = (["phone_2", "phone_3"] as const).filter((slot) => idx[slot] < 0);
+    const firstAt = at("first_name");
+    const lastAt = at("last_name");
 
     const out: LeadRow[] = [];
     const byPhone = new Map<string, LeadRow>();
@@ -330,23 +321,19 @@ export function buildLeadRows(input: {
 
         const email = cleanEmail(get(idx.email));
         if (email && EMAIL.test(email)) lead.email = email;
-        if (idx.full >= 0) {
-            const n = splitName(get(idx.full));
-            if (n.first_name) lead.first_name = n.first_name;
-            if (n.last_name) lead.last_name = n.last_name;
-        } else {
-            const first = tidyName(get(at("first_name")));
-            const last = tidyName(get(at("last_name")));
-            if (first) lead.first_name = first;
-            if (last) lead.last_name = last;
-            // no name column at all: "Test Two - 98765 43211" in the phone column says whose number it is
-            if (at("first_name") < 0 && at("last_name") < 0) {
-                const n = splitName(nameAndNumber(get(idx.phone))?.[0] ?? "");
-                if (n.first_name) lead.first_name = n.first_name;
-                if (n.last_name) lead.last_name = n.last_name;
-            }
-        }
-        for (const [t, i] of plain) if (get(i)) lead[t] = get(i);
+        // whichever name there is: the split columns first, then the whole name, then a name typed next
+        // to the number ("Test Two - 98765 43211"). None of them is required.
+        const first = tidyName(get(firstAt));
+        const last = tidyName(get(lastAt));
+        const whole = splitName(get(idx.full) || (first || last ? "" : (nameAndNumber(get(idx.phone))?.[0] ?? "")));
+        const same = !first || first.toLowerCase() === whole.first_name.toLowerCase();
+        // a "First name" column with "Rahul Sharma" in it, and no surname anywhere, holds the whole name
+        const inFirst = lastAt < 0 && idx.full < 0 && /\s/.test(first) ? splitName(first) : null;
+        const firstName = inFirst?.last_name ? inFirst.first_name : first || whole.first_name;
+        const lastName = last || (inFirst?.last_name ?? "") || (same ? whole.last_name : "");
+        if (firstName) lead.first_name = firstName.slice(0, MAX_FIELD_CHARS);
+        if (lastName) lead.last_name = lastName.slice(0, MAX_FIELD_CHARS);
+        for (const [t, i] of plain) if (get(i)) lead[t] = get(i).slice(0, t === "website" ? MAX_URL_CHARS : MAX_FIELD_CHARS);
         for (const [k, i] of custom) if (get(i)) vars[k] = get(i);
 
         // the number: the lead's own country code first, then the file's country

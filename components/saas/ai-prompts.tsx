@@ -77,13 +77,18 @@ export function AiPrompts({ channel, accent }: { channel: Channel; accent: strin
                                     options={providers.map((p) => ({ value: p.value, label: p.label }))}
                                 />
                             </Field>
-                            <Field label="Model">
-                                <Select value={draft.model} onChange={(e) => set({ model: e.target.value })} options={provider.models} />
-                            </Field>
-                            <Field label="Creativity (temperature)">
-                                <Slider value={draft.temperature} min={0} max={1} step={0.1} onChange={(v) => set({ temperature: v })} format={(v) => v.toFixed(1)} />
-                            </Field>
-                            <Field label="Max reply length (tokens)">
+                            {/* on WhatsApp each provider has one model that writes the replies, so these two would change nothing */}
+                            {channel !== "whatsapp" && (
+                                <>
+                                    <Field label="Model">
+                                        <Select value={draft.model} onChange={(e) => set({ model: e.target.value })} options={provider.models} />
+                                    </Field>
+                                    <Field label="Creativity (temperature)">
+                                        <Slider value={draft.temperature} min={0} max={1} step={0.1} onChange={(v) => set({ temperature: v })} format={(v) => v.toFixed(1)} />
+                                    </Field>
+                                </>
+                            )}
+                            <Field label="Max reply length (tokens)" hint={channel === "whatsapp" ? `About ${draft.maxTokens * 2} characters.` : undefined}>
                                 <Slider value={draft.maxTokens} min={100} max={1500} step={50} onChange={(v) => set({ maxTokens: v })} />
                             </Field>
                         </div>

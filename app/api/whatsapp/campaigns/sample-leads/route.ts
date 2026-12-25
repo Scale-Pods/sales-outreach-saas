@@ -2,6 +2,7 @@ import { z } from "zod";
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
+import { leadPlace } from "@/lib/whatsapp/lead-hours";
 
 /**
  * The leads a campaign's editor previews against, with every field and uploaded column, so the page
@@ -15,7 +16,7 @@ import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 export const dynamic = "force-dynamic";
 
 const LIMIT = 200;
-const COLS = "id,first_name,last_name,company,job_title,email,website,city,state,country,phone_e164,custom_fields,custom_variables";
+const COLS = "id,first_name,last_name,company,job_title,email,website,city,state,country,timezone,timezone_source,phone_e164,custom_fields,custom_variables";
 const isId = (v: string | null) => Boolean(v && /^[0-9a-f-]{36}$/i.test(v));
 
 async function columnLabels(workspaceId: string): Promise<Record<string, string>> {
@@ -24,6 +25,9 @@ async function columnLabels(workspaceId: string): Promise<Record<string, string>
         .catch(() => []);
     return row?.value && typeof row.value === "object" ? row.value : {};
 }
+
+/** Each lead with where they are, for the hours they can be messaged. */
+const placed = <T extends Record<string, any>>(leads: T[]) => leads.map((l) => ({ ...l, place: leadPlace(l) }));
 
 const Uploaded = z.object({ lead_ids: z.array(z.string().uuid()).min(1).max(5000) });
 
@@ -36,7 +40,7 @@ export const POST = handle(async (req) => {
     // in the order of the file
     const at = new Map(ids.map((id, i) => [id, i]));
     leads.sort((a, b) => at.get(a.id)! - at.get(b.id)!);
-    return { scope: "upload", total: ids.length, leads, labels: await columnLabels(s.workspaceId) };
+    return { scope: "upload", total: ids.length, leads: placed(leads), labels: await columnLabels(s.workspaceId) };
 });
 
 export const GET = handle(async (req) => {
@@ -83,5 +87,5 @@ export const GET = handle(async (req) => {
         total = await db.count(`leads?workspace_id=${ws}&phone_e164=not.is.null`).catch(() => leads.length);
     }
 
-    return { scope, total: Math.max(total, leads.length), leads, labels: await columnLabels(s.workspaceId) };
+    return { scope, total: Math.max(total, leads.length), leads: placed(leads), labels: await columnLabels(s.workspaceId) };
 });

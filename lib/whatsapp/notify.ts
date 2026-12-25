@@ -11,7 +11,8 @@ import { sendMail } from "@/lib/platform/mailer";
 import { getWorkspaceNotificationSettings } from "@/lib/email/reply-notifications";
 import { resolveRecipients } from "@/lib/email/notification-recipients";
 import type { NotificationCategoryKey } from "@/lib/email/notification-recipients";
-import { INTENT_HINTS } from "@/lib/saas/reply-triggers";
+import { classifyReply, type ReplyAlertSubtype } from "./notify-words";
+import type { SortedReply } from "./reply-groups";
 
 export type WhatsAppNotifySettings = {
     keywords: string;
@@ -30,34 +31,33 @@ export const DEFAULT_NOTIFY: WhatsAppNotifySettings = {
     question: false,
 };
 
-export type ReplyAlertSubtype = "positive" | "callback" | "meeting" | "question" | "negative" | "ooo";
-
-const POSITIVE = ["interested", "pricing"];
-const NEGATIVE = ["not_interested", "wrong_person"];
-const CALLBACK_HINTS = ["call me back", "call back", "callback", "give me a call", "ring me", "call tomorrow", "call later", "phone call"];
-const MEETING_HINTS = ["book a", "schedule a", "meeting", "calendar", "calendly", "demo", "slot", "zoom", "google meet", "talk this week", "15 min", "30 min"];
-const QUESTION_HINTS = ["?", "how does", "what is", "can you", "does it", "tell me more", "more info", "how much", "what's the"];
+export { classifyReply, type ReplyAlertSubtype };
 
 /**
- * Classifies an inbound WhatsApp reply into a notification category + specific subtype
- * (positive, callback, meeting, question, negative, ooo). Custom workspace keywords count as positive.
+ * The same, from how the AI sorted the message, as the email alerts do. The workspace's own keywords still
+ * count first, and the words above decide when no model could be asked.
  */
-export function classifyReply(
-    text: string,
-    keywords = "",
-): { category: NotificationCategoryKey | null; subtype: ReplyAlertSubtype | null; matched: string | null } {
-    const lower = String(text || "").toLowerCase();
-    const custom = keywords.split(",").map((k) => k.trim().toLowerCase()).filter(Boolean);
-    const hit = custom.find((k) => lower.includes(k));
-    if (hit) return { category: "positive", subtype: "positive", matched: hit };
-    const has = (intent: string) => (INTENT_HINTS[intent] ?? []).some((k) => k !== "?" && lower.includes(k));
-    if (NEGATIVE.some(has)) return { category: "negative", subtype: "negative", matched: null };
-    if (has("ooo")) return { category: "ooo", subtype: "ooo", matched: null };
-    if (CALLBACK_HINTS.some((k) => lower.includes(k))) return { category: "positive", subtype: "callback", matched: null };
-    if (MEETING_HINTS.some((k) => lower.includes(k)) || has("meeting")) return { category: "positive", subtype: "meeting", matched: null };
-    if (POSITIVE.some(has)) return { category: "positive", subtype: "positive", matched: null };
-    if (QUESTION_HINTS.some((k) => lower.includes(k))) return { category: "all", subtype: "question", matched: null };
-    return { category: null, subtype: null, matched: null };
+export function alertFor(text: string, keywords: string, sorted?: SortedReply | null): ReturnType<typeof classifyReply> {
+    const words = classifyReply(text, keywords);
+    if (words.matched || !sorted) return words;
+    if (sorted.group === "auto") return { category: null, subtype: null, matched: null };
+    if (sorted.model === "heuristic") return sorted.group === "ooo" ? { category: "ooo", subtype: "ooo", matched: null } : words;
+    switch (sorted.group) {
+        case "booking":
+            return { category: "positive", subtype: words.subtype === "callback" ? "callback" : "meeting", matched: null };
+        case "positive":
+            return { category: "positive", subtype: "positive", matched: null };
+        case "question":
+            return { category: "all", subtype: "question", matched: null };
+        case "not_interested":
+        case "wrong_person":
+        case "opted_out":
+            return { category: "negative", subtype: "negative", matched: null };
+        case "ooo":
+            return { category: "ooo", subtype: "ooo", matched: null };
+        default:
+            return { category: null, subtype: null, matched: null };
+    }
 }
 
 /** The conversation itself, not the list: /dashboard/whatsapp/messages?contact=%2B91… */
@@ -78,12 +78,14 @@ export async function notifyWhatsAppReply(input: {
     /** the AI handed the chat to a person, or wrote a draft that waits for approval */
     needsPerson?: "handoff" | "draft" | null;
     trigger?: string | null;
+    /** how the AI sorted the message */
+    sorted?: SortedReply | null;
 }): Promise<{ sent: number; category: string | null; reason?: string }> {
     const [row] = await db.get<{ value: Partial<WhatsAppNotifySettings> }[]>(
         `workspace_settings?workspace_id=${eq(input.workspaceId)}&key=eq.whatsapp.notify&select=value&limit=1`,
     ).catch(() => []);
     const cfg = { ...DEFAULT_NOTIFY, ...(row?.value ?? {}) };
-    const { category: found, subtype, matched } = classifyReply(input.text, cfg.keywords);
+    const { category: found, subtype, matched } = alertFor(input.text, cfg.keywords, input.sorted);
     const needs = input.needsPerson ?? null;
     // a person is needed: it goes to the people who get "positive" alerts (the default), whatever the wording
     const category: NotificationCategoryKey | null = needs
@@ -98,7 +100,7 @@ export async function notifyWhatsAppReply(input: {
                 ? "positive"
                 : found && found !== "positive" && subtype !== "question"
                   ? found
-                  : cfg.all
+                  : cfg.all && input.sorted?.group !== "auto"
                     ? "all"
                     : null;
     if (!category) return { sent: 0, category: null, reason: "not_notifiable" };

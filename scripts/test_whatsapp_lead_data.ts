@@ -16,7 +16,7 @@ function test(name: string, fn: () => void) {
 
 // Item 7: No silent "there" fallback
 test("resolveParamValue never substitutes a hidden 'there' word", () => {
-    const emptyLead = { first_name: "Naveen", last_name: "" };
+    const emptyLead = { first_name: "", last_name: "" };
 
     const unset = resolveParamValue("{{last_name}}", emptyLead);
     assert.equal(unset.ok, false);
@@ -29,8 +29,20 @@ test("resolveParamValue never substitutes a hidden 'there' word", () => {
     const withDefault = resolveParamValue(encodeParamWithEmpty("{{last_name}}", { mode: "default", value: "team" }), emptyLead);
     assert.deepEqual(withDefault, { ok: true, value: "team", usedDefault: true });
 
-    const present = resolveParamValue("{{first_name}}", emptyLead);
+    const present = resolveParamValue("{{first_name}}", { first_name: "Naveen", last_name: "" });
     assert.deepEqual(present, { ok: true, value: "Naveen" });
+});
+
+test("a lead with only one name is greeted by it, never twice in one message", () => {
+    const lead = { first_name: "Naveen", last_name: "" };
+    assert.deepEqual(resolveParamValue("{{last_name}}", lead), { ok: true, value: "Naveen", otherName: true });
+    assert.deepEqual(resolveParamValue("{{first_name}}|skip", { first_name: null, last_name: "Rao" }), { ok: true, value: "Rao", otherName: true });
+    const both = ["{{first_name}}", "{{last_name}}|default:ji"];
+    assert.deepEqual(resolveParamValue(both[1], lead, both), { ok: true, value: "ji", usedDefault: true });
+    const twice = resolveParamValue("{{last_name}}", lead, ["{{first_name}}", "{{last_name}}"]);
+    assert.equal(twice.ok, false);
+    assert.deepEqual(resolveParamValue("{{first_name}}", { custom_variables: { customer_name: "Asha Rao" } }), { ok: true, value: "Asha" });
+    assert.deepEqual(resolveParamValue("{{full_name}}", { custom_fields: { employeeName: "Asha Rao" } }), { ok: true, value: "Asha Rao" });
 });
 
 test("parseParamWithEmpty round-trips default and skip cleanly", () => {

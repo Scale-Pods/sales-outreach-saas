@@ -10,9 +10,11 @@ import { LeadsTab } from "@/components/whatsapp/campaign-leads";
 import type { UploadedLeads } from "@/components/whatsapp/lead-upload";
 import type { RawMetaComponent } from "@/lib/whatsapp/template-components";
 import type { CampaignAi } from "@/lib/whatsapp/campaign-ai";
+import { CAMPAIGN_TIME, countryName, hoursFor, localTime, type CampaignSchedule } from "@/lib/whatsapp/country-hours";
+import { hoursText, type CountryCount } from "@/components/whatsapp/country-hours";
 import { rowSlots, type Slot } from "@/lib/whatsapp/meta-template";
 import { fillVariables } from "@/lib/whatsapp/template-rules";
-import { OPTIONAL_BLANK, encodeParamWithEmpty, parseParamWithEmpty, type LeadLike } from "@/lib/whatsapp/variables";
+import { OPTIONAL_BLANK, emptyChoice, encodeParamWithEmpty, parseParamWithEmpty, type LeadLike } from "@/lib/whatsapp/variables";
 import { dataColumns, leadOutcome, stepCoverage, suggestColumn, type DataColumn } from "@/lib/whatsapp/campaign-data";
 import { MAX_STEPS, dayOf, insertStep, moveStep, removeStep } from "@/lib/whatsapp/flow";
 
@@ -39,14 +41,16 @@ export type EditorDraft = {
     connection_id?: string | null;
     steps: EditorStep[];
     ai: CampaignAi;
+    /** each lead's local time, and hours by country */
+    schedule: CampaignSchedule;
     hasProgress?: boolean;
     pausedForEdit?: boolean;
 };
 /** What the campaign list hands over: steps without the page's own ids, and maybe no AI choice yet. */
-export type EditorInput = Omit<EditorDraft, "steps" | "ai"> & { steps: Omit<EditorStep, "uid">[]; ai?: CampaignAi };
+export type EditorInput = Omit<EditorDraft, "steps" | "ai" | "schedule"> & { steps: Omit<EditorStep, "uid">[]; ai?: CampaignAi; schedule?: CampaignSchedule };
 export type EditorTemplate = { name: string; language: string; status: string; category?: string | null; body_text?: string | null; header_format?: string | null; components?: RawMetaComponent[] | null; parameter_format?: string | null; variable_bindings?: Record<string, string> | null; connection_id?: string | null };
 export type NumberRow = { id: string; display_phone_number: string | null; phone_number_id: string; status: string; is_default?: boolean };
-export type SampleLead = LeadLike & { id: string; phone_e164?: string | null };
+export type SampleLead = LeadLike & { id: string; phone_e164?: string | null; place?: { country: string | null; zones: string[] } };
 export type Sample = { scope: "campaign" | "list" | "workspace" | "upload"; total: number; leads: SampleLead[]; labels: Record<string, string> };
 type Tab = "flow" | "leads";
 
@@ -75,20 +79,23 @@ function firstParams(slots: Slot[], t: EditorTemplate | null | undefined, cols: 
         const kept = keep(k);
         if (kept) return kept;
         const bound = t?.variable_bindings?.[slot.key];
-        if (bound) return encodeParamWithEmpty(`{{${bound}}}`, { mode: "skip" });
+        if (bound) {
+            taken.push(bound);
+            return encodeParamWithEmpty(`{{${bound}}}`, emptyChoice(bound, taken.map((x) => `{{${x}}}`)));
+        }
         if (slot.optional) return OPTIONAL_BLANK;
         const body = slot.kind === "header" ? String(t?.components?.find((c) => String(c?.type).toUpperCase() === "HEADER")?.text ?? "") : String(t?.body_text ?? "");
         const hit = suggestColumn(slot, body, cols, taken);
         if (!hit) return "";
         taken.push(hit.key);
         guessed.push(k);
-        return encodeParamWithEmpty(`{{${hit.key}}}`, { mode: "skip" });
+        return encodeParamWithEmpty(`{{${hit.key}}}`, emptyChoice(hit.key, taken.map((x) => `{{${x}}}`)));
     });
     return { params, guessed };
 }
 
 export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload }: { draft: EditorInput; templates: EditorTemplate[]; onClose: () => void; onSaved: (id: string) => void; /** start on the upload */ openUpload?: boolean }) {
-    const [d, setD] = useState<EditorDraft>(() => ({ ...draft, ai: draft.ai ?? DEFAULT_AI, steps: draft.steps.map((s) => ({ ...s, uid: uid() })) }));
+    const [d, setD] = useState<EditorDraft>(() => ({ ...draft, ai: draft.ai ?? DEFAULT_AI, schedule: draft.schedule ?? CAMPAIGN_TIME, steps: draft.steps.map((s) => ({ ...s, uid: uid() })) }));
     const [dirty, setDirty] = useState(false);
     const [busy, setBusy] = useState<"" | "save" | "resume" | "add">("");
     const [tab, setTab] = useState<Tab>(openUpload ? "leads" : "flow");
@@ -300,8 +307,24 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
         });
         if (!d.send_days.length) out.push("Pick at least one sending day.");
         if (d.send_window_start >= d.send_window_end) out.push("Sending hours must start before they end.");
+        if (d.schedule.lead_time)
+            for (const [iso, h] of Object.entries(d.schedule.countries)) if (h.start >= h.end || !h.days.length) out.push(`Hours for ${countryName(iso)}: pick a day, and a start before the end.`);
         return out;
     }, [d, problemOf]);
+
+    /** where the leads being looked at are, most first */
+    const countries = useMemo<CountryCount[]>(() => {
+        const n = new Map<string | null, number>();
+        for (const l of leads) n.set(l.place?.country ?? null, (n.get(l.place?.country ?? null) ?? 0) + 1);
+        return [...n].map(([country, count]) => ({ country, count })).sort((a, b) => b.count - a.count);
+    }, [leads]);
+    /** "10 AM to 7 PM, Mon to Fri in India, where it's 15:20 now": the same rule the sender uses */
+    const whenFor = (lead: SampleLead): string | null => {
+        if (!d.schedule.lead_time || !lead.place) return null;
+        const { country, zones } = lead.place;
+        const now = zones[0] ? localTime(zones[0], new Date()) : null;
+        return `Goes out ${hoursText(hoursFor(d.schedule, d, country))}${country && now ? ` in ${countryName(country)}, where it's ${now.time} now` : `, ${d.timezone} time`}`;
+    };
 
     const coverages = useMemo(() => d.steps.map((s) => stepCoverage(s.params, leads)), [d.steps, leads]);
     const views = useMemo<StepView[]>(
@@ -502,7 +525,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
                         onSelect={choose}
                         locked={locked}
                         start={{ title: sample ? plural(sample.total, "lead") : "Leads", detail: sample ? (sample.total ? startDetail : "Upload your data to begin") : "Loading…", warn: Boolean(sample && !sample.total) }}
-                        rules={{ title: `${d.send_window_start} to ${d.send_window_end}`, detail: `${dayList(d.send_days) || "No days picked"} · ${d.timezone}` }}
+                        rules={{ title: `${d.send_window_start} to ${d.send_window_end}`, detail: `${dayList(d.send_days) || "No days picked"} · ${d.schedule.lead_time ? "each lead's local time" : d.timezone}` }}
                         end={d.stop_on_reply ? "Ends here, or as soon as they reply" : "Ends here"}
                         onInsert={add}
                         onReplace={(i, key) => {
@@ -534,7 +557,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
                                 </div>
                             </div>
                         ) : selected === "rules" ? (
-                            <CampaignRules d={d} numbers={numbers} locked={locked} onChange={set} />
+                            <CampaignRules d={d} numbers={numbers} countries={countries} locked={locked} onChange={set} />
                         ) : (
                             step && (
                                 <StepInspector
@@ -552,6 +575,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload 
                                     onLead={setLeadAt}
                                     onlySkipped={onlySkipped}
                                     onOnlySkipped={setOnlySkipped}
+                                    whenFor={whenFor}
                                     ai={d.ai}
                                     campaignId={d.id}
                                     locked={locked}

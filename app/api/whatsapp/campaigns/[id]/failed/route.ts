@@ -4,7 +4,7 @@ import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { ownCampaign } from "@/lib/whatsapp/campaign-admin";
 import { updateEnrolment } from "@/lib/whatsapp/campaigns";
-import { describeFailure } from "@/lib/whatsapp/failures";
+import { enrolmentReason } from "@/lib/whatsapp/failures";
 
 /**
  * Failed leads of a WhatsApp campaign, and retrying them.
@@ -29,9 +29,7 @@ export const GET = handle(async (_req, ctx) => {
         : [];
     const byId = new Map(leads.map((l) => [l.id, l]));
     const items = rows.map((r) => {
-        const info = r.failure_category === "handoff"
-            ? { category: "handoff", reason: r.last_error || "Stopped by a person.", guidance: "Lift the handoff on the conversation to send again.", retryAfterHours: null }
-            : describeFailure(r.failure_code ?? null, r.last_error);
+        const info = enrolmentReason(r);
         const lead = byId.get(r.lead_id);
         return {
             id: r.id,
@@ -40,11 +38,11 @@ export const GET = handle(async (_req, ctx) => {
             company: lead?.company ?? null,
             phone: lead?.phone_e164 ?? null,
             step: r.current_step_order,
-            category: r.failure_category || info.category,
+            category: info.category,
             reason: info.reason,
             guidance: info.guidance,
             suggested_retry_hours: info.retryAfterHours,
-            can_retry: !NEVER_RETRY.has(r.failure_category || info.category),
+            can_retry: !NEVER_RETRY.has(info.category),
             failed_at: r.updated_at,
         };
     });
@@ -70,7 +68,7 @@ export const POST = handle(async (req, ctx) => {
     const rows = await db.get<any[]>(
         `campaign_leads?campaign_id=${eq(id)}&status=eq.failed&select=*${ids?.length ? `&id=in.(${ids.map(encodeURIComponent).join(",")})` : ""}${category ? `&failure_category=${eq(category)}` : ""}&limit=500`,
     );
-    const retry = rows.filter((r) => !NEVER_RETRY.has(r.failure_category || describeFailure(r.failure_code ?? null, r.last_error).category));
+    const retry = rows.filter((r) => !NEVER_RETRY.has(enrolmentReason(r).category));
     const at = new Date(Date.now() + after_hours * 3600_000).toISOString();
     const now = new Date().toISOString();
     for (const r of retry) {

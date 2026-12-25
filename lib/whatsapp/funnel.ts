@@ -9,7 +9,8 @@ export type FunnelMessageRow = {
     direction: string;
     status: string | null;
     error?: string | null;
-    meta?: { error_code?: number | null; failure_category?: string | null } | null;
+    contact?: string | null;
+    meta?: { error_code?: number | null; failure_category?: string | null; reply?: { group?: string } } | null;
 };
 
 export type DeliveryFunnel = {
@@ -34,10 +35,15 @@ export function computeDeliveryFunnel(messages: FunnelMessageRow[]): DeliveryFun
     let read = 0;
     let replied = 0;
     let failed = 0;
+    const people = new Set<string>();
     const failureCounts = new Map<string, { category: string; reason: string; count: number }>();
 
     for (const m of messages) {
         if (m.direction === "inbound") {
+            // a person who writes three times replied once; their phone's greeting isn't a reply
+            const group = m.meta?.reply?.group;
+            if (group === "auto" || group === "ooo" || (m.contact && people.has(m.contact))) continue;
+            if (m.contact) people.add(m.contact);
             replied++;
             continue;
         }

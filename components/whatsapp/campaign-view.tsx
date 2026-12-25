@@ -20,6 +20,7 @@ export type ViewCampaign = {
     send_window_start: string;
     send_window_end: string;
     stop_on_reply: boolean;
+    schedule?: { lead_time: boolean };
     daily_limit?: number | null;
     created_at: string;
     steps: {
@@ -58,6 +59,8 @@ type LeadItem = {
     name: string | null;
     company: string | null;
     phone: string | null;
+    /** every number of the lead, in the order they are tried */
+    numbers?: { number: string; state: "not_on_whatsapp" | "in_use" | "next" | "spare" }[];
     status: string;
     step: number;
     next_send_at: string | null;
@@ -89,7 +92,32 @@ const STATUS_OPTIONS = [
     { value: "replied", label: "Replied" },
     { value: "unsubscribed", label: "Opted out" },
     { value: "failed", label: "Failed" },
+    { value: "not_on_whatsapp", label: "Not on WhatsApp" },
 ];
+const NOT_ON = new Set(["not_on_whatsapp", "invalid"]);
+
+/** One label per lead: "failed" says little when what matters is that no number of theirs is on WhatsApp. */
+function LeadStatus({ l }: { l: LeadItem }) {
+    const off = l.status === "failed" && NOT_ON.has(l.failure_category ?? "");
+    return <Badge tone={off ? "amber" : (STATUS_TONE[l.status] ?? "slate")}>{off ? "Not on WhatsApp" : l.status}</Badge>;
+}
+
+/** The lead's numbers and what is known about each. With one working number it is just the number. */
+function Numbers({ l }: { l: LeadItem }) {
+    const list = l.numbers?.length ? l.numbers : l.phone ? [{ number: l.phone, state: "spare" as const }] : [];
+    if (!list.length) return <>—</>;
+    const say = { not_on_whatsapp: "not on WhatsApp", in_use: list.length > 1 ? "in use" : "", next: list.some((n) => n.state === "not_on_whatsapp") ? "next to try" : "", spare: list.length > 1 ? "spare" : "" };
+    return (
+        <span className="block space-y-0.5">
+            {list.map((n) => (
+                <span key={n.number} className="block whitespace-nowrap">
+                    <span className={n.state === "not_on_whatsapp" ? "text-fg-3 line-through" : undefined}>{n.number}</span>
+                    {say[n.state] && <span className={cx("ml-1.5 font-sans text-[11px]", n.state === "not_on_whatsapp" ? "text-warning" : "text-fg-3")}>{say[n.state]}</span>}
+                </span>
+            ))}
+        </span>
+    );
+}
 
 const PAGE_SIZE = 50;
 
@@ -228,7 +256,7 @@ export function CampaignViewModal({
                 <div className="glass-inset flex flex-wrap gap-x-5 gap-y-1.5 rounded-xl px-3.5 py-2.5 text-[12px] text-fg-2">
                     <span className="inline-flex items-center gap-1.5">
                         <Clock size={13} className="text-fg-3" />
-                        {campaign.send_window_start}–{campaign.send_window_end} {campaign.timezone}
+                        {campaign.send_window_start}–{campaign.send_window_end} {campaign.schedule?.lead_time ? "in each lead's local time" : campaign.timezone}
                     </span>
                     <span>{daysLabel}</span>
                     <span>{campaign.stop_on_reply ? "Stops on reply" : "Continues after reply"}</span>
@@ -393,6 +421,7 @@ export function CampaignViewModal({
                                     options={STATUS_OPTIONS}
                                 />
                             </div>
+                            {statusFilter === "not_on_whatsapp" && <p className="min-w-0 flex-1 text-[12px] text-fg-3">Meta has no check before sending. The first message to a number shows it, and after that it isn&apos;t tried again in any campaign.</p>}
                             <span className="text-[12px] tabular-nums text-fg-3">
                                 Showing {items.length} of {total}
                             </span>
@@ -423,7 +452,7 @@ export function CampaignViewModal({
                                                 <th className="px-3 py-2 font-medium">Status</th>
                                                 <th className="px-3 py-2 font-medium">Step</th>
                                                 <th className="px-3 py-2 font-medium">Next send</th>
-                                                <th className="px-3 py-2 font-medium">Last error</th>
+                                                <th className="px-3 py-2 font-medium">Note</th>
                                                 <th className="px-3 py-2 text-right font-medium">Chat</th>
                                             </tr>
                                         </thead>
@@ -435,10 +464,10 @@ export function CampaignViewModal({
                                                         {l.company && <p className="text-[11px] text-fg-3">{l.company}</p>}
                                                     </td>
                                                     <td className="px-3 py-2.5 font-mono text-[11.5px] tabular-nums text-fg-2">
-                                                        {l.phone || "—"}
+                                                        <Numbers l={l} />
                                                     </td>
                                                     <td className="px-3 py-2.5">
-                                                        <Badge tone={STATUS_TONE[l.status] ?? "slate"}>{l.status}</Badge>
+                                                        <LeadStatus l={l} />
                                                     </td>
                                                     <td className="px-3 py-2.5 tabular-nums text-fg-2">Step {l.step}</td>
                                                     <td className="px-3 py-2.5 text-fg-3">
@@ -446,7 +475,7 @@ export function CampaignViewModal({
                                                     </td>
                                                     <td className="max-w-[220px] px-3 py-2.5">
                                                         {l.error_reason ? (
-                                                            <span className="inline-flex items-start gap-1 text-danger" title={l.error_guidance || undefined}>
+                                                            <span className={cx("inline-flex items-start gap-1", l.status === "failed" ? "text-danger" : "text-warning")} title={l.error_guidance || undefined}>
                                                                 <Info size={12} className="mt-0.5 shrink-0" />
                                                                 <span className="break-words">{l.error_reason}</span>
                                                             </span>
@@ -479,16 +508,18 @@ export function CampaignViewModal({
                                             <div className="flex items-start justify-between gap-2">
                                                 <div className="min-w-0">
                                                     <p className="truncate font-semibold text-fg">{l.name || "Unnamed"}</p>
-                                                    <p className="truncate font-mono text-[11.5px] tabular-nums text-fg-3">{l.phone || "—"}</p>
+                                                    <div className="font-mono text-[11.5px] tabular-nums text-fg-3">
+                                                        <Numbers l={l} />
+                                                    </div>
                                                 </div>
-                                                <Badge tone={STATUS_TONE[l.status] ?? "slate"}>{l.status}</Badge>
+                                                <LeadStatus l={l} />
                                             </div>
                                             <p className="text-[11.5px] text-fg-3">
                                                 Step {l.step}
                                                 {l.next_send_at ? ` · next ${fmtDate(l.next_send_at, true)}` : ""}
                                             </p>
                                             {l.error_reason && (
-                                                <p className="break-words text-[11.5px] text-danger">{l.error_reason}</p>
+                                                <p className={cx("break-words text-[11.5px]", l.status === "failed" ? "text-danger" : "text-warning")}>{l.error_reason}</p>
                                             )}
                                             {l.phone && (
                                                 <Link

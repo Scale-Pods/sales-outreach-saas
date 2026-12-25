@@ -248,7 +248,7 @@ export async function stepValuesForLead(input: { workspaceId: string; lead: Lead
             continue;
         }
         // the same lookup every other send uses: built-in fields and both kinds of uploaded column
-        const r = resolveParamValue(input.params[i], input.lead);
+        const r = resolveParamValue(input.params[i], input.lead, input.params);
         if (!r.ok) return { ok: false, error: r.reason, index: i, skip: true };
         if (parsed[i].source.kind === "ai" && !r.usedDefault) {
             values.push(null);

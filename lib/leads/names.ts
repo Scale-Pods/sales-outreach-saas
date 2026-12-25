@@ -1,6 +1,7 @@
 /** Names as people type them into sheets, made fit to greet someone with. */
-import { visibleText } from "./phone";
+import { visibleText } from "./text";
 
+const MAX_NAME = 200;
 const HONORIFIC = /^(?:mr|mrs|ms|miss|mx|dr|prof|shri|smt|adv|capt|sir|madam)\.?\s+(?=\S)/i;
 const SUFFIX = /^(?:jr|sr|ii|iii|iv|mba|phd|md|cpa|ca|cfa|pmp|esq|bcom|btech|mbbs)\.?$/i;
 
@@ -18,7 +19,8 @@ export function tidyCase(name: string): string {
 
 /** One name field: no invisible marks, emoji, honorific or doubled spaces, and normal capitals. */
 export function tidyName(raw: unknown): string {
-    let s = visibleText(raw)
+    // no name is this long; it keeps a cell of notes from being searched over and over
+    let s = visibleText(String(raw ?? "").slice(0, MAX_NAME))
         .replace(/[\p{Extended_Pictographic}\u{1f1e6}-\u{1f1ff}\ufe0f\u20e3]/gu, " ")
         .replace(/\s+/g, " ")
         .trim();
@@ -31,7 +33,8 @@ export function tidyName(raw: unknown): string {
  * "Sharma, Rahul" → Rahul / Sharma, "R. Naveen" → Naveen / R, "Naveen Kumar (ScalePods)" → Naveen / Kumar.
  */
 export function splitName(raw: unknown): { first_name: string; last_name: string } {
-    let s = visibleText(raw).replace(/\s*[([{][^)\]}]*[)\]}]\s*/g, " ").trim() || visibleText(raw);
+    const text = visibleText(String(raw ?? "").slice(0, MAX_NAME));
+    let s = text.replace(/\s*[([{][^)\]}]*[)\]}]\s*/g, " ").trim() || text;
     const comma = s.split(",").map((p) => p.trim()).filter(Boolean);
     if (comma.length === 2 && !comma[1].split(/\s+/).every((w) => SUFFIX.test(w)) && comma.every((p) => p.split(/\s+/).length <= 3)) s = `${comma[1]} ${comma[0]}`;
     else if (comma.length > 1) s = comma[0];

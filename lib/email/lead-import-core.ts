@@ -7,6 +7,7 @@ import { enforceLeadQuotaBeforeInsert, getWorkspaceLeadQuotaStatus } from '@/lib
 import { acquireLeadImportLock, releaseLeadImportLock, leadImportMayProceed, LEAD_IMPORT_BUSY_MESSAGE } from '@/lib/email/lead-import-lock';
 import { findActiveSuppressions } from '@/lib/email/suppression';
 import { MAX_CUSTOM_VARIABLES } from '@/lib/email/lead-importer';
+import { MAX_CUSTOM_CHARS, MAX_FIELD_CHARS, MAX_URL_CHARS } from '@/lib/leads/limits';
 import { mergeImportedLead, mergeWithStoredLeads, upsertLeadRows } from '@/lib/email/lead-merge';
 import { withLeadLocationFields } from '@/lib/email/lead-timezone';
 import { queryInChunks, writeInChunks } from '@/lib/email/chunked-supabase';
@@ -17,10 +18,10 @@ import { isUnlimitedQuota } from '@/lib/email/billing/format';
 export type LeadImportOutcome = { status: number; body: Record<string, any> };
 
 /** A text field from an import row; numbers are kept as text, anything else is dropped. */
-function textField(value: unknown): string | null {
+function textField(value: unknown, max = MAX_FIELD_CHARS): string | null {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   if (typeof value !== 'string') return null;
-  return value.trim() || null;
+  return value.trim().slice(0, max).trim() || null;
 }
 
 /** Where a number without a country code is taken to be from when the lead's row doesn't say. */
@@ -77,6 +78,9 @@ function emailLeadPhone(item: any): { phone: string | null; phone_e164?: string 
   return { phone: databaseReads(phone) ? null : phone };
 }
 
+/** One request's worth. The apps send 500 at a time; this only stops a request made to overload the import. */
+const MAX_LEADS_PER_REQUEST = 10_000;
+
 const reply = (body: Record<string, any>, status = 200): LeadImportOutcome => ({ status, body });
 
 export async function importLeadsIntoWorkspace(
@@ -85,8 +89,18 @@ export async function importLeadsIntoWorkspace(
   rawLeads: any[]
 ): Promise<LeadImportOutcome> {
   const MAX_CUSTOM_VARS_BYTES = 8192;
+  if (rawLeads.length > MAX_LEADS_PER_REQUEST) {
+    return reply(
+      { success: false, error: `Send up to ${MAX_LEADS_PER_REQUEST.toLocaleString('en-US')} leads at a time (received ${rawLeads.length.toLocaleString('en-US')}).` },
+      413
+    );
+  }
   const submittedCustomKeys = new Set<string>();
   for (const item of rawLeads) {
+    // the older place for extra columns has the same limit
+    if (item?.custom_fields && typeof item.custom_fields === 'object' && Buffer.byteLength(JSON.stringify(item.custom_fields), 'utf8') > MAX_CUSTOM_VARS_BYTES) {
+      return reply({ success: false, error: 'Lead custom_fields exceeds 8 KB maximum serialized size limit.' }, 400);
+    }
     if (item && typeof item.custom_variables === 'object' && item.custom_variables) {
       if (Buffer.byteLength(JSON.stringify(item.custom_variables), 'utf8') > MAX_CUSTOM_VARS_BYTES) {
         return reply(
@@ -98,9 +112,10 @@ export async function importLeadsIntoWorkspace(
         );
       }
       for (const [k, val] of Object.entries(item.custom_variables)) {
-        if (k) submittedCustomKeys.add(k);
-        if (typeof val === 'string' && val.length > 500) {
-          item.custom_variables[k] = `${val.slice(0, 497)}...`;
+        // a second and third number have their own places, next to the ten custom fields
+        if (k && k !== 'phone_2' && k !== 'phone_3') submittedCustomKeys.add(k);
+        if (typeof val === 'string' && val.length > MAX_CUSTOM_CHARS) {
+          item.custom_variables[k] = `${val.slice(0, MAX_CUSTOM_CHARS - 3)}...`;
         }
       }
     }
@@ -136,7 +151,7 @@ export async function importLeadsIntoWorkspace(
           last_name: textField(item.last_name),
           company: textField(item.company),
           job_title: textField(item.job_title),
-          website: textField(item.website),
+          website: textField(item.website, MAX_URL_CHARS),
           custom_fields:
             typeof item.custom_fields === 'object' && item.custom_fields ? item.custom_fields : {},
           custom_variables: cleanCustomVariables(item),
@@ -155,7 +170,7 @@ export async function importLeadsIntoWorkspace(
         company: textField(item.company),
         ...emailLeadPhone(item),
         job_title: textField(item.job_title),
-        website: textField(item.website),
+        website: textField(item.website, MAX_URL_CHARS),
         custom_fields:
           typeof item.custom_fields === 'object' && item.custom_fields ? item.custom_fields : {},
         custom_variables: cleanCustomVariables(item),

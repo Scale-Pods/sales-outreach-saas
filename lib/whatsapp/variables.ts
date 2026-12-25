@@ -9,6 +9,9 @@
  *   "ai:<instruction>|like:<example>"  the same, following an example the person wrote, in which
  *                               {invoice_amount} stands for that column of the lead
  */
+import { isFullNameHeader } from "@/lib/leads/headers";
+import { splitName } from "@/lib/leads/names";
+
 export const AI_PREFIX = "ai:";
 export const AI_VALUE_MAX = 250;
 export const EMPTY_DEFAULT_MARKER = "|default:";
@@ -130,14 +133,43 @@ export const LEAD_FIELDS = [
     { key: "country", label: "Country" },
 ] as const;
 
+/**
+ * The lead's first and last name, whatever the sheet called them. A lead saved without either takes
+ * them from an uploaded column that holds whole names ("customer_name", "employeeName").
+ */
+export function leadNames(lead: LeadLike): { first: string; last: string } {
+    const first = String(lead.first_name || "").trim();
+    const last = String(lead.last_name || "").trim();
+    if (first && last) return { first, last };
+    const cols = leadColumns(lead);
+    const key = Object.keys(cols).find((k) => typeof cols[k] === "string" && String(cols[k]).trim() && isFullNameHeader(k));
+    const whole = key ? splitName(cols[key]) : { first_name: "", last_name: "" };
+    if (!first && !last) return { first: whole.first_name, last: whole.last_name };
+    return { first, last: last || (first && whole.first_name.toLowerCase() === first.toLowerCase() ? whole.last_name : "") };
+}
+
+/**
+ * For a lead with only one of the two names, the name it does have, so nobody is left out for a
+ * missing last name. Not when the message already says that name: "Hi Rahul Rahul" helps no one.
+ */
+function otherName(lead: LeadLike, key: string, saidToo: string[]): string {
+    const k = fieldKey(key);
+    if (k !== "first_name" && k !== "last_name") return "";
+    const other = k === "first_name" ? "last_name" : "first_name";
+    if (saidToo.some((t) => [other, "full_name"].includes(fieldKey(t)))) return "";
+    const names = leadNames(lead);
+    return k === "first_name" ? names.last : names.first;
+}
+
 /** A lead's value for a field or upload column, or "" when it has none. */
 export function leadValue(lead: LeadLike, key: string): string {
     const raw = String(key || "").trim();
     const k = fieldKey(raw);
+    const names = /^(first|last|full)_name$/.test(k) ? leadNames(lead) : { first: "", last: "" };
     const builtIn: Record<string, string> = {
-        first_name: lead.first_name || "",
-        last_name: lead.last_name || "",
-        full_name: [lead.first_name, lead.last_name].filter(Boolean).join(" "),
+        first_name: names.first,
+        last_name: names.last,
+        full_name: [names.first, names.last].filter(Boolean).join(" "),
         company: lead.company || "",
         job_title: lead.job_title || "",
         email: lead.email || "",
@@ -158,9 +190,19 @@ export function leadValue(lead: LeadLike, key: string): string {
     return v === undefined || v === null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
 }
 
-/** Fills {{field}} tags in fixed text from the lead. Unknown fields become "". */
-export function renderText(template: string, lead: LeadLike): string {
-    return String(template ?? "").replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_m, key: string) => leadValue(lead, key));
+const FIELD_TAG = /\{\{\s*([^{}]+?)\s*\}\}/g;
+/** The fields the other values of a step put in the message. */
+const saidBy = (params: readonly (string | null | undefined)[], except: string | null | undefined) =>
+    params.filter((p) => p !== except).flatMap((p) => [...parseParamWithEmpty(p).source.kind === "text" ? String(p ?? "").matchAll(FIELD_TAG) : []].map((m) => m[1]));
+
+/**
+ * Fills {{field}} tags in fixed text from the lead. Unknown fields become "". A missing first or last
+ * name becomes the one the lead has, unless `saidToo` (or the text itself) already says it.
+ */
+export function renderText(template: string, lead: LeadLike, saidToo: string[] = []): string {
+    const text = String(template ?? "");
+    const own = [...text.matchAll(FIELD_TAG)].map((m) => m[1]);
+    return text.replace(FIELD_TAG, (_m, key: string) => leadValue(lead, key) || otherName(lead, key, [...saidToo, ...own.filter((t) => t !== key)]));
 }
 
 const TAG = /\{\{\s*([^{}]+?)\s*\}\}|\{\s*([^{}]+?)\s*\}/g;
@@ -171,14 +213,22 @@ export const exampleTags = (text: string): string[] => [...new Set([...String(te
 export function fillExample(example: string, lead: LeadLike): { text: string; missing: string[]; facts: { tag: string; value: string }[] } {
     const missing: string[] = [];
     const facts: { tag: string; value: string }[] = [];
+    const tags = exampleTags(example);
+    const names = leadNames(lead);
+    let dropped = false;
     const text = String(example ?? "").replace(TAG, (_m, a?: string, b?: string) => {
         const tag = (a ?? b)!;
-        const value = cleanValue(leadValue(lead, tag));
+        const value = cleanValue(leadValue(lead, tag) || otherName(lead, tag, tags.filter((t) => t !== tag)));
+        // the example says the lead's only name already, so the other one is just left out
+        if (!value && ["first_name", "last_name"].includes(fieldKey(tag)) && (names.first || names.last)) {
+            dropped = true;
+            return "";
+        }
         if (!value) missing.push(tag);
         else if (!facts.some((f) => f.tag === tag)) facts.push({ tag, value });
         return value;
     });
-    return { text: cleanValue(text), missing: [...new Set(missing)], facts };
+    return { text: cleanValue(dropped ? text.replace(/ +(?=[,.!?;:]|$)/g, "") : text), missing: [...new Set(missing)], facts };
 }
 
 /** A default text for one lead. It may name columns too; without them it counts as no default. */
@@ -199,11 +249,13 @@ const spoken = (tags: string[]) => tags.map((t) => fieldKey(t).replace(/_/g, " "
  * - If non-empty: returns { ok: true, value }.
  * - If empty and default is set: returns { ok: true, value: default, usedDefault: true }.
  * - If empty and skip or unset: returns { ok: false, reason }.
+ * `step` is every value of the same message, so a lead's only name isn't said twice in it.
  */
 export function resolveParamValue(
     param: string | null | undefined,
     lead: LeadLike,
-): { ok: true; value: string; usedDefault?: boolean } | { ok: false; reason: string } {
+    step: readonly (string | null | undefined)[] = [],
+): { ok: true; value: string; usedDefault?: boolean; otherName?: boolean } | { ok: false; reason: string } {
     if (param === OPTIONAL_BLANK) return { ok: true, value: "" };
     const { source, onEmpty } = parseParamWithEmpty(param);
     const fallback = defaultText(onEmpty, lead);
@@ -213,12 +265,17 @@ export function resolveParamValue(
         return fallback ? { ok: true, value: fallback, usedDefault: true } : { ok: false, reason: `Skipped: no ${spoken(missing)} for the AI line` };
     }
 
-    const rendered = cleanValue(renderText(source.template, lead));
-    if (rendered) return { ok: true, value: rendered };
+    const said = saidBy(step, param);
+    const rendered = cleanValue(renderText(source.template, lead, said));
+    if (rendered) {
+        const one = /^\{\{\s*([^{}]+?)\s*\}\}$/.exec(source.template.trim())?.[1];
+        return { ok: true, value: rendered, ...(one && !leadValue(lead, one).trim() ? { otherName: true } : {}) };
+    }
 
     if (fallback) return { ok: true, value: fallback, usedDefault: true };
     const labelMatch = /\{\{\s*([^{}]+?)\s*\}\}/.exec(source.template.trim());
     const fieldName = labelMatch ? labelMatch[1].replace(/_/g, " ") : "required variable";
+    if (labelMatch && otherName(lead, labelMatch[1], [])) return { ok: false, reason: `Skipped: no ${fieldName}, and the message already says their other name` };
     if (onEmpty.mode === "skip") {
         return { ok: false, reason: `Skipped: no ${fieldName}` };
     }
@@ -246,7 +303,7 @@ export function checkMissingVariableCoverage(
             const label = named || `variable {{${idx + 1}}}`;
             let missing = 0;
             for (const lead of leads) {
-                if (source.kind === "ai" ? aiMissing(source, lead).length : !cleanValue(renderText(source.template, lead))) missing++;
+                if (source.kind === "ai" ? aiMissing(source, lead).length : !cleanValue(renderText(source.template, lead, saidBy(params, param)))) missing++;
             }
             if (missing === 0) return;
             const msg = `${missing} of ${leads.length} lead${leads.length === 1 ? "" : "s"} have no ${label} (Step ${step.step_order} {{${idx + 1}}}).`;
@@ -259,6 +316,30 @@ export function checkMissingVariableCoverage(
         });
     }
     return { warnings, blocking };
+}
+
+/**
+ * What to send when a lead has nothing in a built-in field. Only the phone number is required, so a
+ * missing name, company or country doesn't leave the lead out. An uploaded column (an amount, a date,
+ * an invoice id) has no safe stand-in: those leads are skipped unless the person types other text.
+ */
+const STAND_IN: Record<string, string> = {
+    first_name: "there",
+    last_name: "there",
+    full_name: "there",
+    company: "your company",
+    job_title: "your role",
+    website: "your website",
+    city: "your city",
+    state: "your state",
+    country: "your country",
+    email: "your email",
+};
+export function emptyChoice(key: string, step: readonly (string | null | undefined)[] = []): EmptyBehavior {
+    // next to the first name, "there" would read "Hi Rahul there": the person decides what suits
+    if (/^(first|last)_name$/.test(fieldKey(key)) && saidBy(step, null).some((t) => /^(first|last|full)_name$/.test(fieldKey(t)) && fieldKey(t) !== fieldKey(key))) return { mode: "skip" };
+    const text = STAND_IN[fieldKey(key)];
+    return text ? { mode: "default", value: text } : { mode: "skip" };
 }
 
 /** The lead's data the AI may use, without the phone number. */

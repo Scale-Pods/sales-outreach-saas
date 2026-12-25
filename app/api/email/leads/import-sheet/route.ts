@@ -129,7 +129,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const table = parseCsvTextToTable(fetched.csvText);
+    let table: ReturnType<typeof parseCsvTextToTable>;
+    try {
+      table = parseCsvTextToTable(fetched.csvText);
+    } catch (e: any) {
+      // too many rows or columns: the message says which, and what to do
+      return NextResponse.json({ success: false, error: e?.message || "This sheet couldn't be read." }, { status: 422 });
+    }
     if (table.headers.length === 0 || table.rows.length === 0) {
       return NextResponse.json(
         { success: false, error: 'Google Sheet appears to be empty or has no data rows.' },
@@ -137,20 +143,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // the same reading the upload itself uses, by header or by what the column holds
-    const targets = Object.values(guessMapping(table.headers, table.rows));
-    const hasEmailColumn = targets.includes('email');
-    const hasPhoneColumn = targets.includes('phone');
-    if (!hasEmailColumn && !hasPhoneColumn) {
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            'No email or phone column found in this sheet. Name one column "email" or "phone" and load the sheet again.',
-        },
-        { status: 422 }
-      );
-    }
+    // A sheet with no email or phone header is sent back too: the person says which column it is.
+    const hasEmailColumn = Object.values(guessMapping(table.headers, table.rows)).includes('email');
 
     return NextResponse.json({
       success: true,

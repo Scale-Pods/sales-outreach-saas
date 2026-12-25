@@ -68,6 +68,8 @@ function uniqueClash(table: string, row: Row, except?: Row) {
     return null;
 }
 let inboundDown = false;
+/** numbers Meta answers "not on WhatsApp" for */
+const offWhatsApp = ["919800000999"];
 const stored: Record<string, { bytes: Uint8Array; type: string }> = {};
 function rest(url: URL, init: RequestInit) {
     if (url.pathname.startsWith("/storage/v1/object/upload/sign/")) {
@@ -191,7 +193,7 @@ async function meta(url: URL, init: RequestInit) {
         if (!mmOnboarded.has(id)) return new Response(JSON.stringify({ error: { message: "(#100) Unsupported post request.", code: 100 } }), { status: 400 });
         return ok({ messaging_product: "whatsapp", messages: [{ id: `wamid.mm.${crypto.randomUUID()}` }] });
     }
-    if (edge === "messages" && body?.to === "919800000999") return new Response(JSON.stringify({ error: { message: "(#131026) Message undeliverable.", code: 131026 } }), { status: 400 });
+    if (edge === "messages" && offWhatsApp.includes(String(body?.to))) return new Response(JSON.stringify({ error: { message: "(#131026) Message undeliverable.", code: 131026 } }), { status: 400 });
     if (edge === "messages" && body?.to === "919800000888") return new Response(JSON.stringify({ error: { message: "(#130429) Rate limit hit", code: 130429 } }), { status: 400 });
     if (edge === "messages" && duringSend) duringSend(String(body?.to));
     if (edge === "messages") return ok({ messaging_product: "whatsapp", messages: [{ id: `wamid.${crypto.randomUUID()}` }] });
@@ -204,11 +206,21 @@ let aiDown = false;
 let aiText = "";
 function openai(init: RequestInit) {
     const body = JSON.parse(String(init.body));
+    // sorting a reply asks for JSON; everything else writes text
+    if (body.response_format) {
+        const said = String(body.messages.at(-1).content).split("<untrusted_prospect_email>")[1] ?? "";
+        const intent = /not interested/i.test(said) ? "not_interested" : /yes|call|interested/i.test(said) ? "interested" : "lead";
+        return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ crm_intent: intent, confidence: 0.9, is_auto_reply_prob: 0, needs_escalation_prob: 0, urgency_score: 1, reasoning: "test" }) } }], usage: { prompt_tokens: 40, completion_tokens: 10 } }), { status: 200 });
+    }
     aiCalls.push(body);
     if (aiDown) return new Response(JSON.stringify({ error: { message: "overloaded" } }), { status: 503 });
     if (aiText) return new Response(JSON.stringify({ choices: [{ message: { content: aiText } }], usage: { prompt_tokens: 50, completion_tokens: 12, total_tokens: 62 } }), { status: 200 });
     return new Response(JSON.stringify({ choices: [{ message: { content: "Happy to help, Priya. Would a quick call on Thursday work?" } }], usage: { prompt_tokens: 50, completion_tokens: 12, total_tokens: 62 } }), { status: 200 });
 }
+
+/** what the decision model was asked, and what it answers */
+const decisions: any[] = [];
+let decide: (text: string) => { intent: string; auto?: number } = () => ({ intent: "lead" });
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: any, init: RequestInit = {}) => {
@@ -216,6 +228,12 @@ globalThis.fetch = (async (input: any, init: RequestInit = {}) => {
     if (url.host === "supabase.test") return rest(url, init);
     if (url.host === "graph.facebook.com") return meta(url, init);
     if (url.host === "api.openai.com") return openai(init);
+    if (url.host === "generativelanguage.googleapis.com") {
+        const body = JSON.parse(String(init.body));
+        decisions.push(body);
+        const answer = decide(String(body.input).split("<untrusted_prospect_email>").at(-1)!);
+        return new Response(JSON.stringify({ answers: { crm_intent: { choice: answer.intent, confidence: 0.93 }, is_auto_reply: { noul: answer.auto ?? 0.02 }, needs_escalation: { noul: 0.1 }, urgency: { score: 1.5 } }, usage: { total_input_tokens: 210 } }), { status: 200 });
+    }
     if (url.host === "api.anthropic.com") return new Response("{}", { status: 500 });
     return realFetch(input, init);
 }) as typeof fetch;
@@ -889,10 +907,10 @@ async function main() {
     const from = (id: string, digits: string, body: string) => ({ entry: [{ id: "WABA_1", changes: [{ field: "messages", value: { metadata: { phone_number_id: "PHONE_1" }, messages: [{ id, from: digits, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body } }] } }] }] });
 
     const [two] = await start("wa-two", [{ id: "lead-two", first_name: "Tara", phone_e164: "+919800000999", phone_numbers: ["+919800000701"] }]);
+    const before999 = sentTo().filter((n) => n === "919800000999").length;
     await runWhatsAppCampaignPass({ workspaceId: WS });
-    ok(two.status === "pending" && two.tried_phones?.[0] === "+919800000999", "first number not on WhatsApp: the lead stays in line for the second");
-    await runWhatsAppCampaignPass({ workspaceId: WS });
-    ok(two.status === "sent" && sentTo().at(-1) === "919800000701", "the next run writes to the second number");
+    ok(two.tried_phones?.[0] === "+919800000999" && sentTo().filter((n) => n === "919800000999").length === before999, "a number already shown not to be on WhatsApp isn't tried again");
+    ok(two.status === "sent" && sentTo().at(-1) === "919800000701", "the second number gets the message at once");
     await post(from("wamid.two", "919800000701", "Yes, tell me more"));
     ok(two.status === "replied", "a reply from the second number stops that lead's sequence");
 
@@ -932,6 +950,208 @@ async function main() {
     ok(lost.status === 500, "a message that couldn't be saved is answered with an error, so Meta sends it again");
     const resent = await post(from("wamid.lost", "919800000707", "Hello?"));
     ok(resent.status === 200 && T("channel_messages").filter((m) => m.provider_message_id === "wamid.lost").length === 1, "and is saved once when it comes back");
+
+    // 21. three numbers, tried in order, until one works or none is left
+    offWhatsApp.push("919800000811", "919800000812", "919800000821", "919800000822");
+    const [three, none] = await start("wa-three", [
+        { id: "lead-three", first_name: "Tina", phone_e164: "+919800000811", custom_variables: { phone_2: "+919800000812", phone_3: "+919800000813" } },
+        { id: "lead-none", first_name: "Nora", phone_e164: "+919800000821", custom_variables: { phone_2: "+919800000822" } },
+    ]);
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    ok(three.status === "pending" && none.status === "pending" && /isn't on WhatsApp\. Trying \+919800000812 next/.test(three.last_error), "first number not on WhatsApp: the lead stays in line for the second");
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    ok(none.status === "failed" && none.next_send_at === null && none.failure_category === "not_on_whatsapp" && /None of this lead's 2 numbers/.test(none.last_error), "no number left: the lead is stopped, with the reason saved");
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    ok(three.status === "sent" && three.delivered_phone === "+919800000813" && sentTo().at(-1) === "919800000813", "the third number gets it");
+    three.next_send_at = new Date(Date.now() - 1000).toISOString();
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    ok(sentTo().at(-1) === "919800000813" && sentTo().filter((n) => n === "919800000811").length === 1, "the next step goes straight to the number that works");
+    const calls = sentTo().length;
+    const [later] = await start("wa-none-again", [{ id: "lead-none-2", first_name: "Nora", phone_e164: "+919800000822", custom_variables: { phone_2: "+919800000821" } }]);
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    ok(later.status === "failed" && later.failure_category === "not_on_whatsapp" && sentTo().length === calls, "another campaign doesn't try those numbers again, in any order");
+    const { deadNumbers, numberStates } = await import("../lib/whatsapp/dead-numbers");
+    ok(numberStates(T("leads").find((l) => l.id === "lead-three") as any, await deadNumbers(WS, ["+919800000811", "+919800000812", "+919800000813"]), three as any).map((n) => n.state).join() === "not_on_whatsapp,not_on_whatsapp,in_use", "the page shows what is known about each number");
+    await post(from("wamid.back", "919800000821", "Hi, I'm on WhatsApp now"));
+    // WhatsApp gives whole seconds: this one came in after the failed send
+    T("channel_messages").find((m) => m.provider_message_id === "wamid.back")!.sent_at = new Date(Date.now() + 1000).toISOString();
+    ok(!(await deadNumbers(WS, ["+919800000821"])).size, "a number that writes to us works after all");
+    // the last message fails after the campaign was marked finished
+    const [lastOne] = await start("wa-last", [{ id: "lead-last", first_name: "Lena", phone_e164: "+919800000831", custom_variables: { phone_2: "+919800000832" } }]);
+    T("campaign_steps").splice(T("campaign_steps").findIndex((x) => x.campaign_id === "wa-last" && x.step_order === 2), 1);
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    ok(T("campaigns").find((c) => c.id === "wa-last")!.status === "completed", "the campaign is finished after its last message");
+    const lastMsg = T("channel_messages").find((m) => m.campaign_lead_id === lastOne.id)!;
+    await post({ entry: [{ id: "WABA_1", changes: [{ field: "messages", value: { metadata: { phone_number_id: "PHONE_1" }, statuses: [{ id: lastMsg.provider_message_id, status: "failed", errors: [{ code: 131026, title: "Message undeliverable" }] }] } }] }] });
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    ok(sentTo().at(-1) === "919800000832", "and runs again when that message has to go to the second number");
+
+    // 22. each lead's local time, by country
+    const { hoursFor, nextAllowed, inHours, COUNTRY_LIMITS } = await import("../lib/whatsapp/country-hours");
+    const { leadPlace, leadClock } = await import("../lib/whatsapp/lead-hours");
+    const { CampaignScheduleInput, saveCampaignSchedule } = await import("../lib/whatsapp/campaign-schedule");
+    const place = (l: Row) => { const p = leadPlace(l); return `${p.country}:${p.zones.join("+")}`; };
+    ok(place({ phone_e164: "+919876543210" }) === "IN:Asia/Kolkata", "an Indian number is in India");
+    ok(place({ phone_e164: "+14155550199" }) === "US:America/New_York+America/Los_Angeles", "a US number alone could be on either coast");
+    ok(place({ phone_e164: "+14165550199" }).startsWith("CA:"), `a Canadian number isn't taken for a US one (${place({ phone_e164: "+14165550199" })})`);
+    ok(place({ phone_e164: "+14155550199", state: "TX", country: "US" }) === "US:America/Chicago", "a state settles it");
+    ok(place({ phone_e164: "+14155550199", country: "US", timezone: "America/New_York", timezone_source: "country" }) === "US:America/New_York+America/Los_Angeles", "a stored zone that only stood for the country doesn't");
+    ok(place({ phone_e164: "+919876543210", country: "UAE" }) === "AE:Asia/Dubai", "the lead's own country wins over the number's");
+    ok(place({ phone_e164: "+263771234567" }).startsWith("ZW:Africa/Harare"), `a country only the phone rules know (${place({ phone_e164: "+263771234567" })})`);
+    const week = { send_days: ["mon", "tue", "wed", "thu", "fri"], send_window_start: "10:00", send_window_end: "19:00", timezone: "Asia/Kolkata" };
+    const S = { lead_time: true, countries: {} };
+    const h = (c: string | null, camp = week) => { const x = hoursFor(S, camp, c); return `${x.start}-${x.end} ${x.days.join()}`; };
+    ok(h("AE") === "10:00-18:00 mon,tue,wed,thu,fri", "the campaign's hours are narrowed to what the UAE allows");
+    ok(h("GB") === "10:00-19:00 mon,tue,wed,thu,fri", "and kept where nothing limits them");
+    ok(h("SA").endsWith("mon,tue,wed,thu,sun"), "a working week is Sunday to Thursday in Saudi Arabia");
+    ok(h("AE", { ...week, send_window_start: "19:00", send_window_end: "22:00" }).startsWith("09:00-18:00"), "hours that are all outside the country's become the country's");
+    ok(hoursFor({ lead_time: true, countries: { US: { start: "12:00", end: "13:00", days: ["sat"] } } }, week, "US").start === "12:00", "hours a person set count as they are");
+    for (const [iso, l] of Object.entries(COUNTRY_LIMITS)) ok(l.start < l.end, `${iso} limits make sense`);
+    const at = (iso: string) => new Date(iso);
+    const usa = hoursFor(S, week, "US");
+    ok(nextAllowed(usa, ["America/New_York", "America/Los_Angeles"], at("2027-01-06T15:30:00Z"))?.toISOString() === "2027-01-06T18:00:00.000Z", "coast to coast: waits until 10 AM in Los Angeles");
+    ok(!inHours(usa, ["America/New_York", "America/Los_Angeles"], at("2027-01-07T00:30:00Z")), "and stops at 7 PM in New York");
+    ok(nextAllowed(hoursFor(S, week, "IN"), ["Asia/Kolkata"], at("2027-01-08T14:00:00Z"))?.toISOString() === "2027-01-11T04:30:00.000Z", "Friday evening waits for Monday 10 AM in India");
+    ok(nextAllowed({ start: "09:00", end: "10:00", days: ["mon"] }, ["Europe/Moscow", "Asia/Vladivostok"], at("2027-01-05T00:00:00Z")) !== null, "hours that never meet across a wide country still come round");
+    ok(nextAllowed({ start: "02:15", end: "02:45", days: ["sun"] }, ["America/New_York"], at("2027-03-14T05:00:00Z")) !== null, "a daylight saving gap doesn't loop");
+    ok(!CampaignScheduleInput.safeParse({ lead_time: true, countries: { US: { start: "20:00", end: "08:00", days: ["mon"] } } }).success, "hours that end before they start aren't saved");
+
+    T("workspace_settings").length = 0;
+    const clock = new Date();
+    const zoneNow = (zone: string) => new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(clock);
+    const world = await start("wa-world", [
+        { id: "w-in", first_name: "Isha", phone_e164: "+919800000901" },
+        { id: "w-jp", first_name: "Yuki", phone_e164: "+819012345678" },
+        { id: "w-br", first_name: "Bia", phone_e164: "+5511987654321", country: "Brazil", state: "acre" },
+    ]);
+    // hours by country that are open for India only, whatever the time is now
+    const all7 = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+    const shut = (zone: string) => (zoneNow(zone) < "12:00" ? { start: "22:00", end: "23:00", days: [...all7] } : { start: "02:00", end: "03:00", days: [...all7] });
+    await saveCampaignSchedule(WS, "wa-world", { lead_time: true, countries: { IN: { start: "00:00", end: "23:59", days: [...all7] }, JP: shut("Asia/Tokyo"), BR: shut("America/Rio_Branco") } });
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    ok(world[0].status === "sent" && world[1].status === "pending" && world[2].status === "pending", `only the lead whose hours it is gets the message (${world.map((w) => w.status)})`);
+    ok(world.slice(1).every((w) => Date.parse(w.next_send_at) > Date.now() && Date.parse(w.next_send_at) < Date.now() + 25 * 3600_000), "the others get the moment their hours start");
+    const nextClock = leadClock({ lead_time: true, countries: { JP: shut("Asia/Tokyo") } }, week, new Date(world[1].next_send_at))({ phone_e164: "+819012345678" });
+    ok(nextClock.now, "which is inside their hours");
+    ok(T("campaigns").find((c) => c.id === "wa-world")!.status === "active", "and the campaign isn't finished while they wait");
+    T("workspace_settings").find((r) => String(r.key).endsWith("wa-world"))!.value = { lead_time: "yes" };
+    world[1].next_send_at = new Date(Date.now() - 1000).toISOString();
+    const unread = await runWhatsAppCampaignPass({ workspaceId: WS });
+    ok(world[1].status === "pending" && unread.skipped.some((x) => x.endsWith("hours_unavailable")), "hours that can't be read send nothing, rather than at any hour");
+
+    // 23. replies are sorted by the same decision model as email, once, and the alert and the AI use that answer
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    const { looksAutomatic, groupOf, personGroup } = await import("../lib/whatsapp/reply-groups");
+    const { alertFor } = await import("../lib/whatsapp/notify");
+    ok(looksAutomatic("Thank you for contacting Acme Traders! Please let us know how we can help you.") === "auto", "a WhatsApp Business greeting is automatic");
+    ok(looksAutomatic("We are currently closed. Our business hours are 9 to 6.") === "ooo", "an away message is out of office");
+    ok(looksAutomatic("Thanks, we can talk tomorrow at 4") === null, "a person's thanks isn't automatic");
+    ok(looksAutomatic("x".repeat(80), 1) === "auto" && looksAutomatic("Yes please", 1) === null, "a long answer within a second wasn't typed");
+    ok(groupOf({ intent: "interested", autoProb: 0, text: "Yes, can we schedule a demo?" }) === "booking" && groupOf({ intent: "interested", autoProb: 0, text: "Sounds good, send the price list" }) === "positive", "interest in a call is told apart from interest");
+    ok(personGroup(["auto", "positive", "other"]) === "positive" && personGroup(["positive", "opted_out"]) === "opted_out" && personGroup(["positive", "not_interested"]) === "not_interested" && personGroup(["auto"]) === "auto", "one group per person");
+    const kept = (group: any, model = "gemini-decision-2") => ({ group, intent: "x", confidence: 0.9, urgency: 1, model });
+    ok(alertFor("ok let us do it", "", kept("positive")).category === "positive" && alertFor("Thank you for contacting us, call us", "", kept("auto")).category === null && alertFor("I am away, pricing later", "", kept("ooo")).category === "ooo", "alerts follow how the AI sorted the message");
+    ok(alertFor("send the brochure", "brochure", kept("auto")).matched === "brochure", "the workspace's own keywords still come first");
+
+    const [talk] = await start("wa-talk", [{ id: "lead-talk", first_name: "Tanvi", phone_e164: "+919800000951" }]);
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    decide = () => ({ intent: "interested" });
+    const asked = decisions.length;
+    await post(from("wamid.talk", "919800000951", "Yes, can we have a call on Friday?"));
+    await new Promise((r) => setTimeout(r, 50));
+    const talkMsg = T("channel_messages").find((m) => m.provider_message_id === "wamid.talk")!;
+    ok(decisions.length === asked + 1 && decisions.at(-1).model === "gemini-decision-2", `sorted once, by gemini-decision-2 (${decisions.length - asked} calls, ${decisions.at(-1)?.model})`);
+    ok(/Tanvi/.test(JSON.stringify(decisions.at(-1).input)), "with the message they were answering");
+    ok(talkMsg.meta.reply?.group === "booking" && talkMsg.meta.reply.model === "gemini-decision-2", "and the answer is kept on the message");
+    ok(talkMsg.campaign_id === "wa-talk" && talkMsg.campaign_lead_id === talk.id, "a reply that quotes nothing still counts for its campaign");
+
+    // the AI reply triggers use the same answer, and a company's own greeting isn't answered
+    const { systemPrompt, loadAiSetup, wholeSentences } = await import("../lib/whatsapp/ai-reply");
+    const { DEFAULT_KB } = await import("../lib/saas/channels");
+    T("workspace_settings").push({ workspace_id: WS, key: "whatsapp.ai", value: { ...defaultAiConfig("whatsapp"), requireApprovalFirst: false, maxTokens: 450, provider: "openai", persona: "Asha", tone: "Direct & confident", language: "Hindi", blockedTopics: "refund policy", bookingLink: "https://cal.com/acme/20", systemPrompt: "You are {{persona}} at {{company}}. The customer is {{first_name}}. Facts: {{kb_context}} Link: {{booking_link}}" } });
+    T("workspace_settings").push({ workspace_id: WS, key: "whatsapp.kb", value: { ...DEFAULT_KB, companyBrief: "Acme sells reports.", faqs: [], strictGrounding: true } });
+    decide = () => ({ intent: "lead", auto: 0.97 });
+    const repliesBefore = aiCalls.length;
+    await post(from("wamid.greet", "919800000951", "Thank you for contacting Tanvi Stores! We will get back to you soon."));
+    await new Promise((r) => setTimeout(r, 50));
+    ok(aiCalls.length === repliesBefore && T("channel_messages").find((m) => m.provider_message_id === "wamid.greet")!.meta.reply.group === "auto", "an automated greeting is sorted as one and gets no AI reply");
+    decide = () => ({ intent: "interested" });
+    await post(from("wamid.want", "919800000951", "Yes interested, send details"));
+    await new Promise((r) => setTimeout(r, 80));
+    const call = aiCalls.at(-1);
+    const prompt = String(call?.messages?.[0]?.content ?? "");
+    ok(aiCalls.length === repliesBefore + 1 && call.max_completion_tokens === 450, `the reply length from the settings page is the one used (${call?.max_completion_tokens})`);
+    ok(["Asha", "Tanvi", "Acme sells reports", "https://cal.com/acme/20", "Direct & confident", "Hindi", "refund policy", "900 characters"].every((x) => prompt.includes(x)), `every AI setting reaches the prompt: ${prompt.slice(0, 700)}`);
+    ok(!/\{\{/.test(prompt) && prompt.split("Acme sells reports").length === 2, "no variable is left unfilled, and the knowledge is in it once");
+    const setupNow = await loadAiSetup(WS);
+    ok(!systemPrompt({ ...setupNow, config: { ...setupNow.config, bookingLink: "https://cal.com/your-team/intro" } }, null, "").includes("your-team"), "the example booking link is never sent to a customer");
+    ok(wholeSentences("We can help. It costs 500 and incl") === "We can help." && wholeSentences("no end at all") === "" && wholeSentences("Yes. It is 4.5 lakh on acme.com an") === "Yes.", "a reply cut by the limit ends at a whole sentence");
+
+    // 24. what the editor shows is what is stored, and what is stored is what is sent
+    const { CampaignInput } = await import("../lib/whatsapp/campaign-admin");
+    const { loadCampaignSchedule, campaignSchedules } = await import("../lib/whatsapp/campaign-schedule");
+    const { leadOutcome } = await import("../lib/whatsapp/campaign-data");
+    const onScreen = {
+        name: "Round trip",
+        timezone: "Asia/Kolkata",
+        send_days: ["sat", "sun"],
+        send_window_start: "00:00",
+        send_window_end: "23:45",
+        stop_on_reply: false,
+        connection_id: null,
+        ai: { source: "none", agent_id: null, file_ids: null, tone: "Calm" },
+        schedule: { lead_time: true, countries: { IN: { start: "00:00", end: "23:59", days: [...all7] } } },
+        steps: [{ template: "sales_intro_v1", language: "en", params: ["{{last_name}}|default:there", "{{invoice_amount}}|default:your balance"], delay_days: 0, delay_hours: 0 }, { template: "sales_intro_v1", language: "en", params: ["{{first_name}}", "Hi {{company}} team"], delay_days: 3, delay_hours: 4 }],
+    };
+    const parsedBody = CampaignInput.parse(JSON.parse(JSON.stringify(onScreen)));
+    ok(JSON.stringify(parsedBody, Object.keys(parsedBody).sort()) === JSON.stringify(CampaignInput.parse(parsedBody), Object.keys(parsedBody).sort()) && Object.entries(onScreen).every(([k, v]) => JSON.stringify((parsedBody as any)[k]) === JSON.stringify(v)), "the server keeps every field as it was on screen");
+    T("campaigns").push({ id: "wa-trip", workspace_id: WS, channel: "whatsapp", status: "active", ...Object.fromEntries(Object.entries(parsedBody).filter(([k]) => !["steps", "ai", "schedule", "connection_id"].includes(k))) });
+    await replaceSteps(WS, "wa-trip", parsedBody.steps);
+    await saveCampaignAi(WS, "wa-trip", parsedBody.ai!);
+    await saveCampaignSchedule(WS, "wa-trip", parsedBody.schedule!);
+    ok(JSON.stringify(await loadCampaignAi(WS, "wa-trip")) === JSON.stringify(onScreen.ai) && JSON.stringify(await loadCampaignSchedule(WS, "wa-trip")) === JSON.stringify(onScreen.schedule) && JSON.stringify((await campaignSchedules(WS)).get("wa-trip")) === JSON.stringify(onScreen.schedule), "the AI choice and the hours come back as they were saved");
+    ok(JSON.stringify(T("campaign_steps").filter((x) => x.campaign_id === "wa-trip").map((x) => ({ template: x.whatsapp_template, language: x.whatsapp_language, params: x.whatsapp_params, delay_days: x.delay_days, delay_hours: x.delay_hours }))) === JSON.stringify(onScreen.steps), "so do the steps, waits and variables");
+    const people: Row[] = [
+        { id: "trip-1", first_name: "Rahul", last_name: null, phone_e164: "+919800000961", custom_variables: { invoice_amount: "₹4,500.00" } },
+        { id: "trip-2", first_name: "Asha", last_name: "Rao", phone_e164: "+919800000962", custom_variables: {} },
+        { id: "trip-3", first_name: null, last_name: null, phone_e164: "+919800000963", custom_fields: { employeeName: "Meena Iyer", invoice_amount: "900" } },
+        { id: "trip-4", first_name: null, last_name: null, phone_e164: "+919800000964" },
+    ];
+    for (const l of people) {
+        T("leads").push({ workspace_id: WS, ...l });
+        T("campaign_leads").push({ id: `en-${l.id}`, workspace_id: WS, campaign_id: "wa-trip", lead_id: l.id, status: "pending", current_step_order: 1, next_send_at: new Date(Date.now() - 1000).toISOString() });
+    }
+    await runWhatsAppCampaignPass({ workspaceId: WS });
+    const sentParams = (to: string) => metaCalls.filter((c) => c.path === "PHONE_1/messages" && c.body?.to === to.slice(1)).at(-1)?.body.template.components.find((c: any) => c.type === "body")?.parameters.map((x: any) => x.text);
+    for (const l of people) {
+        const shown = leadOutcome(onScreen.steps[0].params, l).cells.map((c) => c.value);
+        ok(JSON.stringify(sentParams(l.phone_e164)) === JSON.stringify(shown), `what the preview shows is what Meta gets: ${JSON.stringify(shown)} / ${JSON.stringify(sentParams(l.phone_e164))}`);
+    }
+    ok(JSON.stringify(people.map((l) => sentParams(l.phone_e164)?.[0])) === JSON.stringify(["Rahul", "Rao", "Iyer", "there"]), "nobody is left out for a missing last name");
+
+    // 25. the analytics page's numbers
+    const { computeAnalytics } = await import("../lib/whatsapp/analytics");
+    const d1 = "2027-01-05T20:00:00Z"; // already the 6th in India
+    const d2 = "2027-01-07T06:00:00Z";
+    const o = (contact: string, status: string, sent_at = d1, extra: Row = {}) => ({ contact, status, sent_at, campaign_id: "c1", meta: { step_order: 1 }, ...extra });
+    const r = (contact: string, body: string, sent_at = d2, group?: string) => ({ contact, campaign_id: "c1", sent_at, body, meta: group ? { reply: { group } } : null });
+    const a = computeAnalytics({
+        out: [o("+919800000001", "read"), o("+919800000002", "delivered"), o("+14155550199", "sent"), o("+919800000004", "failed", d1, { error: "x", meta: { step_order: 1, error_code: 131026, failure_category: "not_on_whatsapp" } }), o("+919800000001", "replied", d2, { meta: { step_order: 2 } })],
+        replies: [r("+919800000001", "Hello", d2, "other"), r("+919800000001", "Yes, book a call", "2027-01-07T07:00:00Z", "booking"), r("+919800000002", "Thank you for contacting Acme, we will get back to you"), r("+14155550199", "not interested")],
+        stopped: [{ failure_category: "not_on_whatsapp" }, { failure_category: "missing_field" }, { failure_category: "invalid" }],
+        tz: "Asia/Kolkata",
+        countryOf: (c) => (c.startsWith("+91") ? "IN" : "US"),
+        from: "2027-01-05T18:30:00Z",
+        to: "2027-01-08T18:29:59Z",
+    });
+    ok(JSON.stringify(a.totals) === JSON.stringify({ sent: 4, delivered: 3, read: 2, failed: 1, replied: 2, positive: 1, booking: 1, ooo: 0, auto: 1, opted_out: 0 }), `totals: ${JSON.stringify(a.totals)}`);
+    ok(a.days.map((x) => `${x.day}:${x.sent}:${x.replied}`).join() === "2027-01-06:3:0,2027-01-07:1:2,2027-01-08:0:0", `days follow the reader's calendar, quiet ones included: ${a.days.map((x) => `${x.day}:${x.sent}:${x.replied}`)}`);
+    ok(a.failures.length === 1 && a.failures[0].category === "not_on_whatsapp" && a.failures[0].count === 1, "failures carry their reason");
+    ok(a.stopped.find((x) => x.category === "not_on_whatsapp")?.count === 2 && a.stopped.length === 2, "stopped leads are counted by reason");
+    ok(a.groups.map((g) => `${g.group}${g.count}`).join() === "booking1,not_interested1,auto1", `replies by what they say: ${JSON.stringify(a.groups)}`);
+    ok(a.steps.find((x) => x.key === "2")?.booking === 1 && a.steps.find((x) => x.key === "1")?.replied === 1, "a reply counts for the last step they got");
+    ok(a.countries[0].key === "IN" && a.countries[0].sent === 3 && a.countries[1].replied === 1, "by country");
 
     console.log(`${pass} passed, ${fail} failed`);
     process.exit(fail ? 1 : 0);

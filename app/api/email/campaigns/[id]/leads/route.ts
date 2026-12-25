@@ -393,7 +393,8 @@ export async function POST(
               );
             }
             for (const [k, val] of Object.entries(item.custom_variables)) {
-              if (k) submittedCustomKeys.add(k);
+              // a second and third number have their own places, next to the ten custom fields
+              if (k && k !== 'phone_2' && k !== 'phone_3') submittedCustomKeys.add(k);
               if (typeof val === 'string' && val.length > 500) {
                 item.custom_variables[k] = `${val.slice(0, 497)}...`;
               }

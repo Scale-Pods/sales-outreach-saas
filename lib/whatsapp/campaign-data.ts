@@ -103,7 +103,7 @@ export function suggestColumn(slot: { name?: string; kind: string; label: string
 }
 
 export type CellState = "value" | "default" | "ai" | "missing" | "unset";
-export type Cell = { value: string; state: CellState };
+export type Cell = { value: string; state: CellState; /** the lead's other name, as this one is missing */ otherName?: boolean };
 export type LeadOutcome = { cells: Cell[]; sends: boolean; reason: string | null };
 
 /** One lead against one step's variables: each {{n}}'s value and whether the message goes out. */
@@ -122,17 +122,17 @@ export function leadOutcome(params: string[], lead: LeadLike): LeadOutcome {
             reason ??= `the AI hasn't been told what to write for {{${i + 1}}}`;
             return;
         }
-        const r = resolveParamValue(p, lead);
+        const r = resolveParamValue(p, lead, params);
         // the AI writes it when the message goes out, unless its example needs something this lead lacks
         if (source.kind === "ai" && r.ok && !r.usedDefault) return void cells.push({ value: source.example ? fillExample(source.example, lead).text : "", state: "ai" });
-        if (r.ok) return void cells.push({ value: r.value, state: r.usedDefault ? "default" : "value" });
+        if (r.ok) return void cells.push({ value: r.value, state: r.usedDefault ? "default" : "value", ...(r.otherName ? { otherName: true } : {}) });
         cells.push({ value: "", state: "missing" });
         reason ??= r.reason.replace(/^Skipped: /, "");
     });
     return { cells, sends: reason === null, reason };
 }
 
-export type ParamCoverage = { filled: number; usedDefault: number; missing: number; ai: boolean };
+export type ParamCoverage = { filled: number; usedDefault: number; missing: number; ai: boolean; /** of `filled`: got their other name */ otherName?: number };
 
 /** Per variable: how many leads have a value, use the default, or have nothing. */
 export function stepCoverage(params: string[], leads: LeadLike[]): { params: ParamCoverage[]; sends: number; skipped: number } {
@@ -141,7 +141,10 @@ export function stepCoverage(params: string[], leads: LeadLike[]): { params: Par
     for (const l of leads) {
         const o = leadOutcome(params, l);
         o.cells.forEach((c, i) => {
-            if (c.state === "value") cov[i].filled++;
+            if (c.state === "value") {
+                cov[i].filled++;
+                if (c.otherName) cov[i].otherName = (cov[i].otherName ?? 0) + 1;
+            }
             else if (c.state === "default") cov[i].usedDefault++;
             else if (c.state === "missing" || c.state === "unset") cov[i].missing++;
         });

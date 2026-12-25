@@ -6,6 +6,7 @@ import { HttpError } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { SALES_TEMPLATE_PREFIX } from "./templates";
 import { CampaignAiInput } from "./campaign-ai";
+import { CampaignScheduleInput } from "./campaign-schedule";
 import { activeConnection } from "./connections";
 import { campaignBlockers, joinReasons, type RawMetaComponent } from "./meta-template";
 
@@ -30,6 +31,8 @@ export const CampaignInput = z.object({
     steps: z.array(StepInput).min(1).max(10),
     /** what the AI lines know and how they sound */
     ai: CampaignAiInput.optional(),
+    /** each lead's local time, with hours by country */
+    schedule: CampaignScheduleInput.optional(),
 });
 
 /**
