@@ -130,6 +130,19 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Thread not found' }, { status: 404 });
     }
 
+    // CC and file names of replies sent from here (migration 082). Read apart so the
+    // conversation still opens on a database without those columns.
+    const { data: copied } = await admin
+      .from('messages')
+      .select('id, cc_emails, attachment_names')
+      .eq('workspace_id', workspace.id)
+      .eq('thread_key', threadKey)
+      .eq('direction', 'outbound');
+    for (const row of copied || []) {
+      const m: any = messages.find((x: any) => x.id === row.id);
+      if (m) Object.assign(m, { cc_emails: row.cc_emails, attachment_names: row.attachment_names });
+    }
+
     const latest = messages[messages.length - 1];
     const firstWithLead = messages.find((m) => m.leads);
     const lead = firstWithLead?.leads || latest.leads || {

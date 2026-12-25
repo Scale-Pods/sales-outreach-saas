@@ -3,6 +3,7 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { sendUniboxReply, ThreadConflictError, ThreadNotFoundError } from '@/lib/email/supabase-unibox';
+import { MailInputError, parseAttachments, requireAddresses } from '@/lib/email/mail-extras';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,8 +29,11 @@ export async function POST(
       );
     }
 
-    const html = body.bodyHtml || `<p>${(body.bodyText || body.body || '').replace(/\n/g, '<br/>')}</p>`;
-    const text = body.bodyText || body.body || html.replace(/<[^>]*>/g, '').trim();
+    // Plain typed text is turned into HTML (and escaped) by the sender; only pass real HTML through.
+    const text = String(body.bodyText || body.body || String(body.bodyHtml || '').replace(/<[^>]*>/g, '')).trim();
+    const cc = requireAddresses(body.cc, 'CC');
+    const bcc = requireAddresses(body.bcc, 'BCC');
+    const attachments = parseAttachments(body.attachments);
     const sentByName =
       String(user.user_metadata?.full_name || '').trim() ||
       user.email ||
@@ -38,8 +42,11 @@ export async function POST(
     const result = await sendUniboxReply({
       workspaceId: workspace.id,
       threadKey,
-      bodyHtml: html,
+      bodyHtml: body.bodyHtml || undefined,
       bodyText: text,
+      cc,
+      bcc,
+      attachments,
       subject: body.subject,
       expectedLastMessageId:
         typeof body.expected_last_message_id === 'string'
@@ -56,6 +63,9 @@ export async function POST(
 
     return NextResponse.json(result);
   } catch (err: any) {
+    if (err instanceof MailInputError) {
+      return NextResponse.json({ success: false, error: err.message }, { status: 400 });
+    }
     if (err instanceof ThreadNotFoundError) {
       return NextResponse.json({ success: false, error: 'Thread not found' }, { status: 404 });
     }

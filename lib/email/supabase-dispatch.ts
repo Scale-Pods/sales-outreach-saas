@@ -8,6 +8,7 @@
  */
 
 import { fetchAllRows } from './chunked-supabase';
+import { pickAbWinners } from './ab-winner';
 import { createAdminClient } from './supabase/admin';
 import { decryptCredential } from './crypto';
 import {
@@ -618,6 +619,26 @@ export async function runDispatchPass(
         }
       }
 
+      // "New leads per day": once that many first emails went out today, only follow-ups are sent.
+      const newLeadCap = Number(campaign.new_leads_per_day) > 0 ? Number(campaign.new_leads_per_day) : null;
+      let newLeadsToday = 0;
+      if (newLeadCap) {
+        const { count, error: newCountErr } = await admin
+          .from('messages')
+          .select('id', { count: 'exact', head: true })
+          .eq('workspace_id', campaign.workspace_id)
+          .eq('campaign_id', campaign.id)
+          .eq('direction', 'outbound')
+          .is('sent_by_user_id', null)
+          .is('in_reply_to', null)
+          .gte(
+            'received_at',
+            makeZonedDate(tzParts.year, tzParts.month, tzParts.day, 0, 0, campaign.timezone || 'Asia/Kolkata').toISOString()
+          );
+        // If today's count can't be read, start no new leads rather than go over the cap.
+        newLeadsToday = newCountErr ? newLeadCap : count || 0;
+      }
+
       // Check sending schedule window & days unless campaign has an exact step explicitly allowed outside Global Window
       const hasDueExactStep = steps.some(
         (s: any) =>
@@ -682,6 +703,9 @@ export async function runDispatchPass(
         }
       } catch (_) {}
 
+      // Stop testing a step once one version is clearly ahead (when the campaign asks for that).
+      await pickAbWinners(admin, campaign, steps as any[], nowIso);
+
       // Claim eligible leads until rate limit or no pending leads
       let claimedCount = 0;
       const maxBatchPerCampaign = 10;
@@ -705,7 +729,11 @@ export async function runDispatchPass(
         let claimedLead: any = null;
         let claimErr: any = null;
 
-        if (options?.nowOverride) {
+        if (newLeadCap && newLeadsToday >= newLeadCap) {
+          const followUp = await claimNextFollowUp(admin, campaign.id, nowTs, nowIso);
+          claimErr = followUp.error;
+          claimedLead = followUp.lead;
+        } else if (options?.nowOverride) {
           // Deterministic time-travel claim matching SQL RPC eligibility against `nowIso`
           const { data: candidates, error: candErr } = await admin
             .from('campaign_leads')
@@ -1701,6 +1729,7 @@ export async function runDispatchPass(
 
           result.sent++;
           campaignSentToday++;
+          if (!claimedLead.sent_at) newLeadsToday++;
           try {
             await incrementMonthlySends(campaign.workspace_id, 1);
             await recordSendAttempt({
@@ -2052,6 +2081,43 @@ export async function runDispatchPass(
     await recordWorkerFinish('dispatch_worker', result.sent, dispatchError);
     (globalThis as any)[GLOBAL_DISPATCH_LOCK_KEY] = false;
   }
+}
+
+/**
+ * Claims the next due follow-up (a lead that already got an email), for campaigns that reached
+ * their "new leads per day" cap. Same rules as claim_next_campaign_lead, minus new leads.
+ */
+export async function claimNextFollowUp(
+  admin: DispatchDb,
+  campaignId: string,
+  nowTs: number,
+  nowIso: string
+): Promise<{ lead: any; error: any }> {
+  // Give back follow-ups an earlier run claimed and never finished.
+  await admin
+    .from('campaign_leads')
+    .update({ status: 'pending', dispatch_lock_until: null })
+    .eq('campaign_id', campaignId)
+    .eq('status', 'queued')
+    .lt('dispatch_lock_until', nowIso);
+  const { data: candidates, error } = await admin
+    .from('campaign_leads')
+    .select('*')
+    .eq('campaign_id', campaignId)
+    .eq('status', 'pending')
+    .not('sent_at', 'is', null)
+    .or(`next_send_at.is.null,next_send_at.lte.${nowIso}`)
+    .order('next_send_at', { ascending: true, nullsFirst: true })
+    .limit(1);
+  const row = candidates?.[0];
+  if (error || !row) return { lead: null, error };
+  const { data: locked, error: lockErr } = await admin
+    .from('campaign_leads')
+    .update({ status: 'queued', dispatch_lock_until: new Date(nowTs + 5 * 60_000).toISOString(), updated_at: nowIso })
+    .eq('id', row.id)
+    .eq('status', 'pending')
+    .select('*');
+  return { lead: locked?.[0] || null, error: lockErr };
 }
 
 /**

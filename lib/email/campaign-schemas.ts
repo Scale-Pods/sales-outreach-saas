@@ -36,6 +36,8 @@ export const CampaignPatchSchema = z
     start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
     end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
     account_ids: z.array(z.string().uuid()).max(200).optional(),
+    new_leads_per_day: z.number().finite().int().min(1).max(1000000).nullable().optional(),
+    ab_auto_winner: z.boolean().optional(),
   })
   .passthrough();
 
@@ -73,4 +75,6 @@ export const CAMPAIGN_ALLOWED_PATCH_FIELDS = [
   'daily_limit',
   'start_date',
   'end_date',
+  'new_leads_per_day',
+  'ab_auto_winner',
 ] as const;

@@ -1,5 +1,8 @@
 'use client';
 
+import { MailSearch } from 'lucide-react';
+import { PlacementTestDialog } from '@/components/email/PlacementTestDialog';
+import { computeEffectiveDailyLimit } from '@/lib/email/send-ramp';
 import { isTrackingDomainsEnabled } from '@/lib/email/tracking-flag';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
@@ -68,6 +71,7 @@ export function SupabaseEmailAccountsView({
   workspaceRole = 'owner',
 }: SupabaseEmailAccountsViewProps) {
   const canDeleteAccount = workspaceRole === 'owner' || workspaceRole === 'admin';
+  const [isPlacementOpen, setIsPlacementOpen] = useState(false);
   const [accounts, setAccounts] = useState<SupabaseEmailAccount[]>([]);
   const [syncScopeSupported, setSyncScopeSupported] = useState(true);
   const [effectiveRole, setEffectiveRole] = useState<WorkspaceRole>(workspaceRole);
@@ -799,6 +803,15 @@ export function SupabaseEmailAccountsView({
             <span>Google Workspace help</span>
           </button>
           <button
+            type="button"
+            onClick={() => setIsPlacementOpen(true)}
+            className="px-3 py-2 rounded-lg bg-surface hover:bg-surface-2 border border-line text-fg font-medium text-xs flex items-center gap-1.5 transition-colors shadow-sm"
+            title="See whether your email lands in the inbox or spam"
+          >
+            <MailSearch className="w-3.5 h-3.5" />
+            <span>Placement test</span>
+          </button>
+          <button
             data-guide="email-connect-inbox"
             onClick={() => {
               resetForm();
@@ -1172,6 +1185,11 @@ export function SupabaseEmailAccountsView({
                           <span>{(acc.daily_send_limit || 30).toLocaleString()} / day</span>
                           <Edit2 className="w-3 h-3 text-fg-3 opacity-60 group-hover:opacity-100 group-hover:text-brand transition-opacity" />
                         </button>
+                      )}
+                      {acc.slow_ramp_enabled && computeEffectiveDailyLimit(acc) < (acc.daily_send_limit || 30) && (
+                        <div className="text-[10px] text-fg-3" title="New inboxes start low and send a few more each day. Change this in the inbox's settings.">
+                          Ramping up: {computeEffectiveDailyLimit(acc)} today
+                        </div>
                       )}
                       {/* narrower screens fold "Sent today" in here so the Status column isn't hidden behind Actions */}
                       <div className="2xl:hidden text-[10px] text-fg-3">
@@ -2169,6 +2187,8 @@ export function SupabaseEmailAccountsView({
         }}
         onToggleActive={handleToggleActive}
       />
+
+      <PlacementTestDialog open={isPlacementOpen} onClose={() => setIsPlacementOpen(false)} accounts={accounts as any[]} />
 
       <ConfirmDialog
         open={Boolean(confirmState)}

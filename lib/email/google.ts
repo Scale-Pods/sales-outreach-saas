@@ -3,6 +3,7 @@ import nodemailer from 'nodemailer';
 import { htmlToPlainText } from './html-to-text';
 import { InternalAccountRecord, InboxMessageSummary, ThreadDetail, ThreadMessageItem, MailboxProfile } from './types';
 import { resolveGoogleRedirectUri } from './config';
+import type { OutgoingAttachment } from './mail-extras';
 import type { OriginRequestLike } from './app-url';
 
 export const OAUTH_SCOPES = [
@@ -76,7 +77,13 @@ export async function encodeMimeEmail({
   listUnsubscribe,
   listUnsubscribePost,
   replyTo,
+  cc,
+  bcc,
+  attachments,
 }: {
+  cc?: string[];
+  bcc?: string[];
+  attachments?: OutgoingAttachment[];
   fromName?: string | null;
   fromEmail: string;
   to: string;
@@ -102,6 +109,9 @@ export async function encodeMimeEmail({
       ? { name: fromName.replace(/["\r\n]/g, ''), address: fromEmail }
       : fromEmail,
     to: to.trim(),
+    cc: cc?.length ? cc : undefined,
+    bcc: bcc?.length ? bcc : undefined,
+    attachments: attachments?.length ? attachments : undefined,
     subject: subject.replace(/[\r\n]+/g, ' '),
     replyTo: replyTo && replyTo.trim() ? replyTo.replace(/[\r\n]/g, '').trim() : undefined,
     inReplyTo: inReplyTo ? inReplyTo.replace(/[\r\n]+/g, ' ') : undefined,
@@ -131,7 +141,13 @@ export async function sendEmailViaGmail({
   listUnsubscribe,
   listUnsubscribePost,
   replyTo,
+  cc,
+  bcc,
+  attachments,
 }: {
+  cc?: string[];
+  bcc?: string[];
+  attachments?: OutgoingAttachment[];
   account: InternalAccountRecord;
   to: string;
   subject: string;
@@ -157,6 +173,9 @@ export async function sendEmailViaGmail({
     listUnsubscribe: listUnsubscribe || undefined,
     listUnsubscribePost: listUnsubscribePost || undefined,
     replyTo: replyTo || undefined,
+    cc,
+    bcc,
+    attachments,
   });
 
   const response = await gmail.users.messages.send({

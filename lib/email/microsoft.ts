@@ -20,6 +20,7 @@
 
 import nodemailer from 'nodemailer';
 import { htmlToPlainText } from './html-to-text';
+import type { OutgoingAttachment } from './mail-extras';
 import type { OriginRequestLike } from './app-url';
 import { getAppOrigin } from './app-url';
 import { createAdminClient } from './supabase/admin';
@@ -409,6 +410,9 @@ export interface MicrosoftSendArgs {
   listUnsubscribe?: string | null;
   listUnsubscribePost?: string | null;
   replyTo?: string | null;
+  cc?: string[];
+  bcc?: string[];
+  attachments?: OutgoingAttachment[];
 }
 
 /** Builds the RFC 5322 message (with our own Message-ID) that Graph sendMail takes. */
@@ -421,6 +425,9 @@ export async function buildMicrosoftMime(fromName: string | null, fromEmail: str
   const info = await composer.sendMail({
     from: fromName ? { name: fromName.replace(/["\r\n]/g, ''), address: fromEmail } : fromEmail,
     to: args.to.trim(),
+    cc: args.cc?.length ? args.cc : undefined,
+    bcc: args.bcc?.length ? args.bcc : undefined,
+    attachments: args.attachments?.length ? args.attachments : undefined,
     subject: args.subject.replace(/[\r\n]+/g, ' ').trim(),
     replyTo: args.replyTo && args.replyTo.trim() ? args.replyTo.replace(/[\r\n]/g, '').trim() : undefined,
     inReplyTo: args.inReplyTo ? args.inReplyTo.replace(/[\r\n]+/g, ' ') : undefined,
@@ -465,6 +472,10 @@ async function graphSendMime(accessToken: string, raw: Buffer): Promise<void> {
 
 async function sendViaGraph(accountRow: any, internalAccount: InternalAccountRecord, args: MicrosoftSendArgs) {
   const { raw, messageId } = await buildMicrosoftMime(internalAccount.name || null, internalAccount.email, args);
+  // Graph takes the whole message base64-encoded in one request of at most 4 MB.
+  if (raw.length > 3 * 1024 * 1024) {
+    throw new Error('These files are too large to send from this Microsoft inbox. Keep them under 2 MB in total.');
+  }
   let token = await ensureFreshMicrosoftToken(accountRow, 'graph');
   try {
     await graphSendMime(token.accessToken, raw);
@@ -525,6 +536,9 @@ export async function sendEmailViaMicrosoft(
     listUnsubscribe: args.listUnsubscribe || null,
     listUnsubscribePost: args.listUnsubscribePost || null,
     replyTo: args.replyTo || null,
+    cc: args.cc,
+    bcc: args.bcc,
+    attachments: args.attachments,
   };
 
   let token = await ensureFreshMicrosoftToken(accountRow, 'outlook');
