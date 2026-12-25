@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,6 +46,8 @@ export async function POST(request: NextRequest) {
 
     const workspace = await getActiveWorkspace(supabase, user);
     const body = await request.json();
+    const badInput = inputError(body, { names: { name: 'List name' } });
+    if (badInput) return badInput;
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     if (!name) {
       return NextResponse.json({ success: false, error: 'List name is required' }, { status: 400 });

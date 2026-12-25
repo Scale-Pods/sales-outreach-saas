@@ -4,6 +4,7 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
 import { recordAuditLog } from '@/lib/email/audit-log';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,8 @@ export async function POST(
     if (!roleGuard.authorized) return roleGuard.response;
     const jobId = (await context.params).jobId;
     const body = await request.json();
+    const badInput = inputError(body);
+    if (badInput) return badInput;
 
     const action = ['keep_all', 'discard_from_campaign', 'discard_and_delete'].includes(body.action)
       ? body.action

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { MailSearch, RefreshCw } from 'lucide-react';
 import { Checkbox, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Select } from '@/components/email/ui';
+import { MAX } from '@/lib/validation/limits';
 
 type Account = {
   id: string;
@@ -172,7 +173,7 @@ export function PlacementTestDialog({ open, onClose, accounts }: { open: boolean
               />
               {!campaignId && (
                 <>
-                  <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" className={inputClass} />
+                  <input value={subject} maxLength={MAX.subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" className={inputClass} />
                   <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="Message" aria-label="Message" className={`${inputClass} resize-y`} />
                 </>
               )}

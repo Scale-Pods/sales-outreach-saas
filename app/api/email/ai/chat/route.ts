@@ -18,6 +18,7 @@ import {
 } from '@/lib/ai/core/router';
 import type { RoutedImageAttachment } from '@/lib/email/ai-model-router';
 import '@/lib/ai/plugins';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -45,6 +46,8 @@ export async function POST(request: NextRequest) {
     );
 
     const body = await request.json();
+    const badInput = inputError(body, { limits: { message: 10_000 } });
+    if (badInput) return badInput;
     const rawMessage = typeof body.message === 'string' ? body.message.trim() : '';
     const attachmentIds: string[] = Array.isArray(body.attachmentIds)
       ? body.attachmentIds.filter((x: unknown) => typeof x === 'string' && x.trim())

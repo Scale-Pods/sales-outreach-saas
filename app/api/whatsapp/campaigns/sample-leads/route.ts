@@ -3,6 +3,7 @@ import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { leadPlace } from "@/lib/whatsapp/lead-hours";
+import { readInput } from '@/lib/validation/input';
 
 /**
  * The leads a campaign's editor previews against, with every field and uploaded column, so the page
@@ -33,7 +34,7 @@ const Uploaded = z.object({ lead_ids: z.array(z.string().uuid()).min(1).max(5000
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();
-    const parsed = Uploaded.safeParse(await req.json().catch(() => null));
+    const parsed = Uploaded.safeParse(await readInput(req, null));
     if (!parsed.success) throw new HttpError(400, "Upload your leads first.");
     const ids = [...new Set(parsed.data.lead_ids)];
     const leads = await db.get<{ id: string }[]>(`leads?workspace_id=${eq(s.workspaceId)}&id=in.(${ids.slice(0, LIMIT).map(encodeURIComponent).join(",")})&select=${COLS}`);

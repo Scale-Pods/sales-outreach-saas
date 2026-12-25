@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     const roleGuard = await requireWorkspaceRole(supabase, workspace, user.id, ['owner', 'admin'], 'Connecting a sending inbox');
 
     if (!roleGuard.authorized) return roleGuard.response;
-    const parsedBody = await readBoundedJson<Record<string, any>>(request);
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: { names: { display_name: 'Display name', sender_first_name: 'First name', sender_last_name: 'Last name' } } });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
 

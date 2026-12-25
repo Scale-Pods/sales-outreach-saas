@@ -84,7 +84,7 @@ export async function POST(
       subject?: string;
       body?: string;
       textOnly?: boolean;
-    }>(request);
+    }>(request, { input: {} });
     if (!parsedBody.ok) return parsedBody.response;
 
     const toEmail = String(parsedBody.data.toEmail || '').toLowerCase().trim();

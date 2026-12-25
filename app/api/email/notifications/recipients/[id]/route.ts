@@ -84,7 +84,7 @@ export async function PATCH(
       );
     }
 
-    const parsedJson = await readBoundedJson<unknown>(request, { maxBytes: 16 * 1024 });
+    const parsedJson = await readBoundedJson<unknown>(request, { input: {}, maxBytes: 16 * 1024 });
     if (!parsedJson.ok) return parsedJson.response;
 
     const parsed = PatchRecipientSchema.safeParse(parsedJson.data);

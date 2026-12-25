@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
-    const parsedJson = await readBoundedJson<Record<string, any>>(request, { maxBytes: 512 * 1024 });
+    const parsedJson = await readBoundedJson<Record<string, any>>(request, { input: {}, maxBytes: 512 * 1024 });
     if (!parsedJson.ok) return parsedJson.response;
 
     const parsed = SaveLeadsSchema.safeParse(parsedJson.data);

@@ -75,7 +75,7 @@ export async function POST(request: NextRequest) {
       'Creating webhooks'
     );
     if (!guard.authorized) return guard.response;
-    const parsedBody = await readBoundedJson<Record<string, any>>(request);
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: { names: { name: 'Webhook name' } } });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
 
@@ -213,7 +213,7 @@ export async function PATCH(request: NextRequest) {
       'Changing webhooks'
     );
     if (!guard.authorized) return guard.response;
-    const parsedBody = await readBoundedJson<Record<string, any>>(request);
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: { names: { name: 'Webhook name' } } });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
 

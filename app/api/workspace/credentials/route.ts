@@ -2,6 +2,7 @@ import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import Anthropic from "@anthropic-ai/sdk";
 import { SupabaseError, db, eq } from "@/lib/supabase/admin";
 import { DELETE as voiceDELETE, POST as voicePOST } from "@/app/api/voice/credentials/route";
+import { assertInput } from "@/lib/validation/input";
 
 /**
  * Every integration key of the workspace (SMTP, OpenAI, Meta WhatsApp, Vapi, Twilio…), encrypted in
@@ -90,6 +91,8 @@ export const POST = handle(async (req) => {
     if (["vapi", "twilio", "dialnexa", "maqsam"].includes(provider)) {
         return voicePOST(new Request(req.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider, values: body.values ?? {} }) }), undefined as never);
     }
+
+    assertInput(body, { names: { label: "Label" } });
 
     // AI key for call analysis: check it really works before saving
     if (provider === "anthropic" || provider === "openai") {

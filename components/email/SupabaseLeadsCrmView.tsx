@@ -54,6 +54,7 @@ import {
   ThumbsDown,
   XCircle,
 } from 'lucide-react';
+import { MAX } from '@/lib/validation/limits';
 
 export function SupabaseLeadsCrmView() {
   const [leads, setLeads] = useState<any[]>([]);
@@ -422,7 +423,7 @@ export function SupabaseLeadsCrmView() {
         <form onSubmit={handleCreateList} className="flex items-center gap-1.5">
           <input
             type="text"
-            value={newListName}
+            value={newListName} maxLength={MAX.name}
             onChange={(e) => setNewListName(e.target.value)}
             placeholder="New list name..."
             className="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"

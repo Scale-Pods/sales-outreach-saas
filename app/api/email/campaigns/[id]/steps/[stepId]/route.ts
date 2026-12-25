@@ -9,6 +9,7 @@ import {
 import { normalizeTemplateVariables } from '@/lib/email/spintax';
 import { rescheduleStepOnePendingLeads } from '@/lib/email/lead-schedule';
 import { shiftLeadsAfterStepRemoval } from '@/lib/email/step-removal';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,8 @@ export async function PATCH(
 
     const workspace = await getActiveWorkspace(supabase, user);
     const body = await request.json();
+    const badInput = inputError(body);
+    if (badInput) return badInput;
 
     const [{ data: existingStep }, { data: camp }] = await Promise.all([
       supabase

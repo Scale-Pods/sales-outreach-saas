@@ -5,6 +5,7 @@ import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { ownCampaign } from "@/lib/whatsapp/campaign-admin";
 import { leadsWithoutOptIn, phonesOfLeads, recordOptIns } from "@/lib/whatsapp/opt-in";
 import { isOptInSource } from "@/lib/whatsapp/opt-in-sources";
+import { readInput } from '@/lib/validation/input';
 
 /**
  * What to do about people waiting in a campaign with no record that they agreed to messages.
@@ -22,7 +23,7 @@ export const POST = handle(async (req, ctx) => {
     const s = await requireWhatsAppAccess();
     const { id } = await ctx.params;
     await ownCampaign(s.workspaceId, id);
-    const parsed = Body.safeParse(await req.json().catch(() => null));
+    const parsed = Body.safeParse(await readInput(req, null));
     if (!parsed.success) throw new HttpError(400, "Choose how they agreed, or leave them out.");
 
     const waiting: { id: string; lead_id: string }[] = [];

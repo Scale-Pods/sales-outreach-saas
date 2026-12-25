@@ -21,6 +21,7 @@ import { detectPasteFirstColumn, MAX_CUSTOM_VARIABLES, parseLeadImportFile } fro
 import { buildLeadRows, customCount as countCustom, guessMapping, leadsToSave, remap, tableFromPaste, type LeadMapping, type LeadTarget } from '@/lib/leads/lead-rows';
 import { countryOfTimezone, countryOptions, guessCountry } from '@/lib/leads/phone';
 import { formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from '@/lib/email/billing/format';
+import { MAX } from '@/lib/validation/limits';
 
 export interface LeadQuotaInfo {
   current_leads: number;
@@ -772,14 +773,14 @@ export function LeadImportModal({
                   <input
                     type="text"
                     placeholder="First Name"
-                    value={singleFirstName}
+                    value={singleFirstName} maxLength={MAX.personName}
                     onChange={(e) => setSingleFirstName(e.target.value)}
                     className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg focus:outline-none focus:border-brand"
                   />
                   <input
                     type="text"
                     placeholder="Last Name"
-                    value={singleLastName}
+                    value={singleLastName} maxLength={MAX.personName}
                     onChange={(e) => setSingleLastName(e.target.value)}
                     className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg focus:outline-none focus:border-brand"
                   />
@@ -801,6 +802,7 @@ export function LeadImportModal({
                 <textarea
                   rows={6}
                   value={manualText}
+                  maxLength={2_000_000}
                   onChange={(e) => setManualText(e.target.value)}
                   placeholder={
                     'alex.rivera@acme.io, Alex, Rivera, Acme Corp\npriya.nair@northstar.in, Priya, Nair, Northstar Labs\nhttps://linkedin.com/in/dev-patel, Dev, Patel, CloudScale'

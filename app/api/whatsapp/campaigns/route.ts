@@ -9,6 +9,8 @@ import { sendingRules } from "@/lib/whatsapp/opt-in";
 import { ratingOf } from "@/lib/whatsapp/protection";
 import { defaultOf } from "@/lib/whatsapp/connections";
 import { CampaignInput, connectionPatch, enrolmentCounts, replaceSteps, saveCampaignNumber, validTimezone } from "@/lib/whatsapp/campaign-admin";
+import { readInput } from '@/lib/validation/input';
+import { plainIssue } from '@/lib/validation/limits';
 
 /**
  * WhatsApp campaigns (sequences of approved templates), on the shared campaigns tables.
@@ -91,8 +93,8 @@ export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();
     const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.campaignCreate, s.workspaceId, req);
     if (limited) return limited;
-    const parsed = CampaignInput.safeParse(await req.json().catch(() => null));
-    if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Check the campaign details.");
+    const parsed = CampaignInput.safeParse(await readInput(req, null, { names: { name: 'Campaign name' } }));
+    if (!parsed.success) throw new HttpError(400, plainIssue(parsed.error, "Check the campaign details."));
     const c = parsed.data;
     if (!validTimezone(c.timezone)) throw new HttpError(400, "That time zone isn't recognised.");
     if (c.send_window_start === c.send_window_end) throw new HttpError(400, "The sending hours can't start and end at the same time.");

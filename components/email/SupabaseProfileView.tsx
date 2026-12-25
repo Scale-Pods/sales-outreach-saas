@@ -403,7 +403,7 @@ export function SupabaseProfileView({
               <label className="text-xs font-medium text-fg-2 block">Full Name</label>
               <input
                 type="text"
-                value={fullName}
+                value={fullName} maxLength={120}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="e.g. Alex Rivera"
                 className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
@@ -449,7 +449,7 @@ export function SupabaseProfileView({
               </label>
               <input
                 type="text"
-                value={workspaceName}
+                value={workspaceName} maxLength={120}
                 onChange={(e) => setWorkspaceName(e.target.value)}
                 disabled={!canEditWorkspace}
                 className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand disabled:opacity-60 disabled:cursor-not-allowed"

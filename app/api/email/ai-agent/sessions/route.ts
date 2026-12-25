@@ -4,6 +4,7 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -83,6 +84,8 @@ export async function POST(request: NextRequest) {
 
     const workspace = await getActiveWorkspace(supabase, user, request);
     const body = await request.json().catch(() => ({}));
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : 'New Operations Chat';
 
     const { data: session, error } = await supabase

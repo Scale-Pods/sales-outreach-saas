@@ -4,6 +4,7 @@ import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { connectWhatsAppNumber, exchangeSignupCode } from "@/lib/whatsapp/connect";
 import { publicConnection } from "@/lib/whatsapp/connections";
 import { latestJob, missingJobsTable, startConnectJob, withSteps } from "@/lib/whatsapp/connect-jobs";
+import { readInput } from '@/lib/validation/input';
 
 export const GET = handle(async () => {
     const s = await requireWhatsAppAccess();
@@ -33,7 +34,7 @@ const Body = z.union([
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess({ admin: true });
-    const parsed = Body.safeParse(await req.json().catch(() => null));
+    const parsed = Body.safeParse(await readInput(req, null));
     if (!parsed.success) throw new HttpError(400, "Missing the sign-up code, WhatsApp account id or phone number id. Please connect again.");
     const b = parsed.data;
     const manual = "manual" in b;

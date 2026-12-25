@@ -120,7 +120,7 @@ function Documents({ docs, note, accent, onChange }: { docs: Doc[] | null; note:
                     <Field label="Title">
                         <Input value={paste.title} maxLength={120} placeholder="Pricing notes" onChange={(e) => setPaste((p) => ({ ...p, title: e.target.value }))} />
                     </Field>
-                    <Textarea rows={6} value={paste.text} placeholder="Paste text the AI may use" onChange={(e) => setPaste((p) => ({ ...p, text: e.target.value }))} />
+                    <Textarea rows={6} value={paste.text} maxLength={200_000} placeholder="Paste text the AI may use" onChange={(e) => setPaste((p) => ({ ...p, text: e.target.value }))} />
                     <div className="flex justify-end">
                         <Button size="sm" variant="primary" loading={busy === "paste"} disabled={!paste.text.trim()} onClick={() => send(JSON.stringify({ filename: paste.title || "Pasted notes", content: paste.text }), "paste")}>
                             Add text

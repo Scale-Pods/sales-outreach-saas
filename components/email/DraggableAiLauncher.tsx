@@ -242,18 +242,13 @@ export function DraggableAiLauncher({
         {isStreaming ? (
           <ScalePodsNeuralPulse size={36} className="text-brand" />
         ) : (
-          <span className="relative flex items-center justify-center w-9 h-9">
-            <span
-              aria-hidden="true"
-              className="absolute inset-0 rounded-full border border-brand/30 sp-status-breathe"
-            />
-            <img
-              src="/brand/scalepods-icon.png"
-              alt="ScalePods AI"
-              draggable={false}
-              className="w-6 h-6 object-contain pointer-events-none rounded-md"
-            />
-          </span>
+          /* the app's own mark, the same one the sidebar and the browser tab show */
+          <img
+            src="/scalepods-mark.png"
+            alt="ScalePods AI"
+            draggable={false}
+            className="pointer-events-none h-full w-full rounded-[15px] object-cover"
+          />
         )}
       </button>
     </ScalePodsTooltip>

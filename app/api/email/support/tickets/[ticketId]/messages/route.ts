@@ -51,7 +51,7 @@ export async function POST(
     });
     if (rateLimited) return rateLimited;
 
-    const parsed = await readBoundedJson(request, {
+    const parsed = await readBoundedJson(request, { input: { limits: { body: 8000 } },
       schema: PostMessageSchema,
       maxBytes: 64 * 1024,
     });

@@ -12,6 +12,7 @@ import {
   normalizeTimezoneInput,
   resolveLeadTimezone,
 } from '@/lib/email/lead-timezone';
+import { ilikeExact } from '@/lib/email/postgrest-filter';
 
 export const dynamic = 'force-dynamic';
 
@@ -110,7 +111,7 @@ export async function GET(
     const resolvedTimezone = resolveLeadTimezone({ ...lead, ...location });
 
     const leadEmail = String(lead.email || '').toLowerCase().trim();
-    const safeFilterEmail = leadEmail.replace(/[,()]/g, '');
+    const safeFilterEmail = ilikeExact(leadEmail);
     const leadDomain = leadEmail.split('@')[1] || '';
 
     const [clRes, msgRes, dealsRes, blockRes, membersRes] = await Promise.all([
@@ -352,7 +353,7 @@ export async function PATCH(
       return NextResponse.json({ success: false, error: 'Contact not found' }, { status: 404 });
     }
 
-    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: { names: { first_name: 'First name', last_name: 'Last name' }, limits: { first_name: 200, last_name: 200 } }, allowEmpty: true });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
 
@@ -543,7 +544,7 @@ export async function PATCH(
 
     if (Object.keys(dealPatch).length > 0) {
       dealPatch.updated_at = new Date().toISOString();
-      const safePatchEmail = String(existingLead.email || '').toLowerCase().replace(/[,()]/g, '');
+      const safePatchEmail = ilikeExact(String(existingLead.email || '').toLowerCase());
       await admin
         .from('crm_deals')
         .update(dealPatch)

@@ -7,6 +7,7 @@ import {
   requireWorkspaceRole,
 } from '@/lib/email/workspace';
 import { recordAuditLog } from '@/lib/email/audit-log';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +25,8 @@ export async function PATCH(
 
     const workspace = await getActiveWorkspace(supabase, user, request);
     const body = await request.json();
+    const badInput = inputError(body, { names: { display_name: 'Display name', sender_first_name: 'First name', sender_last_name: 'Last name' } });
+    if (badInput) return badInput;
     const updatePayload: Record<string, any> = {
       updated_at: new Date().toISOString(),
     };

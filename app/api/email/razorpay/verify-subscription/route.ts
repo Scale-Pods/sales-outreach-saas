@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
     const rateLimited = await enforceBillingRateLimit('rzp_verify_sub', workspace.id, request);
     if (rateLimited) return rateLimited;
 
-    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: {}, allowEmpty: true });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
     const paymentId = String(body.razorpay_payment_id || '').trim();

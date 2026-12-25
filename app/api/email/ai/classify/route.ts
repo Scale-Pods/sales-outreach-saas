@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
     if (rateLimited) return rateLimited;
 
     const workspace = await getActiveWorkspace(supabase, user);
-    const parsed = await readBoundedJson<Record<string, any>>(request, { maxBytes: 64 * 1024 });
+    const parsed = await readBoundedJson<Record<string, any>>(request, { input: {}, maxBytes: 64 * 1024 });
     if (!parsed.ok) return parsed.response;
     const body: Record<string, any> = parsed.data && typeof parsed.data === 'object' ? parsed.data : {};
     const text = typeof body.text === 'string' ? body.text.slice(0, 20_000) : '';

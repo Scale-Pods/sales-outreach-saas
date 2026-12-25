@@ -12,6 +12,7 @@ import { CONSENT_COOKIE } from '@/lib/analytics/shared';
 import { checkPersistentRateLimit } from '@/lib/email/rate-limit';
 import { getAppOrigin } from '@/lib/email/app-url';
 import { sanitizeLocalRedirectPath } from '@/lib/email/url-safety';
+import { MAX, nameProblem, tooLong } from '@/lib/validation/limits';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TOO_MANY = 'Too many attempts. Please wait a few minutes and try again.';
@@ -81,6 +82,8 @@ export async function login(prevState: any, formData: FormData) {
     const email = String(formData.get('email') || '').trim().toLowerCase();
     const password = String(formData.get('password') || '');
     if (!email || !password) return { error: 'Email and password are required' };
+    // roomy for the password: only a new one has to fit the 72 the sign-in service takes
+    if (email.length > MAX.email || password.length > 1_000) return { error: 'Invalid email or password' };
     if (!(await allowed('login', 10, 5, email))) return { error: TOO_MANY };
 
     try {
@@ -115,14 +118,18 @@ export async function login(prevState: any, formData: FormData) {
 
 /** Creates the account unconfirmed; it can sign in only after the emailed link is used. */
 export async function signup(prevState: any, formData: FormData) {
-    const name = String(formData.get('name') || '').trim().slice(0, 80);
-    const company = String(formData.get('company') || '').trim().slice(0, 80);
+    const name = String(formData.get('name') || '').trim();
+    const company = String(formData.get('company') || '').trim();
     const email = String(formData.get('email') || '').trim().toLowerCase();
     const password = String(formData.get('password') || '');
 
     if (!name || !email || !password) return { error: 'Name, email and password are required' };
     if (!EMAIL.test(email)) return { error: 'Enter a valid email address' };
     if (password.length < 8) return { error: 'Password must be at least 8 characters' };
+    if (password.length > MAX.password) return { error: tooLong('Password', MAX.password) };
+    if (email.length > MAX.email) return { error: tooLong('Email', MAX.email) };
+    const badName = nameProblem(name, 'Name', 80) || nameProblem(company, 'Company', 80);
+    if (badName) return { error: badName };
     if (formData.get('accept') !== 'on') return { error: 'Please accept the Terms and Privacy Policy to continue.' };
     if (!supabaseConfigured()) return { error: 'Sign-up needs the database: add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to the server environment.' };
     if (!(await allowed('signup', 5, 10, email))) return { error: TOO_MANY };
@@ -256,6 +263,7 @@ export async function resetPassword(prevState: any, formData: FormData) {
 
     if (!token || !password || !confirmPassword) return { error: 'All fields are required' };
     if (password !== confirmPassword) return { error: 'Passwords do not match' };
+    if (password.length > MAX.password) return { error: tooLong('Password', MAX.password) };
     if (password.length < 8) return { error: 'Password must be at least 8 characters' };
 
     const invalid = { error: 'Invalid or expired reset link. Please request a new one.' };

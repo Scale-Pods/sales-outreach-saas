@@ -6,6 +6,7 @@ import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { forwardUniboxMessage, ThreadNotFoundError } from '@/lib/email/supabase-unibox';
 import { MailInputError, parseAttachments, requireAddresses } from '@/lib/email/mail-extras';
 import { OriginalUnavailableError } from '@/lib/email/original-message';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -26,6 +27,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ th
     if (limited) return limited;
 
     const body = await request.json().catch(() => ({}));
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const result = await forwardUniboxMessage({
       workspaceId: workspace.id,
       threadKey: decodeURIComponent(params.threadKey),

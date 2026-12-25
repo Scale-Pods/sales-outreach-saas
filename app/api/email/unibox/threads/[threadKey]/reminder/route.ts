@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { safeApiError } from '@/lib/email/security';
 import { RemindersUnavailableError, saveReminder } from '@/lib/email/reminders';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +17,8 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ thr
     const workspace = await getActiveWorkspace(supabase, user, request);
     const threadKey = decodeURIComponent(params.threadKey);
     const body = await request.json().catch(() => ({}));
+    const badInput = inputError(body);
+    if (badInput) return badInput;
 
     let remindAt: string | null = null;
     if (body.remindAt !== null && body.remindAt !== undefined && body.remindAt !== '') {

@@ -3,6 +3,7 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { detachWaitingLeads } from '@/lib/email/subsequence-state';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +20,8 @@ export async function PATCH(
 
     const workspace = await getActiveWorkspace(supabase, user);
     const body = await request.json();
+    const badInput = inputError(body, { names: { name: 'Follow-up name' } });
+    if (badInput) return badInput;
 
     const updatePayload: Record<string, any> = {};
     if (typeof body.name === 'string' && body.name.trim()) updatePayload.name = body.name.trim();

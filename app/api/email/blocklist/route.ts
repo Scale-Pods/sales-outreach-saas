@@ -10,6 +10,8 @@ import {
 } from '@/lib/email/workspace';
 import { recordAuditLog } from '@/lib/email/audit-log';
 import { recordWorkspaceResubscribe } from '@/lib/email/suppression';
+import { inputError } from '@/lib/validation/input';
+import { MAX } from '@/lib/validation/limits';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +30,7 @@ export async function GET(request: NextRequest) {
 
     const workspace = await getActiveWorkspace(supabase, user, request);
     const { searchParams } = new URL(request.url);
-    const search = searchParams.get('search')?.toLowerCase().trim();
+    const search = searchParams.get('search')?.toLowerCase().trim().slice(0, MAX.search);
     const type = searchParams.get('type');
 
     const buildQuery = () => {
@@ -115,6 +117,8 @@ export async function POST(request: NextRequest) {
 
     const workspace = await getActiveWorkspace(supabase, user, request);
     const json = await request.json();
+    const badInput = inputError(json);
+    if (badInput) return badInput;
     const { value, type, reason, source } = json;
 
     if (!value || typeof value !== 'string') {

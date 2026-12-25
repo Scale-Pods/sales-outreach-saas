@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
     }
 
     await getActiveWorkspace(supabase, user, request);
-    const parsedJson = await readBoundedJson<Record<string, any>>(request, { maxBytes: 16 * 1024 });
+    const parsedJson = await readBoundedJson<Record<string, any>>(request, { input: {}, maxBytes: 16 * 1024 });
     if (!parsedJson.ok) return parsedJson.response;
 
     const parsed = PollPhoneSchema.safeParse(parsedJson.data);

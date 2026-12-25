@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkAdmission } from "@/lib/platform/domain-admission";
 import { extractDomain } from "@/lib/platform/domain-restrictions";
 import { enforceRateLimit } from "@/lib/email/rate-limit";
+import { inputError } from '@/lib/validation/input';
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,5 +30,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
     const b = (await req.json().catch(() => ({}))) as { email?: unknown; domain?: unknown };
+    const badInput = inputError(b);
+    if (badInput) return badInput;
     return answer(req, b?.email || b?.domain);
 }

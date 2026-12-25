@@ -12,6 +12,7 @@ import {
 } from '@/lib/email/agent-audience';
 import { checkLegacyGuidanceLength, parseReplyAgentSettingsPatch } from '@/lib/email/reply-agent-settings';
 import { parseSlackWebhookPatch, publicAgentRow } from '@/lib/email/slack-alerts';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -148,6 +149,8 @@ export async function PATCH(
     const workspace = await getActiveWorkspace(supabase, user);
     const agentId = (await context.params).id;
     const body = await request.json().catch(() => null);
+    const badInput = inputError(body, { names: { name: 'Agent name' } });
+    if (badInput) return badInput;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ success: false, error: 'Invalid request body' }, { status: 400 });
     }

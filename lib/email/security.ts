@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { logger } from '@/lib/email/logger';
 import { handleWorkspaceError } from '@/lib/email/workspace';
 import { recordOpsErrorEvent } from '@/lib/email/ops-telemetry';
+import { inputProblem, type InputRules } from '@/lib/validation/limits';
 
 export const DEFAULT_MAX_JSON_BYTES = 256 * 1024; // 256 KB
 export const BULK_IMPORT_MAX_JSON_BYTES = 4 * 1024 * 1024; // 4 MB
@@ -45,6 +46,8 @@ export interface BoundedJsonOptions<T> {
   maxBytes?: number;
   schema?: z.ZodType<T>;
   allowEmpty?: boolean;
+  /** Length and name checks on every field (lib/validation/limits.ts). Off unless a route asks. */
+  input?: InputRules;
   /** Privilege/tenant keys that callers must never supply unless explicitly allowlisted */
   allowKeys?: Array<'workspace_id' | 'role' | 'plan_slug' | 'credit_balance_paise' | 'owner_id'>;
 }
@@ -155,6 +158,14 @@ export async function readBoundedJson<T = Record<string, any>>(
         ),
       };
     }
+  }
+
+  const problem = options.input ? inputProblem(parsed, options.input) : null;
+  if (problem) {
+    return {
+      ok: false,
+      response: NextResponse.json({ success: false, ok: false, code: 'INVALID_INPUT', error: problem }, { status: 400 }),
+    };
   }
 
   if (options.schema) {

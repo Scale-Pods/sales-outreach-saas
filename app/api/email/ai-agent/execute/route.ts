@@ -4,6 +4,7 @@ import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { executePendingAction } from '@/lib/email/ai-ops-agent';
 import { PendingAction, PendingActionSchema } from '@/lib/email/ai-ops-schemas';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,6 +26,8 @@ export async function POST(request: NextRequest) {
 
     const workspace = await getActiveWorkspace(supabase, user, request);
     const body = await request.json();
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const messageId = typeof body.messageId === 'string' ? body.messageId : '';
     const decision = body.decision === 'cancel' ? 'cancel' : 'approve';
     const approveAll = body.approveAll === true;

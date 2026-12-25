@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
     const limited = enforceRateLimit({ namespace: 'scrappers', limit: 10, windowMs: 60_000, request: request });
     if (limited) return limited;
     try {
-        const parsed = await readBoundedJson<Record<string, any>>(request, { allowEmpty: false, maxBytes: 64 * 1024 });
+        const parsed = await readBoundedJson<Record<string, any>>(request, { input: {}, allowEmpty: false, maxBytes: 64 * 1024 });
         if (!parsed.ok) return parsed.response;
         const body = parsed.data;
         

@@ -6,6 +6,7 @@ import { ownCampaign } from "@/lib/whatsapp/campaign-admin";
 import { updateEnrolment } from "@/lib/whatsapp/campaigns";
 import { enrolmentReason } from "@/lib/whatsapp/failures";
 import { leadsWithoutOptIn, sendingRules } from "@/lib/whatsapp/opt-in";
+import { readInput } from '@/lib/validation/input';
 
 /**
  * Failed leads of a WhatsApp campaign, and retrying them.
@@ -62,7 +63,7 @@ export const POST = handle(async (req, ctx) => {
     const s = await requireWhatsAppAccess();
     const { id } = await ctx.params;
     const camp = await ownCampaign(s.workspaceId, id);
-    const parsed = Body.safeParse(await req.json().catch(() => null));
+    const parsed = Body.safeParse(await readInput(req, null));
     if (!parsed.success || (!parsed.data.ids?.length && !parsed.data.category)) throw new HttpError(400, "Pick the failed leads to retry and when.");
     const { ids, category, after_hours } = parsed.data;
     if (category && NEVER_RETRY.has(category)) throw new HttpError(409, "These failures won't go through on a retry.");
