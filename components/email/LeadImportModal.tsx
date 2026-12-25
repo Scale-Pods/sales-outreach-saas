@@ -297,7 +297,7 @@ export function LeadImportModal({
   };
 
   const handleColumnMapChange = (header: string, nextTarget: string) => {
-    const takesSlot = (t?: string) => t === 'custom' || t === 'phone_2' || t === 'phone_3';
+    const takesSlot = (t?: string) => t === 'custom';
     if (takesSlot(nextTarget) && !takesSlot(csvColumnMap[header]) && countCustom(csvColumnMap) >= MAX_CUSTOM_VARIABLES) {
       notify('error', `Maximum of ${MAX_CUSTOM_VARIABLES} custom variables allowed per import.`);
       return;

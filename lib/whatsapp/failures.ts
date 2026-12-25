@@ -133,3 +133,16 @@ export function describeFailure(code: number | null | undefined, rawMessage?: st
 
 /** Suggested waits offered when retrying failed leads by hand. */
 export const RETRY_CHOICES_HOURS = [1, 6, 24, 72, 168] as const;
+
+/** Why an enrolment stopped or waits, in words for the person: Meta's reason, or our own where we stopped it. */
+export function enrolmentReason(r: { failure_code?: number | null; failure_category?: string | null; last_error?: string | null }): Omit<FailureInfo, "code" | "stopLead" | "category"> & { category: string } {
+    const own = String(r.last_error || "").trim();
+    if (r.failure_category === "handoff") return { category: "handoff", reason: own || "Stopped by a person.", guidance: "Lift the handoff on the conversation to send again.", retryAfterHours: null };
+    if (r.failure_category === "missing_field") {
+        const what = own.replace(/^Skipped: /, "");
+        return { category: "missing_field", reason: what ? `Skipped: ${what}` : "Skipped: a value was missing.", guidance: "Add it to the lead, or choose other text for it in the step, then retry.", retryAfterHours: 0 };
+    }
+    const info = describeFailure(r.failure_code ?? null, own || null);
+    if (r.failure_category === "not_on_whatsapp" && /so they were stopped\.$/.test(own)) return { ...info, category: "not_on_whatsapp", reason: own, guidance: "Add another number for this lead, or reach them by email or a call." };
+    return { category: r.failure_category || info.category, reason: info.reason, guidance: info.guidance, retryAfterHours: info.retryAfterHours };
+}

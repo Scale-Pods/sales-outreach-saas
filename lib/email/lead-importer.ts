@@ -2,8 +2,14 @@ import {
   SupportedImportExtension,
   validateSpreadsheetFile,
 } from './file-validator';
-import { readPhone, visibleText } from '@/lib/leads/phone';
+import { readPhone } from '@/lib/leads/phone';
+import { visibleText } from '@/lib/leads/text';
+import { OTHER_PERSON, headerSlug, isFullNameHeader, isPlainNameHeader } from '@/lib/leads/headers';
+import { IMPORT_LIMITS, cutCell, tooManyColumns, tooManyRows, type TableLimits } from '@/lib/leads/limits';
+import { zipProblem } from '@/lib/leads/zip-guard';
 import { splitName } from '@/lib/leads/names';
+
+export { headerSlug, isFullNameHeader };
 
 export const MAX_CUSTOM_VARIABLES = 10;
 
@@ -130,7 +136,8 @@ export function detectTextDelimiter(text: string, preferred?: string): ',' | '\t
  */
 export function parseDelimitedTextToMatrix(
   rawText: string,
-  preferredDelimiter?: ',' | '\t' | ';' | '|'
+  preferredDelimiter?: ',' | '\t' | ';' | '|',
+  limits: TableLimits = IMPORT_LIMITS
 ): { matrix: string[][]; delimiter: string } {
   let cleaned = (rawText || '').replace(/^\uFEFF/, '');
   if (!cleaned.trim()) return { matrix: [], delimiter: ',' };
@@ -143,6 +150,17 @@ export function parseDelimitedTextToMatrix(
   let row: string[] = [];
   let current = '';
   let inQuotes = false;
+  // Ten lines above the limit leave room for a title and the header; the exact check comes later.
+  const take = (cell: string) => {
+    row.push(cutCell(cell.trim()));
+    // empty columns at the end of a line are only the sheet's margin
+    if (row.length > limits.columns && row[row.length - 1] !== '') throw new Error(tooManyColumns(limits.columns));
+    if (row.length > 5_000) throw new Error(tooManyColumns(limits.columns));
+  };
+  const keep = () => {
+    if (row.some((cell) => cell !== '')) records.push(row);
+    if (records.length > limits.rows + 10) throw new Error(tooManyRows(limits.rows));
+  };
 
   for (let i = 0; i < cleaned.length; i++) {
     const ch = cleaned[i];
@@ -156,16 +174,14 @@ export function parseDelimitedTextToMatrix(
         current += ch; // a quote inside an unquoted cell is just text: 5" pipe
       }
     } else if (ch === delimiter && !inQuotes) {
-      row.push(current.trim());
+      take(current);
       current = '';
     } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
       if (ch === '\r' && cleaned[i + 1] === '\n') {
         i++;
       }
-      row.push(current.trim());
-      if (row.some((cell) => cell !== '')) {
-        records.push(row);
-      }
+      take(current);
+      keep();
       row = [];
       current = '';
     } else {
@@ -173,10 +189,8 @@ export function parseDelimitedTextToMatrix(
     }
   }
 
-  row.push(current.trim());
-  if (row.some((cell) => cell !== '')) {
-    records.push(row);
-  }
+  take(current);
+  keep();
 
   return { matrix: records, delimiter };
 }
@@ -263,8 +277,15 @@ export function tableFromMatrix(matrix: string[][]): ParsedTabularData {
 /**
  * Parses CSV/TSV/delimited text into clean headers + data rows.
  */
-export function parseCsvTextToTable(csvText: string): ParsedTabularData {
-  return tableFromMatrix(parseDelimitedTextToMatrix(csvText).matrix);
+export function parseCsvTextToTable(csvText: string, limits: TableLimits = IMPORT_LIMITS): ParsedTabularData {
+  return withinLimits(tableFromMatrix(parseDelimitedTextToMatrix(csvText, undefined, limits).matrix), limits);
+}
+
+/** The table as it is, or an error saying what is too much. */
+function withinLimits(table: ParsedTabularData, limits: TableLimits): ParsedTabularData {
+  if (table.headers.length > limits.columns) throw new Error(tooManyColumns(limits.columns));
+  if (table.rows.length > limits.rows) throw new Error(tooManyRows(limits.rows));
+  return table;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -295,11 +316,12 @@ function sheetCellText(XLSX: any, cell: any, date1904 = false): string {
 /**
  * Parses .xlsx / .xls / .ods ArrayBuffer or Uint8Array via on-demand SheetJS import.
  */
-export async function parseExcelBufferToTable(buffer: ArrayBuffer | Uint8Array): Promise<ParsedTabularData> {
+export async function parseExcelBufferToTable(buffer: ArrayBuffer | Uint8Array, limits: TableLimits = IMPORT_LIMITS): Promise<ParsedTabularData> {
   const XLSX = await import('xlsx');
   let workbook: any;
   try {
-    workbook = XLSX.read(buffer, { type: 'array', cellNF: true });
+    // Only the values are read, and only as many rows as may be used (plus a title and a few blank lines).
+    workbook = XLSX.read(buffer, { type: 'array', cellNF: true, sheetRows: limits.rows + 100, cellFormula: false, cellHTML: false, cellStyles: false, bookVBA: false });
   } catch (err: any) {
     throw new Error(
       `Unsupported or corrupted spreadsheet file: ${err?.message || 'unable to read workbook'}.`
@@ -314,14 +336,37 @@ export async function parseExcelBufferToTable(buffer: ArrayBuffer | Uint8Array):
   const read = (sheetName: string): ParsedTabularData => {
     const sheet = workbook.Sheets[sheetName];
     if (!sheet?.['!ref']) return { headers: [], rows: [] };
-    const range = XLSX.utils.decode_range(sheet['!ref']);
-    const matrix: string[][] = [];
-    for (let r = range.s.r; r <= range.e.r; r++) {
-      const row: string[] = [];
-      for (let c = range.s.c; c <= range.e.c; c++) row.push(sheetCellText(XLSX, sheet[XLSX.utils.encode_cell({ r, c })], date1904));
-      if (row.some((cell) => cell !== '')) matrix.push(row);
+    // Going by the cells that exist, never by the size the sheet claims: one stray cell in the last
+    // corner (or a crafted size) would otherwise mean walking 17 billion empty cells.
+    const byRow = new Map<number, [number, string][]>();
+    let right = -1;
+    let left = Infinity;
+    for (const address of Object.keys(sheet)) {
+      if (address[0] === '!') continue;
+      const text = cutCell(sheetCellText(XLSX, sheet[address], date1904));
+      if (text === '') continue;
+      const { r, c } = XLSX.utils.decode_cell(address);
+      const row = byRow.get(r);
+      if (row) row.push([c, text]);
+      else byRow.set(r, [[c, text]]);
+      if (c > right) right = c;
+      if (c < left) left = c;
     }
-    return { ...tableFromMatrix(matrix), ...(names.length > 1 ? { sheet: sheetName } : {}) };
+    if (byRow.size > limits.rows + 10) throw new Error(tooManyRows(limits.rows));
+    const used = new Set<number>();
+    for (const row of byRow.values()) for (const [c] of row) used.add(c);
+    if (used.size > limits.columns) throw new Error(tooManyColumns(limits.columns));
+    // columns far apart are brought together, so a wide empty gap costs nothing
+    const columns = right - left < 1_000 ? Array.from({ length: right - left + 1 }, (_, k) => left + k) : [...used].sort((a, b) => a - b);
+    const place = new Map(columns.map((c, k) => [c, k]));
+    const matrix = [...byRow.keys()]
+      .sort((a, b) => a - b)
+      .map((r) => {
+        const out: string[] = Array.from({ length: columns.length }, () => '');
+        for (const [c, text] of byRow.get(r)!) out[place.get(c)!] = text;
+        return out;
+      });
+    return { ...withinLimits(tableFromMatrix(matrix), limits), ...(names.length > 1 ? { sheet: sheetName } : {}) };
   };
   // The first sheet with leads in it: people often keep a cover or notes sheet in front.
   let first: ParsedTabularData | null = null;
@@ -340,7 +385,7 @@ export async function parseExcelBufferToTable(buffer: ArrayBuffer | Uint8Array):
 /**
  * Parses JSON lead arrays (`[...]` or `{ leads: [...] }`) into headers + data rows.
  */
-export function parseJsonTextToTable(jsonText: string): ParsedTabularData {
+export function parseJsonTextToTable(jsonText: string, limits: TableLimits = IMPORT_LIMITS): ParsedTabularData {
   let parsed: any;
   try {
     parsed = JSON.parse((jsonText || '').replace(/^\uFEFF/, '').trim());
@@ -369,6 +414,7 @@ export function parseJsonTextToTable(jsonText: string): ParsedTabularData {
     throw new Error('JSON file does not contain valid lead objects.');
   }
 
+  if (objectItems.length > limits.rows) throw new Error(tooManyRows(limits.rows));
   const headerSet = new Set<string>();
   for (const obj of objectItems) {
     for (const k of Object.keys(obj)) {
@@ -376,6 +422,7 @@ export function parseJsonTextToTable(jsonText: string): ParsedTabularData {
         headerSet.add(String(k).trim());
       }
     }
+    if (headerSet.size > limits.columns) throw new Error(tooManyColumns(limits.columns));
   }
 
   const headers = Array.from(headerSet);
@@ -388,8 +435,8 @@ export function parseJsonTextToTable(jsonText: string): ParsedTabularData {
       headers.map((h) => {
         const val = obj[h];
         if (val === null || val === undefined) return '';
-        if (typeof val === 'object') return JSON.stringify(val);
-        return String(val).trim();
+        if (typeof val === 'object') return cutCell(JSON.stringify(val));
+        return cutCell(String(val).trim());
       })
     )
     .filter((r) => r.some((cell) => cell !== ''));
@@ -404,7 +451,9 @@ export async function parseLeadImportFile(input: {
   buffer: ArrayBuffer | Uint8Array;
   filename: string;
   mimeType?: string;
+  limits?: TableLimits;
 }): Promise<ParsedLeadImportResult> {
+  const limits = input.limits ?? IMPORT_LIMITS;
   const bytes = input.buffer instanceof Uint8Array ? input.buffer : new Uint8Array(input.buffer);
   const validation = validateSpreadsheetFile(bytes, input.filename, input.mimeType);
 
@@ -417,27 +466,30 @@ export async function parseLeadImportFile(input: {
   let delimiter: string | undefined;
 
   if (format === 'xlsx' || format === 'ods') {
-    table = await parseExcelBufferToTable(bytes);
+    const problem = await zipProblem(bytes);
+    if (problem) throw new Error(problem);
+    table = await parseExcelBufferToTable(bytes, limits);
   } else if (format === 'xls') {
     if (validation.decodedText) {
-      const parsed = parseDelimitedTextToMatrix(validation.decodedText, '\t');
+      const parsed = parseDelimitedTextToMatrix(validation.decodedText, '\t', limits);
       table = tableFromMatrix(parsed.matrix);
       delimiter = parsed.delimiter;
     } else {
-      table = await parseExcelBufferToTable(bytes);
+      table = await parseExcelBufferToTable(bytes, limits);
     }
   } else if (format === 'json') {
-    table = parseJsonTextToTable(validation.decodedText || '');
+    table = parseJsonTextToTable(validation.decodedText || '', limits);
   } else if (format === 'tsv') {
-    const parsed = parseDelimitedTextToMatrix(validation.decodedText || '', '\t');
+    const parsed = parseDelimitedTextToMatrix(validation.decodedText || '', '\t', limits);
     table = tableFromMatrix(parsed.matrix);
     delimiter = parsed.delimiter;
   } else {
-    const parsed = parseDelimitedTextToMatrix(validation.decodedText || '');
+    const parsed = parseDelimitedTextToMatrix(validation.decodedText || '', undefined, limits);
     table = tableFromMatrix(parsed.matrix);
     delimiter = parsed.delimiter;
   }
 
+  withinLimits(table, limits);
   if (table.headers.length === 0 || table.rows.length === 0) {
     throw new Error(
       `The uploaded .${format} file contains ${
@@ -481,23 +533,9 @@ function isExcludedHeader(slug: string): boolean {
 /** Every field a header can be matched to. */
 const ALL_FIELDS: readonly StandardLeadField[] = STANDARD_LEAD_FIELDS;
 
-/** "Mobile No. (with country code)" → "mobile_no", "E-mail ID" → "email_id". */
-export function headerSlug(header: string): string {
-  const slug = visibleText(header)
-    .replace(/\([^)]*\)/g, ' ')
-    .replace(/([a-z])([A-Z])/g, '$1_$2')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  return slug.replace(/(^|_)e_mail(?=_|$)/g, '$1email').replace(/(^|_)whats_app(?=_|$)/g, '$1whatsapp');
-}
-
 const PHONE_WORD = /(?:^|_)(phone|mobile|mob|tel|telephone|cell|cellphone|whatsapp|msisdn|ph|wa_number|wa_no)(?=_|\d|$)/;
 /** Columns about a phone number that aren't the number: "phone type", "whatsapp opt in", "phone country code". */
 const ABOUT_PHONE = /(?:^|_)(type|carrier|opt|optin|consent|country|code|isd|std|ext|extension|time|link|url|group|status|verified|valid|name|message|template)(?=_|$)/;
-
-/** Someone else's number: a message meant for the lead must not go to their family or a referrer. */
-const OTHER_PERSON = /(?:^|_)(wife|husband|spouse|father|mother|parents?|emergency|referr?ed|referr?al|referr?er|reference|manager|assistant|guardian|nominee)(?:_?s)?(?=_|$)/;
 
 /** A column with the lead's phone number, going by its header. */
 export function isPhoneHeader(header: string): boolean {
@@ -510,11 +548,6 @@ export function isPhoneHeader(header: string): boolean {
 /** A column with only the country code of the number next to it: "Country Code", "ISD code", "+91". */
 export function isDialCodeHeader(header: string): boolean {
   return /^(?:(?:phone|mobile|tel|whatsapp|contact)_)?(?:country_code|countrycode|isd|isd_code|dial_code|dialing_code|dialling_code|calling_code|cc)$/.test(headerSlug(header));
-}
-
-/** A column holding whole names: "Name", "Full name", "Customer name", "Contact person". */
-export function isFullNameHeader(header: string): boolean {
-  return /^(?:name|full_?name|(?:contact|customer|client|lead|person|prospect|candidate|student|patient|guest|member|user|owner|founder|decision_maker|poc)(?:_person)?(?:_full)?_name|contact_person|poc|name_of_(?:the_)?(?:person|customer|client|lead|contact))$/.test(headerSlug(header));
 }
 
 function scoreHeaderForField(header: string, field: StandardLeadField): number {
@@ -577,7 +610,7 @@ function scoreHeaderForField(header: string, field: StandardLeadField): number {
   if (field === 'first_name') {
     if (slug === 'first_name' || slug === 'firstname') return 100;
     if (slug === 'fname' || slug === 'given_name') return 90;
-    if (isFullNameHeader(header)) return 55;
+    if (isFullNameHeader(header)) return slug === 'name' || slug === 'full_name' ? 60 : isPlainNameHeader(header) ? 55 : 45;
     return 0;
   }
 

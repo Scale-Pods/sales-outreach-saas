@@ -11,10 +11,14 @@
  * which already sets those enrolments to replied or unsubscribed.
  */
 import { isAiParam, resolveParamValue } from "./variables";
+import { deadNumbers, noNumberLeft } from "./dead-numbers";
 import { nextPhoneToTry, orderedLeadPhones, shouldTryNextPhone, type AlternatePhone } from "./multi-phone";
 import { stepValuesForLead } from "./ai-variables";
 import { loadAiSetup } from "./ai-reply";
 import { applyCampaignAi, loadCampaignAi } from "./campaign-ai";
+import { loadCampaignSchedule } from "./campaign-schedule";
+import { leadClock } from "./lead-hours";
+import type { CampaignSchedule } from "./country-hours";
 import { db, eq } from "@/lib/supabase/admin";
 import { sendWhatsApp } from "./send";
 import { defaultOf, type WhatsAppConnectionRow } from "./connections";
@@ -175,7 +179,16 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
 
     for (const campaign of campaigns) {
         if (Date.now() > deadline || budget <= 0) break;
-        if (!inSendWindow(campaign)) {
+        let schedule: CampaignSchedule;
+        try {
+            schedule = await loadCampaignSchedule(campaign.workspace_id, campaign.id);
+        } catch (e: any) {
+            // without its hours nothing goes out: the next run tries again
+            console.error("[whatsapp] campaign hours:", e?.message);
+            result.skipped.push(`${campaign.id}:hours_unavailable`);
+            continue;
+        }
+        if (!schedule.lead_time && !inSendWindow(campaign)) {
             result.skipped.push(`${campaign.id}:outside_window`);
             continue;
         }
@@ -197,20 +210,19 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
         );
         if (!steps.length) continue;
 
-        const nowIso = new Date().toISOString();
-        const due = await db.get<{ id: string; lead_id: string; status: string; current_step_order: number; retry_count?: number | null; tried_phones?: string[] | null }[]>(
-            `campaign_leads?campaign_id=${eq(campaign.id)}&status=in.(pending,sent)&next_send_at=lte.${encodeURIComponent(nowIso)}&select=*&order=next_send_at.asc&limit=${Math.min(100, budget, left)}`,
-        );
+        const { due, leads, waiting } = await dueNow(campaign, schedule, Math.min(100, budget, left), deadline);
         if (!due.length) {
-            if (await finishIfDone(campaign.id)) result.completed++;
+            if (waiting) result.skipped.push(`${campaign.id}:outside_local_hours`);
+            else if (await finishIfDone(campaign.id)) result.completed++;
             continue;
         }
-
-        const leadIds = [...new Set(due.map((d) => d.lead_id))];
-        const leads = await db.get<LeadRow[]>(
-            `leads?id=in.(${leadIds.map(encodeURIComponent).join(",")})&select=*`,
-        );
         const leadById = new Map(leads.map((l) => [l.id, l]));
+        // numbers a send has already shown aren't on WhatsApp, the second and third ones too
+        const dead = await deadNumbers(campaign.workspace_id, leads.flatMap((l) => orderedLeadPhones(l))).catch((e) => {
+            // the failure of the send itself still moves on to the next number
+            console.error("[whatsapp] known numbers:", e?.message);
+            return new Set<string>();
+        });
         const holds = await activeHolds(campaign.workspace_id, leads.flatMap((l) => orderedLeadPhones(l)));
         // AI-written values need the template's text around them
         const needsAi = steps.some((st) => (st.whatsapp_params ?? []).some(isAiParam));
@@ -263,7 +275,15 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
             const triedPhones = Array.isArray(en.tried_phones) ? [...en.tried_phones] : [];
             const firstNumberDead = shouldTryNextPhone(lead.whatsapp_status);
             if (firstNumberDead && !triedPhones.includes(lead.phone_e164)) triedPhones.push(lead.phone_e164);
+            const numbers = orderedLeadPhones(lead);
+            for (const n of numbers) if (dead.has(n) && !triedPhones.includes(n)) triedPhones.push(n);
             const otherNumberLeft = firstNumberDead && nextPhoneToTry(lead, triedPhones) !== null;
+            if (nextPhoneToTry(lead, triedPhones) === null) {
+                // every number is known not to work: stop here, with nothing sent
+                await updateEnrolment(`id=${eq(en.id)}`, { status: "failed", next_send_at: null, failure_code: 131026, failure_category: "not_on_whatsapp", last_error: noNumberLeft(numbers.length), tried_phones: triedPhones, updated_at: now });
+                result.failed++;
+                continue;
+            }
             if (lead.whatsapp_status && lead.whatsapp_status !== "reachable" && !otherNumberLeft) {
                 const info = describeFailure(lead.whatsapp_status === "not_on_whatsapp" ? 131026 : lead.whatsapp_status === "marketing_opt_out" ? 131050 : null, lead.whatsapp_status === "invalid" ? "isn't a valid WhatsApp number" : null);
                 await updateEnrolment(`id=${eq(en.id)}`, { status: "failed", next_send_at: null, failure_code: info.code, failure_category: info.category, last_error: info.reason, updated_at: now });
@@ -304,7 +324,7 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                 bodyParams = [];
                 let skipReason: string | null = null;
                 for (const p of stepParams) {
-                    const resolved = resolveParamValue(p, lead);
+                    const resolved = resolveParamValue(p, lead, stepParams);
                     if (!resolved.ok) {
                         skipReason = resolved.reason;
                         break;
@@ -359,6 +379,7 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                     current_step_order: step.step_order + 1,
                     next_send_at: next ? nextAt(next) : null,
                     delivered_phone: targetPhone,
+                    ...(triedPhones.length ? { tried_phones: triedPhones } : {}),
                     updated_at: now,
                 });
             } else if (res.code === "opted_out") {
@@ -380,17 +401,21 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                 if (info.stopLead && shouldTryNextPhone(info.category)) {
                     const updatedTried = triedPhones.includes(targetPhone) ? triedPhones : [...triedPhones, targetPhone];
                     const nextPhone = nextPhoneToTry(lead, updatedTried);
-                    if (nextPhone) {
-                        await updateEnrolment(claimedRow, {
-                            status: en.status,
-                            next_send_at: now,
-                            tried_phones: updatedTried,
-                            last_error: `${targetPhone}: ${info.reason} Trying next number (${nextPhone}).`,
-                            updated_at: now,
-                        }).catch(() => undefined);
-                        result.retrying = (result.retrying ?? 0) + 1;
+                    dead.add(targetPhone);
+                    if (!nextPhone) {
+                        await updateEnrolment(claimedRow, { ...failurePatch(info, en), last_error: noNumberLeft(numbers.length), tried_phones: updatedTried });
+                        result.failed++;
                         continue;
                     }
+                    await updateEnrolment(claimedRow, {
+                        status: en.status,
+                        next_send_at: now,
+                        tried_phones: updatedTried,
+                        last_error: `${targetPhone} isn't on WhatsApp. Trying ${nextPhone} next.`,
+                        updated_at: now,
+                    });
+                    result.retrying = (result.retrying ?? 0) + 1;
+                    continue;
                 }
                 if (CAMPAIGN_WIDE.has(info.category)) {
                     // a problem with the number, billing or the template would fail every lead the same way:
@@ -409,6 +434,60 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
         leftByNumber.set(numberKey, left);
     }
     return result;
+}
+
+type DueRow = { id: string; lead_id: string; status: string; current_step_order: number; retry_count?: number | null; tried_phones?: string[] | null };
+
+/**
+ * The enrolments to send now, with their leads. On each lead's local time, those whose hours aren't now
+ * get the moment theirs start, so they don't hold up the ones whose hours are, and the page can say when
+ * they go out.
+ */
+async function dueNow(campaign: WhatsAppCampaign, schedule: CampaignSchedule, want: number, deadline: number): Promise<{ due: DueRow[]; leads: LeadRow[]; waiting: number }> {
+    const page = (limit: number) =>
+        db.get<DueRow[]>(`campaign_leads?campaign_id=${eq(campaign.id)}&status=in.(pending,sent)&next_send_at=lte.${encodeURIComponent(new Date().toISOString())}&select=*&order=next_send_at.asc&limit=${limit}`);
+    const leadsOf = async (rows: DueRow[]) => {
+        const ids = [...new Set(rows.map((d) => d.lead_id))];
+        const out: LeadRow[] = [];
+        for (let i = 0; i < ids.length; i += 100) out.push(...(await db.get<LeadRow[]>(`leads?id=in.(${ids.slice(i, i + 100).map(encodeURIComponent).join(",")})&select=*`)));
+        return out;
+    };
+    if (!schedule.lead_time) {
+        const due = await page(want);
+        return { due, leads: due.length ? await leadsOf(due) : [], waiting: 0 };
+    }
+
+    const now = new Date();
+    const clock = leadClock(schedule, campaign, now);
+    let waiting = 0;
+    // each round moves the ones outside their hours out of the way, so the next round sees others
+    for (let round = 0; round < 10; round++) {
+        const rows = await page(500);
+        if (!rows.length) return { due: [], leads: [], waiting };
+        const leads = await leadsOf(rows);
+        const byId = new Map(leads.map((l) => [l.id, l]));
+        const due: DueRow[] = [];
+        const later = new Map<string, string[]>();
+        for (const r of rows) {
+            const lead = byId.get(r.lead_id);
+            const at = lead ? clock(lead) : null;
+            // a lead that is gone is handled by the sender, which says so on the enrolment
+            if (!at || at.now) due.push(r);
+            else {
+                // hours that never come (every day off) are looked at again tomorrow
+                const next = (at.next ?? new Date(now.getTime() + 86_400_000)).toISOString();
+                later.set(next, [...(later.get(next) ?? []), r.id]);
+            }
+        }
+        for (const [next, ids] of later) {
+            for (let i = 0; i < ids.length; i += 100) {
+                await db.update(`campaign_leads?id=in.(${ids.slice(i, i + 100).map(encodeURIComponent).join(",")})&status=in.(pending,sent)`, { next_send_at: next });
+            }
+            waiting += ids.length;
+        }
+        if (due.length || Date.now() > deadline) return { due: due.slice(0, want), leads, waiting };
+    }
+    return { due: [], leads: [], waiting };
 }
 
 /**

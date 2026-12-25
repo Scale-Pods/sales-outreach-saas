@@ -18,6 +18,7 @@ import {
 } from "libphonenumber-js/max";
 import examples from "libphonenumber-js/examples.mobile.json";
 import { normalizeCountry } from "@/lib/email/lead-timezone";
+import { visibleText } from "./text";
 
 export type PhoneRead =
     | {
@@ -113,15 +114,7 @@ function asciiDigits(s: string): string {
         .replace(/[০-৯]/g, (d) => String(d.charCodeAt(0) - 0x09e6));
 }
 
-const INVISIBLE = /[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
-
-/** Invisible marks (added when a number is copied from WhatsApp or a contact card) and odd spaces out. */
-export function visibleText(raw: unknown): string {
-    return String(raw ?? "")
-        .replace(INVISIBLE, "")
-        .replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g, " ")
-        .trim();
-}
+export { visibleText };
 
 function tidyCell(raw: unknown): string {
     return asciiDigits(visibleText(raw))
@@ -251,6 +244,8 @@ const memo = new Map<string, PhoneRead>();
 
 function readCell(raw: unknown, country: unknown): PhoneRead {
     const home = toCountry(country);
+    // room for a few numbers with words around them; anything longer is notes, not a phone number
+    if (typeof raw === "string" && raw.length > 200 && raw.trim().length > 200) return { ok: false, reason: "Not a phone number" };
     let text = tidyCell(raw);
     if (!text) return { ok: false, reason: "Empty" };
 

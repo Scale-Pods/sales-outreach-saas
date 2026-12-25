@@ -16,7 +16,7 @@ function test(name: string, fn: () => void) {
 
 // Item 7: No silent "there" fallback
 test("resolveParamValue never substitutes a hidden 'there' word", () => {
-    const emptyLead = { first_name: "Naveen", last_name: "" };
+    const emptyLead = { first_name: "", last_name: "" };
 
     const unset = resolveParamValue("{{last_name}}", emptyLead);
     assert.equal(unset.ok, false);
@@ -29,8 +29,28 @@ test("resolveParamValue never substitutes a hidden 'there' word", () => {
     const withDefault = resolveParamValue(encodeParamWithEmpty("{{last_name}}", { mode: "default", value: "team" }), emptyLead);
     assert.deepEqual(withDefault, { ok: true, value: "team", usedDefault: true });
 
-    const present = resolveParamValue("{{first_name}}", emptyLead);
+    const present = resolveParamValue("{{first_name}}", { first_name: "Naveen", last_name: "" });
     assert.deepEqual(present, { ok: true, value: "Naveen" });
+});
+
+test("a lead with only one name is greeted by it, never twice in one message", () => {
+    const lead = { first_name: "Naveen", last_name: "" };
+    assert.deepEqual(resolveParamValue("{{last_name}}", lead), { ok: true, value: "Naveen", otherName: true });
+    assert.deepEqual(resolveParamValue("{{first_name}}|skip", { first_name: null, last_name: "Rao" }), { ok: true, value: "Rao", otherName: true });
+    const both = ["{{first_name}}", "{{last_name}}|default:ji"];
+    assert.deepEqual(resolveParamValue(both[1], lead, both), { ok: true, value: "ji", usedDefault: true });
+    // both names asked for, one known: "Hi there Naveen", also where the step says to skip
+    const step = ["{{first_name}}|skip", "{{last_name}}|skip", "{{company}}"];
+    const read = (l: object, s = step) => s.slice(0, 2).map((p) => resolveParamValue(p, l, s)).map((r) => (r.ok ? r.value : r.reason));
+    assert.deepEqual(read(lead), ["there", "Naveen"]);
+    assert.deepEqual(read({ last_name: "Rao" }), ["there", "Rao"]);
+    assert.deepEqual(read({ first_name: "Asha", last_name: "Rao" }), ["Asha", "Rao"]);
+    assert.deepEqual(read(lead, both), ["Naveen", "ji"]);
+    assert.equal(resolveParamValue(step[1], {}, step).ok, false);
+    const cover = checkMissingVariableCoverage([{ step_order: 1, whatsapp_params: step.slice(0, 2) }], [lead]);
+    assert.deepEqual(cover, { warnings: [], blocking: [] });
+    assert.deepEqual(resolveParamValue("{{first_name}}", { custom_variables: { customer_name: "Asha Rao" } }), { ok: true, value: "Asha" });
+    assert.deepEqual(resolveParamValue("{{full_name}}", { custom_fields: { employeeName: "Asha Rao" } }), { ok: true, value: "Asha Rao" });
 });
 
 test("parseParamWithEmpty round-trips default and skip cleanly", () => {
@@ -54,17 +74,17 @@ test("checkMissingVariableCoverage blocks when empty for all leads with no defau
         { first_name: "", last_name: "" },
     ];
     const res = checkMissingVariableCoverage(
-        [{ step_order: 1, whatsapp_params: ["{{first_name}}", "{{last_name}}"] }],
+        [{ step_order: 1, whatsapp_params: ["{{first_name}}", "{{company}}"] }],
         leads,
     );
     assert.equal(res.blocking.length, 1);
-    assert.match(res.blocking[0], /3 of 3 leads have no last name/);
+    assert.match(res.blocking[0], /3 of 3 leads have no company/);
     assert.equal(res.warnings.length, 1);
     assert.match(res.warnings[0], /1 of 3 leads have no first name/);
 
     // With explicit default, no longer blocking
     const resWithDefault = checkMissingVariableCoverage(
-        [{ step_order: 1, whatsapp_params: [encodeParamWithEmpty("{{last_name}}", { mode: "default", value: "friend" })] }],
+        [{ step_order: 1, whatsapp_params: [encodeParamWithEmpty("{{company}}", { mode: "default", value: "your company" })] }],
         leads,
     );
     assert.equal(resWithDefault.blocking.length, 0);

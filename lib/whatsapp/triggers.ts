@@ -10,7 +10,7 @@
  */
 import { INTENT_HINTS } from "@/lib/saas/reply-triggers";
 import type { ReplyTrigger } from "@/lib/saas/channels";
-import { classifyInboundReply, type TriageIntent } from "@/lib/email/reply-classifier";
+import { classifyInboundReply, type InboundTriageResult, type TriageIntent } from "@/lib/email/reply-classifier";
 
 const TRIAGE_TO_TRIGGER: Record<TriageIntent, string | null> = {
     interested: "interested",
@@ -37,7 +37,7 @@ export type TriggerPick = {
     classifierTokens: number;
 };
 
-export async function pickTrigger(text: string, triggers: ReplyTrigger[] | null | undefined, opts: { workspaceId?: string; useClassifier?: boolean } = {}): Promise<TriggerPick> {
+export async function pickTrigger(text: string, triggers: ReplyTrigger[] | null | undefined, opts: { workspaceId?: string; useClassifier?: boolean; /** the message was sorted already: don't ask the model twice */ triage?: InboundTriageResult | null } = {}): Promise<TriggerPick> {
     const lower = String(text || "").toLowerCase();
     const enabled = (triggers ?? []).filter((t) => t?.enabled);
     // "not interested" contains "interested": a decline never counts as interest
@@ -64,7 +64,7 @@ export async function pickTrigger(text: string, triggers: ReplyTrigger[] | null 
     const intentTriggers = enabled.filter((t) => t.intent !== "any" && t.intent !== "keyword");
     if (opts.useClassifier !== false && intentTriggers.length && lower.trim().length >= 2) {
         try {
-            const triage = await classifyInboundReply({ workspaceId: opts.workspaceId, inboundBody: text });
+            const triage = opts.triage ?? await classifyInboundReply({ workspaceId: opts.workspaceId, inboundBody: text });
             const mapped = TRIAGE_TO_TRIGGER[triage.crm_intent];
             if (mapped && triage.confidence >= 0.55) {
                 // the classifier has no pricing intent: a pricing ask comes back as interest or a question

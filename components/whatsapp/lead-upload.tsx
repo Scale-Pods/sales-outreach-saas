@@ -3,8 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, ClipboardPaste, Download, FileSpreadsheet, Link2, Loader2, UploadCloud, X } from "lucide-react";
 import { Badge, Button, Callout, Field, Input, Select, Tabs, Textarea, cx } from "@/components/saas/ui";
-import { MAX_CUSTOM_VARIABLES, parseLeadImportFile } from "@/lib/email/lead-importer";
-import { LEAD_TARGETS, buildLeadRows, customCount, guessMapping, leadsToSave, remap, tableFromPaste, type LeadMapping, type LeadRowStatus, type LeadTarget } from "@/lib/leads/lead-rows";
+import { parseLeadImportFile } from "@/lib/email/lead-importer";
+import { MAX_IMPORT_FILE_BYTES } from "@/lib/email/file-validator";
+import { escapeCsvCell } from "@/lib/email/csv-cell";
+import { LeadMappingEditor } from "@/components/whatsapp/lead-mapping";
+import { buildLeadRows, customColumns, guessMapping, leadsToSave, tableFromPaste, type LeadMapping, type LeadRowStatus } from "@/lib/leads/lead-rows";
+import { MAX_PASTE_CHARS, WHATSAPP_IMPORT_LIMITS, tooManyColumns, tooManyRows } from "@/lib/leads/limits";
 import { countryOfTimezone, countryOptions, guessCountry, prettyPhone } from "@/lib/leads/phone";
 
 /**
@@ -19,6 +23,22 @@ type Filter = "all" | LeadRowStatus;
 
 const ACCEPT = ".csv,.tsv,.txt,.xlsx,.xls,.ods,.json";
 const BATCH = 500;
+const BATCH_BYTES = 2_000_000;
+/** Batches of up to 500 leads, fewer when their custom fields are long, so no request is too big for the server. */
+function batches<T>(leads: T[]): T[][] {
+    const out: T[][] = [[]];
+    let size = 0;
+    for (const lead of leads) {
+        const bytes = JSON.stringify(lead).length * 3;
+        if (out[out.length - 1].length >= BATCH || (size + bytes > BATCH_BYTES && out[out.length - 1].length)) {
+            out.push([]);
+            size = 0;
+        }
+        out[out.length - 1].push(lead);
+        size += bytes;
+    }
+    return out.filter((b) => b.length);
+}
 const COMMON = ["IN", "US", "GB", "AE", "SA", "SG", "AU", "CA"];
 const STATUS: Record<LeadRowStatus, { label: string; tone: "green" | "amber" | "slate" | "red" }> = {
     ready: { label: "Ready", tone: "green" },
@@ -26,6 +46,16 @@ const STATUS: Record<LeadRowStatus, { label: string; tone: "green" | "amber" | "
     duplicate: { label: "Repeated", tone: "slate" },
     unusable: { label: "Can't use", tone: "red" },
 };
+const DETAILS: [key: string, label: string][] = [
+    ["company", "Company"],
+    ["job_title", "Job title"],
+    ["email", "Email"],
+    ["website", "Website"],
+    ["city", "City"],
+    ["state", "State"],
+    ["country", "Country"],
+    ["timezone", "Time zone"],
+];
 /** One batch, waiting its turn when a big file reaches the server's limit of batches a minute. */
 async function saveBatch(leads: unknown[]): Promise<Response> {
     for (let tries = 0; ; tries++) {
@@ -62,12 +92,14 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
     }, []);
 
     const load = (t: Table) => {
-        const first = guessMapping(t.headers, t.rows, { keepExtra: true });
+        if (t.rows.length > WHATSAPP_IMPORT_LIMITS.rows) return setError(tooManyRows(WHATSAPP_IMPORT_LIMITS.rows));
+        if (t.headers.length > WHATSAPP_IMPORT_LIMITS.columns) return setError(tooManyColumns(WHATSAPP_IMPORT_LIMITS.columns));
+        const first = guessMapping(t.headers, t.rows, { whatsapp: true });
         const phoneAt = t.headers.findIndex((h) => first[h] === "phone");
         const home = guessCountry(phoneAt >= 0 ? t.rows.map((r) => r[phoneAt]) : [], countryOfTimezone(timezone) ?? "IN");
         setTable(t);
         setCountry(home);
-        setMap(home === "IN" ? first : guessMapping(t.headers, t.rows, { keepExtra: true, country: home }));
+        setMap(home === "IN" ? first : guessMapping(t.headers, t.rows, { whatsapp: true, country: home }));
         setNames({});
         setFixes({});
         setFilter("all");
@@ -80,10 +112,12 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
 
     const readFile = async (file: File | undefined) => {
         if (!file) return;
+        // before a byte is read: a huge file would fill the browser's memory
+        if (file.size > MAX_IMPORT_FILE_BYTES) return setError(`That file is ${Math.ceil(file.size / 1048576).toLocaleString()} MB, and the limit is ${MAX_IMPORT_FILE_BYTES / 1048576} MB. Split it, or keep only the columns you need.`);
         setReading(true);
         setError(null);
         try {
-            const parsed = await parseLeadImportFile({ buffer: await file.arrayBuffer(), filename: file.name, mimeType: file.type });
+            const parsed = await parseLeadImportFile({ buffer: await file.arrayBuffer(), filename: file.name, mimeType: file.type, limits: WHATSAPP_IMPORT_LIMITS });
             load({ headers: parsed.headers, rows: parsed.rows, name: parsed.sheet ? `${file.name} · ${parsed.sheet}` : file.name });
         } catch (e: any) {
             setError(e?.message || "That file couldn't be read.");
@@ -92,7 +126,13 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
         }
     };
     const readPaste = (text: string) => {
-        const t = tableFromPaste(text);
+        if (text.length > MAX_PASTE_CHARS) return setError("That's too much to paste at once. Save it as a file and upload that.");
+        let t: ReturnType<typeof tableFromPaste>;
+        try {
+            t = tableFromPaste(text, WHATSAPP_IMPORT_LIMITS);
+        } catch (e: any) {
+            return setError(e?.message || "That list couldn't be read.");
+        }
         if (!t.rows.length) return setError("Paste at least one phone number, or a few rows from your sheet.");
         load({ ...t, name: "Pasted list" });
     };
@@ -114,15 +154,19 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
     const result = useMemo(() => (table ? buildLeadRows({ headers: table.headers, rows: table.rows, map, names, country, need: "phone", fixes }) : null), [table, map, names, country, fixes]);
     // a fixed row stays in view while its number is still being typed
     const rows = useMemo(() => (result ? result.rows.filter((r) => filter === "all" || r.status === filter || (filter === "unusable" && r.index in fixes)) : []), [result, filter, fixes]);
-    const used = customCount(map);
+    const custom = useMemo(() => (table ? customColumns(table.headers, map, names) : []), [table, map, names]);
+    const has = (t: string) => Object.values(map).includes(t as LeadMapping[string]);
     const usable = result?.leads.length ?? 0;
-    const hasPhone = Object.values(map).includes("phone") || Object.values(map).includes("phone_2");
+    const hasPhone = has("phone") || has("phone_2") || has("phone_3");
+
+    /** some lead has a second or third number, from its own column or from a cell with two in it */
+    const more = useMemo(() => [result?.rows.some((r) => r.lead.custom_variables?.phone_2) ?? false, result?.rows.some((r) => r.lead.custom_variables?.phone_3) ?? false], [result]);
+    const details = DETAILS.filter(([key]) => has(key));
 
     const downloadUnusable = () => {
         if (!table || !result) return;
-        const cell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
         const lines = [[...table.headers, "Problem"], ...result.rows.filter((r) => r.status === "unusable").map((r) => [...table.rows[r.index], r.note ?? ""])];
-        const url = URL.createObjectURL(new Blob([`\ufeff${lines.map((l) => l.map(cell).join(",")).join("\r\n")}`], { type: "text/csv;charset=utf-8" }));
+        const url = URL.createObjectURL(new Blob([`\ufeff${lines.map((l) => l.map(escapeCsvCell).join(",")).join("\r\n")}`], { type: "text/csv;charset=utf-8" }));
         const a = document.createElement("a");
         a.href = url;
         a.download = "leads-to-fix.csv";
@@ -140,15 +184,17 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
         const leads = leadsToSave(result);
         setSaving({ done: 0, of: usable });
         try {
-            for (let i = 0; i < usable; i += BATCH) {
-                const res = await saveBatch(leads.slice(i, i + BATCH));
+            let done = 0;
+            for (const batch of batches(leads)) {
+                const res = await saveBatch(batch);
                 const j = await res.json().catch(() => ({}));
                 if (!res.ok || !j.success) throw new Error(j.error || `The leads couldn't be saved (HTTP ${res.status}).`);
                 ids.push(...(j.leadIds ?? []));
                 added += j.imported ?? 0;
                 updated += j.duplicates ?? 0;
                 blocked += j.blocked_dnc ?? 0;
-                setSaving({ done: Math.min(usable, i + BATCH), of: usable });
+                done += batch.length;
+                setSaving({ done, of: usable });
             }
             // the columns keep the names the person knows them by
             const labels = Object.fromEntries(Object.entries(result.keys).map(([h, key]) => [key, (names[h] || h).replace(/[<>]/g, "").trim().slice(0, 40)]).filter(([key, label]) => label && label !== key));
@@ -195,7 +241,7 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
                             {reading ? <Loader2 size={18} className="animate-spin" /> : <UploadCloud size={18} />}
                         </span>
                         <span className="block text-[13.5px] font-semibold text-fg">{reading ? "Reading your file…" : over ? "Drop it here" : "Drop your sheet here, or click to choose"}</span>
-                        <span className="mt-1 block text-[12px] text-fg-3">Excel, CSV, ODS or JSON up to 15 MB. Any column names, any phone format.</span>
+                        <span className="mt-1 block text-[12px] text-fg-3">Excel, CSV, TSV, ODS or JSON, up to 15 MB and 10,000 rows. Any column names, any phone format.</span>
                     </button>
                 )}
                 <input ref={fileInput} type="file" accept={ACCEPT} className="hidden" onChange={(e) => (void readFile(e.target.files?.[0]), (e.target.value = ""))} />
@@ -254,32 +300,9 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
 
             {/* columns */}
             <div>
-                <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-                    <p className="text-[13px] font-semibold text-fg">What each column is</p>
-                    <p className={cx("text-[12px]", used >= MAX_CUSTOM_VARIABLES ? "text-warning" : "text-fg-3")}>
-                        {used} of {MAX_CUSTOM_VARIABLES} custom columns
-                    </p>
-                </div>
-                <div className="max-h-[340px] divide-y overflow-y-auto rounded-xl border" style={{ borderColor: "var(--line)" }}>
-                    {table.headers.map((h, i) => {
-                        const target = map[h] ?? "skip";
-                        const samples = [...new Set(table.rows.map((r) => r[i]).filter(Boolean))].slice(0, 3);
-                        const takesSlot = (t: LeadTarget) => ["custom", "phone_2", "phone_3"].includes(t);
-                        const full = used >= MAX_CUSTOM_VARIABLES && !takesSlot(target);
-                        return (
-                            <div key={h} className={cx("grid gap-2 px-3 py-2.5 transition-opacity sm:grid-cols-[minmax(0,1fr)_200px] sm:items-center", target === "skip" && "opacity-60")} style={{ borderColor: "var(--line)" }}>
-                                <div className="min-w-0">
-                                    <p className="truncate text-[13px] font-medium text-fg">{h}</p>
-                                    <p className="truncate text-[12px] text-fg-3">{samples.length ? samples.join(" · ") : "Empty"}</p>
-                                </div>
-                                <div className="space-y-1.5">
-                                    <Select value={target} disabled={!!saving} onChange={(e) => setMap((m) => remap(m, h, e.target.value as LeadTarget))} options={LEAD_TARGETS.filter((t) => !full || !takesSlot(t.value))} aria-label={`What ${h} is`} />
-                                    {target === "custom" && <Input value={names[h] ?? ""} maxLength={40} placeholder={`Name: ${h}`} disabled={!!saving} onChange={(e) => setNames((n) => ({ ...n, [h]: e.target.value }))} aria-label={`Name for ${h}`} />}
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
+                <p className="text-[14px] font-semibold text-fg">1. Check what goes where</p>
+                <p className="mb-3 text-[12.5px] text-fg-3">Only a WhatsApp number is needed, everything else is optional. Nothing is saved until you add the leads.</p>
+                <LeadMappingEditor headers={table.headers} rows={table.rows} map={map} names={names} disabled={!!saving} onChange={(m, n) => (setMap(m), setNames(n))} />
             </div>
 
             {/* numbers */}
@@ -288,9 +311,13 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
             </Field>
 
             {!hasPhone ? (
-                <Callout tone="amber" title="Which column has the phone numbers?">Set one column to Phone above. WhatsApp needs a number for every lead.</Callout>
+                <Callout tone="amber" title="Which column has the phone numbers?">Pick it for WhatsApp number 1 above. Every lead needs a number.</Callout>
             ) : (
                 <div className="space-y-3">
+                    <div>
+                        <p className="text-[14px] font-semibold text-fg">2. Check your leads</p>
+                        <p className="text-[12.5px] text-fg-3">Each row as it will be saved.</p>
+                    </div>
                     <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show rows">
                         {tiles
                             .filter((t) => t.key === "all" || t.n > 0)
@@ -306,38 +333,52 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
                         )}
                     </div>
                     <div className="max-h-[380px] overflow-auto rounded-xl border" style={{ borderColor: "var(--line)" }}>
-                        <table className="w-full min-w-[560px] text-left text-[12.5px]">
+                        <table className="w-full min-w-[640px] text-left text-[12.5px]">
                             <thead className="sticky top-0 z-[1]" style={{ background: "rgb(var(--surface))" }}>
-                                <tr className="text-[11.5px] text-fg-3">
-                                    <th className="px-3 py-2 font-medium">Row</th>
-                                    <th className="px-3 py-2 font-medium">Name</th>
-                                    <th className="px-3 py-2 font-medium">In your data</th>
-                                    <th className="px-3 py-2 font-medium">WhatsApp number</th>
-                                    <th className="px-3 py-2 font-medium">Status</th>
+                                <tr className="whitespace-nowrap text-[11.5px] text-fg-3">
+                                    {["Row", "Name", "WhatsApp number 1", ...(more[0] ? ["Number 2"] : []), ...(more[1] ? ["Number 3"] : []), ...details.map(([, label]) => label), ...custom.map((h) => names[h]?.trim() || h), "Status"].map((h, i) => (
+                                        <th key={`${h}-${i}`} className="max-w-[180px] truncate px-3 py-2 font-medium">
+                                            {h}
+                                        </th>
+                                    ))}
                                 </tr>
                             </thead>
                             <tbody>
-                                {rows.slice(0, shown).map((r) => (
-                                    <tr key={r.index} className="border-t align-top" style={{ borderColor: "var(--line)" }}>
-                                        <td className="px-3 py-2 tabular-nums text-fg-3">{r.index + 1}</td>
-                                        <td className="max-w-[160px] truncate px-3 py-2 text-fg">{[r.lead.first_name, r.lead.last_name].filter(Boolean).join(" ") || <span className="text-fg-3">No name</span>}</td>
-                                        <td className="px-3 py-2">
-                                            {r.status === "unusable" || r.index in fixes ? (
-                                                <Input className="!h-8 !w-[170px] !text-[12.5px]" value={fixes[r.index] ?? r.rawPhone} placeholder="Type the number" disabled={!!saving} onChange={(e) => setFixes((f) => ({ ...f, [r.index]: e.target.value }))} aria-label={`Fix the number in row ${r.index + 1}`} />
-                                            ) : (
-                                                <span className="break-all text-fg-3">{r.rawPhone || "Empty"}</span>
-                                            )}
-                                        </td>
-                                        <td className="whitespace-nowrap px-3 py-2 tabular-nums text-fg">{r.lead.phone ? prettyPhone(r.lead.phone) : r.phone?.ok ? prettyPhone(r.phone.e164) : <span className="text-fg-3">None</span>}</td>
-                                        <td className="px-3 py-2">
-                                            <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>
-                                            {r.note && <p className="mt-1 max-w-[240px] text-[11.5px] text-fg-3">{r.note}</p>}
-                                        </td>
-                                    </tr>
-                                ))}
+                                {rows.slice(0, shown).map((r) => {
+                                    const vars = r.lead.custom_variables ?? {};
+                                    return (
+                                        <tr key={r.index} className="border-t align-top" style={{ borderColor: "var(--line)" }}>
+                                            <td className="px-3 py-2 tabular-nums text-fg-3">{r.index + 1}</td>
+                                            <td className="max-w-[160px] truncate px-3 py-2 text-fg">{[r.lead.first_name, r.lead.last_name].filter(Boolean).join(" ") || <span className="text-fg-3">No name</span>}</td>
+                                            <td className="px-3 py-2">
+                                                {r.status === "unusable" || r.index in fixes ? (
+                                                    <Input className="!h-8 !w-[170px] !text-[12.5px]" value={fixes[r.index] ?? r.rawPhone} maxLength={60} placeholder="Type the number" disabled={!!saving} onChange={(e) => setFixes((f) => ({ ...f, [r.index]: e.target.value }))} aria-label={`Fix the number in row ${r.index + 1}`} />
+                                                ) : null}
+                                                <span className="block whitespace-nowrap tabular-nums text-fg">{r.lead.phone ? prettyPhone(r.lead.phone) : r.phone?.ok ? prettyPhone(r.phone.e164) : ""}</span>
+                                                {r.rawPhone && r.lead.phone && r.rawPhone.replace(/[^\d+]/g, "") !== r.lead.phone && !(r.index in fixes) && <span className="block max-w-[180px] truncate text-[11px] text-fg-3">from {r.rawPhone}</span>}
+                                            </td>
+                                            {more[0] && <td className="whitespace-nowrap px-3 py-2 tabular-nums text-fg-2">{vars.phone_2 ? prettyPhone(vars.phone_2) : ""}</td>}
+                                            {more[1] && <td className="whitespace-nowrap px-3 py-2 tabular-nums text-fg-2">{vars.phone_3 ? prettyPhone(vars.phone_3) : ""}</td>}
+                                            {details.map(([key]) => (
+                                                <td key={key} className="max-w-[160px] truncate px-3 py-2 text-fg-2">
+                                                    {String(r.lead[key] ?? "")}
+                                                </td>
+                                            ))}
+                                            {custom.map((h) => (
+                                                <td key={h} className="max-w-[180px] truncate px-3 py-2 text-fg-2" title={vars[result.keys[h]]}>
+                                                    {vars[result.keys[h]] ?? ""}
+                                                </td>
+                                            ))}
+                                            <td className="px-3 py-2">
+                                                <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>
+                                                {r.note && <p className="mt-1 min-w-[160px] max-w-[240px] text-[11.5px] text-fg-3">{r.note}</p>}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
                                 {rows.length === 0 && (
                                     <tr>
-                                        <td colSpan={5} className="px-3 py-6 text-center text-fg-3">
+                                        <td colSpan={20} className="px-3 py-6 text-center text-fg-3">
                                             Nothing here.
                                         </td>
                                     </tr>

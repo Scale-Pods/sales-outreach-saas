@@ -6,6 +6,7 @@ import { Eye, Info, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Send, Trash
 import { toast as sonnerToast } from "sonner";
 import { CampaignEditor } from "@/components/whatsapp/campaign-editor";
 import type { CampaignAi } from "@/lib/whatsapp/campaign-ai";
+import { LEAD_TIME, type CampaignSchedule } from "@/lib/whatsapp/country-hours";
 import { CampaignViewModal } from "@/components/whatsapp/campaign-view";
 import type { RawMetaComponent } from "@/lib/whatsapp/template-components";
 import { Badge, Button, Callout, Card, EmptyState, Field, Modal, Page, PageHeader, Select, fmtDate, toast } from "@/components/saas/ui";
@@ -32,6 +33,7 @@ type Campaign = {
     created_at: string;
     problem: { last_error: string | null; failure_category: string } | null;
     ai?: CampaignAi;
+    schedule?: CampaignSchedule;
     steps: { step_order: number; delay_days: number; delay_hours: number; whatsapp_template: string; whatsapp_language: string; whatsapp_params: string[] }[];
     counts: Counts;
 };
@@ -50,6 +52,7 @@ type Draft = {
     connection_id?: string | null;
     steps: Step[];
     ai?: CampaignAi;
+    schedule?: CampaignSchedule;
     /** true when editing a paused campaign that already has enrolled leads (Item 6) */
     hasProgress?: boolean;
     pausedForEdit?: boolean;
@@ -70,6 +73,7 @@ const blank = (): Draft => ({
     send_window_start: "10:00",
     send_window_end: "19:00",
     stop_on_reply: true,
+    schedule: LEAD_TIME,
     steps: [newStep(true)],
 });
 const STATUS_TONE: Record<string, any> = { draft: "slate", active: "green", paused: "amber", completed: "blue" };
@@ -149,6 +153,7 @@ export function WhatsAppCampaigns() {
             ...(c.whatsapp_connection_id !== undefined ? { connection_id: c.whatsapp_connection_id } : {}),
             steps: c.steps.map((s) => ({ template: s.whatsapp_template, language: s.whatsapp_language || "en", params: s.whatsapp_params || [], delay_days: s.delay_days, delay_hours: s.delay_hours })),
             ai: c.ai,
+            schedule: c.schedule,
             status: c.status,
             hasProgress: c.counts.total > 0,
             pausedForEdit,
@@ -239,7 +244,7 @@ export function WhatsAppCampaigns() {
                                         </Badge>
                                     </div>
                                     <p className="mt-0.5 text-[12px] text-fg-3">
-                                        {c.steps.length} step{c.steps.length === 1 ? "" : "s"} · {c.send_days.map((d) => d[0].toUpperCase() + d.slice(1)).join(", ")} · {c.send_window_start}–{c.send_window_end} {c.timezone} · created {fmtDate(c.created_at)}
+                                        {c.steps.length} step{c.steps.length === 1 ? "" : "s"} · {c.send_days.map((d) => d[0].toUpperCase() + d.slice(1)).join(", ")} · {c.send_window_start}–{c.send_window_end} {c.schedule?.lead_time ? "in each lead's local time" : c.timezone} · created {fmtDate(c.created_at)}
                                     </p>
                                     <p className="mt-1 text-[12px] text-fg-3">{c.steps.map((s, i) => `${i ? ` → +${s.delay_days}d${s.delay_hours ? ` ${s.delay_hours}h` : ""} ` : ""}${s.whatsapp_template}`).join("")}</p>
                                 </div>

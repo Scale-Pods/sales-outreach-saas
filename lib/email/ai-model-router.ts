@@ -337,6 +337,8 @@ async function callAnthropicOnce(params: {
   model: AiModelUsed;
   messages: RoutedChatMessage[];
   tools: RoutedToolDefinition[];
+  /** the longest answer allowed; left out, the usual generous limit */
+  maxTokens?: number;
   signal?: AbortSignal;
 }): Promise<RoutedTurnResult> {
   const { system, messages } = toAnthropicPayload(params.messages);
@@ -344,7 +346,7 @@ async function callAnthropicOnce(params: {
 
   const body: Record<string, any> = {
     model: params.model,
-    max_tokens: 4096,
+    max_tokens: params.maxTokens ?? 4096,
     system,
     messages,
   };
@@ -415,6 +417,8 @@ async function callOpenAiOnce(params: {
   isComplex: boolean;
   messages: RoutedChatMessage[];
   tools: RoutedToolDefinition[];
+  /** the longest answer allowed; left out, the usual generous limit */
+  maxTokens?: number;
   signal?: AbortSignal;
 }): Promise<RoutedTurnResult> {
   const openAiMsgs = toOpenAiMessages(params.messages);
@@ -440,10 +444,10 @@ async function callOpenAiOnce(params: {
     };
     if (isGpt6) {
       payload.reasoning_effort = 'none';
-      payload.max_completion_tokens = 8192;
+      payload.max_completion_tokens = params.maxTokens ?? 8192;
     } else {
       payload.temperature = 0.2;
-      payload.max_tokens = 8192;
+      payload.max_tokens = params.maxTokens ?? 8192;
     }
 
     const res = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -536,6 +540,8 @@ async function routeAgentTurn(params: {
   selection: ModelSelectionDecision;
   messages: RoutedChatMessage[];
   tools: RoutedToolDefinition[];
+  /** the longest answer allowed; left out, the usual generous limit */
+  maxTokens?: number;
   signal?: AbortSignal;
 }): Promise<RoutedTurnResult> {
   const anthropicKey = process.env.ANTHROPIC_API_KEY?.trim() || '';
@@ -552,6 +558,7 @@ async function routeAgentTurn(params: {
         isComplex: params.selection.isComplex,
         messages: params.messages,
         tools: params.tools,
+        maxTokens: params.maxTokens,
         signal: params.signal,
       });
       return {
@@ -567,6 +574,7 @@ async function routeAgentTurn(params: {
         model: params.selection.model,
         messages: params.messages,
         tools: params.tools,
+        maxTokens: params.maxTokens,
         signal: params.signal,
       });
     } catch (err: any) {
@@ -596,6 +604,7 @@ async function routeAgentTurn(params: {
         isComplex: params.selection.isComplex,
         messages: params.messages,
         tools: params.tools,
+        maxTokens: params.maxTokens,
         signal: params.signal,
       });
       return {
@@ -616,6 +625,7 @@ async function routeAgentTurn(params: {
       model: 'claude-haiku-5-5',
       messages: params.messages,
       tools: params.tools,
+      maxTokens: params.maxTokens,
       signal: params.signal,
     });
     return {
@@ -632,6 +642,7 @@ async function routeAgentTurn(params: {
       isComplex: params.selection.isComplex,
       messages: params.messages,
       tools: params.tools,
+      maxTokens: params.maxTokens,
       signal: params.signal,
     });
   } catch (err: any) {
@@ -644,6 +655,7 @@ async function routeAgentTurn(params: {
       model: 'claude-haiku-5-5',
       messages: params.messages,
       tools: params.tools,
+      maxTokens: params.maxTokens,
       signal: params.signal,
     });
     return {

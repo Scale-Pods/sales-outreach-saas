@@ -4,11 +4,14 @@ import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { enrolLeads, ownCampaign } from "@/lib/whatsapp/campaign-admin";
-import { describeFailure } from "@/lib/whatsapp/failures";
+import { deadNumbers, numberStates } from "@/lib/whatsapp/dead-numbers";
+import { enrolmentReason } from "@/lib/whatsapp/failures";
+import { orderedLeadPhones } from "@/lib/whatsapp/multi-phone";
 
 /**
- * GET  ?status=all|pending|queued|sent|replied|unsubscribed|failed&limit=50&offset=0
- *      → paged enrolled leads for the campaign View drawer, with plain-word failure reasons.
+ * GET  ?status=all|pending|queued|sent|replied|unsubscribed|failed|not_on_whatsapp&limit=50&offset=0
+ *      → paged enrolled leads for the campaign View drawer, with plain-word failure
+ *      reasons and what is known about each of the lead's numbers.
  * POST { all: true } | { list_id } | { lead_ids[] } → adds leads with a WhatsApp number to the campaign.
  * Opted-out numbers, leads without a number and leads already in it are skipped and counted.
  */
@@ -26,7 +29,7 @@ export const GET = handle(async (req, ctx) => {
     const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 50));
     const offset = Math.max(0, Math.floor(Number(url.searchParams.get("offset")) || 0));
 
-    const statusFilter = ALLOWED_STATUSES.has(statusParam) ? `&status=eq.${statusParam}` : "";
+    const statusFilter = statusParam === "not_on_whatsapp" ? "&status=eq.failed&failure_category=in.(not_on_whatsapp,invalid)" : ALLOWED_STATUSES.has(statusParam) ? `&status=eq.${statusParam}` : "";
     const [rows, total] = await Promise.all([
         db.get<any[]>(
             `campaign_leads?campaign_id=${eq(id)}${statusFilter}&select=*&order=updated_at.desc&limit=${limit}&offset=${offset}`,
@@ -37,25 +40,18 @@ export const GET = handle(async (req, ctx) => {
     const leadIds = [...new Set(rows.map((r) => r.lead_id).filter(Boolean))];
     const leads = leadIds.length
         ? await db.get<any[]>(
-              `leads?id=in.(${leadIds.map(encodeURIComponent).join(",")})&select=id,first_name,last_name,company,phone_e164,email`,
+              `leads?id=in.(${leadIds.map(encodeURIComponent).join(",")})&select=*`,
           )
         : [];
     const byId = new Map(leads.map((l) => [l.id, l]));
 
+    const dead = await deadNumbers(s.workspaceId, leads.flatMap((l) => orderedLeadPhones(l))).catch(() => new Set<string>());
+
     const items = rows.map((r) => {
         const lead = byId.get(r.lead_id);
-        let errorReason: string | null = null;
-        let errorGuidance: string | null = null;
-        if (r.last_error || r.failure_code) {
-            if (r.failure_category === "handoff") {
-                errorReason = r.last_error || "Stopped by a person.";
-                errorGuidance = "Lift the handoff on the conversation to send again.";
-            } else {
-                const info = describeFailure(r.failure_code ?? null, r.last_error);
-                errorReason = info.reason;
-                errorGuidance = info.guidance;
-            }
-        }
+        const why = r.last_error || r.failure_code ? enrolmentReason(r) : null;
+        // a lead still being worked on has a note, not a failure
+        const open = ["pending", "queued", "sent"].includes(r.status);
         return {
             id: r.id,
             lead_id: r.lead_id,
@@ -69,8 +65,9 @@ export const GET = handle(async (req, ctx) => {
             sent_at: r.sent_at ?? null,
             updated_at: r.updated_at ?? null,
             failure_category: r.failure_category ?? null,
-            error_reason: errorReason,
-            error_guidance: errorGuidance,
+            error_reason: open && r.last_error ? r.last_error : (why?.reason ?? null),
+            error_guidance: open && !r.failure_code ? null : (why?.guidance ?? null),
+            numbers: lead ? numberStates(lead, dead, r) : [],
         };
     });
 

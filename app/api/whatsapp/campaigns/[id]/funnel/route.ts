@@ -12,11 +12,15 @@ export const GET = handle(async (_req, ctx) => {
     const { id } = await ctx.params;
     await ownCampaign(s.workspaceId, id);
 
-    const rows = await db
-        .get<FunnelMessageRow[]>(
-            `channel_messages?workspace_id=${eq(s.workspaceId)}&channel=eq.whatsapp&campaign_id=${eq(id)}&select=direction,status,error,meta&limit=10000`,
-        )
-        .catch(() => [] as FunnelMessageRow[]);
+    // PostgREST answers at most 1,000 rows at a time
+    const rows: FunnelMessageRow[] = [];
+    for (let offset = 0; offset < 50_000; offset += 1000) {
+        const page = await db
+            .get<FunnelMessageRow[]>(`channel_messages?workspace_id=${eq(s.workspaceId)}&channel=eq.whatsapp&campaign_id=${eq(id)}&select=direction,status,error,meta,contact&order=id.asc&limit=1000&offset=${offset}`)
+            .catch(() => [] as FunnelMessageRow[]);
+        rows.push(...page);
+        if (page.length < 1000) break;
+    }
 
     return { funnel: computeDeliveryFunnel(rows) };
 });

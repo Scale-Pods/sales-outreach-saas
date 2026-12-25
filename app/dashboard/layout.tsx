@@ -80,6 +80,7 @@ const GROUPS: NavGroup[] = [
             { title: "Overview", href: "/dashboard/whatsapp", icon: LayoutDashboard },
             { title: "Conversations", href: "/dashboard/whatsapp/messages", icon: MessageSquare },
             { title: "Campaigns", href: "/dashboard/whatsapp/campaigns", icon: Send },
+            { title: "Analytics", href: "/dashboard/whatsapp/analytics", icon: BarChart2 },
             { title: "Settings", href: "/dashboard/whatsapp/settings", icon: Settings2 },
         ],
     },

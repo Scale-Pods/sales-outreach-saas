@@ -688,7 +688,8 @@ Return ONLY valid JSON with:
       const isUnsub =
         crmIntent === 'unsubscribe' ||
         /\b(unsubscribe|remove\s+me|take\s+me\s+off|stop\s+emailing|opt\s*out|do\s+not\s+contact)\b/i.test(
-          removeListFooterText(inputText)
+          // their own words only: our message before it may say how to opt out
+          removeListFooterText(extractProspectText(inputText))
         );
       if (isUnsub) crmIntent = 'unsubscribe';
       else if (isAutoProb >= 0.75 && crmIntent === 'lead') crmIntent = 'out_of_office';

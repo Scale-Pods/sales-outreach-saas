@@ -6,10 +6,30 @@ import { splitName, tidyName } from "../lib/leads/names";
 import { buildLeadRows, cellValue, cleanEmail, customCount, customKeys, guessMapping, leadsToSave, remap, tableFromPaste } from "../lib/leads/lead-rows";
 import { detectPhoneSlot, parseCsvTextToTable, parseLeadImportFile } from "../lib/email/lead-importer";
 
+/** What a person gets who adds every filled column that is left as a custom field, until there is no room. */
+const withExtras = (headers: string[], rows: string[][]) => {
+    const map = guessMapping(headers, rows, { whatsapp: true });
+    for (const [i, h] of headers.entries()) if (map[h] === "skip" && customCount(map) < 10 && rows.some((r) => cellValue(r[i]))) map[h] = "custom";
+    return map;
+};
 let pass = 0;
 let fail = 0;
 const ok = (c: unknown, name: string) => (c ? pass++ : (fail++, console.log("FAIL:", name)));
 const same = (got: unknown, want: unknown, name: string) => ok(JSON.stringify(got) === JSON.stringify(want), `${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+
+/* 0. pasted lists where some lines are typed without separators */
+const pasted = (text: string) => {
+    const t = tableFromPaste(text);
+    return buildLeadRows({ headers: t.headers, rows: t.rows, map: guessMapping(t.headers, t.rows, { whatsapp: true }), need: "phone" }).rows.map((r) => [r.lead.first_name ?? "", r.lead.last_name ?? "", r.lead.phone ?? "", r.lead.company ?? ""].join("|"));
+};
+same(pasted("Test One, +91 98765-43210, Acme\nTest Two - 98765 43211\n(+91) 98765 43212"), ["Test|One|+919876543210|Acme", "Test|Two|+919876543211|", "||+919876543212|"], "a line without commas among lines with them keeps its name and number");
+same(pasted("Name,Phone\nAsha Rao,98765 43210\nTest Two - 98765 43211"), ["Asha|Rao|+919876543210|", "Test|Two|+919876543211|"], "the same under a header");
+same(pasted("Phone\nTest Two - 98765 43211\nwhatsapp 98765 43212\nRavi (98765 43213)\nMob: 98765 43214"), ["Test|Two|+919876543211|", "||+919876543212|", "Ravi||+919876543213|", "||+919876543214|"], "a label next to a number is never taken for a name");
+same(
+    buildLeadRows({ headers: ["Phone"], rows: [["Test Two - 98765 43211"], ["Office 98765 43212"], ["98765 43213 R. Naveen"]], map: { Phone: "phone" }, need: "phone" }).rows.map((r) => `${r.lead.first_name ?? ""}|${r.lead.last_name ?? ""}`),
+    ["Test|Two", "|", "Naveen|R."],
+    "a name typed in the phone column is kept when there is no name column",
+);
 
 /* 1. phone numbers: [cell, country, wanted] (null = must be refused, never guessed) */
 const IN = "+919876543210";
@@ -135,13 +155,13 @@ same(["N/A", "null", "-", "#REF!", "None", " x "].map(cellValue), ["", "", "", "
 same([cleanEmail("Priya <Priya@Acme.com>"), cleanEmail("mailto:a@b.co"), cleanEmail("a@b.co; c@d.co"), cleanEmail("nope")], ["priya@acme.com", "a@b.co", "a@b.co", ""], "emails");
 
 /* 4. columns */
-const m = (headers: string[], rows: string[][] = [], keepExtra = false) => guessMapping(headers, rows, { keepExtra });
+const m = (headers: string[], rows: string[][] = []) => guessMapping(headers, rows);
 same(m(["Customer Name", "WhatsApp No.", "Alternate Mobile Number", "Firm", "Order Date"]), { "Customer Name": "full_name", "WhatsApp No.": "phone", "Alternate Mobile Number": "phone_2", Firm: "company", "Order Date": "skip" }, "everyday Indian sheet headers");
 same(m(["Company Phone", "Mobile Phone"], [["022 4000 1234", "9876543210"]]), { "Company Phone": "skip", "Mobile Phone": "phone" }, "a mobile wins over the office line");
 same(m(["Wife's Phone", "Emergency Contact Number", "Mobile"], [["9876543211", "9876543212", "9876543210"]]).Mobile, "phone", "the lead's own number is used");
 ok(!Object.values(m(["Name", "Wife's Phone", "Referred By Mobile"], [["Asha", "9876543211", "9876543212"]])).includes("phone"), "someone else's number is never taken for the lead's");
 ok(!Object.values(m(["Name", "Loan No"], [["Asha", "9876543211"]])).includes("phone"), "a loan number that looks like a phone isn't one");
-same(guessMapping(["Phone", "WhatsApp No"], [["9876543211", "9876543210"]], { keepExtra: true })["WhatsApp No"], "phone", "for WhatsApp, the WhatsApp column wins");
+same(guessMapping(["Phone", "WhatsApp No"], [["9876543211", "9876543210"]], { whatsapp: true })["WhatsApp No"], "phone", "for WhatsApp, the WhatsApp column wins");
 same(cleanEmail("O'Brien@Acme.com"), "o'brien@acme.com", "an apostrophe in an email stays");
 same(guessCountry(["98765 43210", "98765 43211", "98765 43212", "+14155550199"]), "IN", "one foreign number doesn't move the whole file");
 same(m(["Name", "Country Code", "Phone"], [["A", "91", "9876543210"]])["Country Code"], "dial_code", "a country code column goes with the phone");
@@ -151,13 +171,12 @@ same(m(["Contact"], [["9876543210"], ["9876543211"]]), { Contact: "phone" }, "Co
 same(m(["नाम", "फ़ोन"], [["प्रिया", "9876543210"], ["आशा", "9876543211"]]), { नाम: "full_name", "फ़ोन": "phone" }, "headers in another script");
 same(m(["Order ID", "Phone"], [["9876543999", "9876543210"]])["Order ID"], "skip", "an order id isn't a phone number");
 same(m(["Phone", "WhatsApp opt in", "Phone Type"], [["9876543210", "yes", "mobile"]]), { Phone: "phone", "WhatsApp opt in": "skip", "Phone Type": "skip" }, "columns about a phone aren't the phone");
-const extra = m(["Name", "Phone", "Plan", "Renewal Date", "Empty"], [["A B", "9876543210", "Pro", "31 Dec 2026", ""]], true);
-same([extra.Plan, extra["Renewal Date"], extra.Empty], ["custom", "custom", "skip"], "other filled columns are kept for the message");
-const wide = Array.from({ length: 16 }, (_, i) => `Field ${i}`);
-ok(customCount(m(["Phone", ...wide], [["9876543210", ...wide]], true)) === 10, "no more custom columns than the limit");
+const extra = m(["Name", "Phone", "Plan", "Renewal Date"], [["A B", "9876543210", "Pro", "31 Dec 2026"]]);
+same([extra.Plan, extra["Renewal Date"]], ["skip", "skip"], "other columns wait until the person adds them");
+ok(customCount({ Phone: "phone", B: "phone_2", C: "phone_3", D: "custom" }) === 1, "numbers 2 and 3 don't use up custom fields");
 same([detectPhoneSlot("Mobile Number 2"), detectPhoneSlot("Phone (2)".replace(/[()]/g, "")), detectPhoneSlot("3rd phone"), detectPhoneSlot("Number"), detectPhoneSlot("Phone status")], [2, 2, 3, null, null], "phone 2 and 3 by their headers");
 const r1 = remap({ Name: "full_name", A: "skip", Phone: "phone", Mobile: "skip" }, "A", "first_name");
-same([r1.Name, r1.A, remap(r1, "Mobile", "phone").Phone], ["skip", "first_name", "skip"], "a field sits on one column at a time");
+same([r1.Name, r1.A, remap(r1, "Mobile", "phone").Phone], ["full_name", "first_name", "skip"], "a field sits on one column at a time");
 same(customKeys(["Renewal Date?", "Plan", "plan ", "City", "प्लान"], { "Renewal Date?": "custom", Plan: "custom", "plan ": "custom", City: "custom", प्लान: "custom" }, { Plan: "Current plan" }), { "Renewal Date?": "renewal_date", Plan: "current_plan", "plan ": "plan", City: "city_info", प्लान: "column_5" }, "clean names for custom columns, never clashing");
 
 /* 5. sheets */
@@ -218,7 +237,7 @@ same(m(["Phone", "Phone 2"], [["9876543210", "9876543211"]]), { Phone: "phone", 
             ",,,,,,",
         ].join("\n"),
     );
-    const map = guessMapping(table.headers, table.rows, { keepExtra: true });
+    const map = withExtras(table.headers, table.rows);
     const out = buildLeadRows({ ...table, map, country: "IN", need: "phone" });
     same(out.counts, { ready: 3, check: 2, duplicate: 1, unusable: 1 }, "each row is accounted for");
     same(out.leads.map((l) => l.phone), [IN, "+14155550199", "+971501234567", "+919876543299", "+919876543215"], "the lead's own country reads its number");
@@ -238,7 +257,7 @@ same(m(["Phone", "Phone 2"], [["9876543210", "9876543211"]]), { Phone: "phone", 
     const coded = parseCsvTextToTable("Name,Country Code,Phone\nA,+971,501234567\nB,91,9876543210\nC,,9876543211");
     same(buildLeadRows({ ...coded, map: guessMapping(coded.headers, coded.rows), need: "phone" }).leads.map((l) => l.phone), ["+971501234567", IN, "+919876543211"], "a separate country code column is joined to the number");
     const big = parseCsvTextToTable(`Phone,A,B,C,D,E,F,G,H,I,J\n9876543210,${Array(10).fill("ü".repeat(900)).join(",")}`);
-    const vars = buildLeadRows({ ...big, map: guessMapping(big.headers, big.rows, { keepExtra: true }), need: "phone" }).leads[0].custom_variables;
+    const vars = buildLeadRows({ ...big, map: withExtras(big.headers, big.rows), need: "phone" }).leads[0].custom_variables;
     ok(Buffer.byteLength(JSON.stringify(vars)) <= 8192, "long cells are cut so the server doesn't refuse the whole file");
     const many = Array.from({ length: 20000 }, (_, i) => [`Lead ${i}`, `98${String(10000000 + i)}`, "Pro"]);
     const t0 = Date.now();

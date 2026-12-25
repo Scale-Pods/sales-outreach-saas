@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import { Button, Checkbox, Field, Input, Select, ToggleRow } from "@/components/saas/ui";
 import type { AiSources, CampaignAi } from "@/lib/whatsapp/campaign-ai";
+import { CountryHours, type CountryCount } from "@/components/whatsapp/country-hours";
 import { DAYS, api, type EditorDraft, type NumberRow } from "@/components/whatsapp/campaign-editor";
 
 /** The panel for the flow's sending node: hours, days, number, stopping on a reply, and what AI lines know. */
-export function CampaignRules({ d, numbers, locked, onChange }: { d: EditorDraft; numbers: NumberRow[]; locked: boolean; onChange: (p: Partial<EditorDraft>) => void }) {
+export function CampaignRules({ d, numbers, countries, locked, onChange }: { d: EditorDraft; numbers: NumberRow[]; countries: CountryCount[]; locked: boolean; onChange: (p: Partial<EditorDraft>) => void }) {
     // a number that was disconnected since still shows, or there would be no way to pick another
     const gone = Boolean(numbers.length && d.connection_id && !numbers.some((n) => n.id === d.connection_id));
     return (
@@ -35,7 +36,8 @@ export function CampaignRules({ d, numbers, locked, onChange }: { d: EditorDraft
                     })}
                 </div>
             </Field>
-            <Field label="Time zone">
+            <CountryHours schedule={d.schedule} campaign={d} countries={countries} locked={locked} onChange={(schedule) => onChange({ schedule })} />
+            <Field label={d.schedule.lead_time ? "Time zone when a lead's isn't known" : "Time zone"}>
                 <Input value={d.timezone} onChange={(e) => onChange({ timezone: e.target.value })} />
             </Field>
             {(numbers.length > 1 || gone) && (
@@ -76,6 +78,7 @@ function AiKnowledge({ ai, locked, onChange }: { ai: CampaignAi; locked: boolean
         onChange({ ...ai, file_ids: next.length === files.length ? null : next });
     };
     const about = sources?.whatsapp;
+    const nothing = Boolean(about && value === "whatsapp" && !about.brief && !about.faqs && !about.files.length);
     return (
         <div id="ai-knowledge" className="space-y-3 border-t pt-4" style={{ borderColor: "var(--line)" }}>
             <div>
@@ -98,6 +101,7 @@ function AiKnowledge({ ai, locked, onChange }: { ai: CampaignAi; locked: boolean
                 aria-label="Knowledge for AI lines"
             />
             {failed && <p className="text-[12px] text-warning">The list of agents and documents couldn&apos;t be loaded.</p>}
+            {nothing && <p className="text-[12px] text-warning">This knowledge base is empty, so the AI only has the lead&apos;s data and your example. Add your company details in WhatsApp settings.</p>}
             {files.length > 0 && (
                 <div className="space-y-2">
                     {files.map((f) => (

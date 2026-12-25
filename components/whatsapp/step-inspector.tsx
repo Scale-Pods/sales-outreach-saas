@@ -7,7 +7,7 @@ import { MessageCanvas, type VariableChip } from "@/components/whatsapp/message-
 import { WaPreview } from "@/components/whatsapp/wa-preview";
 import { buildPreviewFromTemplate, parseTemplateComponents } from "@/lib/whatsapp/template-components";
 import { leadName, leadOutcome, type DataColumn, type ParamCoverage } from "@/lib/whatsapp/campaign-data";
-import { AI_EXAMPLE_MAX, OPTIONAL_BLANK, aiParam, encodeParamWithEmpty, exampleTags, fieldKey, fillExample, parseParamWithEmpty, type EmptyBehavior } from "@/lib/whatsapp/variables";
+import { AI_EXAMPLE_MAX, OPTIONAL_BLANK, aiParam, emptyChoice, encodeParamWithEmpty, exampleTags, fieldKey, fillExample, parseParamWithEmpty, type EmptyBehavior } from "@/lib/whatsapp/variables";
 import type { Slot } from "@/lib/whatsapp/meta-template";
 import type { CampaignAi } from "@/lib/whatsapp/campaign-ai";
 import { templateKey, templateTitle } from "@/components/whatsapp/flow-canvas";
@@ -60,6 +60,7 @@ export function StepInspector({
     onLead,
     onlySkipped,
     onOnlySkipped,
+    whenFor,
     ai,
     campaignId,
     locked,
@@ -82,6 +83,8 @@ export function StepInspector({
     onLead: (at: number) => void;
     onlySkipped: boolean;
     onOnlySkipped: (on: boolean) => void;
+    /** the hours a lead gets messages, by their own clock */
+    whenFor: (lead: SampleLead) => string | null;
     ai: CampaignAi;
     campaignId?: string;
     locked: boolean;
@@ -158,7 +161,7 @@ export function StepInspector({
                                     </button>
                                     {isOpen && (
                                         <div className="px-3 pb-3 animate-in fade-in-0 slide-in-from-top-1 duration-150">
-                                            <VariableRow slot={slot} value={p} cols={cols} leads={leads} lead={lead} coverage={coverage[k] ?? null} onChange={(v) => onParam(k, v)} onKnowledge={onKnowledge} locked={locked} />
+                                            <VariableRow slot={slot} value={p} others={step.params.filter((_, i) => i !== k)} cols={cols} leads={leads} lead={lead} coverage={coverage[k] ?? null} onChange={(v) => onParam(k, v)} onKnowledge={onKnowledge} locked={locked} />
                                         </div>
                                     )}
                                 </div>
@@ -167,7 +170,7 @@ export function StepInspector({
                     </div>
                 )}
             </div>
-            <LeadPreview list={list} pos={pos} onIndex={onLead} onlySkipped={onlySkipped} onOnlySkipped={onOnlySkipped} step={step} tpl={tpl} slots={slots} ai={ai} campaignId={campaignId} />
+            <LeadPreview list={list} pos={pos} onIndex={onLead} onlySkipped={onlySkipped} onOnlySkipped={onOnlySkipped} whenFor={whenFor} step={step} tpl={tpl} slots={slots} ai={ai} campaignId={campaignId} />
         </div>
     );
 }
@@ -187,7 +190,7 @@ function useTyped(value: string): [string, (v: string) => void] {
 }
 
 /** One value the template needs: where it comes from, and what happens when a lead has none. */
-function VariableRow({ slot, value, cols, leads, lead, coverage, onChange, onKnowledge, locked }: { slot: Slot; value: string; cols: DataColumn[]; leads: SampleLead[]; lead?: SampleLead; coverage: ParamCoverage | null; onChange: (v: string) => void; onKnowledge: () => void; locked: boolean }) {
+function VariableRow({ slot, value, others, cols, leads, lead, coverage, onChange, onKnowledge, locked }: { slot: Slot; value: string; /** the step's other values */ others: string[]; cols: DataColumn[]; leads: SampleLead[]; lead?: SampleLead; coverage: ParamCoverage | null; onChange: (v: string) => void; onKnowledge: () => void; locked: boolean }) {
     const blank = value === OPTIONAL_BLANK;
     const { source: saved, onEmpty } = sourceOf(blank ? "" : value);
     // "Fixed text" picked but nothing typed yet: keep showing the text box
@@ -198,6 +201,9 @@ function VariableRow({ slot, value, cols, leads, lead, coverage, onChange, onKno
     const pickValue = source.kind === "column" ? `col:${source.key}` : blank && !typing ? "blank" : source.kind;
     const known = source.kind !== "column" || cols.some((c) => c.key === source.key);
     const total = leads.length;
+    // a lead with only one of the two names is greeted by the one they have
+    const isName = source.kind === "column" && /^(first|last)_name$/.test(source.key);
+    const bothNames = isName && emptyChoice(source.key, others).mode === "skip";
     const options = [
         ...(source.kind === "none" && pickValue === "none" ? [{ value: "none", label: "Choose…" }] : []),
         ...cols.filter((c) => c.filled > 0).map((c) => ({ value: `col:${c.key}`, label: c.label, hint: `${c.filled} of ${total} leads${c.sample ? `, like ${c.sample}` : ""}` })),
@@ -211,7 +217,10 @@ function VariableRow({ slot, value, cols, leads, lead, coverage, onChange, onKno
     const onPick = (v: string) => {
         const empty: EmptyBehavior = onEmpty.mode === "unset" ? { mode: "skip" } : onEmpty;
         setTyping(v === "text");
-        if (v.startsWith("col:")) onChange(encode({ kind: "column", key: v.slice(4) }, empty));
+        // a column starts with its own choice; text the person typed stays
+        const key = v.slice(4);
+        const own = source.kind === "column" && encode(source, onEmpty) !== encode(source, emptyChoice(source.key, others)) ? empty : emptyChoice(key, others);
+        if (v.startsWith("col:")) onChange(encode({ kind: "column", key }, own));
         else if (v === "text") onChange("");
         else if (v === "ai") onChange(encode({ kind: "ai", instruction: "", example: "" }, empty));
         else if (v === "blank") onChange(OPTIONAL_BLANK);
@@ -225,7 +234,7 @@ function VariableRow({ slot, value, cols, leads, lead, coverage, onChange, onKno
             {source.kind === "ai" && <AiFields source={source} cols={cols} lead={lead} locked={locked} onChange={(s) => onChange(encode(s, onEmpty))} onKnowledge={onKnowledge} />}
             {(source.kind === "column" || source.kind === "ai") && (
                 <div className="space-y-2">
-                    <p className="text-[12px] text-fg-3">{source.kind === "ai" ? "If a detail in your example is missing" : "If a lead has nothing here"}</p>
+                    <p className="text-[12px] text-fg-3">{source.kind === "ai" ? "If a detail in your example is missing" : isName ? "If a lead has no name at all" : "If a lead has nothing here"}</p>
                     <Select
                         value={onEmpty.mode}
                         disabled={locked}
@@ -241,6 +250,7 @@ function VariableRow({ slot, value, cols, leads, lead, coverage, onChange, onKno
                         aria-label="When it's missing"
                     />
                     {onEmpty.mode === "default" && <Input value={other} disabled={locked} maxLength={250} placeholder={source.kind === "ai" ? "Like your account has a pending balance" : "Like there, or your team"} onChange={(e) => (setOther(e.target.value), onChange(encode(source, { mode: "default", value: e.target.value })))} aria-label="Text to use instead" />}
+                    {bothNames && onEmpty.mode !== "default" && <p className="text-[11.5px] text-fg-3">A lead with only one name reads &quot;there&quot; first and then their name, like &quot;Hi there Rahul&quot;.</p>}
                     {source.kind === "ai" && <p className="text-[11.5px] text-fg-3">{onEmpty.mode === "default" && onEmpty.value.trim() ? "This text also goes out if the AI is unavailable." : "If the AI is unavailable, the message waits and tries again in an hour."}</p>}
                 </div>
             )}
@@ -259,6 +269,7 @@ function Coverage({ c, total, mode }: { c: ParamCoverage; total: number; mode: E
             </div>
             <p className="mt-1 text-[11.5px] text-fg-3">
                 {have} of {total} leads have it
+                {c.otherName ? `, ${c.otherName} of them by their other name` : ""}
                 {c.usedDefault ? `, ${c.usedDefault} get the other text` : ""}
                 {c.missing ? `, ${c.missing} ${mode === "unset" ? "have nothing, so Start will stop you" : "will be skipped"}` : ""}
             </p>
@@ -341,7 +352,7 @@ function AiFields({ source, cols, lead, locked, onChange, onKnowledge }: { sourc
 /* ───────────── preview ───────────── */
 
 /** The message as one lead will get it, stepping through the real leads. AI lines are written on request. */
-function LeadPreview({ list, pos, onIndex, onlySkipped, onOnlySkipped, step, tpl, slots, ai, campaignId }: { list: { lead: SampleLead; at: number }[]; pos: number; onIndex: (i: number) => void; onlySkipped: boolean; onOnlySkipped: (on: boolean) => void; step: EditorStep; tpl: EditorTemplate | null; slots: Slot[]; ai: CampaignAi; campaignId?: string }) {
+function LeadPreview({ list, pos, onIndex, onlySkipped, onOnlySkipped, whenFor, step, tpl, slots, ai, campaignId }: { list: { lead: SampleLead; at: number }[]; pos: number; onIndex: (i: number) => void; onlySkipped: boolean; onOnlySkipped: (on: boolean) => void; whenFor: (lead: SampleLead) => string | null; step: EditorStep; tpl: EditorTemplate | null; slots: Slot[]; ai: CampaignAi; campaignId?: string }) {
     const [written, setWritten] = useState<Record<string, string[]>>({});
     const [busy, setBusy] = useState(false);
     const params = step.params;
@@ -350,6 +361,8 @@ function LeadPreview({ list, pos, onIndex, onlySkipped, onOnlySkipped, step, tpl
     const usesAi = Boolean(outcome?.cells.some((c) => c.state === "ai"));
     const cacheKey = lead ? JSON.stringify([lead.id, step.template, step.language, params, ai]) : "";
     const lines = written[cacheKey];
+    const bare = (s: string) => s.replace(/[\s.,!?;:]+$/, "").trim();
+    const copied = Boolean(lines && outcome?.cells.some((c) => c.state === "ai" && c.value) && outcome.cells.every((c, k) => c.state !== "ai" || bare(lines[k] ?? "") === bare(c.value)));
     const name = (k: number) => slots[k]?.label ?? `{{${k + 1}}}`;
     const values = outcome ? outcome.cells.map((c, k) => (lines?.[k] ?? (c.state === "ai" ? c.value || `✦ AI line for ${name(k)}` : c.value || name(k)))) : params.map((_, k) => name(k));
     const parsed = tpl ? parseTemplateComponents(tpl.components, { body_text: tpl.body_text, header_format: tpl.header_format }) : null;
@@ -408,8 +421,9 @@ function LeadPreview({ list, pos, onIndex, onlySkipped, onOnlySkipped, step, tpl
                             </Button>
                         )}
                     </div>
+                    {outcome?.sends && whenFor(lead) && <p className="text-[12px] text-fg-3">{whenFor(lead)}.</p>}
                     {parsed && <WaPreview {...buildPreviewFromTemplate(parsed, values)} />}
-                    {usesAi && <p className="text-[11.5px] text-fg-3">{lines ? "Written by the AI just now. The wording can differ a little when it sends." : "The AI writes its line when the message goes out."}</p>}
+                    {usesAi && <p className="text-[11.5px] text-fg-3">{copied ? "The AI kept your example as it is for this lead." : lines ? "Written by the AI just now. The wording can differ a little when it sends." : "The AI writes its line when the message goes out."}</p>}
                 </>
             )}
         </div>
