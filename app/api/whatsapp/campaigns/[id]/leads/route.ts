@@ -7,6 +7,7 @@ import { enrolLeads, ownCampaign } from "@/lib/whatsapp/campaign-admin";
 import { deadNumbers, numberStates } from "@/lib/whatsapp/dead-numbers";
 import { enrolmentReason } from "@/lib/whatsapp/failures";
 import { orderedLeadPhones } from "@/lib/whatsapp/multi-phone";
+import { readInput } from '@/lib/validation/input';
 
 /**
  * GET  ?status=all|pending|queued|sent|replied|unsubscribed|failed|not_on_whatsapp&limit=50&offset=0
@@ -93,7 +94,7 @@ export const POST = handle(async (req, ctx) => {
     const { id } = await ctx.params;
     const camp = await ownCampaign(s.workspaceId, id);
     if (camp.status === "completed") throw new HttpError(409, "This campaign has finished.");
-    const parsed = Body.safeParse(await req.json().catch(() => null));
+    const parsed = Body.safeParse(await readInput(req, null));
     if (!parsed.success) throw new HttpError(400, "Pick the leads to add.");
     return enrolLeads(s.workspaceId, id, parsed.data as any);
 });

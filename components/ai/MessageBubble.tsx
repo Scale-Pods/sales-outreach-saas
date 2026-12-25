@@ -13,11 +13,11 @@ import {
   MoreHorizontal,
   Pencil,
   RotateCcw,
-  Sparkles,
   ThumbsDown,
   ThumbsUp,
   Zap,
 } from 'lucide-react';
+import { LogoMark } from '@/components/brand/logo';
 import { SafeAiMarkdown } from '@/components/email/SafeAiMarkdown';
 import { ToolTimeline } from './ToolTimeline';
 import { ActionCard } from './ActionCard';
@@ -28,6 +28,7 @@ import type {
   DrawerSourceItem,
   MessageRuntimeMeta,
 } from './types';
+import { CreditCoin } from '@/components/platform/credit-coin';
 
 const DOWN_REASON_CHIPS = [
   'Inaccurate',
@@ -232,9 +233,7 @@ export const MessageBubble = React.memo(function MessageBubble({
       {/* Assistant Avatar only on first message in a group */}
       <div className="w-6 shrink-0 pt-0.5">
         {showAvatar && (
-          <div className="w-6 h-6 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center text-brand">
-            <Sparkles className="w-3.5 h-3.5" />
-          </div>
+          <LogoMark size={24} />
         )}
       </div>
 
@@ -508,6 +507,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                       <div className="flex items-center justify-between">
                         <span>Credits used</span>
                         <span className="font-mono text-fg-2">
+                          <CreditCoin size={12} className="mr-1" />
                           {Number(runtimeMeta.usage.creditsCharged || 0).toFixed(2)} cr
                         </span>
                       </div>

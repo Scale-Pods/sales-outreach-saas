@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { MAX } from '@/lib/validation/limits';
 
 export const CampaignPatchSchema = z
   .object({
-    name: z.string().trim().min(1).max(200).optional(),
+    name: z.string().trim().min(1).max(MAX.name).optional(),
     status: z.enum(['draft', 'active', 'paused', 'completed', 'archived']).optional(),
     timezone: z.string().trim().min(1).max(100).optional(),
     send_days: z.array(z.string().max(20)).max(7).optional(),

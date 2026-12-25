@@ -5,6 +5,7 @@ import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { CHAT_BUCKET, MEDIA_TYPES, mediaProblem } from "@/lib/whatsapp/media-rules";
 import { newMediaPath } from "@/lib/whatsapp/media";
+import { readInput } from '@/lib/validation/input';
 
 /**
  * POST { type, size } → where the browser uploads a file to attach in a chat. It goes straight to
@@ -18,7 +19,7 @@ export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();
     const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.chatMedia, s.workspaceId, req);
     if (limited) return limited;
-    const parsed = Body.safeParse(await req.json().catch(() => null));
+    const parsed = Body.safeParse(await readInput(req, null));
     if (!parsed.success) throw new HttpError(400, "Choose a file to attach.");
     const problem = mediaProblem(parsed.data.type, parsed.data.size);
     if (problem) throw new HttpError(400, problem);

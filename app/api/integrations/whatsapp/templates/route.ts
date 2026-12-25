@@ -15,6 +15,8 @@ import {
     provisionWhatsAppTemplates,
     validateCustomTemplateInput,
 } from "@/lib/whatsapp/templates";
+import { readInput } from '@/lib/validation/input';
+import { plainIssue } from '@/lib/validation/limits';
 
 /**
  * Sales templates on the connected WABA. Template approvals go to the shared Meta app's main webhook
@@ -159,12 +161,12 @@ export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess({ admin: true });
     const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.templateMutate, s.workspaceId, req);
     if (limited) return limited;
-    const body = await req.json().catch(() => null);
+    const body = await readInput(req, null);
     // a workspace with several numbers says which one's account the template goes on; default otherwise
     const { conn, token } = await connWithToken(s.workspaceId, typeof body?.connection_id === "string" ? body.connection_id : null);
     if (body?.builder === true) {
         const parsed = Built.safeParse(body);
-        if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Check the template.");
+        if (!parsed.success) throw new HttpError(400, plainIssue(parsed.error, "Check the template."));
         const d = parsed.data;
         let name = d.name.toLowerCase().replace(/[^a-z0-9_]/g, "_");
         if (!name.startsWith(SALES_TEMPLATE_PREFIX)) name = SALES_TEMPLATE_PREFIX + name;
@@ -219,8 +221,8 @@ const EditBuilt = z.object({
 
 export const PATCH = handle(async (req) => {
     const s = await requireWhatsAppAccess({ admin: true });
-    const parsed = EditBuilt.safeParse(await req.json().catch(() => null));
-    if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Check the template changes.");
+    const parsed = EditBuilt.safeParse(await readInput(req, null));
+    if (!parsed.success) throw new HttpError(400, plainIssue(parsed.error, "Check the template changes."));
     const d = parsed.data;
 
     const [row] = await db.get<any[]>(

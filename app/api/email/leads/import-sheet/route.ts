@@ -11,6 +11,7 @@ import { enforceRateLimit } from '@/lib/email/rate-limit';
 import { MAX_IMPORT_FILE_BYTES } from '@/lib/email/file-validator';
 import { readTextWithLimit } from '@/lib/email/read-limited';
 import { guessMapping } from '@/lib/leads/lead-rows';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -111,6 +112,8 @@ export async function POST(request: NextRequest) {
     if (rateLimited) return rateLimited;
 
     const body = await request.json();
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
     const parsed = parseGoogleSheetsExportUrl(rawUrl);
 

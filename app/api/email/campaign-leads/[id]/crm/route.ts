@@ -4,6 +4,7 @@ import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { dispatchWebhookEvent } from '@/lib/email/supabase-webhooks';
 import { evaluateAndEnrollSubsequences } from '@/lib/email/subsequences';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +34,8 @@ export async function PATCH(
 
     const workspace = await getActiveWorkspace(supabase, user);
     const body = await request.json();
+    const badInput = inputError(body);
+    if (badInput) return badInput;
 
     const { crm_status, crm_notes } = body;
 

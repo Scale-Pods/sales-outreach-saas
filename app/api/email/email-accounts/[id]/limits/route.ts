@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +19,8 @@ export async function PATCH(
 
     const workspace = await getActiveWorkspace(supabase, user);
     const json = await request.json();
+    const badInput = inputError(json);
+    if (badInput) return badInput;
     const { daily_send_limit, is_active_for_sending, is_active } = json;
 
     const updatePayload: Record<string, any> = {

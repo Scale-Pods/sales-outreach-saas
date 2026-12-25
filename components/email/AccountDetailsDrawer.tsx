@@ -31,6 +31,7 @@ import {
   Tag,
 } from 'lucide-react';
 import { ScalePodsHealthOrb } from '@/components/email/ui/animations';
+import { MAX } from '@/lib/validation/limits';
 
 interface AccountDetailsDrawerProps {
   account: SupabaseEmailAccount | null;
@@ -360,7 +361,7 @@ export function AccountDetailsDrawer({
                   <label className="text-[11px] text-fg-3 block">First Name</label>
                   <input
                     type="text"
-                    value={firstName}
+                    value={firstName} maxLength={MAX.name}
                     onChange={(e) => setFirstName(e.target.value)}
                     placeholder="Elena"
                     className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
@@ -370,7 +371,7 @@ export function AccountDetailsDrawer({
                   <label className="text-[11px] text-fg-3 block">Last Name</label>
                   <input
                     type="text"
-                    value={lastName}
+                    value={lastName} maxLength={MAX.name}
                     onChange={(e) => setLastName(e.target.value)}
                     placeholder="Whitmore"
                     className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"

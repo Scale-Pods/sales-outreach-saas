@@ -129,7 +129,7 @@ export async function PATCH(
     if (featureGate) return featureGate;
 
     const admin = createAdminClient();
-    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: {}, allowEmpty: true });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
 

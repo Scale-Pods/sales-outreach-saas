@@ -1,5 +1,6 @@
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { SupabaseError, db, eq } from "@/lib/supabase/admin";
+import { assertInput } from "@/lib/validation/input";
 
 /**
  * Workspace settings stored in Supabase (public.workspace_settings) — the only place app settings live.
@@ -32,6 +33,7 @@ export const PUT = handle(async (req) => {
     // the old n8n webhook settings held a signing secret in plain text; they are no longer used
     if (key.endsWith(".automation")) throw new HttpError(410, "Automation webhooks were removed: WhatsApp and email run in the app.");
     if (value === undefined) throw new HttpError(400, "Missing value");
+    if (!key.startsWith("voice")) assertInput(value);
     if (JSON.stringify(value).length > MAX_BYTES) throw new HttpError(413, "Setting is too large");
     try {
         await db.insert("workspace_settings", { workspace_id: s.workspaceId, key, value, updated_by: s.userId, updated_at: new Date().toISOString() }, { upsert: "workspace_id,key" });

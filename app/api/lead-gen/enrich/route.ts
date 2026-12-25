@@ -110,7 +110,7 @@ export async function POST(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
-    const parsedJson = await readBoundedJson<Record<string, any>>(request, { maxBytes: 1024 * 1024 });
+    const parsedJson = await readBoundedJson<Record<string, any>>(request, { input: {}, maxBytes: 1024 * 1024 });
     if (!parsedJson.ok) return parsedJson.response;
 
     const parsed = EnrichSchema.safeParse(parsedJson.data);

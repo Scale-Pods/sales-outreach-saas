@@ -54,6 +54,8 @@ import {
   ThumbsDown,
   XCircle,
 } from 'lucide-react';
+import { MAX } from '@/lib/validation/limits';
+import { CreditCoin } from '@/components/platform/credit-coin';
 
 export function SupabaseLeadsCrmView() {
   const [leads, setLeads] = useState<any[]>([]);
@@ -422,7 +424,7 @@ export function SupabaseLeadsCrmView() {
         <form onSubmit={handleCreateList} className="flex items-center gap-1.5">
           <input
             type="text"
-            value={newListName}
+            value={newListName} maxLength={MAX.name}
             onChange={(e) => setNewListName(e.target.value)}
             placeholder="New list name..."
             className="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
@@ -898,7 +900,7 @@ export function SupabaseLeadsCrmView() {
                   <span>{VERIFY_CREDITS_LABEL} cr per new email · rechecks free</span>
                   {creditBalance !== null && (
                     <span className="font-mono font-semibold text-fg">
-                      · {creditBalance.toFixed(2)} cr
+                      · <CreditCoin size={14} className="mx-0.5" /> {creditBalance.toFixed(2)} cr
                     </span>
                   )}
                 </span>
@@ -1059,6 +1061,7 @@ export function SupabaseLeadsCrmView() {
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-danger/10 border border-transparent px-4 py-2.5 text-xs text-danger tabular-nums"
           >
             <span>
+              <CreditCoin size={14} className="mr-1.5" />
               Insufficient workspace credits: <strong>{creditShortfall.required.toFixed(2)} cr</strong>{' '}
               required, <strong>{creditShortfall.available.toFixed(2)} cr</strong> available.
             </span>

@@ -25,6 +25,7 @@ import {
 import { SkeletonBlock, KpiRowSkeleton, CardGridSkeleton, PlanFeatureGateCard, InfoHoverCard } from '@/components/email/ui';
 import { cachedFetchJson, invalidateClientCache } from '@/lib/email/client-cache';
 import { formatCompactQuotaLimit, formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from '@/lib/email/billing/format';
+import { MAX } from '@/lib/validation/limits';
 export { PlanFeatureGateCard };
 
 declare global {
@@ -1222,7 +1223,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
               <label className="text-[11px] text-fg-3 block mb-1">Company Legal Name</label>
               <input
                 type="text"
-                value={billingProfile.legal_name}
+                value={billingProfile.legal_name} maxLength={MAX.title}
                 onChange={(e) => setBillingProfile((p) => ({ ...p, legal_name: e.target.value }))}
                 disabled={!isOwner}
                 placeholder="ScalePods LLP"

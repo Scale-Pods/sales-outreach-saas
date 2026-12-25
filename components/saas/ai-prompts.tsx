@@ -7,6 +7,7 @@ import { useDraft, uid } from "@/lib/saas/store";
 import { defaultAiConfig } from "@/lib/saas/channels";
 import type { AiConfig, ReplyTrigger } from "@/lib/saas/channels";
 import { TestChat } from "@/components/whatsapp/test-chat";
+import { MAX } from '@/lib/validation/limits';
 
 /**
  * How the AI answers WhatsApp replies, in everyday words. Saved as "whatsapp.ai" and read by
@@ -224,7 +225,7 @@ function RuleRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyTrig
                         </Field>
                     )}
                     <Field label="Rule name">
-                        <Input value={t.name} onChange={(e) => onChange({ name: e.target.value })} />
+                        <Input value={t.name} maxLength={MAX.name} onChange={(e) => onChange({ name: e.target.value })} />
                     </Field>
                     <Field label="Wait before replying (minutes)">
                         <NumberInput min={0} max={10080} value={t.delayMinutes} onChange={(v) => onChange({ delayMinutes: v })} />

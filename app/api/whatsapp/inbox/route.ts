@@ -4,6 +4,8 @@ import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { toE164 } from "@/lib/whatsapp/meta";
 import { cleanLabels, inboxReady, saveChatMeta, savedReplies, teamMembers } from "@/lib/whatsapp/inbox";
+import { readInput } from '@/lib/validation/input';
+import { plainIssue } from '@/lib/validation/limits';
 
 /**
  * The team inbox.
@@ -35,8 +37,8 @@ const Body = z.discriminatedUnion("action", [
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();
-    const parsed = Body.safeParse(await req.json().catch(() => null));
-    if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Check what you typed.");
+    const parsed = Body.safeParse(await readInput(req, null, { names: { title: 'Title' }, limits: { title: 60, labels: 30, body: 4096 } }));
+    if (!parsed.success) throw new HttpError(400, plainIssue(parsed.error, "Check what you typed."));
     if (!(await inboxReady())) throw new HttpError(503, "To use the team inbox, run 20270110_whatsapp_optin_inbox_clicks.sql in Supabase first.");
     const d = parsed.data;
     if (d.action === "delete_note") await db.remove(`whatsapp_notes?workspace_id=${eq(s.workspaceId)}&id=${eq(d.id)}`);

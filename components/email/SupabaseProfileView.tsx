@@ -25,6 +25,7 @@ import { createClient } from '@/lib/email/supabase/client';
 import { cachedFetchJson } from '@/lib/email/client-cache';
 import { formatQuotaLimit } from '@/lib/email/billing/format';
 import { compressImageForUpload } from '@/lib/email/compress-image';
+import { CreditCoin } from '@/components/platform/credit-coin';
 
 interface SupabaseProfileViewProps {
   onOpenSecurityModal: () => void;
@@ -403,7 +404,7 @@ export function SupabaseProfileView({
               <label className="text-xs font-medium text-fg-2 block">Full Name</label>
               <input
                 type="text"
-                value={fullName}
+                value={fullName} maxLength={120}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="e.g. Alex Rivera"
                 className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
@@ -449,7 +450,7 @@ export function SupabaseProfileView({
               </label>
               <input
                 type="text"
-                value={workspaceName}
+                value={workspaceName} maxLength={120}
                 onChange={(e) => setWorkspaceName(e.target.value)}
                 disabled={!canEditWorkspace}
                 className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand disabled:opacity-60 disabled:cursor-not-allowed"
@@ -594,7 +595,7 @@ export function SupabaseProfileView({
             {creditWallet && (
               <div className="p-3 rounded-xl bg-canvas border border-brand/25 space-y-2">
                 <div className="flex items-center justify-between text-xs tabular-nums">
-                  <span className="font-medium text-fg">Credits</span>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-fg"><CreditCoin size={18} />Credits</span>
                   <span className="px-2 py-0.5 rounded-full bg-brand/15 border border-transparent text-brand font-semibold">
                     {creditWallet.balance.toLocaleString()} available
                   </span>

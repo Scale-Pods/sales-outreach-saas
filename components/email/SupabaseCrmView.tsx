@@ -38,6 +38,7 @@ import { ConfirmDialog, CardGridSkeleton, TableSkeleton, PlanFeatureGateCard, Ch
 import { ContactDrawer } from '@/components/email/ContactDrawer';
 import { cachedFetchJson, invalidateClientCache } from '@/lib/email/client-cache';
 import { weightedForecastExplanation, MAX_DEAL_VALUE_CENTS, resolveWinChances, type WinChancePercents } from '@/lib/email/crm-pipeline';
+import { MAX } from '@/lib/validation/limits';
 
 interface CrmDeal {
   id: string;
@@ -1746,7 +1747,7 @@ export function SupabaseCrmView() {
                 <label className="block text-fg-3 mb-1">Deal Title *</label>
                 <input
                   required
-                  value={newTitle}
+                  value={newTitle} maxLength={MAX.title}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="e.g. Acme Corp — Annual Outbound Pod"
                   className="w-full px-3 py-2 rounded-lg bg-canvas border border-tint/[0.1] text-fg"
@@ -1756,7 +1757,7 @@ export function SupabaseCrmView() {
                 <div>
                   <label className="block text-fg-3 mb-1">Contact Name</label>
                   <input
-                    value={newContactName}
+                    value={newContactName} maxLength={MAX.name}
                     onChange={(e) => setNewContactName(e.target.value)}
                     placeholder="Jane Doe"
                     className="w-full px-3 py-2 rounded-lg bg-canvas border border-tint/[0.1] text-fg"
@@ -1963,7 +1964,7 @@ export function SupabaseCrmView() {
                     <div className="space-y-2">
                       <form onSubmit={handleAddTask} className="flex gap-2">
                         <input
-                          value={newTaskTitle}
+                          value={newTaskTitle} maxLength={MAX.title}
                           onChange={(e) => setNewTaskTitle(e.target.value)}
                           placeholder="Add follow-up task..."
                           className="flex-1 px-3 py-1.5 rounded-lg bg-surface border border-tint/[0.1] text-xs text-fg"

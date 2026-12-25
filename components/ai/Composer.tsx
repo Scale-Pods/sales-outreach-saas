@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import type { PendingAttachment } from './types';
+import { CreditCoin } from '@/components/platform/credit-coin';
 
 export interface ComposerAttachmentItem extends PendingAttachment {
   status?: 'uploading' | 'done' | 'error';
@@ -296,6 +297,7 @@ export function Composer({
           </div>
           {typeof creditsAvailable === 'number' && creditsAvailable < 10 && (
             <span className="text-[11px] text-warning tabular-nums shrink-0">
+              <CreditCoin size={12} className="mr-1" />
               {creditsAvailable.toFixed(2)} cr left
             </span>
           )}
@@ -366,6 +368,7 @@ export function Composer({
             ref={textareaRef}
             rows={1}
             value={value}
+            maxLength={10_000}
             onChange={(e) => onChange(e.target.value)}
             onPaste={onPaste}
             onKeyDown={(e) => {

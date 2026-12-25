@@ -202,7 +202,7 @@ export async function POST(request: NextRequest) {
       'Workspace permission required to retry failed notifications'
     );
 
-    const parsedJson = await readBoundedJson<unknown>(request, { maxBytes: 8 * 1024 });
+    const parsedJson = await readBoundedJson<unknown>(request, { input: {}, maxBytes: 8 * 1024 });
     if (!parsedJson.ok) return parsedJson.response;
 
     const parsed = RetrySchema.safeParse(parsedJson.data);

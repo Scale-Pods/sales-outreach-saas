@@ -3,6 +3,7 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
 import { listTrackingDomains, createTrackingDomain } from '@/lib/email/tracking-domains';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,6 +36,8 @@ export async function POST(request: NextRequest) {
 
     if (!roleGuard.authorized) return roleGuard.response;
     const body = await request.json();
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const domain = (body.domain || '').trim();
 
     if (!domain) {

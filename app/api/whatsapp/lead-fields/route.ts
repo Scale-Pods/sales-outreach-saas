@@ -4,6 +4,7 @@ import { db, eq } from "@/lib/supabase/admin";
 import { z } from "zod";
 import { HttpError } from "@/lib/platform/api";
 import { LEAD_FIELDS, leadColumns, leadValue, type LeadLike } from "@/lib/whatsapp/variables";
+import { readInput } from '@/lib/validation/input';
 
 /**
  * GET ?campaign_id=<uuid> → built-in lead fields and uploaded custom columns with exact counts
@@ -92,7 +93,7 @@ const Labels = z.object({ labels: z.record(z.string().max(64), z.string().max(40
 
 export const PUT = handle(async (req) => {
     const s = await requireWhatsAppAccess();
-    const parsed = Labels.safeParse(await req.json().catch(() => null));
+    const parsed = Labels.safeParse(await readInput(req, null));
     if (!parsed.success) throw new HttpError(400, "Send the column names to save.");
     const [row] = await db
         .get<{ value: Record<string, string> | null }[]>(`workspace_settings?workspace_id=${eq(s.workspaceId)}&key=eq.whatsapp.column_labels&select=value&limit=1`)

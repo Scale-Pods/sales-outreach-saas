@@ -8,6 +8,7 @@ import { getAppUrl } from '@/lib/email/config';
 import { MailInputError } from '@/lib/email/mail-extras';
 import { planPlacementTest, sendPlacementEmails, MAX_TEST_INBOXES } from '@/lib/email/placement-test';
 import { placementContent } from '@/lib/email/placement-content';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -52,6 +53,8 @@ export async function POST(request: NextRequest) {
     if (limited) return limited;
 
     const body = await request.json().catch(() => ({}));
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const seedIds: string[] = Array.isArray(body.seedIds)
       ? body.seedIds.filter((x: unknown) => typeof x === 'string').slice(0, MAX_TEST_INBOXES + 1)
       : [];

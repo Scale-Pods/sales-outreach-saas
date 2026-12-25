@@ -13,6 +13,7 @@ import {
 } from '@/lib/email/workspace';
 import { resolveWorkspaceUsers } from '@/lib/email/workspace-users';
 import { recordAuditLog } from '@/lib/email/audit-log';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -104,6 +105,8 @@ export async function POST(request: NextRequest) {
     if (!guard.authorized) return guard.response;
 
     const body = await request.json();
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const role = body.role === 'admin' ? 'admin' : 'member';
 
@@ -204,6 +207,8 @@ export async function PATCH(request: NextRequest) {
     if (!guard.authorized) return guard.response;
 
     const body = await request.json().catch(() => ({}));
+    const badInput1 = inputError(body);
+    if (badInput1) return badInput1;
     const targetUserId = typeof body.user_id === 'string' ? body.user_id.trim() : '';
     const action = typeof body.action === 'string' ? body.action.trim() : 'update_role';
 

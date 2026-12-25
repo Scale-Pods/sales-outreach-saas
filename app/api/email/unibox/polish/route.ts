@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
     });
     if (rateLimited) return rateLimited;
 
-    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: false });
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: {}, allowEmpty: false });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
     const draftText = typeof body.draftText === 'string' ? body.draftText.trim() : '';

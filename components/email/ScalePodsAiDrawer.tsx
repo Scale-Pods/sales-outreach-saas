@@ -6,7 +6,6 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  Sparkles,
   X,
   Plus,
   History,
@@ -31,6 +30,7 @@ import {
   Pencil,
   MessageSquare,
 } from 'lucide-react';
+import { LogoMark } from '@/components/brand/logo';
 import type { PageContext } from '@/lib/email/ai-ops-agent';
 import { SafeAiMarkdown } from '@/components/email/SafeAiMarkdown';
 import {
@@ -55,6 +55,7 @@ import type {
   PendingAttachment,
   StreamStepItem,
 } from '@/components/ai/types';
+import { CreditCoin } from '@/components/platform/credit-coin';
 
 interface ScalePodsAiDrawerProps {
   isOpen: boolean;
@@ -1161,9 +1162,7 @@ export function ScalePodsAiDrawer({
           {/* Clean Grouped Header */}
           <header className="px-3.5 py-2.5 border-b border-line flex items-center justify-between gap-2 bg-canvas shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-7 h-7 rounded-lg bg-brand/15 border border-transparent flex items-center justify-center text-brand shrink-0">
-                <Sparkles className="w-4 h-4" />
-              </div>
+              <LogoMark size={28} />
               <div className="min-w-0">
                 <h2 className="text-[13.5px] font-semibold text-fg leading-tight truncate">
                   ScalePods AI
@@ -1186,7 +1185,7 @@ export function ScalePodsAiDrawer({
                       : 'border-line bg-surface-2 hover:border-line-strong text-fg-2'
                   }`}
                 >
-                  <Zap className="w-3 h-3 text-warning shrink-0" />
+                  <CreditCoin size={14} />
                   <span>{creditSummary.available.toFixed(2)} cr</span>
                 </button>
               )}
@@ -1379,9 +1378,7 @@ export function ScalePodsAiDrawer({
               {messages.length === 0 ? (
                 <div className="py-6 space-y-6 max-w-md mx-auto">
                   <div className="text-center space-y-2">
-                    <div className="w-10 h-10 rounded-xl bg-brand/15 border border-transparent text-brand flex items-center justify-center mx-auto">
-                      <Sparkles className="w-5 h-5" />
-                    </div>
+                    <LogoMark size={40} className="mx-auto" />
                     <h3 className="text-[15px] font-semibold text-fg">
                       How can ScalePods AI help?
                     </h3>
@@ -1486,9 +1483,7 @@ export function ScalePodsAiDrawer({
               {isSending && (
                 <div className="flex items-start gap-2.5">
                   <div className="w-6 shrink-0 pt-0.5">
-                    <div className="w-6 h-6 rounded-lg bg-brand/15 border border-transparent flex items-center justify-center text-brand">
-                      <Sparkles className="w-3.5 h-3.5" />
-                    </div>
+                    <LogoMark size={24} />
                   </div>
                   <div className="flex-1 min-w-0 space-y-2.5">
                     {streamSteps.length > 0 && (

@@ -4,6 +4,7 @@ import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { connectionToken, forgetConnectionCache, listConnections, publicConnection, setDefaultConnection } from "@/lib/whatsapp/connections";
 import { clearNumberWebhookOverride, metaConfig, MetaApiError, salesWebhookUrl, setNumberWebhookOverride } from "@/lib/whatsapp/meta";
 import { checkConnection } from "@/lib/whatsapp/tick";
+import { readInput } from '@/lib/validation/input';
 
 /**
  *   GET                 → the workspace's WhatsApp numbers (no tokens) and whether ScalePods' line is available
@@ -47,7 +48,7 @@ export const DELETE = handle(async (req) => {
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess({ admin: true });
-    const body = (await req.json().catch(() => ({}))) as { id?: string; action?: string };
+    const body = (await readInput(req, {})) as { id?: string; action?: string };
     if (body.action === "default") {
         const r = await setDefaultConnection(s.workspaceId, String(body.id || ""));
         if (!r.ok) throw new HttpError(409, r.error);

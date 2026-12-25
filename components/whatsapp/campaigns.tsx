@@ -9,6 +9,7 @@ import { templateTitle } from "@/components/whatsapp/flow-canvas";
 import type { CampaignAi } from "@/lib/whatsapp/campaign-ai";
 import { LEAD_TIME, type CampaignSchedule } from "@/lib/whatsapp/country-hours";
 import { CampaignViewModal } from "@/components/whatsapp/campaign-view";
+import { CampaignIcon } from "@/components/platform/campaign-icon";
 import type { RawMetaComponent } from "@/lib/whatsapp/template-components";
 import { confirmDialog } from "@/components/platform/dialogs";
 import { campaignHours, dateState, extraFacts, firstSend, hoursText, stepWhen, zoneText } from "@/components/whatsapp/schedule-text";
@@ -247,6 +248,8 @@ export function WhatsAppCampaigns() {
                     {data.campaigns.map((c) => (
                         <Card key={c.id}>
                             <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                                <div className="flex min-w-0 items-start gap-3">
+                                <CampaignIcon seed={c.id} />
                                 <div className="min-w-0">
                                     <div className="flex items-center gap-2">
                                         <p className="truncate text-[15px] font-semibold text-fg">{c.name}</p>
@@ -259,6 +262,7 @@ export function WhatsAppCampaigns() {
                                         {[`${c.steps.length} step${c.steps.length === 1 ? "" : "s"}`, hoursText(campaignHours(c)), c.schedule?.lead_time ? "each lead's local time" : zoneText(c.timezone), ...extraFacts(c), `created ${fmtDate(c.created_at)}`].join(" · ")}
                                     </p>
                                     <p className="mt-1 text-[12px] text-fg-3">{c.steps.map((s, i) => `${i ? ` → ${stepWhen(s, c.timezone).replace(/^[AO]/, (x) => x.toLowerCase())}: ` : ""}${templateTitle(s.whatsapp_template)}`).join("")}</p>
+                                </div>
                                 </div>
                                 <div className="flex flex-wrap gap-2">
                                     <Button size="sm" variant="ghost" icon={Eye} onClick={() => setViewing(c)}>

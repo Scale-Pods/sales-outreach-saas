@@ -95,7 +95,7 @@ export async function PATCH(
       return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
     }
 
-    const parsedBody = await readBoundedJson<Record<string, any>>(request, {
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: { names: { name: 'Campaign name' } },
       schema: CampaignPatchSchema as any,
       allowEmpty: true,
     });
