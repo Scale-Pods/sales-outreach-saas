@@ -74,7 +74,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.ok(!/IMAP|SMTP/.test(tasksText()), 'Gmail path has no SMTP/IMAP steps');
   assert.ok(panel().textContent.includes('Create a Google app password'), 'Google help links shown');
   await act(async () => { radios[1].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); });
-  assert.ok(/IMAP \/ SMTP/.test(tasksText()), 'other provider shows SMTP/IMAP steps');
+  assert.ok(/Other provider tab/.test(tasksText()) && /SMTP/.test(tasksText()), 'other provider shows SMTP/IMAP steps');
   assert.ok(!panel().textContent.includes('Create a Google app password'), 'Google links hidden for other provider');
   assert.ok(JSON.parse(window.localStorage.getItem('sp.emailGuide.paths'))['connect-inbox'] === 'other', 'choice remembered');
   assert.ok(radios[2].textContent.includes('Coming soon'), 'Outlook marked coming soon');

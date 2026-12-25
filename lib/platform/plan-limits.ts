@@ -8,7 +8,7 @@ export const TIERS: Tier[] = ["free", "basic", "growth", "enterprise"];
 
 export type TierLimits = {
     name: string;
-    /** "total": the allowance is for the life of the account (Free). "month": resets when the plan renews. */
+    /** "total": the allowance is for the life of the account (Free). "month": resets on the 1st. */
     period: "total" | "month";
     /** Free: campaigns in total. Paid: campaigns running at the same time. */
     campaigns: number;

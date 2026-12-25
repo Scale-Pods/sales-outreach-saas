@@ -1,6 +1,6 @@
 import { HttpError, handle, requireRealWorkspace, requireSession } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
-import { recordingLink } from "@/lib/voice/engine/config";
+import { bucketUrlOnly } from "@/lib/voice/engine/config";
 import { vapi, resolveVapiKey } from "@/lib/voice/vapi/server";
 import { assertCanTestCall } from "@/lib/platform/plan";
 import { placeDialnexaCall, requireDialnexaKey } from "@/lib/voice/dialnexa/server";
@@ -20,7 +20,7 @@ export const GET = handle(async (req) => {
     const stored = list.length
         ? await db.get<{ call_id: string; recording_url: string | null }[]>(`voice_calls?workspace_id=${eq(ws.workspaceId)}&call_id=in.(${list.map((c) => encodeURIComponent(c.id)).join(",")})&select=call_id,recording_url`).catch(() => [])
         : [];
-    const bucket = new Map(stored.map((r) => [r.call_id, recordingLink(r.recording_url)]));
+    const bucket = new Map(stored.map((r) => [r.call_id, bucketUrlOnly(r.recording_url)]));
     return {
         calls: list.map((c) => {
             const started = c.startedAt ? new Date(c.startedAt).getTime() : null;
@@ -64,7 +64,7 @@ async function loggedCalls(workspaceId: string, assistantId: string | undefined,
         cost: c.cost_usd === null ? null : Number(c.cost_usd),
         summary: c.summary,
         transcript: c.transcript,
-        recordingUrl: recordingLink(c.recording_url) ?? (Number(c.duration_seconds) > 0 ? `/api/voice/recordings/${c.call_id}` : null),
+        recordingUrl: bucketUrlOnly(c.recording_url) ?? (Number(c.duration_seconds) > 0 ? `/api/voice/recordings/${c.call_id}` : null),
     }));
 }
 

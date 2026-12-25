@@ -10,7 +10,6 @@
  *   (engine error e-mails go to the fixed list in lib/platform/recipients.ts)
  */
 import { VOICE_ERROR_EMAILS } from "@/lib/platform/recipients";
-import { getPublicLinkBase } from "@/lib/email/app-url";
 
 const trim = (s?: string) => (s || "").trim().replace(/\/$/, "");
 
@@ -58,25 +57,8 @@ export const RECORDINGS_BUCKET = "voice-recordings";
 export const recordingPath = (workspaceId: string, callId: string) => `${workspaceId}/${callId}.wav`;
 export const recordingPublicUrl = (path: string) => `${supabaseUrl()}/storage/v1/object/public/${RECORDINGS_BUCKET}/${path}`;
 
-/** Only our own bucket link is ever stored; Vapi's links are private and expire. */
+/** Only our own bucket link is ever stored or shared; Vapi's links are private and expire. */
 export const bucketUrlOnly = (url: unknown): string | null => (typeof url === "string" && url.includes(`/storage/v1/object/public/${RECORDINGS_BUCKET}/`) ? url : null);
-
-/**
- * The link people are given for a stored recording. The bucket is private: this address plays it only for
- * someone signed in to the call's workspace. The stored value never leaves the server.
- * `base` is the app's address, needed for links used outside the app (e-mail, webhooks, sheets).
- */
-export function recordingLink(stored: unknown, base = ""): string | null {
-    const file = bucketUrlOnly(stored)?.split(`/${RECORDINGS_BUCKET}/`)[1];
-    const callId = file?.match(/^[\w-]+\/([\w-]{8,64})\.wav$/)?.[1];
-    return callId ? `${base}/api/voice/recordings/${callId}` : null;
-}
-
-/** The same, as a full address for places outside the app; null if the app has no public address. */
-export const sharedRecordingLink = (stored: unknown): string | null => {
-    const base = getPublicLinkBase();
-    return base.reachable ? recordingLink(stored, base.origin) : null;
-};
 
 /** Engine timing (same as the n8n workflows). */
 export const ENGINE_TIMING = {

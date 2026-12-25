@@ -48,11 +48,20 @@ export async function openImapForAccount(accountRow: any) {
   return client;
 }
 
+/** The id inside "<…>". */
+export const bareMessageId = (id: string) => String(id || '').trim().replace(/^<+|>+$/g, '');
+/**
+ * A Message-ID comes from the sender and goes into a Gmail search, so one that could read as
+ * extra search words (spaces, quotes, brackets) is not searched for.
+ */
+export const isSearchableId = (id: string) => /^[^\s"()<>]{1,900}$/.test(bareMessageId(id));
+
 async function rawFromGmail(accountRow: any, messageId: string): Promise<Buffer | null> {
   const { gmail } = await getFreshGmailClientForAccount(accountRow);
-  const bare = messageId.replace(/^<|>$/g, '');
+  const bare = bareMessageId(messageId);
   let gmailId: string | null = null;
   if (bare.includes('@')) {
+    if (!isSearchableId(bare)) return null;
     const list = await gmail.users.messages.list({
       userId: 'me',
       q: `rfc822msgid:${bare}`,
@@ -105,7 +114,13 @@ export async function fetchOriginalMessage(accountRow: any, messageId: string | 
       : await rawFromImap(accountRow, messageId);
   if (!raw) throw new OriginalUnavailableError(`This email is no longer in ${accountRow.email}.`);
   if (raw.length > MAX_RAW_BYTES) throw new OriginalUnavailableError('This email is too large to open here.');
-  return simpleParser(raw);
+  const mail = await simpleParser(raw);
+  // A search can match more than the id asked for (IMAP matches part of a header): check it is that email.
+  const sameId = (a: string, b: string) => bareMessageId(a).toLowerCase() === bareMessageId(b).toLowerCase();
+  if (messageId.includes('@') && mail.messageId && !sameId(mail.messageId, messageId)) {
+    throw new OriginalUnavailableError(`This email is no longer in ${accountRow.email}.`);
+  }
+  return mail;
 }
 
 function addressesOf(field: any): string[] {
