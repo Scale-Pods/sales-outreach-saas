@@ -6,7 +6,8 @@
  * on and when it is due (next_send_at); null next_send_at means it has nothing more to send.
  *
  * runWhatsAppCampaignPass() is called by the scheduled tick. It sends due steps inside each campaign's
- * days and hours, never more than the number's daily Meta limit, claims each enrolment before sending
+ * days and hours, with its waits between messages and its own limit, never more than the number's daily
+ * Meta limit, claims each enrolment before sending
  * so two ticks can't send it twice, and leaves replies, opt-outs and stop-on-reply to the webhook,
  * which already sets those enrolments to replied or unsubscribed.
  */
@@ -18,7 +19,9 @@ import { loadAiSetup } from "./ai-reply";
 import { applyCampaignAi, loadCampaignAi } from "./campaign-ai";
 import { loadCampaignSchedule } from "./campaign-schedule";
 import { leadClock } from "./lead-hours";
-import type { CampaignSchedule } from "./country-hours";
+import { CAMPAIGN_TIME, hoursFor, inHours, type CampaignSchedule } from "./country-hours";
+import { FAST, turn, windowMinutes, type Limit } from "./pacing";
+import { endMoment, sendingDayStart, startMoment, stepDueAt, stepHours, type StepTiming } from "./timing";
 import { db, eq } from "@/lib/supabase/admin";
 import { sendWhatsApp } from "./send";
 import { defaultOf, type WhatsAppConnectionRow } from "./connections";
@@ -58,7 +61,7 @@ export function failurePatch(info: FailureInfo, en: { status: string; retry_coun
     return { ...base, status: "failed", next_send_at: null };
 }
 
-export type WhatsAppStep = {
+export type WhatsAppStep = StepTiming & {
     id: string;
     campaign_id: string;
     step_order: number;
@@ -103,22 +106,9 @@ export function renderParam(template: string, lead: Partial<LeadRow>): string {
     return res.ok ? res.value : "";
 }
 
-const DAY = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-
 /** Is the campaign allowed to send now, by its own time zone, days and hours? */
 export function inSendWindow(c: Pick<WhatsAppCampaign, "timezone" | "send_days" | "send_window_start" | "send_window_end">, now = new Date()): boolean {
-    try {
-        const parts = new Intl.DateTimeFormat("en-GB", { timeZone: c.timezone || "UTC", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(now);
-        const wd = (parts.find((p) => p.type === "weekday")?.value || "").slice(0, 3).toLowerCase();
-        const hm = `${parts.find((p) => p.type === "hour")?.value}:${parts.find((p) => p.type === "minute")?.value}`.replace(/^24/, "00");
-        const days = (c.send_days?.length ? c.send_days : DAY).map((d) => d.slice(0, 3).toLowerCase());
-        if (!days.includes(wd)) return false;
-        const start = c.send_window_start || "00:00";
-        const end = c.send_window_end || "23:59";
-        return hm >= start && hm < end;
-    } catch {
-        return true;
-    }
+    return inHours(hoursFor(CAMPAIGN_TIME, c, null), [c.timezone || "UTC"], now);
 }
 
 /** Business-initiated conversations Meta allows the number per 24 hours, from its messaging tier. */
@@ -130,8 +120,24 @@ export function dailyLimitForTier(tier: string | null | undefined): number {
     return Number(m[1]) * (m[2] ? 1000 : 1);
 }
 
-const nextAt = (step: Pick<WhatsAppStep, "delay_days" | "delay_hours">, from = Date.now()) =>
-    new Date(from + ((step.delay_days || 0) * 24 + (step.delay_hours || 0)) * 3600_000).toISOString();
+/** How long a sent message may be on its way before it no longer holds a place in a limit on delivered ones. */
+const ARRIVING_MS = 15 * 60_000;
+
+/** What is left of a campaign's own limit, for its sending day or the last hour. */
+async function limitLeft(campaign: WhatsAppCampaign, limit: Limit, now: Date): Promise<number> {
+    const since = limit.per === "hour" ? new Date(now.getTime() - 3600_000) : sendingDayStart(campaign.timezone || "UTC", hoursFor(CAMPAIGN_TIME, campaign, null), now);
+    const sent = (filter: string, from: Date) => db.count(`channel_messages?workspace_id=${eq(campaign.workspace_id)}&campaign_id=${eq(campaign.id)}&channel=eq.whatsapp&direction=eq.outbound&message_type=eq.template&${filter}&sent_at=gte.${encodeURIComponent(from.toISOString())}`);
+    if (limit.count === "sent") return Math.max(0, limit.max - (await sent("status=neq.failed", since)));
+    // one still on its way may arrive: it counts for a while, so the limit isn't passed by those
+    const [arrived, onTheWay] = await Promise.all([sent("status=in.(delivered,read,replied)", since), sent("status=in.(queued,sent)", new Date(Math.max(since.getTime(), now.getTime() - ARRIVING_MS)))]);
+    return Math.max(0, limit.max - arrived - onTheWay);
+}
+
+/** When the campaign's last message went out, whatever came of it. */
+async function lastSentAt(campaign: WhatsAppCampaign): Promise<string | null> {
+    const [m] = await db.get<{ sent_at: string }[]>(`channel_messages?workspace_id=${eq(campaign.workspace_id)}&campaign_id=${eq(campaign.id)}&channel=eq.whatsapp&direction=eq.outbound&message_type=eq.template&select=sent_at&order=sent_at.desc&limit=1`);
+    return m?.sent_at ?? null;
+}
 
 export type CampaignPassResult = { campaigns: number; sent: number; failed: number; held: number; completed: number; skipped: string[]; retrying?: number; paused?: string[] };
 
@@ -188,6 +194,18 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
             result.skipped.push(`${campaign.id}:hours_unavailable`);
             continue;
         }
+        const clockNow = new Date();
+        const zone = campaign.timezone || "UTC";
+        const hours = hoursFor(CAMPAIGN_TIME, campaign, null);
+        if (schedule.end_date && clockNow >= endMoment(schedule.end_date, zone, hours)) {
+            result.skipped.push(`${campaign.id}:ended`);
+            continue;
+        }
+        // on local time each lead's own start is worked out below
+        if (!schedule.lead_time && schedule.start_date && clockNow < startMoment(schedule.start_date, zone, hours)) {
+            result.skipped.push(`${campaign.id}:starts_later`);
+            continue;
+        }
         if (!schedule.lead_time && !inSendWindow(campaign)) {
             result.skipped.push(`${campaign.id}:outside_window`);
             continue;
@@ -205,12 +223,29 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
             continue;
         }
 
+        // how many this minute, by the wait between messages and the campaign's own limit
+        let turnLeft = Infinity;
+        try {
+            const pace = schedule.pace ?? FAST;
+            if (pace.mode !== "fast") turnLeft = turn({ pace, limit: schedule.limit, window: windowMinutes(hours), last: await lastSentAt(campaign), campaignId: campaign.id, now: clockNow });
+            if (turnLeft > 0 && schedule.limit) turnLeft = Math.min(turnLeft, await limitLeft(campaign, schedule.limit, clockNow));
+        } catch (e: any) {
+            // not knowing what went out already, sending more could break the limit
+            console.error("[whatsapp] campaign pace:", e?.message);
+            result.skipped.push(`${campaign.id}:pace_unavailable`);
+            continue;
+        }
+        if (turnLeft <= 0) {
+            result.skipped.push(`${campaign.id}:paced`);
+            continue;
+        }
+
         const steps = await db.get<WhatsAppStep[]>(
-            `campaign_steps?campaign_id=${eq(campaign.id)}&channel=eq.whatsapp&select=id,campaign_id,step_order,delay_days,delay_hours,whatsapp_template,whatsapp_language,whatsapp_params&order=step_order.asc`,
+            `campaign_steps?campaign_id=${eq(campaign.id)}&channel=eq.whatsapp&select=id,campaign_id,step_order,schedule_mode,delay_days,delay_hours,allowed_days,window_start,window_end,exact_send_at,whatsapp_template,whatsapp_language,whatsapp_params&order=step_order.asc`,
         );
         if (!steps.length) continue;
 
-        const { due, leads, waiting } = await dueNow(campaign, schedule, Math.min(100, budget, left), deadline);
+        const { due, leads, waiting } = await dueNow(campaign, schedule, steps, Math.min(turnLeft < 20 ? 20 : 100, budget, left), deadline);
         if (!due.length) {
             if (waiting) result.skipped.push(`${campaign.id}:outside_local_hours`);
             else if (await finishIfDone(campaign.id)) result.completed++;
@@ -244,7 +279,7 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
         }
 
         for (const en of due) {
-            if (Date.now() > deadline || budget <= 0 || left <= 0) break;
+            if (Date.now() > deadline || budget <= 0 || left <= 0 || turnLeft <= 0) break;
             // paused or stopped while this run was going: nothing more goes out
             const [live] = await db.get<{ status: string }[]>(`campaigns?id=${eq(campaign.id)}&select=status&limit=1`);
             if (live?.status !== "active") {
@@ -362,6 +397,7 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                 meta: { step_order: step.step_order },
             });
             budget--;
+            turnLeft--;
 
             // a reply or STOP that came in during the send has already moved the enrolment on: keep that
             const claimedRow = `id=${eq(en.id)}&status=eq.queued`;
@@ -377,7 +413,7 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                     failure_category: null,
                     retry_count: 0,
                     current_step_order: step.step_order + 1,
-                    next_send_at: next ? nextAt(next) : null,
+                    next_send_at: next ? stepDueAt(next) : null,
                     delivered_phone: targetPhone,
                     ...(triedPhones.length ? { tried_phones: triedPhones } : {}),
                     updated_at: now,
@@ -439,11 +475,11 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
 type DueRow = { id: string; lead_id: string; status: string; current_step_order: number; retry_count?: number | null; tried_phones?: string[] | null };
 
 /**
- * The enrolments to send now, with their leads. On each lead's local time, those whose hours aren't now
- * get the moment theirs start, so they don't hold up the ones whose hours are, and the page can say when
- * they go out.
+ * The enrolments to send now, with their leads. On each lead's local time, or for steps with days, hours
+ * or a date of their own, those whose time isn't now get the moment theirs comes, so they don't hold up
+ * the others, and the page can say when they go out.
  */
-async function dueNow(campaign: WhatsAppCampaign, schedule: CampaignSchedule, want: number, deadline: number): Promise<{ due: DueRow[]; leads: LeadRow[]; waiting: number }> {
+async function dueNow(campaign: WhatsAppCampaign, schedule: CampaignSchedule, steps: WhatsAppStep[], want: number, deadline: number): Promise<{ due: DueRow[]; leads: LeadRow[]; waiting: number }> {
     const page = (limit: number) =>
         db.get<DueRow[]>(`campaign_leads?campaign_id=${eq(campaign.id)}&status=in.(pending,sent)&next_send_at=lte.${encodeURIComponent(new Date().toISOString())}&select=*&order=next_send_at.asc&limit=${limit}`);
     const leadsOf = async (rows: DueRow[]) => {
@@ -452,7 +488,7 @@ async function dueNow(campaign: WhatsAppCampaign, schedule: CampaignSchedule, wa
         for (let i = 0; i < ids.length; i += 100) out.push(...(await db.get<LeadRow[]>(`leads?id=in.(${ids.slice(i, i + 100).map(encodeURIComponent).join(",")})&select=*`)));
         return out;
     };
-    if (!schedule.lead_time) {
+    if (!schedule.lead_time && !steps.some((s) => stepHours(s) || s.schedule_mode === "exact")) {
         const due = await page(want);
         return { due, leads: due.length ? await leadsOf(due) : [], waiting: 0 };
     }
@@ -470,7 +506,7 @@ async function dueNow(campaign: WhatsAppCampaign, schedule: CampaignSchedule, wa
         const later = new Map<string, string[]>();
         for (const r of rows) {
             const lead = byId.get(r.lead_id);
-            const at = lead ? clock(lead) : null;
+            const at = lead ? clock(lead, steps.find((s) => s.step_order === r.current_step_order)) : null;
             // a lead that is gone is handled by the sender, which says so on the enrolment
             if (!at || at.now) due.push(r);
             else {

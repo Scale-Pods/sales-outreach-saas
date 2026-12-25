@@ -46,7 +46,7 @@ export const GET = handle(async () => {
         campaignSchedules(s.workspaceId),
         problemsQuery,
         db.get<any[]>(
-            `campaign_steps?campaign_id=in.(${ids.map(encodeURIComponent).join(",")})&select=campaign_id,step_order,delay_days,delay_hours,whatsapp_template,whatsapp_language,whatsapp_params&order=step_order.asc`,
+            `campaign_steps?campaign_id=in.(${ids.map(encodeURIComponent).join(",")})&select=campaign_id,step_order,schedule_mode,delay_days,delay_hours,allowed_days,window_start,window_end,exact_send_at,whatsapp_template,whatsapp_language,whatsapp_params&order=step_order.asc`,
         ),
         enrolmentCounts(ids),
     ]);
@@ -82,7 +82,7 @@ export const POST = handle(async (req) => {
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Check the campaign details.");
     const c = parsed.data;
     if (!validTimezone(c.timezone)) throw new HttpError(400, "That time zone isn't recognised.");
-    if (c.send_window_start >= c.send_window_end) throw new HttpError(400, "The sending hours must start before they end.");
+    if (c.send_window_start === c.send_window_end) throw new HttpError(400, "The sending hours can't start and end at the same time.");
     const numberPatch = await connectionPatch(s.workspaceId, c.connection_id);
     const now = new Date().toISOString();
     let created: any[];

@@ -10,15 +10,25 @@ import { CampaignScheduleInput } from "./campaign-schedule";
 import { activeConnection } from "./connections";
 import { campaignBlockers, joinReasons, type RawMetaComponent } from "./meta-template";
 
+const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const StepInput = z.object({
     template: z.string().min(1).max(512).refine((n) => n.startsWith(SALES_TEMPLATE_PREFIX), "Use one of your sales_ templates."),
     language: z.string().min(2).max(15).default("en"),
     params: z.array(z.string().max(2000)).max(60).default([]),
     delay_days: z.number().int().min(0).max(60).default(0),
     delay_hours: z.number().int().min(0).max(23).default(0),
+    /** absent means after a wait; the other two are the email steps' "window" and "exact" */
+    schedule_mode: z.enum(["relative", "window", "exact"]).optional(),
+    allowed_days: z.array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])).nullable().optional(),
+    window_start: HHMM.nullable().optional(),
+    window_end: HHMM.nullable().optional(),
+    exact_send_at: z.string().refine((t) => !Number.isNaN(Date.parse(t)), "That date isn't valid.").nullable().optional(),
+}).superRefine((s, ctx) => {
+    const wrong = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+    if (s.schedule_mode === "exact" && !s.exact_send_at) wrong("Pick the date and time for each step that goes out on a date.");
+    if (s.schedule_mode === "window" && (!s.allowed_days?.length || !s.window_start || !s.window_end || s.window_start === s.window_end)) wrong("Pick the days and hours for each step that has its own.");
 });
 
-const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const CampaignInput = z.object({
     name: z.string().trim().min(1).max(120),
     timezone: z.string().min(1).max(64).default("Asia/Kolkata"),
@@ -72,6 +82,20 @@ export async function ownCampaign(workspaceId: string, id: string) {
     return c;
 }
 
+/** Only what the chosen timing uses is kept, so an old date can't come back to life. */
+function stepTiming(s: Partial<z.infer<typeof StepInput>>) {
+    const mode = s.schedule_mode ?? "relative";
+    return {
+        schedule_mode: mode,
+        delay_days: mode === "exact" ? 0 : (s.delay_days ?? 0),
+        delay_hours: mode === "exact" ? 0 : (s.delay_hours ?? 0),
+        allowed_days: mode === "window" ? (s.allowed_days ?? null) : null,
+        window_start: mode === "window" ? (s.window_start ?? null) : null,
+        window_end: mode === "window" ? (s.window_end ?? null) : null,
+        exact_send_at: mode === "exact" ? (s.exact_send_at ?? null) : null,
+    };
+}
+
 export async function replaceSteps(workspaceId: string, campaignId: string, steps: z.infer<typeof StepInput>[]) {
     await db.remove(`campaign_steps?campaign_id=${eq(campaignId)}`);
     await db.insert(
@@ -81,9 +105,8 @@ export async function replaceSteps(workspaceId: string, campaignId: string, step
             workspace_id: workspaceId,
             step_order: i + 1,
             channel: "whatsapp",
-            schedule_mode: "relative",
-            delay_days: i === 0 ? 0 : s.delay_days,
-            delay_hours: i === 0 ? 0 : s.delay_hours,
+            // the first message follows the campaign's own start and hours
+            ...stepTiming(i === 0 ? { delay_days: 0, delay_hours: 0 } : s),
             whatsapp_template: s.template,
             whatsapp_language: s.language,
             whatsapp_params: s.params,

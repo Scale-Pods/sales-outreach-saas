@@ -7,14 +7,25 @@
  * a person can set their own hours for any country, which then count as they are. The suggested limits
  * are starting points, not legal advice.
  */
+import type { Limit, Pace } from "./pacing";
+
 export const WEEK = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 export type Day = (typeof WEEK)[number];
+/** An end before the start runs past midnight; the day is the one the hours begin on. */
 export type Hours = { start: string; end: string; days: Day[] };
+export const overnight = (h: Pick<Hours, "start" | "end">) => h.start > h.end;
 export type CampaignSchedule = {
     /** use each lead's local time instead of the campaign's time zone */
     lead_time: boolean;
     /** hours a person set for a country (ISO code) */
     countries: Record<string, Hours>;
+    /** first and last day it may send ("2026-12-28"), on the clock the hours are read on */
+    start_date?: string | null;
+    end_date?: string | null;
+    /** the wait between two messages; absent means none, as campaigns from before had */
+    pace?: Pace;
+    /** the most it may send, on top of WhatsApp's own limit for the number */
+    limit?: Limit | null;
 };
 export const CAMPAIGN_TIME: CampaignSchedule = { lead_time: false, countries: {} };
 export const LEAD_TIME: CampaignSchedule = { lead_time: true, countries: {} };
@@ -43,6 +54,21 @@ type CampaignHours = { send_days?: string[] | null; send_window_start?: string |
 const later = (a: string, b: string) => (a > b ? a : b);
 const earlier = (a: string, b: string) => (a < b ? a : b);
 
+/** Hours inside what a country allows. With nothing in common, the country's own hours are used. */
+function narrow(h: Hours, limit: { start: string; end: string }): Hours {
+    if (!overnight(h)) {
+        const start = later(h.start, limit.start);
+        const end = earlier(h.end, limit.end);
+        return start < end ? { ...h, start, end } : { ...h, start: limit.start, end: limit.end };
+    }
+    // past midnight there are two pieces, the evening and the next morning: the longer one is kept
+    const evening = { start: later(h.start, limit.start), end: limit.end, days: h.days };
+    const morning = { start: limit.start, end: earlier(h.end, limit.end), days: WEEK.filter((d) => h.days.includes(before(d))) };
+    const long = (x: Hours) => (x.start < x.end ? Number(x.end.slice(0, 2)) * 60 + Number(x.end.slice(3)) - Number(x.start.slice(0, 2)) * 60 - Number(x.start.slice(3)) : 0);
+    if (!long(evening) && !long(morning)) return { ...h, start: limit.start, end: limit.end };
+    return long(evening) >= long(morning) ? evening : morning;
+}
+
 /** The days and hours for leads in a country, on their own clock. */
 export function hoursFor(schedule: CampaignSchedule, campaign: CampaignHours, country: string | null): Hours & { from: "yours" | "country" | "campaign" } {
     const own = country ? schedule.countries[country] : undefined;
@@ -55,11 +81,8 @@ export function hoursFor(schedule: CampaignSchedule, campaign: CampaignHours, co
     const days: Day[] = shifted ? ["mon", "tue", "wed", "thu", "sun"] : [...chosen];
     const limit = country ? COUNTRY_LIMITS[country] : undefined;
     if (!limit) return { start, end, days, from: shifted ? "country" : "campaign" };
-    const from = later(start, limit.start);
-    const until = earlier(end, limit.end);
-    // the campaign's hours lie outside what the country allows: the country's hours are used
-    const hours = from < until ? { start: from, end: until } : { start: limit.start, end: limit.end };
-    return { ...hours, days, from: shifted || hours.start !== start || hours.end !== end ? "country" : "campaign" };
+    const hours = narrow({ start, end, days }, limit);
+    return { ...hours, from: shifted || hours.start !== start || hours.end !== end ? "country" : "campaign" };
 }
 
 const clocks = new Map<string, Intl.DateTimeFormat>();
@@ -75,11 +98,30 @@ export function localTime(zone: string, at: Date): { day: Day; time: string } | 
     }
 }
 
-export function inHours(h: Hours, zones: string[], at: Date): boolean {
+const before = (d: Day): Day => WEEK[(WEEK.indexOf(d) + 6) % 7];
+/** Whether hours are open at a day and time on their own clock. */
+function open(h: Hours, day: Day, time: string): boolean {
+    if (!overnight(h)) return h.days.includes(day) && time >= h.start && time < h.end;
+    return (time >= h.start && h.days.includes(day)) || (time < h.end && h.days.includes(before(day)));
+}
+const asList = (h: Hours | Hours[]) => (Array.isArray(h) ? h : [h]);
+
+/** With several sets of hours, all of them have to be open. */
+export function inHours(h: Hours | Hours[], zones: string[], at: Date): boolean {
     return zones.every((z) => {
         const l = localTime(z, at);
-        return !l || (h.days.includes(l.day) && l.time >= h.start && l.time < h.end);
+        return !l || asList(h).every((x) => open(x, l.day, l.time));
     });
+}
+
+/** Whether two sets of hours are ever open together. */
+export function meet(a: Hours, b: Hours): boolean {
+    for (const d of WEEK)
+        for (let m = 0; m < 1440; m += 5) {
+            const t = `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+            if (open(a, d, t) && open(b, d, t)) return true;
+        }
+    return false;
 }
 
 const STEP = 5 * 60_000;
@@ -89,9 +131,9 @@ const STEP = 5 * 60_000;
  * state), so the message waits until it is allowed from coast to coast; if no hour is, the first zone
  * decides.
  */
-export function nextAllowed(h: Hours, zones: string[], at: Date): Date | null {
+export function nextAllowed(h: Hours | Hours[], zones: string[], at: Date): Date | null {
     if (inHours(h, zones, at)) return at;
-    if (!h.days.length || h.start >= h.end) return null;
+    if (asList(h).some((x) => !x.days.length || x.start === x.end)) return null;
     const first = Math.ceil(at.getTime() / STEP) * STEP;
     for (const z of zones.length > 1 ? [zones, zones.slice(0, 1)] : [zones]) {
         for (let t = first; t < first + 8 * 86_400_000; t += STEP) {

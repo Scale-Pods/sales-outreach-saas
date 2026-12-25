@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, MessageSquareText, Sparkles, UploadCloud } from "lucide-react";
 import { Badge, Button, EmptyState, Field, Input, Select, Textarea, cx, toast } from "@/components/saas/ui";
 import { MessageCanvas, type VariableChip } from "@/components/whatsapp/message-canvas";
@@ -48,7 +48,8 @@ export function chipFor(param: string, cols: DataColumn[], cov: ParamCoverage | 
 
 export function StepInspector({
     step,
-    day,
+    place,
+    when,
     index,
     tpl,
     slots,
@@ -70,7 +71,10 @@ export function StepInspector({
     onUpload,
 }: {
     step: EditorStep;
-    day: number;
+    /** "Day 3", or its date */
+    place: string;
+    /** when it goes out, and changing that */
+    when?: ReactNode;
     index: number;
     tpl: EditorTemplate | null;
     slots: Slot[];
@@ -118,7 +122,7 @@ export function StepInspector({
             <div className="min-w-0 space-y-4">
                 <div>
                     <p className="text-[12px] font-medium text-fg-3">
-                        Day {day} · Step {index + 1}
+                        {place} · Step {index + 1}
                     </p>
                     <p className="truncate text-[15px] font-semibold text-fg">{step.template ? templateTitle(step.template) : "New message"}</p>
                 </div>
@@ -135,6 +139,7 @@ export function StepInspector({
                         ]}
                     />
                 </Field>
+                {when}
                 {parsed && (
                     <div className="space-y-2">
                         <MessageCanvas parsed={parsed} slots={slots} chips={chips} active={open} onPick={pick} />

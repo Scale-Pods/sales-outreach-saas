@@ -1,5 +1,8 @@
 "use client";
 
+import type { CampaignSchedule } from "@/lib/whatsapp/country-hours";
+import type { StepTiming } from "@/lib/whatsapp/timing";
+import { campaignHours, extraFacts, hoursText, stepWhen } from "@/components/whatsapp/schedule-text";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Clock, ExternalLink, Info, Layers, MessageSquare, Users } from "lucide-react";
@@ -20,17 +23,17 @@ export type ViewCampaign = {
     send_window_start: string;
     send_window_end: string;
     stop_on_reply: boolean;
-    schedule?: { lead_time: boolean };
+    schedule?: CampaignSchedule;
     daily_limit?: number | null;
     created_at: string;
-    steps: {
+    steps: ({
         step_order: number;
         delay_days: number;
         delay_hours: number;
         whatsapp_template: string;
         whatsapp_language: string;
         whatsapp_params: string[];
-    }[];
+    } & StepTiming)[];
     counts: {
         total: number;
         finished: number;
@@ -201,8 +204,6 @@ export function CampaignViewModal({
         fetchLeads(0, true);
     }, [tab, fetchLeads]);
 
-    const daysLabel = campaign.send_days.map((d) => d[0].toUpperCase() + d.slice(1)).join(", ");
-
     return (
         <Modal
             open
@@ -256,11 +257,13 @@ export function CampaignViewModal({
                 <div className="glass-inset flex flex-wrap gap-x-5 gap-y-1.5 rounded-xl px-3.5 py-2.5 text-[12px] text-fg-2">
                     <span className="inline-flex items-center gap-1.5">
                         <Clock size={13} className="text-fg-3" />
-                        {campaign.send_window_start}–{campaign.send_window_end} {campaign.schedule?.lead_time ? "in each lead's local time" : campaign.timezone}
+                        {hoursText(campaignHours(campaign))}, {campaign.schedule?.lead_time ? "each lead's local time" : `${campaign.timezone} time`}
                     </span>
-                    <span>{daysLabel}</span>
+                    {extraFacts(campaign).map((f) => (
+                        <span key={f}>{f}</span>
+                    ))}
                     <span>{campaign.stop_on_reply ? "Stops on reply" : "Continues after reply"}</span>
-                    <span>{campaign.daily_limit ? `Daily cap: ${campaign.daily_limit}` : "Daily cap: Meta tier limit"}</span>
+                    {!campaign.schedule?.limit && <span>No limit besides WhatsApp&apos;s own</span>}
                 </div>
 
                 {/* Delivery Funnel (Item 15) — CSS width transitions, zero heavy charting lib */}
@@ -381,7 +384,7 @@ export function CampaignViewModal({
                                             </Badge>
                                             {s.step_order > 1 && (
                                                 <span className="text-[11.5px] tabular-nums text-fg-3">
-                                                    +{s.delay_days}d{s.delay_hours ? ` ${s.delay_hours}h` : ""} after step {s.step_order - 1}
+                                                    {stepWhen(s, campaign.timezone)}
                                                 </span>
                                             )}
                                         </div>
