@@ -2465,8 +2465,8 @@ export function SupabaseUniboxView({
           {selectedThreadKey && threadContext ? (
             <>
               {/* Conversation header: who, where from, status, actions */}
-              <header className="px-4 py-3 bg-surface border-b border-line flex items-center justify-between gap-3 shrink-0 min-w-0">
-                <div className="flex items-center gap-3 min-w-0 flex-1">
+              <header className="px-4 py-3 bg-surface border-b border-line flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 shrink-0 min-w-0">
+                <div className="flex items-center gap-3 min-w-0 flex-1 basis-full sm:basis-0">
                   <button
                     type="button"
                     onClick={() => setSelectedThreadKey(null)}
@@ -3244,7 +3244,7 @@ export function SupabaseUniboxView({
                     type="button"
                     onClick={() => scheduleSendWithUndo(false)}
                     disabled={isSendingReply || !replyBody.trim() || Boolean(pendingUndoSend)}
-                    className="group/send px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="group/send ml-auto px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isSendingReply ? (
                       <ScalePodsMicroLoader variant="orbit" size={14} className="text-fg shrink-0" />

@@ -245,7 +245,7 @@ export function ForwardDialog({ target, onClose, onSent }: { target: ForwardTarg
           </DialogTitle>
           <DialogDescription className="text-xs text-fg-3 truncate">{target?.subject || '(no subject)'}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-2.5">
+        <div className="px-6 py-4 space-y-2.5 overflow-y-auto">
           <label className="flex items-center gap-2 text-[11px] text-fg-3">
             <span className="w-7 shrink-0">To</span>
             <input autoFocus value={to} onChange={(e) => setTo(e.target.value)} placeholder="name@company.com" className={fieldClass} />

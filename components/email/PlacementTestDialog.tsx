@@ -132,6 +132,7 @@ export function PlacementTestDialog({ open, onClose, accounts }: { open: boolean
           </DialogDescription>
         </DialogHeader>
 
+        <div className="px-6 py-4 space-y-3 overflow-y-auto">
         {!supported ? (
           <p className="text-xs text-warning">This needs the database update (migration 082) before it can run.</p>
         ) : usable.length < 2 ? (
@@ -228,6 +229,7 @@ export function PlacementTestDialog({ open, onClose, accounts }: { open: boolean
             ))}
           </div>
         )}
+        </div>
       </DialogContent>
     </Dialog>
   );
