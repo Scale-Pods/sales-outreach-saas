@@ -7,6 +7,7 @@
 // Run: npx tsx scripts/test_whatsapp_flow.ts
 import crypto from "node:crypto";
 
+process.env.WHATSAPP_AI_REPLY_WAIT_SECONDS = "0"; // no waiting for more messages in tests
 process.env.SUPABASE_URL = "http://supabase.test";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "service-key";
 process.env.META_APP_ID = "app-1";

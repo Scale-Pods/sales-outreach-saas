@@ -6,6 +6,9 @@ const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 /** Replies that opt the contact out: the HR app's keywords plus Meta's marketing opt-out button text. */
 const OPT_OUT_KEYWORDS = new Set(["stop", "unsubscribe", "opt out", "optout", "cancel", "stop promotions"]);
 
+/** "STOP." and "Stop!" count too. */
+export const isOptOutText = (text: string) => OPT_OUT_KEYWORDS.has(text.trim().toLowerCase().replace(/[\s.!]+$/, "").replace(/\s+/g, " "));
+
 export interface WhatsAppWindowStatus {
   windowOpen: boolean;
   lastInboundAt: string | null;
@@ -145,9 +148,7 @@ export function parseInboundWhatsAppMessage(
     bodyText = `[${rawType} message]`;
   }
 
-  // "STOP." and "Stop!" count too
-  const normalized = bodyText.trim().toLowerCase().replace(/[\s.!]+$/, "").replace(/\s+/g, " ");
-  const isOptOut = OPT_OUT_KEYWORDS.has(normalized);
+  const isOptOut = isOptOutText(bodyText);
 
   return {
     wamid,

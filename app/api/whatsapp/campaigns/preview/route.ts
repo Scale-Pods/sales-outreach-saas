@@ -8,6 +8,7 @@ import { loadAiSetup } from "@/lib/whatsapp/ai-reply";
 import { CampaignAiInput, applyCampaignAi, loadCampaignAi } from "@/lib/whatsapp/campaign-ai";
 import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { isAiParam } from "@/lib/whatsapp/variables";
+import { DAILY_LIMIT_MESSAGE, takeAiTurn } from "@/lib/whatsapp/ai-limits";
 
 /**
  * POST { template, language, params[], campaign_id?, lead_ids? } → how one step will read for up to
@@ -56,6 +57,7 @@ export const POST = handle(async (req) => {
     if (usesAi) {
         const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.aiDraft, s.workspaceId, req);
         if (limited) return limited;
+        if (!(await takeAiTurn(s.workspaceId, "assist")).ok) throw new HttpError(429, DAILY_LIMIT_MESSAGE);
     }
     const chosen = b.ai ?? (b.campaign_id ? await loadCampaignAi(s.workspaceId, b.campaign_id) : undefined);
     const setup = usesAi ? await loadAiSetup(s.workspaceId).then((base) => (chosen ? applyCampaignAi(base, chosen, s.workspaceId) : base)) : undefined;

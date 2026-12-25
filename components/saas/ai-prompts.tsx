@@ -1,12 +1,12 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import { Button, Field, Input, NumberInput, SaveBar, Select, Textarea, Toggle, ToggleRow, cx, toast } from "./ui";
 import { useDraft, uid } from "@/lib/saas/store";
-import { matchReplyTrigger } from "@/lib/saas/reply-triggers";
 import { defaultAiConfig } from "@/lib/saas/channels";
 import type { AiConfig, ReplyTrigger } from "@/lib/saas/channels";
+import { TestChat } from "@/components/whatsapp/test-chat";
 
 /**
  * How the AI answers WhatsApp replies, in everyday words. Saved as "whatsapp.ai" and read by
@@ -180,7 +180,7 @@ export function AiPrompts() {
                 </div>
             </div>
 
-            <TryIt config={draft} />
+            <TestChat config={draft} />
 
             <SaveBar
                 onSave={() => {
@@ -239,47 +239,6 @@ function RuleRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyTrig
                     </div>
                 </div>
             )}
-        </div>
-    );
-}
-
-function TryIt({ config }: { config: AiConfig }) {
-    const [msg, setMsg] = useState("");
-    const [checked, setChecked] = useState(false);
-    const match = useMemo(() => (checked ? matchReplyTrigger(msg, config.triggers) : null), [checked, msg, config.triggers]);
-    const action = match && config.requireApprovalFirst && (match.action === "auto_reply" || match.action === "book_meeting") ? "draft" : match?.action;
-
-    return (
-        <div className="glass rounded-lg">
-            <Part title="Try a message" text="See which rule a customer's message would follow. Nothing is sent.">
-                <div className="flex flex-col gap-2 sm:flex-row">
-                    <Input
-                        value={msg}
-                        placeholder="How much does it cost?"
-                        aria-label="A customer's message"
-                        onChange={(e) => {
-                            setMsg(e.target.value);
-                            setChecked(false);
-                        }}
-                        onKeyDown={(e) => e.key === "Enter" && msg.trim() && setChecked(true)}
-                    />
-                    <Button variant="secondary" disabled={!msg.trim()} onClick={() => setChecked(true)}>
-                        Check
-                    </Button>
-                </div>
-                {checked && (
-                    <p className="text-[13px] text-fg" role="status">
-                        {match ? (
-                            <>
-                                Rule “{match.name}”: {thenLabel(action!)}.
-                            </>
-                        ) : (
-                            "No rule fits, so your team answers it."
-                        )}
-                        <span className="block text-[12px] text-fg-3">This checks the words only. Real messages are also read by AI, so the result can differ.</span>
-                    </p>
-                )}
-            </Part>
         </div>
     );
 }

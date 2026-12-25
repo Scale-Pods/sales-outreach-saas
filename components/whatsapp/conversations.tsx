@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pollWhileVisible } from "@/lib/platform/poll-while-visible";
-import { ArrowLeft, Check, CheckCheck, RefreshCw, Search, Send, Sparkles } from "lucide-react";
+import { ArrowLeft, Check, CheckCheck, RefreshCw, Search, Send, Sparkles, Wand2 } from "lucide-react";
 import { Button, Callout, Field, Input, Modal, Page, PageHeader, Select, Textarea, cx, toast } from "@/components/saas/ui";
 import { rowSlots, type RawMetaComponent } from "@/lib/whatsapp/meta-template";
 import { fillVariables } from "@/lib/whatsapp/template-rules";
@@ -673,7 +673,9 @@ type Attached = { path: string; mime: string; filename: string; kind: string };
 function TextComposer({ contact, inbox, firstName, takesOver, openUntil, remaining, onSent, onInboxChanged }: { contact: string; inbox: Inbox; firstName: string; takesOver: boolean; openUntil: string | null; remaining: number; onSent: () => void; onInboxChanged: () => void }) {
     const [text, setText] = useState("");
     const [file, setFile] = useState<Attached | null>(null);
-    const [busy, setBusy] = useState<"ai" | "send" | null>(null);
+    const [busy, setBusy] = useState<"ai" | "polish" | "send" | null>(null);
+    // what was typed before the AI rewrote it, so it can be put back
+    const [before, setBefore] = useState<{ typed: string; polished: string } | null>(null);
     const box = useRef<HTMLTextAreaElement>(null);
     // the box grows with the message, up to a few lines
     useEffect(() => {
@@ -690,6 +692,21 @@ function TextComposer({ contact, inbox, firstName, takesOver, openUntil, remaini
             setText(j.text || "");
         } catch (e: any) {
             toast("Couldn't write a reply", { description: e.message, tone: "error" });
+        } finally {
+            setBusy(null);
+        }
+    };
+    const polish = async () => {
+        const typed = text;
+        if (!typed.trim() || busy) return;
+        setBusy("polish");
+        try {
+            const j = await api<{ text: string }>("/api/whatsapp/polish", { method: "POST", body: JSON.stringify({ to: contact, text: typed.trim() }) });
+            // typed over while the AI was working: their newer words stay
+            setText((now) => (now === typed ? j.text : now));
+            setBefore({ typed, polished: j.text });
+        } catch (e: any) {
+            toast("Not polished", { description: e.message, tone: "error" });
         } finally {
             setBusy(null);
         }
@@ -744,6 +761,11 @@ function TextComposer({ contact, inbox, firstName, takesOver, openUntil, remaini
                     aria-label="Message"
                     className="sp-input !min-h-[36px] min-w-0 flex-1 !resize-none !py-[7px]"
                 />
+                {text.trim() && (
+                    <Button variant="secondary" icon={Wand2} loading={busy === "polish"} disabled={!!busy} onClick={polish} title="Let the AI tidy up what you typed" aria-label="Polish">
+                        <span className="hidden sm:inline">Polish</span>
+                    </Button>
+                )}
                 <Button variant="secondary" icon={Sparkles} loading={busy === "ai"} disabled={!!busy} onClick={draft} title="Let the AI write a reply you can change">
                     <span className="hidden sm:inline">Write with AI</span>
                 </Button>
@@ -752,6 +774,14 @@ function TextComposer({ contact, inbox, firstName, takesOver, openUntil, remaini
                 </Button>
             </div>
             <p className="mt-1.5 text-[11.5px] text-fg-3">
+                {before && text === before.polished && (
+                    <>
+                        Polished.{" "}
+                        <button type="button" className="underline hover:text-fg" onClick={() => { setText(before.typed); setBefore(null); }}>
+                            Undo
+                        </button>{" "}
+                    </>
+                )}
                 {takesOver ? "Sending a message pauses the AI for this person for 24 hours. " : ""}
                 {openUntil ? `You can type until ${whenText(openUntil)} (${hoursLeft(remaining)} left).` : ""}
             </p>

@@ -11,6 +11,7 @@ import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-li
 import { sendWhatsApp } from "@/lib/whatsapp/send";
 import { toE164 } from "@/lib/whatsapp/meta";
 import { isAiParam } from "@/lib/whatsapp/variables";
+import { DAILY_LIMIT_MESSAGE, takeAiTurn } from "@/lib/whatsapp/ai-limits";
 
 /**
  * POST { to, template, language, params[], lead_id?, connection_id?, campaign_id?, ai? } → sends one step
@@ -49,6 +50,7 @@ export const POST = handle(async (req) => {
         if (!lead) throw new HttpError(409, "Add a lead first: the message is filled with a lead's details.");
         const [tpl] = await db.get<{ body_text: string | null }[]>(`whatsapp_templates?workspace_id=${eq(s.workspaceId)}&name=${eq(b.template)}&language=${eq(b.language)}&select=body_text&limit=1`);
         const usesAi = b.params.some(isAiParam);
+        if (usesAi && !(await takeAiTurn(s.workspaceId, "assist")).ok) throw new HttpError(429, DAILY_LIMIT_MESSAGE);
         const chosen = b.ai ?? (b.campaign_id ? await loadCampaignAi(s.workspaceId, b.campaign_id) : undefined);
         const setup = usesAi ? await loadAiSetup(s.workspaceId).then((base) => (chosen ? applyCampaignAi(base, chosen, s.workspaceId) : base)) : undefined;
         const out = await stepValuesForLead({ workspaceId: s.workspaceId, lead, params: b.params, templateBody: tpl?.body_text ?? null, setup });

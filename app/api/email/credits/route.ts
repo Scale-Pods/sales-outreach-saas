@@ -16,6 +16,12 @@ const FEATURE_LABELS: Record<string, string> = {
   'email.polish': 'Polish reply',
   'email.deliverability': 'Deliverability check',
   'email.transcribe': 'Voice note transcription',
+  'email.ops_agent': 'AI assistant',
+  'whatsapp.reply': 'WhatsApp AI reply',
+  'whatsapp.polish': 'WhatsApp polish',
+  'whatsapp.test_chat': 'WhatsApp test chat',
+  'whatsapp.variable': 'WhatsApp campaign line',
+  'whatsapp.copy_check': 'WhatsApp template check',
   'leads.search': 'Lead search',
   'leads.enrich': 'Contact reveal',
 };

@@ -12,6 +12,7 @@ import { nextPhoneToTry, orderedLeadPhones, shouldTryNextPhone } from "@/lib/wha
 import { deadNumbers, noNumberLeft } from "@/lib/whatsapp/dead-numbers";
 import { notifyWhatsAppReply } from "@/lib/whatsapp/notify";
 import { sortReply } from "@/lib/whatsapp/replies";
+import { takeAiTurn } from "@/lib/whatsapp/ai-limits";
 import {
     MAX_WHATSAPP_WEBHOOK_BYTES,
     canAdvanceMessageStatus,
@@ -34,6 +35,8 @@ import { keepInboundMedia } from "@/lib/whatsapp/media";
  * template status updates run after the answer (next/server after()), so Meta isn't kept waiting.
  */
 export const dynamic = "force-dynamic";
+/** room for the work after the answer: a short wait for more messages, then the AI */
+export const maxDuration = 60;
 
 export async function GET(req: Request) {
     const sp = new URL(req.url).searchParams;
@@ -295,10 +298,12 @@ async function handleInbound(
         const written = isText || Boolean(msg.quickReplyPayload);
         defer(async () => {
             // sorted once, by the same model as email replies; the AI, the alert and the analytics page use it
-            const sort = written ? await sortReply({ workspaceId, messageId, contact, text, receivedAt: msg.sentAt }).catch(() => null) : null;
+            // past the daily count for one person (a bot, a flood), words are matched without a model
+            const classify = written && (await takeAiTurn(workspaceId, "sorts", contact)).ok;
+            const sort = classify ? await sortReply({ workspaceId, messageId, contact, text, receivedAt: msg.sentAt }).catch(() => null) : null;
             await tellCrm({ sort });
             const ai = isText
-                ? await maybeAutoReply(workspaceId, contact, text, lead?.id ?? null, messageId, sort).catch((e) => {
+                ? await maybeAutoReply(workspaceId, contact, text, lead?.id ?? null, messageId, sort, { classify }).catch((e) => {
                       console.error("[webhooks/whatsapp] AI reply failed:", redactSecrets(e?.message));
                       void recordWhatsAppError({ workspaceId, source: "worker", route: "/api/webhooks/whatsapp#ai_reply", error: e, metadata: { message_id: messageId } });
                       return null;

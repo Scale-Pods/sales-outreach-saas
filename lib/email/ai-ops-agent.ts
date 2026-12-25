@@ -2361,6 +2361,7 @@ ${memoryBlock}`;
       signal: params.signal,
       workspaceId: params.workspaceId,
       feature: 'email.ops_agent',
+      charge: true,
     });
     llmMs += Date.now() - llmT0;
 

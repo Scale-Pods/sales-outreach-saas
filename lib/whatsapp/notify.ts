@@ -75,8 +75,8 @@ export async function notifyWhatsAppReply(input: {
     text: string;
     campaignId: string | null;
     appUrl?: string;
-    /** the AI handed the chat to a person, or wrote a draft that waits for approval */
-    needsPerson?: "handoff" | "draft" | null;
+    /** the AI handed the chat to a person, wrote a draft that waits for approval, or couldn't answer */
+    needsPerson?: "handoff" | "draft" | "unanswered" | null;
     trigger?: string | null;
     /** how the AI sorted the message */
     sorted?: SortedReply | null;
@@ -112,7 +112,7 @@ export async function notifyWhatsAppReply(input: {
             `channel_messages?workspace_id=${eq(input.workspaceId)}&channel=eq.whatsapp&direction=eq.inbound&contact=${eq(input.contact)}&meta->>notified=eq.true&sent_at=gte.${encodeURIComponent(since)}&select=id&limit=1`,
         )
         .catch(() => []);
-    if (recent.length && !needs) return { sent: 0, category, reason: "recently_notified" };
+    if (recent.length && (!needs || needs === "unanswered")) return { sent: 0, category, reason: "recently_notified" };
 
     const settings = await getWorkspaceNotificationSettings(input.workspaceId);
     const { recipients } = await resolveRecipients(input.workspaceId, input.campaignId, category, settings);
@@ -121,7 +121,9 @@ export async function notifyWhatsAppReply(input: {
 
     const who = input.name ? `${input.name} (${input.contact})` : input.contact;
     const label =
-        needs === "handoff"
+        needs === "unanswered"
+            ? "wrote and the AI couldn't answer"
+            : needs === "handoff"
             ? "needs a person"
             : needs === "draft"
               ? "got an AI reply that waits for your approval"
@@ -143,7 +145,9 @@ export async function notifyWhatsAppReply(input: {
     const link = conversationLink(input.contact, input.appUrl);
     const takeOver = `${link}&take_over=1`;
     const why =
-        needs === "handoff"
+        needs === "unanswered"
+            ? "The AI didn't reply: your AI credits or today's AI limit are used up. Open the conversation and reply yourself."
+            : needs === "handoff"
             ? `The AI stopped replying to this chat${input.trigger ? ` (trigger: ${input.trigger})` : ""} and paused for 7 days. Reply yourself, or hand it back to the AI.`
             : needs === "draft"
               ? "Open the conversation to send, edit or dismiss the AI's reply."
