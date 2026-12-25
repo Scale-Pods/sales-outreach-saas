@@ -1,9 +1,6 @@
--- 086: inbox server settings can only be changed through the app. Run by hand, after review.
---
--- Any signed-in member could change an inbox's mail server straight in the database (with the public
--- API key, skipping the app's owner/admin check), so that the app would then send that inbox's login
--- to a server of their choosing. The app itself creates inboxes with the server key and never changes
--- these columns as the signed-in user, so this is safe before or after the release. Safe to re-run.
+-- 086: narrows which email_accounts columns and actions a signed-in user has directly on the database,
+-- so inboxes are added and their connection settings changed only through the app. Run by hand, after
+-- review. Safe before or after the release, and safe to run again.
 
 revoke insert on public.email_accounts from authenticated;
 revoke update (email, provider, smtp_host, smtp_port, imap_host, imap_port, imap_enabled, workspace_id, user_id)
