@@ -74,7 +74,8 @@ export async function GET(request: NextRequest) {
 
     dealsQuery = dealsQuery.limit(500);
 
-    const [dealsRes, allTasksRes, leadsRes, campaignsRes] = await Promise.all([
+    const [winChances, dealsRes, allTasksRes, leadsRes, campaignsRes] = await Promise.all([
+      loadWinChances(admin, workspace.id).catch(() => null),
       dealsQuery,
       admin
         .from('crm_tasks')
@@ -177,7 +178,6 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    const winChances = await loadWinChances(admin, workspace.id).catch(() => null);
     const pipeline = summarizePipeline(deals as any[], winChances?.chances);
     const nowMs = Date.now();
     const overdueTasksCount = openTasks.filter(

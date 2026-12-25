@@ -16,7 +16,7 @@ import {
   Power,
   Brain,
 } from 'lucide-react';
-import { WorkspaceAiSettings, DEFAULT_AI_SETTINGS } from '@/lib/email/supabase-ai-copilot';
+import { WorkspaceAiSettings, DEFAULT_AI_SETTINGS } from '@/lib/email/ai-settings-defaults';
 import { Slider, Select } from '@/components/email/ui';
 import { ScalePodsOrbitalLoader, ScalePodsStatusBeacon } from '@/components/email/ui/animations';
 

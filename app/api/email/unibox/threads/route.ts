@@ -189,24 +189,49 @@ export async function GET(request: NextRequest) {
     const inboundLatestIds = new Set(
       (latestMsgsRes.data || []).filter((m: any) => m.direction === 'inbound').map((m: any) => m.id as string)
     );
-    // Threads whose newest message is a reply already have their latest inbound
-    // message; look up only the others, one row each, instead of every reply body
-    // of every thread on the page (which also stopped at 1,000 rows).
-    const latestInboundRes = await queryInChunks(
-      pageRows.filter((r) => !inboundLatestIds.has(r.latest_message_id)).map((r) => r.thread_key),
-      async ([threadKey]) => {
-        const { data } = await admin
-          .from('messages')
-          .select('id, thread_key, direction, from_email, to_email, subject, body_text, is_read, received_at')
-          .eq('workspace_id', workspace.id)
-          .eq('thread_key', threadKey)
-          .eq('direction', 'inbound')
-          .order('received_at', { ascending: false })
-          .limit(1);
-        return data || [];
-      },
-      { chunkSize: 1, concurrency: 8 }
-    ).then((rows) => ({ data: rows }));
+    // Threads whose newest message is a reply already have their latest inbound message. For the
+    // others, one light read (ids only) finds each thread's latest reply, then only those rows are
+    // loaded. If that read is cut at the 1,000-row cap, the threads it missed are looked up one by one.
+    const latestInboundRes = await (async () => {
+      const wanted = pageRows.filter((r) => !inboundLatestIds.has(r.latest_message_id)).map((r) => r.thread_key);
+      if (wanted.length === 0) return { data: [] as any[] };
+      const inboundCols = 'id, thread_key, direction, from_email, to_email, subject, body_text, is_read, received_at';
+      const { data: refs, error: refsErr } = await admin
+        .from('messages')
+        .select('id, thread_key')
+        .eq('workspace_id', workspace.id)
+        .eq('direction', 'inbound')
+        .in('thread_key', wanted)
+        .order('received_at', { ascending: false })
+        .limit(1000);
+      const latestIdByThread = new Map<string, string>();
+      for (const r of refs || []) {
+        if (!latestIdByThread.has(r.thread_key)) latestIdByThread.set(r.thread_key, r.id);
+      }
+      const cutShort = Boolean(refsErr) || (refs || []).length >= 1000;
+      const missed = cutShort ? wanted.filter((k) => !latestIdByThread.has(k)) : [];
+      const [found, looked] = await Promise.all([
+        latestIdByThread.size > 0
+          ? admin.from('messages').select(inboundCols).in('id', Array.from(latestIdByThread.values()))
+          : Promise.resolve({ data: [] as any[] }),
+        queryInChunks(
+          missed,
+          async ([threadKey]) => {
+            const { data } = await admin
+              .from('messages')
+              .select(inboundCols)
+              .eq('workspace_id', workspace.id)
+              .eq('thread_key', threadKey)
+              .eq('direction', 'inbound')
+              .order('received_at', { ascending: false })
+              .limit(1);
+            return data || [];
+          },
+          { chunkSize: 1, concurrency: 8 }
+        ),
+      ]);
+      return { data: [...(found.data || []), ...looked] as any[] };
+    })();
     const latestInboundMap = new Map<string, any>();
     for (const m of latestMsgsRes.data || []) {
       if (m.direction === 'inbound' && m.thread_key) latestInboundMap.set(m.thread_key, m);

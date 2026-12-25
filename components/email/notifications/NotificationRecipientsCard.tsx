@@ -33,7 +33,7 @@ import {
   isValidRecipientEmail,
   parsePastedRecipientEmails,
   type NotificationCategoryKey,
-} from '@/lib/email/notification-recipients';
+} from '@/lib/email/notification-recipient-rules';
 import {
   CAMPAIGN_CATEGORY_DESCRIPTORS,
   WORKSPACE_CATEGORY_DESCRIPTORS,

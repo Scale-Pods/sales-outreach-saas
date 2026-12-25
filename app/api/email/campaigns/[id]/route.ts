@@ -41,30 +41,24 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
     }
 
-    // Fetch campaign
-    const { data: campaign, error: campErr } = await supabase
-      .from('campaigns')
-      .select('*')
-      .eq('id', params.id)
-      .eq('workspace_id', workspace.id)
-      .single();
+    // Campaign, ordered steps and assigned inboxes in one round trip. The steps and inboxes are
+    // only used once the campaign is confirmed to be in this workspace.
+    const [{ data: campaign, error: campErr }, { data: steps }, { data: accounts }] = await Promise.all([
+      supabase.from('campaigns').select('*').eq('id', params.id).eq('workspace_id', workspace.id).single(),
+      supabase
+        .from('campaign_steps')
+        .select('*')
+        .eq('campaign_id', params.id)
+        .order('step_order', { ascending: true }),
+      supabase
+        .from('campaign_accounts')
+        .select('email_account_id, email_accounts(id, email, display_name, provider, daily_send_limit, is_active, status)')
+        .eq('campaign_id', params.id),
+    ]);
 
     if (campErr || !campaign) {
       return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
     }
-
-    // Fetch ordered steps
-    const { data: steps, error: stepErr } = await supabase
-      .from('campaign_steps')
-      .select('*')
-      .eq('campaign_id', params.id)
-      .order('step_order', { ascending: true });
-
-    // Fetch assigned inboxes
-    const { data: accounts, error: accErr } = await supabase
-      .from('campaign_accounts')
-      .select('email_account_id, email_accounts(id, email, display_name, provider, daily_send_limit, is_active, status)')
-      .eq('campaign_id', params.id);
 
     const assignedAccountIds = (accounts || []).map((a: any) => a.email_account_id);
     const assignedAccounts = (accounts || []).map((a: any) => a.email_accounts).filter(Boolean);

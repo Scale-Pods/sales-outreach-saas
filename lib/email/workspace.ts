@@ -142,6 +142,12 @@ async function loadWorkspace(id: string): Promise<Workspace | null> {
   return (data as Workspace) || null;
 }
 
+/**
+ * The caller's role, read together with their workspace. getActiveWorkspace returns a new object on every
+ * request, so this only saves getWorkspaceRole a second identical read within that same request.
+ */
+const roleReadWithWorkspace = new WeakMap<Workspace, { userId: string; role: WorkspaceRole }>();
+
 async function verifyMembershipForWorkspace(
   userId: string,
   workspaceId: string
@@ -173,6 +179,7 @@ async function verifyMembershipForWorkspace(
   if (!member) return null;
   const role: WorkspaceRole =
     member.role === 'owner' || member.role === 'admin' ? member.role : 'member';
+  roleReadWithWorkspace.set(ws as Workspace, { userId, role });
   return { workspace: ws as Workspace, role };
 }
 
@@ -260,6 +267,8 @@ export async function getWorkspaceRole(
   if (workspace.owner_id === userId) {
     return 'owner';
   }
+  const known = roleReadWithWorkspace.get(workspace);
+  if (known && known.userId === userId) return known.role;
   const admin = createAdminClient();
   const { data } = await admin
     .from('workspace_members')

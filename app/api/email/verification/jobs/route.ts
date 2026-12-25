@@ -20,14 +20,21 @@ export async function GET(request: NextRequest) {
     }
     const workspace = await getActiveWorkspace(supabase, user);
 
-    await pollPendingVerificationJobs(workspace.id).catch(() => {});
+    const loadJobs = () =>
+      supabase
+        .from('verification_jobs')
+        .select('*')
+        .eq('workspace_id', workspace.id)
+        .order('created_at', { ascending: false })
+        .limit(10);
 
-    const { data: jobs, error } = await supabase
-      .from('verification_jobs')
-      .select('*')
-      .eq('workspace_id', workspace.id)
-      .order('created_at', { ascending: false })
-      .limit(10);
+    // Usually nothing is pending, so read the list alongside the check; read it again only
+    // when a job was moved forward.
+    const [advanced, firstRead] = await Promise.all([
+      pollPendingVerificationJobs(workspace.id).catch(() => 1),
+      loadJobs(),
+    ]);
+    const { data: jobs, error } = advanced ? await loadJobs() : firstRead;
 
     if (error) {
       return safeApiError(error, { service: 'verification:jobs', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });

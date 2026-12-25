@@ -1,4 +1,4 @@
-import { escapeCsvCell } from '@/lib/email/workspace-audit';
+import { escapeCsvCell } from '@/lib/email/csv-cell';
 import { asCleanString } from '@/lib/lead-gen/taxonomy';
 import type { NormalizedLead } from '@/lib/lead-gen/types';
 

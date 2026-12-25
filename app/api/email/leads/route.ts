@@ -243,8 +243,6 @@ export async function GET(request: NextRequest) {
       const clList = Array.isArray((l as any).campaign_leads) ? (l as any).campaign_leads : [];
       for (const cl of clList) if (cl?.id) pageClIds.push(cl.id);
     }
-    const { openedClIds, clickedClIds } = await loadCampaignLeadEngagement(supabase, pageClIds);
-
     const pageLookupKeys = Array.from(
       new Set(
         (rows || []).flatMap((l: any) => {
@@ -254,10 +252,10 @@ export async function GET(request: NextRequest) {
         })
       )
     );
-    const activeSuppRows =
-      pageLookupKeys.length > 0
-        ? await findActiveSuppressions(supabase, workspace.id, pageLookupKeys)
-        : [];
+    const [{ openedClIds, clickedClIds }, activeSuppRows] = await Promise.all([
+      loadCampaignLeadEngagement(supabase, pageClIds),
+      pageLookupKeys.length > 0 ? findActiveSuppressions(supabase, workspace.id, pageLookupKeys) : [],
+    ]);
     const activeSuppMap = new Map(
       activeSuppRows.map((s) => [String(s.value || '').toLowerCase().trim(), s])
     );

@@ -12,6 +12,7 @@ import { Button, Page, PageHeader, StatCard, cx } from "@/components/saas/ui";
 import { VoiceStats } from "@/components/voice/campaigns/voice-stats";
 import { STACKS, type VoiceStack } from "@/lib/voice/stack";
 import { useVoiceProfile } from "@/lib/voice/use-profile";
+import { pollWhileVisible } from "@/lib/platform/poll-while-visible";
 
 /**
  * Home: every channel at a glance.
@@ -77,12 +78,12 @@ export default function DashboardPage() {
                 .then((d) => d && setSt(d))
                 .catch(() => {});
         load();
-        const t = setInterval(load, 30000);
+        const stop = pollWhileVisible(load, 30000);
         fetch("/api/voice/guide", { cache: "no-store" })
             .then((r) => (r.ok ? r.json() : null))
             .then((d) => d?.name && setName(String(d.name).split(" ")[0]))
             .catch(() => {});
-        return () => clearInterval(t);
+        return stop;
     }, []);
 
     useEffect(() => {
@@ -95,10 +96,10 @@ export default function DashboardPage() {
                 if (o?.email) setOv(o);
             });
         load();
-        const t = setInterval(load, 30000);
+        const stop = pollWhileVisible(load, 30000);
         return () => {
             alive = false;
-            clearInterval(t);
+            stop();
         };
     }, [query]);
 

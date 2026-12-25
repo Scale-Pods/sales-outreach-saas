@@ -16,7 +16,7 @@ import {
   type NotificationCategoryKey,
   type NotificationRecipientRecord,
   type NotificationRoutingMode,
-} from '@/lib/email/notification-recipients';
+} from '@/lib/email/notification-recipient-rules';
 import { NotificationRecipientsCard } from './NotificationRecipientsCard';
 import type { NotificationRecipientItem } from './types';
 
