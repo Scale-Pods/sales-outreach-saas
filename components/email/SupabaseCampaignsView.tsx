@@ -105,6 +105,11 @@ import {
 } from 'recharts';
 import { parseSpintax, renderTemplatePreview } from '@/lib/email/spintax';
 import { LeadImportModal } from './LeadImportModal';
+import { SequenceFlow, type FlowFocus } from './sequence/SequenceFlow';
+import { InboxPanel, LeadsPanel, SchedulePanel, type ScheduleDraft } from './sequence/FlowPanels';
+import { ReadyBar } from './sequence/ReadyBar';
+import { InboxLine, WritingChecks } from './sequence/WritingAids';
+import { sequenceIssues, stepDays, type IssueTarget } from './sequence/sequence-model';
 import { SupabaseEmailAccount } from '@/lib/email/types';
 import type { ActiveCampaignSummary } from '@/lib/email/ai-ops-agent';
 import {
@@ -347,6 +352,12 @@ function stripHtmlPreview(raw: string | null | undefined): string {
     .trim();
 }
 
+/** "17:00" → "5:00 PM" */
+function clockText(hhmm: string): string {
+  const [h, m] = hhmm.split(':').map(Number);
+  return `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
 const WEEKDAY_OPTIONS = [
   { key: 'mon', label: 'Mon' },
   { key: 'tue', label: 'Tue' },
@@ -436,6 +447,14 @@ export function SupabaseCampaignsView({
   // Step editor & subsequence state
   const [selectedStepIndex, setSelectedStepIndex] = useState<number>(0);
   const [timingOpen, setTimingOpen] = useState(false);
+  // Which node of the sequence flow is open beside it.
+  const [flowFocus, setFlowFocus] = useState<FlowFocus>('step');
+  const [isSavingPanel, setIsSavingPanel] = useState(false);
+  const [isRearranging, setIsRearranging] = useState(false);
+  const flowPanelRef = useRef<HTMLDivElement | null>(null);
+  // Counts edits, so a save that finishes late never throws away something typed after it began.
+  const editCountRef = useRef(0);
+  const stepEditsRef = useRef(new Map<string, number>());
   const [subsequences, setSubsequences] = useState<any[]>([]);
   const [bodyEditorMode, setBodyEditorMode] = useState<'visual' | 'html'>('visual');
   const [showBodyPreview, setShowBodyPreview] = useState<boolean>(false);
@@ -840,6 +859,7 @@ export function SupabaseCampaignsView({
 
   useEffect(() => {
     if (selectedCampaignId) {
+      setFlowFocus('step');
       setCopyAuditMeta(null);
       fetchCampaignDetail(selectedCampaignId);
       fetchAvailableAccounts();
@@ -1055,29 +1075,44 @@ export function SupabaseCampaignsView({
     });
   };
 
-  // Handle Add Step to Sequence
-  const handleAddStep = async () => {
+  // Handle Add Step to Sequence: a new follow-up, or a copy of an email that is already there
+  const handleAddStep = async (copyOf?: SupabaseCampaignStep) => {
     if (!currentCampaign || isAddingStep) return;
     setIsAddingStep(true);
 
     try {
+      // A copy keeps its wait, except a date (it can't be in the past) or no wait at all.
+      const keepTiming =
+        copyOf &&
+        copyOf.schedule_mode !== 'exact' &&
+        Boolean(copyOf.delay_days || copyOf.delay_hours || copyOf.delay_minutes);
       const res = await fetch(`/api/email/campaigns/${currentCampaign.id}/steps`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          schedule_mode: 'relative',
-          delay_days: 2,
-          delay_hours: 0,
-          text_only: false,
-          variants: [
-            {
-              id: 'a',
-              name: 'Variant A',
-              subject: 'Follow up: {{company}}',
-              body: 'Hi {{first_name}},\n\nWanted to quickly bump this to the top of your inbox. Did you get a chance to review my previous note?\n\nBest,\nAlex',
-              weight: 100,
-            },
-          ],
+          schedule_mode: keepTiming ? copyOf.schedule_mode : 'relative',
+          delay_days: keepTiming ? copyOf.delay_days : 2,
+          delay_hours: keepTiming ? copyOf.delay_hours : 0,
+          ...(keepTiming
+            ? {
+                delay_minutes: copyOf.delay_minutes || 0,
+                allowed_days: copyOf.allowed_days,
+                window_start: copyOf.window_start,
+                window_end: copyOf.window_end,
+              }
+            : {}),
+          text_only: copyOf ? copyOf.text_only : false,
+          variants: copyOf
+            ? copyOf.variants.map(({ auto_winner_at: _at, auto_winner_note: _note, ...v }) => v)
+            : [
+                {
+                  id: 'a',
+                  name: 'Variant A',
+                  subject: 'Follow up: {{company}}',
+                  body: 'Hi {{first_name}},\n\nWanted to quickly bump this to the top of your inbox. Did you get a chance to review my previous note?\n\nBest,\nAlex',
+                  weight: 100,
+                },
+              ],
         }),
       });
 
@@ -1099,6 +1134,7 @@ export function SupabaseCampaignsView({
         );
         setSelectedStepIndex(updatedSteps.length - 1);
         setActiveVariantIndex(0);
+        setFlowFocus('step');
         // Reload from the server so the list always matches what is saved
         // (another tab or teammate may have added a step in the meantime).
         try {
@@ -1165,7 +1201,9 @@ export function SupabaseCampaignsView({
       step: SupabaseCampaignStep,
       stepIdx: number,
       opts: { showSuccessToast?: boolean } = {}
-    ) => {
+    ): Promise<boolean> => {
+      const editsAtStart = editCountRef.current;
+      const stepEditsAtStart = stepEditsRef.current.get(step.id);
       setIsSavingStep(true);
       setAutoSaveStatus('saving');
       try {
@@ -1189,12 +1227,12 @@ export function SupabaseCampaignsView({
 
         const data = await res.json();
         if (data.success && data.step) {
-          setIsStepDirty(false);
+          if (editCountRef.current === editsAtStart) setIsStepDirty(false);
           setAutoSaveStatus('saved');
           setCurrentCampaign((prev) => {
             if (!prev || prev.id !== campaignId || !prev.steps) return prev;
             const nextSteps = [...prev.steps];
-            if (nextSteps[stepIdx]?.id === step.id) {
+            if (nextSteps[stepIdx]?.id === step.id && stepEditsRef.current.get(step.id) === stepEditsAtStart) {
               // Preserve local edits if user kept typing while saving, else sync normalized server copy
               nextSteps[stepIdx] = data.step;
             }
@@ -1203,13 +1241,16 @@ export function SupabaseCampaignsView({
           if (opts.showSuccessToast) {
             showToast('success', `Step ${step.step_order} saved`);
           }
+          return true;
         } else {
           setAutoSaveStatus('error');
           if (opts.showSuccessToast) showToast('error', data.error || 'Failed to save step');
+          return false;
         }
       } catch (err: any) {
         setAutoSaveStatus('error');
         if (opts.showSuccessToast) showToast('error', err?.message || 'Network error saving step');
+        return false;
       } finally {
         setIsSavingStep(false);
       }
@@ -1339,8 +1380,154 @@ export function SupabaseCampaignsView({
     if (!currentCampaign || !currentCampaign.steps) return;
     const steps = [...currentCampaign.steps];
     steps[selectedStepIndex] = { ...steps[selectedStepIndex], ...updates };
+    countEdit(steps[selectedStepIndex].id);
     setCurrentCampaign({ ...currentCampaign, steps });
     setIsStepDirty(true);
+  };
+
+  const countEdit = (stepId: string) => {
+    editCountRef.current += 1;
+    stepEditsRef.current.set(stepId, editCountRef.current);
+  };
+
+  // Saves what was typed in the open email, before something else is opened.
+  const flushStep = async (): Promise<boolean> => {
+    const step = currentCampaign?.steps?.[selectedStepIndex];
+    if (!currentCampaign || !step || !isStepDirty) return true;
+    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    return saveStepPayload(currentCampaign.id, step, selectedStepIndex);
+  };
+
+  // On a narrow screen the panel is under the flow, so bring it into view.
+  const showFlowPanel = () => {
+    if (window.matchMedia('(min-width: 1024px)').matches) return;
+    setTimeout(() => flowPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+  };
+
+  const selectStep = (index: number, variant: number) => {
+    if (index !== selectedStepIndex) void flushStep();
+    setSelectedStepIndex(index);
+    setActiveVariantIndex(variant);
+    setFlowFocus('step');
+    showFlowPanel();
+  };
+
+  const openFlowPanel = (focus: FlowFocus) => {
+    void flushStep();
+    setFlowFocus(focus);
+    showFlowPanel();
+  };
+
+  const goToIssue = (target: IssueTarget) => {
+    if (target.kind === 'step') selectStep(target.index, target.variant);
+    else openFlowPanel(target.kind);
+  };
+
+  // The wait between two emails, typed straight into the flow.
+  const updateStepWait = (index: number, wait: { delay_days?: number; delay_hours?: number }) => {
+    const step = currentCampaign?.steps?.[index];
+    if (!currentCampaign?.steps || !step) return;
+    if (index !== selectedStepIndex) {
+      void flushStep();
+      setSelectedStepIndex(index);
+      setActiveVariantIndex(0);
+    }
+    setFlowFocus('step');
+    countEdit(step.id);
+    setCurrentCampaign({
+      ...currentCampaign,
+      steps: currentCampaign.steps.map((s, i) => (i === index ? { ...s, ...wait } : s)),
+    });
+    setIsStepDirty(true);
+  };
+
+  const handleDuplicateStep = async (index: number) => {
+    const step = currentCampaign?.steps?.[index];
+    if (!step || !(await flushStep())) return;
+    await handleAddStep(step);
+  };
+
+  // Moves an email to another place; each place keeps its own wait.
+  const handleMoveStep = async (from: number, to: number) => {
+    const steps = currentCampaign?.steps;
+    if (!currentCampaign || !steps || isRearranging || from === to || to < 0 || to >= steps.length) return;
+    setIsRearranging(true);
+    try {
+      if (!(await flushStep())) {
+        showToast('error', 'Save the open email first, then move it.');
+        return;
+      }
+      const order = steps.map((s) => s.id);
+      order.splice(to, 0, ...order.splice(from, 1));
+      const res = await fetch(`/api/email/campaigns/${currentCampaign.id}/steps/reorder`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ order }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        showToast('error', data.error || 'Could not move that email');
+        return;
+      }
+      await fetchCampaignDetail(currentCampaign.id, true);
+      setSelectedStepIndex(to);
+      setActiveVariantIndex(0);
+      setFlowFocus('step');
+      // the same email can now sit in the same place with other text in it
+      setVisualBodyDraft(htmlToEditableText(steps[from]?.variants?.[0]?.body || ''));
+      showToast('success', `Moved to step ${to + 1}`);
+    } catch (err: any) {
+      showToast('error', err?.message || 'Network error moving that email');
+    } finally {
+      setIsRearranging(false);
+    }
+  };
+
+  // Inbox ticks in the flow are saved at once.
+  const handleSetInboxes = async (ids: string[]) => {
+    if (!currentCampaign) return;
+    const id = currentCampaign.id;
+    const before = currentCampaign.assigned_account_ids || [];
+    setIsSavingPanel(true);
+    setCurrentCampaign((prev) => (prev?.id === id ? { ...prev, assigned_account_ids: ids } : prev));
+    try {
+      const res = await fetch(`/api/email/campaigns/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ account_ids: ids }),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || 'Could not save the inboxes');
+      fetchCampaigns();
+    } catch (err: any) {
+      setCurrentCampaign((prev) => (prev?.id === id ? { ...prev, assigned_account_ids: before } : prev));
+      showToast('error', err?.message || 'Network error saving the inboxes');
+    } finally {
+      setIsSavingPanel(false);
+    }
+  };
+
+  const handleSaveSchedule = async (draft: ScheduleDraft): Promise<boolean> => {
+    if (!currentCampaign) return false;
+    const id = currentCampaign.id;
+    setIsSavingPanel(true);
+    try {
+      const res = await fetch(`/api/email/campaigns/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(draft),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || 'Could not save the schedule');
+      setCurrentCampaign((prev) => (prev?.id === id ? { ...prev, ...draft } : prev));
+      showToast('success', 'Schedule saved');
+      return true;
+    } catch (err: any) {
+      showToast('error', err?.message || 'Network error saving the schedule');
+      return false;
+    } finally {
+      setIsSavingPanel(false);
+    }
   };
 
   // Variant editing helper updates in local memory
@@ -2118,13 +2305,45 @@ export function SupabaseCampaignsView({
   const currentStep = currentCampaign?.steps?.[selectedStepIndex];
   const currentVariant = currentStep?.variants?.[activeVariantIndex];
 
+  const leadTotal = leadSummary?.total ?? null;
+  const reachedOut = leadSummary?.reached_out ?? 0;
+  const chosenInboxIds = currentCampaign?.assigned_account_ids || [];
+  const chosenInboxes = availableAccounts.filter((a) => chosenInboxIds.includes(a.id));
+  const inboxesKnown = !isLoadingAccounts && availableAccounts.length > 0 ? availableAccounts : null;
+  const issues = currentCampaign ? sequenceIssues(currentCampaign, inboxesKnown, leadTotal) : [];
+  const moveNote =
+    currentCampaign?.status === 'active'
+      ? 'Pause the campaign to re-order emails.'
+      : currentCampaign?.status === 'completed' || reachedOut > 0
+      ? "Emails can't be re-ordered once some have been sent."
+      : '';
+  const currentDay = currentCampaign?.steps ? stepDays(currentCampaign.steps)[selectedStepIndex] : null;
+  const sender = chosenInboxes[0] || availableAccounts[0];
+
   useEffect(() => {
     if (bodyEditorMode === 'visual') {
       setVisualBodyDraft(htmlToEditableText(currentVariant?.body || ''));
     }
     // Sync visual draft when switching campaigns, steps, variants, or editor mode.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCampaignId, selectedStepIndex, activeVariantIndex, currentVariant?.id, bodyEditorMode]);
+  }, [selectedCampaignId, selectedStepIndex, activeVariantIndex, currentStep?.id, currentVariant?.id, bodyEditorMode]);
+
+  // Both views below need it: Start, Delete step and Remove lead all ask from inside a campaign.
+  const confirmDialog = (
+    <ConfirmDialog
+      open={Boolean(confirmState)}
+      onOpenChange={(open) => {
+        if (!open) setConfirmState(null);
+      }}
+      title={confirmState?.title || ''}
+      description={confirmState?.description || ''}
+      confirmLabel={confirmState?.confirmLabel || 'Confirm'}
+      destructive={confirmState?.destructive ?? true}
+      onConfirm={async () => {
+        if (confirmState) await confirmState.onConfirm();
+      }}
+    />
+  );
 
   // =========================================================================
   // RENDER: CAMPAIGN DETAIL VIEW (Editor, Settings, Leads, Analytics Tabs)
@@ -2351,153 +2570,102 @@ export function SupabaseCampaignsView({
         {/* TAB 1: SEQUENCE EDITOR (Master-Detail 2 Columns)                     */}
         {/* =================================================================== */}
         {activeTab === 'editor' && (
-          <div
-            data-guide="email-campaign-sequence"
-            className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-tab-enter"
-          >
-            {/* Left Column: sequence as Instantly shows it: step cards with each variant's subject, waits between */}
-            <div className="lg:col-span-4 lg:sticky lg:top-4">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-semibold text-fg">Sequence</h3>
-                <span className="text-xs text-fg-3 tabular-nums">
-                  {currentCampaign.steps?.length || 0} step{(currentCampaign.steps?.length || 0) === 1 ? '' : 's'}
-                </span>
-              </div>
-
-              {sequencePreview.some((p) => p.moved) && (
-                <p className="mb-3 rounded-lg border border-warning/40 bg-surface px-3 py-2 text-[11px] leading-snug text-fg-2">
-                  If you start today, some waits end on a day this campaign doesn&apos;t send. Those emails go out on the next sending day instead. Turn on Saturday and Sunday in Settings to send on weekends.
-                </p>
-              )}
-              <div>
-                {(currentCampaign.steps || []).map((step, idx) => {
-                  const isSelected = selectedStepIndex === idx;
-                  const badgeText = formatStepScheduleBadge(step, currentCampaign.timezone);
-                  const selectStep = (variantIdx: number) => {
-                    if (idx !== selectedStepIndex && isStepDirty && currentCampaign.steps?.[selectedStepIndex]) {
-                      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-                      saveStepPayload(currentCampaign.id, currentCampaign.steps[selectedStepIndex], selectedStepIndex);
-                    }
-                    setSelectedStepIndex(idx);
-                    setActiveVariantIndex(variantIdx);
-                  };
-                  const waitLabel =
-                    step.schedule_mode === 'relative'
-                      ? (() => {
-                          const d = step.delay_days || 0;
-                          const h = step.delay_hours || 0;
-                          if (!d && !h) return 'Send right after';
-                          const parts = [d ? `${d} day${d === 1 ? '' : 's'}` : '', h ? `${h} hour${h === 1 ? '' : 's'}` : '']
-                            .filter(Boolean)
-                            .join(' ');
-                          return `Wait ${parts}, then`;
-                        })()
-                      : badgeText;
-
-                  return (
-                    <div key={step.id}>
-                      {idx > 0 && (
-                        <div className="flex items-center gap-2 pl-5 py-1.5" aria-hidden="true">
-                          <span className="w-px h-6 bg-line" />
-                          <span className="inline-flex items-center gap-1 text-[11px] text-fg-3">
-                            <Clock className="w-3 h-3" />
-                            {waitLabel}
-                          </span>
-                        </div>
-                      )}
-                      <div
-                        role="button"
-                        tabIndex={0}
-                        aria-current={isSelected ? 'step' : undefined}
-                        onClick={() => selectStep(isSelected ? activeVariantIndex : 0)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            selectStep(0);
-                          }
-                        }}
-                        className={`group rounded-xl border cursor-pointer transition-all bg-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
-                          isSelected ? 'border-brand/60 ring-1 ring-brand/20 shadow-sm' : 'border-line hover:border-tint/[0.2]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between px-3.5 pt-3 pb-2">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-semibold ${
-                                isSelected ? 'bg-brand-solid text-white' : 'bg-surface-2 text-fg-2'
-                              }`}
-                            >
-                              {idx + 1}
-                            </span>
-                            <span className="text-xs font-semibold text-fg">Step {idx + 1}</span>
-                            {idx === 0 && <span className="text-[11px] text-fg-3">First email</span>}
-                          </div>
-                          {currentCampaign.steps && currentCampaign.steps.length > 1 && (
-                            <button
-                              onClick={(e) => handleDeleteStep(step.id, idx + 1, e)}
-                              className="p-1 rounded text-fg-3 hover:text-danger opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
-                              title="Delete step"
-                              aria-label={`Delete step ${idx + 1}`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                        {sequencePreview[idx]?.moved && sequencePreview[idx]?.note && (
-                          <p
-                            className="mx-3.5 mb-1.5 flex items-start gap-1.5 text-[11px] leading-snug text-warning"
-                            title="Estimated for a lead who starts today. The send moves to the next day this campaign sends on."
-                          >
-                            <Clock className="w-3 h-3 mt-[2px] shrink-0" />
-                            <span>{sequencePreview[idx]?.note}</span>
-                          </p>
-                        )}
-                        <div className="px-2 pb-2 space-y-0.5">
-                          {(step.variants || []).map((v, vIdx) => {
-                            const active = isSelected && activeVariantIndex === vIdx;
-                            return (
-                              <button
-                                key={v.id || vIdx}
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  selectStep(vIdx);
-                                }}
-                                className={`w-full flex items-center gap-2 px-1.5 py-1 rounded-md text-left transition-colors ${
-                                  active ? 'bg-brand/[0.08]' : 'hover:bg-surface-2'
-                                }`}
-                              >
-                                {(step.variants || []).length > 1 && (
-                                  <span className="w-4 h-4 rounded text-[10px] font-semibold flex items-center justify-center bg-surface-2 text-fg-2 shrink-0">
-                                    {String.fromCharCode(65 + vIdx)}
-                                  </span>
-                                )}
-                                <span className={`text-xs truncate ${v.subject ? 'text-fg-2' : 'text-fg-3 italic'}`}>
-                                  {v.subject || (idx > 0 ? 'Same thread (no subject)' : 'No subject yet')}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <button
-                onClick={handleAddStep}
-                disabled={isAddingStep}
-                className="mt-3 w-full py-2 disabled:opacity-60 disabled:cursor-wait rounded-xl border border-dashed border-line hover:border-brand/50 text-xs font-medium text-fg-2 hover:text-fg transition-colors flex items-center justify-center gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5 text-brand" />
-                <span>Add step</span>
-              </button>
-            </div>
-            {/* Right Column: Active Step Configuration */}
-            {currentStep ? (
+          <div data-guide="email-campaign-sequence" className="space-y-4 animate-tab-enter">
+            <ReadyBar issues={issues} status={currentCampaign.status} onGo={goToIssue} />
+            {sequencePreview.some((p) => p.moved) && (
+              <p className="rounded-xl border border-line bg-surface px-3.5 py-2 text-[11px] leading-snug text-fg-3">
+                If you start today, some waits end on a day this campaign doesn&apos;t send. Those emails go out on the next sending day instead.
+              </p>
+            )}
+            <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]">
+              {/* Left: the sequence as a flow */}
               <div
-                className="lg:col-span-8 space-y-5"
+                className="min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto"
+                onBlurCapture={() => void flushStep()}
+              >
+                <SequenceFlow
+                  steps={currentCampaign.steps || []}
+                  timezone={currentCampaign.timezone}
+                  focus={flowFocus}
+                  stepIndex={selectedStepIndex}
+                  variantIndex={activeVariantIndex}
+                  leads={{
+                    title: leadTotal === null ? 'Leads' : `${leadTotal.toLocaleString()} lead${leadTotal === 1 ? '' : 's'}`,
+                    detail: leadTotal === null ? 'Loading…' : leadTotal === 0 ? 'Add the people to email' : `${reachedOut.toLocaleString()} emailed so far`,
+                    warn: leadTotal === 0,
+                  }}
+                  inboxes={{
+                    title: chosenInboxIds.length
+                      ? chosenInboxes.length === 1
+                        ? chosenInboxes[0].email
+                        : `${chosenInboxIds.length} inbox${chosenInboxIds.length === 1 ? '' : 'es'}`
+                      : 'No inbox chosen',
+                    detail:
+                      !chosenInboxIds.length
+                        ? 'Choose who these emails come from'
+                        : isLoadingAccounts
+                        ? 'Loading…'
+                        : issues.find((i) => i.target.kind === 'inboxes')?.text ||
+                          `About ${chosenInboxes.reduce((n, a) => n + (a.daily_send_limit || 0), 0).toLocaleString()} emails a day`,
+                    warn: issues.some((i) => i.target.kind === 'inboxes'),
+                  }}
+                  schedule={{
+                    title: `${clockText(currentCampaign.send_window_start || DEFAULT_WINDOW_START)} to ${clockText(currentCampaign.send_window_end || DEFAULT_WINDOW_END)}`,
+                    detail: `${(currentCampaign.send_days?.length ? currentCampaign.send_days : [...DEFAULT_BUSINESS_DAYS])
+                      .map((d) => d.charAt(0).toUpperCase() + d.slice(1))
+                      .join(', ')} · ${currentCampaign.send_in_lead_timezone ? "each lead's local time" : currentCampaign.timezone}`,
+                    warn: issues.some((i) => i.target.kind === 'schedule'),
+                  }}
+                  issues={issues}
+                  notes={sequencePreview.map((p) => (p.moved ? p.note : null))}
+                  end={currentCampaign.stop_on_reply ? 'Ends here, or as soon as they reply' : 'Ends here'}
+                  subsequenceCount={subsequences.length}
+                  adding={isAddingStep}
+                  busy={isRearranging}
+                  moveBlocked={moveNote || (leadSummary ? '' : 'Checking what has been sent…')}
+                  onFocus={openFlowPanel}
+                  onSelectStep={selectStep}
+                  onAddStep={() => handleAddStep()}
+                  onDuplicate={handleDuplicateStep}
+                  onDelete={(step, order, e) => handleDeleteStep(step.id, order, e)}
+                  onMove={handleMoveStep}
+                  onWait={updateStepWait}
+                  onOpenTiming={(index) => {
+                    selectStep(index, 0);
+                    setTimingOpen(true);
+                  }}
+                  onSubsequences={() => setActiveTab('subsequences')}
+                />
+              </div>
+              <div ref={flowPanelRef} className="min-w-0 scroll-mt-4">
+            {/* Right: whatever is open in the flow */}
+            {flowFocus === 'leads' ? (
+              <LeadsPanel
+                total={leadTotal ?? 0}
+                reachedOut={reachedOut}
+                bounced={leadSummary?.bounced ?? 0}
+                onAdd={() => setIsAddLeadsModalOpen(true)}
+                onView={() => setActiveTab('leads')}
+              />
+            ) : flowFocus === 'inboxes' ? (
+              <InboxPanel
+                accounts={availableAccounts}
+                selected={chosenInboxIds}
+                loading={isLoadingAccounts}
+                saving={isSavingPanel}
+                onToggle={handleSetInboxes}
+                onSettings={() => setActiveTab('settings')}
+              />
+            ) : flowFocus === 'schedule' ? (
+              <SchedulePanel
+                campaign={currentCampaign}
+                saving={isSavingPanel}
+                onSave={handleSaveSchedule}
+                onSettings={() => setActiveTab('settings')}
+              />
+            ) : currentStep ? (
+              <div
+                className="space-y-4"
                 onBlurCapture={() => {
                   if (isStepDirty && currentCampaign?.steps?.[selectedStepIndex]) {
                     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
@@ -2510,6 +2678,7 @@ export function SupabaseCampaignsView({
                     <div className="flex flex-wrap items-center gap-2.5">
                       <h3 className="text-sm font-semibold text-fg tabular-nums">
                         Step {selectedStepIndex + 1}
+                        {currentDay !== null && <span className="ml-1.5 font-normal text-fg-3">· Day {currentDay}</span>}
                         {(currentStep.variants || []).length > 1 && (
                           <span className="ml-1.5 font-normal text-fg-3">
                             · Variant {String.fromCharCode(65 + activeVariantIndex)}
@@ -3005,6 +3174,14 @@ export function SupabaseCampaignsView({
                       </div>
                       )}
 
+                      <InboxLine
+                        from={sender?.display_name || sender?.sender_first_name || sender?.email || 'Your inbox'}
+                        sender={sender}
+                        subject={currentVariant.subject}
+                        body={currentVariant.body}
+                        replyTo={selectedStepIndex > 0 ? currentCampaign.steps?.[0]?.variants?.[0]?.subject : undefined}
+                      />
+
                       {/* Subject Line */}
                       <div>
                         <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -3032,8 +3209,8 @@ export function SupabaseCampaignsView({
                           type="text"
                           value={currentVariant.subject}
                           onChange={(e) => updateCurrentVariant({ subject: e.target.value })}
-                          placeholder="e.g. Quick question for {{company}}"
-                          className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand font-mono"
+                          placeholder={selectedStepIndex > 0 ? 'Leave empty to reply in the same thread' : 'e.g. Quick question for {{company}}'}
+                          className="w-full bg-canvas border border-line rounded-lg px-3 py-2.5 text-sm text-fg focus:outline-none focus:border-brand"
                         />
                       </div>
 
@@ -3087,7 +3264,7 @@ export function SupabaseCampaignsView({
                             <textarea
                               id="campaign-body-textarea"
                               ref={bodyTextareaRef}
-                              rows={9}
+                              rows={13}
                               value={visualBodyDraft}
                               onChange={(e) => {
                                 const next = e.target.value;
@@ -3101,7 +3278,7 @@ export function SupabaseCampaignsView({
                             <textarea
                               id="campaign-body-textarea"
                               ref={bodyTextareaRef}
-                              rows={9}
+                              rows={13}
                               value={currentVariant.body}
                               onChange={(e) => updateCurrentVariant({ body: e.target.value })}
                               className="w-full bg-canvas border border-line rounded-b-lg rounded-t-none p-3 text-xs text-fg focus:outline-none focus:border-brand font-mono leading-relaxed"
@@ -3109,6 +3286,12 @@ export function SupabaseCampaignsView({
                             />
                           )}
                         </div>
+
+                        <WritingChecks
+                          subject={currentVariant.subject}
+                          body={currentVariant.body}
+                          textOnly={!!currentStep.text_only || (selectedStepIndex === 0 && !!currentCampaign.text_only_first_touch)}
+                        />
 
                         {showBodyPreview && (
                           <div className="mt-2.5 rounded-lg border border-line bg-canvas p-3.5 space-y-2">
@@ -3152,10 +3335,12 @@ export function SupabaseCampaignsView({
                 </div>
               </div>
             ) : (
-              <div className="lg:col-span-8 p-12 text-center bg-surface border border-line rounded-xl text-fg-3">
-                No steps found. Click &quot;Add Next Step&quot; to begin building your sequence.
+              <div className="p-12 text-center bg-surface border border-line rounded-xl text-fg-3">
+                No steps yet. Press &quot;Add step&quot; to write the first email.
               </div>
             )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -6242,6 +6427,7 @@ export function SupabaseCampaignsView({
             </div>
           </div>
         )}
+        {confirmDialog}
       </div>
     );
   }
@@ -6719,19 +6905,7 @@ export function SupabaseCampaignsView({
         </div>
       )}
 
-      <ConfirmDialog
-        open={Boolean(confirmState)}
-        onOpenChange={(open) => {
-          if (!open) setConfirmState(null);
-        }}
-        title={confirmState?.title || ''}
-        description={confirmState?.description || ''}
-        confirmLabel={confirmState?.confirmLabel || 'Confirm'}
-        destructive={confirmState?.destructive ?? true}
-        onConfirm={async () => {
-          if (confirmState) await confirmState.onConfirm();
-        }}
-      />
+      {confirmDialog}
     </div>
   );
 }
