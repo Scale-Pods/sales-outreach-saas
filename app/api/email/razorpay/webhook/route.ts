@@ -296,6 +296,13 @@ async function handleEvent(request: NextRequest, seen: { eventId?: string }) {
     if (subEntity?.ended_at) {
       nextCancelAtCycleEnd = true;
     }
+    // The plan Razorpay is charging for: a downgrade scheduled for this period has now taken effect.
+    const chargedPlan = getPlanSlugByRazorpayPlanId(subEntity?.plan_id);
+    if (chargedPlan !== 'free' && !isUpgradeReplacement) {
+      nextPlanSlug = chargedPlan;
+      nextPlanId = String(subEntity.plan_id);
+      if (nextScheduledSlug === chargedPlan) nextScheduledSlug = null;
+    }
     effectiveQuotaSlug = nextPlanSlug;
   } else if (eventType === 'subscription.pending' || eventType === 'payment.failed') {
     nextStatus = 'pending';
@@ -323,7 +330,7 @@ async function handleEvent(request: NextRequest, seen: { eventId?: string }) {
         current_period_end: periodEnd,
       });
       nextCancelAtCycleEnd = keepPaid;
-      nextScheduledSlug = keepPaid ? 'free' : null;
+      nextScheduledSlug = keepPaid ? (subRow.cancel_at_cycle_end && nextScheduledSlug) || 'free' : null;
       effectiveQuotaSlug = keepPaid ? nextPlanSlug : 'free';
     } else {
       if (eventType === 'subscription.halted') {
@@ -335,6 +342,7 @@ async function handleEvent(request: NextRequest, seen: { eventId?: string }) {
     if (subEntity?.plan_id) {
       nextPlanId = String(subEntity.plan_id);
       nextPlanSlug = getPlanSlugByRazorpayPlanId(nextPlanId);
+      if (nextScheduledSlug === nextPlanSlug) nextScheduledSlug = null;
       effectiveQuotaSlug =
         nextStatus === 'active' || nextStatus === 'authenticated' || nextStatus === 'pending'
           ? nextPlanSlug

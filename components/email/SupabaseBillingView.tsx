@@ -261,6 +261,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
   const [loadingPreview, setLoadingPreview] = useState(false);
 
   const [showCancelModal, setShowCancelModal] = useState(false);
+  const [endForDowngrade, setEndForDowngrade] = useState<{ plan: { slug: PlanSlug; name: string }; message: string } | null>(null);
   const [cancellingMode, setCancellingMode] = useState<'cycle_end' | 'immediate' | 'resume' | null>(null);
 
   const [billingProfile, setBillingProfile] = useState<BillingProfile>({
@@ -459,6 +460,36 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
     }
   };
 
+  const requestDowngrade = async (targetPlan: { slug: PlanSlug; name: string }, confirmCancel = false) => {
+    setBusyPlan(targetPlan.slug);
+    try {
+      const res = await fetch('/api/email/razorpay/downgrade', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target_plan: targetPlan.slug, confirm_cancel: confirmCancel }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setEndForDowngrade(null);
+        showToast(
+          'success',
+          data.how === 'cancel_at_period_end'
+            ? `Your current plan ends with this billing period. Subscribe to ${targetPlan.name} after that.`
+            : `Downgrade to ${targetPlan.name} scheduled for end of billing cycle.`
+        );
+        await fetchBillingData(undefined, true);
+      } else if (data.code === 'CANCEL_REQUIRED') {
+        setEndForDowngrade({ plan: targetPlan, message: data.error });
+      } else {
+        showToast('error', data.error || 'Failed to schedule downgrade');
+      }
+    } catch {
+      showToast('error', 'Network error scheduling downgrade');
+    } finally {
+      setBusyPlan(null);
+    }
+  };
+
   const handlePlanAction = async (targetPlan: BillingPlan) => {
     if (!entitlements) return;
     const currentEffective = entitlements.effective_plan;
@@ -478,25 +509,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
         setShowCancelModal(true);
         return;
       }
-      setBusyPlan(targetPlan.slug);
-      try {
-        const res = await fetch('/api/email/razorpay/downgrade', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ target_plan: targetPlan.slug }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.success) {
-          showToast('success', `Downgrade to ${targetPlan.name} scheduled for end of billing cycle.`);
-          await fetchBillingData(undefined, true);
-        } else {
-          showToast('error', data.error || 'Failed to schedule downgrade');
-        }
-      } catch {
-        showToast('error', 'Network error scheduling downgrade');
-      } finally {
-        setBusyPlan(null);
-      }
+      await requestDowngrade(targetPlan);
       return;
     }
 
@@ -624,6 +637,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
   }
 
   const sub = entitlements?.subscription;
+  const planName = (slug: string | null | undefined) => plans.find((p) => p.slug === slug)?.name || String(slug || '').replace('_monthly', '');
   const subStatus = sub?.subscription_status || 'free';
   const showPaymentBanner = entitlements?.is_grace_period || entitlements?.is_halted;
   const currentEffectiveSlug = (entitlements?.effective_plan.slug || 'free') as PlanSlug;
@@ -812,12 +826,30 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                 <span>
                   {sub.cancel_at_cycle_end ? 'Access ends on' : 'Next billing date:'}{' '}
                   {new Date(sub.current_period_end).toLocaleDateString()}
+                  {sub.cancel_at_cycle_end && sub.scheduled_plan_slug && sub.scheduled_plan_slug !== 'free'
+                    ? `. Subscribe to ${planName(sub.scheduled_plan_slug)} after that.`
+                    : ''}
                 </span>
               </div>
             )}
             {sub?.scheduled_plan_slug && sub.scheduled_plan_slug !== sub.plan_slug && !sub.cancel_at_cycle_end && (
               <div className="flex items-center gap-2 text-warning">
-                <span>Scheduled switch to {sub.scheduled_plan_slug.replace('_monthly', '')} at cycle end</span>
+                {['upi', 'emandate'].includes(sub.payment_method_type || '') ? (
+                  <>
+                    <span>Your switch to {planName(sub.scheduled_plan_slug)} is not set up with Razorpay yet.</span>
+                    {isOwner && (
+                      <button
+                        type="button"
+                        onClick={() => requestDowngrade({ slug: sub.scheduled_plan_slug as PlanSlug, name: planName(sub.scheduled_plan_slug) })}
+                        className="underline hover:text-fg"
+                      >
+                        Set it up
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <span>Scheduled switch to {planName(sub.scheduled_plan_slug)} at cycle end</span>
+                )}
                 {isOwner && (
                   <button
                     type="button"
@@ -1473,6 +1505,37 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                 className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white"
               >
                 Authorize Upgrade
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* A lower plan that Razorpay can only reach by ending this subscription */}
+      {endForDowngrade && (
+        <div className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-4">
+          <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl bg-surface border border-line p-6 space-y-4 shadow-2xl">
+            <h3 className="text-sm font-semibold text-fg">Move to {endForDowngrade.plan.name}</h3>
+            <p className="text-xs text-fg-2">{endForDowngrade.message}</p>
+            <p className="text-xs text-fg-2">
+              {sub?.current_period_end ? `Your current plan stays until ${new Date(sub.current_period_end).toLocaleDateString()}. ` : ''}
+              After that you are on Free until you subscribe to {endForDowngrade.plan.name} here.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEndForDowngrade(null)}
+                className="px-3.5 py-2 rounded-lg border border-line text-xs font-medium text-fg-2 hover:text-fg"
+              >
+                Keep current plan
+              </button>
+              <button
+                type="button"
+                disabled={busyPlan !== null}
+                onClick={() => requestDowngrade(endForDowngrade.plan, true)}
+                className="px-3.5 py-2 rounded-lg bg-danger/10 text-xs font-medium text-danger disabled:opacity-50"
+              >
+                {busyPlan ? 'Confirming with Razorpay...' : 'End it at period end'}
               </button>
             </div>
           </div>

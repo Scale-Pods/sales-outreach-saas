@@ -168,7 +168,8 @@ export async function reconcileSubscription(
       current_period_start: periodStart,
       current_period_end: periodEnd,
       cancel_at_cycle_end: cancelAtCycleEnd,
-      scheduled_plan_slug: nextStatus === 'cancelled' ? null : subRow.scheduled_plan_slug,
+      scheduled_plan_slug:
+        nextStatus === 'cancelled' || subRow.scheduled_plan_slug === nextPlanSlug ? null : subRow.scheduled_plan_slug,
       autopay_enabled: autopayEnabled,
       retry_count: nextStatus === 'active' ? 0 : subRow.retry_count || 0,
       razorpay_short_url: fetched?.short_url || subRow.razorpay_short_url || null,
