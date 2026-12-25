@@ -38,7 +38,6 @@ import {
   ChevronDown,
   ChevronUp,
   AlertCircle,
-  Sparkles,
   Star,
   MoreHorizontal,
   Phone,
@@ -74,6 +73,7 @@ import {
   ScalePodsEmptyEmblem,
   ScalePodsNeuralPulse,
 } from '@/components/email/ui/animations';
+import { AiMark } from '@/components/platform/ai-mark';
 
 function getAvatarColor(name: string): { bg: string; text: string; border: string } {
   const colors = [
@@ -2091,7 +2091,7 @@ export function SupabaseUniboxView({
                     {isBatchTriaging ? (
                       <ScalePodsMicroLoader variant="pulse" size={12} className="text-brand" />
                     ) : (
-                      <Sparkles className="w-3.5 h-3.5 text-brand" />
+                      <AiMark className="w-3.5 h-3.5 text-brand" />
                     )}
                     <span>Label new replies with AI</span>
                   </button>
@@ -2392,7 +2392,7 @@ export function SupabaseUniboxView({
                             )}
                             {t.has_ai_draft && (
                               <span className="inline-flex items-center gap-1 font-medium text-brand">
-                                <Sparkles className="w-3 h-3" />
+                                <AiMark className="w-3 h-3" />
                                 AI draft ready
                               </span>
                             )}
@@ -2654,7 +2654,7 @@ export function SupabaseUniboxView({
                         aiPanelOpen ? 'bg-brand/10 text-brand' : 'text-fg-2 hover:text-fg hover:bg-surface-2'
                       }`}
                     >
-                      <Sparkles className="w-4 h-4 text-brand shrink-0" />
+                      <AiMark className="w-4 h-4 text-brand shrink-0" />
                       <span className="hidden sm:inline">AI</span>
                     </button>
                   </ScalePodsTooltip>
@@ -2954,11 +2954,11 @@ export function SupabaseUniboxView({
                     <div className="flex items-center justify-between">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="p-1 rounded bg-brand/20 text-brand">
-                          <Sparkles className="w-3.5 h-3.5" />
+                          <AiMark className="w-3.5 h-3.5" />
                         </span>
                         <span className="text-xs font-semibold text-fg">AI Copilot Draft Ready</span>
                         {pendingDraft.detected_intent && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-success/10 text-success border border-transparent">
+                          <span className="px-1.5 py-0.5 rounded text-[11px] font-medium capitalize bg-success/10 text-success border border-transparent">
                             {intentLabel(pendingDraft.detected_intent)}
                             {typeof pendingDraft.confidence_score === 'number'
                               ? ` · ${(pendingDraft.confidence_score * 100).toFixed(0)}% confidence`
@@ -3129,7 +3129,7 @@ export function SupabaseUniboxView({
                         {isGeneratingDraft ? (
                           <ScalePodsMicroLoader variant="pulse" size={14} className="text-brand shrink-0" />
                         ) : (
-                          <Sparkles className="w-3.5 h-3.5 text-brand shrink-0" />
+                          <AiMark className="w-3.5 h-3.5 text-brand shrink-0" />
                         )}
                         <span>{isGeneratingDraft ? 'Drafting...' : 'AI Draft'}</span>
                         <ChevronDown className="w-3 h-3 text-brand shrink-0" />
@@ -3204,7 +3204,7 @@ export function SupabaseUniboxView({
                         {isPolishing ? (
                           <ScalePodsMicroLoader variant="tick" size={14} className="text-success shrink-0" />
                         ) : (
-                          <Sparkles className="w-3.5 h-3.5 text-success shrink-0" />
+                          <AiMark className="w-3.5 h-3.5 text-success shrink-0" />
                         )}
                         <span>{isPolishing ? 'Polishing...' : 'Polish'}</span>
                         <ChevronDown className="w-3 h-3 text-fg-3 shrink-0" />
@@ -3308,7 +3308,7 @@ export function SupabaseUniboxView({
             <div className="p-3.5 border-b border-line flex items-center justify-between bg-surface">
               <div className="flex items-center gap-2">
                 <div className="w-6 h-6 rounded-lg bg-brand/20 border border-transparent flex items-center justify-center text-brand">
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <AiMark className="w-3.5 h-3.5" />
                 </div>
                 <div>
                   <h3 className="text-xs font-semibold text-fg tracking-tight flex items-center gap-1.5">
@@ -3335,7 +3335,7 @@ export function SupabaseUniboxView({
                     Prospect Intelligence
                   </span>
                   {(threadContext.crm_status || threadContext.campaign_lead?.crm_status) && (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase font-mono bg-brand/10 text-brand border border-transparent">
+                    <span className="px-2 py-0.5 rounded text-[11px] font-medium capitalize bg-brand/10 text-brand border border-transparent">
                       {threadContext.crm_status || threadContext.campaign_lead?.crm_status}
                     </span>
                   )}
@@ -3395,7 +3395,7 @@ export function SupabaseUniboxView({
                             {isTriagingThread ? (
                               <ScalePodsMicroLoader variant="pulse" size={11} className="text-brand" />
                             ) : (
-                              <Sparkles className="w-2.5 h-2.5" />
+                              <AiMark className="w-2.5 h-2.5" />
                             )}
                             <span>{intentVal ? 'Re-analyze' : 'Analyze Now'}</span>
                           </button>
@@ -3560,7 +3560,7 @@ export function SupabaseUniboxView({
                   onClick={() => handleGenerateDraft(selectedTone)}
                   className="w-full py-2 px-3 rounded-xl bg-brand/15 hover:bg-brand/25 border border-transparent text-brand text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <AiMark className="w-3.5 h-3.5" />
                   <span>Generate AI Draft</span>
                 </button>
               )}

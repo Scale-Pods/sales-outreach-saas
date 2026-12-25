@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import {
-  Sparkles,
   Sliders,
   ShieldAlert,
   Bot,
@@ -20,6 +19,7 @@ import { WorkspaceAiSettings, DEFAULT_AI_SETTINGS } from '@/lib/email/ai-setting
 import { Slider, Select } from '@/components/email/ui';
 import { ScalePodsOrbitalLoader, ScalePodsStatusBeacon } from '@/components/email/ui/animations';
 import { MAX } from '@/lib/validation/limits';
+import { AiMark } from '@/components/platform/ai-mark';
 
 export default function SupabaseAiSettingsView() {
   const [settings, setSettings] = useState<WorkspaceAiSettings>({
@@ -254,7 +254,7 @@ export default function SupabaseAiSettingsView() {
       <div className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
-            <Sparkles className="h-5 w-5" />
+            <AiMark className="h-5 w-5" />
           </span>
           <div className="min-w-0">
             <h1 className="text-[17px] font-semibold tracking-tight text-fg">AI copilot</h1>

@@ -25,7 +25,6 @@ import {
   Loader2,
   RefreshCw,
   AlertCircle,
-  Sparkles,
   User,
   DollarSign,
 } from 'lucide-react';
@@ -41,6 +40,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { MAX } from '@/lib/validation/limits';
+import { DateField } from '@/components/whatsapp/date-field';
+import { AiMark } from '@/components/platform/ai-mark';
 
 const CONTACT_TIMEZONE_OPTIONS: string[] = getAllTimezoneOptions().map((o) => o.value);
 
@@ -604,12 +605,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 placeholder="e.g. Send tailored Loom video..."
                 className="flex-1 min-w-[180px] h-9 px-2.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
               />
-              <input
-                type="date"
-                value={taskDue}
-                onChange={(e) => setTaskDue(e.target.value)}
-                className="h-9 px-2.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
-              />
+              <DateField label="Task due date" placeholder="Due date" value={taskDue || null} onChange={(date) => setTaskDue(date)} onClear={() => setTaskDue('')} className="h-9 text-xs" />
               <button
                 type="submit"
                 disabled={actionBusy === 'task'}
@@ -1015,7 +1011,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 <div className="rounded-xl bg-brand/10 border border-transparent p-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-0.5 min-w-0">
                     <p className="text-xs font-semibold text-brand inline-flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-brand" />
+                      <AiMark className="w-3.5 h-3.5 text-brand" />
                       Sales CRM Pipeline (Deals &amp; Tasks)
                     </p>
                     <p className="text-[11px] text-fg-2">

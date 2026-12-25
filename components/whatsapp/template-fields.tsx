@@ -8,7 +8,7 @@ import { useRef, useState, type InputHTMLAttributes, type ReactNode } from "reac
 import { ChevronDown, FileText, GripVertical, Info, Loader2, Plus, TriangleAlert, Upload, Video, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Button, Input, Select, cx } from "@/components/saas/ui";
+import { Button, Checkbox, Input, Select, cx } from "@/components/saas/ui";
 import { LIMITS, MEDIA_RULES, type Issue, type TemplateButton } from "@/lib/whatsapp/template-rules";
 import { DIAL_CODES, joinPhone, splitPhone } from "@/lib/whatsapp/template-options";
 
@@ -363,13 +363,13 @@ export function ButtonRow({
                             </div>
                         </Cell>
                         {!dynamic && (
-                            <label className="flex w-full items-start gap-2 text-[12px] text-fg-2">
-                                <input type="checkbox" className="mt-[3px]" checked={Boolean(b.count)} onChange={(e) => onChange({ ...b, count: e.target.checked })} />
-                                <span>
-                                    Count who clicks
-                                    <span className="block text-fg-3">You see who opened it and can follow up with them. The button goes through this app for a moment, then to your page.</span>
-                                </span>
-                            </label>
+                            <Checkbox
+                                className="w-full"
+                                checked={Boolean(b.count)}
+                                onChange={(count) => onChange({ ...b, count })}
+                                label="Count who clicks"
+                                description="You see who opened it and can follow up with them. The button goes through this app for a moment, then to your page."
+                            />
                         )}
                         {dynamic && (
                             <>

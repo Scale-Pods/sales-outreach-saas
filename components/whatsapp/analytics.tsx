@@ -12,7 +12,7 @@ import { countryName } from "@/lib/whatsapp/country-hours";
 
 /** What WhatsApp campaigns did: sent, delivered, read, failed and why, and what people wrote back. */
 type Row = Totals & { key: string; name?: string };
-type Answer = Omit<Data, "campaigns"> & { campaigns: Row[]; options: { id: string; name: string }[]; empty: boolean };
+export type Answer = Omit<Data, "campaigns"> & { campaigns: Row[]; options: { id: string; name: string }[]; empty: boolean };
 type Series = { key: "sent" | "delivered" | "read" | "failed" | "replied" | "positive"; label: string; color: string };
 
 const n = (x: number) => x.toLocaleString();
@@ -20,15 +20,15 @@ const pct = (part: number, of: number) => (of ? `${Math.round((part / of) * 1000
 const dayLabel = (d: string, long = false) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC", ...(long ? { weekday: "short" } : {}) });
 
 // a set of colors that stays apart for color-blind readers, in both themes
-const COLORS = `
+export const COLORS = `
 .wa-viz { --v-sent: #257de0; --v-read: #f47230; --v-delivered: #00b894; --v-replied: #6a4ce2; --v-positive: #008a17; }
 .dark .wa-viz { --v-sent: #338ced; --v-read: #e76624; --v-delivered: #00a888; --v-replied: #9887ef; --v-positive: #0aac23; }`;
-const SENDS: Series[] = [
+export const SENDS: Series[] = [
     { key: "sent", label: "Sent", color: "var(--v-sent)" },
     { key: "delivered", label: "Delivered", color: "var(--v-delivered)" },
     { key: "read", label: "Read", color: "var(--v-read)" },
 ];
-const REPLIES: Series[] = [
+export const REPLIES: Series[] = [
     { key: "replied", label: "Replies", color: "var(--v-replied)" },
     { key: "positive", label: "Positive", color: "var(--v-positive)" },
 ];
@@ -223,7 +223,7 @@ function Num({ v, of }: { v: number; of?: number }) {
     );
 }
 
-function Tile({ label, value, detail, now, before, hint, lowerIsBetter, neutral }: { label: string; value: string; detail?: string; now: number; before?: number; hint?: string; lowerIsBetter?: boolean; neutral?: boolean }) {
+export function Tile({ label, value, detail, now, before, hint, lowerIsBetter, neutral }: { label: string; value: string; detail?: string; now: number; before?: number; hint?: string; lowerIsBetter?: boolean; neutral?: boolean }) {
     const change = before ? Math.round(((now - before) / before) * 100) : null;
     const good = change !== null && (lowerIsBetter ? change < 0 : change > 0);
     return (
@@ -249,7 +249,7 @@ function Tile({ label, value, detail, now, before, hint, lowerIsBetter, neutral 
     );
 }
 
-function Trend({ data, series }: { data: Answer["days"]; series: Series[] }) {
+export function Trend({ data, series }: { data: Answer["days"]; series: Series[] }) {
     return (
         <div>
             <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1">
@@ -282,7 +282,7 @@ function Trend({ data, series }: { data: Answer["days"]; series: Series[] }) {
 }
 
 /** Counts as bars, each with its own name and number beside it. */
-function Bars({ rows, color }: { rows: { key: string; label: string; note?: string; count: number }[]; color: string }) {
+export function Bars({ rows, color }: { rows: { key: string; label: string; note?: string; count: number }[]; color: string }) {
     const top = Math.max(...rows.map((r) => r.count), 1);
     const total = rows.reduce((a, r) => a + r.count, 0);
     return (

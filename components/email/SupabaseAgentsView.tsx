@@ -17,7 +17,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
-  Sparkles,
   Activity,
   X,
   Power,
@@ -63,6 +62,7 @@ import {
   ScalePodsHealthOrb,
 } from '@/components/email/ui/animations';
 import { MAX } from '@/lib/validation/limits';
+import { AiMark } from '@/components/platform/ai-mark';
 
 interface AgentSummary {
   id: string;
@@ -1264,7 +1264,7 @@ export function SupabaseAgentsView() {
                 {/* Execution Mode */}
                 <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
                   <div className="text-xs font-semibold text-fg flex items-center gap-2">
-                    <Sparkles className="w-3.5 h-3.5 text-brand" />
+                    <AiMark className="w-3.5 h-3.5 text-brand" />
                     How replies go out
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1359,7 +1359,7 @@ export function SupabaseAgentsView() {
                 {editingAgent.agent_type === 'reply_agent' && (
                   <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
                     <div className="text-xs font-semibold text-fg flex items-center gap-2">
-                      <Sparkles className="w-3.5 h-3.5 text-brand" />
+                      <AiMark className="w-3.5 h-3.5 text-brand" />
                       How the agent writes
                     </div>
                     <div>
@@ -1518,12 +1518,7 @@ export function SupabaseAgentsView() {
                               className="flex items-center justify-between gap-2 p-2 rounded-lg bg-surface-2 border border-tint/[0.06] hover:border-tint/[0.14] cursor-pointer text-xs"
                             >
                               <span className="flex items-center gap-2 min-w-0">
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() => toggleCampaignSelection(cmp.id)}
-                                  className="rounded border-tint/[0.16] bg-canvas text-brand"
-                                />
+                                <Checkbox checked={checked} onCheckedChange={() => toggleCampaignSelection(cmp.id)} aria-label={cmp.name} />
                                 <span className="truncate text-fg">{cmp.name}</span>
                               </span>
                               <span className="text-[11.5px] px-1.5 py-0.5 rounded bg-canvas border border-tint/[0.08] text-fg-3 shrink-0">

@@ -11,7 +11,6 @@ import {
   ShieldCheck,
   X,
   UploadCloud,
-  Sparkles,
   FileCheck2,
   Database,
 } from 'lucide-react';
@@ -23,6 +22,7 @@ import { countryOfTimezone, countryOptions, guessCountry } from '@/lib/leads/pho
 import { formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from '@/lib/email/billing/format';
 import { MAX } from '@/lib/validation/limits';
 import { CreditCoin } from '@/components/platform/credit-coin';
+import { AiMark } from '@/components/platform/ai-mark';
 
 export interface LeadQuotaInfo {
   current_leads: number;
@@ -907,7 +907,7 @@ export function LeadImportModal({
                   {isParsingFile ? (
                     <RefreshCw className="w-5 h-5 animate-spin text-brand" />
                   ) : isDragOver ? (
-                    <Sparkles className="w-5 h-5" />
+                    <AiMark className="w-5 h-5" />
                   ) : (
                     <UploadCloud className="w-5 h-5" />
                   )}

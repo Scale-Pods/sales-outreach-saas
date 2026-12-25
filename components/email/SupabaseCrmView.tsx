@@ -39,6 +39,8 @@ import { ContactDrawer } from '@/components/email/ContactDrawer';
 import { cachedFetchJson, invalidateClientCache } from '@/lib/email/client-cache';
 import { weightedForecastExplanation, MAX_DEAL_VALUE_CENTS, resolveWinChances, type WinChancePercents } from '@/lib/email/crm-pipeline';
 import { MAX } from '@/lib/validation/limits';
+import { FieldSelect } from '@/components/email/ui/FieldSelect';
+import { DateField } from '@/components/whatsapp/date-field';
 
 interface CrmDeal {
   id: string;
@@ -1114,74 +1116,74 @@ export function SupabaseCrmView() {
 
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg-2 max-w-[190px] min-w-0">
             <Filter className="w-3.5 h-3.5 text-fg-3 shrink-0" />
-            <select
+            <FieldSelect
               value={stageFilter}
               onChange={(e) => setStageFilter(e.target.value)}
               aria-label="Filter by status"
               className="min-w-0 flex-1 bg-transparent text-xs text-fg focus:outline-none cursor-pointer truncate pr-4"
             >
-              <option value="all" className="bg-surface">All statuses</option>
+              <option value="all">All statuses</option>
               {PIPELINE_STAGES.map((s) => (
-                <option key={s.id} value={s.id} className="bg-surface">
+                <option key={s.id} value={s.id}>
                   {s.label}
                 </option>
               ))}
-            </select>
+            </FieldSelect>
           </div>
 
           {crmSubTab === 'opportunities' && (
             <>
               <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg-2 max-w-[175px] min-w-0">
                 <User className="w-3.5 h-3.5 text-fg-3 shrink-0" />
-                <select
+                <FieldSelect
                   value={ownerFilter}
                   onChange={(e) => setOwnerFilter(e.target.value)}
                   aria-label="Filter deals by owner"
                   title="Show deals owned by you, a teammate, or no one"
                   className="min-w-0 flex-1 bg-transparent text-xs text-fg focus:outline-none cursor-pointer truncate pr-4"
                 >
-                  <option value="all" className="bg-surface">All owners</option>
-                  <option value="me" className="bg-surface">My deals</option>
-                  <option value="unassigned" className="bg-surface">No owner</option>
+                  <option value="all">All owners</option>
+                  <option value="me">My deals</option>
+                  <option value="unassigned">No owner</option>
                   {teamMembers.map((m) => (
-                    <option key={m.user_id} value={m.user_id} className="bg-surface">
+                    <option key={m.user_id} value={m.user_id}>
                       {m.email}
                     </option>
                   ))}
-                </select>
+                </FieldSelect>
               </div>
               {campaignOptions.length > 0 && (
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg-2 max-w-[200px] min-w-0">
                   <Megaphone className="w-3.5 h-3.5 text-fg-3 shrink-0" />
-                  <select
+                  <FieldSelect
                     value={dealCampaignFilter}
                     onChange={(e) => setDealCampaignFilter(e.target.value)}
                     aria-label="Filter deals by campaign"
                     title="Show deals that came from one campaign"
                     className="min-w-0 flex-1 bg-transparent text-xs text-fg focus:outline-none cursor-pointer truncate pr-4"
                   >
-                    <option value="all" className="bg-surface">All campaigns</option>
+                    <option value="all">All campaigns</option>
                     {campaignOptions.map((c) => (
-                      <option key={c.id} value={c.id} className="bg-surface">
+                      <option key={c.id} value={c.id}>
                         {c.name}
                       </option>
                     ))}
-                  </select>
+                  </FieldSelect>
                 </div>
               )}
               <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg-2 max-w-[175px] min-w-0">
                 <ArrowUpDown className="w-3.5 h-3.5 text-fg-3 shrink-0" />
-                <select
+                <FieldSelect
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as any)}
                   aria-label="Sort deals"
                   className="min-w-0 flex-1 bg-transparent text-xs text-fg focus:outline-none cursor-pointer truncate pr-4"
                 >
-                  <option value="newest" className="bg-surface">Newest first</option>
-                  <option value="oldest" className="bg-surface">Oldest first</option>
-                  <option value="highest_value" className="bg-surface">Highest value</option>
-                  <option value="lowest_value" className="bg-surface">Lowest value</option>
-                </select>
+                  <option value="newest">Newest first</option>
+                  <option value="oldest">Oldest first</option>
+                  <option value="highest_value">Highest value</option>
+                  <option value="lowest_value">Lowest value</option>
+                </FieldSelect>
               </div>
 
               <div className="inline-flex rounded-lg bg-surface border border-tint/[0.08] p-0.5">
@@ -1356,7 +1358,7 @@ export function SupabaseCrmView() {
                       <div className="text-[11px] text-fg-3">{deal.contact_email || ''}</div>
                     </td>
                     <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
-                      <select
+                      <FieldSelect
                         value={deal.stage}
                         onChange={(e) => handleMoveStage(deal.id, e.target.value)}
                         className="px-2 py-1 rounded bg-canvas border border-tint/[0.1] text-xs text-fg truncate pr-6"
@@ -1366,7 +1368,7 @@ export function SupabaseCrmView() {
                             {s.label}
                           </option>
                         ))}
-                      </select>
+                      </FieldSelect>
                     </td>
                     <td className="py-3 px-4 text-[11px]">
                       <QuickDealValue
@@ -1515,7 +1517,7 @@ export function SupabaseCrmView() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <select
+              <FieldSelect
                 value={leadEspFilter}
                 onChange={(e) => setLeadEspFilter(e.target.value)}
                 aria-label="Filter by mail host"
@@ -1525,8 +1527,8 @@ export function SupabaseCrmView() {
                 <option value="google">Google</option>
                 <option value="microsoft">Microsoft</option>
                 <option value="other">Other</option>
-              </select>
-              <select
+              </FieldSelect>
+              <FieldSelect
                 value={leadVerifyFilter}
                 onChange={(e) => setLeadVerifyFilter(e.target.value)}
                 aria-label="Filter by verification"
@@ -1538,8 +1540,8 @@ export function SupabaseCrmView() {
                 <option value="catch_all">Catch-All</option>
                 <option value="unverified">Unverified</option>
                 <option value="invalid">Invalid</option>
-              </select>
-              <select
+              </FieldSelect>
+              <FieldSelect
                 value={leadCampaignFilter}
                 onChange={(e) => setLeadCampaignFilter(e.target.value)}
                 aria-label="Filter by campaign"
@@ -1551,7 +1553,7 @@ export function SupabaseCrmView() {
                     {cn}
                   </option>
                 ))}
-              </select>
+              </FieldSelect>
             </div>
           </div>
 
@@ -1637,7 +1639,7 @@ export function SupabaseCrmView() {
                 {selectedLeadIds.length} selected
               </span>
               <div className="flex items-center gap-1">
-                <select
+                <FieldSelect
                   value={bulkStageTarget}
                   onChange={(e) => setBulkStageTarget(e.target.value)}
                   aria-label="Bulk stage"
@@ -1648,7 +1650,7 @@ export function SupabaseCrmView() {
                     <option key={s.id} value={s.id}>{s.label}</option>
                   ))}
                   <option value="unsubscribe">Unsubscribe</option>
-                </select>
+                </FieldSelect>
                 <button
                   type="button"
                   disabled={bulkBusy}
@@ -1660,7 +1662,7 @@ export function SupabaseCrmView() {
               </div>
               {teamMembers.length > 0 && (
                 <div className="flex items-center gap-1">
-                  <select
+                  <FieldSelect
                     value={bulkOwnerTarget}
                     onChange={(e) => setBulkOwnerTarget(e.target.value)}
                     aria-label="Bulk owner"
@@ -1670,7 +1672,7 @@ export function SupabaseCrmView() {
                     {teamMembers.map((m) => (
                       <option key={m.user_id} value={m.user_id}>{m.email}</option>
                     ))}
-                  </select>
+                  </FieldSelect>
                   <button
                     type="button"
                     disabled={bulkBusy || !bulkOwnerTarget}
@@ -1786,7 +1788,7 @@ export function SupabaseCrmView() {
               <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="block text-fg-3 mb-1">Stage</label>
-                  <select
+                  <FieldSelect
                     value={newStage}
                     onChange={(e) => setNewStage(e.target.value)}
                     className="w-full px-2.5 py-2 rounded-lg bg-canvas border border-tint/[0.1] text-fg"
@@ -1796,7 +1798,7 @@ export function SupabaseCrmView() {
                         {s.label}
                       </option>
                     ))}
-                  </select>
+                  </FieldSelect>
                 </div>
                 <div>
                   <label className="block text-fg-3 mb-1">Value ($)</label>
@@ -1810,12 +1812,7 @@ export function SupabaseCrmView() {
                 </div>
                 <div>
                   <label className="block text-fg-3 mb-1">Close Date</label>
-                  <input
-                    type="date"
-                    value={newCloseDate}
-                    onChange={(e) => setNewCloseDate(e.target.value)}
-                    className="w-full px-2 py-2 rounded-lg bg-canvas border border-tint/[0.1] text-fg"
-                  />
+                  <DateField label="Close date" placeholder="Pick a date" value={newCloseDate || null} onChange={(date) => setNewCloseDate(date)} onClear={() => setNewCloseDate('')} className="w-full h-9" />
                 </div>
               </div>
             </div>
@@ -1969,12 +1966,7 @@ export function SupabaseCrmView() {
                           placeholder="Add follow-up task..."
                           className="flex-1 px-3 py-1.5 rounded-lg bg-surface border border-tint/[0.1] text-xs text-fg"
                         />
-                        <input
-                          type="date"
-                          value={newTaskDue}
-                          onChange={(e) => setNewTaskDue(e.target.value)}
-                          className="px-2 py-1.5 rounded-lg bg-surface border border-tint/[0.1] text-xs text-fg-2"
-                        />
+                        <DateField label="Task due date" placeholder="Due date" value={newTaskDue || null} onChange={(date) => setNewTaskDue(date)} onClear={() => setNewTaskDue('')} className="h-8" />
                         <button
                           type="submit"
                           disabled={savingDetail || !newTaskTitle.trim()}
@@ -2137,12 +2129,7 @@ export function SupabaseCrmView() {
                           <label className="block text-[11.5px] r text-fg-3 mb-1">
                             Close Date
                           </label>
-                          <input
-                            type="date"
-                            value={editCloseDate}
-                            onChange={(e) => setEditCloseDate(e.target.value)}
-                            className="w-full px-2 py-1.5 rounded-lg bg-canvas border border-tint/[0.1] text-xs text-fg"
-                          />
+                          <DateField label="Close date" placeholder="Pick a date" value={editCloseDate || null} onChange={(date) => setEditCloseDate(date)} onClear={() => setEditCloseDate('')} className="w-full h-8 text-xs" />
                         </div>
                       </div>
 

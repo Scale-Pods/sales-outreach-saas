@@ -4,6 +4,7 @@ import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker
 import React, { useCallback, useEffect, useState } from 'react';
 import { Download, History, RefreshCw, Search, X } from 'lucide-react';
 import type { WorkspaceAuditLogRow } from '@/lib/email/workspace-audit';
+import { FieldSelect } from '@/components/email/ui/FieldSelect';
 
 const ACTIVITY_OPTIONS = [
   { value: 'all', label: 'All activity types' },
@@ -98,7 +99,7 @@ export function WorkspaceAuditLogsView() {
         <div className="flex flex-wrap items-center gap-3 min-w-0">
           <h2 className="text-base font-semibold text-fg tracking-tight">Audit Logs</h2>
           <DateRangePicker align="start" />
-          <select
+          <FieldSelect
             aria-label="Filter by activity type"
             value={activityType}
             onChange={(e) => setActivityType(e.target.value)}
@@ -109,7 +110,7 @@ export function WorkspaceAuditLogsView() {
                 {opt.label}
               </option>
             ))}
-          </select>
+          </FieldSelect>
 
           <div className="relative min-w-[200px]">
             <Search className="w-3.5 h-3.5 text-fg-3 absolute left-2.5 top-1/2 -translate-y-1/2" />

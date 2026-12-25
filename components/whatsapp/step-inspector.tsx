@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, MessageSquareText, Sparkles, UploadCloud } from "lucide-react";
-import { Badge, Button, EmptyState, Field, Input, Select, Textarea, cx, toast } from "@/components/saas/ui";
+import { ChevronDown, ChevronLeft, ChevronRight, MessageSquareText, UploadCloud } from "lucide-react";
+import { Badge, Button, Checkbox, EmptyState, Field, Input, Select, Textarea, cx, toast } from "@/components/saas/ui";
 import { MessageCanvas, type VariableChip } from "@/components/whatsapp/message-canvas";
 import { WaPreview } from "@/components/whatsapp/wa-preview";
 import { buildPreviewFromTemplate, parseTemplateComponents } from "@/lib/whatsapp/template-components";
@@ -12,6 +12,7 @@ import type { Slot } from "@/lib/whatsapp/meta-template";
 import type { CampaignAi } from "@/lib/whatsapp/campaign-ai";
 import { templateKey, templateTitle } from "@/components/whatsapp/flow-canvas";
 import type { EditorStep, EditorTemplate, SampleLead } from "@/components/whatsapp/campaign-editor";
+import { AiMark } from '@/components/platform/ai-mark';
 
 /* ───────────── what fills a variable ───────────── */
 
@@ -39,7 +40,7 @@ export function chipFor(param: string, cols: DataColumn[], cov: ParamCoverage | 
     if (source.kind === "none") return { text: "Choose…", state: "empty" };
     if (source.kind === "text") return { text: source.text, state: "set" };
     const gaps = cov?.missing ? "gaps" : "set";
-    if (source.kind === "ai") return source.instruction.trim() || source.example.trim() ? { text: "✦ AI writes it", state: gaps } : { text: "✦ Tell the AI what to write", state: "empty" };
+    if (source.kind === "ai") return source.instruction.trim() || source.example.trim() ? { text: "AI writes it", state: gaps } : { text: "Tell the AI what to write", state: "empty" };
     if (onEmpty.mode === "default" && !onEmpty.value.trim()) return { text: cols.find((c) => c.key === source.key)?.label ?? source.key, state: "empty" };
     return { text: cols.find((c) => c.key === source.key)?.label ?? source.key, state: gaps };
 }
@@ -213,7 +214,7 @@ function VariableRow({ slot, value, others, cols, leads, lead, coverage, onChang
         ...(source.kind === "none" && pickValue === "none" ? [{ value: "none", label: "Choose…" }] : []),
         ...cols.filter((c) => c.filled > 0).map((c) => ({ value: `col:${c.key}`, label: c.label, hint: `${c.filled} of ${total} leads${c.sample ? `, like ${c.sample}` : ""}` })),
         // the AI writes message text; it never makes up links, codes, places or dates
-        ...(slot.kind === "body" ? [{ value: "ai", label: "✦ AI writes it", hint: "a different line for each lead" }] : []),
+        ...(slot.kind === "body" ? [{ value: "ai", label: "AI writes it", hint: "a different line for each lead" }] : []),
         { value: "text", label: "Fixed text", hint: "the same words for everyone" },
         ...(slot.optional ? [{ value: "blank", label: "Leave empty" }] : []),
         ...(known ? [] : [{ value: pickValue, label: (source as { key: string }).key, hint: "Not in these leads" }]),
@@ -348,7 +349,7 @@ function AiFields({ source, cols, lead, locked, onChange, onKnowledge }: { sourc
                 <Textarea rows={2} disabled={locked} value={instruction} maxLength={500} placeholder="Like: be polite, and mention we can help with a payment plan" onChange={(e) => (setInstruction(e.target.value), onChange({ ...source, instruction: e.target.value }))} aria-label="Instructions for the AI" />
             </Field>
             <button type="button" onClick={onKnowledge} className="flex items-center gap-1.5 text-[12px] text-fg-2 underline-offset-2 hover:underline">
-                <Sparkles size={12} /> Choose what the AI knows
+                <AiMark size={12} /> Choose what the AI knows
             </button>
         </div>
     );
@@ -369,7 +370,7 @@ function LeadPreview({ list, pos, onIndex, onlySkipped, onOnlySkipped, whenFor, 
     const bare = (s: string) => s.replace(/[\s.,!?;:]+$/, "").trim();
     const copied = Boolean(lines && outcome?.cells.some((c) => c.state === "ai" && c.value) && outcome.cells.every((c, k) => c.state !== "ai" || bare(lines[k] ?? "") === bare(c.value)));
     const name = (k: number) => slots[k]?.label ?? `{{${k + 1}}}`;
-    const values = outcome ? outcome.cells.map((c, k) => (lines?.[k] ?? (c.state === "ai" ? c.value || `✦ AI line for ${name(k)}` : c.value || name(k)))) : params.map((_, k) => name(k));
+    const values = outcome ? outcome.cells.map((c, k) => (lines?.[k] ?? (c.state === "ai" ? c.value || `AI line for ${name(k)}` : c.value || name(k)))) : params.map((_, k) => name(k));
     const parsed = tpl ? parseTemplateComponents(tpl.components, { body_text: tpl.body_text, header_format: tpl.header_format }) : null;
     const write = async () => {
         if (!lead) return;
@@ -391,9 +392,7 @@ function LeadPreview({ list, pos, onIndex, onlySkipped, onOnlySkipped, whenFor, 
         <div className="space-y-3 border-t pt-4" style={{ borderColor: "var(--line)" }}>
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[13px] font-semibold text-fg">Preview for a real lead</p>
-                <label className="flex cursor-pointer items-center gap-1.5 text-[12px] text-fg-3">
-                    <input type="checkbox" checked={onlySkipped} onChange={(e) => onOnlySkipped(e.target.checked)} /> Only skipped
-                </label>
+                <Checkbox checked={onlySkipped} onChange={onOnlySkipped} label="Only skipped" />
             </div>
             {!lead ? (
                 <p className="text-[12.5px] text-fg-3">{onlySkipped ? "No lead is skipped at this step." : "No leads to preview yet."}</p>
@@ -421,7 +420,7 @@ function LeadPreview({ list, pos, onIndex, onlySkipped, onOnlySkipped, whenFor, 
                             </Badge>
                         )}
                         {usesAi && outcome?.sends && (
-                            <Button size="sm" variant="secondary" icon={Sparkles} loading={busy} onClick={write}>
+                            <Button size="sm" variant="secondary" icon={AiMark} loading={busy} onClick={write}>
                                 {lines ? "Write it again" : "Write it for this lead"}
                             </Button>
                         )}

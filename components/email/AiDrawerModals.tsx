@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { SafeAiMarkdown } from '@/components/email/SafeAiMarkdown';
 import { sanitizeMarkdownHref } from '@/lib/ai/ui/markdown-safety';
+import { Checkbox } from '@/components/email/ui';
 
 export interface DrawerSourceItem {
   type: 'help_article' | 'workspace_data' | 'live_data';
@@ -451,12 +452,7 @@ export function SupportConsentModal({
           </div>
 
           <label className="flex items-start gap-2.5 cursor-pointer select-none text-fg">
-            <input
-              type="checkbox"
-              checked={approved}
-              onChange={(e) => setApproved(e.target.checked)}
-              className="mt-0.5 rounded border-tint/20 bg-canvas text-brand focus:ring-brand"
-            />
+            <Checkbox checked={approved} onCheckedChange={setApproved} ariaLabel="I approve sharing this redacted excerpt with ScalePods Support" className="mt-0.5" />
             <span>I approve sharing this redacted excerpt with ScalePods Support</span>
           </label>
 

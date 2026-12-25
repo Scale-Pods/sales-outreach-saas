@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CalendarDays, X } from "lucide-react";
 import * as P from "@radix-ui/react-popover";
 import { Calendar } from "@/components/ui/calendar";
+import { twMerge } from "tailwind-merge";
 import { cx } from "@/components/saas/ui";
 import { dateText } from "@/lib/whatsapp/timing";
 
@@ -12,10 +13,10 @@ const toDay = (date: string) => new Date(Number(date.slice(0, 4)), Number(date.s
 const toText = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 /** A date picked from a calendar ("2026-12-28"), never typed. */
-export function DateField({ value, onChange, min, placeholder, label, onClear, disabled, active }: { value: string | null; onChange: (date: string) => void; /** earliest day that can be picked */ min?: string; placeholder: string; label: string; onClear?: () => void; disabled?: boolean; /** drawn as the chosen one of several buttons */ active?: boolean }) {
+export function DateField({ value, onChange, min, placeholder, label, onClear, disabled, active, className }: { value: string | null; onChange: (date: string) => void; /** earliest day that can be picked */ min?: string; placeholder: string; label: string; onClear?: () => void; disabled?: boolean; /** drawn as the chosen one of several buttons */ active?: boolean; className?: string }) {
     const [open, setOpen] = useState(false);
     return (
-        <span className="inline-flex items-center gap-1">
+        <span className={twMerge("inline-flex items-center gap-1", className?.includes("w-full") && "flex w-full")}>
             <P.Root open={open} onOpenChange={setOpen}>
                 <P.Trigger asChild>
                     <button
@@ -23,7 +24,7 @@ export function DateField({ value, onChange, min, placeholder, label, onClear, d
                         disabled={disabled}
                         aria-label={value ? `${label}: ${dateText(value)}` : label}
                         aria-pressed={active}
-                        className={cx("inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-[12.5px] font-medium transition-colors disabled:opacity-50", active ? "text-fg" : "text-fg-2 hover:bg-tint/[0.05] hover:text-fg")}
+                        className={twMerge(cx("inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-[12.5px] font-medium transition-colors disabled:opacity-50", active ? "text-fg" : "text-fg-2 hover:bg-tint/[0.05] hover:text-fg"), className)}
                         style={active ? { borderColor: "#10B981", background: "#10B98114" } : { borderColor: "var(--line-strong)" }}
                     >
                         <CalendarDays size={14} /> {value ? dateText(value) : placeholder}

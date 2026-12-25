@@ -43,8 +43,6 @@ import {
   Sliders,
   ChevronRight,
   Eye,
-  Dice5,
-  Sparkles,
   Info,
   Check,
   AlertTriangle,
@@ -104,8 +102,8 @@ import {
   Tooltip,
   CartesianGrid,
 } from 'recharts';
-import { parseSpintax, renderTemplatePreview } from '@/lib/email/spintax';
 import { LeadImportModal } from './LeadImportModal';
+import { TestEmailDialog } from './TestEmailDialog';
 import { SequenceFlow, type FlowFocus } from './sequence/SequenceFlow';
 import { InboxPanel, LeadsPanel, SchedulePanel, type ScheduleDraft } from './sequence/FlowPanels';
 import { ReadyBar } from './sequence/ReadyBar';
@@ -140,6 +138,9 @@ import {
   ScalePodsHeroReveal,
 } from '@/components/email/ui/animations';
 import { MAX } from '@/lib/validation/limits';
+import { FieldSelect } from '@/components/email/ui/FieldSelect';
+import { DateField } from '@/components/whatsapp/date-field';
+import { AiMark } from '@/components/platform/ai-mark';
 
 /**
  * Controlled integer input that strips leading zeros cleanly when typing (e.g. 0 -> 15, never 015).
@@ -547,9 +548,6 @@ export function SupabaseCampaignsView({
   const [autoSaveStatus, setAutoSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
-  const [previewRollCounter, setPreviewRollCounter] = useState(0);
-  const [previewLeadId, setPreviewLeadId] = useState<string>('sample');
-  const [previewSenderId, setPreviewSenderId] = useState<string>('');
 
   // Settings tab state
   const [availableAccounts, setAvailableAccounts] = useState<SupabaseEmailAccount[]>([]);
@@ -558,12 +556,6 @@ export function SupabaseCampaignsView({
   const [savingUnsubKey, setSavingUnsubKey] = useState<
     'insert_unsubscribe_header' | 'append_unsubscribe_footer' | null
   >(null);
-  const [testSendEmail, setTestSendEmail] = useState('');
-  const [isSendingTest, setIsSendingTest] = useState(false);
-  const [testSendFeedback, setTestSendFeedback] = useState<{
-    kind: 'success' | 'error';
-    text: string;
-  } | null>(null);
 
   // Bounce & Deliverability Breakdown UI state
   const [bouncePanelOpen, setBouncePanelOpen] = useState(true);
@@ -1737,44 +1729,6 @@ export function SupabaseCampaignsView({
     }
   };
 
-  const handleSendTestEmail = async (senderId?: string) => {
-    if (!currentCampaign || !currentVariant || !testSendEmail.trim()) return;
-    setIsSendingTest(true);
-    setTestSendFeedback(null);
-    try {
-      const res = await fetch(`/api/email/campaigns/${currentCampaign.id}/test-send`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          toEmail: testSendEmail.trim(),
-          accountId: senderId || undefined,
-          stepOrder: currentStep?.step_order,
-          subject: currentVariant.subject,
-          body: currentVariant.body,
-          textOnly: false,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.success) {
-        const errMsg = data?.error || 'Failed to send test email';
-        setTestSendFeedback({ kind: 'error', text: errMsg });
-        showToast('error', errMsg);
-        return;
-      }
-      const okMsg = `Test sent to ${data.to} via ${data.from}${
-        data.listUnsubscribeAttached ? ' (List-Unsubscribe attached)' : ''
-      }`;
-      setTestSendFeedback({ kind: 'success', text: okMsg });
-      showToast('success', 'Test email sent');
-    } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : 'Network error sending test email';
-      setTestSendFeedback({ kind: 'error', text: errMsg });
-      showToast('error', errMsg);
-    } finally {
-      setIsSendingTest(false);
-    }
-  };
-
   const renderNonClickablePreviewSegments = (
     rawBody: string,
     overrides?: Record<string, string>
@@ -2732,7 +2686,7 @@ export function SupabaseCampaignsView({
                         {isCheckingCopy ? (
                           <ScalePodsMicroLoader variant="pulse" size={13} className="text-brand" />
                         ) : (
-                          <Sparkles className="w-3.5 h-3.5 text-brand" />
+                          <AiMark className="w-3.5 h-3.5 text-brand" />
                         )}
                         <span>{isCheckingCopy ? 'Checking...' : 'Check copy'}</span>
                       </button>
@@ -3109,14 +3063,11 @@ export function SupabaseCampaignsView({
 
                       <button
                         type="button"
-                        onClick={() => {
-                          setPreviewRollCounter((c) => c + 1);
-                          setPreviewModalOpen(true);
-                        }}
+                        onClick={() => setPreviewModalOpen(true)}
                         className="px-2.5 py-1.5 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] text-xs text-brand hover:text-brand flex items-center gap-1.5 transition-colors"
                       >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Preview</span>
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Preview &amp; test</span>
                       </button>
                     </div>
                   </div>
@@ -3254,7 +3205,6 @@ export function SupabaseCampaignsView({
                             onInsertSnippet={handleInsertIntoBody}
                             onOpenPreviewModal={() => {
                               setActiveEditorPopover(null);
-                              setPreviewRollCounter((c) => c + 1);
                               setPreviewModalOpen(true);
                             }}
                             onRestoreFocus={() => {
@@ -3294,6 +3244,21 @@ export function SupabaseCampaignsView({
                           body={currentVariant.body}
                           textOnly={!!currentStep.text_only || (selectedStepIndex === 0 && !!currentCampaign.text_only_first_touch)}
                         />
+
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-semibold text-fg">Send a test to your inbox</p>
+                            <p className="text-[11.5px] text-fg-3">Choose the inbox, values and format, check the preview, then send.</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setPreviewModalOpen(true)}
+                            className="h-8 px-3 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-xs font-medium text-fg inline-flex items-center gap-1.5 transition-colors shrink-0"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            Preview &amp; send test
+                          </button>
+                        </div>
 
                         {showBodyPreview && (
                           <div className="mt-2.5 rounded-lg border border-line bg-canvas p-3.5 space-y-2">
@@ -4073,7 +4038,7 @@ export function SupabaseCampaignsView({
                         of <strong className="text-fg">{leadPagination.total.toLocaleString()}</strong> leads
                       </div>
                       <div className="flex items-center gap-2">
-                        <select
+                        <FieldSelect
                           aria-label="Campaign leads per page"
                           value={leadPageSize}
                           onChange={(e) => setLeadPageSize(Number(e.target.value) || 50)}
@@ -4082,7 +4047,7 @@ export function SupabaseCampaignsView({
                           <option value={25}>25 / page</option>
                           <option value={50}>50 / page</option>
                           <option value={100}>100 / page</option>
-                        </select>
+                        </FieldSelect>
                         <button
                           type="button"
                           disabled={leadPage <= 1 || isLoadingLeads}
@@ -4308,7 +4273,7 @@ export function SupabaseCampaignsView({
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-xs font-semibold text-fg">{sub.name}</span>
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase ${
+                            className={`px-2 py-0.5 rounded text-[11px] font-medium capitalize ${
                               sub.status === 'active'
                                 ? 'bg-success/10 text-success border border-transparent'
                                 : 'bg-surface-3 text-fg-3 border border-tint/[0.16]'
@@ -4452,7 +4417,7 @@ export function SupabaseCampaignsView({
                                   <span className="text-xs font-medium text-fg font-mono truncate max-w-full">
                                     {account.email}
                                   </span>
-                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-surface-2 border border-line text-fg-3 whitespace-nowrap shrink-0">
+                                  <span className="px-1.5 py-0.5 rounded text-[11px] font-medium capitalize bg-surface-2 border border-line text-fg-3 whitespace-nowrap shrink-0">
                                     {account.provider}
                                   </span>
                                   {account.display_name && (
@@ -4784,16 +4749,13 @@ export function SupabaseCampaignsView({
                           content="The campaign won't send anything before this date (in the campaign's time zone)."
                         />
                       </label>
-                      <input
-                        type="date"
-                        value={currentCampaign.start_date ? String(currentCampaign.start_date).slice(0, 10) : ''}
-                        onChange={(e) =>
-                          setCurrentCampaign({
-                            ...currentCampaign,
-                            start_date: e.target.value || null,
-                          })
-                        }
-                        className="w-full bg-canvas border border-tint/[0.08] rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand font-mono tabular-nums"
+                      <DateField
+                        label="Campaign start date"
+                        placeholder="Pick a date"
+                        value={currentCampaign.start_date ? String(currentCampaign.start_date).slice(0, 10) : null}
+                        onChange={(date) => setCurrentCampaign({ ...currentCampaign, start_date: date })}
+                        onClear={() => setCurrentCampaign({ ...currentCampaign, start_date: null })}
+                        className="w-full h-9 text-xs"
                       />
                     </div>
 
@@ -4805,16 +4767,13 @@ export function SupabaseCampaignsView({
                           content="The campaign stops sending after this date (in the campaign's time zone)."
                         />
                       </label>
-                      <input
-                        type="date"
-                        value={currentCampaign.end_date ? String(currentCampaign.end_date).slice(0, 10) : ''}
-                        onChange={(e) =>
-                          setCurrentCampaign({
-                            ...currentCampaign,
-                            end_date: e.target.value || null,
-                          })
-                        }
-                        className="w-full bg-canvas border border-tint/[0.08] rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand font-mono tabular-nums"
+                      <DateField
+                        label="Campaign end date"
+                        placeholder="Pick a date"
+                        value={currentCampaign.end_date ? String(currentCampaign.end_date).slice(0, 10) : null}
+                        onChange={(date) => setCurrentCampaign({ ...currentCampaign, end_date: date })}
+                        onClear={() => setCurrentCampaign({ ...currentCampaign, end_date: null })}
+                        className="w-full h-9 text-xs"
                       />
                     </div>
                   </div>
@@ -5856,7 +5815,7 @@ export function SupabaseCampaignsView({
                                   className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-canvas border border-line text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-brand"
                                 />
                               </div>
-                              <select
+                              <FieldSelect
                                 value={bounceTypeFilter}
                                 onChange={(e) => setBounceTypeFilter(e.target.value as any)}
                                 aria-label="Filter bounce type"
@@ -5866,7 +5825,7 @@ export function SupabaseCampaignsView({
                                 <option value="hard">Hard only</option>
                                 <option value="soft">Soft only</option>
                                 <option value="unknown">Unknown</option>
-                              </select>
+                              </FieldSelect>
                             </div>
                             <button
                               type="button"
@@ -5912,7 +5871,7 @@ export function SupabaseCampaignsView({
                                       <td className="p-2.5 font-mono text-fg-2 tabular-nums">S{ev.step_order || 1}</td>
                                       <td className="p-2.5 whitespace-nowrap">
                                         <span
-                                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono uppercase ${
+                                          className={`px-1.5 py-0.5 rounded text-[11px] font-medium capitalize ${
                                             ev.bounce_type === 'hard'
                                               ? 'bg-danger/10 text-danger border border-transparent'
                                               : ev.bounce_type === 'soft'
@@ -5948,237 +5907,18 @@ export function SupabaseCampaignsView({
           </div>
         )}
 
-        {/* =================================================================== */}
-        {/* SPINTAX & PERSONALIZATION PREVIEW MODAL                             */}
-        {/* =================================================================== */}
-        {previewModalOpen && currentVariant && (() => {
-          const selectedPreviewLead =
-            previewLeadId === 'sample'
-              ? {
-                  first_name: 'Alex',
-                  last_name: 'Rider',
-                  company: 'Acme Global',
-                  email: 'alex@acmeglobal.com',
-                  custom_variables: { icebreaker: 'Loved your recent SaaS launch!' },
-                }
-              : campaignLeads.find((l) => l.id === previewLeadId) || {
-                  first_name: 'Alex',
-                  last_name: 'Rider',
-                  company: 'Acme Global',
-                  email: 'alex@acmeglobal.com',
-                };
-          const selectedPreviewSender =
-            availableAccounts.find((a) => a.id === previewSenderId) || availableAccounts[0];
-
-          const previewLeadForRender = {
-            ...selectedPreviewLead,
-            custom_variables: {
-              ...('custom_variables' in selectedPreviewLead && selectedPreviewLead.custom_variables
-                ? selectedPreviewLead.custom_variables
-                : {}),
-              unsubscribe_url: '__SP_UNSUB_VAR__',
-            },
-          };
-          const renderedSubject = renderTemplatePreview(
-            currentVariant.subject,
-            previewLeadForRender,
-            selectedPreviewSender
-          );
-          const renderedBodyWithToken = renderTemplatePreview(
-            currentVariant.body,
-            previewLeadForRender,
-            selectedPreviewSender
-          ).replace(/__SP_UNSUB_VAR__/g, '{{unsubscribe_url}}');
-
-          return (
-          <div className="fixed inset-0 z-50 overflow-y-auto flex items-start sm:items-center justify-center p-4 sm:p-6 bg-scrim">
-            <div className="bg-surface border border-tint/[0.12] rounded-2xl w-full max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 shadow-2xl space-y-4 animate-modal-enter min-w-0">
-              <div className="flex items-center justify-between gap-3 pb-3 border-b border-tint/[0.08]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Eye className="w-4 h-4 text-brand shrink-0" />
-                  <h3 className="text-sm font-semibold text-fg truncate">
-                    Email Render Preview
-                  </h3>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewRollCounter((c) => c + 1)}
-                    className="px-2.5 py-1 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-tint/[0.16] text-fg hover:text-fg text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
-                  >
-                    <Dice5 className="w-3.5 h-3.5 text-brand" />
-                    <span>Re-roll Spintax</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewModalOpen(false)}
-                    className="p-1.5 rounded-lg text-fg-3 hover:text-fg hover:bg-tint/[0.06] transition-colors"
-                    aria-label="Close preview"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1 min-w-0">
-                  <label className="text-[11px] text-fg-3 block">Preview Lead</label>
-                  <Select
-                    value={previewLeadId}
-                    onValueChange={setPreviewLeadId}
-                    className="w-full"
-                    options={[
-                      { value: 'sample', label: 'Alex Rider · Acme Global' },
-                      ...campaignLeads.slice(0, 50).map((l) => ({
-                        value: l.id,
-                        label: `${l.first_name || l.email} (${l.email})`,
-                      })),
-                    ]}
-                  />
-                </div>
-                <div className="space-y-1 min-w-0">
-                  <label className="text-[11px] text-fg-3 block">Sending Account</label>
-                  <Select
-                    value={selectedPreviewSender?.id || ''}
-                    onValueChange={setPreviewSenderId}
-                    className="w-full"
-                    options={
-                      availableAccounts.length > 0
-                        ? availableAccounts.map((a) => ({
-                            value: a.id,
-                            label: `${a.display_name ? `${a.display_name} · ` : ''}${a.email}`,
-                          }))
-                        : [{ value: '', label: 'No connected accounts' }]
-                    }
-                  />
-                </div>
-              </div>
-
-              {/* Realistic Email Client Preview Card */}
-              <div className="rounded-xl bg-canvas border border-tint/[0.08] overflow-hidden">
-                {/* Envelope Header */}
-                <div className="px-4 py-3 bg-surface-2/70 border-b border-tint/[0.08] space-y-1.5 text-xs">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-fg-3 w-14 shrink-0">From</span>
-                    <span className="text-fg truncate font-medium">
-                      {selectedPreviewSender
-                        ? `${selectedPreviewSender.sender_first_name || selectedPreviewSender.display_name || 'Sender'} <${selectedPreviewSender.email}>`
-                        : 'Default Sender <outreach@domain.com>'}
-                    </span>
-                    <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] bg-tint/[0.05] border border-tint/[0.08] text-fg-3 shrink-0">
-                      {selectedPreviewSender?.signature_html ? 'Signature active' : 'Auto fallback'}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-fg-3 w-14 shrink-0">To</span>
-                    <span className="text-fg-2 truncate">
-                      {selectedPreviewLead.first_name || 'Alex'} &lt;{selectedPreviewLead.email || 'alex@acme.com'}&gt;
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 min-w-0 pt-1 border-t border-tint/[0.06]">
-                    <span className="text-fg-3 w-14 shrink-0">Subject</span>
-                    <span className="text-fg font-semibold truncate">
-                      {renderedSubject || '(No subject)'}
-                    </span>
-                    <span
-                      className={`ml-auto px-2 py-0.5 rounded-full text-[10px] font-medium border shrink-0 tabular-nums ${
-                        currentCampaign.insert_unsubscribe_header !== false
-                          ? 'bg-success/10 border-transparent text-success'
-                          : 'bg-tint/[0.04] border-line text-fg-3'
-                      }`}
-                    >
-                      One-click header:{' '}
-                      {currentCampaign.insert_unsubscribe_header !== false ? 'On' : 'Off'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Proportional Message Body */}
-                <div className="p-5 bg-surface text-[13px] text-fg font-sans leading-relaxed min-h-[160px] max-h-[300px] overflow-y-auto space-y-2.5">
-                  {renderNonClickablePreviewSegments(renderedBodyWithToken, {
-                    first_name: selectedPreviewLead.first_name || 'Alex',
-                    last_name: selectedPreviewLead.last_name || 'Rider',
-                    company: selectedPreviewLead.company || 'Acme Global',
-                    email: selectedPreviewLead.email || 'alex@acmeglobal.com',
-                    sender_first_name:
-                      selectedPreviewSender?.sender_first_name ||
-                      selectedPreviewSender?.display_name ||
-                      'Sam',
-                    sender_name: selectedPreviewSender?.display_name || 'Sam Taylor',
-                  })}
-                  {currentCampaign.insert_unsubscribe_header !== false &&
-                    currentCampaign.append_unsubscribe_footer !== false &&
-                    !hasUnsubscribeLink(currentVariant.body) && (
-                      <div className="mt-3 pt-2.5 border-t border-line text-[11px] text-fg-3">
-                        {FALLBACK_UNSUBSCRIBE_FOOTER_PREFIX}
-                        <span className="underline underline-offset-2 text-fg-2 cursor-default">
-                          {FALLBACK_UNSUBSCRIBE_FOOTER_LINK_TEXT}
-                        </span>
-                        .
-                      </div>
-                    )}
-                </div>
-              </div>
-
-              {/* Send Test Email Bar */}
-              <div className="rounded-xl border border-line bg-canvas p-3 space-y-2">
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                  <input
-                    type="email"
-                    value={testSendEmail}
-                    disabled={!canEditUnsubscribeSettings}
-                    onChange={(e) => {
-                      setTestSendEmail(e.target.value);
-                      if (testSendFeedback) setTestSendFeedback(null);
-                    }}
-                    placeholder="you@yourdomain.com"
-                    aria-label="Test email recipient address"
-                    className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-surface border border-line text-xs text-fg placeholder:text-fg-4 focus:outline-none focus:border-brand disabled:opacity-50"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleSendTestEmail(selectedPreviewSender?.id)}
-                    disabled={!canEditUnsubscribeSettings || isSendingTest || !testSendEmail.trim()}
-                    className="h-8 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
-                  >
-                    {isSendingTest ? (
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Send className="w-3.5 h-3.5" />
-                    )}
-                    <span>{isSendingTest ? 'Sending...' : 'Send Test Email'}</span>
-                  </button>
-                </div>
-                <p className="text-[11px] text-fg-3">
-                  Note: Test emails can only be sent to your account email or verified workspace members (max 15/min, 50/day), and won&apos;t trigger real lead suppression.
-                </p>
-                {testSendFeedback && (
-                  <p
-                    className={`text-[11px] ${
-                      testSendFeedback.kind === 'success' ? 'text-success' : 'text-danger'
-                    }`}
-                  >
-                    {testSendFeedback.text}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex justify-end pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPreviewModalOpen(false);
-                    setTestSendFeedback(null);
-                  }}
-                  className="px-4 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-fg text-xs font-medium hover:bg-tint/[0.06] transition-colors"
-                >
-                  Close Preview
-                </button>
-              </div>
-            </div>
-          </div>
-          );
-        })()}
+        <TestEmailDialog
+          open={previewModalOpen && Boolean(currentVariant)}
+          onOpenChange={setPreviewModalOpen}
+          campaign={currentCampaign}
+          accounts={availableAccounts}
+          leads={campaignLeads}
+          initialStepIndex={selectedStepIndex}
+          initialVariantIndex={activeVariantIndex}
+          initialAccountId={currentCampaign.assigned_account_ids?.[0]}
+          canSend={canEditUnsubscribeSettings}
+          onSent={(message) => showToast('success', message)}
+        />
 
         {/* =================================================================== */}
         {/* Shared Drag & Drop Add Leads Modal (CSV/TSV/TXT/XLSX/XLS/ODS/JSON/Sheets/Manual) */}

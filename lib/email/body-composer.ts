@@ -291,6 +291,8 @@ export function renderSafeEmailTemplate(params: {
   lead: Record<string, any>;
   sender?: Record<string, any>;
   unsubscribeUrl: string;
+  /** Picks the spintax options. A seeded source gives the same words every time (test preview and send). */
+  random?: () => number;
 }): { subject: string; body: string } {
   const unsubSlot = `__SP_UNSUB_SLOT_${crypto.randomBytes(6).toString('hex')}__`;
   const authorUnsubPattern =
@@ -309,14 +311,14 @@ export function renderSafeEmailTemplate(params: {
       if (attrVal.includes(unsubSlot) || !attrVal.includes('{{')) {
         return `${attrName}=${quote}${attrVal}${quote}`;
       }
-      const resolvedAttr = renderEmailTemplate(attrVal, params.lead, params.sender);
+      const resolvedAttr = renderEmailTemplate(attrVal, params.lead, params.sender, params.random);
       const normalized = normalizeVariableResolvedUrl(resolvedAttr);
       return `${attrName}=${quote}${escapeBasicHtmlEntities(normalized)}${quote}`;
     }
   );
 
-  const subject = renderEmailTemplate(subjectWithEmptyUnsub, params.lead, params.sender);
-  let body = renderEmailTemplate(bodyAttrNormalized, params.lead, params.sender);
+  const subject = renderEmailTemplate(subjectWithEmptyUnsub, params.lead, params.sender, params.random);
+  let body = renderEmailTemplate(bodyAttrNormalized, params.lead, params.sender, params.random);
 
   // Also restore unsub slot AFTER lead vars & Spintax are resolved (lead {{unsubscribe_url}} strings are already gone)
   body = body.split(unsubSlot).join(params.unsubscribeUrl);
