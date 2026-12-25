@@ -6,7 +6,7 @@
  *    campaign and "Update sheet with past calls" catches up.
  */
 import { db, eq } from "@/lib/supabase/admin";
-import { bucketUrlOnly } from "../engine/config";
+import { sharedRecordingLink } from "../engine/config";
 import { appendRows, colLetter, getValues, serial, tabRange, updateCells } from "./google";
 
 export const SHEET_FIELDS = [
@@ -74,7 +74,7 @@ function valueFor(field: SheetField, c: CallInfo, tz: string): string {
         case "called_at": return when(c.started_at, tz);
         case "call_no": return c.call_no == null ? "" : String(c.call_no);
         case "appointment": return c.appointment_time ?? "";
-        case "recording": return bucketUrlOnly(c.recording_url) ?? "";
+        case "recording": return sharedRecordingLink(c.recording_url) ?? "";
     }
 }
 

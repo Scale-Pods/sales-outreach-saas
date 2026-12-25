@@ -92,9 +92,12 @@ export async function POST(request: NextRequest) {
     // Authoritative cross-check against Razorpay API before activating
     const razorpay = getRazorpayClient();
     const fetched: any = await razorpay.subscriptions.fetch(targetSubId);
-    const derivedPlanSlug = isPaidPlanSlug(fetched?.notes?.plan_slug)
-      ? (fetched.notes.plan_slug as BillingPlanSlug)
-      : getPlanSlugByRazorpayPlanId(fetched?.plan_id);
+    // The Razorpay plan decides: the note written at sign-up is stale once a downgrade has taken effect.
+    const chargedPlanSlug = getPlanSlugByRazorpayPlanId(fetched?.plan_id);
+    const derivedPlanSlug: BillingPlanSlug =
+      chargedPlanSlug === 'free' && isPaidPlanSlug(fetched?.notes?.plan_slug)
+        ? (fetched.notes.plan_slug as BillingPlanSlug)
+        : chargedPlanSlug;
 
     if (
       fetched?.notes?.app !== 'sales_saas' ||

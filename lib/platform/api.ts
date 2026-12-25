@@ -46,7 +46,7 @@ const isDeveloperEmail = (email: string) =>
 const memberships = new Map<string, number>();
 const MEMBERSHIP_CACHE_MS = 15_000;
 
-async function belongsTo(userId: string, workspaceId: string): Promise<boolean> {
+export async function belongsTo(userId: string, workspaceId: string): Promise<boolean> {
     const key = `${userId}:${workspaceId}`;
     if ((memberships.get(key) ?? 0) > Date.now()) return true;
     const [members, owned] = await Promise.all([

@@ -1,4 +1,4 @@
-import { bucketUrlOnly } from "./config";
+import { sharedRecordingLink } from "./config";
 import { db, eq } from "@/lib/supabase/admin";
 import type { NormalizedCall, Runtime } from "./call-events";
 import { sendCallAlerts } from "./call-alerts";
@@ -138,7 +138,7 @@ Respond with ONLY one raw JSON object - no markdown, no code fences, no text bef
         duration_seconds: duration,
         customer_name: src.customer_name || row.customer_name || null,
         customer_phone: src.customer_phone || row.customer_phone || null,
-        recording_url: bucketUrlOnly(row.recording_url),
+        recording_url: sharedRecordingLink(row.recording_url),
         has_transcript: transcript.length > 20,
         config: cfg,
         system_prompt: fill(s.analysis_prompt || DEFAULT_PROMPT) + contract,
