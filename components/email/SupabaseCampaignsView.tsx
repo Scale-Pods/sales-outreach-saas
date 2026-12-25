@@ -1,5 +1,6 @@
 'use client';
 
+import { AB_MIN_SENDS, AB_MIN_REPLIES } from '@/lib/email/ab-limits';
 import React, { Fragment, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { setUrlParams } from '@/lib/email/url-state';
@@ -201,6 +202,9 @@ export interface SupabaseStepVariant {
   subject: string;
   body: string;
   weight: number;
+  /** Set when this version won an automatic A/B test. */
+  auto_winner_at?: string;
+  auto_winner_note?: string;
 }
 
 export interface SupabaseCampaignStep {
@@ -257,6 +261,9 @@ export interface SupabaseCampaign {
   stop_on_auto_reply?: boolean;
   stop_company_on_reply?: boolean;
   daily_limit?: number | null;
+  /** Present once migration 082 has run. */
+  new_leads_per_day?: number | null;
+  ab_auto_winner?: boolean;
   start_date?: string | null;
   end_date?: string | null;
   notification_routing?: 'inherit' | 'add' | 'override';
@@ -1304,6 +1311,9 @@ export function SupabaseCampaignsView({
               : null,
           start_date: currentCampaign.start_date || null,
           end_date: currentCampaign.end_date || null,
+          ...(currentCampaign.new_leads_per_day !== undefined
+            ? { new_leads_per_day: Number(currentCampaign.new_leads_per_day) > 0 ? Number(currentCampaign.new_leads_per_day) : null }
+            : {}),
           notification_routing: currentCampaign.notification_routing || 'inherit',
           account_ids: currentCampaign.assigned_account_ids || [],
         }),
@@ -1384,6 +1394,38 @@ export function SupabaseCampaignsView({
 
     updateCurrentStep({ variants: rebalanced });
     setActiveVariantIndex(Math.max(0, index - 1));
+  };
+
+  const handleToggleAutoWinner = async (nextValue: boolean) => {
+    if (!currentCampaign) return;
+    setCurrentCampaign((prev) => (prev ? { ...prev, ab_auto_winner: nextValue } : prev));
+    try {
+      const res = await fetch(`/api/email/campaigns/${currentCampaign.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ab_auto_winner: nextValue }),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || 'Could not save that setting');
+      showToast('success', nextValue ? 'The winner will be picked automatically' : 'Automatic winner turned off');
+    } catch (err: any) {
+      setCurrentCampaign((prev) => (prev ? { ...prev, ab_auto_winner: !nextValue } : prev));
+      showToast('error', err?.message || 'Could not save that setting');
+    }
+  };
+
+  // Clears the picked winner and splits sends evenly again.
+  const handleRestartTest = () => {
+    const step = currentCampaign?.steps?.[selectedStepIndex];
+    if (!step) return;
+    const count = step.variants.length;
+    const even = Math.floor(100 / count);
+    updateCurrentStep({
+      variants: step.variants.map(({ auto_winner_at: _at, auto_winner_note: _note, ...v }, i) => ({
+        ...v,
+        weight: i === 0 ? 100 - even * (count - 1) : even,
+      })),
+    });
   };
 
   // Optimistic toggle for Unsubscribe & Compliance switches
@@ -2535,6 +2577,14 @@ export function SupabaseCampaignsView({
                         />
                         <span>Plain text</span>
                       </div>
+                      {currentStep.step_order === 1 && currentCampaign.text_only_first_touch && !currentStep.text_only && (
+                        <span
+                          className="text-[11px] text-fg-3 whitespace-nowrap"
+                          title="Images and formatting are left out of the first email. You can change this in the campaign's Settings, under Basic Deliverability."
+                        >
+                          First email sends as plain text
+                        </span>
+                      )}
 
                       <button
                         type="button"
@@ -2856,6 +2906,9 @@ export function SupabaseCampaignsView({
                             <span className="text-[10px] text-fg-3 font-mono">
                               {variant.weight}%
                             </span>
+                            {variant.auto_winner_at && (
+                              <span className="text-[10px] text-success" title={variant.auto_winner_note}>Winner</span>
+                            )}
                           </button>
                         );
                       })}
@@ -2896,6 +2949,28 @@ export function SupabaseCampaignsView({
                       </button>
                     </div>
                   </div>
+
+                  {(currentStep.variants || []).length > 1 && currentCampaign.ab_auto_winner !== undefined && (
+                    <div className="flex items-center justify-between gap-2 flex-wrap text-xs text-fg-2">
+                      <label className="flex items-center gap-2 cursor-pointer select-none">
+                        <Checkbox
+                          checked={!!currentCampaign.ab_auto_winner}
+                          onCheckedChange={(checked) => handleToggleAutoWinner(checked)}
+                          ariaLabel="Pick the winning version automatically"
+                        />
+                        <span>Pick the winner automatically</span>
+                        <InfoTooltip
+                          label="Automatic A/B winner"
+                          content={`Once every version has gone to ${AB_MIN_SENDS} people, the one with clearly more replies (at least ${AB_MIN_REPLIES}, and a quarter more than the next) gets all further sends. Applies to every A/B step in this campaign.`}
+                        />
+                      </label>
+                      {(currentStep.variants || []).some((v) => v.auto_winner_at) && (
+                        <button type="button" onClick={handleRestartTest} className="text-brand hover:underline">
+                          Test again
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   {/* Active Variant Fields */}
                   {currentVariant && (
@@ -4462,7 +4537,33 @@ export function SupabaseCampaignsView({
                   </div>
 
                   {/* Campaign Daily Limit & Active Date Bounds */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                  <div className={`grid grid-cols-1 gap-3 pt-1 ${currentCampaign.new_leads_per_day !== undefined ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`}>
+                    {currentCampaign.new_leads_per_day !== undefined && (
+                      <div className="min-w-0">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-fg-3 mb-1">
+                          <span>New leads per day</span>
+                          <InfoTooltip
+                            label="New leads per day"
+                            content="How many new people get the first email each day. Follow-ups still go out after this number is reached."
+                          />
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={1000000}
+                          placeholder="Unlimited"
+                          value={currentCampaign.new_leads_per_day ?? ''}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            setCurrentCampaign({
+                              ...currentCampaign,
+                              new_leads_per_day: raw ? Math.max(1, parseInt(raw, 10) || 1) : null,
+                            });
+                          }}
+                          className="w-full bg-canvas border border-tint/[0.08] rounded-lg px-3 py-2 text-xs text-fg placeholder:text-fg-4 focus:outline-none focus:border-brand font-mono tabular-nums"
+                        />
+                      </div>
+                    )}
                     <div className="min-w-0">
                       <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-fg-3 mb-1">
                         <span>Campaign Daily Limit</span>
@@ -4968,11 +5069,11 @@ export function SupabaseCampaignsView({
                       ariaLabel="Track Email Opens"
                     />
                     <span className="text-xs font-medium text-fg">
-                      Track Email Opens (1x1 Transparent Pixel)
+                      Track who opens (off is better for reaching the inbox)
                     </span>
                     <InfoTooltip
                       label="Open tracking"
-                      content="Adds a tiny invisible image so you can see who opened. It can slightly hurt inbox placement, and open counts are only a rough guide."
+                      content="Adds a tiny invisible image so you can see who opened. Spam filters notice it, and open counts are only a rough guide. New campaigns start with it off."
                     />
                   </div>
 
@@ -5024,11 +5125,11 @@ export function SupabaseCampaignsView({
                       ariaLabel="Plaintext Only on First Touch"
                     />
                     <span className="text-xs font-medium text-fg">
-                      Plaintext Only on First Touch (text/plain MIME)
+                      Send the first email as plain text (recommended)
                     </span>
                     <InfoTooltip
-                      label="First touch plaintext"
-                      content="Sends your first email as plain text with no tracking, so it looks like a normal one-to-one email and is more likely to reach the main inbox."
+                      label="Plain-text first email"
+                      content="Your first email goes without images, formatting or tracking, so it looks like a normal one-to-one email. Links still work. Follow-ups are not changed."
                     />
                   </div>
 
@@ -5250,7 +5351,12 @@ export function SupabaseCampaignsView({
                   const tiles: Array<{ label: string; value: string; sub?: string; tone?: string; help: string }> = [
                     { label: 'Sequence started', value: n(m.total_enrolled), help: 'Leads who received the first email' },
                     { label: 'Sent', value: n(m.total_sent), help: 'Emails sent across all steps' },
-                    { label: 'Open rate', value: m.open_rate || '0.0%', sub: n(m.total_opened), help: 'Unique opens divided by sent' },
+                    {
+                      label: 'Open rate',
+                      value: currentCampaign.track_opens === false && !Number(m.total_opened) ? 'Off' : m.open_rate || '0.0%',
+                      sub: currentCampaign.track_opens === false && !Number(m.total_opened) ? undefined : n(m.total_opened),
+                      help: currentCampaign.track_opens === false && !Number(m.total_opened) ? 'Open tracking is turned off' : 'Unique opens divided by sent',
+                    },
                     {
                       label: 'Click rate',
                       value: currentCampaign.track_clicks ? m.click_rate || '0.0%' : 'Off',
@@ -6469,7 +6575,9 @@ export function SupabaseCampaignsView({
 
                     {[camp.open_rate, camp.click_rate, camp.reply_rate].map((rate, i) => (
                       <td key={i} className="py-3.5 px-4 text-right tabular-nums text-xs text-fg-2">
-                        {camp.sent_count ? `${(rate || 0).toFixed(1)}%` : '—'}
+                        {i === 0 && camp.track_opens === false && !camp.open_count
+                          ? 'Off'
+                          : camp.sent_count ? `${(rate || 0).toFixed(1)}%` : '—'}
                       </td>
                     ))}
 

@@ -252,8 +252,14 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
               <InfoTooltip label="What is open rate?" content={EMAIL_HELP.openRate} />
             </div>
             <div className="text-2xl font-semibold text-fg tabular-nums">
-              {kpis?.openRate?.value ?? 0}%{' '}
-              <span className="text-xs font-normal text-fg-3">| {kpis?.openRate?.count ?? 0}</span>
+              {kpis?.openRate?.off ? (
+                <span title="Open tracking is turned off in your campaigns">Off</span>
+              ) : (
+                <>
+                  {kpis?.openRate?.value ?? 0}%{' '}
+                  <span className="text-xs font-normal text-fg-3">| {kpis?.openRate?.count ?? 0}</span>
+                </>
+              )}
             </div>
             <DeltaBadge delta={kpis?.openRate?.deltaPct ?? 0} />
           </div>
@@ -531,8 +537,14 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
                           {(row.sent || 0).toLocaleString()}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <span className="text-warning font-medium">{row.open_rate ?? 0}%</span>
-                          <span className="text-fg-3 ml-1.5">| {row.opened || 0}</span>
+                          {row.opens_off ? (
+                            <span className="text-fg-3" title="Open tracking is turned off for this campaign">Off</span>
+                          ) : (
+                            <>
+                              <span className="text-warning font-medium">{row.open_rate ?? 0}%</span>
+                              <span className="text-fg-3 ml-1.5">| {row.opened || 0}</span>
+                            </>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-right">
                           <span className="text-brand font-medium">{row.click_rate ?? 0}%</span>

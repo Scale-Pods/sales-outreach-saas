@@ -1,6 +1,7 @@
 import { htmlToPlainText } from './html-to-text';
 import nodemailer, { SendMailOptions, Transporter } from 'nodemailer';
 import { createHash } from 'crypto';
+import type { OutgoingAttachment } from './mail-extras';
 import { ImapFlow } from 'imapflow';
 import { InternalAccountRecord, InboxMessageSummary, ThreadDetail } from './types';
 import {
@@ -315,7 +316,13 @@ export async function sendEmailViaSmtp({
   listUnsubscribe,
   listUnsubscribePost,
   replyTo,
+  cc,
+  bcc,
+  attachments,
 }: {
+  cc?: string[];
+  bcc?: string[];
+  attachments?: OutgoingAttachment[];
   account: InternalAccountRecord;
   to: string;
   subject: string;
@@ -354,6 +361,9 @@ export async function sendEmailViaSmtp({
   const mailOptions: SendMailOptions = {
     from: fromHeader,
     to: to.trim(),
+    cc: cc?.length ? cc : undefined,
+    bcc: bcc?.length ? bcc : undefined,
+    attachments: attachments?.length ? attachments : undefined,
     replyTo: replyTo ? replyTo.trim() : undefined,
     subject: subject.trim(),
     html: isHtml ? body : undefined,

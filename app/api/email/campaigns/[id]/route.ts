@@ -147,6 +147,8 @@ export async function PATCH(
       'daily_limit',
       'start_date',
       'end_date',
+      'new_leads_per_day',
+      'ab_auto_winner',
     ];
 
     const VALID_SUPPRESS_STATUSES = new Set([
@@ -279,6 +281,29 @@ export async function PATCH(
       (campErr.code === '42703' || campErr.code === 'PGRST204') &&
       'notification_routing' in updatePayload
     ) {
+      delete updatePayload.notification_routing;
+      const retry = await supabase
+        .from('campaigns')
+        .update(updatePayload)
+        .eq('id', params.id)
+        .eq('workspace_id', workspace.id)
+        .select('*')
+        .single();
+      updatedCampaign = retry.data;
+      campErr = retry.error;
+    }
+
+    // Before migration 082 these two columns don't exist: save everything else.
+    if (campErr && (campErr.code === '42703' || campErr.code === 'PGRST204')) {
+      const asksForNew = updatePayload.new_leads_per_day != null || updatePayload.ab_auto_winner === true;
+      delete updatePayload.new_leads_per_day;
+      delete updatePayload.ab_auto_winner;
+      if (asksForNew) {
+        return NextResponse.json(
+          { success: false, error: 'This setting needs the database update (migration 082) first.' },
+          { status: 400 }
+        );
+      }
       delete updatePayload.notification_routing;
       const retry = await supabase
         .from('campaigns')

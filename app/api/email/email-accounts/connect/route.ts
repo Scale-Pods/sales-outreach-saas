@@ -10,6 +10,7 @@ import { resolveProviderConnectionConfig } from '@/lib/email/email-connect-helpe
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { recordConnectionEvent } from '@/lib/email/ops-telemetry';
 import { getNewAccountSyncScopeDefault } from '@/lib/email/agent-audience';
+import { newInboxRampDefaults } from '@/lib/email/send-ramp';
 
 export const dynamic = 'force-dynamic';
 
@@ -209,7 +210,11 @@ export async function POST(request: NextRequest) {
       .upsert(
         existingAccount
           ? baseAccountPayload
-          : ({ ...baseAccountPayload, sync_scope: getNewAccountSyncScopeDefault() } as any),
+          : ({
+              ...baseAccountPayload,
+              sync_scope: getNewAccountSyncScopeDefault(),
+              ...newInboxRampDefaults(),
+            } as any),
         { onConflict: 'workspace_id,email' }
       )
       .select(accountSelectCols)

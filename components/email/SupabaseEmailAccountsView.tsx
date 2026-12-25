@@ -1,5 +1,6 @@
 'use client';
 
+import { computeEffectiveDailyLimit } from '@/lib/email/send-ramp';
 import { isTrackingDomainsEnabled } from '@/lib/email/tracking-flag';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
@@ -1172,6 +1173,11 @@ export function SupabaseEmailAccountsView({
                           <span>{(acc.daily_send_limit || 30).toLocaleString()} / day</span>
                           <Edit2 className="w-3 h-3 text-fg-3 opacity-60 group-hover:opacity-100 group-hover:text-brand transition-opacity" />
                         </button>
+                      )}
+                      {acc.slow_ramp_enabled && computeEffectiveDailyLimit(acc) < (acc.daily_send_limit || 30) && (
+                        <div className="text-[10px] text-fg-3" title="New inboxes start low and send a few more each day. Change this in the inbox's settings.">
+                          Ramping up: {computeEffectiveDailyLimit(acc)} today
+                        </div>
                       )}
                       {/* narrower screens fold "Sent today" in here so the Status column isn't hidden behind Actions */}
                       <div className="2xl:hidden text-[10px] text-fg-3">

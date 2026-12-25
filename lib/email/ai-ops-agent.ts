@@ -635,6 +635,8 @@ export async function executePendingAction(params: {
         created_by: userId,
         name: action.name.trim(),
         status: 'draft', // Never auto-launch AI-generated campaigns
+        track_opens: false,
+        text_only_first_touch: true,
         timezone: action.timezone || 'Asia/Kolkata',
         send_days: action.send_days,
         send_window_start: action.send_window_start || '09:00',

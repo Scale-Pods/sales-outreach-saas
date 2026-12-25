@@ -274,6 +274,10 @@ export async function POST(request: NextRequest) {
         bounce_rate_threshold: effectiveBounceRate,
         insert_unsubscribe_header: Boolean(insert_unsubscribe_header),
         append_unsubscribe_footer: Boolean(append_unsubscribe_footer),
+        // Safer for reaching the inbox: no open pixel, and a plain-text first email.
+        // Both can be changed in the campaign's settings.
+        track_opens: false,
+        text_only_first_touch: true,
         // Only sent when switched on, so creating campaigns still works before migration 064.
         ...(sendInLeadTimezone ? { send_in_lead_timezone: true } : {}),
       })

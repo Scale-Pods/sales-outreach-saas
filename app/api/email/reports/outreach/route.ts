@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
     const [{ data: campaigns }, { data: accounts }, msgRes, trackRes, leadRes] = await Promise.all([
       supabase
         .from('campaigns')
-        .select('id, name, status')
+        .select('id, name, status, track_opens')
         .eq('workspace_id', workspace.id)
         .order('created_at', { ascending: false }),
       supabase
@@ -83,6 +83,10 @@ export async function GET(request: NextRequest) {
     const tracking = trackRows || [];
     const leads = clRows || [];
 
+    const untrackedCampaigns = new Set(
+      (campaigns || []).filter((c: any) => c.track_opens === false).map((c: any) => c.id)
+    );
+
     const summarizeWindow = (startTs: number, endTs: number) => {
       const wMsgs = messages.filter((m: any) => {
         const ts = new Date(m.received_at || m.created_at).getTime();
@@ -105,7 +109,14 @@ export async function GET(request: NextRequest) {
       const uniqueClicks = new Set(clicks.map((t: any) => t.campaign_lead_id).filter(Boolean)).size;
 
       const replyRate = sequenceStarted > 0 ? Math.min(100, Number(((uniqueRepliedLeads / sequenceStarted) * 100).toFixed(2))) : 0;
-      const openRate = sequenceStarted > 0 ? Math.min(100, Number(((uniqueOpens / sequenceStarted) * 100).toFixed(2))) : 0;
+      // Opens can only happen where open tracking is on, so measure them against those sends.
+      const openTracked = new Set(
+        outbound
+          .filter((m: any) => m.campaign_lead_id && !untrackedCampaigns.has(m.campaign_id))
+          .map((m: any) => m.campaign_lead_id)
+      ).size;
+      const openRate = openTracked > 0 ? Math.min(100, Number(((uniqueOpens / openTracked) * 100).toFixed(2))) : 0;
+      const opensOff = openTracked === 0 && sequenceStarted > 0 && uniqueOpens === 0;
       const clickRate = sequenceStarted > 0 ? Math.min(100, Number(((uniqueClicks / sequenceStarted) * 100).toFixed(2))) : 0;
 
       // CRM outcomes belong to the period of the lead's reply (or first send when
@@ -134,6 +145,7 @@ export async function GET(request: NextRequest) {
         replyRate,
         uniqueOpens,
         openRate,
+        opensOff,
         uniqueClicks,
         clickRate,
         positiveCount,
@@ -249,6 +261,7 @@ export async function GET(request: NextRequest) {
         sent,
         opened,
         open_rate: pct(opened, sent),
+        opens_off: c.track_opens === false && opened === 0,
         clicked,
         click_rate: pct(clicked, sent),
         replied,
@@ -316,7 +329,7 @@ export async function GET(request: NextRequest) {
         totalSent: { value: curr.totalSent, deltaPct: pctDelta(curr.totalSent, prev.totalSent) },
         sequenceStarted: { value: curr.sequenceStarted, deltaPct: pctDelta(curr.sequenceStarted, prev.sequenceStarted) },
         replyRate: { value: curr.replyRate, count: curr.uniqueRepliedLeads, deltaPct: pctDelta(curr.replyRate, prev.replyRate) },
-        openRate: { value: curr.openRate, count: curr.uniqueOpens, deltaPct: pctDelta(curr.openRate, prev.openRate) },
+        openRate: { value: curr.openRate, count: curr.uniqueOpens, off: curr.opensOff, deltaPct: pctDelta(curr.openRate, prev.openRate) },
         clickRate: { value: curr.clickRate, count: curr.uniqueClicks, deltaPct: pctDelta(curr.clickRate, prev.clickRate) },
         positiveReplyRate: {
           value: curr.positiveReplyRate,
