@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) {
       return NextResponse.json(
-        { success: false, error: 'OPENAI_API_KEY is not configured.' },
+        { success: false, error: 'The writing assistant isn\'t set up yet. Please contact support.' },
         { status: 500 }
       );
     }

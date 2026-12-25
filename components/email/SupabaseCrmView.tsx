@@ -1,5 +1,6 @@
 'use client';
 
+import { escapeCsvCell } from '@/lib/email/csv-cell';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { dealIdleDays, isDealStale, staleExplanation } from '@/lib/email/crm-staleness';
 import { createPortal } from 'react-dom';
@@ -887,11 +888,10 @@ export function SupabaseCrmView() {
   const handleExportSelectedCsv = () => {
     const selectedRows = crmLeads.filter((l) => selectedLeadIds.includes(l.id));
     if (selectedRows.length === 0) return;
-    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const header = ['Email', 'First Name', 'Last Name', 'Company', 'Job Title', 'Verification', 'CRM Stage', 'Campaign'].join(',');
     const rows = selectedRows.map((l) =>
       [l.email, l.first_name, l.last_name, l.company, l.job_title, l.verification_status, l.crm_status, l.campaign_name]
-        .map(esc)
+        .map(escapeCsvCell)
         .join(',')
     );
     const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });

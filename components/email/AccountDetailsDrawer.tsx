@@ -1,8 +1,7 @@
 'use client';
 
 import { isTrackingDomainsEnabled } from '@/lib/email/tracking-flag';
-import { promptDialog } from "@/components/platform/dialogs";
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { SupabaseEmailAccount, CustomTrackingDomainRecord } from '@/lib/email/types';
 import { Checkbox, Select } from '@/components/email/ui';
@@ -19,10 +18,6 @@ import {
 } from 'recharts';
 import {
   X,
-  Bold,
-  Italic,
-  Underline,
-  Link2,
   Plus,
   CheckCircle2,
   Loader2,
@@ -32,6 +27,7 @@ import {
 } from 'lucide-react';
 import { ScalePodsHealthOrb } from '@/components/email/ui/animations';
 import { MAX } from '@/lib/validation/limits';
+import { RichTextField } from '@/components/email/editor/RichTextField';
 
 interface AccountDetailsDrawerProps {
   account: SupabaseEmailAccount | null;
@@ -80,7 +76,6 @@ export function AccountDetailsDrawer({
   const [syncScope, setSyncScope] = useState<'campaign_only' | 'all'>('all');
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const sigRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     if (!account) return;
@@ -115,22 +110,6 @@ export function AccountDetailsDrawer({
   }, [account]);
 
   if (!account) return null;
-
-  const applyFormat = async (tag: 'b' | 'i' | 'u' | 'a') => {
-    const el = sigRef.current;
-    if (!el) return;
-    const start = el.selectionStart;
-    const end = el.selectionEnd;
-    const selected = signatureHtml.slice(start, end) || (tag === 'a' ? 'Website' : 'text');
-    let wrapped = `<${tag}>${selected}</${tag}>`;
-    if (tag === 'a') {
-      const url = await promptDialog({ title: 'Add a link', initial: 'https://', confirmLabel: 'Add link' });
-      if (!url) return;
-      wrapped = `<a href="${url}">${selected}</a>`;
-    }
-    const next = signatureHtml.slice(0, start) + wrapped + signatureHtml.slice(end);
-    setSignatureHtml(next);
-  };
 
   const handleAddTag = () => {
     const clean = newTagInput.trim();
@@ -383,50 +362,14 @@ export function AccountDetailsDrawer({
             {/* Signature */}
             <div className="rounded-xl border border-line bg-surface p-4 space-y-2.5">
               <div className="text-xs font-medium text-fg">Signature</div>
-              <div className="rounded-lg border border-line bg-surface-2 overflow-hidden">
-                <textarea
-                  ref={sigRef}
-                  rows={4}
-                  value={signatureHtml}
-                  onChange={(e) => setSignatureHtml(e.target.value)}
-                  placeholder="Warm Regards,<br/>Elena Whitmore<br/>ScalePods"
-                  className="w-full p-3 bg-transparent text-xs text-fg font-mono focus:outline-none resize-none"
-                />
-                <div className="flex items-center gap-1 px-2.5 py-1.5 border-t border-line bg-surface">
-                  <button
-                    type="button"
-                    onClick={() => applyFormat('b')}
-                    className="p-1.5 rounded text-fg-3 hover:text-fg hover:bg-surface-2"
-                    title="Bold"
-                  >
-                    <Bold className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyFormat('i')}
-                    className="p-1.5 rounded text-fg-3 hover:text-fg hover:bg-surface-2"
-                    title="Italic"
-                  >
-                    <Italic className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyFormat('u')}
-                    className="p-1.5 rounded text-fg-3 hover:text-fg hover:bg-surface-2"
-                    title="Underline"
-                  >
-                    <Underline className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyFormat('a')}
-                    className="p-1.5 rounded text-fg-3 hover:text-fg hover:bg-surface-2"
-                    title="Insert Link"
-                  >
-                    <Link2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
+              <RichTextField
+                kind="signature"
+                recordKey={account.id}
+                ariaLabel="Signature"
+                value={signatureHtml}
+                onChange={setSignatureHtml}
+                placeholder={'Warm regards,\nElena Whitmore\nScalePods'}
+              />
             </div>
 
             {/* Tags */}

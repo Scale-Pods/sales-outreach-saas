@@ -1,5 +1,5 @@
 /** The email a placement test sends: a campaign's first email as a lead would get it, or typed text. */
-import { applyUnsubscribeBodyAndFooter, buildUnsubscribeUrl, flattenHtmlForPlainText } from './unsubscribe';
+import { applyUnsubscribeBodyAndFooter, buildUnsubscribeUrl, htmlToPlainEmail } from './unsubscribe';
 import { renderSafeEmailTemplate } from './body-composer';
 import { resolveTouchTrackingFlags } from './esp-matcher';
 import { MailInputError } from './mail-extras';
@@ -52,10 +52,7 @@ export async function placementContent(
     campaignTrackClicks: false,
   });
   if (flags.isPlaintext) {
-    body = flattenHtmlForPlainText(body)
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/?(p|div)[^>]*>/gi, '\n')
-      .replace(/<[^>]+>/g, '');
+    body = htmlToPlainEmail(body);
   } else if (!/<(p|div|table|ul|ol|blockquote|h[1-6])\b/i.test(body)) {
     body = body.replace(/(<br\s*\/?>)?\r?\n/gi, (_m, br) => (br ? `${br}\n` : '<br />\n'));
   }

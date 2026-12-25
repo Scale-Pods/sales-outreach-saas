@@ -135,7 +135,7 @@ export function PlacementTestDialog({ open, onClose, accounts }: { open: boolean
 
         <div className="px-6 py-4 space-y-3 overflow-y-auto">
         {!supported ? (
-          <p className="text-xs text-warning">This needs the database update (migration 082) before it can run.</p>
+          <p className="text-xs text-warning">Inbox placement tests aren&apos;t switched on for your account yet. Please contact support.</p>
         ) : usable.length < 2 ? (
           <p className="text-xs text-fg-2">Connect at least two inboxes: one to send from and one to test with.</p>
         ) : (

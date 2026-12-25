@@ -130,7 +130,7 @@ export function WhatsAppOverview() {
                     {errors[0]}
                 </Callout>
             )}
-            {latest.data && !latest.data.configured && <Callout tone="amber" title="One database step left">Run supabase/migrations/shared/20261203_channel_messages.sql in Supabase to store WhatsApp messages for your workspace.</Callout>}
+            {latest.data && !latest.data.configured && <Callout tone="amber" title="Not switched on yet">WhatsApp message history isn&apos;t switched on for your account yet. Please contact support.</Callout>}
 
             <div className="wa-viz space-y-5">
                 {!d && !stats.error && (

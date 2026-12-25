@@ -158,7 +158,7 @@ export async function setDefaultConnection(workspaceId: string, connectionId: st
         await db.update(`whatsapp_connections?workspace_id=${eq(workspaceId)}&id=neq.${encodeURIComponent(connectionId)}`, { is_default: false });
         await db.update(`whatsapp_connections?workspace_id=${eq(workspaceId)}&id=${eq(connectionId)}`, { is_default: true });
     } catch (e: any) {
-        if (/is_default|column/i.test(String(e?.message))) return { ok: false as const, error: "Run 9_multiple_numbers.sql in Supabase first." };
+        if (/is_default|column/i.test(String(e?.message))) return { ok: false as const, error: "Adding more numbers isn't switched on for your account yet. Please contact support." };
         throw e;
     }
     return { ok: true as const };

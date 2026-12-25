@@ -6,7 +6,7 @@ import { renderSafeEmailTemplate } from './body-composer';
 import { resolveTouchTrackingFlags } from './esp-matcher';
 import {
   applyUnsubscribeBodyAndFooter,
-  flattenHtmlForPlainText,
+  htmlToPlainEmail,
   formatListUnsubscribeHeader,
 } from './unsubscribe';
 
@@ -117,10 +117,7 @@ export function buildTestEmail(args: {
       body = body.replace(/(<br\s*\/?>)?\r?\n/gi, (_m, existingBr) => (existingBr ? `${existingBr}\n` : '<br />\n'));
     }
   } else {
-    body = flattenHtmlForPlainText(body)
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/?(p|div)[^>]*>/gi, '\n')
-      .replace(/<[^>]+>/g, '');
+    body = htmlToPlainEmail(body);
   }
 
   const header = o.unsubscribeHeader ?? campaign.insert_unsubscribe_header !== false;

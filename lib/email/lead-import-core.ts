@@ -348,7 +348,7 @@ async function importPhoneOnlyLeads(
   ).catch((e: Error) => e);
   if (existing instanceof Error) {
     return reply(
-      { success: false, error: 'WhatsApp-only leads need database migration 078 first.', code: 'WHATSAPP_LEADS_NOT_READY' },
+      { success: false, error: 'Leads with only a phone number aren\'t switched on for your account yet. Please contact support.', code: 'WHATSAPP_LEADS_NOT_READY' },
       400
     );
   }

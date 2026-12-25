@@ -12,6 +12,8 @@ import {
   flattenHtmlForPlainText,
   hasUnsubscribeLink,
 } from './unsubscribe';
+import { rewriteStoredImageUrls } from './email-image-url';
+import { getPublicLinkBase } from './app-url';
 
 export {
   hasUnsubscribeLink,
@@ -278,6 +280,26 @@ export function sanitizeRenderedHtmlUrls(html: string): string {
 }
 
 /**
+ * Lead values come from imports, paid searches and the API, so inside the body they are written as
+ * text: a company name holding a tag can't add a link, a picture or anything else to the email.
+ */
+export function leadAsText<T>(value: T, depth = 0): T {
+  if (typeof value === 'string') {
+    return value.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') as T;
+  }
+  if (!value || typeof value !== 'object' || depth > 2) return value;
+  if (Array.isArray(value)) return value.map((v) => leadAsText(v, depth + 1)) as T;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, leadAsText(v, depth + 1)])) as T;
+}
+
+/** Pictures saved with the storage address go out with the app's own address instead. */
+function withAppImageAddress(html: string): string {
+  const storage = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  const base = getPublicLinkBase();
+  return base.reachable ? rewriteStoredImageUrls(html, storage, base.origin) : html;
+}
+
+/**
  * Render/send-time pipeline shared by live dispatch and test-send:
  * 1) Preserves author's {{unsubscribe_url}} placeholders via a per-send unforgeable slot
  * 2) Pre-normalizes variable-resolved attribute URLs (e.g. `website = "example.com"` -> `https://example.com`)
@@ -318,11 +340,12 @@ export function renderSafeEmailTemplate(params: {
   );
 
   const subject = renderEmailTemplate(subjectWithEmptyUnsub, params.lead, params.sender, params.random);
-  let body = renderEmailTemplate(bodyAttrNormalized, params.lead, params.sender, params.random);
+  let body = renderEmailTemplate(bodyAttrNormalized, leadAsText(params.lead), params.sender, params.random);
 
   // Also restore unsub slot AFTER lead vars & Spintax are resolved (lead {{unsubscribe_url}} strings are already gone)
   body = body.split(unsubSlot).join(params.unsubscribeUrl);
   body = sanitizeRenderedHtmlUrls(body);
+  body = withAppImageAddress(body);
 
   return { subject, body };
 }
@@ -332,8 +355,8 @@ export function renderSafeEmailTemplate(params: {
  */
 export type MarkdownMediaToken =
   | { kind: 'text'; text: string }
-  | { kind: 'link'; label: string; url: string }
-  | { kind: 'image'; alt: string; url: string };
+  | { kind: 'link'; label: string; url: string; raw?: string }
+  | { kind: 'image'; alt: string; url: string; raw?: string };
 
 function tryParseLinkOrImageAt(
   input: string,
@@ -415,7 +438,7 @@ export function tokenizeMarkdownLinksAndImages(input: string): MarkdownMediaToke
         if (i > textStart) {
           tokens.push({ kind: 'text', text: input.slice(textStart, i) });
         }
-        tokens.push(parsed.token);
+        tokens.push({ ...parsed.token, raw: input.slice(i, parsed.nextIdx) } as MarkdownMediaToken);
         i = parsed.nextIdx;
         textStart = i;
         continue;

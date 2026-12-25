@@ -363,7 +363,7 @@ export function WhatsAppConnectionPanel() {
                 <Card title="Connect your WhatsApp Business number" description="Customers see your business name and number. Their replies show up here.">
                     {!config?.is_configured && (
                         <Callout tone="amber" title="WhatsApp isn't set up on the server yet">
-                            <span title="Missing on the server: META_APP_ID, META_CONFIG_ID, META_APP_SECRET, WHATSAPP_VERIFY_TOKEN">Ask your ScalePods admin to finish the Meta setup.</span>
+                            <span>Ask your ScalePods admin to finish the Meta setup.</span>
                         </Callout>
                     )}
                     <div className="mt-4 flex flex-wrap items-center gap-3">

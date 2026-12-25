@@ -172,6 +172,7 @@ export function inboxLine(subject: string, body: string, sender?: Parameters<typ
       // [text](url) reads as its text in an inbox
       .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
       .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/<[^>]*>/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 160),

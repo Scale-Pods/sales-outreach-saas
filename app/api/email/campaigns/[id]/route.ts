@@ -300,7 +300,7 @@ export async function PATCH(
       delete updatePayload.ab_auto_winner;
       if (asksForNew) {
         return NextResponse.json(
-          { success: false, error: 'This setting needs the database update (migration 082) first.' },
+          { success: false, error: 'This setting isn\'t switched on for your account yet. Please contact support.' },
           { status: 400 }
         );
       }

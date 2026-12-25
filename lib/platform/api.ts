@@ -122,7 +122,9 @@ export function handle(fn: (req: Request, ctx: any) => Promise<unknown>) {
             if (e instanceof HttpError) return fail({ error: e.message }, e.status);
             if (e instanceof SupabaseError) {
                 console.error("[supabase]", e.status, e.code, e.message);
-                return fail({ error: `Database: ${e.message}` }, e.status >= 500 ? 502 : 400);
+                // email and WhatsApp screens never show the database's own words
+                const quiet = /^\/api\/(email|whatsapp)\//.test(new URL(req.url, "http://app").pathname);
+                return fail({ error: quiet ? "Something went wrong saving or loading this. Please try again." : `Database: ${e.message}` }, e.status >= 500 ? 502 : 400);
             }
             console.error("[api]", e);
             return fail({ error: "Unexpected server error" }, 500);

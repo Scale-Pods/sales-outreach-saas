@@ -1,4 +1,5 @@
 import { inWorkspaceFolder } from '@/lib/email/storage-paths';
+import { publicMessage } from '@/lib/email/public-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
@@ -270,7 +271,8 @@ export async function POST(request: NextRequest) {
             .single();
 
           if (aErr) {
-            emit({ type: 'error', message: aErr.message });
+            console.error('[ai-agent] saving the answer failed:', aErr.message);
+            emit({ type: 'error', message: 'The answer could not be saved. Please try again.' });
           } else {
             emit({
               type: 'done',
@@ -292,7 +294,8 @@ export async function POST(request: NextRequest) {
           }
         } catch (err: any) {
           if (!abortController.signal.aborted) {
-            emit({ type: 'error', message: err?.message || 'AI Ops Agent failed' });
+            console.error('[ai-agent] failed:', err?.message);
+          emit({ type: 'error', message: publicMessage(err, 'The assistant could not finish. Please try again.') });
           }
         } finally {
           try {

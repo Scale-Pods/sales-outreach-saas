@@ -16,7 +16,7 @@ import { readInput } from '@/lib/validation/input';
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const MIGRATION = "Run 10_whatsapp_knowledge.sql in Supabase to store documents for WhatsApp replies.";
+const MIGRATION = "Documents for WhatsApp replies isn't switched on for your account yet. Please contact support.";
 const missingTable = (e: unknown) => /whatsapp_knowledge_files|relation|does not exist|schema cache/i.test(String((e as any)?.message));
 
 export const GET = handle(async () => {

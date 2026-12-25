@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) {
       return NextResponse.json(
-        { success: false, error: 'OPENAI_API_KEY is required for voice transcription.' },
+        { success: false, error: 'Voice typing isn\'t set up yet. Please contact support.' },
         { status: 500 }
       );
     }

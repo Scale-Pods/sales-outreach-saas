@@ -293,7 +293,7 @@ export function StepEditorToolbar({
                   className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-fg hover:bg-tint/[0.06] transition-colors"
                 >
                   <ImageIcon className="w-3.5 h-3.5 text-brand shrink-0" />
-                  <span>Insert hosted image</span>
+                  <span>Insert picture</span>
                 </button>
               )}
               {unsubOverflowed && (
