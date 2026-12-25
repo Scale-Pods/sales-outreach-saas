@@ -796,7 +796,7 @@ function DashboardContent() {
             {process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === 'true' && (
               <Link
                 href="/dashboard/leads/discover"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand/15 border border-brand/30 hover:border-brand text-xs font-medium text-brand transition-colors shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand/15 border border-transparent hover:border-brand text-xs font-medium text-brand transition-colors shrink-0"
               >
                 <Search className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Discover Leads</span>
@@ -807,7 +807,7 @@ function DashboardContent() {
               onClick={() => window.location.assign('/dashboard/settings#profile')}
               className={`hidden sm:flex items-center gap-2 px-2 sm:px-2.5 py-1 rounded-lg border text-xs transition-colors ${
                 activeTab === 'settings'
-                  ? 'bg-brand/15 border-brand/40 text-brand'
+                  ? 'bg-brand/15 border-transparent text-brand'
                   : 'bg-surface border-line hover:border-tint/[0.16] text-fg-3 hover:text-fg'
               }`}
               aria-label="Open Account Profile & Settings"
@@ -852,7 +852,7 @@ function DashboardContent() {
                     const current = `${window.location.pathname}${window.location.search}`;
                     window.location.href = `/dashboard/email?expired=1&returnTo=${encodeURIComponent(current)}`;
                   }}
-                  className="px-3 py-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold transition-colors"
+                  className="px-3 py-1.5 rounded-md bg-brand-solid hover:bg-brand-solid-hover text-white font-semibold transition-colors"
                 >
                   Sign In Again
                 </button>
@@ -877,8 +877,8 @@ function DashboardContent() {
               aria-live="polite"
               className={`p-3 rounded-lg border flex items-center justify-between gap-3 text-xs font-medium transition-all ${
                 notification.type === 'success'
-                  ? 'bg-success/10 border-success/30 text-success'
-                  : 'bg-danger/10 border-danger/30 text-danger'
+                  ? 'bg-success/10 border-transparent text-success'
+                  : 'bg-danger/10 border-transparent text-danger'
               }`}
             >
               <div className="flex items-center gap-2.5">
@@ -1046,7 +1046,7 @@ function DashboardContent() {
             <button
               type="button"
               onClick={() => setReviewJob(readyJob)}
-              className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-success/10 hover:bg-success/10 border border-success/40 shadow-2xl flex items-center gap-2 text-xs font-medium text-success transition-colors cursor-pointer"
+              className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-success/10 hover:bg-success/10 border border-transparent shadow-2xl flex items-center gap-2 text-xs font-medium text-success transition-colors cursor-pointer"
             >
               <ScalePodsVerificationSweep
                 size={20}

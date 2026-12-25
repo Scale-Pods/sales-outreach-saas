@@ -347,7 +347,7 @@ export function AccountDetailsDrawer({
         ) : drawerTab === 'settings' ? (
           <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-5 space-y-4">
             {errorMsg && (
-              <div className="p-2.5 rounded-lg bg-danger/10 border border-danger/30 text-xs text-danger">
+              <div className="p-2.5 rounded-lg bg-danger/10 border border-transparent text-xs text-danger">
                 {errorMsg}
               </div>
             )}
@@ -662,7 +662,7 @@ export function AccountDetailsDrawer({
                             }}
                             className={`w-full p-2.5 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60 disabled:cursor-not-allowed ${
                               isSelected
-                                ? 'bg-brand/10 border-brand/50 text-fg'
+                                ? 'bg-brand/10 border-transparent text-fg'
                                 : 'bg-surface-2 border-line text-fg-2 hover:border-tint/[0.16]'
                             }`}
                           >

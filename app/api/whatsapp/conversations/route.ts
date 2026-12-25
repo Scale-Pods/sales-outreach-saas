@@ -7,6 +7,7 @@ import { describeFailure } from "@/lib/whatsapp/failures";
 import { activeHold, activeHolds } from "@/lib/whatsapp/holds";
 import { openDraftCounts, openDrafts } from "@/lib/whatsapp/ai-drafts";
 import { aiMode } from "@/lib/whatsapp/ai-reply";
+import { readableBody, templateName } from "@/lib/whatsapp/chat";
 
 /**
  * WhatsApp conversations, one per contact.
@@ -32,6 +33,16 @@ type Row = {
 };
 const COLS = "id,direction,status,contact,contact_name,body,sent_at,lead_id,campaign_id,message_type,error,meta";
 
+/** The wording of the templates these messages used, so a chat shows what the customer actually read. */
+async function templateTexts(workspaceId: string, bodies: (string | null)[]): Promise<Map<string, string>> {
+    const names = [...new Set(bodies.map(templateName).filter((n): n is string => Boolean(n)))];
+    if (!names.length) return new Map();
+    const rows = await db
+        .get<{ name: string; body_text: string | null }[]>(`whatsapp_templates?workspace_id=${eq(workspaceId)}&name=in.(${names.map((n) => `"${encodeURIComponent(n)}"`).join(",")})&select=name,body_text`)
+        .catch(() => []);
+    return new Map(rows.filter((r) => r.body_text).map((r) => [r.name, r.body_text!]));
+}
+
 export const GET = handle(async (req) => {
     const s = await requireWhatsAppAccess();
     const sp = new URL(req.url).searchParams;
@@ -54,6 +65,7 @@ export const GET = handle(async (req) => {
             ]),
         ]);
         const lastIn = rows.find((r) => r.direction === "inbound")?.sent_at ?? null;
+        const texts = await templateTexts(s.workspaceId, rows.map((r) => r.body));
         return {
             contact,
             lead: lead[0]
@@ -68,6 +80,7 @@ export const GET = handle(async (req) => {
             window: computeWhatsAppWindow(lastIn),
             messages: rows.reverse().map(({ meta, ...r }) => ({
                 ...r,
+                body: readableBody(r.body, texts),
                 ai: meta?.ai === true,
                 // who sent it: a person (their e-mail), the AI (approved by someone, or on its own), or a campaign
                 by: typeof meta?.sent_by === "string" ? meta.sent_by : typeof meta?.approved_by === "string" ? meta.approved_by : null,
@@ -116,7 +129,9 @@ export const GET = handle(async (req) => {
     }
     const list = [...byContact.values()].slice(0, 200);
     const [holds, drafts] = await Promise.all([activeHolds(s.workspaceId, list.map((c) => c.contact)), openDraftCounts(s.workspaceId)]);
+    const texts = await templateTexts(s.workspaceId, list.map((c) => c.last_body));
     for (const c of list) {
+        c.last_body = readableBody(c.last_body, texts);
         c.window_open = computeWhatsAppWindow(c.last_inbound_at).windowOpen;
         c.paused = holds.has(c.contact);
         c.drafts = drafts.get(c.contact) ?? 0;

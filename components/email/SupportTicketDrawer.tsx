@@ -321,7 +321,7 @@ export function SupportTicketDrawer({
                 <ArrowLeft className="w-3.5 h-3.5" />
               </button>
             )}
-            <div className="w-7 h-7 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-brand/15 border border-transparent flex items-center justify-center shrink-0">
               <LifeBuoy className="w-4 h-4 text-brand" />
             </div>
             <div className="min-w-0">
@@ -360,7 +360,7 @@ export function SupportTicketDrawer({
         </header>
 
         {error && (
-          <div className="mx-4 mt-3 text-xs text-danger bg-danger/10 border border-danger/20 rounded-lg px-3 py-2">
+          <div className="mx-4 mt-3 text-xs text-danger bg-danger/10 border border-transparent rounded-lg px-3 py-2">
             {error}
           </div>
         )}
@@ -552,7 +552,7 @@ export function SupportTicketDrawer({
                     key={m.id}
                     className={`max-w-[88%] rounded-xl p-3 space-y-2 border ${
                       isCust
-                        ? 'ml-auto bg-brand/15 border-brand/30 text-fg'
+                        ? 'ml-auto bg-brand/15 border-transparent text-fg'
                         : 'mr-auto bg-surface border-tint/[0.08] text-fg'
                     }`}
                   >

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Activity, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { Badge, Callout, Card, fmtDate } from "@/components/saas/ui";
 
 type NumberHealthRow = {
@@ -17,12 +16,12 @@ type NumberHealthRow = {
 
 function tierLabel(tier: string | null): string {
     const t = String(tier || "").toUpperCase();
-    if (!t) return "Tier unknown";
-    if (t.includes("UNLIMITED")) return "Unlimited / day";
+    if (!t) return "Daily limit not known yet";
+    if (t.includes("UNLIMITED")) return "No daily limit";
     const m = t.match(/(\d+)\s*(K)?/);
     if (!m) return t;
     const n = Number(m[1]) * (m[2] ? 1000 : 1);
-    return `${n.toLocaleString()} / day`;
+    return `${n.toLocaleString()} new chats a day`;
 }
 
 /** Shows each connected WhatsApp number's quality rating, daily messaging tier, and last check time (Item 16). */
@@ -48,25 +47,23 @@ export function WhatsAppNumberHealth() {
 
     return (
         <Card
-            title="Number health"
-            description="Meta quality rating, daily messaging tier, and last health check for each connected WhatsApp number."
-            icon={Activity}
-            accent="#10B981"
+            title="Your numbers"
+            description="How Meta rates each number, and how many new chats it can start in a day."
         >
             <div className="space-y-3">
                 {degraded.length > 0 && (
-                    <Callout tone="amber" icon={AlertTriangle} title="Quality rating needs attention">
+                    <Callout tone="amber" title="Quality rating needs attention">
                         {degraded.map((r) => r.display_phone_number || r.phone_number_id).join(", ")} has a{" "}
                         {degraded.some((r) => String(r.quality_rating).toUpperCase() === "RED") ? "low (RED)" : "medium (YELLOW)"}{" "}
-                        rating on Meta. Slow down cold sends, tighten targeting, and use utility or opt-in templates so Meta doesn&apos;t throttle your number.
+                        rating on Meta. Send less to people who don&apos;t know you, so Meta doesn&apos;t limit your number.
                     </Callout>
                 )}
-                <div className="grid gap-3 md:grid-cols-2">
+                <div className="divide-y divide-tint/[0.08]">
                     {rows.map((r) => {
                         const q = String(r.quality_rating || "UNKNOWN").toUpperCase();
                         const tone = q === "GREEN" ? "green" : q === "YELLOW" ? "amber" : q === "RED" ? "red" : "slate";
                         return (
-                            <div key={r.id} className="glass-inset flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
+                            <div key={r.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-2.5">
                                 <div className="min-w-0">
                                     <p className="truncate text-[13.5px] font-semibold text-fg">
                                         {r.display_phone_number || r.phone_number_id}
@@ -78,9 +75,7 @@ export function WhatsAppNumberHealth() {
                                 </div>
                                 <Badge tone={tone} dot>
                                     {q === "GREEN" ? (
-                                        <span className="inline-flex items-center gap-1">
-                                            <CheckCircle2 size={11} /> Good quality
-                                        </span>
+                                        "Good quality"
                                     ) : q === "YELLOW" ? (
                                         "Medium quality"
                                     ) : q === "RED" ? (

@@ -455,11 +455,11 @@ function renderCallout(
       icon: <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />,
     },
     warning: {
-      wrap: 'bg-warning/10 border-warning/25 border-l-2 border-l-warning text-fg',
+      wrap: 'bg-warning/10 border-transparent border-l-2 border-l-warning text-fg',
       icon: <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />,
     },
     danger: {
-      wrap: 'bg-danger/10 border-danger/25 border-l-2 border-l-danger text-fg',
+      wrap: 'bg-danger/10 border-transparent border-l-2 border-l-danger text-fg',
       icon: <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" />,
     },
     tip: {
@@ -467,7 +467,7 @@ function renderCallout(
       icon: <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />,
     },
     success: {
-      wrap: 'bg-success/10 border-success/25 border-l-2 border-l-success text-fg',
+      wrap: 'bg-success/10 border-transparent border-l-2 border-l-success text-fg',
       icon: <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" />,
     },
   }[kind];

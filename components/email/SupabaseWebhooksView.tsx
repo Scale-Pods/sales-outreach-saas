@@ -280,8 +280,8 @@ export function SupabaseWebhooksView({
         <div
           className={`p-3 rounded-lg border text-xs flex items-center justify-between ${
             toast.type === 'success'
-              ? 'bg-success/10 border-success/30 text-success'
-              : 'bg-danger/10 border-danger/30 text-danger'
+              ? 'bg-success/10 border-transparent text-success'
+              : 'bg-danger/10 border-transparent text-danger'
           }`}
         >
           <div className="flex items-center gap-2">
@@ -361,7 +361,7 @@ export function SupabaseWebhooksView({
                   <h3 className="text-xs font-semibold text-fg">{w.name}</h3>
                   <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono border ${
                     w.is_active
-                      ? 'bg-success/10 text-success border-success/30'
+                      ? 'bg-success/10 text-success border-transparent'
                       : 'bg-surface-3 text-fg-3 border-tint/[0.16]'
                   }`}>
                     {w.is_active ? 'Active' : 'Off'}
@@ -552,10 +552,10 @@ export function SupabaseWebhooksView({
                           <span
                             className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
                               isOk
-                                ? 'bg-success/10 text-success border-success/30'
+                                ? 'bg-success/10 text-success border-transparent'
                                 : isSsrf
-                                ? 'bg-danger/10 text-danger border-danger/30 font-semibold'
-                                : 'bg-warning/10 text-warning border-warning/30'
+                                ? 'bg-danger/10 text-danger border-transparent font-semibold'
+                                : 'bg-warning/10 text-warning border-transparent'
                             }`}
                           >
                             {isSsrf ? 'SSRF BLOCKED' : d.status_code ? `HTTP ${d.status_code}` : 'TIMEOUT'}
@@ -636,7 +636,7 @@ export function SupabaseWebhooksView({
 
             <form onSubmit={handleCreateWebhook} className="p-5 space-y-4">
               {formError && (
-                <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-danger text-xs flex items-center gap-2">
+                <div className="p-3 rounded-lg bg-danger/10 border border-transparent text-danger text-xs flex items-center gap-2">
                   <ShieldAlert className="w-4 h-4 shrink-0 text-danger" />
                   <span>{formError}</span>
                 </div>

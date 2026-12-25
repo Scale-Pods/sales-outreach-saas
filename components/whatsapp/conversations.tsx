@@ -1,16 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pollWhileVisible } from "@/lib/platform/poll-while-visible";
-import { FaWhatsapp } from "react-icons/fa";
-import { Bot, Check, CheckCheck, Clock, Hand, Info, MessageSquare, PauseCircle, PlayCircle, RefreshCw, Search, Send, ShieldOff, Sparkles, TriangleAlert } from "lucide-react";
-import { Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, Page, PageHeader, Select, Textarea, cx, fmtDate, toast } from "@/components/saas/ui";
+import { ArrowLeft, Check, CheckCheck, RefreshCw, Search, Send, Sparkles } from "lucide-react";
+import { Button, Callout, Field, Input, Modal, Page, PageHeader, Select, Textarea, cx, toast } from "@/components/saas/ui";
 import { rowSlots, type RawMetaComponent } from "@/lib/whatsapp/meta-template";
 import { fillVariables } from "@/lib/whatsapp/template-rules";
+import { composerState } from "@/lib/whatsapp/chat";
 
 /**
- * WhatsApp conversations: one thread per contact, the 24-hour reply window shown on each, free-text
- * replies (with an AI draft) while the window is open, and an approved template once it has closed.
+ * WhatsApp chats, laid out like a messaging app: the list on the left, the open chat on the right.
+ * For 24 hours after a customer's message there is a box to type in (with an AI suggestion on request);
+ * after that Meta only allows an approved template. Sending while the AI is answering takes the chat over.
  */
 const ACCENT = "#10B981";
 
@@ -74,6 +75,34 @@ const hoursLeft = (ms: number) => {
     return h >= 1 ? `${h}h` : `${Math.max(1, Math.round(ms / 60_000))}m`;
 };
 
+const TIME: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
+const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", TIME);
+/** "Today", "Yesterday", "23 Dec", or with the year once it's an older one. */
+function dayOf(iso: string) {
+    const d = new Date(iso);
+    const now = new Date();
+    const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 86400_000);
+    if (days === 0) return "Today";
+    if (days === 1) return "Yesterday";
+    return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
+}
+/** "today at 18:52", "tomorrow at 09:00" or "26 Dec at 12:52". */
+function whenText(iso: string) {
+    const d = new Date(iso);
+    const tomorrow = new Date(Date.now() + 86400_000).toDateString() === d.toDateString();
+    const day = d.toDateString() === new Date().toDateString() ? "today" : tomorrow ? "tomorrow" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    return `${day} at ${timeOf(iso)}`;
+}
+const initials = (name: string | null) => (name || "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "#";
+
+function Avatar({ name }: { name: string | null }) {
+    return (
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-tint/[0.08] text-[12px] font-semibold text-fg-2" aria-hidden>
+            {initials(name)}
+        </span>
+    );
+}
+
 export function WhatsAppConversations() {
     const [list, setList] = useState<Conversation[] | null>(null);
     const [q, setQ] = useState("");
@@ -97,10 +126,10 @@ export function WhatsAppConversations() {
 
     useEffect(() => {
         loadList();
-        return pollWhileVisible(loadList, 30_000);
+        return pollWhileVisible(loadList, 15_000);
     }, [loadList]);
 
-    // the alert e-mail's link: ?contact=+91… opens that chat, &take_over=1 opens "Pause AI" on it
+    // the alert e-mail's link: ?contact=+91… opens that chat, &take_over=1 opens "Take over" on it
     const [takeOver, setTakeOver] = useState(false);
     useEffect(() => {
         const sp = new URLSearchParams(window.location.search);
@@ -123,82 +152,82 @@ export function WhatsAppConversations() {
     }, [list, active]);
 
     return (
-        <Page>
+        <Page width="max-w-7xl">
             <PageHeader
-                icon={FaWhatsapp}
-                accent={ACCENT}
-                eyebrow="WhatsApp · Conversations"
                 title="Conversations"
-                description="Every WhatsApp chat with your leads, newest first. Take over from the AI to reply yourself: free text for 24 hours after their last message, an approved template after that."
+                description="Your WhatsApp chats. You can type a reply for 24 hours after a customer's message."
                 actions={
-                    <Button variant="ghost" icon={RefreshCw} onClick={loadList}>
+                    <Button variant="ghost" size="sm" icon={RefreshCw} onClick={loadList}>
                         Refresh
                     </Button>
                 }
             />
-            {error && <Callout tone="red" icon={TriangleAlert} title="Could not load">{error}</Callout>}
-            <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
-                <Card className={cx(active && "hidden lg:block")}>
-                    <div className="relative mb-3">
-                        <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-fg-3" />
-                        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or number" className="!pl-8" />
+            {error && <Callout tone="red" title="Couldn't load your chats">{error}</Callout>}
+            <div className="grid h-[calc(100dvh-262px)] min-h-[520px] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border bg-surface lg:grid-cols-[320px_minmax(0,1fr)]" style={{ borderColor: "var(--line)" }}>
+                <div className={cx("min-h-0 flex-col lg:flex lg:border-r", active ? "hidden" : "flex")} style={{ borderColor: "var(--line)" }}>
+                    <div className="relative border-b p-3" style={{ borderColor: "var(--line)" }}>
+                        <Search size={14} className="pointer-events-none absolute left-6 top-1/2 -translate-y-1/2 text-fg-3" />
+                        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or number" aria-label="Search chats" className="!pl-8" />
                     </div>
-                    {list === null ? (
-                        <div className="space-y-2 py-2 animate-pulse" aria-busy="true" aria-label="Loading conversations">
-                            {[0, 1, 2, 3, 4].map((i) => (
-                                <div key={i} className="flex items-start gap-3 px-2 py-2">
-                                    <div className="h-8 w-8 shrink-0 rounded-full bg-tint/[0.08]" />
-                                    <div className="min-w-0 flex-1 space-y-1.5 pt-0.5">
-                                        <div className="h-3.5 w-28 rounded bg-tint/[0.08]" />
-                                        <div className="h-3 w-44 max-w-full rounded bg-tint/[0.06]" />
+                    <div className="sp-scroll min-h-0 flex-1 overflow-y-auto">
+                        {list === null ? (
+                            <div className="animate-pulse" aria-busy="true" aria-label="Loading chats">
+                                {[0, 1, 2, 3, 4].map((i) => (
+                                    <div key={i} className="flex items-center gap-3 px-3 py-3">
+                                        <div className="h-9 w-9 shrink-0 rounded-full bg-tint/[0.08]" />
+                                        <div className="min-w-0 flex-1 space-y-1.5">
+                                            <div className="h-3.5 w-28 rounded bg-tint/[0.08]" />
+                                            <div className="h-3 w-44 max-w-full rounded bg-tint/[0.06]" />
+                                        </div>
                                     </div>
-                                </div>
-                            ))}
-                        </div>
-                    ) : list.length === 0 ? (
-                        <EmptyState icon={MessageSquare} title="No conversations" description={query ? "Nothing matches that search." : "Messages you send and replies you get will show here."} />
-                    ) : (
-                        <div className="max-h-[68vh] space-y-0.5 overflow-y-auto">
-                            {list.map((c) => (
+                                ))}
+                            </div>
+                        ) : list.length === 0 ? (
+                            <p className="px-4 py-10 text-center text-[13px] text-fg-3">{query ? "No chat matches that search." : "Messages you send and replies you get show here."}</p>
+                        ) : (
+                            list.map((c) => (
                                 <button
                                     key={c.contact}
                                     type="button"
                                     onClick={() => open(c.contact)}
-                                    className={cx("flex w-full items-start gap-3 rounded-lg px-2 py-2.5 text-left transition-all duration-150 hover:bg-tint/[0.04] active:scale-[0.99]", active === c.contact && "glass-inset")}
+                                    aria-current={active === c.contact}
+                                    className={cx("flex w-full items-center gap-3 border-b px-3 py-3 text-left hover:bg-tint/[0.04]", active === c.contact && "bg-tint/[0.07]")}
+                                    style={{ borderColor: "var(--line)" }}
                                 >
-                                    <span className="relative mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: "rgba(16,185,129,0.14)", color: ACCENT }}>
-                                        <FaWhatsapp size={15} />
-                                        {c.window_open && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full" style={{ background: ACCENT }} title="Reply window open" />}
-                                    </span>
+                                    <Avatar name={c.name} />
                                     <span className="min-w-0 flex-1">
-                                        <span className="flex items-center justify-between gap-2">
-                                            <span className="truncate text-[13px] font-semibold text-fg">{c.name || c.contact}</span>
-                                            <span className="shrink-0 text-[11px] text-fg-3">{fmtDate(c.last_at, true)}</span>
+                                        <span className="flex items-baseline justify-between gap-2">
+                                            <span className={cx("truncate text-[13.5px] text-fg", c.unanswered > 0 ? "font-semibold" : "font-medium")}>{c.name || c.contact}</span>
+                                            <span className="shrink-0 text-[11px] text-fg-3">{dayOf(c.last_at) === "Today" ? timeOf(c.last_at) : dayOf(c.last_at)}</span>
                                         </span>
                                         <span className="flex items-center justify-between gap-2">
-                                            <span className="truncate text-[12px] text-fg-3">
+                                            <span className={cx("truncate text-[12.5px]", c.unanswered > 0 ? "text-fg-2" : "text-fg-3")}>
                                                 {c.last_direction === "outbound" ? "You: " : ""}
                                                 {c.last_body || "(no text)"}
                                             </span>
-                                            <span className="flex shrink-0 items-center gap-1">
-                                                {c.drafts ? <Badge tone="blue">Draft</Badge> : null}
-                                                {c.paused ? <Badge tone="amber">You</Badge> : null}
-                                                {c.unanswered > 0 && <Badge tone="green">{c.unanswered}</Badge>}
-                                            </span>
+                                            {c.unanswered > 0 && (
+                                                <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full px-1 text-[10.5px] font-semibold text-white" style={{ background: "#047857" }} title="Messages waiting for a reply">
+                                                    {c.unanswered}
+                                                </span>
+                                            )}
                                         </span>
-                                        {c.number && <span className="block truncate text-[11px] text-fg-3">on {c.number}</span>}
+                                        {(c.drafts || c.paused || c.number) && (
+                                            <span className="block truncate text-[11px] text-fg-3">
+                                                {[c.drafts ? "Suggested reply ready" : "", c.paused ? "Your team is replying" : "", c.number ? `on ${c.number}` : ""].filter(Boolean).join(" · ")}
+                                            </span>
+                                        )}
                                     </span>
                                 </button>
-                            ))}
-                        </div>
-                    )}
-                </Card>
+                            ))
+                        )}
+                    </div>
+                </div>
                 {active ? (
                     <ThreadView key={active} contact={active} takeOver={takeOver} onBack={() => open(null)} onChanged={loadList} />
                 ) : (
-                    <Card className="hidden lg:block">
-                        <EmptyState icon={MessageSquare} title="Pick a conversation" description="Choose a chat on the left to read it and reply." />
-                    </Card>
+                    <div className="hidden items-center justify-center lg:flex">
+                        <p className="text-[13px] text-fg-3">Pick a chat on the left to read it and reply.</p>
+                    </div>
                 )}
             </div>
         </Page>
@@ -209,7 +238,9 @@ function ThreadView({ contact, takeOver, onBack, onChanged }: { contact: string;
     const [t, setT] = useState<Thread | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [pausing, setPausing] = useState(false);
-    const bottom = useRef<HTMLDivElement>(null);
+    const scroller = useRef<HTMLDivElement>(null);
+    /** stay at the newest message, unless the person has scrolled up to read older ones */
+    const atBottom = useRef(true);
 
     const load = useCallback(() => {
         api<Thread>(`/api/whatsapp/conversations?contact=${encodeURIComponent(contact)}`)
@@ -220,142 +251,120 @@ function ThreadView({ contact, takeOver, onBack, onChanged }: { contact: string;
             .catch((e: Error) => setError(e.message));
     }, [contact]);
 
+    // while they can be typed to, this is a live chat: look for new messages every few seconds
+    const live = Boolean(t?.window.windowOpen);
+    useEffect(() => load(), [load]);
+    useEffect(() => pollWhileVisible(load, live ? 5_000 : 15_000), [load, live]);
     useEffect(() => {
-        load();
-        return pollWhileVisible(load, 15_000);
-    }, [load]);
-    useEffect(() => {
-        bottom.current?.scrollIntoView({ block: "end" });
-    }, [t?.messages.length]);
+        const el = scroller.current;
+        if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+    }, [t?.messages.length, t?.drafts.length]);
     // from the alert e-mail's "Take over" link
     useEffect(() => {
         if (takeOver && t && !t.hold) setPausing(true);
     }, [takeOver, t]);
 
     const changed = () => {
+        atBottom.current = true;
         load();
         onChanged();
     };
     const name = t?.lead ? [t.lead.first_name, t.lead.last_name].filter(Boolean).join(" ") : "";
-    const aiReplies = t?.ai.mode === "auto";
-    const locked = Boolean(t && aiReplies && !t.hold);
+    const state = t ? composerState({ optedOut: t.opted_out, windowOpen: t.window.windowOpen, aiMode: t.ai.mode, held: Boolean(t.hold) }) : null;
+    const details = [name ? contact : "", t?.lead?.company, t?.lead?.job_title, t?.lead?.email].filter(Boolean).join(" · ");
 
     return (
-        <Card>
-            <div className="mb-3 flex flex-wrap items-start justify-between gap-3 border-b pb-3" style={{ borderColor: "var(--line)" }}>
-                <div className="min-w-0">
-                    <button type="button" className="mb-1 text-[12px] text-fg-3 lg:hidden" onClick={onBack}>
-                        ← All conversations
+        <div className="flex min-h-0 min-w-0 flex-col">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-4 py-3" style={{ borderColor: "var(--line)" }}>
+                <div className="flex min-w-0 items-center gap-3">
+                    <button type="button" className="-ml-1 rounded p-1 text-fg-3 lg:hidden" onClick={onBack} aria-label="All chats">
+                        <ArrowLeft size={18} />
                     </button>
-                    <p className="truncate text-[15px] font-semibold text-fg">{name || contact}</p>
-                    <p className="truncate text-[12px] text-fg-3">
-                        {name ? contact : ""}
-                        {t?.lead?.email ? ` · ${t.lead.email}` : ""}
-                        {t?.lead?.company ? ` · ${t.lead.company}` : ""}
-                    </p>
+                    <Avatar name={name || null} />
+                    <div className="min-w-0">
+                        <p className="truncate text-[14.5px] font-semibold text-fg">{name || contact}</p>
+                        <p className="truncate text-[12px] text-fg-3">{details || (t ? "Not in your leads" : "")}</p>
+                    </div>
                 </div>
-                {t && (
-                    <div className="flex flex-wrap items-center gap-2">
-                        <AiBadge t={t} />
-                        {t.lead?.whatsapp_status === "not_on_whatsapp" && (
-                            <Badge tone="red" dot>
-                                <span title="Meta returned error 131026 for this number. Campaigns skip it.">Not on WhatsApp</span>
-                            </Badge>
-                        )}
-                        {t.opted_out && <Badge tone="red" dot>Opted out</Badge>}
+                {t && !t.opted_out && (
+                    <div className="flex shrink-0 items-center gap-3">
+                        <span className="text-[12.5px] text-fg-3">{whoReplies(t)}</span>
                         {t.hold ? (
-                            <ResumeButton contact={contact} onDone={changed} />
+                            <ResumeButton contact={contact} aiOn={t.ai.mode !== "off"} onDone={changed} />
                         ) : (
-                            <Button size="sm" variant="secondary" icon={PauseCircle} onClick={() => setPausing(true)}>
-                                Pause AI
+                            <Button size="sm" variant="secondary" onClick={() => setPausing(true)}>
+                                {t.ai.mode === "off" ? "Pause campaign" : "Take over"}
                             </Button>
                         )}
                     </div>
                 )}
             </div>
-            {error && <Callout tone="red" title="Could not load">{error}</Callout>}
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_220px]">
-                <div className="min-w-0">
-                    {t?.hold && (
-                        <p className="glass-inset mb-2 flex items-start gap-2 rounded-xl px-3 py-2 text-[12px] text-fg-2">
-                            <Hand size={14} className="mt-[1px] shrink-0" />
-                            <span>
-                                {t.hold.until ? `You're handling this chat until ${fmtDate(t.hold.until, true)}.` : "You're handling this chat until someone resumes the AI."} The AI and campaign steps stay quiet
-                                for this contact.
-                                {t.hold.created_by_email ? ` Paused by ${t.hold.created_by_email}.` : ""}
-                                {t.hold.reason ? ` Reason: ${t.hold.reason}` : ""}
-                            </span>
-                        </p>
-                    )}
-                    <div className="max-h-[52vh] min-h-[240px] space-y-2 overflow-y-auto pr-1">
-                        {t === null ? (
-                            <div className="space-y-3 py-4 animate-pulse" aria-busy="true" aria-label="Loading messages">
-                                <div className="h-12 w-2/3 rounded-xl bg-tint/[0.06]" />
-                                <div className="ml-auto h-10 w-1/2 rounded-xl bg-tint/[0.08]" />
-                                <div className="h-14 w-3/5 rounded-xl bg-tint/[0.06]" />
-                            </div>
-                        ) : t.messages.map((m) => <Bubble key={m.id} m={m} />)}
-                        <div ref={bottom} />
+            {t?.hold && (
+                <p className="border-b px-4 py-2 text-[12px] text-fg-3" style={{ borderColor: "var(--line)" }}>
+                    {t.ai.mode === "off" ? "Campaign messages are paused for this person" : "The AI and campaign messages are paused for this person"}
+                    {t.hold.until ? ` until ${whenText(t.hold.until)}` : " until you turn them back on"}.
+                    {t.hold.created_by_email ? ` Set by ${t.hold.created_by_email}.` : ""}
+                    {t.hold.reason ? ` Note: ${t.hold.reason}` : ""}
+                </p>
+            )}
+            {t?.lead?.whatsapp_status === "not_on_whatsapp" && (
+                <p className="border-b px-4 py-2 text-[12px] text-danger" style={{ borderColor: "var(--line)" }}>
+                    This number looks like it isn't on WhatsApp, so campaigns skip it.
+                </p>
+            )}
+            {error && <p className="border-b px-4 py-2 text-[12px] text-danger" style={{ borderColor: "var(--line)" }}>Couldn't load this chat: {error}</p>}
+
+            <div
+                ref={scroller}
+                onScroll={(e) => {
+                    const el = e.currentTarget;
+                    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+                }}
+                className="sp-scroll min-h-0 flex-1 overflow-y-auto bg-canvas px-4 py-4 sm:px-6"
+            >
+                {t === null ? (
+                    <div className="space-y-3 animate-pulse" aria-busy="true" aria-label="Loading messages">
+                        <div className="h-12 w-2/3 rounded-lg bg-tint/[0.06]" />
+                        <div className="ml-auto h-10 w-1/2 rounded-lg bg-tint/[0.08]" />
+                        <div className="h-14 w-3/5 rounded-lg bg-tint/[0.06]" />
                     </div>
-                    {t && t.drafts.length > 0 && !t.opted_out && <DraftCard draft={t.drafts[0]} onDone={changed} />}
-                    {t && (
-                        <div className="mt-3 border-t pt-3" style={{ borderColor: "var(--line)" }}>
-                            {t.opted_out ? (
-                                <p className="flex items-center gap-2 text-[12.5px] text-fg-3">
-                                    <ShieldOff size={14} /> This number asked not to get WhatsApp messages, so nothing can be sent to it.
-                                </p>
-                            ) : locked && t.window.windowOpen ? (
-                                <div className="glass-inset flex flex-col gap-2 rounded-xl px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
-                                    <p className="flex items-center gap-2 text-[12.5px] text-fg-2">
-                                        <Bot size={14} className="shrink-0" /> The AI is replying to this customer. Take over to reply yourself.
-                                    </p>
-                                    <Button size="sm" variant="primary" icon={Hand} onClick={() => setPausing(true)}>
-                                        Take over
-                                    </Button>
-                                </div>
-                            ) : t.window.windowOpen ? (
-                                <>
-                                    <p className="mb-2 text-[12px] text-fg-3">
-                                        Customer wrote within 24 hours. You can reply freely until {fmtDate(t.window.windowExpiresAt ?? Date.now(), true)} ({hoursLeft(t.window.remainingMs)} left).
-                                    </p>
-                                    <TextComposer contact={contact} onSent={changed} />
-                                </>
-                            ) : (
-                                <TemplateComposer contact={contact} lead={t.lead} onSent={changed} />
-                            )}
-                        </div>
-                    )}
-                </div>
-                {t && (
-                    <aside className="hidden space-y-3 xl:block">
-                        <div className="glass-inset rounded-xl p-3">
-                            <p className="mb-1 text-[11.5px] font-semibold text-fg-3">Lead</p>
-                            <p className="text-[12.5px] text-fg">{name || "Not in your leads"}</p>
-                            <p className="break-all text-[12px] text-fg-3">{contact}</p>
-                            {t.lead?.email && <p className="break-all text-[12px] text-fg-3">{t.lead.email}</p>}
-                            {t.lead?.job_title && <p className="text-[12px] text-fg-3">{t.lead.job_title}</p>}
-                        </div>
-                        <div className="glass-inset space-y-1 rounded-xl p-3 text-[12px]">
-                            <p className="mb-1 text-[11.5px] font-semibold text-fg-3">Activity</p>
-                            <p className="flex justify-between text-fg-2">
-                                <span>Total messages</span>
-                                <span className="font-semibold text-fg">{t.stats.total}</span>
-                            </p>
-                            <p className="flex justify-between text-fg-2">
-                                <span>From them</span>
-                                <span className="font-semibold text-fg">{t.stats.inbound}</span>
-                            </p>
-                            <p className="flex justify-between text-fg-2">
-                                <span>From you</span>
-                                <span className="font-semibold text-fg">{t.stats.outbound}</span>
-                            </p>
-                        </div>
-                    </aside>
+                ) : (
+                    t.messages.map((m, i) => {
+                        const prev = t.messages[i - 1];
+                        const newDay = !prev || dayOf(prev.sent_at) !== dayOf(m.sent_at);
+                        const sender = senderLabel(m);
+                        return (
+                            <Fragment key={m.id}>
+                                {newDay && <p className={cx("pb-3 text-center text-[11.5px] text-fg-3", i > 0 && "pt-4")}>{dayOf(m.sent_at)}</p>}
+                                <Bubble m={m} sender={newDay || !prev || senderLabel(prev) !== sender ? sender : null} />
+                            </Fragment>
+                        );
+                    })
                 )}
             </div>
+
+            {t && t.drafts.length > 0 && !t.opted_out && <DraftCard key={t.drafts[0].id} draft={t.drafts[0]} onDone={changed} />}
+            {t && state && (
+                <div className="border-t px-4 py-3" style={{ borderColor: "var(--line)" }}>
+                    {state === "opted_out" ? (
+                        <p className="text-[13px] text-fg-3">This person asked not to get WhatsApp messages, so nothing can be sent to them.</p>
+                    ) : state === "template" ? (
+                        <TemplateComposer contact={contact} lead={t.lead} onSent={changed} />
+                    ) : (
+                        <TextComposer
+                            contact={contact}
+                            takesOver={state === "type_takes_over"}
+                            openUntil={t.window.windowExpiresAt}
+                            remaining={t.window.remainingMs}
+                            onSent={changed}
+                        />
+                    )}
+                </div>
+            )}
             {pausing && (
                 <PauseDialog
                     contact={contact}
+                    aiOn={t?.ai.mode !== "off"}
                     onClose={() => setPausing(false)}
                     onDone={() => {
                         setPausing(false);
@@ -363,40 +372,39 @@ function ThreadView({ contact, takeOver, onBack, onChanged }: { contact: string;
                     }}
                 />
             )}
-        </Card>
+        </div>
     );
 }
 
-/** Who is answering this customer right now. */
-function AiBadge({ t }: { t: Thread }) {
-    if (t.hold) return <Badge tone="amber" dot>You're handling it</Badge>;
-    if (t.ai.mode === "auto") return <Badge tone="green" dot>AI active</Badge>;
-    if (t.ai.mode === "approval") return <Badge tone="blue" dot>AI drafts, you approve</Badge>;
-    return <Badge tone="slate" dot>AI off</Badge>;
+/** Who is answering this customer right now, in a few words. */
+function whoReplies(t: Thread) {
+    if (t.hold) return "Your team is replying";
+    if (t.ai.mode === "auto") return "AI is replying";
+    if (t.ai.mode === "approval") return "AI suggests, you send";
+    return "";
 }
 
-function ResumeButton({ contact, onDone }: { contact: string; onDone: () => void }) {
+function ResumeButton({ contact, aiOn, onDone }: { contact: string; aiOn: boolean; onDone: () => void }) {
     const [busy, setBusy] = useState(false);
     return (
         <Button
             size="sm"
             variant="secondary"
-            icon={PlayCircle}
             loading={busy}
             onClick={async () => {
                 setBusy(true);
                 try {
                     await api(`/api/whatsapp/holds?contact=${encodeURIComponent(contact)}`, { method: "DELETE" });
-                    toast("Handed back to the AI", { description: "AI replies and campaign steps resume for this contact." });
+                    toast(aiOn ? "Handed back to the AI" : "Campaign messages turned back on");
                     onDone();
                 } catch (e: any) {
-                    toast("Couldn't resume", { description: e.message, tone: "error" });
+                    toast("Couldn't do that", { description: e.message, tone: "error" });
                 } finally {
                     setBusy(false);
                 }
             }}
         >
-            Resume AI
+            {aiOn ? "Give back to AI" : "Resume campaign"}
         </Button>
     );
 }
@@ -404,7 +412,7 @@ function ResumeButton({ contact, onDone }: { contact: string; onDone: () => void
 const PAUSE_DAYS = [1, 3, 7, 14, 30];
 
 /** Take over a chat: the AI and campaign steps stay quiet for that many days, or until someone resumes. */
-function PauseDialog({ contact, onClose, onDone }: { contact: string; onClose: () => void; onDone: () => void }) {
+function PauseDialog({ contact, aiOn, onClose, onDone }: { contact: string; aiOn: boolean; onClose: () => void; onDone: () => void }) {
     const [days, setDays] = useState<number>(7);
     const [custom, setCustom] = useState("");
     const [reason, setReason] = useState("");
@@ -415,10 +423,10 @@ function PauseDialog({ contact, onClose, onDone }: { contact: string; onClose: (
         setBusy(forever ? "forever" : "days");
         try {
             await api("/api/whatsapp/holds", { method: "POST", body: JSON.stringify({ contact, days: forever ? null : chosen, reason: reason.trim() || undefined }) });
-            toast(forever ? "AI paused until you resume it" : `AI paused for ${chosen} day${chosen === 1 ? "" : "s"}`, { description: "You can reply from here now." });
+            toast(forever ? "Paused until you turn it back on" : `Paused for ${chosen} day${chosen === 1 ? "" : "s"}`);
             onDone();
         } catch (e: any) {
-            toast("Couldn't pause the AI", { description: e.message, tone: "error" });
+            toast("Couldn't pause", { description: e.message, tone: "error" });
         } finally {
             setBusy(null);
         }
@@ -427,44 +435,46 @@ function PauseDialog({ contact, onClose, onDone }: { contact: string; onClose: (
         <Modal
             open
             onClose={onClose}
-            width={480}
-            title="Pause AI for this customer"
-            description="While paused, their messages are still saved, but the AI doesn't reply and no campaign step goes to them. You reply from here."
+            width={460}
+            title={aiOn ? "Reply to this person yourself" : "Pause campaign messages"}
+            description={aiOn ? "The AI and campaign messages stop for this person. Their messages still arrive here." : "Campaign messages stop for this person. Their messages still arrive here."}
             footer={
                 <div className="flex flex-wrap justify-end gap-2">
-                    <Button size="sm" variant="secondary" loading={busy === "forever"} disabled={!!busy} onClick={() => save(true)}>
-                        Pause until I resume
+                    <Button size="sm" variant="ghost" loading={busy === "forever"} disabled={!!busy} onClick={() => save(true)}>
+                        Until I turn it back on
                     </Button>
                     <Button size="sm" variant="primary" loading={busy === "days"} disabled={!!busy || !validDays} onClick={() => save(false)}>
-                        Pause {validDays ? `${chosen} day${chosen === 1 ? "" : "s"}` : ""}
+                        Pause {validDays ? `for ${chosen} day${chosen === 1 ? "" : "s"}` : ""}
                     </Button>
                 </div>
             }
         >
             <div className="space-y-4">
                 <div>
-                    <p className="mb-2 text-[11.5px] font-semibold text-fg-3">Pause for</p>
-                    <div className="flex flex-wrap gap-2">
-                        {PAUSE_DAYS.map((d) => (
-                            <button
-                                key={d}
-                                type="button"
-                                onClick={() => {
-                                    setDays(d);
-                                    setCustom("");
-                                }}
-                                className={cx("rounded-full border px-3 py-1 text-[12.5px]", !custom && days === d ? "text-white" : "text-fg-2")}
-                                style={!custom && days === d ? { background: ACCENT, borderColor: ACCENT } : { borderColor: "var(--line)" }}
-                            >
-                                {d} day{d === 1 ? "" : "s"}
-                            </button>
-                        ))}
-                        <Input className="!w-[140px]" inputMode="numeric" value={custom} onChange={(e) => setCustom(e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="Custom days" />
+                    <p className="sp-label">For how long</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div className="sp-tabs">
+                            {PAUSE_DAYS.map((d) => (
+                                <button
+                                    key={d}
+                                    type="button"
+                                    className="sp-tab"
+                                    data-active={!custom && days === d}
+                                    onClick={() => {
+                                        setDays(d);
+                                        setCustom("");
+                                    }}
+                                >
+                                    {d}d
+                                </button>
+                            ))}
+                        </div>
+                        <Input className="!w-[120px]" inputMode="numeric" value={custom} onChange={(e) => setCustom(e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="Other days" aria-label="Other number of days" />
                     </div>
                     {custom && !validDays && <p className="mt-1 text-[12px] text-danger">Enter 1 to 365 days.</p>}
                 </div>
-                <Field label="Reason (optional)">
-                    <Input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Handling by phone" />
+                <Field label="Note for your team (optional)">
+                    <Input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="For example: speaking by phone" />
                 </Field>
             </div>
         </Modal>
@@ -479,80 +489,81 @@ function DraftCard({ draft, onDone }: { draft: Draft; onDone: () => void }) {
         setBusy(action);
         try {
             await api("/api/whatsapp/drafts", { method: "POST", body: JSON.stringify({ id: draft.id, action, ...(action === "send" ? { text: text.trim() } : {}) }) });
-            toast(action === "send" ? "Reply sent" : "Draft dismissed");
+            toast(action === "send" ? "Reply sent" : "Suggestion removed");
             onDone();
         } catch (e: any) {
-            toast(action === "send" ? "Not sent" : "Couldn't dismiss", { description: e.message, tone: "error" });
+            toast(action === "send" ? "Not sent" : "Couldn't remove it", { description: e.message, tone: "error" });
         } finally {
             setBusy(null);
         }
     };
     const scheduled = draft.status === "scheduled";
     return (
-        <div className="mt-3 rounded-xl border p-3" style={{ borderColor: "rgba(59,130,246,0.35)", background: "rgba(59,130,246,0.06)" }}>
-            <p className="mb-2 flex items-center gap-1.5 text-[12px] font-medium text-fg-2">
-                <Sparkles size={13} />
-                {scheduled ? `AI reply scheduled for ${fmtDate(draft.send_at ?? draft.created_at, true)}` : "AI reply waiting for your approval"}
-                {draft.trigger_name ? <span className="text-fg-3">· {draft.trigger_name}</span> : null}
+        <div className="border-t px-4 py-3" style={{ borderColor: "var(--line)" }}>
+            <p className="mb-2 text-[12px] font-medium text-fg-2">
+                {scheduled ? `The AI will send this ${whenText(draft.send_at ?? draft.created_at)}` : "Suggested reply from the AI. Change anything, then send."}
+                {draft.trigger_name ? <span className="font-normal text-fg-3"> ({draft.trigger_name})</span> : null}
             </p>
-            <Textarea rows={3} value={text} maxLength={4096} onChange={(e) => setText(e.target.value)} />
-            <div className="mt-2 flex flex-wrap gap-2">
-                <Button size="sm" variant="primary" icon={Send} loading={busy === "send"} disabled={!!busy || !text.trim()} onClick={() => act("send")}>
-                    {scheduled ? "Send now" : text.trim() !== draft.body.trim() ? "Send edited reply" : "Send"}
-                </Button>
+            <Textarea rows={3} className="!min-h-0" value={text} maxLength={4096} onChange={(e) => setText(e.target.value)} aria-label="Suggested reply" />
+            <div className="mt-2 flex flex-wrap justify-end gap-2">
                 <Button size="sm" variant="ghost" loading={busy === "dismiss"} disabled={!!busy} onClick={() => act("dismiss")}>
-                    {scheduled ? "Cancel" : "Dismiss"}
+                    {scheduled ? "Don't send" : "Remove"}
+                </Button>
+                <Button size="sm" variant="primary" loading={busy === "send"} disabled={!!busy || !text.trim()} onClick={() => act("send")}>
+                    {scheduled ? "Send now" : "Send suggestion"}
                 </Button>
             </div>
         </div>
     );
 }
 
-/** Customer, AI (approved by whom), a person by e-mail, a template or a campaign step. */
-function senderLabel(m: Message) {
-    if (m.direction === "inbound") return "Customer";
-    if (m.ai) return m.by ? `AI · approved by ${m.by}` : "AI reply";
-    if (m.campaign_id) return m.message_type === "template" ? "Campaign · template" : "Campaign";
-    if (m.by) return `Staff · ${m.by}${m.message_type === "template" ? " · template" : ""}`;
-    return m.message_type === "template" ? "Template" : "Sent";
+/** Who wrote an outgoing message. The customer's own messages need no label. */
+function senderLabel(m: Message): string {
+    if (m.direction === "inbound") return "";
+    const person = m.by ? m.by.split("@")[0] : "";
+    if (m.ai) return person ? `AI, sent by ${person}` : "AI";
+    if (m.campaign_id) return "Campaign";
+    return person || "Sent";
 }
 
-function Bubble({ m }: { m: Message }) {
+function Bubble({ m, sender }: { m: Message; sender: string | null }) {
     const out = m.direction === "outbound";
-    const Tick = m.status === "read" || m.status === "replied" ? CheckCheck : m.status === "delivered" ? CheckCheck : Check;
+    const read = m.status === "read" || m.status === "replied";
+    const Tick = read || m.status === "delivered" ? CheckCheck : Check;
     return (
-        <div className={cx("flex", out ? "justify-end" : "justify-start")}>
+        <div className={cx("mb-1.5 flex flex-col", out ? "items-end" : "items-start")}>
+            {sender && <p className="mb-0.5 mt-1.5 text-[11px] text-fg-3">{sender}</p>}
             <div
-                className="max-w-[85%] whitespace-pre-wrap break-words [overflow-wrap:anywhere] sm:max-w-[78%] rounded-2xl px-3.5 py-2 text-[13px] leading-relaxed text-fg"
-                style={{ background: out ? "rgba(16,185,129,0.14)" : "rgb(var(--tint) / 0.07)" }}
+                className={cx("max-w-[85%] rounded-lg px-3 py-1.5 text-[13.5px] leading-relaxed text-fg sm:max-w-[72%]", !out && "border bg-surface")}
+                style={out ? { background: "rgb(var(--success) / 0.14)" } : { borderColor: "var(--line)" }}
             >
-                <p className="mb-1 flex items-center gap-1 text-[10.5px] font-medium uppercase tracking-wide text-fg-3">
-                    {senderLabel(m)}
-                </p>
-                {m.body || "(no text)"}
-                <p className="mt-1 flex items-center justify-end gap-1 text-[10.5px] text-fg-3">
-                    {fmtDate(m.sent_at, true)}
-                    {out && m.status !== "failed" && <Tick size={12} style={{ color: m.status === "read" || m.status === "replied" ? "#3B82F6" : undefined }} />}
-                    {out && m.status === "failed" && <span className="text-danger">Not delivered</span>}
-                </p>
-                {m.failure ? (
-                    <p className="mt-1 flex items-start gap-1 text-[11.5px] text-danger" title={m.failure.guidance}>
-                        <Info size={12} className="mt-[2px] shrink-0" />
-                        <span>
-                            {m.failure.reason} <span className="text-fg-3">{m.failure.guidance}</span>
-                        </span>
-                    </p>
-                ) : (
-                    m.error && <p className="mt-1 text-[11.5px] text-danger">{m.error}</p>
-                )}
+                <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{m.body || "(no text)"}</span>
+                <span className="float-right ml-3 mt-1.5 inline-flex items-center gap-1 text-[10.5px] leading-none text-fg-3">
+                    {timeOf(m.sent_at)}
+                    {out && m.status !== "failed" && <Tick size={13} aria-label={read ? "Read" : m.status === "delivered" ? "Delivered" : "Sent"} style={{ color: read ? "#3B82F6" : undefined }} />}
+                </span>
             </div>
+            {out && m.status === "failed" && (
+                <p className="mt-0.5 max-w-[85%] text-right text-[11.5px] text-danger sm:max-w-[72%]" title={m.failure?.guidance}>
+                    Not delivered. {m.failure ? `${m.failure.reason.replace(/^Not delivered:\s*/i, "")} ${m.failure.guidance}` : m.error}
+                </p>
+            )}
         </div>
     );
 }
 
-function TextComposer({ contact, onSent }: { contact: string; onSent: () => void }) {
+function TextComposer({ contact, takesOver, openUntil, remaining, onSent }: { contact: string; takesOver: boolean; openUntil: string | null; remaining: number; onSent: () => void }) {
     const [text, setText] = useState("");
     const [busy, setBusy] = useState<"ai" | "send" | null>(null);
+    const box = useRef<HTMLTextAreaElement>(null);
+    // the box grows with the message, up to a few lines
+    useEffect(() => {
+        const el = box.current;
+        if (!el) return;
+        el.style.height = "auto";
+        el.style.height = `${Math.min(el.scrollHeight + 2, 140)}px`;
+    }, [text]);
+
     const draft = async () => {
         setBusy("ai");
         try {
@@ -565,10 +576,10 @@ function TextComposer({ contact, onSent }: { contact: string; onSent: () => void
         }
     };
     const send = async () => {
-        if (!text.trim()) return;
+        if (!text.trim() || busy) return;
         setBusy("send");
         try {
-            await api("/api/whatsapp/send", { method: "POST", body: JSON.stringify({ to: contact, text: text.trim() }) });
+            await api("/api/whatsapp/send", { method: "POST", body: JSON.stringify({ to: contact, text: text.trim(), ...(takesOver ? { takeOver: true } : {}) }) });
             setText("");
             onSent();
         } catch (e: any) {
@@ -578,25 +589,36 @@ function TextComposer({ contact, onSent }: { contact: string; onSent: () => void
         }
     };
     return (
-        <div className="space-y-2">
-            <Textarea
-                rows={3}
-                value={text}
-                maxLength={4096}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send();
-                }}
-                placeholder="Write a reply (Ctrl+Enter to send)"
-            />
-            <div className="flex gap-2">
-                <Button size="sm" variant="ghost" icon={Sparkles} loading={busy === "ai"} disabled={!!busy} onClick={draft}>
-                    Write with AI
+        <div>
+            <div className="flex items-end gap-2">
+                <textarea
+                    ref={box}
+                    rows={1}
+                    value={text}
+                    maxLength={4096}
+                    onChange={(e) => setText(e.target.value)}
+                    onKeyDown={(e) => {
+                        // Enter sends, Shift+Enter starts a new line; not while an input method is composing a word
+                        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                            void send();
+                        }
+                    }}
+                    placeholder="Type a message"
+                    aria-label="Message"
+                    className="sp-input !min-h-[36px] min-w-0 flex-1 !resize-none !py-[7px]"
+                />
+                <Button variant="secondary" icon={Sparkles} loading={busy === "ai"} disabled={!!busy} onClick={draft} title="Let the AI write a reply you can change">
+                    <span className="hidden sm:inline">Write with AI</span>
                 </Button>
-                <Button size="sm" variant="primary" icon={Send} loading={busy === "send"} disabled={!!busy || !text.trim()} onClick={send}>
+                <Button variant="primary" icon={Send} loading={busy === "send"} disabled={!!busy || !text.trim()} onClick={send}>
                     Send
                 </Button>
             </div>
+            <p className="mt-1.5 text-[11.5px] text-fg-3">
+                {takesOver ? "Sending a message pauses the AI for this person for 24 hours. " : ""}
+                {openUntil ? `You can type until ${whenText(openUntil)} (${hoursLeft(remaining)} left).` : ""}
+            </p>
         </div>
     );
 }
@@ -634,6 +656,7 @@ function TemplateComposer({ contact, lead, onSent }: { contact: string; lead: Th
                         slots[i]?.kind === "expiry" && p ? new Date(p).toISOString() : p.trim() || (slots[i]?.kind === "body" ? "-" : ""),
                     ) }, ...(lead?.id ? { leadId: lead.id } : {}) }),
             });
+            setPicked("");
             onSent();
         } catch (e: any) {
             toast("Not sent", { description: e.message, tone: "error" });
@@ -642,35 +665,47 @@ function TemplateComposer({ contact, lead, onSent }: { contact: string; lead: Th
         }
     };
 
-    if (templates === null) return <p className="text-[12.5px] text-fg-3">Loading templates…</p>;
+    const why = (
+        <p className="mb-2 text-[12px] text-fg-3">
+            It's been more than 24 hours since their last message, so WhatsApp only allows a saved message (a template). When they reply, you can type again.
+        </p>
+    );
+    if (templates === null) return <p className="text-[12.5px] text-fg-3">Loading your saved messages…</p>;
     if (!templates.length)
         return (
-            <p className="flex items-center gap-2 text-[12.5px] text-fg-3">
-                <Clock size={14} /> The 24-hour window has closed and no template is approved yet. Templates are on the WhatsApp settings page.
-            </p>
+            <div>
+                {why}
+                <Button size="sm" variant="secondary" href="/dashboard/whatsapp/settings#templates">
+                    Create a template
+                </Button>
+            </div>
         );
     return (
-        <div className="space-y-2">
-            <p className="text-[12px] text-fg-3">More than 24 hours since their last message, so Meta only allows an approved template.</p>
-            <Select
-                value={picked}
-                onChange={(e) => setPicked(e.target.value)}
-                options={[{ value: "", label: "Choose a template" }, ...templates.map((x) => ({ value: templateKey(x), label: templateLabel(x, templates) }))]}
-            />
+        <div className="sp-scroll max-h-[45dvh] space-y-2 overflow-y-auto">
+            {why}
+            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                <div className="min-w-0 flex-1">
+                    <Select
+                        value={picked}
+                        onChange={(e) => setPicked(e.target.value)}
+                        options={[{ value: "", label: "Choose a saved message" }, ...templates.map((x) => ({ value: templateKey(x), label: templateLabel(x, templates) }))]}
+                    />
+                </div>
+                <Button variant="primary" icon={Send} loading={busy} disabled={!tpl || busy || missing} onClick={send}>
+                    Send
+                </Button>
+            </div>
             {slots.map((s, i) => (
                 <Input
                     key={s.key}
                     type={s.kind === "expiry" ? "datetime-local" : "text"}
                     value={params[i] ?? ""}
                     onChange={(e) => setParams(slots.map((_, j) => (j === i ? e.target.value : (params[j] ?? ""))))}
-                    placeholder={`Value for ${s.label}${s.optional ? " (optional)" : ""}`}
-                    aria-label={`Value for ${s.label}`}
+                    placeholder={`Fill in ${s.label}${s.optional ? " (optional)" : ""}`}
+                    aria-label={`Fill in ${s.label}`}
                 />
             ))}
-            {preview && <div className="glass-inset whitespace-pre-wrap rounded-xl px-3 py-2 text-[12.5px] text-fg">{preview}</div>}
-            <Button size="sm" variant="primary" icon={Send} loading={busy} disabled={!tpl || busy || missing} onClick={send}>
-                Send template
-            </Button>
+            {preview && <p className="whitespace-pre-wrap rounded-lg bg-tint/[0.05] px-3 py-2 text-[12.5px] text-fg">{preview}</p>}
         </div>
     );
 }

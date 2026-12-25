@@ -29,8 +29,8 @@ export default function WhatsAppSettingsPage() {
                 icon={FaWhatsapp}
                 accent={ACCENT}
                 eyebrow="WhatsApp · Settings"
-                title="WhatsApp channel setup"
-                description="Connect the WhatsApp Business API, manage message templates and configure how the AI replies to customers."
+                title="WhatsApp settings"
+                description="Connect your number, create the messages WhatsApp has to approve, and choose how the AI replies."
             />
             <Tabs
                 value={tab}
@@ -38,7 +38,7 @@ export default function WhatsAppSettingsPage() {
                 tabs={[
                     { value: "connection", label: "Connection", icon: Plug },
                     { value: "templates", label: "Templates", icon: MessageSquareText },
-                    { value: "kb", label: "Knowledge base", icon: BookOpen },
+                    { value: "kb", label: "What the AI knows", icon: BookOpen },
                     { value: "ai", label: "AI replies", icon: Bot },
                     { value: "alerts", label: "Alerts", icon: BellRing },
                 ]}
@@ -46,7 +46,7 @@ export default function WhatsAppSettingsPage() {
             {tab === "connection" && <WhatsAppConnectionPanel />}
             {tab === "templates" && <WhatsAppTemplatesPanel />}
             {tab === "kb" && <WhatsAppKnowledge accent={ACCENT} />}
-            {tab === "ai" && <AiPrompts channel="whatsapp" accent={ACCENT} />}
+            {tab === "ai" && <AiPrompts />}
             {tab === "alerts" && <WhatsAppAlertsPanel />}
         </Page>
     );

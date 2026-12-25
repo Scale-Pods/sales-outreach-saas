@@ -1,178 +1,191 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Bot, ChevronDown, Clock, FlaskConical, GripVertical, Plus, ShieldCheck, Sparkles, Trash2, Wand2, Zap } from "lucide-react";
-import { Badge, Button, Card, Field, Input, SaveBar, NumberInput, Select, Slider, Textarea, Toggle, ToggleRow, cx, toast } from "./ui";
+import { useMemo, useState, type ReactNode } from "react";
+import { ChevronDown, Plus, Trash2 } from "lucide-react";
+import { Button, Field, Input, NumberInput, SaveBar, Select, Textarea, Toggle, ToggleRow, cx, toast } from "./ui";
 import { useDraft, uid } from "@/lib/saas/store";
 import { matchReplyTrigger } from "@/lib/saas/reply-triggers";
-import { AI_PROVIDERS, INTENTS, TRIGGER_ACTIONS, defaultAiConfig } from "@/lib/saas/channels";
-import type { AiConfig, Channel, ReplyTrigger } from "@/lib/saas/channels";
+import { defaultAiConfig } from "@/lib/saas/channels";
+import type { AiConfig, ReplyTrigger } from "@/lib/saas/channels";
 
+/**
+ * How the AI answers WhatsApp replies, in everyday words. Saved as "whatsapp.ai" and read by
+ * lib/whatsapp/ai-reply.ts on ScalePods' OpenAI or Anthropic keys.
+ */
 const TONES = ["Friendly & professional", "Formal & concise", "Casual & warm", "Consultative expert", "Direct & confident"];
-const LANGS = ["Auto-detect (reply in sender's language)", "English", "Arabic", "Hindi", "Spanish", "French", "German"];
+const LANGS = [
+    { value: "Auto-detect (reply in sender's language)", label: "Same language as the customer" },
+    ...["English", "Arabic", "Hindi", "Spanish", "French", "German"].map((l) => ({ value: l, label: l })),
+];
 const TIMEZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Qatar", "Europe/London", "America/New_York", "America/Los_Angeles", "Asia/Singapore"];
+const PROVIDERS = [
+    { value: "openai", label: "OpenAI", model: "gpt-4.1-mini" },
+    { value: "anthropic", label: "Anthropic (Claude)", model: "claude-haiku-5-5" },
+];
+/** maxTokens presets; a reply is at most about twice this many characters */
+const LENGTHS = [
+    { value: 150, label: "Short" },
+    { value: 300, label: "Medium" },
+    { value: 600, label: "Long" },
+];
+const WHEN = [
+    { value: "interested", label: "Sounds interested" },
+    { value: "meeting", label: "Asks for a call or demo" },
+    { value: "pricing", label: "Asks about price" },
+    { value: "question", label: "Asks a question" },
+    { value: "objection", label: "Has a doubt or concern" },
+    { value: "not_now", label: "Says not now" },
+    { value: "not_interested", label: "Says no" },
+    { value: "unsubscribe", label: "Asks you to stop" },
+    { value: "ooo", label: "Sends an automatic “away” reply" },
+    { value: "wrong_person", label: "Says it's the wrong person" },
+    { value: "keyword", label: "Uses certain words" },
+    { value: "any", label: "Writes anything else" },
+];
+const THEN = [
+    { value: "auto_reply", label: "AI replies" },
+    { value: "draft", label: "AI writes a reply for you to check" },
+    { value: "book_meeting", label: "AI sends your booking link" },
+    { value: "handoff", label: "Your team takes over" },
+    { value: "stop", label: "Stop messaging them" },
+];
+/** saved actions that don't do anything on WhatsApp yet: the message waits for a person */
+const LEFT_TO_TEAM = ["schedule_followup", "template"];
 
-export function AiPrompts({ channel, accent }: { channel: Channel; accent: string }) {
-    const { draft, set, save, reset, dirty } = useDraft<AiConfig>(`${channel}.ai`, defaultAiConfig(channel));
-    // WhatsApp replies run in the app on ScalePods' OpenAI or Anthropic keys (lib/whatsapp/ai-reply.ts)
-    const providers = channel === "whatsapp" ? AI_PROVIDERS.filter((p) => p.value === "openai" || p.value === "anthropic") : AI_PROVIDERS;
-    const provider = providers.find((p) => p.value === draft.provider) ?? providers[0];
+const whenLabel = (t: ReplyTrigger) => WHEN.find((x) => x.value === t.intent)?.label ?? t.intent;
+const thenLabel = (action: string) => THEN.find((x) => x.value === action)?.label ?? (LEFT_TO_TEAM.includes(action) ? "Nothing; your team answers" : action);
 
+/** One part of the settings: what it is on the left, the fields on the right. */
+function Part({ title, text, children }: { title: string; text?: ReactNode; children: ReactNode }) {
+    return (
+        <section className="grid gap-x-8 gap-y-3 px-4 py-5 sm:px-5 lg:grid-cols-[220px_minmax(0,1fr)]">
+            <div>
+                <h3 className="text-[14px] font-semibold text-fg">{title}</h3>
+                {text && <p className="mt-1 text-[12.5px] leading-relaxed text-fg-3">{text}</p>}
+            </div>
+            <div className="min-w-0 space-y-4">{children}</div>
+        </section>
+    );
+}
+
+export function AiPrompts() {
+    const { draft, set, save, reset, dirty } = useDraft<AiConfig>("whatsapp.ai", defaultAiConfig("whatsapp"));
     const updateTrigger = (id: string, p: Partial<ReplyTrigger>) => set({ triggers: draft.triggers.map((t) => (t.id === id ? { ...t, ...p } : t)) });
+    const zones = TIMEZONES.includes(draft.timezone) ? TIMEZONES : [draft.timezone, ...TIMEZONES];
 
     return (
         <div className="space-y-5">
-            <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
-                <Card title="Agent persona & system prompt" description="The base instructions used for every AI-written reply on this channel." icon={Bot} accent={accent}>
-                    <div className="grid gap-4 md:grid-cols-2">
-                        <Field label="Persona name">
-                            <Input value={draft.persona} onChange={(e) => set({ persona: e.target.value })} />
+            <div className="glass divide-y divide-tint/[0.08] rounded-lg">
+                <Part title="Who's replying" text="How the AI introduces itself and sounds.">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <Field label="Name and role" className="sm:col-span-2">
+                            <Input value={draft.persona} onChange={(e) => set({ persona: e.target.value })} placeholder="Sarah, Sales" />
                         </Field>
-                        <Field label="Tone of voice">
+                        <Field label="Tone">
                             <Select value={draft.tone} onChange={(e) => set({ tone: e.target.value })} options={TONES} />
                         </Field>
-                        <Field label="Reply language" className="md:col-span-2">
+                        <Field label="Language">
                             <Select value={draft.language} onChange={(e) => set({ language: e.target.value })} options={LANGS} />
                         </Field>
-                        <Field
-                            label="System prompt"
-                            className="md:col-span-2"
-                            aside={`${draft.systemPrompt.length} chars`}
-                            hint={
-                                <>
-                                    Variables: <code className="text-brand">{"{{persona}}"}</code> <code className="text-brand">{"{{company}}"}</code>{" "}
-                                    <code className="text-brand">{"{{first_name}}"}</code> <code className="text-brand">{"{{booking_link}}"}</code>{" "}
-                                    <code className="text-brand">{"{{kb_context}}"}</code>
-                                </>
-                            }
-                        >
-                            <Textarea rows={8} value={draft.systemPrompt} onChange={(e) => set({ systemPrompt: e.target.value })} />
-                        </Field>
-                        {channel === "email" && (
-                            <Field label="Email signature" className="md:col-span-2">
-                                <Textarea rows={3} value={draft.signature} onChange={(e) => set({ signature: e.target.value })} />
+                    </div>
+                </Part>
+
+                <Part title="Instructions" text="Write it as you would brief a new salesperson.">
+                    <Field
+                        label="What the AI should do"
+                        hint={
+                            <>
+                                Words in double brackets are filled in for you: <code>{"{{persona}}"}</code> the name above, <code>{"{{company}}"}</code> your company,{" "}
+                                <code>{"{{first_name}}"}</code> the customer, <code>{"{{booking_link}}"}</code> your booking link, <code>{"{{kb_context}}"}</code> what the AI knows.
+                            </>
+                        }
+                    >
+                        <Textarea rows={6} value={draft.systemPrompt} onChange={(e) => set({ systemPrompt: e.target.value })} />
+                    </Field>
+                    <Field label="Your booking link" hint="Where customers can pick a time to talk. Leave the example as it is if you don't have one.">
+                        <Input value={draft.bookingLink} onChange={(e) => set({ bookingLink: e.target.value })} />
+                    </Field>
+                    <Field label="Topics to avoid" hint="Separate with commas. If someone asks, the AI says a colleague will follow up.">
+                        <Input value={draft.blockedTopics} onChange={(e) => set({ blockedTopics: e.target.value })} />
+                    </Field>
+                </Part>
+
+                <Part title="Sending" text="When the AI may send without you.">
+                    <div className="-my-3 divide-y divide-tint/[0.08]">
+                        <ToggleRow
+                            title="Check replies before they're sent"
+                            description="On: the AI writes each reply and you send it from Conversations. Off: the AI sends by itself, following the rules below."
+                            checked={draft.requireApprovalFirst}
+                            onChange={(v) => set({ requireApprovalFirst: v })}
+                        />
+                        <ToggleRow title="Only send by itself in office hours" description="Outside these hours, replies wait for you." checked={draft.businessHoursOnly} onChange={(v) => set({ businessHoursOnly: v })} />
+                    </div>
+                    {draft.businessHoursOnly && (
+                        <div className="grid gap-3 sm:grid-cols-3">
+                            <Field label="From">
+                                <Input type="time" value={draft.hoursStart} onChange={(e) => set({ hoursStart: e.target.value })} />
                             </Field>
-                        )}
-                        <Field label="Booking link" className="md:col-span-2" hint="Used by the {{booking_link}} variable and the “Send booking link” action.">
-                            <Input value={draft.bookingLink} onChange={(e) => set({ bookingLink: e.target.value })} />
+                            <Field label="To">
+                                <Input type="time" value={draft.hoursEnd} onChange={(e) => set({ hoursEnd: e.target.value })} />
+                            </Field>
+                            <Field label="Time zone">
+                                <Select value={draft.timezone} onChange={(e) => set({ timezone: e.target.value })} options={zones} />
+                            </Field>
+                        </div>
+                    )}
+                    <div className="flex flex-wrap gap-x-8 gap-y-4 pt-3">
+                        <Field label="AI replies per person, per day" className="w-[220px]" hint="After that, your team takes over.">
+                            <NumberInput min={1} max={20} value={draft.maxAutoReplies} onChange={(v) => set({ maxAutoReplies: v })} aria-label="AI replies per person, per day" />
+                        </Field>
+                        <Field label="Reply length" hint={`Up to about ${draft.maxTokens * 2} characters.`}>
+                            <div className="sp-tabs" role="radiogroup" aria-label="Reply length">
+                                {LENGTHS.map((l) => (
+                                    <button key={l.value} type="button" role="radio" aria-checked={draft.maxTokens === l.value} className="sp-tab" data-active={draft.maxTokens === l.value} onClick={() => set({ maxTokens: l.value })}>
+                                        {l.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </Field>
+                        <Field label="Which AI writes" className="w-[220px]">
+                            <Select
+                                value={draft.provider}
+                                onChange={(e) => set({ provider: e.target.value, model: PROVIDERS.find((p) => p.value === e.target.value)!.model })}
+                                options={PROVIDERS.map((p) => ({ value: p.value, label: p.label }))}
+                            />
                         </Field>
                     </div>
-                </Card>
-
-                <div className="space-y-5">
-                    <Card
-                        title="Model"
-                        description={channel === "whatsapp" ? "WhatsApp replies are written by ScalePods' AI: Anthropic uses Claude Haiku, OpenAI uses its fast model." : "LLM used to classify and write replies."}
-                        icon={Sparkles}
-                        accent="#8B5CF6"
-                    >
-                        <div className="space-y-4">
-                            <Field label="Provider">
-                                <Select
-                                    value={draft.provider}
-                                    onChange={(e) => {
-                                        const p = providers.find((x) => x.value === e.target.value)!;
-                                        set({ provider: p.value, model: p.models[0] });
-                                    }}
-                                    options={providers.map((p) => ({ value: p.value, label: p.label }))}
-                                />
-                            </Field>
-                            {/* on WhatsApp each provider has one model that writes the replies, so these two would change nothing */}
-                            {channel !== "whatsapp" && (
-                                <>
-                                    <Field label="Model">
-                                        <Select value={draft.model} onChange={(e) => set({ model: e.target.value })} options={provider.models} />
-                                    </Field>
-                                    <Field label="Creativity (temperature)">
-                                        <Slider value={draft.temperature} min={0} max={1} step={0.1} onChange={(v) => set({ temperature: v })} format={(v) => v.toFixed(1)} />
-                                    </Field>
-                                </>
-                            )}
-                            <Field label="Max reply length (tokens)" hint={channel === "whatsapp" ? `About ${draft.maxTokens * 2} characters.` : undefined}>
-                                <Slider value={draft.maxTokens} min={100} max={1500} step={50} onChange={(v) => set({ maxTokens: v })} />
-                            </Field>
-                        </div>
-                    </Card>
-
-                    <Card title="Guardrails" icon={ShieldCheck} accent="#10B981">
-                        <div className="-my-3 divide-y" style={{ borderColor: "var(--line)" }}>
-                            <ToggleRow
-                                title={channel === "whatsapp" ? "Approve AI replies" : "Approve first replies"}
-                                description={
-                                    channel === "whatsapp"
-                                        ? "On: the AI writes replies for you to send from Messages. Off: it replies by itself when a trigger set to AI auto-reply or Send booking link matches."
-                                        : "A human approves the first AI reply in every new thread."
-                                }
-                                checked={draft.requireApprovalFirst} onChange={(v) => set({ requireApprovalFirst: v })} />
-                            <ToggleRow title="Business hours only" description={channel === "whatsapp" ? "Outside these hours the AI doesn't reply by itself." : "Queue replies outside working hours."} checked={draft.businessHoursOnly} onChange={(v) => set({ businessHoursOnly: v })} />
-                        </div>
-                        {draft.businessHoursOnly && (
-                            <div className="mt-4 grid grid-cols-2 gap-3">
-                                <Field label="From">
-                                    <Input type="time" value={draft.hoursStart} onChange={(e) => set({ hoursStart: e.target.value })} />
-                                </Field>
-                                <Field label="To">
-                                    <Input type="time" value={draft.hoursEnd} onChange={(e) => set({ hoursEnd: e.target.value })} />
-                                </Field>
-                                <Field label="Timezone" className="col-span-2">
-                                    <Select value={draft.timezone} onChange={(e) => set({ timezone: e.target.value })} options={TIMEZONES} />
-                                </Field>
-                            </div>
-                        )}
-                        <div className="mt-4 space-y-4">
-                            <Field label="Max AI replies per thread">
-                                <Slider value={draft.maxAutoReplies} min={1} max={20} onChange={(v) => set({ maxAutoReplies: v })} />
-                            </Field>
-                            <Field label="Blocked topics" hint="Comma-separated. The AI hands off instead of answering.">
-                                <Input value={draft.blockedTopics} onChange={(e) => set({ blockedTopics: e.target.value })} />
-                            </Field>
-                        </div>
-                    </Card>
-                </div>
+                </Part>
             </div>
 
-            <Card
-                title="Reply triggers"
-                description="Rules evaluated top-to-bottom on every inbound reply. The first match decides what the AI does."
-                icon={Zap}
-                accent="#F59E0B"
-                actions={
+            <div className="glass rounded-lg">
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
+                    <div>
+                        <h3 className="text-[14px] font-semibold text-fg">When a customer replies</h3>
+                        <p className="mt-0.5 text-[12.5px] text-fg-3">The AI reads these from the top and follows the first one that fits.</p>
+                    </div>
                     <Button
                         size="sm"
                         variant="secondary"
                         icon={Plus}
-                        onClick={() =>
-                            set({
-                                triggers: [
-                                    ...draft.triggers,
-                                    { id: uid("trg"), name: "New trigger", intent: "keyword", keywords: "", action: "auto_reply", prompt: "", delayMinutes: 0, enabled: true },
-                                ],
-                            })
-                        }
+                        onClick={() => set({ triggers: [...draft.triggers, { id: uid("trg"), name: "New rule", intent: "keyword", keywords: "", action: "draft", prompt: "", delayMinutes: 0, enabled: true }] })}
                     >
-                        Add trigger
+                        Add a rule
                     </Button>
-                }
-            >
-                <div className="space-y-2.5">
-                    {draft.triggers.map((t, i) => (
-                        <TriggerRow
-                            key={t.id}
-                            index={i}
-                            trigger={t}
-                            onChange={(p) => updateTrigger(t.id, p)}
-                            onRemove={() => set({ triggers: draft.triggers.filter((x) => x.id !== t.id) })}
-                        />
-                    ))}
                 </div>
-            </Card>
+                <div className="divide-y divide-tint/[0.08] border-t border-tint/[0.08]">
+                    {draft.triggers.map((t, i) => (
+                        <RuleRow key={t.id} index={i} trigger={t} onChange={(p) => updateTrigger(t.id, p)} onRemove={() => set({ triggers: draft.triggers.filter((x) => x.id !== t.id) })} />
+                    ))}
+                    {draft.triggers.length === 0 && <p className="px-5 py-4 text-[12.5px] text-fg-3">No rules, so the AI doesn&apos;t reply. Your team answers from Conversations.</p>}
+                </div>
+            </div>
 
-            <TestPlayground config={draft} accent={accent} />
+            <TryIt config={draft} />
 
             <SaveBar
                 onSave={() => {
                     save();
-                    toast("AI settings saved", { description: "Prompts and reply triggers are live for this channel." });
+                    toast("Saved", { description: "The AI uses these from the next message." });
                 }}
                 onReset={dirty ? reset : undefined}
                 note={dirty ? "You have unsaved changes." : undefined}
@@ -181,54 +194,47 @@ export function AiPrompts({ channel, accent }: { channel: Channel; accent: strin
     );
 }
 
-function TriggerRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyTrigger; index: number; onChange: (p: Partial<ReplyTrigger>) => void; onRemove: () => void }) {
+function RuleRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyTrigger; index: number; onChange: (p: Partial<ReplyTrigger>) => void; onRemove: () => void }) {
     const [open, setOpen] = useState(false);
-    const intent = INTENTS.find((x) => x.value === t.intent)?.label ?? t.intent;
-    const action = TRIGGER_ACTIONS.find((x) => x.value === t.action)?.label ?? t.action;
+    const left = LEFT_TO_TEAM.includes(t.action) ? t.action : "schedule_followup";
     return (
-        <div className={cx("glass-inset rounded-xl transition-opacity", !t.enabled && "opacity-60")}>
-            <div className="flex items-center gap-3 px-3 py-2.5">
-                <GripVertical size={14} className="shrink-0" style={{ color: "var(--text-4)" }} />
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md font-mono text-[11px]" style={{ background: "rgb(var(--tint) / 0.06)", color: "var(--text-3)" }}>
-                    {index + 1}
-                </span>
-                <button type="button" onClick={() => setOpen((o) => !o)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                    <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-semibold text-fg">{t.name}</span>
-                        <span className="block truncate text-[11.5px]" style={{ color: "var(--text-3)" }}>
-                            When <span style={{ color: "var(--text-2)" }}>{intent}</span> → <span style={{ color: "var(--text-2)" }}>{action}</span>
-                            {t.delayMinutes > 0 && ` · after ${t.delayMinutes} min`}
-                        </span>
+        <div className={cx(!t.enabled && "opacity-55")}>
+            <div className="flex items-center gap-3 px-4 py-3 sm:px-5">
+                <span className="w-4 shrink-0 text-[12px] tabular-nums text-fg-3">{index + 1}</span>
+                <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                    <span className="min-w-0 flex-1 text-[13px] text-fg-3">
+                        If they <span className="font-medium text-fg">{whenLabel(t).replace(/^./, (c) => c.toLowerCase())}</span>: <span className="text-fg-2">{thenLabel(t.action)}</span>
+                        {t.delayMinutes > 0 && `, after ${t.delayMinutes} min`}
                     </span>
-                    <ChevronDown size={15} className="shrink-0 transition-transform" style={{ color: "var(--text-3)", transform: open ? "rotate(180deg)" : "none" }} />
+                    <ChevronDown size={15} className={cx("shrink-0 text-fg-3 transition-transform", open && "rotate-180")} />
                 </button>
-                <Toggle size="sm" checked={t.enabled} onChange={(v) => onChange({ enabled: v })} label={`Enable ${t.name}`} />
+                <Toggle size="sm" checked={t.enabled} onChange={(v) => onChange({ enabled: v })} label={`Use the rule ${t.name}`} />
             </div>
             {open && (
-                <div className="grid gap-4 border-t px-4 py-4 md:grid-cols-2" style={{ borderColor: "var(--line)" }}>
-                    <Field label="Trigger name">
-                        <Input value={t.name} onChange={(e) => onChange({ name: e.target.value })} />
+                <div className="grid gap-4 bg-tint/[0.03] px-4 py-4 sm:px-12 md:grid-cols-2">
+                    <Field label="If they…">
+                        <Select value={t.intent} onChange={(e) => onChange({ intent: e.target.value })} options={WHEN} />
                     </Field>
-                    <Field label="When the reply is…">
-                        <Select value={t.intent} onChange={(e) => onChange({ intent: e.target.value })} options={INTENTS} />
+                    <Field label="Then">
+                        <Select value={t.action} onChange={(e) => onChange({ action: e.target.value })} options={[...THEN, { value: left, label: "Nothing; your team answers" }]} />
                     </Field>
                     {t.intent === "keyword" && (
-                        <Field label="Keywords" hint="Comma-separated, case-insensitive." className="md:col-span-2">
+                        <Field label="Words to look for" hint="Separate with commas. Capitals don't matter." className="md:col-span-2">
                             <Input value={t.keywords} placeholder="price, cost, quote" onChange={(e) => onChange({ keywords: e.target.value })} />
                         </Field>
                     )}
-                    <Field label="Then…">
-                        <Select value={t.action} onChange={(e) => onChange({ action: e.target.value })} options={TRIGGER_ACTIONS} />
+                    <Field label="Rule name">
+                        <Input value={t.name} onChange={(e) => onChange({ name: e.target.value })} />
                     </Field>
-                    <Field label="Delay before acting (minutes)">
+                    <Field label="Wait before replying (minutes)">
                         <NumberInput min={0} max={10080} value={t.delayMinutes} onChange={(v) => onChange({ delayMinutes: v })} />
                     </Field>
-                    <Field label="Instruction for this trigger" className="md:col-span-2" hint="Appended to the system prompt when this trigger fires.">
+                    <Field label="Extra instruction for this case" className="md:col-span-2">
                         <Textarea rows={3} value={t.prompt} onChange={(e) => onChange({ prompt: e.target.value })} />
                     </Field>
                     <div className="flex justify-end md:col-span-2">
                         <Button variant="danger" size="sm" icon={Trash2} onClick={onRemove}>
-                            Delete trigger
+                            Delete rule
                         </Button>
                     </div>
                 </div>
@@ -237,66 +243,43 @@ function TriggerRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyT
     );
 }
 
-function TestPlayground({ config, accent }: { config: AiConfig; accent: string }) {
-    const [msg, setMsg] = useState("Hi, this sounds interesting. How much does the Growth plan cost and can we do a quick call next week?");
-    const [ran, setRan] = useState(false);
-    const match = useMemo(() => (ran ? matchReplyTrigger(msg, config.triggers) : null), [ran, msg, config.triggers]);
+function TryIt({ config }: { config: AiConfig }) {
+    const [msg, setMsg] = useState("");
+    const [checked, setChecked] = useState(false);
+    const match = useMemo(() => (checked ? matchReplyTrigger(msg, config.triggers) : null), [checked, msg, config.triggers]);
+    const action = match && config.requireApprovalFirst && (match.action === "auto_reply" || match.action === "book_meeting") ? "draft" : match?.action;
 
     return (
-        <Card title="Test your triggers" description="Paste a sample inbound reply to see which trigger fires and the prompt that will be sent to the model." icon={FlaskConical} accent={accent}>
-            <div className="grid gap-4 lg:grid-cols-2">
-                <div className="space-y-3">
-                    <Textarea
-                        rows={6}
+        <div className="glass rounded-lg">
+            <Part title="Try a message" text="See which rule a customer's message would follow. Nothing is sent.">
+                <div className="flex flex-col gap-2 sm:flex-row">
+                    <Input
                         value={msg}
+                        placeholder="How much does it cost?"
+                        aria-label="A customer's message"
                         onChange={(e) => {
                             setMsg(e.target.value);
-                            setRan(false);
+                            setChecked(false);
                         }}
+                        onKeyDown={(e) => e.key === "Enter" && msg.trim() && setChecked(true)}
                     />
-                    <Button variant="primary" icon={Wand2} onClick={() => setRan(true)}>
-                        Run test
+                    <Button variant="secondary" disabled={!msg.trim()} onClick={() => setChecked(true)}>
+                        Check
                     </Button>
                 </div>
-                <div className="glass-inset min-h-[180px] rounded-xl p-4">
-                    {!ran ? (
-                        <p className="text-[12.5px]" style={{ color: "var(--text-3)" }}>Results appear here.</p>
-                    ) : match ? (
-                        <div className="space-y-3">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <Badge tone="green" dot>Matched</Badge>
-                                <span className="text-[13px] font-semibold text-fg">{match.name}</span>
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                                <Badge tone="violet">{TRIGGER_ACTIONS.find((a) => a.value === match.action)?.label}</Badge>
-                                {match.delayMinutes > 0 && (
-                                    <Badge tone="slate">
-                                        <Clock size={11} /> {match.delayMinutes} min
-                                    </Badge>
-                                )}
-                                <Badge tone="blue">{config.model}</Badge>
-                            </div>
-                            <div>
-                                <p className="sp-eyebrow mb-1.5">Composed prompt</p>
-                                <pre className="sp-scroll max-h-40 overflow-auto whitespace-pre-wrap rounded-lg p-3 font-mono text-[11.5px] leading-relaxed" style={{ background: "rgba(0,0,0,0.3)", color: "var(--text-2)" }}>
-                                    {config.systemPrompt.replace("{{persona}}", config.persona)}
-                                    {"\n\n# Trigger instruction\n"}
-                                    {match.prompt || "(none)"}
-                                    {"\n\n# Inbound message\n"}
-                                    {msg}
-                                </pre>
-                            </div>
-                        </div>
-                    ) : (
-                        <div className="space-y-2">
-                            <Badge tone="amber" dot>No trigger matched</Badge>
-                            <p className="text-[12.5px]" style={{ color: "var(--text-3)" }}>
-                                The reply will be routed to the human inbox. Add an “Any inbound reply” trigger at the bottom as a catch-all.
-                            </p>
-                        </div>
-                    )}
-                </div>
-            </div>
-        </Card>
+                {checked && (
+                    <p className="text-[13px] text-fg" role="status">
+                        {match ? (
+                            <>
+                                Rule “{match.name}”: {thenLabel(action!)}.
+                            </>
+                        ) : (
+                            "No rule fits, so your team answers it."
+                        )}
+                        <span className="block text-[12px] text-fg-3">This checks the words only. Real messages are also read by AI, so the result can differ.</span>
+                    </p>
+                )}
+            </Part>
+        </div>
     );
 }

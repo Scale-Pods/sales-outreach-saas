@@ -115,9 +115,9 @@ interface MailboxDeliverabilityItem {
 }
 
 const MAILBOX_STATUS_LABEL: Record<MailboxDeliverabilityItem['status'], { label: string; cls: string }> = {
-  critical: { label: 'Pause advised', cls: 'text-danger bg-danger/10 border-danger/30' },
-  warning: { label: 'Watch', cls: 'text-warning bg-warning/10 border-warning/30' },
-  healthy: { label: 'Healthy', cls: 'text-success bg-success/10 border-success/30' },
+  critical: { label: 'Pause advised', cls: 'text-danger bg-danger/10 border-transparent' },
+  warning: { label: 'Watch', cls: 'text-warning bg-warning/10 border-transparent' },
+  healthy: { label: 'Healthy', cls: 'text-success bg-success/10 border-transparent' },
   paused: { label: 'Paused', cls: 'text-fg-3 bg-surface-3 border-tint/[0.1]' },
   not_enough_data: { label: 'Too early', cls: 'text-fg-3 bg-surface-3 border-tint/[0.1]' },
   idle: { label: 'Not sending', cls: 'text-fg-3 bg-surface-3 border-tint/[0.1]' },
@@ -198,14 +198,14 @@ interface CampaignOption {
 }
 
 const OUTCOME_BADGE: Record<string, string> = {
-  auto_replied: 'bg-success/15 text-success border-success/30',
-  drafted: 'bg-brand/15 text-brand border-brand/30',
-  escalated: 'bg-warning/15 text-warning border-warning/30',
+  auto_replied: 'bg-success/15 text-success border-transparent',
+  drafted: 'bg-brand/15 text-brand border-transparent',
+  escalated: 'bg-warning/15 text-warning border-transparent',
   skipped_ooo: 'bg-surface-3 text-fg-2 border-tint/[0.08]',
   skipped_auto_reply: 'bg-surface-3 text-fg-2 border-tint/[0.08]',
   skipped_negative: 'bg-surface-3 text-fg-2 border-tint/[0.08]',
-  skipped_cap: 'bg-warning/15 text-warning border-warning/30',
-  error: 'bg-danger/15 text-danger border-danger/30',
+  skipped_cap: 'bg-warning/15 text-warning border-transparent',
+  error: 'bg-danger/15 text-danger border-transparent',
 };
 
 function renderInlineCycleMd(text: string): React.ReactNode[] {
@@ -796,8 +796,8 @@ export function SupabaseAgentsView() {
           <div
             className={`p-3 rounded-lg border flex items-center gap-2 text-xs font-medium ${
               toast.type === 'success'
-                ? 'bg-success/10 border-success/30 text-success'
-                : 'bg-danger/10 border-danger/30 text-danger'
+                ? 'bg-success/10 border-transparent text-success'
+                : 'bg-danger/10 border-transparent text-danger'
             }`}
           >
             {toast.type === 'success' ? (
@@ -917,7 +917,7 @@ export function SupabaseAgentsView() {
                   disabled={isTogglingAgentId === editingAgent.id}
                   className={`px-3 py-2 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 ${
                     editingAgent.status === 'active'
-                      ? 'bg-warning/10 hover:bg-warning/10 border-warning/40 text-warning'
+                      ? 'bg-warning/10 hover:bg-warning/10 border-transparent text-warning'
                       : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white'
                   }`}
                 >
@@ -969,7 +969,7 @@ export function SupabaseAgentsView() {
 
             {/* DELIVERABILITY AGENT DETAIL OR REPLY AGENT 2-COL GRID */}
             {editingAgent.agent_type === 'reply_agent' && (
-              <div className="p-3.5 rounded-xl border border-brand/20 bg-brand/10 flex flex-wrap items-start justify-between gap-3 text-xs text-fg-2">
+              <div className="p-3.5 rounded-xl border border-transparent bg-brand/10 flex flex-wrap items-start justify-between gap-3 text-xs text-fg-2">
                 <div className="flex items-start gap-2.5 max-w-3xl">
                   <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />
                   <div className="space-y-1">
@@ -1094,8 +1094,8 @@ export function SupabaseAgentsView() {
                                     <span
                                       className={`px-1.5 py-0.5 rounded border text-[11.5px] font-medium ${
                                         rec.severity === 'critical'
-                                          ? 'bg-danger/15 text-danger border-danger/30'
-                                          : 'bg-warning/15 text-warning border-warning/30'
+                                          ? 'bg-danger/15 text-danger border-transparent'
+                                          : 'bg-warning/15 text-warning border-transparent'
                                       }`}
                                     >
                                       {rec.severity}
@@ -1272,7 +1272,7 @@ export function SupabaseAgentsView() {
                       onClick={() => setEditingAgent({ ...editingAgent, mode: 'review' })}
                       className={`p-3 rounded-lg border text-left transition-colors ${
                         editingAgent.mode === 'review'
-                          ? 'bg-brand/10 border-brand/50 text-fg'
+                          ? 'bg-brand/10 border-transparent text-fg'
                           : 'bg-surface-2 border-tint/[0.08] text-fg-2 hover:border-tint/[0.16]'
                       }`}
                     >
@@ -1286,7 +1286,7 @@ export function SupabaseAgentsView() {
                       onClick={() => setEditingAgent({ ...editingAgent, mode: 'autopilot' })}
                       className={`p-3 rounded-lg border text-left transition-colors ${
                         editingAgent.mode === 'autopilot'
-                          ? 'bg-success/10 border-success/50 text-fg'
+                          ? 'bg-success/10 border-transparent text-fg'
                           : 'bg-surface-2 border-tint/[0.08] text-fg-2 hover:border-tint/[0.16]'
                       }`}
                     >
@@ -1376,7 +1376,7 @@ export function SupabaseAgentsView() {
                               onClick={() => setEditingAgent({ ...editingAgent, tone_preset: opt.id })}
                               className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${
                                 active
-                                  ? 'bg-brand/15 border-brand/40 text-brand'
+                                  ? 'bg-brand/15 border-transparent text-brand'
                                   : 'bg-surface-2 border-tint/[0.08] text-fg-3 hover:border-tint/[0.16]'
                               }`}
                             >
@@ -1403,7 +1403,7 @@ export function SupabaseAgentsView() {
                               onClick={() => setEditingAgent({ ...editingAgent, reply_length: opt.id })}
                               className={`p-2 rounded-lg border text-left transition-colors ${
                                 active
-                                  ? 'bg-brand/15 border-brand/40 text-fg'
+                                  ? 'bg-brand/15 border-transparent text-fg'
                                   : 'bg-surface-2 border-tint/[0.08] text-fg-3 hover:border-tint/[0.16]'
                               }`}
                             >
@@ -1610,7 +1610,7 @@ export function SupabaseAgentsView() {
                           }}
                           className={`w-full p-3 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                             isSelected
-                              ? 'bg-brand/10 border-brand/50 text-fg'
+                              ? 'bg-brand/10 border-transparent text-fg'
                               : 'bg-surface-2 border-tint/[0.08] text-fg-2 hover:border-tint/[0.16]'
                           }`}
                         >
@@ -2083,7 +2083,7 @@ export function SupabaseAgentsView() {
                           key={tr.id}
                           className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer inline-flex items-center gap-1.5 ${
                             active
-                              ? 'bg-brand/15 border-brand/40 text-brand'
+                              ? 'bg-brand/15 border-transparent text-brand'
                               : 'bg-surface-2 border-tint/[0.08] text-fg-3'
                           }`}
                         >
@@ -2142,14 +2142,14 @@ export function SupabaseAgentsView() {
                                 </span>
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-                                <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/25">
+                                <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-transparent">
                                   Classifier: {classifierLabel}
                                   {confPct ? ` · ${confPct}` : ''}
                                 </span>
                                 <span
                                   className={`px-1.5 py-0.5 rounded border ${
                                     run.draft_model
-                                      ? 'bg-success/10 text-success border-success/25'
+                                      ? 'bg-success/10 text-success border-transparent'
                                       : 'bg-surface text-fg-3 border-tint/[0.08]'
                                   }`}
                                 >
@@ -2249,8 +2249,8 @@ export function SupabaseAgentsView() {
         <div
           className={`p-3 rounded-lg border flex items-center gap-2 text-xs font-medium ${
             toast.type === 'success'
-              ? 'bg-success/10 border-success/30 text-success'
-              : 'bg-danger/10 border-danger/30 text-danger'
+              ? 'bg-success/10 border-transparent text-success'
+              : 'bg-danger/10 border-transparent text-danger'
           }`}
         >
           {toast.type === 'success' ? (
@@ -2283,7 +2283,7 @@ export function SupabaseAgentsView() {
               options={[
                 { value: 'all', label: 'All types' },
                 { value: 'reply_agent', label: 'Reply Agent' },
-                { value: 'deliverability_agent', label: 'Deliverability' },
+                { value: 'deliverability_agent', label: 'Inbox health' },
               ]}
             />
           </div>
@@ -2361,9 +2361,9 @@ export function SupabaseAgentsView() {
                 <span
                   className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-medium capitalize shrink-0 ${
                     agent.status === 'active'
-                      ? 'bg-success/15 text-success border-success/30'
+                      ? 'bg-success/15 text-success border-transparent'
                       : agent.status === 'paused'
-                      ? 'bg-warning/15 text-warning border-warning/30'
+                      ? 'bg-warning/15 text-warning border-transparent'
                       : 'bg-surface-3 text-fg-2 border-tint/[0.08]'
                   }`}
                 >
@@ -2415,7 +2415,7 @@ export function SupabaseAgentsView() {
                         onClick={(e) => handleQuickToggleAgentStatus(agent, e)}
                         className={`px-2 py-0.5 rounded border text-[10px] font-semibold transition-colors ${
                           agent.status === 'active'
-                            ? 'bg-warning/10 border-warning/35 text-warning hover:bg-warning/10'
+                            ? 'bg-warning/10 border-transparent text-warning hover:bg-warning/10'
                             : 'bg-emerald-600/20 border-success/40 text-success hover:bg-emerald-600/35'
                         }`}
                       >
@@ -2439,7 +2439,7 @@ export function SupabaseAgentsView() {
                       onClick={(e) => handleQuickToggleAgentStatus(agent, e)}
                       className={`px-2 py-0.5 rounded border text-[10px] font-semibold shrink-0 transition-colors ${
                         agent.status === 'active'
-                          ? 'bg-warning/10 border-warning/35 text-warning hover:bg-warning/10'
+                          ? 'bg-warning/10 border-transparent text-warning hover:bg-warning/10'
                           : 'bg-emerald-600/20 border-success/40 text-success hover:bg-emerald-600/35'
                       }`}
                     >

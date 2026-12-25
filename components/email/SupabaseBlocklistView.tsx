@@ -200,61 +200,56 @@ export function SupabaseBlocklistView({
       </div>
 
       {/* Add New Suppression Card */}
-      <div className="bg-surface border border-line rounded-xl p-4">
+      <div>
         <form onSubmit={handleAdd} className="space-y-3">
-          <div className="text-xs font-medium text-fg r flex items-center gap-2">
-            <Shield className="w-3.5 h-3.5 text-brand" />
-            <span>Add Suppression Entry</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className="sm:col-span-6">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3">
+            <div className="sm:flex-1 sm:min-w-[240px]">
               <input
                 type="text"
-                placeholder="e.g. competitor.com or alex@donotemail.com"
+                placeholder="Email or website to block, e.g. competitor.com"
                 value={formValue}
                 onChange={(e) => handleValueChange(e.target.value)}
-                className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand font-mono"
+                className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand"
               />
             </div>
 
-            <div className="sm:col-span-2">
+            <div className="sm:w-[210px]">
               <Select
                 value={formType}
                 onValueChange={(val) => setFormType(val as any)}
                 options={[
-                  { value: 'domain', label: 'Domain' },
-                  { value: 'email', label: 'Email Address' },
+                  { value: 'domain', label: 'Whole company (domain)' },
+                  { value: 'email', label: 'One email address' },
                 ]}
-                triggerClassName="w-full py-2 font-mono"
+                triggerClassName="w-full py-2"
               />
             </div>
 
-            <div className="sm:col-span-2">
+            <div className="sm:w-[170px]">
               <Select
                 value={formReason}
                 onValueChange={(val) => setFormReason(val as any)}
                 options={[
-                  { value: 'manual', label: 'Manual Entry' },
+                  { value: 'manual', label: 'Added by you' },
                   { value: 'unsubscribed', label: 'Unsubscribed' },
-                  { value: 'hard_bounce', label: 'Hard Bounce' },
+                  { value: 'hard_bounce', label: 'Email bounced' },
                 ]}
-                triggerClassName="w-full py-2 font-mono"
+                triggerClassName="w-full py-2"
               />
             </div>
 
-            <div className="sm:col-span-2">
+            <div>
               <button
                 type="submit"
                 disabled={isSubmitting || !formValue.trim()}
-                className="w-full py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
               >
                 {isSubmitting ? (
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                 ) : (
                   <Plus className="w-3.5 h-3.5" />
                 )}
-                <span>Block Value</span>
+                <span>Block</span>
               </button>
             </div>
           </div>
@@ -262,15 +257,15 @@ export function SupabaseBlocklistView({
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 rounded-xl bg-surface border border-line">
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
         <div className="w-full sm:w-72 relative">
           <Search className="w-3.5 h-3.5 text-fg-3 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Search suppressed values..."
+            placeholder="Search the blocked list"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-canvas border border-line rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-brand font-mono"
+            className="w-full bg-surface border border-line rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-brand"
           />
         </div>
 
@@ -285,7 +280,7 @@ export function SupabaseBlocklistView({
                   : 'text-fg-3 hover:text-fg'
               }`}
             >
-              {type === 'all' ? 'All Types' : `${type}s`}
+              {type === 'all' ? 'All' : type === 'domain' ? 'Companies' : 'Email addresses'}
             </button>
           ))}
         </div>
@@ -296,7 +291,7 @@ export function SupabaseBlocklistView({
         {isLoading ? (
           <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-fg-3">
             <RefreshCw className="w-5 h-5 animate-spin text-brand" />
-            <span>Loading global blocklist entries...</span>
+            <span>Loading...</span>
           </div>
         ) : filteredItems.length === 0 ? (
           <div className="py-16 text-center space-y-2">
@@ -304,8 +299,8 @@ export function SupabaseBlocklistView({
             <h3 className="text-sm font-medium text-fg">No blocked entries</h3>
             <p className="text-xs text-fg-3 max-w-sm mx-auto">
               {searchQuery
-                ? 'No blocklist entries match your search query.'
-                : 'No emails or domains are currently blocked in this workspace.'}
+                ? 'Nothing matches your search.'
+                : 'Nothing is blocked yet.'}
             </p>
           </div>
         ) : (
@@ -313,25 +308,25 @@ export function SupabaseBlocklistView({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-line bg-surface">
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
-                    Value
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
+                    Blocked
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Type
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
-                    Source
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
+                    Added by
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Campaign
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Reason
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
-                    Unsubscribed / Added
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
+                    Date
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3 text-right">
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
                     Actions
                   </th>
                 </tr>
@@ -346,16 +341,14 @@ export function SupabaseBlocklistView({
                         ) : (
                           <Mail className="w-3.5 h-3.5 text-violet2 shrink-0" />
                         )}
-                        <span className="font-mono text-xs text-fg font-medium">
+                        <span className="text-xs text-fg font-medium">
                           {item.value}
                         </span>
                       </div>
                     </td>
 
                     <td className="py-3 px-4">
-                      <span className="px-2 py-0.5 rounded text-[11px] font-mono uppercase bg-surface-3 text-fg-3">
-                        {item.type}
-                      </span>
+                      <span className="text-xs text-fg-2">{item.type === 'domain' ? 'Company' : 'Email'}</span>
                     </td>
 
                     <td className="py-3 px-4 text-xs text-fg-2 capitalize whitespace-nowrap">
@@ -367,20 +360,12 @@ export function SupabaseBlocklistView({
                     </td>
 
                     <td className="py-3 px-4">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[11px] font-medium r border ${
-                          item.reason === 'hard_bounce'
-                            ? 'bg-danger/10 border-danger/30 text-danger'
-                            : item.reason === 'unsubscribed' || item.reason === 'one_click_unsubscribe'
-                            ? 'bg-warning/10 border-warning/30 text-warning'
-                            : 'bg-surface border-tint/[0.16] text-fg-3'
-                        }`}
-                      >
-                        {item.reason}
+                      <span className="text-xs text-fg-2 whitespace-nowrap">
+                        {({ manual: 'Added by you', hard_bounce: 'Email bounced', unsubscribed: 'Unsubscribed', one_click_unsubscribe: 'Unsubscribed' } as Record<string, string>)[item.reason] ?? String(item.reason || '').replace(/_/g, ' ')}
                       </span>
                     </td>
 
-                    <td className="py-3 px-4 text-xs text-fg-3 font-mono tabular-nums whitespace-nowrap">
+                    <td className="py-3 px-4 text-xs text-fg-3 tabular-nums whitespace-nowrap">
                       {new Date(item.unsubscribed_at || item.created_at).toLocaleDateString()}
                     </td>
 
@@ -388,8 +373,8 @@ export function SupabaseBlocklistView({
                       {canDeleteBlocklist ? (
                         <button
                           onClick={() => handleDelete(item.id, item.value)}
-                          className="p-1.5 rounded-lg bg-canvas border border-line text-fg-3 hover:text-danger hover:border-danger/30 transition-colors"
-                          title="Delete entry"
+                          className="p-1.5 rounded-lg text-fg-3 hover:text-danger hover:bg-tint/[0.07] transition-colors"
+                          title="Unblock"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -413,9 +398,9 @@ export function SupabaseBlocklistView({
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
-        title="Remove Blocklist Entry?"
-        description={`Removing "${deleteTarget?.value || ''}" allows campaigns to email this contact or domain again.`}
-        confirmLabel="Remove Entry"
+        title="Unblock this?"
+        description={`Removing "${deleteTarget?.value || ''}" lets campaigns email it again.`}
+        confirmLabel="Unblock"
         onConfirm={confirmDeleteEntry}
       />
     </div>

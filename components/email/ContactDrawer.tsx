@@ -77,11 +77,11 @@ const CRM_STAGE_OPTIONS = [
 ];
 
 const VERIFY_BADGE: Record<string, string> = {
-  valid: 'bg-success/15 text-success border-success/30',
-  safe: 'bg-success/15 text-success border-success/30',
-  risky: 'bg-warning/15 text-warning border-warning/30',
-  catchall: 'bg-warning/15 text-warning border-warning/30',
-  invalid: 'bg-danger/15 text-danger border-danger/30',
+  valid: 'bg-success/15 text-success border-transparent',
+  safe: 'bg-success/15 text-success border-transparent',
+  risky: 'bg-warning/15 text-warning border-transparent',
+  catchall: 'bg-warning/15 text-warning border-transparent',
+  invalid: 'bg-danger/15 text-danger border-transparent',
 };
 
 export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: ContactDrawerProps) {
@@ -436,7 +436,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
         <div className="px-5 pt-5 pb-3 border-b border-tint/[0.08] bg-surface shrink-0 space-y-3.5">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0">
-              <div className="w-11 h-11 rounded-xl bg-brand/15 border border-brand/30 text-brand flex items-center justify-center font-semibold text-sm shrink-0">
+              <div className="w-11 h-11 rounded-xl bg-brand/15 border border-transparent text-brand flex items-center justify-center font-semibold text-sm shrink-0">
                 {initials || 'C'}
               </div>
               <div className="min-w-0 space-y-1">
@@ -458,7 +458,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                     </span>
                   )}
                   {contact?.is_dnc && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-danger/15 text-danger border border-danger/30">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-danger/15 text-danger border border-transparent">
                       Blocklisted
                     </span>
                   )}
@@ -551,7 +551,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 onClick={() => setShowTaskForm((v) => !v)}
                 className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                   showTaskForm
-                    ? 'bg-brand/15 border-brand/35 text-brand'
+                    ? 'bg-brand/15 border-transparent text-brand'
                     : 'bg-surface hover:bg-surface-3 border-tint/[0.08] text-fg'
                 }`}
               >
@@ -574,8 +574,8 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
             <div
               className={`px-3 py-2 rounded-lg text-xs border flex items-center justify-between gap-2 ${
                 feedback.type === 'success'
-                  ? 'bg-success/10 border-success/30 text-success'
-                  : 'bg-danger/10 border-danger/30 text-danger'
+                  ? 'bg-success/10 border-transparent text-success'
+                  : 'bg-danger/10 border-transparent text-danger'
               }`}
             >
               <span>{feedback.message}</span>
@@ -667,7 +667,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
               <SkeletonBlock className="h-32 w-full" />
             </div>
           ) : !contact ? (
-            <div className="rounded-xl border border-danger/25 bg-danger/10 p-5 text-center space-y-3">
+            <div className="rounded-xl border border-transparent bg-danger/10 p-5 text-center space-y-3">
               <AlertCircle className="w-6 h-6 text-danger mx-auto" />
               <div className="space-y-1">
                 <p className="text-sm font-medium text-fg">Unable to load contact</p>
@@ -1011,7 +1011,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
           ) : activeSection === 'crm' ? (
             <div className="space-y-4">
               {!hasSalesCrm && deals.length === 0 && tasks.length === 0 && (
-                <div className="rounded-xl bg-brand/10 border border-brand/25 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="rounded-xl bg-brand/10 border border-transparent p-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-0.5 min-w-0">
                     <p className="text-xs font-semibold text-brand inline-flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-brand" />

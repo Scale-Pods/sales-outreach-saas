@@ -24,17 +24,12 @@ import {
   Loader2,
   Check,
   Edit2,
-  ShieldCheck,
   Globe,
-  Activity,
   Copy,
   ExternalLink,
-  HardDrive,
   Send,
   Zap,
   Info,
-  ChevronDown,
-  ChevronUp,
   Eye,
   EyeOff,
 } from 'lucide-react';
@@ -151,7 +146,6 @@ export function SupabaseEmailAccountsView({
   const [gcpClientId, setGcpClientId] = useState<string>('');
   const [copiedGcpClientId, setCopiedGcpClientId] = useState(false);
   const [isGoogleAdminModalOpen, setIsGoogleAdminModalOpen] = useState(false);
-  const [showAdminGuideInConnectModal, setShowAdminGuideInConnectModal] = useState(true);
 
   const fetchGcpConfig = useCallback(async () => {
     try {
@@ -764,18 +758,13 @@ export function SupabaseEmailAccountsView({
   };
 
   const formatProvider = (p: SupabaseEmailProvider) => {
-    switch (p) {
-      case 'google_oauth':
-        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-brand/10 text-brand border border-brand/20">Google OAuth</span>;
-      case 'microsoft_oauth':
-        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-brand/10 text-brand border border-brand/20">Microsoft</span>;
-      case 'google_app_password':
-        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-warning/10 text-warning border border-warning/20">App Password</span>;
-      case 'custom_imap_smtp':
-        return <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-success/10 text-success border border-success/20">Custom IMAP/SMTP</span>;
-      default:
-        return <span className="text-xs text-fg-3">{p}</span>;
-    }
+    const names: Partial<Record<SupabaseEmailProvider, string>> = {
+      google_oauth: 'Google sign-in',
+      microsoft_oauth: 'Microsoft sign-in',
+      google_app_password: 'App password',
+      custom_imap_smtp: 'Server settings',
+    };
+    return <span className="text-xs text-fg-2">{names[p] ?? p}</span>;
   };
 
   return (
@@ -783,13 +772,8 @@ export function SupabaseEmailAccountsView({
       {/* Top Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-2 border-b border-line">
         <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-fg tracking-tight flex items-center gap-2">
-            <Mail className="w-4 h-4 text-brand shrink-0" />
-            <span>Email Accounts</span>
-          </h2>
-          <p className="text-xs text-fg-3 mt-0.5">
-            Manage sending inboxes, daily dispatch caps, and verified SMTP/IMAP connections stored with AES-256-GCM encryption.
-          </p>
+          <h2 className="text-lg font-semibold text-fg tracking-tight">Email accounts</h2>
+          <p className="text-[13px] text-fg-3 mt-0.5">The inboxes your emails are sent from, and how many each may send a day.</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 lg:shrink-0 lg:flex-nowrap">
@@ -810,10 +794,9 @@ export function SupabaseEmailAccountsView({
           <button
             onClick={() => setIsGoogleAdminModalOpen(true)}
             className="px-3 py-2 rounded-lg bg-surface hover:bg-surface-2 border border-line text-fg hover:text-fg font-medium text-xs flex items-center gap-1.5 transition-colors shadow-sm"
-            title="Google Workspace Admin Console Whitelist Instructions"
+            title="What to do if Google says access is blocked"
           >
-            <ShieldCheck className="w-3.5 h-3.5 text-brand" />
-            <span>Google Admin Setup</span>
+            <span>Google Workspace help</span>
           </button>
           <button
             data-guide="email-connect-inbox"
@@ -831,7 +814,7 @@ export function SupabaseEmailAccountsView({
 
       {/* Notifications */}
       {errorMsg && (
-        <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-danger text-xs flex items-center justify-between">
+        <div className="p-3 rounded-lg bg-danger/10 border border-transparent text-danger text-xs flex items-center justify-between">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 text-danger" />
             <span>{errorMsg}</span>
@@ -843,7 +826,7 @@ export function SupabaseEmailAccountsView({
       )}
 
       {successMsg && (
-        <div className="p-3 rounded-lg bg-success/10 border border-success/30 text-success text-xs flex items-center justify-between">
+        <div className="p-3 rounded-lg bg-success/10 border border-transparent text-success text-xs flex items-center justify-between">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0 text-success" />
             <span>{successMsg}</span>
@@ -856,7 +839,7 @@ export function SupabaseEmailAccountsView({
 
       {/* Over-Limit Plan Inbox Warning */}
       {overLimitInboxes?.is_over_limit && (
-        <div className="p-3.5 rounded-xl bg-warning/10 border border-warning/35 text-warning text-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="p-3.5 rounded-xl bg-warning/10 border border-transparent text-warning text-xs flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 shrink-0 text-warning mt-0.5" />
             <div>
@@ -870,178 +853,74 @@ export function SupabaseEmailAccountsView({
           </div>
           <a
             href="/dashboard/billing"
-            className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-semibold text-[11px] shrink-0"
+            className="px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white font-semibold text-[11px] shrink-0"
           >
             Upgrade Plan
           </a>
         </div>
       )}
 
-      {/* Workspace Plan Quotas & System Workers Status Card */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        {/* Connected Inboxes Quota */}
-        <div className="bg-surface border border-line rounded-xl p-4 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-fg-3 flex items-center gap-1.5">
-              <Mail className="w-3.5 h-3.5 text-brand" />
-              Connected Inboxes
-            </span>
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-brand/10 text-brand border border-brand/20 font-semibold">
-              {({ free: 'Free', starter: 'Basic', growth: 'Growth', scale: 'Enterprise' } as Record<string, string>)[
-                String(usage?.plan_tier || 'free')
-              ] || usage?.plan_tier}
-            </span>
-          </div>
-          <div className="mt-3">
-            <div className="flex items-baseline justify-between text-xs tabular-nums">
-              <span className="text-xl font-bold text-fg font-mono">
-                {usage?.inboxes.used ?? accounts.length}
-              </span>
-              <span className="text-fg-3 font-mono">/ {formatQuotaLimit(usage?.inboxes.max ?? 5, 'inboxes')}</span>
-            </div>
-            <div className="w-full bg-surface-3 h-1.5 rounded-full mt-2 overflow-hidden">
+      {/* Plan limits and background jobs */}
+      <div className="grid grid-cols-1 gap-x-8 gap-y-4 rounded-lg border border-line bg-surface px-4 py-4 sm:grid-cols-2 lg:grid-cols-4">
+        {(
+          [
+            { label: 'Inboxes connected', used: usage?.inboxes.used ?? accounts.length, max: usage?.inboxes.max ?? 5, unit: 'inboxes' },
+            { label: 'Leads stored', used: usage?.leads.used ?? 0, max: usage?.leads.max ?? 1000, unit: 'leads' },
+            { label: 'Emails sent this month', used: usage?.monthly_sends.used ?? 0, max: usage?.monthly_sends.max ?? 5000, unit: 'sends' },
+          ] as const
+        ).map((q) => (
+          <div key={q.label} className="min-w-0">
+            <p className="text-xs text-fg-3">{q.label}</p>
+            <p className="mt-0.5 tabular-nums">
+              <span className="text-lg font-semibold text-fg">{q.used.toLocaleString()}</span>
+              <span className="text-xs text-fg-3"> of {formatQuotaLimit(q.max, q.unit)}</span>
+            </p>
+            <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-surface-3">
               <div
-                className={`${isUnlimitedQuota(usage?.inboxes.max ?? 5) ? 'bg-tint/10' : 'bg-brand'} h-full rounded-full transition-all duration-300`}
-                style={{
-                  width: isUnlimitedQuota(usage?.inboxes.max ?? 5)
-                    ? '12%'
-                    : `${getQuotaProgressPercent(usage?.inboxes.used ?? accounts.length, usage?.inboxes.max ?? 5)}%`,
-                }}
+                className={`h-full rounded-full ${!isUnlimitedQuota(q.max) && q.used >= q.max ? 'bg-danger' : 'bg-brand'}`}
+                style={{ width: isUnlimitedQuota(q.max) ? '0%' : `${getQuotaProgressPercent(q.used, q.max)}%` }}
               />
             </div>
-          </div>
-        </div>
-
-        {/* Active Leads Quota */}
-        <div className="bg-surface border border-line rounded-xl p-4 flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-fg-3 flex items-center gap-1.5 whitespace-nowrap">
-              <HardDrive className="w-3.5 h-3.5 text-brand" />
-              Active Leads
-            </span>
-          </div>
-          <div className="mt-3">
-            <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
-              <span className="text-xl font-bold text-fg font-mono whitespace-nowrap">
-                {(usage?.leads.used ?? 0).toLocaleString()}
-              </span>
-              <span className="text-fg-3 font-mono whitespace-nowrap">
-                / {formatQuotaLimit(usage?.leads.max ?? 1000, 'leads')}
-              </span>
-            </div>
-            <div className="w-full bg-surface-2 h-1.5 rounded-full mt-2 overflow-hidden border border-line">
-              <div
-                className={`${isUnlimitedQuota(usage?.leads.max ?? 1000) ? 'bg-tint/10' : 'bg-indigo-500'} h-full rounded-full transition-all duration-300`}
-                style={{
-                  width: isUnlimitedQuota(usage?.leads.max ?? 1000)
-                    ? '12%'
-                    : `${getQuotaProgressPercent(usage?.leads.used ?? 0, usage?.leads.max ?? 1000)}%`,
-                }}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Monthly Sends Quota */}
-        <div className="bg-surface border border-line rounded-xl p-4 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-fg-3 flex items-center gap-1.5 whitespace-nowrap">
-              <Send className="w-3.5 h-3.5 text-success" />
-              Monthly Sends
-            </span>
-            {usage?.cycle_resets_at && (
-              <span className="text-[10px] text-fg-3 whitespace-nowrap">
-                Resets {new Date(usage.cycle_resets_at).toLocaleDateString()}
-              </span>
+            {q.unit === 'sends' && usage?.cycle_resets_at && (
+              <p className="mt-1 text-[11px] text-fg-3">Starts again on {new Date(usage.cycle_resets_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</p>
             )}
           </div>
-          <div className="mt-3">
-            <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
-              <span className="text-xl font-bold text-fg font-mono whitespace-nowrap">
-                {(usage?.monthly_sends.used ?? 0).toLocaleString()}
-              </span>
-              <span className="text-fg-3 font-mono whitespace-nowrap">
-                / {formatQuotaLimit(usage?.monthly_sends.max ?? 5000, 'sends')}
-              </span>
-            </div>
-            <div className="w-full bg-surface-2 h-1.5 rounded-full mt-2 overflow-hidden border border-line">
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  isUnlimitedQuota(usage?.monthly_sends.max ?? 5000)
-                    ? 'bg-tint/10'
-                    : (usage?.monthly_sends.used ?? 0) >= (usage?.monthly_sends.max ?? 5000)
-                    ? 'bg-rose-500'
-                    : 'bg-emerald-500'
-                }`}
-                style={{
-                  width: isUnlimitedQuota(usage?.monthly_sends.max ?? 5000)
-                    ? '12%'
-                    : `${getQuotaProgressPercent(usage?.monthly_sends.used ?? 0, usage?.monthly_sends.max ?? 5000)}%`,
-                }}
-              />
-            </div>
-          </div>
-        </div>
+        ))}
 
-        {/* System Workers Status */}
-        <div className="bg-surface border border-line rounded-xl p-4 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-fg-3 flex items-center gap-1.5">
-              <Activity className="w-3.5 h-3.5 text-warning" />
-              System Workers
-            </span>
-            <button
-              onClick={() => fetchUsageAndWorkers()}
-              disabled={isLoadingUsage}
-              className="text-fg-3 hover:text-fg transition-colors"
-              title="Refresh Worker Status"
-            >
+        <div className="min-w-0 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-fg-3">Running in the background</p>
+            <button onClick={() => fetchUsageAndWorkers()} disabled={isLoadingUsage} className="text-fg-3 hover:text-fg" title="Check again" aria-label="Check again">
               <RefreshCw className={`w-3 h-3 ${isLoadingUsage ? 'animate-spin' : ''}`} />
             </button>
           </div>
-          <div className="mt-3 space-y-2">
-            {[
-              { name: 'dispatch_worker', label: 'Dispatch Worker' },
-              { name: 'reply_sync_worker', label: 'Reply Sync' },
-            ].map(({ name, label }) => {
-              const w = workers.find((x) => x.worker_name === name);
-              const isRunning = w?.status === 'running';
-              const isOk = (w?.status === 'ok' || isRunning) && !w?.is_stale;
-              const isStale = !!w?.is_stale;
-              const last = w?.last_finished_at ? new Date(w.last_finished_at) : null;
-              const sameDay = last ? last.toDateString() === new Date().toDateString() : false;
-              const lastLabel = last
-                ? last.toLocaleString([], sameDay
-                    ? { hour: '2-digit', minute: '2-digit' }
-                    : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-                : 'Idle';
-              return (
-                <div key={name} className="flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        isStale
-                          ? 'bg-danger'
-                          : isOk
-                          ? isRunning
-                            ? 'bg-amber-400 animate-pulse'
-                            : 'bg-emerald-400'
-                          : 'bg-fg-4'
-                      }`}
-                    />
-                    <span className="text-fg font-medium">{label}</span>
-                    {isStale && <span className="text-[10px] text-danger">Delayed</span>}
-                  </div>
-                  <span
-                    className={`text-[10px] font-mono ${isStale ? 'text-danger' : 'text-fg-3'}`}
-                    title={isStale ? 'This background job has not run recently. Scheduled emails wait until it runs again.' : undefined}
-                  >
-                    {lastLabel}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+          {[
+            { name: 'dispatch_worker', label: 'Sending emails' },
+            { name: 'reply_sync_worker', label: 'Checking for replies' },
+          ].map(({ name, label }) => {
+            const w = workers.find((x) => x.worker_name === name);
+            const isRunning = w?.status === 'running';
+            const isOk = (w?.status === 'ok' || isRunning) && !w?.is_stale;
+            const isStale = !!w?.is_stale;
+            const last = w?.last_finished_at ? new Date(w.last_finished_at) : null;
+            const sameDay = last ? last.toDateString() === new Date().toDateString() : false;
+            const lastLabel = last
+              ? last.toLocaleString([], sameDay ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+              : 'Not yet';
+            return (
+              <div
+                key={name}
+                className="flex items-center justify-between gap-2 text-xs"
+                title={isStale ? 'This has not run recently. Scheduled emails wait until it runs again.' : last ? `Last ran ${lastLabel}` : undefined}
+              >
+                <span className="flex items-center gap-2 text-fg-2">
+                  <span className={`h-1.5 w-1.5 rounded-full ${isStale ? 'bg-danger' : isOk ? 'bg-success' : 'bg-fg-4'}`} />
+                  {label}
+                </span>
+                <span className={`text-[11px] ${isStale ? 'text-danger' : 'text-fg-3'}`}>{isStale ? 'Delayed' : lastLabel}</span>
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -1054,26 +933,20 @@ export function SupabaseEmailAccountsView({
                 <th className="py-3 pl-3 pr-2 whitespace-nowrap">Email</th>
                 <th className="py-3 px-2 whitespace-nowrap">
                   <span className="inline-flex items-center gap-1">
-                    Provider
-                    <InfoTooltip label="About provider" content={EMAIL_HELP.mailboxProvider} side="bottom" />
+                    Connected with
+                    <InfoTooltip label="About how it is connected" content={EMAIL_HELP.mailboxProvider} side="bottom" />
                   </span>
                 </th>
                 <th className="hidden 2xl:table-cell py-3 px-2 whitespace-nowrap">
                   <span className="inline-flex items-center gap-1">
-                    ESP
-                    <InfoTooltip label="About esp" content={EMAIL_HELP.mailboxEsp} side="bottom" />
+                    Mail host
+                    <InfoTooltip label="About mail host" content={EMAIL_HELP.mailboxEsp} side="bottom" />
                   </span>
                 </th>
                 <th className="py-3 px-2 whitespace-nowrap">
                   <span className="inline-flex items-center gap-1">
-                    DNS Health
-                    <InfoTooltip label="About dns health" content={EMAIL_HELP.dnsHealth} side="bottom" />
-                  </span>
-                </th>
-                <th className="py-3 px-2 whitespace-nowrap">
-                  <span className="inline-flex items-center gap-1">
-                    DKIM Selector
-                    <InfoTooltip label="About dkim selector" content={EMAIL_HELP.dkimSelector} side="bottom" />
+                    Delivery setup
+                    <InfoTooltip label="About delivery setup" content={`${EMAIL_HELP.dnsHealth} ${EMAIL_HELP.dkimSelector}`} side="bottom" />
                   </span>
                 </th>
                 {isTrackingDomainsEnabled() && (
@@ -1172,79 +1045,35 @@ export function SupabaseEmailAccountsView({
                     <td className="py-3 px-2 whitespace-nowrap">{formatProvider(acc.provider)}</td>
 
                     {/* ESP */}
-                    <td className="hidden 2xl:table-cell py-3 px-2 whitespace-nowrap">
-                      {acc.esp_type === 'google' ? (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-brand/10 text-brand border border-brand/20">
-                          Google
-                        </span>
-                      ) : acc.esp_type === 'microsoft' ? (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-brand/10 text-brand border border-brand/20">
-                          Microsoft
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-surface-3 text-fg-3 border border-tint/[0.16]">
-                          Other
-                        </span>
-                      )}
+                    <td className="hidden 2xl:table-cell py-3 px-2 whitespace-nowrap text-xs text-fg-2">
+                      {acc.esp_type === 'google' ? 'Google' : acc.esp_type === 'microsoft' ? 'Microsoft' : 'Other'}
                     </td>
 
                     {/* DNS Health */}
                     <td className="py-3 px-2 whitespace-nowrap">
-                      <div className="flex items-center gap-1">
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
-                            acc.dns_health?.spf
-                              ? 'bg-success/10 text-success border-success/30'
-                              : acc.dns_health?.spf === false
-                              ? 'bg-danger/10 text-danger border-danger/30'
-                              : 'bg-surface-3 text-fg-3 border-tint/[0.16]'
-                          }`}
-                          title={acc.dns_health?.spf ? 'SPF record valid' : 'SPF record missing or invalid'}
-                        >
-                          SPF
-                        </span>
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
-                            acc.dns_health?.dkim
-                              ? 'bg-success/10 text-success border-success/30'
-                              : acc.dns_health?.dkim === false
-                              ? 'bg-danger/10 text-danger border-danger/30'
-                              : 'bg-surface-3 text-fg-3 border-tint/[0.16]'
-                          }`}
-                          title={acc.dns_health?.dkim ? 'DKIM selector valid' : 'DKIM record missing or invalid'}
-                        >
-                          DKIM
-                        </span>
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
-                            acc.dns_health?.dmarc
-                              ? 'bg-success/10 text-success border-success/30'
-                              : acc.dns_health?.dmarc === false
-                              ? 'bg-danger/10 text-danger border-danger/30'
-                              : 'bg-surface-3 text-fg-3 border-tint/[0.16]'
-                          }`}
-                          title={acc.dns_health?.dmarc ? 'DMARC record valid' : 'DMARC record missing or invalid'}
-                        >
-                          DMARC
-                        </span>
-                        <button
-                          data-guide="email-dns-check"
-                          onClick={() => handleCheckDns(acc.id)}
-                          disabled={checkingDnsId === acc.id}
-                          className="p-1 rounded hover:bg-surface-3 text-fg-3 hover:text-fg transition-colors ml-1"
-                          title="Check DNS health now (SPF, DKIM, DMARC)"
-                        >
-                          <RefreshCw
-                            className={`w-3 h-3 ${
-                              checkingDnsId === acc.id ? 'animate-spin text-brand' : ''
-                            }`}
-                          />
-                        </button>
-                      </div>
-                    </td>
-
-                    {/* DKIM Selector (Inline Editable) */}
-                    <td className="py-3 px-2 font-mono whitespace-nowrap">
+                      {(() => {
+                        const checks = (['spf', 'dkim', 'dmarc'] as const).map((k) => ({ name: k.toUpperCase(), ok: acc.dns_health?.[k] }));
+                        const missing = checks.filter((c) => c.ok === false).map((c) => c.name);
+                        const unknown = checks.some((c) => c.ok !== true && c.ok !== false);
+                        return (
+                          <div className="flex items-center gap-1.5 text-xs">
+                            <span className={`h-1.5 w-1.5 rounded-full ${missing.length ? 'bg-danger' : unknown ? 'bg-fg-4' : 'bg-success'}`} />
+                            <span className={missing.length ? 'text-danger' : 'text-fg-2'} title={checks.map((c) => `${c.name}: ${c.ok === true ? 'found' : c.ok === false ? 'missing' : 'not checked'}`).join(', ')}>
+                              {missing.length ? `Fix ${missing.join(', ')}` : unknown ? 'Not checked' : 'All set'}
+                            </span>
+                            <button
+                              data-guide="email-dns-check"
+                              onClick={() => handleCheckDns(acc.id)}
+                              disabled={checkingDnsId === acc.id}
+                              className="p-0.5 rounded text-fg-3 hover:text-fg"
+                              title="Check again"
+                              aria-label={`Check delivery setup of ${acc.email} again`}
+                            >
+                              <RefreshCw className={`w-3 h-3 ${checkingDnsId === acc.id ? 'animate-spin text-brand' : ''}`} />
+                            </button>
+                          </div>
+                        );
+                      })()}
                       {editingDkimId === acc.id ? (
                         <div className="flex items-center gap-1.5">
                           <input
@@ -1275,12 +1104,10 @@ export function SupabaseEmailAccountsView({
                             setEditingDkimId(acc.id);
                             setEditingDkimVal(acc.dkim_selector || '');
                           }}
-                          className="group inline-flex items-center gap-1 text-fg-2 hover:text-fg max-w-[92px]"
-                          title="Click to set custom DKIM selector"
+                          className="group inline-flex items-center gap-1 text-[11px] text-fg-3 hover:text-fg max-w-[150px]"
+                          title="The DKIM name on your domain. Leave it on auto unless your email provider gave you one."
                         >
-                          <span className={`truncate ${acc.dkim_selector ? 'text-brand' : 'text-fg-3'}`}>
-                            {acc.dkim_selector || '(auto)'}
-                          </span>
+                          <span className="truncate">DKIM name: {acc.dkim_selector || 'auto'}</span>
                           <Edit2 className="w-3 h-3 text-fg-3 opacity-60 group-hover:opacity-100 group-hover:text-brand transition-opacity shrink-0" />
                         </button>
                       )}
@@ -1386,14 +1213,14 @@ export function SupabaseEmailAccountsView({
                                 'OAuth or SMTP authorization expired or revoked. Click Reconnect to re-authorize.'
                               }
                             >
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-warning/10 text-warning border border-warning/30 cursor-help">
-                                Needs Reconnect
+                              <span className="text-[11.5px] font-medium text-fg cursor-help">
+                                Sign in again
                               </span>
                             </ScalePodsTooltip>
                           ) : !acc.is_active && acc.pause_reason ? (
                             <ScalePodsTooltip content={acc.pause_reason}>
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-danger/10 text-danger border border-danger/30 cursor-help">
-                                Auto-Paused
+                              <span className="text-[11.5px] font-medium text-danger cursor-help">
+                                Paused for safety
                               </span>
                             </ScalePodsTooltip>
                           ) : (
@@ -1426,7 +1253,7 @@ export function SupabaseEmailAccountsView({
                         {((acc as any).last_sync_error || acc.last_error) && (
                           <ScalePodsTooltip content={String((acc as any).last_sync_error || acc.last_error)}>
                             <span className="text-[10px] text-danger truncate max-w-[140px] cursor-help">
-                              Sync err
+                              Couldn't read replies
                             </span>
                           </ScalePodsTooltip>
                         )}
@@ -1440,7 +1267,7 @@ export function SupabaseEmailAccountsView({
                           type="button"
                           onClick={() => handleSyncAccount(acc)}
                           disabled={syncingAccountId === acc.id || !acc.is_active}
-                          title="Sync replies now"
+                          title="Check for new replies now"
                           aria-label={`Sync ${acc.email} now`}
                           className="p-1.5 rounded bg-surface-2 border border-tint/[0.14] text-fg-2 hover:text-brand hover:border-brand/30 transition-colors disabled:opacity-50"
                         >
@@ -1449,7 +1276,7 @@ export function SupabaseEmailAccountsView({
                         {acc.connection_status === 'needs_reconnect' || acc.status === 'needs_reconnect' ? (
                           <button
                             onClick={() => handleReconnectAccount(acc)}
-                            className="px-2 py-1 rounded text-[11px] font-semibold bg-warning/15 border border-warning/40 text-warning hover:bg-warning/25 transition-colors"
+                            className="px-2 py-1 rounded text-[11px] font-medium bg-brand-solid text-white hover:bg-brand-solid-hover transition-colors"
                           >
                             Reconnect
                           </button>
@@ -1459,7 +1286,7 @@ export function SupabaseEmailAccountsView({
                             className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
                               acc.is_active
                                 ? 'bg-surface-2 border-line text-fg-2 hover:text-fg hover:border-tint/[0.16]'
-                                : 'bg-success/10 border-success/30 text-success hover:bg-success/20'
+                                : 'bg-success/10 border-transparent text-success hover:bg-success/20'
                             }`}
                           >
                             {acc.is_active ? 'Pause' : 'Activate'}
@@ -1598,17 +1425,17 @@ export function SupabaseEmailAccountsView({
                     <td className="py-2.5 px-3 font-mono text-fg-3">{dom.cname_target}</td>
                     <td className="py-2.5 px-3">
                       {dom.status === 'verified' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-success/10 text-success border border-success/20">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-success/10 text-success border border-transparent">
                           <CheckCircle2 className="w-3 h-3" />
                           Verified
                         </span>
                       ) : dom.status === 'failed' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-danger/10 text-danger border border-danger/20">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-danger/10 text-danger border border-transparent">
                           <AlertCircle className="w-3 h-3" />
                           Failed
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-warning/10 text-warning border border-warning/20">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-warning/10 text-warning border border-transparent">
                           <AlertCircle className="w-3 h-3" />
                           Pending DNS
                         </span>
@@ -1665,8 +1492,8 @@ export function SupabaseEmailAccountsView({
             {/* Modal Header */}
             <div className="p-4 border-b border-line flex items-center justify-between shrink-0">
               <div>
-                <h3 className="text-sm font-semibold text-fg">Connect Email Account</h3>
-                <p className="text-xs text-fg-3">Select an authentication method to add an inbox to your sending pool.</p>
+                <h3 className="text-sm font-semibold text-fg">Connect an inbox</h3>
+                <p className="text-xs text-fg-3">Where is the email address you want to send from?</p>
               </div>
               <button
                 type="button"
@@ -1690,7 +1517,7 @@ export function SupabaseEmailAccountsView({
                 }`}
               >
                 <Shield className="w-3.5 h-3.5" />
-                <span>Google OAuth</span>
+                <span>Google</span>
               </button>
 
               <button
@@ -1716,7 +1543,7 @@ export function SupabaseEmailAccountsView({
                 }`}
               >
                 <KeyRound className="w-3.5 h-3.5" />
-                <span>App Password</span>
+                <span>App password</span>
               </button>
 
               <button
@@ -1729,7 +1556,7 @@ export function SupabaseEmailAccountsView({
                 }`}
               >
                 <Server className="w-3.5 h-3.5" />
-                <span>IMAP / SMTP</span>
+                <span>Other provider</span>
               </button>
             </div>
 
@@ -1737,7 +1564,7 @@ export function SupabaseEmailAccountsView({
             <form onSubmit={handleConnectSubmit} className="flex flex-col flex-1 min-h-0 text-xs">
               <div className="flex-1 overflow-y-auto min-h-0 p-4 space-y-4">
               {modalError && (
-                <div className="p-2.5 rounded-lg bg-danger/10 border border-danger/30 text-danger flex items-start gap-2">
+                <div className="p-2.5 rounded-lg bg-danger/10 border border-transparent text-danger flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 text-danger mt-0.5" />
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <span className="block">{modalError}</span>
@@ -1750,7 +1577,7 @@ export function SupabaseEmailAccountsView({
                             setFormSmtpPort(587);
                             setModalError(null);
                           }}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-warning/15 border border-warning/30 text-[11px] font-medium text-warning hover:bg-warning/25 transition-colors"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-warning/15 border border-transparent text-[11px] font-medium text-warning hover:bg-warning/25 transition-colors"
                         >
                           Switch SMTP to Port 587 (STARTTLS)
                         </button>
@@ -1760,148 +1587,32 @@ export function SupabaseEmailAccountsView({
               )}
 
               {selectedProvider === 'google_oauth' && (
-                <div className="space-y-4 py-2">
-                  <p className="text-fg-2 leading-relaxed text-xs">
-                    Connect any Google Workspace or personal Gmail inbox with OAuth 2.0 offline refresh tokens.
+                <div className="space-y-3 py-2 text-xs leading-relaxed text-fg-2">
+                  <p>For Gmail and Google Workspace. Press <strong className="text-fg">Continue with Google</strong>, pick the inbox and allow sending and reading replies.</p>
+                  <p>We never see your password, and you can remove access from your Google account at any time.</p>
+                  <p className="text-fg-3">
+                    Does Google say access is blocked?{' '}
+                    <button type="button" onClick={() => setIsGoogleAdminModalOpen(true)} className="font-medium text-brand hover:underline">
+                      Show the steps for your Google admin
+                    </button>
                   </p>
-
-                  {/* GCP OAuth Client ID Box */}
-                  <div className="p-3.5 rounded-lg bg-canvas border border-line space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-fg flex items-center gap-1.5">
-                        <KeyRound className="w-3.5 h-3.5 text-brand" />
-                        ScalePods GCP OAuth Client ID
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard.writeText(
-                            gcpClientId || '443866872189-8jmv738kkjirlkt4ba4j0e326jh4u4as.apps.googleusercontent.com'
-                          );
-                          setCopiedGcpClientId(true);
-                          setTimeout(() => setCopiedGcpClientId(false), 2000);
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface-3 hover:bg-fg-4 text-fg text-[11px] font-medium transition-colors"
-                      >
-                        {copiedGcpClientId ? (
-                          <>
-                            <Check className="w-3 h-3 text-success" />
-                            <span className="text-success">Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3 h-3" />
-                            <span>Copy Client ID</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-
-                    <div className="p-2 rounded bg-surface border border-line font-mono text-[11px] text-brand select-all break-all leading-relaxed">
-                      {gcpClientId || '443866872189-8jmv738kkjirlkt4ba4j0e326jh4u4as.apps.googleusercontent.com'}
-                    </div>
-                    <p className="text-[10px] text-fg-3">
-                      Search and whitelist this Client ID in your Google Workspace Admin Console to permit unrestricted sending & reply sync.
-                    </p>
-                  </div>
-
-                  {/* Security & Privacy Note */}
-                  <div className="p-3 rounded-lg bg-success/10 border border-success/25 text-[11px] text-fg-3 flex items-start gap-2.5">
-                    <ShieldCheck className="w-4 h-4 text-success shrink-0 mt-0.5" />
-                    <div className="space-y-0.5 leading-relaxed">
-                      <span className="text-success font-semibold block">Security &amp; Privacy Note</span>
-                      <span>
-                        Trusting our Client ID in Google Admin Console only whitelists the app—no mailbox is accessible until each individual user explicitly grants OAuth consent, and all tokens are AES-256-GCM encrypted at rest.
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Step-by-Step Google Admin Console Setup Guide */}
-                  <div className="p-3.5 rounded-lg bg-canvas border border-line space-y-3">
-                    <div
-                      className="flex items-center justify-between cursor-pointer select-none"
-                      onClick={() => setShowAdminGuideInConnectModal(!showAdminGuideInConnectModal)}
-                    >
-                      <span className="text-xs font-semibold text-fg flex items-center gap-1.5">
-                        <ShieldCheck className="w-3.5 h-3.5 text-success" />
-                        Google Workspace Admin Whitelist Guide (admin.google.com)
-                      </span>
-                      <button type="button" className="text-fg-3 hover:text-fg">
-                        {showAdminGuideInConnectModal ? (
-                          <ChevronUp className="w-4 h-4" />
-                        ) : (
-                          <ChevronDown className="w-4 h-4" />
-                        )}
-                      </button>
-                    </div>
-
-                    {showAdminGuideInConnectModal && (
-                      <div className="space-y-2.5 text-[11px] text-fg-3 border-t border-line pt-2.5">
-                        <p className="text-fg-2">
-                          Follow these 7 steps to whitelist ScalePods and prevent <code className="text-danger font-mono">admin_policy_enforced</code> or <code className="text-danger font-mono">Access blocked</code> errors:
-                        </p>
-                        <ol className="space-y-2 list-decimal list-inside pl-1 text-fg-2 leading-relaxed">
-                          <li>
-                            Open <a href="https://admin.google.com/ac/owl/list?tab=apps" target="_blank" rel="noopener noreferrer" className="text-brand hover:underline font-mono inline-flex items-center gap-0.5">admin.google.com <ExternalLink className="w-2.5 h-2.5" /></a> and sign in with a Super Admin account.
-                          </li>
-                          <li>
-                            Navigate to <span className="text-fg font-medium">Security</span> &rarr; <span className="text-fg font-medium">Access and data control</span> &rarr; <span className="text-fg font-medium">API controls</span>.
-                          </li>
-                          <li>
-                            Under <span className="text-fg font-medium">App access control</span>, click <span className="text-fg font-medium">MANAGE THIRD-PARTY APP ACCESS</span>.
-                          </li>
-                          <li>
-                            Click <span className="text-fg font-medium">Configure new app</span> &rarr; select <span className="text-fg font-medium">OAuth App Name Or Client ID</span>.
-                          </li>
-                          <li>
-                            Paste the <span className="text-brand font-mono">Client ID</span> above into the search field, search, and click <span className="text-fg font-medium">Select</span> on ScalePods.
-                          </li>
-                          <li>
-                            Choose <span className="text-fg font-medium">All users</span> (or your organizational unit) &rarr; set access to <span className="text-success font-semibold">Trusted</span> (bypasses restricted Gmail API scope blocks).
-                          </li>
-                          <li>
-                            Click <span className="text-fg font-medium">Configure</span> / <span className="text-fg font-medium">Save</span>. Changes take 1–2 minutes to propagate.
-                          </li>
-                        </ol>
-                      </div>
-                    )}
-                  </div>
                 </div>
               )}
 
               {selectedProvider === 'microsoft_oauth' && (
-                <div className="space-y-3 py-2">
-                  <p className="text-fg-2 leading-relaxed text-xs">
-                    Sign in with Microsoft to connect an Outlook.com, Hotmail or Live inbox (or a Microsoft 365 work inbox).
-                    No password is stored: ScalePods keeps an encrypted sign-in token that you can remove at any time from
-                    your Microsoft account&apos;s privacy settings.
-                  </p>
-                  <div className="p-3 rounded-lg bg-canvas border border-line space-y-1.5 text-[11px] text-fg-3 leading-relaxed">
-                    <p>
-                      <span className="text-fg font-medium">Sending:</span> through Outlook&apos;s mail server, or through
-                      Microsoft Graph when Microsoft has switched mail-server sign-in off for the inbox (common on new
-                      personal accounts).
-                    </p>
-                    <p>
-                      <span className="text-fg font-medium">Replies:</span> read from the inbox over IMAP every few minutes.
-                    </p>
-                    <p>
-                      <span className="text-fg font-medium">Limits:</span> personal Outlook.com inboxes have low daily
-                      limits, lower still for new accounts. New Microsoft inboxes start at 20 emails a day with the slow ramp on.
-                    </p>
-                  </div>
+                <div className="space-y-3 py-2 text-xs leading-relaxed text-fg-2">
+                  <p>For Outlook, Hotmail, Live and Microsoft 365. Press <strong className="text-fg">Sign in with Microsoft</strong> and pick the inbox.</p>
+                  <p>We never see your password. Replies show up here every few minutes.</p>
+                  <p className="text-fg-3">New Microsoft inboxes start at 20 emails a day and go up slowly, because Microsoft limits them.</p>
                 </div>
               )}
 
               {selectedProvider === 'google_app_password' && (
                 <div className="space-y-3">
-                  <div className="p-2.5 rounded-lg bg-canvas border border-line text-[11px] text-fg-3 flex items-center justify-between">
-                    <span>Auto-configured SSL endpoints:</span>
-                    <span className="font-mono text-fg">smtp.gmail.com:465 &middot; imap.gmail.com:993</span>
-                  </div>
+                  <p className="text-xs leading-relaxed text-fg-3">For Gmail with an app password: a 16-letter password Google makes just for apps. We fill in the rest.</p>
 
                   <div className="space-y-1">
-                    <label htmlFor="app_display_name" className="block text-fg-3 font-medium">Display Name *</label>
+                    <label htmlFor="app_display_name" className="block text-fg-3 font-medium">Your name, as people see it *</label>
                     <input
                       id="app_display_name"
                       name="app_display_name"
@@ -1931,7 +1642,7 @@ export function SupabaseEmailAccountsView({
                   </div>
 
                   <div className="space-y-1">
-                    <label htmlFor="gmail_app_secret" className="block text-fg-3 font-medium">16-Character App Password *</label>
+                    <label htmlFor="gmail_app_secret" className="block text-fg-3 font-medium">App password *</label>
                     <div className="relative">
                       <input
                         id="gmail_app_secret"
@@ -1954,12 +1665,12 @@ export function SupabaseEmailAccountsView({
                       </button>
                     </div>
                     <span className="text-[10px] text-fg-3 block">
-                      Generated at myaccount.google.com/apppasswords with 2-Step Verification enabled. Both SMTP &amp; IMAP handshakes are verified automatically.
+                      Make one at myaccount.google.com/apppasswords (2-Step Verification must be on).
                     </span>
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-fg-3 font-medium">Daily Send Limit</label>
+                    <label className="block text-fg-3 font-medium">Most emails a day</label>
                     <input
                       type="number"
                       min={1}
@@ -1976,8 +1687,8 @@ export function SupabaseEmailAccountsView({
                 <div className="space-y-3">
                   {/* One-click Provider Presets */}
                   <div className="space-y-1.5">
-                    <span className="block text-[10px] font-medium uppercase tracking-wider text-fg-3">
-                      Quick Provider Presets
+                    <span className="block text-[11px] font-medium text-fg-3">
+                      Pick your provider
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {EMAIL_PROVIDER_PRESETS.map((preset) => {
@@ -1991,7 +1702,7 @@ export function SupabaseEmailAccountsView({
                             onClick={() => applyProviderPreset(preset)}
                             className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors ${
                               isActive
-                                ? 'bg-brand/20 border-brand/50 text-brand'
+                                ? 'bg-brand/20 border-transparent text-brand'
                                 : 'bg-surface-2 border-tint/[0.08] text-fg-3 hover:text-fg hover:border-tint/[0.16]'
                             }`}
                           >
@@ -2018,7 +1729,7 @@ export function SupabaseEmailAccountsView({
                       />
                     </div>
                     <div className="space-y-1">
-                      <label htmlFor="smtp_sender_name" className="block text-fg-3 font-medium">Sender Display Name</label>
+                      <label htmlFor="smtp_sender_name" className="block text-fg-3 font-medium">Your name, as people see it</label>
                       <input
                         id="smtp_sender_name"
                         name="smtp_sender_name"
@@ -2035,12 +1746,12 @@ export function SupabaseEmailAccountsView({
                   {/* SMTP Config (Required for Sending) */}
                   <div className="p-3 rounded-lg bg-canvas border border-line space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-fg">SMTP (Required for Sending)</span>
+                      <span className="text-[11px] font-semibold text-fg">Sending (SMTP)</span>
                       <span
                         className={`px-1.5 py-0.5 rounded text-[10px] font-mono border tabular-nums ${
                           formSmtpPort === 465
-                            ? 'bg-success/10 border-success/30 text-success'
-                            : 'bg-brand/10 border-brand/30 text-brand'
+                            ? 'bg-success/10 border-transparent text-success'
+                            : 'bg-brand/10 border-transparent text-brand'
                         }`}
                       >
                         {resolveSmtpTransportSecurity(formSmtpPort).modeLabel}
@@ -2122,7 +1833,7 @@ export function SupabaseEmailAccountsView({
                           onCheckedChange={(val) => setFormImapEnabled(val)}
                           ariaLabel="Enable IMAP"
                         />
-                        <span className="text-[11px] font-semibold text-fg">IMAP (Incoming Reply Sync)</span>
+                        <span className="text-[11px] font-semibold text-fg">Reading replies (IMAP)</span>
                       </div>
 
                       {formImapEnabled && (
@@ -2135,7 +1846,7 @@ export function SupabaseEmailAccountsView({
                             onCheckedChange={(val) => setFormSameAsSmtp(val)}
                             ariaLabel="Same credentials as SMTP"
                           />
-                          <span>Same credentials as SMTP</span>
+                          <span>Same login as sending</span>
                         </div>
                       )}
                     </div>
@@ -2143,12 +1854,12 @@ export function SupabaseEmailAccountsView({
                     {formImapEnabled ? (
                       <>
                         <div className="flex items-center justify-between text-[10px] text-fg-3">
-                          <span>Incoming sync security</span>
+                          <span>Security</span>
                           <span
                             className={`px-1.5 py-0.5 rounded font-mono border tabular-nums ${
                               formImapPort === 993
-                                ? 'bg-success/10 border-success/30 text-success'
-                                : 'bg-brand/10 border-brand/30 text-brand'
+                                ? 'bg-success/10 border-transparent text-success'
+                                : 'bg-brand/10 border-transparent text-brand'
                             }`}
                           >
                             {resolveImapTransportSecurity(formImapPort).modeLabel}
@@ -2221,15 +1932,15 @@ export function SupabaseEmailAccountsView({
                         )}
                       </>
                     ) : (
-                      <div className="p-2 rounded bg-warning/10 border border-warning/20 text-[11px] text-warning flex items-center gap-2">
+                      <div className="p-2 rounded bg-warning/10 border border-transparent text-[11px] text-warning flex items-center gap-2">
                         <AlertCircle className="w-3.5 h-3.5 shrink-0 text-warning" />
-                        <span>SMTP-only mode: Unibox &amp; auto-stop-on-reply require IMAP.</span>
+                        <span>Without this, replies won't show in Unibox and follow-ups won't stop when someone replies.</span>
                       </div>
                     )}
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-fg-3 font-medium">Daily Send Limit</label>
+                    <label className="block text-fg-3 font-medium">Most emails a day</label>
                     <input
                       type="number"
                       min={1}
@@ -2261,15 +1972,15 @@ export function SupabaseEmailAccountsView({
                   {isSubmitting ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Verifying & Connecting...</span>
+                      <span>Connecting...</span>
                     </>
                   ) : (
                     <span>
                       {selectedProvider === 'google_oauth'
-                        ? 'Authorize with Google'
+                        ? 'Continue with Google'
                         : selectedProvider === 'microsoft_oauth'
                         ? 'Sign in with Microsoft'
-                        : 'Connect Account'}
+                        : 'Connect inbox'}
                     </span>
                   )}
                 </button>
@@ -2284,149 +1995,76 @@ export function SupabaseEmailAccountsView({
       {/* ======================================================== */}
       {isGoogleAdminModalOpen && (
         <div className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-4">
-          <div className="w-full max-w-xl bg-surface border border-line rounded-xl shadow-2xl overflow-hidden">
-            {/* Modal Header */}
-            <div className="p-4 border-b border-line flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-brand" />
-                <div>
-                  <h3 className="text-sm font-semibold text-fg">Google Workspace Admin Console Whitelist Guide</h3>
-                  <p className="text-xs text-fg-3">Grant ScalePods trusted OAuth API access in admin.google.com</p>
-                </div>
+          <div role="dialog" aria-modal="true" aria-label="Google Workspace help" className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+              <div>
+                <h3 className="text-sm font-semibold text-fg">Allow ScalePods in Google Workspace</h3>
+                <p className="mt-0.5 text-xs text-fg-3">Only needed if Google says access is blocked. Your Google admin does it once, in about 2 minutes.</p>
               </div>
-              <button
-                onClick={() => setIsGoogleAdminModalOpen(false)}
-                className="p-1 rounded text-fg-3 hover:text-fg"
-              >
+              <button onClick={() => setIsGoogleAdminModalOpen(false)} className="p-1 rounded text-fg-3 hover:text-fg" aria-label="Close">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Modal Body */}
-            <div className="p-5 space-y-4 text-xs">
-              <p className="text-fg-2 leading-relaxed">
-                Google Workspace requires domain administrators to authorize third-party OAuth apps requesting sensitive Gmail scopes (<code className="text-brand">gmail.send</code>, <code className="text-brand">gmail.modify</code>). Follow this 2-minute setup to prevent <span className="text-danger font-mono">admin_policy_enforced</span> or <span className="text-danger font-mono">Access blocked</span> errors.
-              </p>
-
-              {/* Client ID Copy Box */}
-              <div className="p-3.5 rounded-lg bg-canvas border border-line space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-fg text-xs flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5 text-brand" />
-                    ScalePods GCP OAuth Client ID
+            <div className="min-h-0 overflow-y-auto px-5 py-4 text-[13px]">
+              <ol className="list-decimal space-y-2.5 pl-4 leading-relaxed text-fg-2 marker:text-fg-3">
+                <li>
+                  Open{' '}
+                  <a href="https://admin.google.com/ac/owl/list?tab=apps" target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
+                    admin.google.com
+                  </a>{' '}
+                  and sign in as the super admin.
+                </li>
+                <li>
+                  Go to <strong className="text-fg">Security</strong>, then <strong className="text-fg">Access and data control</strong>, then <strong className="text-fg">API controls</strong>.
+                </li>
+                <li>
+                  Click <strong className="text-fg">Manage third-party app access</strong>.
+                </li>
+                <li>
+                  Click <strong className="text-fg">Configure new app</strong> and choose <strong className="text-fg">OAuth App Name Or Client ID</strong>.
+                </li>
+                <li>
+                  Paste this ID, search, and select ScalePods.
+                  <span className="mt-1.5 flex items-start gap-2 rounded-md bg-tint/[0.05] px-2.5 py-2">
+                    <span className="min-w-0 flex-1 select-all break-all font-mono text-[11px] text-fg">
+                      {gcpClientId || '443866872189-8jmv738kkjirlkt4ba4j0e326jh4u4as.apps.googleusercontent.com'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(gcpClientId || '443866872189-8jmv738kkjirlkt4ba4j0e326jh4u4as.apps.googleusercontent.com');
+                        setCopiedGcpClientId(true);
+                        setTimeout(() => setCopiedGcpClientId(false), 2000);
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-brand"
+                    >
+                      {copiedGcpClientId ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      {copiedGcpClientId ? 'Copied' : 'Copy'}
+                    </button>
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(
-                        gcpClientId || '443866872189-8jmv738kkjirlkt4ba4j0e326jh4u4as.apps.googleusercontent.com'
-                      );
-                      setCopiedGcpClientId(true);
-                      setTimeout(() => setCopiedGcpClientId(false), 2000);
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface-3 hover:bg-fg-4 text-fg text-[11px] font-medium transition-colors"
-                  >
-                    {copiedGcpClientId ? (
-                      <>
-                        <Check className="w-3 h-3 text-success" />
-                        <span className="text-success">Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3 h-3" />
-                        <span>Copy Client ID</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                <div className="p-2.5 rounded bg-surface border border-line font-mono text-[11px] text-brand select-all break-all leading-relaxed">
-                  {gcpClientId || '443866872189-8jmv738kkjirlkt4ba4j0e326jh4u4as.apps.googleusercontent.com'}
-                </div>
-              </div>
-
-              {/* Step by Step Cards */}
-              <div className="space-y-2">
-                <span className="font-semibold text-fg text-xs block">
-                  Configuration Steps in Google Workspace Admin Console:
-                </span>
-                <div className="space-y-2 text-fg-3 text-[11px]">
-                  <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/20 font-mono font-bold text-[10px]">1</span>
-                    <div>
-                      <span className="text-fg font-medium">Open Google Admin: </span>
-                      Log into <a href="https://admin.google.com/ac/owl/list?tab=apps" target="_blank" rel="noopener noreferrer" className="text-brand hover:underline inline-flex items-center gap-0.5">admin.google.com <ExternalLink className="w-2.5 h-2.5" /></a> using a Super Admin account.
-                    </div>
-                  </div>
-
-                  <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/20 font-mono font-bold text-[10px]">2</span>
-                    <div>
-                      <span className="text-fg font-medium">Navigate to API Controls: </span>
-                      In the left sidebar, click <span className="text-fg">Security</span> &rarr; <span className="text-fg">Access and data control</span> &rarr; <span className="text-fg">API controls</span>.
-                    </div>
-                  </div>
-
-                  <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/20 font-mono font-bold text-[10px]">3</span>
-                    <div>
-                      <span className="text-fg font-medium">Manage Third-Party App Access: </span>
-                      Under the <span className="text-fg">App access control</span> card, click <span className="text-fg">MANAGE THIRD-PARTY APP ACCESS</span>.
-                    </div>
-                  </div>
-
-                  <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/20 font-mono font-bold text-[10px]">4</span>
-                    <div>
-                      <span className="text-fg font-medium">Add App by Client ID: </span>
-                      Click <span className="text-fg">Configure new app</span> dropdown &rarr; select <span className="text-fg">OAuth App Name Or Client ID</span>.
-                    </div>
-                  </div>
-
-                  <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/20 font-mono font-bold text-[10px]">5</span>
-                    <div>
-                      <span className="text-fg font-medium">Search & Select: </span>
-                      Paste the Client ID copied above into the search field, click <span className="text-fg">Search</span>, and click <span className="text-fg">Select</span> on ScalePods.
-                    </div>
-                  </div>
-
-                  <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/20 font-mono font-bold text-[10px]">6</span>
-                    <div>
-                      <span className="text-fg font-medium">Set to Trusted: </span>
-                      Choose <span className="text-fg">All users</span>, then under Access to Google data, select <span className="text-success font-semibold">Trusted</span> (bypasses restricted scope blocks).
-                    </div>
-                  </div>
-
-                  <div className="p-2.5 rounded-lg bg-canvas border border-line flex items-start gap-2.5">
-                    <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/20 font-mono font-bold text-[10px]">7</span>
-                    <div>
-                      <span className="text-fg font-medium">Save & Propagate: </span>
-                      Click <span className="text-fg">Configure</span> / <span className="text-fg">Save</span>. Your inboxes can now be connected with 1-click Google OAuth!
-                    </div>
-                  </div>
-                </div>
-              </div>
+                </li>
+                <li>
+                  Choose <strong className="text-fg">All users</strong> and set access to <strong className="text-fg">Trusted</strong>.
+                </li>
+                <li>
+                  Click <strong className="text-fg">Configure</strong> or <strong className="text-fg">Save</strong>. Wait a minute or two, then connect the inbox.
+                </li>
+              </ol>
+              <p className="mt-4 text-xs leading-relaxed text-fg-3">This only lets your team connect. No inbox can be read until its owner signs in and allows it.</p>
             </div>
 
-            {/* Modal Footer */}
-            <div className="p-4 border-t border-line bg-canvas/50 flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
               <a
                 href="https://admin.google.com/ac/owl/list?tab=apps"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-3.5 py-2 rounded-lg bg-surface-3 hover:bg-fg-4 text-fg hover:text-fg font-medium text-xs inline-flex items-center gap-1.5 transition-colors"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-fg-2 hover:text-fg"
               >
-                <span>Open Google Admin Console</span>
+                Open Google Admin
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
-
-              <button
-                type="button"
-                onClick={() => setIsGoogleAdminModalOpen(false)}
-                className="px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white font-medium text-xs transition-colors"
-              >
+              <button type="button" onClick={() => setIsGoogleAdminModalOpen(false)} className="rounded-lg bg-brand-solid px-4 py-2 text-xs font-medium text-white hover:bg-brand-solid-hover">
                 Done
               </button>
             </div>

@@ -272,7 +272,7 @@ export function VariablesPopover({
                         onMouseEnter={() => setActiveIndex(flatIdx)}
                         className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left transition-colors ${
                           isFocused
-                            ? 'bg-brand/15 border border-brand/40'
+                            ? 'bg-brand/15 border border-transparent'
                             : 'hover:bg-tint/[0.06] border border-transparent'
                         }`}
                       >

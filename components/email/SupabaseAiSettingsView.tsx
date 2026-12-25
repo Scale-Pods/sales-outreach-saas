@@ -265,7 +265,7 @@ export default function SupabaseAiSettingsView() {
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <span
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium ${
-              isCopilotActive ? 'border-success/30 bg-success/10 text-success' : 'border-line bg-surface-2 text-fg-3'
+              isCopilotActive ? 'border-transparent bg-success/10 text-success' : 'border-line bg-surface-2 text-fg-3'
             }`}
           >
             <ScalePodsStatusBeacon active={isCopilotActive} color={isCopilotActive ? 'emerald' : 'zinc'} />
@@ -278,7 +278,7 @@ export default function SupabaseAiSettingsView() {
             className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
               isCopilotActive
                 ? 'border-line bg-surface-2 text-fg-2 hover:border-warning/40 hover:text-warning'
-                : 'border-success/40 bg-success/15 text-success hover:bg-success/25'
+                : 'border-transparent bg-success/15 text-success hover:bg-success/25'
             }`}
           >
             <Power className="h-3.5 w-3.5" />
@@ -302,7 +302,7 @@ export default function SupabaseAiSettingsView() {
         <div
           role="status"
           className={`flex items-center gap-2 rounded-lg border px-3 py-2.5 text-xs ${
-            toast.type === 'success' ? 'border-success/30 bg-success/10 text-success' : 'border-danger/30 bg-danger/10 text-danger'
+            toast.type === 'success' ? 'border-transparent bg-success/10 text-success' : 'border-transparent bg-danger/10 text-danger'
           }`}
         >
           {toast.type === 'success' ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
@@ -415,8 +415,8 @@ export default function SupabaseAiSettingsView() {
                   className={`flex flex-col items-start gap-1 rounded-xl border p-3.5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 ${
                     selected
                       ? m.warn
-                        ? 'border-warning/60 bg-warning/10'
-                        : 'border-brand/60 bg-brand/10'
+                        ? 'border-transparent bg-warning/10'
+                        : 'border-transparent bg-brand/10'
                       : 'border-line bg-surface-2 hover:border-tint/[0.18]'
                   }`}
                 >

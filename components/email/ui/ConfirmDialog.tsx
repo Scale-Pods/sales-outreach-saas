@@ -50,7 +50,7 @@ export function ConfirmDialog({
         <DialogHeader>
           <div className="flex items-center gap-2.5">
             {destructive && (
-              <div className="w-8 h-8 rounded-lg bg-danger/10 border border-danger/20 flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-danger/10 border border-transparent flex items-center justify-center shrink-0">
                 <AlertTriangle className="w-4 h-4 text-danger" strokeWidth={1.75} />
               </div>
             )}

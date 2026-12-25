@@ -1127,7 +1127,7 @@ export function ScalePodsAiDrawer({
         >
           {isDraggingFile && (
             <div className="absolute inset-0 z-50 bg-canvas border-2 border-dashed border-brand/70 m-2 rounded-xl flex flex-col items-center justify-center gap-2 pointer-events-none">
-              <div className="w-11 h-11 rounded-full bg-brand/15 border border-brand/40 flex items-center justify-center text-brand">
+              <div className="w-11 h-11 rounded-full bg-brand/15 border border-transparent flex items-center justify-center text-brand">
                 <UploadCloud className="w-5 h-5" />
               </div>
               <p className="text-sm font-medium text-fg">Drop image or document to attach</p>
@@ -1161,7 +1161,7 @@ export function ScalePodsAiDrawer({
           {/* Clean Grouped Header */}
           <header className="px-3.5 py-2.5 border-b border-line flex items-center justify-between gap-2 bg-canvas shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-7 h-7 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center text-brand shrink-0">
+              <div className="w-7 h-7 rounded-lg bg-brand/15 border border-transparent flex items-center justify-center text-brand shrink-0">
                 <Sparkles className="w-4 h-4" />
               </div>
               <div className="min-w-0">
@@ -1182,7 +1182,7 @@ export function ScalePodsAiDrawer({
                   title={`Credits used this conversation: ${sessionCreditsUsed.toFixed(2)} cr · Remaining: ${creditSummary.available.toFixed(2)} cr`}
                   className={`inline-flex items-center gap-1 h-7 px-2 rounded-full border text-[11px] font-mono tabular-nums transition-colors ${
                     creditSummary.available < 10
-                      ? 'border-warning/40 bg-warning/10 text-warning'
+                      ? 'border-transparent bg-warning/10 text-warning'
                       : 'border-line bg-surface-2 hover:border-line-strong text-fg-2'
                   }`}
                 >
@@ -1225,7 +1225,7 @@ export function ScalePodsAiDrawer({
                 title="Chat history"
                 className={`hidden min-[420px]:inline-flex w-7 h-7 rounded-lg border items-center justify-center transition-colors ${
                   showHistory
-                    ? 'bg-brand/15 border-brand/40 text-brand'
+                    ? 'bg-brand/15 border-transparent text-brand'
                     : 'bg-surface-2 border-line text-fg-2 hover:text-fg'
                 }`}
               >
@@ -1333,7 +1333,7 @@ export function ScalePodsAiDrawer({
                     key={s.id}
                     className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs cursor-pointer ${
                       s.id === activeSessionId
-                        ? 'bg-brand/15 text-brand border border-brand/30'
+                        ? 'bg-brand/15 text-brand border border-transparent'
                         : 'text-fg-2 hover:bg-surface-2'
                     }`}
                   >
@@ -1379,7 +1379,7 @@ export function ScalePodsAiDrawer({
               {messages.length === 0 ? (
                 <div className="py-6 space-y-6 max-w-md mx-auto">
                   <div className="text-center space-y-2">
-                    <div className="w-10 h-10 rounded-xl bg-brand/15 border border-brand/30 text-brand flex items-center justify-center mx-auto">
+                    <div className="w-10 h-10 rounded-xl bg-brand/15 border border-transparent text-brand flex items-center justify-center mx-auto">
                       <Sparkles className="w-5 h-5" />
                     </div>
                     <h3 className="text-[15px] font-semibold text-fg">
@@ -1486,7 +1486,7 @@ export function ScalePodsAiDrawer({
               {isSending && (
                 <div className="flex items-start gap-2.5">
                   <div className="w-6 shrink-0 pt-0.5">
-                    <div className="w-6 h-6 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center text-brand">
+                    <div className="w-6 h-6 rounded-lg bg-brand/15 border border-transparent flex items-center justify-center text-brand">
                       <Sparkles className="w-3.5 h-3.5" />
                     </div>
                   </div>
@@ -1516,7 +1516,7 @@ export function ScalePodsAiDrawer({
               )}
 
               {supportNotice && (
-                <div className="p-3 rounded-xl bg-success/10 border border-success/30 text-[12px] text-success flex items-center justify-between gap-2">
+                <div className="p-3 rounded-xl bg-success/10 border border-transparent text-[12px] text-success flex items-center justify-between gap-2">
                   <span>{supportNotice}</span>
                   <button
                     type="button"
@@ -1530,7 +1530,7 @@ export function ScalePodsAiDrawer({
               )}
 
               {errorMsg && (
-                <div className="p-3 rounded-xl bg-danger/10 border border-danger/30 text-[12.5px] text-danger flex items-center justify-between gap-2">
+                <div className="p-3 rounded-xl bg-danger/10 border border-transparent text-[12.5px] text-danger flex items-center justify-between gap-2">
                   <div className="flex items-start gap-2 min-w-0">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span className="break-words">{errorMsg}</span>
@@ -1555,7 +1555,7 @@ export function ScalePodsAiDrawer({
                             explicitAttachmentIds: retryPayload.attachmentIds,
                           })
                         }
-                        className="h-7 px-2.5 rounded-lg bg-danger/20 border border-danger/35 hover:bg-danger/30 text-[11.5px] font-medium text-fg"
+                        className="h-7 px-2.5 rounded-lg bg-danger/20 border border-transparent hover:bg-danger/30 text-[11.5px] font-medium text-fg"
                       >
                         Retry
                       </button>

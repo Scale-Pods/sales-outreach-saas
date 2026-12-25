@@ -487,7 +487,7 @@ export function SupabaseLeadsCrmView() {
       {/* Main Master Leads Directory */}
       <div className="lg:col-span-9 min-w-0 space-y-4">
         {cleanupNotice && (
-          <div className="p-3 rounded-lg bg-warning/10 border border-warning/30 text-xs text-fg flex items-start gap-2">
+          <div className="p-3 rounded-lg bg-warning/10 border border-transparent text-xs text-fg flex items-start gap-2">
             <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
             <span>
               {cleanupNotice.due.toLocaleString()} {cleanupNotice.due === 1 ? 'lead that isn\'t' : 'leads that aren\'t'} in a campaign or list
@@ -499,7 +499,7 @@ export function SupabaseLeadsCrmView() {
           </div>
         )}
         {toast && (
-          <div className="p-3 rounded-lg bg-success/10 border border-success/30 text-xs text-success">
+          <div className="p-3 rounded-lg bg-success/10 border border-transparent text-xs text-success">
             {toast}
           </div>
         )}
@@ -604,7 +604,7 @@ export function SupabaseLeadsCrmView() {
                       type="button"
                       className={`px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                         activeCount > 0
-                          ? 'bg-brand/10 border-brand/40 text-brand'
+                          ? 'bg-brand/10 border-transparent text-brand'
                           : 'bg-surface-2 border-line hover:border-tint/[0.16] text-fg'
                       }`}
                     >
@@ -624,7 +624,7 @@ export function SupabaseLeadsCrmView() {
                         {[
                           { id: 'crm_status', label: 'CRM Status', icon: UserCheck, active: crmFilter !== 'all' },
                           { id: 'verification', label: 'Verification', icon: ShieldCheck, active: verificationFilter !== 'all' },
-                          { id: 'esp', label: 'Lead ESP', icon: Mail, active: espFilter !== 'all' },
+                          { id: 'esp', label: 'Lead mail host', icon: Mail, active: espFilter !== 'all' },
                           { id: 'engagement', label: 'Engagement', icon: MailOpen, active: engOpened || engClicked || engReplied },
                         ].map((cat) => {
                           const CatIcon = cat.icon;
@@ -907,7 +907,7 @@ export function SupabaseLeadsCrmView() {
                   type="button"
                   onClick={handleScoreLeads}
                   disabled={isScoringLeads}
-                  className="px-3 py-1.5 rounded-lg bg-brand/15 border border-brand/30 hover:bg-brand/25 text-xs text-brand inline-flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-3 py-1.5 rounded-lg bg-brand/15 border border-transparent hover:bg-brand/25 text-xs text-brand inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <Zap className={`w-3.5 h-3.5 ${isScoringLeads ? 'animate-pulse' : ''}`} />
                   {isScoringLeads ? 'Scoring...' : 'Score Leads'}
@@ -1028,7 +1028,7 @@ export function SupabaseLeadsCrmView() {
                   setSelectedIds([]);
                   fetchAll();
                 }}
-                className="px-2.5 py-1.5 rounded-lg bg-success/15 border border-success/30 hover:bg-success/25 text-xs text-success inline-flex items-center gap-1 tabular-nums"
+                className="px-2.5 py-1.5 rounded-lg bg-success/15 border border-transparent hover:bg-success/25 text-xs text-success inline-flex items-center gap-1 tabular-nums"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>
@@ -1044,7 +1044,7 @@ export function SupabaseLeadsCrmView() {
               <button
                 type="button"
                 onClick={handleBulkBlocklist}
-                className="px-2.5 py-1.5 rounded-lg bg-danger/10 border border-danger/30 text-xs text-danger inline-flex items-center gap-1"
+                className="px-2.5 py-1.5 rounded-lg bg-danger/10 border border-transparent text-xs text-danger inline-flex items-center gap-1"
               >
                 <Ban className="w-3.5 h-3.5" />
                 Blocklist
@@ -1056,7 +1056,7 @@ export function SupabaseLeadsCrmView() {
         {creditShortfall && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-danger/10 border border-danger/30 px-4 py-2.5 text-xs text-danger tabular-nums"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-danger/10 border border-transparent px-4 py-2.5 text-xs text-danger tabular-nums"
           >
             <span>
               Insufficient workspace credits: <strong>{creditShortfall.required.toFixed(2)} cr</strong>{' '}
@@ -1095,7 +1095,7 @@ export function SupabaseLeadsCrmView() {
                       }
                     />
                   </th>
-                  <th className="px-2.5 py-2.5 font-medium sticky left-9 z-10 bg-surface-2 border-r border-line min-w-[180px] whitespace-nowrap">Email / phone</th>
+                  <th className="px-2.5 py-2.5 font-medium sticky left-9 z-10 bg-surface-2 border-r border-line min-w-[130px] whitespace-nowrap">Email / phone</th>
                   <th className="px-2.5 py-2.5 font-medium">Name</th>
                   <th className="px-2.5 py-2.5 font-medium">Company</th>
                   <th className="px-2.5 py-2.5 font-medium whitespace-nowrap">
@@ -1203,7 +1203,7 @@ export function SupabaseLeadsCrmView() {
                       <td className="px-2.5 py-2.5 whitespace-nowrap">
                         {lead.buyer_role ? (
                           <div className="flex items-center gap-1">
-                            <span className="px-1.5 py-0.5 rounded bg-brand/10 border border-brand/25 text-[10px] font-medium text-brand capitalize">
+                            <span className="px-1.5 py-0.5 rounded bg-brand/10 border border-transparent text-[10px] font-medium text-brand capitalize">
                               {String(lead.buyer_role).replace('_', ' ')}
                             </span>
                             {typeof lead.icp_fit_score === 'number' && (
@@ -1225,7 +1225,7 @@ export function SupabaseLeadsCrmView() {
                                 : ''
                             }`}
                           >
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-warning/10 border border-warning/30 text-[10px] font-medium text-warning cursor-help">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-warning/10 border border-transparent text-[10px] font-medium text-warning cursor-help">
                               <Ban className="w-2.5 h-2.5" />
                               Unsubscribed
                             </span>

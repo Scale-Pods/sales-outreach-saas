@@ -122,12 +122,12 @@ interface CompanyPerson {
 }
 
 const PIPELINE_STAGES = [
-  { id: 'interested', label: 'Interested', accent: 'border-brand/40 text-brand bg-brand/10', bar: 'bg-brand' },
-  { id: 'meeting_booked', label: 'Meeting Booked', accent: 'border-brand/40 text-brand bg-brand/10', bar: 'bg-indigo-500' },
-  { id: 'meeting_completed', label: 'Meeting Done', accent: 'border-brand/40 text-brand bg-brand/10', bar: 'bg-cyan-500' },
-  { id: 'proposal_sent', label: 'Proposal Sent', accent: 'border-warning/40 text-warning bg-warning/10', bar: 'bg-amber-500' },
-  { id: 'won', label: 'Won', accent: 'border-success/40 text-success bg-success/10', bar: 'bg-emerald-500' },
-  { id: 'lost', label: 'Lost', accent: 'border-danger/40 text-danger bg-danger/10', bar: 'bg-rose-500' },
+  { id: 'interested', label: 'Interested', accent: 'border-transparent text-brand bg-brand/10', bar: 'bg-brand' },
+  { id: 'meeting_booked', label: 'Meeting Booked', accent: 'border-transparent text-brand bg-brand/10', bar: 'bg-indigo-500' },
+  { id: 'meeting_completed', label: 'Meeting Done', accent: 'border-transparent text-brand bg-brand/10', bar: 'bg-cyan-500' },
+  { id: 'proposal_sent', label: 'Proposal Sent', accent: 'border-transparent text-warning bg-warning/10', bar: 'bg-amber-500' },
+  { id: 'won', label: 'Won', accent: 'border-transparent text-success bg-success/10', bar: 'bg-emerald-500' },
+  { id: 'lost', label: 'Lost', accent: 'border-transparent text-danger bg-danger/10', bar: 'bg-rose-500' },
 ] as const;
 
 function formatCurrency(cents: number): string {
@@ -915,8 +915,8 @@ export function SupabaseCrmView() {
         <div
           className={`px-3.5 py-2.5 rounded-xl border text-xs flex items-center justify-between ${
             toast.type === 'success'
-              ? 'bg-success/10 border-success/30 text-success'
-              : 'bg-danger/10 border-danger/30 text-danger'
+              ? 'bg-success/10 border-transparent text-success'
+              : 'bg-danger/10 border-transparent text-danger'
           }`}
         >
           <span>{toast.message}</span>
@@ -1001,7 +1001,7 @@ export function SupabaseCrmView() {
           </div>
           {summary.open_deals_without_value > 0 && (
             <span
-              className="flex items-center gap-1.5 px-2 py-0.5 rounded-md border bg-warning/10 border-warning/30 text-warning text-[11px] font-medium"
+              className="flex items-center gap-1.5 px-2 py-0.5 rounded-md border bg-warning/10 border-transparent text-warning text-[11px] font-medium"
               title="These open deals have no value, so Pipeline and Weighted are lower than they should be. Click a deal's value on the board to add one."
             >
               <DollarSign className="w-3 h-3 shrink-0" />
@@ -1018,7 +1018,7 @@ export function SupabaseCrmView() {
             }}
             className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium transition-colors ${
               summary.overdue_tasks > 0
-                ? 'bg-danger/10 border-danger/30 text-danger hover:bg-danger/10'
+                ? 'bg-danger/10 border-transparent text-danger hover:bg-danger/10'
                 : 'bg-tint/[0.03] border-tint/[0.08] text-fg-3 hover:text-fg'
             }`}
           >
@@ -1217,7 +1217,7 @@ export function SupabaseCrmView() {
             className="px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-tint/[0.06] border border-tint/[0.08] text-xs font-medium text-fg inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-fg-3 ${isSyncingLeads ? 'animate-spin' : ''}`} />
-            <span>Sync Qualified Leads</span>
+            <span>Bring in interested leads</span>
           </button>
           <button
             type="button"
@@ -1286,7 +1286,7 @@ export function SupabaseCrmView() {
                             {isRotting && (
                               <span
                                 title={staleExplanation(daysInStage)}
-                                className="shrink-0 px-1.5 py-0.5 rounded bg-warning/10 border border-warning/30 text-[10px] font-medium text-warning tabular-nums"
+                                className="shrink-0 px-1.5 py-0.5 rounded bg-warning/10 border border-transparent text-[10px] font-medium text-warning tabular-nums"
                               >
                                 {daysInStage}d stale
                               </span>
@@ -1411,7 +1411,7 @@ export function SupabaseCrmView() {
                   onClick={() => setTaskQueueFilter(qt.id as any)}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
                     taskQueueFilter === qt.id
-                      ? 'bg-brand/20 text-brand border border-brand/30'
+                      ? 'bg-brand/20 text-brand border border-transparent'
                       : 'text-fg-3 hover:text-fg hover:bg-tint/[0.04] border border-transparent'
                   }`}
                 >
@@ -1453,7 +1453,7 @@ export function SupabaseCrmView() {
                       <span
                         className={`text-[11px] inline-flex items-center gap-1 px-2 py-0.5 rounded-full tabular-nums ${
                           isOverdue
-                            ? 'bg-danger/10 border border-danger/30 text-danger'
+                            ? 'bg-danger/10 border border-transparent text-danger'
                             : 'text-fg-3'
                         }`}
                       >
@@ -1503,7 +1503,7 @@ export function SupabaseCrmView() {
                     onClick={() => setLeadSmartView(sv.id as any)}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors border ${
                       active
-                        ? 'bg-brand/20 text-brand border-brand/40'
+                        ? 'bg-brand/20 text-brand border-transparent'
                         : 'bg-surface text-fg-3 border-tint/[0.08] hover:text-fg'
                     }`}
                   >
@@ -1517,10 +1517,10 @@ export function SupabaseCrmView() {
               <select
                 value={leadEspFilter}
                 onChange={(e) => setLeadEspFilter(e.target.value)}
-                aria-label="Filter by ESP"
+                aria-label="Filter by mail host"
                 className="max-w-[140px] px-2.5 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none truncate pr-6"
               >
-                <option value="all">All ESPs</option>
+                <option value="all">All mail hosts</option>
                 <option value="google">Google</option>
                 <option value="microsoft">Microsoft</option>
                 <option value="other">Other</option>
@@ -1603,10 +1603,10 @@ export function SupabaseCrmView() {
                         <td className="py-2.5 px-3 text-fg-3 whitespace-nowrap max-w-[170px] truncate">{lead.job_title || '—'}</td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-success/10 text-success border border-success/30 capitalize">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-success/10 text-success border border-transparent capitalize">
                               {lead.verification_status}
                             </span>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-brand/10 text-brand border border-brand/30 capitalize">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-brand/10 text-brand border border-transparent capitalize">
                               {(lead.crm_status || 'lead').replace(/_/g, ' ')}
                             </span>
                           </div>
@@ -1700,7 +1700,7 @@ export function SupabaseCrmView() {
                 type="button"
                 disabled={bulkBusy}
                 onClick={() => runBulkLeadAction('add_to_blocklist')}
-                className="px-2.5 py-1 rounded-lg bg-danger/10 hover:bg-danger/10 border border-danger/30 text-[11px] text-danger inline-flex items-center gap-1 disabled:opacity-50"
+                className="px-2.5 py-1 rounded-lg bg-danger/10 hover:bg-danger/10 border border-transparent text-[11px] text-danger inline-flex items-center gap-1 disabled:opacity-50"
               >
                 <Ban className="w-3 h-3" />
                 Add to Blocklist
@@ -1882,7 +1882,7 @@ export function SupabaseCrmView() {
                 {activeDeal?.thread_key && (
                   <a
                     href={`/dashboard/email?tab=unibox&thread=${encodeURIComponent(activeDeal.thread_key)}`}
-                    className="px-3 py-1.5 rounded-lg bg-brand/20 hover:bg-brand/30 border border-brand/40 text-xs font-medium text-brand inline-flex items-center gap-1.5"
+                    className="px-3 py-1.5 rounded-lg bg-brand/20 hover:bg-brand/30 border border-transparent text-xs font-medium text-brand inline-flex items-center gap-1.5"
                   >
                     <Send className="w-3.5 h-3.5" />
                     <span>Send email</span>
@@ -1930,7 +1930,7 @@ export function SupabaseCrmView() {
                         onClick={() => setModalTimelineTab(t.id as any)}
                         className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                           modalTimelineTab === t.id
-                            ? 'bg-brand/20 text-brand border border-brand/40'
+                            ? 'bg-brand/20 text-brand border border-transparent'
                             : 'text-fg-3 hover:text-fg'
                         }`}
                       >
@@ -2184,7 +2184,7 @@ export function SupabaseCrmView() {
                               key={p.id}
                               className={`p-2.5 rounded-lg border text-xs flex items-center justify-between gap-2 ${
                                 isSame
-                                  ? 'bg-brand/10 border-brand/30 text-fg'
+                                  ? 'bg-brand/10 border-transparent text-fg'
                                   : 'bg-surface border-tint/[0.06] text-fg-2'
                               }`}
                             >

@@ -92,7 +92,7 @@ export function WhatsAppAnalytics() {
             {!data && !error && (
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-busy="true" aria-label="Loading analytics">
                     {Array.from({ length: 8 }, (_, i) => (
-                        <div key={i} className="glass h-[104px] animate-pulse rounded-2xl" />
+                        <div key={i} className="glass h-[88px] animate-pulse rounded-lg" />
                     ))}
                 </div>
             )}
@@ -109,7 +109,7 @@ export function WhatsAppAnalytics() {
             {data && t && !(data.empty && !data.stopped.length) && (
                 <div className={cx("wa-viz space-y-5 transition-opacity duration-200", loading && "opacity-60")}>
                     {data.truncated && <Callout tone="blue" title="Showing the newest messages">There are more messages in these dates than this page counts at once. Pick fewer days or one campaign for exact numbers.</Callout>}
-                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    <div className="glass grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg px-1 py-1 lg:grid-cols-4">
                         <Tile label="Sent" value={n(t.sent)} now={t.sent} before={p?.sent} />
                         <Tile label="Delivered" value={pct(t.delivered, t.sent)} detail={n(t.delivered)} now={t.delivered} before={p?.delivered} />
                         <Tile label="Read" value={pct(t.read, t.sent)} detail={n(t.read)} now={t.read} before={p?.read} hint="Some people turn off read receipts, so the real number can be higher." />
@@ -227,7 +227,7 @@ function Tile({ label, value, detail, now, before, hint, lowerIsBetter, neutral 
     const change = before ? Math.round(((now - before) / before) * 100) : null;
     const good = change !== null && (lowerIsBetter ? change < 0 : change > 0);
     return (
-        <div className="glass rounded-2xl p-4" title={hint}>
+        <div className="px-4 py-3" title={hint}>
             <p className="text-[12px] text-fg-3">{label}</p>
             <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
                 <span className="text-[22px] font-semibold tracking-[-0.02em] text-fg">{value}</span>

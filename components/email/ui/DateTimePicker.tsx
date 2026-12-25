@@ -487,7 +487,7 @@ export function DateTimePicker({
               </div>
 
               {isDraftPast && (
-                <div className="flex items-center gap-1.5 text-[11px] text-warning bg-warning/10 border border-warning/30 rounded-md px-2.5 py-1.5">
+                <div className="flex items-center gap-1.5 text-[11px] text-warning bg-warning/10 border border-transparent rounded-md px-2.5 py-1.5">
                   <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0" />
                   <span>Choose a time at least 2 minutes ahead in {tz}.</span>
                 </div>

@@ -2161,9 +2161,9 @@ export function SupabaseCampaignsView({
                 <span
                   className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium r border ${
                     currentCampaign.status === 'active'
-                      ? 'bg-success/10 border-success/30 text-success'
+                      ? 'bg-success/10 border-transparent text-success'
                       : currentCampaign.status === 'paused'
-                      ? 'bg-warning/10 border-warning/30 text-warning'
+                      ? 'bg-warning/10 border-transparent text-warning'
                       : 'bg-surface border-tint/[0.16] text-fg-3'
                   }`}
                 >
@@ -2195,8 +2195,8 @@ export function SupabaseCampaignsView({
               onClick={(e) => handleToggleStatus(currentCampaign, e)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 transition-colors ${
                 currentCampaign.status === 'active'
-                  ? 'bg-warning/10 border-warning/40 text-warning hover:bg-warning/10'
-                  : 'bg-success/10 border-success/40 text-success hover:bg-success/10'
+                  ? 'bg-warning/10 border-transparent text-warning hover:bg-warning/10'
+                  : 'bg-success/10 border-transparent text-success hover:bg-success/10'
               }`}
             >
               {currentCampaign.status === 'active' ? (
@@ -2216,7 +2216,7 @@ export function SupabaseCampaignsView({
 
         {/* Auto-Pause High Bounce Alert Banner */}
         {currentCampaign.status === 'paused' && currentCampaign.pause_reason && (
-          <div className="p-3.5 rounded-xl bg-danger/10 border border-danger/30 text-danger flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-3.5 rounded-xl bg-danger/10 border border-transparent text-danger flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-2.5 text-xs">
               <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
               <div>
@@ -2481,10 +2481,10 @@ export function SupabaseCampaignsView({
                           (score >= 75 ? 'Primary Ready' : score >= 50 ? 'Needs Review' : 'At Risk');
                         const badgeClass =
                           score >= 75
-                            ? 'bg-success/10 border-success/30 text-success'
+                            ? 'bg-success/10 border-transparent text-success'
                             : score >= 50
-                            ? 'bg-warning/10 border-warning/30 text-warning'
-                            : 'bg-danger/10 border-danger/30 text-danger';
+                            ? 'bg-warning/10 border-transparent text-warning'
+                            : 'bg-danger/10 border-transparent text-danger';
                         return (
                           <span className={`px-2 py-0.5 rounded text-[10px] font-mono border ${badgeClass}`}>
                             {score}/100 {tier} · AI check
@@ -2554,7 +2554,7 @@ export function SupabaseCampaignsView({
                   </div>
                   {((copyAuditMeta?.warnings && copyAuditMeta.warnings.length > 0) ||
                     (Array.isArray(currentCampaign.copy_warnings) && currentCampaign.copy_warnings.length > 0)) && (
-                    <div className="p-2.5 rounded-lg bg-warning/10 border border-warning/25 space-y-1">
+                    <div className="p-2.5 rounded-lg bg-warning/10 border border-transparent space-y-1">
                       {(copyAuditMeta?.warnings || currentCampaign.copy_warnings || []).map((w, i) => (
                         <div key={i} className="text-[11px] text-warning flex items-start gap-1.5">
                           <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0 mt-0.5" />
@@ -2769,7 +2769,7 @@ export function SupabaseCampaignsView({
                         const conflict = detectStepWindowConflict(currentStep, currentCampaign);
                         if (!conflict.hasConflict) return null;
                         return (
-                          <div className="p-2.5 rounded-lg bg-danger/10 border border-danger/40 text-xs text-danger flex items-start gap-2">
+                          <div className="p-2.5 rounded-lg bg-danger/10 border border-transparent text-xs text-danger flex items-start gap-2">
                             <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                             <span>{conflict.message}</span>
                           </div>
@@ -2796,7 +2796,7 @@ export function SupabaseCampaignsView({
                             Exact Scheduled Send Date &amp; Time ({currentCampaign.timezone})
                           </label>
                           {exactInfo.isPast && (
-                            <span className="px-2 py-0.5 rounded bg-warning/10 border border-warning/40 text-warning text-[10px] font-medium">
+                            <span className="px-2 py-0.5 rounded bg-warning/10 border border-transparent text-warning text-[10px] font-medium">
                               Scheduled time has passed — update before launching
                             </span>
                           )}
@@ -2808,7 +2808,7 @@ export function SupabaseCampaignsView({
                           placeholder="Select send date & time..."
                         />
                         {exactInfo.outsideGlobalWindow && (
-                          <div className="p-2.5 rounded-lg bg-warning/10 border border-warning/35 space-y-2">
+                          <div className="p-2.5 rounded-lg bg-warning/10 border border-transparent space-y-2">
                             <div className="flex items-start gap-2 text-[11px] text-warning">
                               <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0 mt-0.5" />
                               <span>
@@ -3045,7 +3045,7 @@ export function SupabaseCampaignsView({
                                 <span
                                   className={`px-2 py-0.5 rounded-full text-[10px] font-medium border tabular-nums ${
                                     currentCampaign.insert_unsubscribe_header !== false
-                                      ? 'bg-success/10 border-success/25 text-success'
+                                      ? 'bg-success/10 border-transparent text-success'
                                       : 'bg-tint/[0.04] border-line text-fg-3'
                                   }`}
                                 >
@@ -3170,7 +3170,7 @@ export function SupabaseCampaignsView({
                       type="button"
                       className={`px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                         activeLeadFilterCount > 0
-                          ? 'bg-brand/15 border-brand/40 text-brand'
+                          ? 'bg-brand/15 border-transparent text-brand'
                           : 'bg-canvas border-line hover:border-tint/[0.16] text-fg-2'
                       }`}
                     >
@@ -3584,14 +3584,14 @@ export function SupabaseCampaignsView({
                         <button
                           type="button"
                           onClick={handleBulkBlocklistLeads}
-                          className="px-2.5 py-1 rounded bg-warning/10 border border-warning/30 hover:bg-warning/20 text-xs text-warning"
+                          className="px-2.5 py-1 rounded bg-warning/10 border border-transparent hover:bg-warning/20 text-xs text-warning"
                         >
                           Add to Blocklist
                         </button>
                         <button
                           type="button"
                           onClick={handleBulkDeleteLeads}
-                          className="px-2.5 py-1 rounded bg-danger/10 border border-danger/30 hover:bg-danger/20 text-xs text-danger"
+                          className="px-2.5 py-1 rounded bg-danger/10 border border-transparent hover:bg-danger/20 text-xs text-danger"
                         >
                           Delete Selected
                         </button>
@@ -3683,7 +3683,7 @@ export function SupabaseCampaignsView({
                                       : ''
                                   }`}
                                 >
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border bg-warning/10 border-warning/30 text-warning cursor-help">
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border bg-warning/10 border-transparent text-warning cursor-help">
                                     Unsubscribed
                                   </span>
                                 </ScalePodsTooltip>
@@ -3691,15 +3691,15 @@ export function SupabaseCampaignsView({
                                 <span
                                   className={`px-2 py-0.5 rounded text-[11px] font-medium r border ${
                                     lead.status === 'sent'
-                                      ? 'bg-success/10 border-success/30 text-success'
+                                      ? 'bg-success/10 border-transparent text-success'
                                       : lead.status === 'queued'
-                                      ? 'bg-warning/10 border-warning/30 text-warning'
+                                      ? 'bg-warning/10 border-transparent text-warning'
                                       : lead.status === 'replied'
-                                      ? 'bg-brand/10 border-brand/30 text-brand'
+                                      ? 'bg-brand/10 border-transparent text-brand'
                                       : lead.status === 'bounced'
-                                      ? 'bg-danger/10 border-danger/30 text-danger'
+                                      ? 'bg-danger/10 border-transparent text-danger'
                                       : lead.status === 'failed'
-                                      ? 'bg-danger/10 border-danger/30 text-danger'
+                                      ? 'bg-danger/10 border-transparent text-danger'
                                       : 'bg-surface border-tint/[0.16] text-fg-3'
                                   }`}
                                 >
@@ -3711,11 +3711,11 @@ export function SupabaseCampaignsView({
                             {/* ESP */}
                             <td className="py-3 px-4">
                               {lead.esp_type === 'google' ? (
-                                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-brand/10 text-brand border border-brand/20">
+                                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-brand/10 text-brand border border-transparent">
                                   Google
                                 </span>
                               ) : lead.esp_type === 'microsoft' ? (
-                                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-brand/10 text-brand border border-brand/20">
+                                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-brand/10 text-brand border border-transparent">
                                   Microsoft
                                 </span>
                               ) : lead.esp_type === 'other' ? (
@@ -3732,13 +3732,13 @@ export function SupabaseCampaignsView({
                               <span
                                 className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-medium capitalize ${
                                   lead.verification_status === 'safe' || lead.verification_status === 'valid'
-                                    ? 'bg-success/15 text-success border-success/30'
+                                    ? 'bg-success/15 text-success border-transparent'
                                     : ['invalid', 'spamtrap', 'disabled'].includes(String(lead.verification_status))
-                                    ? 'bg-danger/15 text-danger border-danger/30'
+                                    ? 'bg-danger/15 text-danger border-transparent'
                                     : ['catch_all', 'disposable', 'inbox_full'].includes(String(lead.verification_status))
-                                    ? 'bg-warning/15 text-warning border-warning/30'
+                                    ? 'bg-warning/15 text-warning border-transparent'
                                     : ['role_account', 'pending'].includes(String(lead.verification_status))
-                                    ? 'bg-brand/15 text-brand border-brand/30'
+                                    ? 'bg-brand/15 text-brand border-transparent'
                                     : 'bg-surface-3 text-fg-3 border-tint/[0.08]'
                                 }`}
                               >
@@ -4048,13 +4048,13 @@ export function SupabaseCampaignsView({
                           <span
                             className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase ${
                               sub.status === 'active'
-                                ? 'bg-success/10 text-success border border-success/30'
+                                ? 'bg-success/10 text-success border border-transparent'
                                 : 'bg-surface-3 text-fg-3 border border-tint/[0.16]'
                             }`}
                           >
                             {sub.status}
                           </span>
-                          <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-brand/10 text-brand border border-brand/20">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-brand/10 text-brand border border-transparent">
                             {sub.trigger_type}
                           </span>
                         </div>
@@ -4137,7 +4137,7 @@ export function SupabaseCampaignsView({
                       Accounts To Use
                     </span>
                   </div>
-                  <span className="text-[11px] font-mono text-brand px-2.5 py-0.5 rounded-md bg-brand/10 border border-brand/20 whitespace-nowrap shrink-0 tabular-nums">
+                  <span className="text-[11px] font-mono text-brand px-2.5 py-0.5 rounded-md bg-brand/10 border border-transparent whitespace-nowrap shrink-0 tabular-nums">
                     {selectedAccountCount} selected · ~{totalDailyCap}/day
                   </span>
                 </summary>
@@ -4206,7 +4206,7 @@ export function SupabaseCampaignsView({
                                         'Mailbox authentication expired or revoked. Reconnect under Email Accounts.'
                                       }
                                     >
-                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-warning/10 border border-warning/30 text-warning">
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-warning/10 border border-transparent text-warning">
                                         Needs Reconnect
                                       </span>
                                     </ScalePodsTooltip>
@@ -4216,7 +4216,7 @@ export function SupabaseCampaignsView({
                                     !account.is_active &&
                                     account.pause_reason && (
                                       <ScalePodsTooltip content={account.pause_reason}>
-                                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-danger/10 border border-danger/30 text-danger">
+                                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-danger/10 border border-transparent text-danger">
                                           Auto-Paused
                                         </span>
                                       </ScalePodsTooltip>
@@ -4548,7 +4548,7 @@ export function SupabaseCampaignsView({
                     return (
                       <div className="space-y-2.5 pt-1">
                         {!settingsCheck.valid && (
-                          <div className="p-2.5 rounded-lg bg-danger/10 border border-danger/40 text-xs text-danger flex items-start gap-2">
+                          <div className="p-2.5 rounded-lg bg-danger/10 border border-transparent text-xs text-danger flex items-start gap-2">
                             <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                             <span>{settingsCheck.error}</span>
                           </div>
@@ -4557,7 +4557,7 @@ export function SupabaseCampaignsView({
                         {settingsCheck.complianceWarnings.map((warn, i) => (
                           <div
                             key={i}
-                            className="p-2.5 rounded-lg bg-warning/10 border border-warning/35 text-xs text-warning flex items-start gap-2"
+                            className="p-2.5 rounded-lg bg-warning/10 border border-transparent text-xs text-warning flex items-start gap-2"
                           >
                             <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
                             <span>{warn}</span>
@@ -4606,7 +4606,7 @@ export function SupabaseCampaignsView({
                     <span className="text-xs font-medium text-fg r truncate">
                       Auto-Suppression &amp; Reply Rules
                     </span>
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-success/10 border border-success/25 text-success hidden sm:inline">
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-success/10 border border-transparent text-success hidden sm:inline">
                       AI sorted
                     </span>
                   </div>
@@ -4780,7 +4780,7 @@ export function SupabaseCampaignsView({
                         >
                           Include RFC 8058 one-click unsubscribe header
                         </label>
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-brand/15 text-brand border border-brand/25">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-brand/15 text-brand border border-transparent">
                           Recommended
                         </span>
                       </div>
@@ -4816,7 +4816,7 @@ export function SupabaseCampaignsView({
                         >
                           Append fallback unsubscribe link when body has none
                         </label>
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-brand/15 text-brand border border-brand/25">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-brand/15 text-brand border border-transparent">
                           Recommended
                         </span>
                       </div>
@@ -4846,14 +4846,14 @@ export function SupabaseCampaignsView({
 
                 {currentCampaign.insert_unsubscribe_header === false &&
                 currentCampaign.append_unsubscribe_footer === false ? (
-                  <div className="flex items-start gap-2.5 p-3 rounded-lg border border-warning/35 bg-warning/10 text-[11px] text-warning leading-relaxed">
+                  <div className="flex items-start gap-2.5 p-3 rounded-lg border border-transparent bg-warning/10 text-[11px] text-warning leading-relaxed">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>
                       Both one-click header and fallback footer are OFF. Make sure every sequence step includes an inline {'{{unsubscribe_url}}'} link, or bulk sends risk spam complaints and provider blocks.
                     </span>
                   </div>
                 ) : currentCampaign.insert_unsubscribe_header === false ? (
-                  <div className="flex items-start gap-2.5 p-3 rounded-lg border border-warning/30 bg-warning/10 text-[11px] text-warning leading-relaxed">
+                  <div className="flex items-start gap-2.5 p-3 rounded-lg border border-transparent bg-warning/10 text-[11px] text-warning leading-relaxed">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>
                       RFC 8058 one-click unsubscribe header is OFF. Major inbox providers require this header for bulk outreach; disabling it may reduce deliverability.
@@ -5621,9 +5621,9 @@ export function SupabaseCampaignsView({
                                         <span
                                           className={`px-1.5 py-0.5 rounded text-[10px] font-mono uppercase ${
                                             ev.bounce_type === 'hard'
-                                              ? 'bg-danger/10 text-danger border border-danger/30'
+                                              ? 'bg-danger/10 text-danger border border-transparent'
                                               : ev.bounce_type === 'soft'
-                                              ? 'bg-warning/10 text-warning border border-warning/30'
+                                              ? 'bg-warning/10 text-warning border border-transparent'
                                               : 'bg-surface-3 text-fg-2 border border-line'
                                           }`}
                                         >
@@ -5790,7 +5790,7 @@ export function SupabaseCampaignsView({
                     <span
                       className={`ml-auto px-2 py-0.5 rounded-full text-[10px] font-medium border shrink-0 tabular-nums ${
                         currentCampaign.insert_unsubscribe_header !== false
-                          ? 'bg-success/10 border-success/25 text-success'
+                          ? 'bg-success/10 border-transparent text-success'
                           : 'bg-tint/[0.04] border-line text-fg-3'
                       }`}
                     >
@@ -6193,13 +6193,13 @@ export function SupabaseCampaignsView({
             className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Create Campaign</span>
+            <span>Create campaign</span>
           </button>
         </div>
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3 rounded-xl bg-surface border border-line">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto min-w-0">
           <div className="relative w-full sm:w-64">
             <Search className="w-3.5 h-3.5 text-fg-3 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -6208,7 +6208,7 @@ export function SupabaseCampaignsView({
               placeholder="Search campaigns..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-canvas border border-line rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-brand"
+              className="w-full bg-surface border border-line rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-brand"
             />
           </div>
 
@@ -6219,8 +6219,8 @@ export function SupabaseCampaignsView({
                 type="button"
                 className={`px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                   statusFilter !== 'all'
-                    ? 'bg-brand/15 border-brand/40 text-brand'
-                    : 'bg-canvas border-line hover:border-tint/[0.16] text-fg-2'
+                    ? 'bg-brand/15 border-transparent text-brand'
+                    : 'bg-surface border-line hover:border-tint/[0.16] text-fg-2'
                 }`}
               >
                 <ListFilter className="w-3.5 h-3.5" />
@@ -6269,7 +6269,7 @@ export function SupabaseCampaignsView({
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="px-3 py-1.5 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] text-xs font-medium text-fg-2 inline-flex items-center gap-1.5 transition-colors"
+                className="px-3 py-1.5 rounded-lg bg-surface border border-line hover:border-tint/[0.16] text-xs font-medium text-fg-2 inline-flex items-center gap-1.5 transition-colors"
               >
                 <ArrowUpDown className="w-3.5 h-3.5 text-fg-3" />
                 <span>
@@ -6280,8 +6280,8 @@ export function SupabaseCampaignsView({
                     : campaignSort === 'name_asc'
                     ? 'Name A → Z'
                     : campaignSort === 'highest_sent'
-                    ? 'Highest Sent'
-                    : 'Highest Reply Rate'}
+                    ? 'Most sent'
+                    : 'Most replies'}
                 </span>
                 <ChevronDown className="w-3 h-3 text-fg-3" />
               </button>
@@ -6291,8 +6291,8 @@ export function SupabaseCampaignsView({
                 { value: 'newest', label: 'Newest first' },
                 { value: 'oldest', label: 'Oldest first' },
                 { value: 'name_asc', label: 'Name (A → Z)' },
-                { value: 'highest_sent', label: 'Highest Sent' },
-                { value: 'highest_reply', label: 'Highest Reply Rate' },
+                { value: 'highest_sent', label: 'Most sent' },
+                { value: 'highest_reply', label: 'Most replies' },
               ].map((opt) => {
                 const active = campaignSort === opt.value;
                 return (
@@ -6354,8 +6354,8 @@ export function SupabaseCampaignsView({
             <h3 className="text-sm font-medium text-fg">No campaigns found</h3>
             <p className="text-xs text-fg-3 max-w-sm mx-auto">
               {searchQuery || statusFilter !== 'all'
-                ? 'No campaigns match your active filter criteria.'
-                : 'Get started by creating your first automated outreach campaign.'}
+                ? 'Nothing matches your search or filter.'
+                : 'Create your first campaign to start sending.'}
             </p>
             {!searchQuery && statusFilter === 'all' && (
               <button
@@ -6363,7 +6363,7 @@ export function SupabaseCampaignsView({
                 className="mt-2 px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Create Campaign</span>
+                <span>Create campaign</span>
               </button>
             )}
           </div>
@@ -6372,34 +6372,34 @@ export function SupabaseCampaignsView({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-line bg-surface">
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Name
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Status
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3 min-w-[140px]">
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap min-w-[140px]">
                     Progress
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3 text-right">
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
                     Sent
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3 text-right">
-                    Open Rate
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
+                    Opened
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3 text-right">
-                    Click Rate
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
+                    Clicked
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3 text-right">
-                    Reply Rate
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
+                    Replied
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3 text-right">
-                    Opportunities
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
+                    In pipeline
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Inboxes
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3 text-right">
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
                     Actions
                   </th>
                 </tr>
@@ -6419,25 +6419,13 @@ export function SupabaseCampaignsView({
                       <div className="font-medium text-xs text-fg group-hover:text-brand transition-colors truncate">
                         {camp.name}
                       </div>
-                      <div className="text-[11px] text-fg-3 font-mono mt-0.5 truncate">
-                        {camp.steps_count || 1} touches · {new Date(camp.created_at).toLocaleDateString()}
+                      <div className="text-[11px] text-fg-3 mt-0.5 truncate">
+                        {camp.steps_count || 1} email step{(camp.steps_count || 1) === 1 ? '' : 's'} · {new Date(camp.created_at).toLocaleDateString()}
                       </div>
                     </td>
 
                     <td className="py-3.5 px-4">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium r border ${
-                          camp.pause_reason
-                            ? 'bg-danger/10 border-danger/30 text-danger'
-                            : camp.status === 'active'
-                            ? 'bg-success/10 border-success/30 text-success'
-                            : camp.status === 'paused'
-                            ? 'bg-warning/10 border-warning/30 text-warning'
-                            : camp.status === 'completed'
-                            ? 'bg-brand/10 border-brand/30 text-brand'
-                            : 'bg-surface border-tint/[0.16] text-fg-3'
-                        }`}
-                      >
+                      <span className="inline-flex items-center gap-1.5 text-xs text-fg-2">
                         <ScalePodsStatusBeacon
                           active={camp.status === 'active' && !camp.pause_reason}
                           color={
@@ -6452,79 +6440,75 @@ export function SupabaseCampaignsView({
                               : 'zinc'
                           }
                         />
-                        <span>{camp.pause_reason ? 'error' : camp.status}</span>
+                        <span className={`capitalize ${camp.pause_reason ? 'text-danger' : ''}`} title={camp.pause_reason || undefined}>{camp.pause_reason ? 'Stopped' : camp.status}</span>
                       </span>
                     </td>
 
                     <td className="py-3.5 px-4 min-w-[140px]">
                       <div className="flex items-center gap-2 tabular-nums">
-                        <span className="text-xs font-mono text-fg w-9 shrink-0">
+                        <span className="text-xs text-fg w-9 shrink-0">
                           {pct}%
                         </span>
                         <div className="flex-1 h-1.5 rounded-full bg-surface-3 overflow-hidden min-w-[64px]">
                           <div
                             className={`h-full rounded-full transition-all duration-500 ${
-                              pct >= 100 ? 'bg-emerald-500' : 'bg-brand'
+                              pct >= 100 ? 'bg-success' : 'bg-brand'
                             }`}
                             style={{ width: `${pct}%` }}
                           />
                         </div>
                       </div>
-                      <div className="text-[10px] text-fg-3 font-mono mt-0.5 tabular-nums">
+                      <div className="text-[11px] text-fg-3 mt-0.5 tabular-nums">
                         {completedLeads} / {totalLeads} leads
                       </div>
                     </td>
 
-                    <td className="py-3.5 px-4 text-right tabular-nums text-xs font-mono text-fg">
+                    <td className="py-3.5 px-4 text-right tabular-nums text-xs text-fg">
                       {(camp.sent_count || 0).toLocaleString()}
                     </td>
 
-                    <td className="py-3.5 px-4 text-right tabular-nums text-xs font-mono text-fg-2">
-                      {camp.sent_count ? `${(camp.open_rate || 0).toFixed(1)}%` : '0.0%'}
-                    </td>
+                    {[camp.open_rate, camp.click_rate, camp.reply_rate].map((rate, i) => (
+                      <td key={i} className="py-3.5 px-4 text-right tabular-nums text-xs text-fg-2">
+                        {camp.sent_count ? `${(rate || 0).toFixed(1)}%` : '—'}
+                      </td>
+                    ))}
 
-                    <td className="py-3.5 px-4 text-right tabular-nums text-xs font-mono text-fg-2">
-                      {camp.sent_count ? `${(camp.click_rate || 0).toFixed(1)}%` : '0.0%'}
-                    </td>
-
-                    <td className="py-3.5 px-4 text-right tabular-nums text-xs font-mono text-success">
-                      {camp.sent_count ? `${(camp.reply_rate || 0).toFixed(1)}%` : '0.0%'}
-                    </td>
-
-                    <td className="py-3.5 px-4 text-right tabular-nums text-xs font-mono text-warning">
+                    <td className="py-3.5 px-4 text-right tabular-nums text-xs text-fg-2">
                       {camp.opportunities_count || 0}
                     </td>
 
-                    <td className="py-3.5 px-4">
-                      <span className="text-xs font-mono text-brand tabular-nums whitespace-nowrap">
-                        {camp.assigned_inboxes_count || 0} inboxes
-                      </span>
+                    <td className="py-3.5 px-4 whitespace-nowrap text-xs">
+                      {camp.assigned_inboxes_count ? (
+                        <span className="text-fg-2">{camp.assigned_inboxes_count} inbox{camp.assigned_inboxes_count === 1 ? '' : 'es'}</span>
+                      ) : (
+                        <span className="text-warning" title="Open the campaign and pick an inbox to send from.">None picked</span>
+                      )}
                     </td>
 
                     <td className="py-3.5 px-4 text-right">
                       <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
                         <button
                           onClick={(e) => handleToggleStatus(camp, e)}
-                          className="shrink-0 p-1.5 rounded-lg bg-canvas border border-line text-fg-3 hover:text-fg transition-colors"
+                          className="shrink-0 p-1.5 rounded-lg text-fg-3 hover:text-fg hover:bg-tint/[0.07] transition-colors"
                           title={camp.status === 'active' ? 'Pause' : 'Start'}
                         >
                           {camp.status === 'active' ? (
-                            <Pause className="w-3.5 h-3.5 text-warning" />
+                            <Pause className="w-3.5 h-3.5" />
                           ) : (
-                            <Play className="w-3.5 h-3.5 text-success fill-success" />
+                            <Play className="w-3.5 h-3.5" />
                           )}
                         </button>
 
                         <button
                           onClick={() => setSelectedCampaignId(camp.id)}
-                          className="px-2.5 py-1 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] text-xs text-fg-3 hover:text-fg transition-colors"
+                          className="px-2 py-1 rounded-lg text-xs text-fg-2 hover:text-fg hover:bg-tint/[0.07] transition-colors"
                         >
                           Edit
                         </button>
 
                         <button
                           onClick={(e) => handleDeleteCampaign(camp.id, camp.name, e)}
-                          className="shrink-0 p-1.5 rounded-lg bg-canvas border border-line text-fg-3 hover:text-danger transition-colors"
+                          className="shrink-0 p-1.5 rounded-lg text-fg-3 hover:text-danger hover:bg-tint/[0.07] transition-colors"
                           title="Delete campaign"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -6547,8 +6531,8 @@ export function SupabaseCampaignsView({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim">
           <div className="bg-surface border border-line rounded-xl w-full max-w-md p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-line">
-              <h3 className="text-xs font-medium text-fg r">
-                Create New Outreach Campaign
+              <h3 className="text-sm font-semibold text-fg">
+                New campaign
               </h3>
               <button
                 onClick={() => setIsCreateModalOpen(false)}
@@ -6561,12 +6545,12 @@ export function SupabaseCampaignsView({
             <form onSubmit={handleCreateCampaign} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-fg-3 mb-1.5">
-                  Campaign Name
+                  Name
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Q4 SaaS Founders Outreach"
+                  placeholder="For example: Founders, January"
                   value={newCampaignName}
                   onChange={(e) => setNewCampaignName(e.target.value)}
                   className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand"
@@ -6575,15 +6559,15 @@ export function SupabaseCampaignsView({
 
               <div>
                 <label className="block text-xs font-medium text-fg-3 mb-1.5">
-                  Primary Delivery Timezone
+                  Time zone
                 </label>
                 <TimezonePicker
                   value={newCampaignTimezone}
                   onValueChange={(val) => setNewCampaignTimezone(val)}
-                  ariaLabel="Primary Delivery Timezone"
+                  ariaLabel="Time zone"
                 />
                 <p className="text-[11px] text-fg-3 mt-1.5">
-                  Defaults to Mon–Fri, 09:00 AM – 05:00 PM in the selected timezone. Starts from your Default Timezone in Settings.
+                  Sends Monday to Friday, 9 AM to 5 PM in this time zone. You can change that next.
                 </p>
               </div>
 
@@ -6619,7 +6603,7 @@ export function SupabaseCampaignsView({
                   className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
                 >
                   {isCreatingCampaign && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Create & Configure</span>
+                  <span>Create</span>
                 </button>
               </div>
             </form>
