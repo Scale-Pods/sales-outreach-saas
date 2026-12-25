@@ -2,12 +2,13 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pollWhileVisible } from "@/lib/platform/poll-while-visible";
-import { ArrowLeft, Check, CheckCheck, RefreshCw, Search, Send, Sparkles, Wand2 } from "lucide-react";
+import { ArrowLeft, Check, CheckCheck, RefreshCw, Search, Send, Wand2 } from "lucide-react";
 import { Button, Callout, Field, Input, Modal, Page, PageHeader, Select, Textarea, cx, toast } from "@/components/saas/ui";
 import { rowSlots, type RawMetaComponent } from "@/lib/whatsapp/meta-template";
 import { fillVariables } from "@/lib/whatsapp/template-rules";
 import { composerState } from "@/lib/whatsapp/chat";
 import { AttachButton, ChatBar, FileView, NoteBubble, SavedReplies, inboxAction, type ChatFile, type ChatNote, type Inbox, type OptInInfo } from "@/components/whatsapp/chat-extras";
+import { AiMark } from '@/components/platform/ai-mark';
 
 /**
  * WhatsApp chats, laid out like a messaging app: the list on the left, the open chat on the right.
@@ -766,7 +767,7 @@ function TextComposer({ contact, inbox, firstName, takesOver, openUntil, remaini
                         <span className="hidden sm:inline">Polish</span>
                     </Button>
                 )}
-                <Button variant="secondary" icon={Sparkles} loading={busy === "ai"} disabled={!!busy} onClick={draft} title="Let the AI write a reply you can change">
+                <Button variant="secondary" icon={AiMark} loading={busy === "ai"} disabled={!!busy} onClick={draft} title="Let the AI write a reply you can change">
                     <span className="hidden sm:inline">Write with AI</span>
                 </Button>
                 <Button variant="primary" icon={Send} loading={busy === "send"} disabled={!!busy || (!text.trim() && !file)} onClick={send}>

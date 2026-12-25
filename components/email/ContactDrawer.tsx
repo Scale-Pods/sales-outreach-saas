@@ -25,7 +25,6 @@ import {
   Loader2,
   RefreshCw,
   AlertCircle,
-  Sparkles,
   User,
   DollarSign,
 } from 'lucide-react';
@@ -42,6 +41,7 @@ import {
 } from '@/components/ui/select';
 import { MAX } from '@/lib/validation/limits';
 import { DateField } from '@/components/whatsapp/date-field';
+import { AiMark } from '@/components/platform/ai-mark';
 
 const CONTACT_TIMEZONE_OPTIONS: string[] = getAllTimezoneOptions().map((o) => o.value);
 
@@ -1011,7 +1011,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 <div className="rounded-xl bg-brand/10 border border-transparent p-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-0.5 min-w-0">
                     <p className="text-xs font-semibold text-brand inline-flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-brand" />
+                      <AiMark className="w-3.5 h-3.5 text-brand" />
                       Sales CRM Pipeline (Deals &amp; Tasks)
                     </p>
                     <p className="text-[11px] text-fg-2">

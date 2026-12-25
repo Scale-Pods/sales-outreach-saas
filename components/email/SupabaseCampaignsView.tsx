@@ -43,7 +43,6 @@ import {
   Sliders,
   ChevronRight,
   Eye,
-  Sparkles,
   Info,
   Check,
   AlertTriangle,
@@ -141,6 +140,7 @@ import {
 import { MAX } from '@/lib/validation/limits';
 import { FieldSelect } from '@/components/email/ui/FieldSelect';
 import { DateField } from '@/components/whatsapp/date-field';
+import { AiMark } from '@/components/platform/ai-mark';
 
 /**
  * Controlled integer input that strips leading zeros cleanly when typing (e.g. 0 -> 15, never 015).
@@ -2686,7 +2686,7 @@ export function SupabaseCampaignsView({
                         {isCheckingCopy ? (
                           <ScalePodsMicroLoader variant="pulse" size={13} className="text-brand" />
                         ) : (
-                          <Sparkles className="w-3.5 h-3.5 text-brand" />
+                          <AiMark className="w-3.5 h-3.5 text-brand" />
                         )}
                         <span>{isCheckingCopy ? 'Checking...' : 'Check copy'}</span>
                       </button>
@@ -4273,7 +4273,7 @@ export function SupabaseCampaignsView({
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-xs font-semibold text-fg">{sub.name}</span>
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase ${
+                            className={`px-2 py-0.5 rounded text-[11px] font-medium capitalize ${
                               sub.status === 'active'
                                 ? 'bg-success/10 text-success border border-transparent'
                                 : 'bg-surface-3 text-fg-3 border border-tint/[0.16]'
@@ -4417,7 +4417,7 @@ export function SupabaseCampaignsView({
                                   <span className="text-xs font-medium text-fg font-mono truncate max-w-full">
                                     {account.email}
                                   </span>
-                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-surface-2 border border-line text-fg-3 whitespace-nowrap shrink-0">
+                                  <span className="px-1.5 py-0.5 rounded text-[11px] font-medium capitalize bg-surface-2 border border-line text-fg-3 whitespace-nowrap shrink-0">
                                     {account.provider}
                                   </span>
                                   {account.display_name && (
@@ -5871,7 +5871,7 @@ export function SupabaseCampaignsView({
                                       <td className="p-2.5 font-mono text-fg-2 tabular-nums">S{ev.step_order || 1}</td>
                                       <td className="p-2.5 whitespace-nowrap">
                                         <span
-                                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono uppercase ${
+                                          className={`px-1.5 py-0.5 rounded text-[11px] font-medium capitalize ${
                                             ev.bounce_type === 'hard'
                                               ? 'bg-danger/10 text-danger border border-transparent'
                                               : ev.bounce_type === 'soft'

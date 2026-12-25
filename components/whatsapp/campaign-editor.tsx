@@ -423,7 +423,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                 const names = rowSlots(t);
                 const first = leads.find((l) => leadOutcome(s.params, l).sends) ?? leads[0];
                 const cells = first ? leadOutcome(s.params, first).cells : [];
-                const text = fillVariables(String(t?.body_text ?? ""), names.filter((n) => n.kind === "body").map((_, k) => cells[k]?.value || (cells[k]?.state === "ai" ? "✦ AI line" : undefined)));
+                const text = fillVariables(String(t?.body_text ?? ""), names.filter((n) => n.kind === "body").map((_, k) => cells[k]?.value || (cells[k]?.state === "ai" ? "AI line" : undefined)));
                 return { sends: coverages[i].sends, skips: coverages[i].skipped, total: leads.length, text: text.replace(/[*_~]/g, "").replace(/\s+/g, " ").trim(), problem: problemOf(s) ?? timingProblem(i) };
             }),
         [d.steps, leads, find, coverages, problemOf, timingProblem],

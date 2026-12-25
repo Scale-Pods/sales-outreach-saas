@@ -111,7 +111,6 @@ import {
   Zap,
   Ban,
   Webhook as WebhookIcon,
-  Sparkles,
   LogOut,
   Building2,
   User,
@@ -132,6 +131,7 @@ import {
   Search,
   LifeBuoy,
 } from 'lucide-react';
+import { AiMark } from '@/components/platform/ai-mark';
 
 type TabView =
   | 'fleet'
@@ -709,7 +709,7 @@ function DashboardContent() {
     { id: 'crm' as TabView, label: 'Sales CRM', icon: Briefcase, badge: null },
     { id: 'reports' as TabView, label: 'Reports', icon: BarChart3, badge: null },
     { id: 'agents' as TabView, label: 'AI Agents', icon: Bot, badge: null },
-    { id: 'ai-settings' as TabView, label: 'AI Copilot', icon: Sparkles, badge: null },
+    { id: 'ai-settings' as TabView, label: 'AI Copilot', icon: AiMark, badge: null },
   ];
 
   const getSectionTitle = () => {

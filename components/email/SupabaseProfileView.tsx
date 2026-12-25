@@ -439,7 +439,7 @@ export function SupabaseProfileView({
                 <Building2 className="w-4 h-4 text-brand" />
                 <h3 className="text-sm font-semibold text-fg">Workspace &amp; Plan Quotas</h3>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-brand/15 border border-transparent text-[10px] font-mono uppercase text-brand">
+              <span className="px-2 py-0.5 rounded-full bg-brand/15 border border-transparent text-[11px] font-medium capitalize text-brand">
                 {usage?.plan_tier || 'free'} plan
               </span>
             </div>

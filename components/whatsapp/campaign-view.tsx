@@ -315,7 +315,7 @@ export function CampaignViewModal({
                 {/* Delivery Funnel (Item 15) — CSS width transitions, zero heavy charting lib */}
                 <div className="glass-inset rounded-xl p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-fg-3">Delivery funnel</p>
+                        <p className="text-[12.5px] font-semibold text-fg">Delivery funnel</p>
                         {funnel && (
                             <span className="text-[11.5px] tabular-nums text-fg-3">
                                 {funnel.sent} sent
@@ -483,7 +483,7 @@ export function CampaignViewModal({
                                         )}
                                         {s.whatsapp_params?.length > 0 ? (
                                             <div className="space-y-1.5 pt-1">
-                                                <p className="text-[11px] font-semibold uppercase tracking-wider text-fg-3">Variable mapping</p>
+                                                <p className="text-[12.5px] font-semibold text-fg">Variable mapping</p>
                                                 {s.whatsapp_params.map((p, idx) => (
                                                     <div key={idx} className="flex items-start gap-2 text-[12px]">
                                                         <span className="shrink-0 rounded bg-tint/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-fg-3">
@@ -538,7 +538,7 @@ export function CampaignViewModal({
                                 {/* Desktop table */}
                                 <div className="hidden w-full overflow-x-auto rounded-xl border md:block" style={{ borderColor: "var(--line)" }}>
                                     <table className="w-full min-w-[680px] text-left text-[12px]">
-                                        <thead className="border-b text-[10.5px] uppercase tracking-wider text-fg-3" style={{ borderColor: "var(--line)" }}>
+                                        <thead className="border-b text-[11.5px] text-fg-3" style={{ borderColor: "var(--line)" }}>
                                             <tr>
                                                 <th className="px-3 py-2 font-medium">Lead</th>
                                                 <th className="px-3 py-2 font-medium">Phone</th>

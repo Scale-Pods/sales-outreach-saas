@@ -26,7 +26,6 @@ import {
   RefreshCw,
   RotateCcw,
   Scan,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -74,6 +73,7 @@ import {
   type EmailSetupStatus,
 } from '@/lib/email/guide/types';
 import { computeCoachAnchor, type CoachAnchor } from '@/lib/email/guide/anchor';
+import { AiMark } from '@/components/platform/ai-mark';
 
 interface EmailGuideContextValue {
   guideState: EmailGuideState | null;
@@ -802,7 +802,7 @@ export function EmailSetupGuide() {
         >
           <DialogHeader>
             <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-brand/20 border border-transparent text-brand">
-              <Sparkles className="w-5 h-5" />
+              <AiMark className="w-5 h-5" />
             </div>
             <DialogTitle className="text-lg font-semibold text-fg tracking-tight">
               Welcome to ScalePods Email
@@ -1319,7 +1319,7 @@ export function EmailSetupGuide() {
                     onClick={handleAskAi}
                     className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg bg-tint/[0.04] hover:bg-tint/[0.08] border border-tint/[0.08] text-[11px] font-medium text-fg transition-colors"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-success" />
+                    <AiMark className="w-3.5 h-3.5 text-success" />
                     Ask ScalePods AI
                   </button>
                 </div>

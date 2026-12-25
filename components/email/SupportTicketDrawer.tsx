@@ -403,7 +403,7 @@ export function SupportTicketDrawer({
                     <span className="text-xs font-semibold text-fg truncate">
                       #{t.ticket_number} · {t.subject}
                     </span>
-                    <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-surface-2 border border-tint/[0.08] text-fg-2 shrink-0">
+                    <span className="text-[11px] font-medium capitalize px-2 py-0.5 rounded bg-surface-2 border border-tint/[0.08] text-fg-2 shrink-0">
                       {t.status}
                     </span>
                   </div>

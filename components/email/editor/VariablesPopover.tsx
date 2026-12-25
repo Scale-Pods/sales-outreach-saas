@@ -227,7 +227,7 @@ export function VariablesPopover({
         {/* Recently used */}
         {!query.trim() && visibleRecentEntries.length > 0 && (
           <div className="space-y-1">
-            <div className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider text-fg-3">
+            <div className="flex items-center gap-1 text-[11px] font-medium text-fg-3">
               <Clock className="w-3 h-3" />
               <span>Recently used</span>
             </div>
@@ -253,7 +253,7 @@ export function VariablesPopover({
           ) : (
             groupedSections.map((sec) => (
               <div key={sec.group} className="space-y-1">
-                <div className="text-[10px] font-medium uppercase tracking-wider text-fg-3 px-1">
+                <div className="text-[11px] font-medium text-fg-3 px-1">
                   {sec.label}
                 </div>
                 <div className="space-y-0.5">

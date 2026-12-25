@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Eye, Sparkles, TriangleAlert } from "lucide-react";
+import { Eye, TriangleAlert } from "lucide-react";
 import { Button, Input, Select, Textarea, toast } from "@/components/saas/ui";
 import { LEAD_FIELDS, aiParam, encodeParamWithEmpty, layoutHints, parseParamWithEmpty, type EmptyBehavior } from "@/lib/whatsapp/variables";
 import { WaPreview } from "@/components/whatsapp/wa-preview";
 import { buildPreviewFromTemplate, parseTemplateComponents, type RawMetaComponent } from "@/lib/whatsapp/template-components";
+import { AiMark } from '@/components/platform/ai-mark';
 
 /**
  * What fills one {{n}} in a campaign step: a lead field, a column from the lead upload, fixed text,
@@ -107,7 +108,7 @@ export function VariablePicker({ index, value, onChange, fields }: { index: numb
                         <div>
                             <Textarea rows={2} value={inner} maxLength={500} placeholder={AI_EXAMPLES[index % AI_EXAMPLES.length]} onChange={(e) => onChange(baseOf(aiParam(e.target.value)))} />
                             <p className="sp-hint flex items-center gap-1">
-                                <Sparkles size={12} /> Written for each lead from their data and your WhatsApp knowledge base. One line, up to 250 characters.
+                                <AiMark size={12} /> Written for each lead from their data and your WhatsApp knowledge base. One line, up to 250 characters.
                             </p>
                         </div>
                     )}

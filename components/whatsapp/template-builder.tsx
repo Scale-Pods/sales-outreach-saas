@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bell, Bold, Check, CircleDot, Code, Eye, Italic, KeyRound, Megaphone, Send, Strikethrough, Sparkles } from "lucide-react";
+import { Bell, Bold, Check, CircleDot, Code, Eye, Italic, KeyRound, Megaphone, Send, Strikethrough } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button, Callout, Card, Checkbox, Input, Select, Toggle, cx, toast } from "@/components/saas/ui";
 import { WaPreview, type WaPreviewProps } from "@/components/whatsapp/wa-preview";
@@ -41,6 +41,7 @@ import {
     type TemplateKind,
     type VariableType,
 } from "@/lib/whatsapp/template-rules";
+import { AiMark } from '@/components/platform/ai-mark';
 
 /**
  * The template editor, laid out like Meta's in WhatsApp Manager: set up (category and type), edit
@@ -280,7 +281,7 @@ function CopyCheck({ draft }: { draft: TemplateDraft }) {
     };
     return (
         <div className="mt-3 space-y-2">
-            <Button size="sm" variant="secondary" icon={Sparkles} loading={busy} disabled={busy || !draft.body.trim()} onClick={check}>
+            <Button size="sm" variant="secondary" icon={AiMark} loading={busy} disabled={busy || !draft.body.trim()} onClick={check}>
                 Check my message with AI
             </Button>
             {current && (
