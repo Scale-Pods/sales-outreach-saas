@@ -304,7 +304,6 @@ export async function PATCH(
           { status: 400 }
         );
       }
-      delete updatePayload.notification_routing;
       const retry = await supabase
         .from('campaigns')
         .update(updatePayload)
