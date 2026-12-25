@@ -126,7 +126,7 @@ export function loadOriginal(messageId: string): Promise<OriginalInfo> {
       .then(async (r) => {
         const d = await r.json().catch(() => ({}));
         if (!r.ok || !d.success) throw new Error(d.error || "Couldn't read this email from the mailbox.");
-        return d as OriginalInfo;
+        return { cc: d.cc || [], replyAll: d.replyAll || [], attachments: d.attachments || [] };
       });
     p.catch(() => originalCache.delete(messageId));
     originalCache.set(messageId, p);

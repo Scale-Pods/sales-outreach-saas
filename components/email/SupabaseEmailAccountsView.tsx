@@ -1,5 +1,7 @@
 'use client';
 
+import { MailSearch } from 'lucide-react';
+import { PlacementTestDialog } from '@/components/email/PlacementTestDialog';
 import { computeEffectiveDailyLimit } from '@/lib/email/send-ramp';
 import { isTrackingDomainsEnabled } from '@/lib/email/tracking-flag';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -69,6 +71,7 @@ export function SupabaseEmailAccountsView({
   workspaceRole = 'owner',
 }: SupabaseEmailAccountsViewProps) {
   const canDeleteAccount = workspaceRole === 'owner' || workspaceRole === 'admin';
+  const [isPlacementOpen, setIsPlacementOpen] = useState(false);
   const [accounts, setAccounts] = useState<SupabaseEmailAccount[]>([]);
   const [syncScopeSupported, setSyncScopeSupported] = useState(true);
   const [effectiveRole, setEffectiveRole] = useState<WorkspaceRole>(workspaceRole);
@@ -798,6 +801,15 @@ export function SupabaseEmailAccountsView({
             title="What to do if Google says access is blocked"
           >
             <span>Google Workspace help</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsPlacementOpen(true)}
+            className="px-3 py-2 rounded-lg bg-surface hover:bg-surface-2 border border-line text-fg font-medium text-xs flex items-center gap-1.5 transition-colors shadow-sm"
+            title="See whether your email lands in the inbox or spam"
+          >
+            <MailSearch className="w-3.5 h-3.5" />
+            <span>Placement test</span>
           </button>
           <button
             data-guide="email-connect-inbox"
@@ -2175,6 +2187,8 @@ export function SupabaseEmailAccountsView({
         }}
         onToggleActive={handleToggleActive}
       />
+
+      <PlacementTestDialog open={isPlacementOpen} onClose={() => setIsPlacementOpen(false)} accounts={accounts as any[]} />
 
       <ConfirmDialog
         open={Boolean(confirmState)}
