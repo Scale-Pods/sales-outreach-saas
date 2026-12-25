@@ -74,6 +74,8 @@ export function SupabaseProfileView({
     lifetime_used: number;
     lifetime_purchased?: number;
     monthly_allowance?: number;
+    next_reset_at?: string;
+    renews_with_plan?: boolean;
   } | null>(null);
   const [creditTxns, setCreditTxns] = useState<any[]>([]);
   const [storageOverview, setStorageOverview] = useState<{
@@ -598,7 +600,12 @@ export function SupabaseProfileView({
                   </span>
                 </div>
                 <div className="text-[11px] text-fg-3 tabular-nums">
-                  Used this month: {creditWallet.lifetime_used.toLocaleString()} credits{creditWallet.monthly_allowance ? ` of ${creditWallet.monthly_allowance.toLocaleString()}` : ''} · AI, lead finding and email checks share this balance
+                  Used this billing month: {creditWallet.lifetime_used.toLocaleString()} credits · AI, lead finding and email checks share this balance
+                  {creditWallet.monthly_allowance && creditWallet.next_reset_at
+                    ? creditWallet.renews_with_plan
+                      ? ` · ${creditWallet.monthly_allowance.toLocaleString()} more are added when your plan renews on ${new Date(creditWallet.next_reset_at).toLocaleDateString()}`
+                      : ` · topped up to ${creditWallet.monthly_allowance.toLocaleString()} on ${new Date(creditWallet.next_reset_at).toLocaleDateString()}`
+                    : ''}
                 </div>
                 {creditTxns.length > 0 && (
                   <div className="pt-1.5 border-t border-tint/[0.06] space-y-1">

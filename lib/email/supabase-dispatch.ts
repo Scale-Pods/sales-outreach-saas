@@ -666,9 +666,10 @@ export async function runDispatchPass(
         .select('email_account_id, email_accounts(*)')
         .eq('campaign_id', campaign.id);
 
+      // Only this workspace's own mailboxes, whatever the campaign's rows say.
       const rawAssignedAccounts = (assignedLinks || [])
         .map((l: any) => l.email_accounts)
-        .filter(Boolean);
+        .filter((a: any) => a && a.workspace_id === campaign.workspace_id);
 
       if (rawAssignedAccounts.length === 0) {
         result.details.push({
@@ -808,6 +809,7 @@ export async function runDispatchPass(
           .from('leads')
           .select('*')
           .eq('id', claimedLead.lead_id)
+          .eq('workspace_id', campaign.workspace_id)
           .single();
 
         if (!leadData) {

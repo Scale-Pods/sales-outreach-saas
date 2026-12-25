@@ -22,6 +22,8 @@ import { acquireWorkerLock, releaseWorkerLock, type WorkerLock } from '@/lib/ema
 import { runDueDeliverabilityChecks } from '@/lib/email/deliverability-schedule';
 import { runScheduledLeadCleanup } from '@/lib/email/lead-retention-runner';
 import { runDailyAttentionDigest } from '@/lib/email/admin/attention-digest-runner';
+import { runBillingCycleUpkeep } from '@/lib/email/billing/upkeep';
+import { runSecurityAlerts } from '@/lib/security/alerts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -89,6 +91,7 @@ async function handleCronTick(request: NextRequest) {
   let credentialRekeyResult: any = null;
   let verificationResult: any = null;
   let pruned: any = null;
+  let billingResult: any = null;
   let endHeartbeatWritten = false;
 
   // Evaluate dead-man's switch before updating heartbeat (e.g., when daily Vercel cron runs after Cloudflare died)
@@ -272,6 +275,15 @@ async function handleCronTick(request: NextRequest) {
       }
     }
 
+    // 2e. Credits: top up non-paying workspaces on their monthly date, and catch renewals whose webhook never came
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 8_000) {
+      try {
+        billingResult = await runBillingCycleUpkeep(admin, { deadlineMs: startedAt + softBudgetMs - 5_000 });
+      } catch (bErr: any) {
+        billingResult = { error: bErr?.message || 'billing_upkeep_error' };
+      }
+    }
+
     // 3. Storage pruning at most once per 24 hours (if time budget permits)
     if (!aborted && Date.now() - startedAt < softBudgetMs - 5_000) {
       try {
@@ -311,6 +323,11 @@ async function handleCronTick(request: NextRequest) {
           .then(() => undefined)
           .catch(() => undefined)
       );
+    }
+
+    // 7. Unusual activity (credit spending spikes, forged billing webhooks): e-mails the owner and ScalePods.
+    if (!aborted) {
+      after(() => runSecurityAlerts(admin).then(() => undefined).catch((e) => console.error('[alerts]', e?.message || e)));
     }
 
     const durationMs = Date.now() - startedAt;
@@ -380,6 +397,7 @@ async function handleCronTick(request: NextRequest) {
         webhook_retries: webhookRetryResult,
         credential_rekey: credentialRekeyResult,
         verification: verificationResult,
+        billing: billingResult,
         sync: syncResult,
         pruned,
       },

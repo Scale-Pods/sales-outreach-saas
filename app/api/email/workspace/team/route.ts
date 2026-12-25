@@ -1,5 +1,6 @@
 import { planFor } from '@/lib/platform/plan';
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
+import { alertTeamChange } from '@/lib/security/alerts';
 import { safeApiError } from '@/lib/email/security';
 import crypto from 'crypto';
 import { getSessionUser } from '@/lib/email/supabase/server';
@@ -264,6 +265,9 @@ export async function PATCH(request: NextRequest) {
         metadata: { previous_owner: user.id, new_owner: targetUserId },
       });
 
+      const newOwner = (await resolveWorkspaceUsers([targetUserId])).get(targetUserId)?.email || 'another member';
+      after(() => alertTeamChange(workspace.id, `${user.email} made ${newOwner} the owner of the workspace`, [user.email || '']));
+
       return NextResponse.json({
         success: true,
         transferred_to: targetUserId,
@@ -320,6 +324,11 @@ export async function PATCH(request: NextRequest) {
       request,
       metadata: { previous_role: targetRow.role, new_role: nextRole },
     });
+
+    if (nextRole !== targetRow.role) {
+      const who = (await resolveWorkspaceUsers([targetUserId])).get(targetUserId)?.email || 'a team member';
+      after(() => alertTeamChange(workspace.id, `${user.email} changed the role of ${who} to ${nextRole}`));
+    }
 
     return NextResponse.json({
       success: true,

@@ -13,6 +13,7 @@ import { auth, db, eq } from "@/lib/supabase/admin";
 import { createAdminClient } from "@/lib/email/supabase/admin";
 import { isPlatformAdmin } from "@/lib/admin/server";
 import { billingPeriod } from "./plan-period";
+import { allowanceWindow, type CycleSubscription } from "@/lib/email/billing/cycle";
 import { PLAN_LIMITS, TIER_OF_SLUG, type Tier, type TierLimits } from "./plan-limits";
 
 /** Usage before plan limits started does not count against anyone. */
@@ -71,9 +72,14 @@ async function createdAt(id: string): Promise<string | null> {
     createdCache.set(id, { at: Date.now(), created });
     return created;
 }
-/** The current period of a workspace's allowance (monthly from the account's creation day). */
+/**
+ * The current period of a workspace's allowance: the subscription's billing period for a paying workspace
+ * (it moves on only when a renewal is recorded), otherwise monthly from the account's creation day.
+ */
 export async function periodOf(id: string) {
-    return billingPeriod(await createdAt(id));
+    const subs = await db.get<CycleSubscription[]>(`workspace_subscriptions?workspace_id=${eq(id)}&select=plan_slug,subscription_status,current_period_start,current_period_end`);
+    const w = allowanceWindow(subs[0], await createdAt(id));
+    return { start: w.start, next: w.end };
 }
 /** Start of the period the plan's allowance is counted over. */
 const periodStart = async (id: string, l: TierLimits) => since(l.period === "total" ? PLAN_LIMITS_FROM : (await periodOf(id)).start.toISOString());

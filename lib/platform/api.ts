@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 import { jwtVerify } from "jose";
 import { createHmac } from "crypto";
 import { NextResponse } from "next/server";
-import { SupabaseError, ensureWorkspace, supabaseConfigured } from "@/lib/supabase/admin";
+import { SupabaseError, db, ensureWorkspace, eq, supabaseConfigured } from "@/lib/supabase/admin";
 import { getJwtSecretKey, getJwtSecretString } from '@/lib/auth/jwt-secret';
 
 
@@ -35,6 +35,32 @@ export function workspaceIdFor(email: string) {
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const isDeveloperEmail = (email: string) =>
+    (process.env.PLATFORM_ADMIN_EMAILS || "info@scalepods.co")
+        .split(",")
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean)
+        .includes(email.toLowerCase());
+
+/** Kept for a few seconds so one screen's many calls don't each ask. */
+const memberships = new Map<string, number>();
+const MEMBERSHIP_CACHE_MS = 15_000;
+
+async function belongsTo(userId: string, workspaceId: string): Promise<boolean> {
+    const key = `${userId}:${workspaceId}`;
+    if ((memberships.get(key) ?? 0) > Date.now()) return true;
+    const [members, owned] = await Promise.all([
+        db.get<unknown[]>(`workspace_members?workspace_id=${eq(workspaceId)}&user_id=${eq(userId)}&select=user_id&limit=1`),
+        db.get<unknown[]>(`workspaces?id=${eq(workspaceId)}&owner_id=${eq(userId)}&select=id&limit=1`),
+    ]);
+    const yes = members.length > 0 || owned.length > 0;
+    if (yes) {
+        if (memberships.size > 5000) memberships.clear();
+        memberships.set(key, Date.now() + MEMBERSHIP_CACHE_MS);
+    }
+    return yes;
+}
+
 export type SessionWorkspace = { email: string; userId: string | null; workspaceId: string; real: boolean };
 
 /**
@@ -53,7 +79,12 @@ export async function requireWorkspace(): Promise<SessionWorkspace> {
     const email = String(payload.email || "");
     const userId = typeof payload.userId === "string" && UUID.test(payload.userId) ? payload.userId : null;
     if (typeof payload.workspaceId === "string" && UUID.test(payload.workspaceId)) {
-        return { email, userId, workspaceId: payload.workspaceId, real: true };
+        // The cookie lasts up to 30 days, so check the person still belongs to the workspace it names.
+        // A developer inside a client's workspace ("Enter workspace") is not a member of it.
+        const developer = typeof payload.viewingAs === "string" && isDeveloperEmail(email);
+        if (developer || !userId || !supabaseConfigured() || (await belongsTo(userId, payload.workspaceId))) {
+            return { email, userId, workspaceId: payload.workspaceId, real: true };
+        }
     }
     if (userId && supabaseConfigured()) {
         const ws = await ensureWorkspace(userId, `${email.split("@")[0]}'s workspace`);

@@ -4,6 +4,8 @@ import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { getWorkspaceCreditBalance } from '@/lib/ai/core/credits';
+import { allowanceWindow, type CycleSubscription } from '@/lib/email/billing/cycle';
+import { SUBSCRIPTION_CYCLE_COLUMNS } from '@/lib/email/billing/plan-credits';
 import { creditsPerLead, creditsPerUnit, getCreditMarkup, monthlyCreditsForPlan, CREDITS_PER_USD } from '@/lib/credits/pricing';
 
 export const dynamic = 'force-dynamic';
@@ -56,14 +58,14 @@ export async function GET(request: NextRequest) {
 
     const { data: sub } = await admin
       .from('workspace_subscriptions')
-      .select('plan_slug')
+      .select(SUBSCRIPTION_CYCLE_COLUMNS)
       .eq('workspace_id', workspace.id)
       .maybeSingle();
-    const balance = await getWorkspaceCreditBalance(workspace.id, monthlyCreditsForPlan(sub?.plan_slug || 'free'));
+    const balance = await getWorkspaceCreditBalance(workspace.id, monthlyCreditsForPlan((sub as any)?.plan_slug || 'free'));
 
-    const monthStart = new Date();
-    monthStart.setUTCDate(1);
-    monthStart.setUTCHours(0, 0, 0, 0);
+    // "This month" is the billing period: from the last renewal, or the account's monthly anniversary.
+    const { data: ws } = await admin.from('workspaces').select('created_at').eq('id', workspace.id).maybeSingle();
+    const cycle = allowanceWindow(sub as CycleSubscription | null, (ws as any)?.created_at);
     const [{ data: recent }, { data: monthRows }] = await Promise.all([
       admin
         .from('ai_credit_ledger')
@@ -78,7 +80,7 @@ export async function GET(request: NextRequest) {
         .eq('workspace_id', workspace.id)
         .eq('status', 'settled')
         .lt('credits_delta', 0)
-        .gte('created_at', monthStart.toISOString())
+        .gte('created_at', cycle.start.toISOString())
         .limit(10000),
     ]);
     const usedThisMonth =
@@ -106,7 +108,8 @@ export async function GET(request: NextRequest) {
         monthly_allowance: balance.monthly_allowance,
         used_this_month: usedThisMonth,
         lifetime_used: usedThisMonth,
-        next_reset_at: balance.next_monthly_reset_at,
+        next_reset_at: cycle.end.toISOString(),
+        renews_with_plan: cycle.paid,
       },
       rates: {
         credits_per_usd: CREDITS_PER_USD,

@@ -437,7 +437,8 @@ export async function getActiveWorkspace(
     'My';
   const workspaceName = `${displayName}'s Workspace`;
 
-  const { data: newWs, error: createErr } = await supabase
+  // With the service key: signed-in users can't create workspaces themselves (migration 084).
+  const { data: newWs, error: createErr } = await admin
     .from('workspaces')
     .insert({
       name: workspaceName,
