@@ -22,6 +22,7 @@ import { buildLeadRows, customCount as countCustom, guessMapping, leadsToSave, r
 import { countryOfTimezone, countryOptions, guessCountry } from '@/lib/leads/phone';
 import { formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from '@/lib/email/billing/format';
 import { MAX } from '@/lib/validation/limits';
+import { CreditCoin } from '@/components/platform/credit-coin';
 
 export interface LeadQuotaInfo {
   current_leads: number;
@@ -1161,6 +1162,7 @@ export function LeadImportModal({
                 </div>
                 <div className="flex items-center justify-between pt-1.5 border-t border-tint/[0.06] text-[11px] tabular-nums">
                   <span className="text-fg-2">
+                    <CreditCoin size={14} className="mr-1.5" />
                     {verifyRate.toLocaleString()} credits per lead · Total:{' '}
                     <strong className="text-fg">{cost.toLocaleString()} credits</strong>{' '}
                     <span className="text-fg-3">

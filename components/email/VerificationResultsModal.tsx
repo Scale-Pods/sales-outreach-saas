@@ -17,7 +17,6 @@ import {
   XCircle,
   Trash2,
   Loader2,
-  Coins,
 } from 'lucide-react';
 import {
   ScalePodsCheckDraw,
@@ -25,6 +24,7 @@ import {
   ScalePodsVerificationSweep,
   type VerificationDotStatus,
 } from '@/components/email/ui/animations';
+import { CreditCoin } from '@/components/platform/credit-coin';
 
 export interface VerificationJobRecord {
   id: string;
@@ -172,7 +172,7 @@ export function VerificationResultsModal({
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 text-fg-2">
-                    <Coins className="w-3.5 h-3.5 text-brand" />
+                    <CreditCoin size={14} />
                     Credits used: <strong className="text-fg">{job.credits_deducted}</strong>
                   </span>
                   {job.credits_refunded > 0 && (

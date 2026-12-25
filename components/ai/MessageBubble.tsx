@@ -28,6 +28,7 @@ import type {
   DrawerSourceItem,
   MessageRuntimeMeta,
 } from './types';
+import { CreditCoin } from '@/components/platform/credit-coin';
 
 const DOWN_REASON_CHIPS = [
   'Inaccurate',
@@ -506,6 +507,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                       <div className="flex items-center justify-between">
                         <span>Credits used</span>
                         <span className="font-mono text-fg-2">
+                          <CreditCoin size={12} className="mr-1" />
                           {Number(runtimeMeta.usage.creditsCharged || 0).toFixed(2)} cr
                         </span>
                       </div>

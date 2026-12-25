@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RotateCcw, Send } from "lucide-react";
 import { Button, Field, Input, Select, cx, toast } from "@/components/saas/ui";
 import type { AiConfig } from "@/lib/saas/channels";
+import { CreditCoin } from "@/components/platform/credit-coin";
 
 /**
  * Chat with your own AI before customers do: write as the customer, pick one of your leads if you like,
@@ -108,7 +109,12 @@ export function TestChat({ config }: { config: AiConfig }) {
                             <p>
                                 {l.result.rule ? `Rule “${l.result.rule}”. ` : ""}
                                 {l.result.note}
-                                {l.result.credits > 0 ? ` Used ${credits(l.result.credits)}.` : ""}
+                                {l.result.credits > 0 && (
+                                    <>
+                                        {" "}
+                                        <CreditCoin size={12} /> Used {credits(l.result.credits)}.
+                                    </>
+                                )}
                             </p>
                             {(l.result.sources.length > 0 || l.result.lead) && (
                                 <details>

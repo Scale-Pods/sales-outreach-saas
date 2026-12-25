@@ -55,6 +55,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { MAX } from '@/lib/validation/limits';
+import { CreditCoin } from '@/components/platform/credit-coin';
 
 export function SupabaseLeadsCrmView() {
   const [leads, setLeads] = useState<any[]>([]);
@@ -899,7 +900,7 @@ export function SupabaseLeadsCrmView() {
                   <span>{VERIFY_CREDITS_LABEL} cr per new email · rechecks free</span>
                   {creditBalance !== null && (
                     <span className="font-mono font-semibold text-fg">
-                      · {creditBalance.toFixed(2)} cr
+                      · <CreditCoin size={14} className="mx-0.5" /> {creditBalance.toFixed(2)} cr
                     </span>
                   )}
                 </span>
@@ -1060,6 +1061,7 @@ export function SupabaseLeadsCrmView() {
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-danger/10 border border-transparent px-4 py-2.5 text-xs text-danger tabular-nums"
           >
             <span>
+              <CreditCoin size={14} className="mr-1.5" />
               Insufficient workspace credits: <strong>{creditShortfall.required.toFixed(2)} cr</strong>{' '}
               required, <strong>{creditShortfall.available.toFixed(2)} cr</strong> available.
             </span>

@@ -55,6 +55,7 @@ import type {
   PendingAttachment,
   StreamStepItem,
 } from '@/components/ai/types';
+import { CreditCoin } from '@/components/platform/credit-coin';
 
 interface ScalePodsAiDrawerProps {
   isOpen: boolean;
@@ -1184,7 +1185,7 @@ export function ScalePodsAiDrawer({
                       : 'border-line bg-surface-2 hover:border-line-strong text-fg-2'
                   }`}
                 >
-                  <Zap className="w-3 h-3 text-warning shrink-0" />
+                  <CreditCoin size={14} />
                   <span>{creditSummary.available.toFixed(2)} cr</span>
                 </button>
               )}

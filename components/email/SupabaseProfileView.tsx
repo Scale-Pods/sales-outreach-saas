@@ -25,6 +25,7 @@ import { createClient } from '@/lib/email/supabase/client';
 import { cachedFetchJson } from '@/lib/email/client-cache';
 import { formatQuotaLimit } from '@/lib/email/billing/format';
 import { compressImageForUpload } from '@/lib/email/compress-image';
+import { CreditCoin } from '@/components/platform/credit-coin';
 
 interface SupabaseProfileViewProps {
   onOpenSecurityModal: () => void;
@@ -594,7 +595,7 @@ export function SupabaseProfileView({
             {creditWallet && (
               <div className="p-3 rounded-xl bg-canvas border border-brand/25 space-y-2">
                 <div className="flex items-center justify-between text-xs tabular-nums">
-                  <span className="font-medium text-fg">Credits</span>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-fg"><CreditCoin size={18} />Credits</span>
                   <span className="px-2 py-0.5 rounded-full bg-brand/15 border border-transparent text-brand font-semibold">
                     {creditWallet.balance.toLocaleString()} available
                   </span>
