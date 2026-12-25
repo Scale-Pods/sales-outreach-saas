@@ -279,6 +279,19 @@ export function sanitizeRenderedHtmlUrls(html: string): string {
   });
 }
 
+/**
+ * Lead values come from imports, paid searches and the API, so inside the body they are written as
+ * text: a company name holding a tag can't add a link, a picture or anything else to the email.
+ */
+export function leadAsText<T>(value: T, depth = 0): T {
+  if (typeof value === 'string') {
+    return value.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') as T;
+  }
+  if (!value || typeof value !== 'object' || depth > 2) return value;
+  if (Array.isArray(value)) return value.map((v) => leadAsText(v, depth + 1)) as T;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, leadAsText(v, depth + 1)])) as T;
+}
+
 /** Pictures saved with the storage address go out with the app's own address instead. */
 function withAppImageAddress(html: string): string {
   const storage = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -327,7 +340,7 @@ export function renderSafeEmailTemplate(params: {
   );
 
   const subject = renderEmailTemplate(subjectWithEmptyUnsub, params.lead, params.sender, params.random);
-  let body = renderEmailTemplate(bodyAttrNormalized, params.lead, params.sender, params.random);
+  let body = renderEmailTemplate(bodyAttrNormalized, leadAsText(params.lead), params.sender, params.random);
 
   // Also restore unsub slot AFTER lead vars & Spintax are resolved (lead {{unsubscribe_url}} strings are already gone)
   body = body.split(unsubSlot).join(params.unsubscribeUrl);

@@ -1,4 +1,5 @@
 import { inWorkspaceFolder } from '@/lib/email/storage-paths';
+import { publicMessage } from '@/lib/email/public-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
@@ -336,7 +337,7 @@ export async function POST(request: NextRequest) {
             emit({
               type: 'error',
               code: 'PERSIST_FAILED',
-              message: aErr?.message || 'Failed saving assistant message',
+              message: 'The answer could not be saved. Please try again.',
             });
           } else {
             emit({
@@ -365,7 +366,7 @@ export async function POST(request: NextRequest) {
             emit({
               type: 'error',
               code: err?.code || 'AI_ROUTER_ERROR',
-              message: err?.message || 'ScalePods AI failed',
+              message: publicMessage(err, 'The assistant could not finish. Please try again.'),
             });
           }
         } finally {
@@ -402,7 +403,7 @@ export async function POST(request: NextRequest) {
         {
           success: false,
           code: err.code,
-          error: err.message,
+          error: publicMessage(err, 'The assistant could not finish. Please try again.'),
           used_today: err.usedToday,
           daily_limit: err.dailyLimit,
           reset_at: err.resetAt,

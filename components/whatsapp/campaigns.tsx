@@ -217,7 +217,7 @@ export function WhatsAppCampaigns() {
                 }
             />
             {error && <Callout tone="red" icon={TriangleAlert} title="Could not load">{error}</Callout>}
-            {data?.configured === false && <Callout tone="amber" title="One database step left">{data.message}</Callout>}
+            {data?.configured === false && <Callout tone="amber" title="Not switched on yet">{data.message}</Callout>}
 
             {data === null ? (
                 <div className="space-y-3" aria-busy="true" aria-label="Loading campaigns">

@@ -27,7 +27,7 @@ import { resolveLeadTimezone, scheduleForLead } from './lead-timezone';
 import {
   applyUnsubscribeBodyAndFooter,
   buildUnsubscribeUrl,
-  flattenHtmlForPlainText,
+  htmlToPlainEmail,
   formatListUnsubscribeHeader,
 } from './unsubscribe';
 import { renderSafeEmailTemplate } from './body-composer';
@@ -1286,10 +1286,7 @@ export async function runDispatchPass(
             );
           }
         } else {
-          body = flattenHtmlForPlainText(body)
-            .replace(/<br\s*\/?>/gi, '\n')
-            .replace(/<\/?(p|div)[^>]*>/gi, '\n')
-            .replace(/<[^>]+>/g, '');
+          body = htmlToPlainEmail(body);
         }
 
         // Open tracking pixel injection (only for HTML emails when track_opens is true)

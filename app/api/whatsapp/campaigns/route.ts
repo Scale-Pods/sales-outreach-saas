@@ -19,7 +19,7 @@ import { plainIssue } from '@/lib/validation/limits';
  */
 export const dynamic = "force-dynamic";
 
-const MIGRATION = "Run supabase/migrations/whatsapp/20261222_campaign_channel.sql in Supabase to turn on WhatsApp campaigns.";
+const MIGRATION = "WhatsApp campaigns isn't switched on for your account yet. Please contact support.";
 const missingColumn = (e: any) => /channel|whatsapp_template|column/i.test(String(e?.message)) && /does not exist|PGRST|42703/i.test(`${e?.code} ${e?.message}`);
 
 export const GET = handle(async () => {

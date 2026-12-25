@@ -264,6 +264,16 @@ export function flattenHtmlForPlainText(html: string): string {
   return flattenHtmlAnchorsToPlainText(withImages);
 }
 
+/** The plain-text version of a rendered email body: no tags, and characters written as themselves. */
+export function htmlToPlainEmail(html: string): string {
+  const named: Record<string, string> = { lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'", nbsp: ' ', amp: '&' };
+  return flattenHtmlForPlainText(html)
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/?(p|div)[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&(lt|gt|quot|#39|apos|nbsp|amp);/gi, (_m, name: string) => named[name.toLowerCase()]);
+}
+
 function escapeHtmlBasic(str: string): string {
   return String(str || '')
     .replace(/&/g, '&amp;')

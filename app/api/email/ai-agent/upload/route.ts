@@ -113,7 +113,8 @@ export async function POST(request: NextRequest) {
       });
 
     if (uploadErr) {
-      return NextResponse.json({ success: false, error: `Storage upload failed: ${uploadErr.message}` }, { status: 500 });
+      console.error('[ai-agent] upload failed:', uploadErr.message);
+      return NextResponse.json({ success: false, error: 'The file could not be uploaded. Please try again.' }, { status: 500 });
     }
 
     let extractedText: string | null = null;

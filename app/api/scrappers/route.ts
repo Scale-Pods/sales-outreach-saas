@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
             const errorText = await response.text();
             console.error("Webhook responded with error:", response.status, errorText);
             return NextResponse.json(
-                { error: `Webhook response error (${response.status}): ${errorText || response.statusText}` },
+                { error: "The lead search service did not accept the request. Please try again." },
                 { status: response.status }
             );
         }
@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
     } catch (error: any) {
         console.error("Error triggering scrapper webhook:", error);
         return NextResponse.json(
-            { error: error.message || "Failed to trigger webhook" },
+            { error: "The lead search could not be started. Please try again." },
             { status: 500 }
         );
     }

@@ -211,7 +211,7 @@ export async function PATCH(
           {
             success: false,
             code: 'SYNC_SCOPE_MIGRATION_PENDING',
-            error: 'Inbox sync scope setting is not available yet until database migration 052 is applied.',
+            error: 'This inbox setting isn\'t switched on for your account yet. Please contact support.',
           },
           { status: 400 }
         );

@@ -18,6 +18,7 @@ import { StepEditorToolbar, BodyPopoverKind } from '@/components/email/editor/St
 import { VisualBodyEditor, VisualEditorHandle } from '@/components/email/editor/VisualBodyEditor';
 import { RichTextField } from '@/components/email/editor/RichTextField';
 import { PreviewPicture } from '@/components/email/editor/PreviewPicture';
+import { escapeCsvCell } from '@/lib/email/csv-cell';
 import { SubjectToolbar, SubjectPopoverKind } from '@/components/email/editor/SubjectToolbar';
 import {
   captureElementSelection,
@@ -5717,9 +5718,9 @@ export function SupabaseCampaignsView({
                       ev.bounce_type,
                       ev.bounce_reason,
                       ev.smtp_code || '',
-                      (ev.detail || '').replace(/"/g, '""'),
+                      ev.detail || '',
                     ]);
-                    const csv = [header, ...rows].map((r) => r.map((c) => `"${c}"`).join(',')).join('\n');
+                    const csv = [header, ...rows].map((r) => r.map(escapeCsvCell).join(',')).join('\n');
                     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');

@@ -465,10 +465,8 @@ export function NotificationRecipientsCard({
 
       {!tableReady && !isLoading ? (
         <div className="rounded-xl border border-transparent bg-warning/10 p-4 text-xs text-warning space-y-1">
-          <p className="font-medium">Database migration pending</p>
-          <p className="opacity-90">
-            Apply <code className="font-mono">048_notification_recipients_and_deliveries.sql</code> to enable multi-recipient management.
-          </p>
+          <p className="font-medium">Not switched on yet</p>
+          <p className="opacity-90">Adding more alert recipients isn&apos;t available for your account yet. Please contact support.</p>
         </div>
       ) : (
         <>

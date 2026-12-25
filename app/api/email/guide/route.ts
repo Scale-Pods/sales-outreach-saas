@@ -135,7 +135,7 @@ export async function PATCH(request: NextRequest) {
 
     if (updateError) {
       return NextResponse.json(
-        { success: false, error: updateError.message || 'Failed to save guide state.' },
+        { success: false, error: 'Failed to save guide state.' },
         { status: 500 }
       );
     }

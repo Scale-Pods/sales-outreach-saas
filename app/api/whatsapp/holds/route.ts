@@ -14,7 +14,7 @@ import { readInput } from '@/lib/validation/input';
 export const dynamic = "force-dynamic";
 
 const Body = z.object({ contact: z.string().min(6).max(32), days: z.number().int().min(1).max(365).nullable(), reason: z.string().max(300).optional() });
-const MIGRATION = "Run supabase/migrations/whatsapp/20261223_failures_and_handoff.sql in Supabase to turn on handoff.";
+const MIGRATION = "Handoff to a person isn't switched on for your account yet. Please contact support.";
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();

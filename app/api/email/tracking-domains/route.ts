@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { publicMessage } from '@/lib/email/public-message';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
@@ -52,7 +53,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, domain: newDomain });
   } catch (err: any) {
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to register tracking domain' },
+      { success: false, error: publicMessage(err, 'Failed to register tracking domain') },
       { status: 400 }
     );
   }

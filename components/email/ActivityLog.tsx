@@ -132,7 +132,7 @@ export function ActivityLog({
         <div className="mt-4 space-y-3">
           {!auditTableReady && (
             <div className="p-3 rounded-lg bg-warning/10 border border-transparent text-warning text-xs">
-              Run <code className="font-mono">supabase/migrations/email/011_security_audit_logs.sql</code> in your Supabase SQL Editor to persist security audit events.
+              Security events aren&apos;t being saved for your account yet. Please contact support.
             </div>
           )}
 

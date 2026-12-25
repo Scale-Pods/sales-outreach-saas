@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
         {
           url: null,
           configured: false,
-          error: 'Microsoft sign-in is not set up on this server yet (MICROSOFT_CLIENT_ID / MICROSOFT_CLIENT_SECRET).',
+          error: 'Microsoft sign-in isn\'t set up yet. Please contact support.',
         },
         { status: 503 }
       );
