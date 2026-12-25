@@ -62,7 +62,7 @@ If Google says **access blocked** or your admin doesn't allow the app, your Goog
 ### Any other provider
 Use this for Zoho, Hostinger, Titan, GoDaddy and most others.
 1. Open the **Other provider** tab.
-2. Pick your provider under **Quick Provider Presets**, or type the SMTP and IMAP server and port from your provider's help page.
+2. Under **Pick your provider**, choose yours, or type the SMTP and IMAP server and port from your provider's help page.
 3. Enter your email address and password. Some providers need an app password here too.
 
 ### Outlook and Microsoft 365
