@@ -3211,6 +3211,8 @@ export function SupabaseCampaignsView({
 
                           {bodyEditorMode === 'visual' ? (
                             <VisualBodyEditor
+                              // each step and version has its own undo history
+                              key={`${selectedCampaignId}:${selectedStepIndex}:${activeVariantIndex}`}
                               id="campaign-body-textarea"
                               ref={visualEditorRef}
                               ariaLabel="Email body"

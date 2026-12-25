@@ -248,15 +248,7 @@ export const VisualBodyEditor = forwardRef<VisualEditorHandle, Props>(function V
     if (type === 'insertParagraph' || type === 'insertLineBreak') {
       e.preventDefault();
       rememberSelection();
-      stepOutOfLink();
-      rememberSelection();
-      const root = rootRef.current;
-      if (!root) return;
-      const { text } = serializeVisual(root);
-      const { start, end } = selection.current;
-      const next = text.slice(0, start) + '\n' + text.slice(end);
-      show(next, start + 1);
-      emit(next);
+      insert('\n');
       return;
     }
     if (type === 'insertText' && e.data && stepOutOfLink()) {

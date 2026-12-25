@@ -107,6 +107,7 @@ export function RichTextField({ value, onChange, kind, recordKey, ariaLabel, pla
       </div>
       {mode === 'visual' ? (
         <VisualBodyEditor
+          key={recordKey}
           ref={editorRef}
           value={draft.text}
           onChange={(text) => {

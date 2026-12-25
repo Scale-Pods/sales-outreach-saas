@@ -7,7 +7,7 @@
  * createElement from a fixed list of tags, and only checked picture addresses are copied onto it.
  * Each node remembers the exact source it came from, so text that wasn't edited is saved unchanged.
  */
-import { formatImageSnippet, sanitizeUrl, tokenizeMarkdownLinksAndImages } from './body-composer';
+import { sanitizeUrl, tokenizeMarkdownLinksAndImages } from './body-composer';
 import { editorImageSrc } from './email-image-url';
 
 const TOKEN_RE = /<!--[\s\S]*?-->|<(style|script|title|head|noscript|template)\b[^>]*>[\s\S]*?<\/\1\s*>|<![^>]*>|<\/?[a-zA-Z][a-zA-Z0-9:-]*(?:"[^"]*"|'[^']*'|[^'">])*>/gi;
@@ -73,16 +73,16 @@ export function pictureInfo(el: Element): PictureInfo {
 
 /** The new source of a picture after its description or width is changed. */
 export function changePicture(raw: string, patch: { alt?: string; width?: number | null }): string {
-  if (raw.startsWith('<')) {
-    let next = raw;
-    if (patch.alt !== undefined) next = writeAttr(next, 'alt', patch.alt);
-    if (patch.width !== undefined) next = writeAttr(next, 'width', patch.width === null ? null : String(patch.width));
-    return next;
+  let next = raw;
+  if (!raw.startsWith('<')) {
+    // a short-form picture becomes a tag, so an emptied description or a width can be written down
+    const now = pictureFromSource(raw);
+    if (!now.url) return raw;
+    next = writeAttr(writeAttr('<img />', 'src', now.url), 'alt', now.alt);
   }
-  const now = pictureFromSource(raw);
-  const alt = patch.alt !== undefined ? patch.alt : now.alt;
-  const width = patch.width !== undefined ? patch.width : now.width;
-  return formatImageSnippet(alt || 'Picture', now.url, 'visual', width) || raw;
+  if (patch.alt !== undefined) next = writeAttr(next, 'alt', patch.alt);
+  if (patch.width !== undefined) next = writeAttr(next, 'width', patch.width === null ? null : String(patch.width));
+  return next;
 }
 
 /** Sets an element up as the picture for `raw`. Falls back to a labelled box when it can't be shown. */
@@ -367,7 +367,8 @@ export function spliceSnippet(
   const clamp = (n: number) => Math.max(0, Math.min(n, text.length));
   let a = clamp(Math.min(start, end));
   let b = clamp(Math.max(start, end));
-  const standsAlone = /^(!?\[|<a\b|<img\b)/i.test(snippet);
+  // a new line inside a link's words would break the link, so it counts too
+  const standsAlone = /^(!?\[|<a\b|<img\b)/i.test(snippet) || snippet.includes('\n');
   if (standsAlone) {
     for (const link of links) {
       const inside = (n: number) => n > link.start && n < link.end;
