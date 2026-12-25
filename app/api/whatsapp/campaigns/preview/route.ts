@@ -5,6 +5,8 @@ import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { db, eq } from "@/lib/supabase/admin";
 import { stepValuesForLead } from "@/lib/whatsapp/ai-variables";
 import { loadAiSetup } from "@/lib/whatsapp/ai-reply";
+import { CampaignAiInput, applyCampaignAi, loadCampaignAi } from "@/lib/whatsapp/campaign-ai";
+import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { isAiParam } from "@/lib/whatsapp/variables";
 
 /**
@@ -19,13 +21,15 @@ export const maxDuration = 60;
 const Body = z.object({
     template: z.string().min(1).max(512),
     language: z.string().max(15).default("en"),
-    params: z.array(z.string().max(1000)).max(60).default([]),
+    params: z.array(z.string().max(2000)).max(60).default([]),
     campaign_id: z.string().uuid().optional(),
     lead_ids: z.array(z.string().uuid()).max(3).optional(),
+    /** the knowledge chosen in the editor, saved or not */
+    ai: CampaignAiInput.optional(),
 });
 
 type Lead = { id: string; first_name: string | null; last_name: string | null; company: string | null; job_title: string | null; email: string | null; custom_fields: Record<string, unknown> | null; custom_variables?: Record<string, unknown> | null };
-const COLS = "id,first_name,last_name,company,job_title,email,website,city,country,custom_fields,custom_variables";
+const COLS = "id,first_name,last_name,company,job_title,email,website,city,state,country,custom_fields,custom_variables";
 
 export const POST = handle(async (req) => {
     const s = await requireWhatsAppAccess();
@@ -48,7 +52,13 @@ export const POST = handle(async (req) => {
     if (!leads.length) leads = await db.get<Lead[]>(`leads?workspace_id=${eq(s.workspaceId)}&phone_e164=not.is.null&select=${COLS}&order=created_at.desc&limit=3`);
     if (!leads.length) return { previews: [], note: "Add a lead with a WhatsApp number to see a preview with real data." };
 
-    const setup = b.params.some(isAiParam) ? await loadAiSetup(s.workspaceId) : undefined;
+    const usesAi = b.params.some(isAiParam);
+    if (usesAi) {
+        const limited = await enforceWhatsAppRateLimit(WA_RATE_LIMITS.aiDraft, s.workspaceId, req);
+        if (limited) return limited;
+    }
+    const chosen = b.ai ?? (b.campaign_id ? await loadCampaignAi(s.workspaceId, b.campaign_id) : undefined);
+    const setup = usesAi ? await loadAiSetup(s.workspaceId).then((base) => (chosen ? applyCampaignAi(base, chosen, s.workspaceId) : base)) : undefined;
     const previews = [];
     for (const lead of leads.slice(0, 3)) {
         const out = await stepValuesForLead({ workspaceId: s.workspaceId, lead, params: b.params, templateBody: tpl.body_text, setup });

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
+import { removeCampaignAi, saveCampaignAi } from "@/lib/whatsapp/campaign-ai";
 import { CampaignInput, connectionPatch, ownCampaign, replaceSteps, saveCampaignNumber, templateProblems, validTimezone } from "@/lib/whatsapp/campaign-admin";
 import { checkMissingVariableCoverage } from "@/lib/whatsapp/variables";
 
@@ -34,7 +35,7 @@ export const PATCH = handle(async (req, ctx) => {
             if (!enrolled.length) throw new HttpError(409, "Add leads with a WhatsApp number first.");
             const leadRows = await db
                 .get<any[]>(
-                    `leads?workspace_id=${eq(s.workspaceId)}&id=in.(${[...new Set(enrolled.map((e) => e.lead_id))].slice(0, 200).map(encodeURIComponent).join(",")})&select=first_name,last_name,company,job_title,email,website,city,country,custom_fields,custom_variables`,
+                    `leads?workspace_id=${eq(s.workspaceId)}&id=in.(${[...new Set(enrolled.map((e) => e.lead_id))].slice(0, 200).map(encodeURIComponent).join(",")})&select=first_name,last_name,company,job_title,email,website,city,state,country,custom_fields,custom_variables`,
                 )
                 .catch(() => []);
             const coverage = checkMissingVariableCoverage(steps, leadRows);
@@ -65,6 +66,7 @@ export const PATCH = handle(async (req, ctx) => {
     });
     await replaceSteps(s.workspaceId, id, c.steps);
     await saveCampaignNumber(id, numberPatch);
+    if (c.ai) await saveCampaignAi(s.workspaceId, id, c.ai, s.userId);
     return { campaign: { ...updated, ...numberPatch } };
 });
 
@@ -74,5 +76,6 @@ export const DELETE = handle(async (_req, ctx) => {
     const camp = await ownCampaign(s.workspaceId, id);
     if (camp.status === "active") throw new HttpError(409, "Pause the campaign before deleting it.");
     await db.remove(`campaigns?id=${eq(id)}`);
+    await removeCampaignAi(s.workspaceId, id);
     return { ok: true };
 });

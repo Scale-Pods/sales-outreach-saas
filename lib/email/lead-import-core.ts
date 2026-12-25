@@ -7,10 +7,11 @@ import { enforceLeadQuotaBeforeInsert, getWorkspaceLeadQuotaStatus } from '@/lib
 import { acquireLeadImportLock, releaseLeadImportLock, leadImportMayProceed, LEAD_IMPORT_BUSY_MESSAGE } from '@/lib/email/lead-import-lock';
 import { findActiveSuppressions } from '@/lib/email/suppression';
 import { MAX_CUSTOM_VARIABLES } from '@/lib/email/lead-importer';
-import { mergeWithStoredLeads, upsertLeadRows } from '@/lib/email/lead-merge';
+import { mergeImportedLead, mergeWithStoredLeads, upsertLeadRows } from '@/lib/email/lead-merge';
 import { withLeadLocationFields } from '@/lib/email/lead-timezone';
 import { queryInChunks, writeInChunks } from '@/lib/email/chunked-supabase';
-import { toE164 } from '@/lib/whatsapp/meta';
+import { detectPhoneSlot } from '@/lib/email/lead-importer';
+import { readPhone, toCountry } from '@/lib/leads/phone';
 import { isUnlimitedQuota } from '@/lib/email/billing/format';
 
 export type LeadImportOutcome = { status: number; body: Record<string, any> };
@@ -20,6 +21,60 @@ function textField(value: unknown): string | null {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   if (typeof value !== 'string') return null;
   return value.trim() || null;
+}
+
+/** Where a number without a country code is taken to be from when the lead's row doesn't say. */
+const DEFAULT_COUNTRY = 'IN';
+
+/**
+ * A lead's number, read with its own country when the row names one. `phone` is the number written
+ * out in full, except where the country was only assumed: then it stays as it was typed, so a guess
+ * isn't used to work out the lead's time zone.
+ */
+function phoneFields(item: any): { phone: string | null; phone_e164: string | null } {
+  const raw = textField(item?.phone) || textField(item?.whatsapp);
+  if (!raw) return { phone: null, phone_e164: null };
+  const country = toCountry(item?.country);
+  const own = readPhone(raw, country ?? DEFAULT_COUNTRY);
+  const read = own.ok || !country ? own : readPhone(raw, DEFAULT_COUNTRY);
+  if (!read.ok) return { phone: raw, phone_e164: null };
+  if (!read.assumedCountry || (country && own.ok)) return { phone: read.e164, phone_e164: read.e164 };
+  return { phone: databaseReads(raw) === read.e164 ? raw : read.e164.slice(3), phone_e164: read.e164 };
+}
+
+/**
+ * What the database itself makes of a typed number when a lead is saved (leads_normalize_phone_e164
+ * in migration 078): anything with 11 to 15 digits counts, 10 digits are taken as Indian.
+ */
+function databaseReads(raw: string): string | null {
+  const d = raw.trim().replace(/^00/, '+').replace(/[^0-9+]/g, '');
+  if (/^\+\d{8,15}$/.test(d)) return d;
+  if (/^0?\d{10}$/.test(d)) return `+91${d.slice(-10)}`;
+  return /^\d{11,15}$/.test(d) ? `+${d}` : null;
+}
+
+/** Backup numbers ("Phone 2") are tried when the first isn't on WhatsApp, so they are saved readable too. */
+function cleanCustomVariables(item: any): Record<string, any> {
+  const vars = item?.custom_variables;
+  if (!vars || typeof vars !== 'object' || Array.isArray(vars)) return {};
+  const out: Record<string, any> = { ...vars };
+  for (const [k, v] of Object.entries(out)) {
+    if ((detectPhoneSlot(k) ?? 0) < 2) continue;
+    const read = readPhone(v, toCountry(item?.country) ?? DEFAULT_COUNTRY);
+    if (read.ok) out[k] = read.e164;
+  }
+  return out;
+}
+
+/**
+ * The phone of a lead that also has an email. A number that can't be read is kept as typed only when
+ * the database wouldn't turn it into someone else's number (it takes any 11 to 15 digits as one).
+ */
+function emailLeadPhone(item: any): { phone: string | null; phone_e164?: string } {
+  const { phone, phone_e164 } = phoneFields(item);
+  if (phone_e164) return { phone, phone_e164 };
+  if (!phone) return { phone: null };
+  return { phone: databaseReads(phone) ? null : phone };
 }
 
 const reply = (body: Record<string, any>, status = 200): LeadImportOutcome => ({ status, body });
@@ -69,12 +124,13 @@ export async function importLeadsIntoWorkspace(
     const email = typeof item?.email === 'string' ? item.email.toLowerCase().trim() : '';
     if (!email || !emailRegex.test(email)) {
       // WhatsApp-only lead: no email, but a usable phone number
-      const phoneE164 = !email ? toE164(textField(item?.phone) || textField(item?.whatsapp)) : null;
+      const read = !email ? phoneFields(item) : null;
+      const phoneE164 = read?.phone_e164 ?? null;
       if (phoneE164 && !phoneOnlyMap.has(phoneE164)) {
         phoneOnlyMap.set(phoneE164, withLeadLocationFields({
           workspace_id: workspaceId,
           email: null,
-          phone: textField(item.phone) || textField(item.whatsapp),
+          phone: read!.phone,
           phone_e164: phoneE164,
           first_name: textField(item.first_name),
           last_name: textField(item.last_name),
@@ -83,10 +139,7 @@ export async function importLeadsIntoWorkspace(
           website: textField(item.website),
           custom_fields:
             typeof item.custom_fields === 'object' && item.custom_fields ? item.custom_fields : {},
-          custom_variables:
-            typeof item.custom_variables === 'object' && item.custom_variables
-              ? item.custom_variables
-              : {},
+          custom_variables: cleanCustomVariables(item),
         }, item));
       } else if (!phoneE164) {
         invalidCount++;
@@ -100,15 +153,12 @@ export async function importLeadsIntoWorkspace(
         first_name: textField(item.first_name),
         last_name: textField(item.last_name),
         company: textField(item.company),
-        phone: textField(item.phone),
+        ...emailLeadPhone(item),
         job_title: textField(item.job_title),
         website: textField(item.website),
         custom_fields:
           typeof item.custom_fields === 'object' && item.custom_fields ? item.custom_fields : {},
-        custom_variables:
-          typeof item.custom_variables === 'object' && item.custom_variables
-            ? item.custom_variables
-            : {},
+        custom_variables: cleanCustomVariables(item),
       }, item));
     }
   }
@@ -269,19 +319,17 @@ async function importPhoneOnlyLeads(
   );
   const allowed = rows.filter((r) => !blocked.has(r.phone_e164));
 
+  // A number the workspace already has, on a WhatsApp-only lead or on one with an email, is the same
+  // person: their lead gets the file's new values instead of a second lead (and a second message).
+  type Stored = Record<string, any> & { id: string; phone_e164: string };
   const existing = await queryInChunks(
     allowed.map((r) => r.phone_e164 as string),
     async (chunk) => {
-      const { data, error } = await supabase
-        .from('leads')
-        .select('id, phone_e164')
-        .eq('workspace_id', workspaceId)
-        .is('email', null)
-        .in('phone_e164', chunk);
+      const { data, error } = await supabase.from('leads').select('*').eq('workspace_id', workspaceId).in('phone_e164', chunk);
       if (error) throw new Error(error.message);
-      return (data || []) as Array<{ id: string; phone_e164: string }>;
+      return (data || []) as Stored[];
     },
-    { chunkSize: 200, concurrency: 4 }
+    { chunkSize: 100, concurrency: 4 }
   ).catch((e: Error) => e);
   if (existing instanceof Error) {
     return reply(
@@ -289,8 +337,12 @@ async function importPhoneOnlyLeads(
       400
     );
   }
-  const have = new Set(existing.map((r) => r.phone_e164));
-  const fresh = allowed.filter((r) => !have.has(r.phone_e164));
+  const stored = new Map<string, Stored>();
+  for (const r of existing) {
+    const before = stored.get(r.phone_e164);
+    if (!before || (before.email && !r.email)) stored.set(r.phone_e164, r);
+  }
+  const fresh = allowed.filter((r) => !stored.has(r.phone_e164));
 
   const quota = await getWorkspaceLeadQuotaStatus(workspaceId);
   if (!isUnlimitedQuota(quota.max_leads) && fresh.length > quota.remaining_leads) {
@@ -307,6 +359,8 @@ async function importPhoneOnlyLeads(
       400
     );
   }
+
+  await updateStoredLeads(supabase, allowed.filter((r) => stored.has(r.phone_e164)).map((r) => ({ before: stored.get(r.phone_e164)!, row: r })));
 
   const insertedIds: string[] = [];
   await writeInChunks(
@@ -328,7 +382,38 @@ async function importPhoneOnlyLeads(
     invalid: invalidCount,
     whatsapp_only: fresh.length,
     total_submitted: totalSubmitted,
-    leadIds: insertedIds.concat(existing.map((r) => r.id)),
+    leadIds: insertedIds.concat([...stored.values()].map((r) => r.id)),
     quota: await getWorkspaceLeadQuotaStatus(workspaceId),
   });
+}
+
+const UPDATABLE = ['first_name', 'last_name', 'company', 'job_title', 'website', 'country', 'state', 'city', 'timezone', 'timezone_source', 'custom_fields', 'custom_variables'] as const;
+
+/** Writes the file's filled cells onto leads the workspace already has; rows that change nothing are left alone. */
+async function updateStoredLeads(supabase: any, pairs: Array<{ before: Record<string, any>; row: Record<string, any> }>): Promise<void> {
+  const patches = pairs.flatMap(({ before, row }) => {
+    const merged = mergeImportedLead(before, row);
+    const patch: Record<string, any> = {};
+    // Matched by number alone, a lead with an email may be a colleague on the same office line. Their
+    // own name, company and time zone stay; the file only fills what is empty and adds its columns.
+    const known = Boolean(before.email);
+    const filled = (f: string) => {
+      const at = f === 'timezone_source' ? before.timezone : before[f];
+      return at !== null && at !== undefined && String(at).trim() !== '';
+    };
+    for (const f of UPDATABLE) {
+      if (known && f !== 'custom_fields' && f !== 'custom_variables' && filled(f)) continue;
+      // a column this database doesn't have yet isn't in what we read back
+      if (f in before && merged[f] !== undefined && JSON.stringify(merged[f] ?? null) !== JSON.stringify(before[f] ?? null)) patch[f] = merged[f];
+    }
+    return Object.keys(patch).length ? [{ id: before.id as string, patch }] : [];
+  });
+  await writeInChunks(
+    patches,
+    async ([p]) => {
+      const { error } = await supabase.from('leads').update(p.patch).eq('id', p.id);
+      if (error) throw new Error(error.message);
+    },
+    { chunkSize: 1, concurrency: 8 }
+  );
 }

@@ -5,6 +5,7 @@ import { FaWhatsapp } from "react-icons/fa";
 import { Eye, Info, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Send, Trash2, TriangleAlert, Upload, UserPlus } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
 import { CampaignEditor } from "@/components/whatsapp/campaign-editor";
+import type { CampaignAi } from "@/lib/whatsapp/campaign-ai";
 import { CampaignViewModal } from "@/components/whatsapp/campaign-view";
 import type { RawMetaComponent } from "@/lib/whatsapp/template-components";
 import { Badge, Button, Callout, Card, EmptyState, Field, Modal, Page, PageHeader, Select, fmtDate, toast } from "@/components/saas/ui";
@@ -30,6 +31,7 @@ type Campaign = {
     stop_on_reply: boolean;
     created_at: string;
     problem: { last_error: string | null; failure_category: string } | null;
+    ai?: CampaignAi;
     steps: { step_order: number; delay_days: number; delay_hours: number; whatsapp_template: string; whatsapp_language: string; whatsapp_params: string[] }[];
     counts: Counts;
 };
@@ -47,6 +49,7 @@ type Draft = {
     /** null: the workspace's default number */
     connection_id?: string | null;
     steps: Step[];
+    ai?: CampaignAi;
     /** true when editing a paused campaign that already has enrolled leads (Item 6) */
     hasProgress?: boolean;
     pausedForEdit?: boolean;
@@ -76,6 +79,7 @@ export function WhatsAppCampaigns() {
     const [templates, setTemplates] = useState<Template[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [editing, setEditing] = useState<Draft | null>(null);
+    const [openUpload, setOpenUpload] = useState(false);
     const [viewing, setViewing] = useState<Campaign | null>(null);
     const [adding, setAdding] = useState<Campaign | null>(null);
     const [failedOf, setFailedOf] = useState<Campaign | null>(null);
@@ -144,6 +148,7 @@ export function WhatsAppCampaigns() {
             // only once 9_multiple_numbers.sql has added the column
             ...(c.whatsapp_connection_id !== undefined ? { connection_id: c.whatsapp_connection_id } : {}),
             steps: c.steps.map((s) => ({ template: s.whatsapp_template, language: s.whatsapp_language || "en", params: s.whatsapp_params || [], delay_days: s.delay_days, delay_hours: s.delay_hours })),
+            ai: c.ai,
             status: c.status,
             hasProgress: c.counts.total > 0,
             pausedForEdit,
@@ -164,7 +169,7 @@ export function WhatsAppCampaigns() {
     if (editing)
         return (
             <Page width="max-w-7xl">
-                <CampaignEditor draft={editing} templates={templates} onClose={() => (setEditing(null), load())} onSaved={() => load()} />
+                <CampaignEditor draft={editing} templates={templates} openUpload={openUpload} onClose={() => (setEditing(null), setOpenUpload(false), load())} onSaved={() => load()} />
             </Page>
         );
 
@@ -315,12 +320,12 @@ export function WhatsAppCampaigns() {
                 />
             )}
             {failedOf && <FailedLeads campaign={failedOf} onClose={() => (setFailedOf(null), load())} />}
-            {adding && <AddLeads campaign={adding} onClose={() => setAdding(null)} onDone={() => (setAdding(null), load())} />}
+            {adding && <AddLeads campaign={adding} onUpload={() => (setOpenUpload(true), edit(adding), setAdding(null))} onClose={() => setAdding(null)} onDone={() => (setAdding(null), load())} />}
         </Page>
     );
 }
 
-function AddLeads({ campaign, onClose, onDone }: { campaign: Campaign; onClose: () => void; onDone: () => void }) {
+function AddLeads({ campaign, onUpload, onClose, onDone }: { campaign: Campaign; onUpload: () => void; onClose: () => void; onDone: () => void }) {
     const [lists, setLists] = useState<{ id: string; name: string; member_count?: number }[]>([]);
     const [source, setSource] = useState("all");
     const [busy, setBusy] = useState(false);
@@ -374,6 +379,9 @@ function AddLeads({ campaign, onClose, onDone }: { campaign: Campaign; onClose: 
                     options={[{ value: "all", label: "Every lead with a WhatsApp number" }, ...lists.map((l) => ({ value: l.id, label: `List: ${l.name}${typeof l.member_count === "number" ? ` (${l.member_count})` : ""}` }))]}
                 />
             </Field>
+            <Button className="mt-3" size="sm" variant="ghost" icon={Upload} onClick={onUpload}>
+                Upload a file or paste a list instead
+            </Button>
             {campaign.status === "active" && <p className="mt-3 text-[12px] text-fg-3">The campaign is running, so new leads get the first step at its next sending time.</p>}
         </Modal>
     );

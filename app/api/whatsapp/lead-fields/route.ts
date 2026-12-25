@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 
 type LeadRow = LeadLike;
 
-const SELECT_COLS = "first_name,last_name,company,job_title,email,website,city,country,custom_fields,custom_variables";
+const SELECT_COLS = "first_name,last_name,company,job_title,email,website,city,state,country,custom_fields,custom_variables";
 
 export const GET = handle(async (req) => {
     const s = await requireWhatsAppAccess();

@@ -17,15 +17,9 @@ import {
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, Checkbox, Select } from '@/components/email/ui';
 import { ScalePodsMicroLoader } from '@/components/email/ui/animations';
-import {
-  autoMapImportHeaders,
-  detectPasteFirstColumn,
-  MAX_CUSTOM_VARIABLES,
-  normalizeMessyPhone,
-  splitFullName,
-  parseLeadImportFile,
-  STANDARD_LEAD_FIELDS,
-} from '@/lib/email/lead-importer';
+import { detectPasteFirstColumn, MAX_CUSTOM_VARIABLES, parseLeadImportFile } from '@/lib/email/lead-importer';
+import { buildLeadRows, customCount as countCustom, guessMapping, leadsToSave, remap, tableFromPaste, type LeadMapping, type LeadTarget } from '@/lib/leads/lead-rows';
+import { countryOfTimezone, countryOptions, guessCountry } from '@/lib/leads/phone';
 import { formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from '@/lib/email/billing/format';
 
 export interface LeadQuotaInfo {
@@ -92,7 +86,9 @@ export function LeadImportModal({
 
   const [sheetUrl, setSheetUrl] = useState<string>('');
   const [isFetchingSheet, setIsFetchingSheet] = useState(false);
-  const [csvColumnMap, setCsvColumnMap] = useState<Record<string, string>>({});
+  const [csvColumnMap, setCsvColumnMap] = useState<LeadMapping>({});
+  /** Where numbers without a country code are from; guessed from the file, changeable. */
+  const [phoneCountry, setPhoneCountry] = useState('IN');
 
   const [isDragOver, setIsDragOver] = useState(false);
   const dragDepthRef = useRef(0);
@@ -174,7 +170,11 @@ export function LeadImportModal({
     setImportFileName(sourceName);
     setImportFileFormat(format.toUpperCase());
     setImportFileSize(sizeBytes);
-    setCsvColumnMap(autoMapImportHeaders(headers));
+    const guessed = guessMapping(headers, rows);
+    const phoneAt = headers.findIndex((h) => guessed[h] === 'phone');
+    const home = countryOfTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? 'IN';
+    setCsvColumnMap(guessed);
+    setPhoneCountry(guessCountry(phoneAt >= 0 ? rows.map((r) => r[phoneAt]) : [], home));
     setUploadSummary(null);
     setUploadProgress(null);
     setParseError(null);
@@ -297,26 +297,32 @@ export function LeadImportModal({
   };
 
   const handleColumnMapChange = (header: string, nextTarget: string) => {
-    setCsvColumnMap((prev) => {
-      if (nextTarget === 'custom' && prev[header] !== 'custom') {
-        const currentCustomCount = Object.values(prev).filter((v) => v === 'custom').length;
-        if (currentCustomCount >= MAX_CUSTOM_VARIABLES) {
-          notify('error', `Maximum of ${MAX_CUSTOM_VARIABLES} custom variables allowed per import.`);
-          return prev;
-        }
-      }
-      const updated: Record<string, string> = { ...prev };
-      if ((STANDARD_LEAD_FIELDS as readonly string[]).includes(nextTarget)) {
-        for (const key of Object.keys(updated)) {
-          if (key !== header && updated[key] === nextTarget) {
-            updated[key] = 'skip';
-          }
-        }
-      }
-      updated[header] = nextTarget;
-      return updated;
-    });
+    const takesSlot = (t?: string) => t === 'custom' || t === 'phone_2' || t === 'phone_3';
+    if (takesSlot(nextTarget) && !takesSlot(csvColumnMap[header]) && countCustom(csvColumnMap) >= MAX_CUSTOM_VARIABLES) {
+      notify('error', `Maximum of ${MAX_CUSTOM_VARIABLES} custom variables allowed per import.`);
+      return;
+    }
+    setCsvColumnMap((prev) => remap(prev, header, nextTarget as LeadTarget));
   };
+
+  // Every row of the file or sheet as it will be saved, with its phone number read in full
+  const tableRows = useMemo(
+    () =>
+      tab === 'manual' || csvHeaders.length === 0
+        ? null
+        : buildLeadRows({ headers: csvHeaders, rows: parsedImportRows, map: csvColumnMap, country: phoneCountry, need: 'any' }),
+    [tab, csvHeaders, parsedImportRows, csvColumnMap, phoneCountry]
+  );
+  const unreadablePhones = useMemo(
+    () => tableRows?.rows.filter((r) => r.rawPhone && r.phone && !r.phone.ok && !r.lead.phone) ?? [],
+    [tableRows]
+  );
+  const phoneCountries = useMemo(
+    () => countryOptions().map((c) => ({ value: c.iso, label: `${c.name} (+${c.code})` })),
+    []
+  );
+  const mappedTargets = Object.values(csvColumnMap);
+  const canImportTable = mappedTargets.includes('email') || (mode === 'workspace' && mappedTargets.includes('phone'));
 
   // Build normalized candidate leads from current tab inputs
   const candidateLeads = useMemo(() => {
@@ -336,22 +342,12 @@ export function LeadImportModal({
       }
       if (manualText.trim()) {
         const lines = manualText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-        // WhatsApp-style lists start with the phone: "phone, name, company" (name split into first and last)
+        // WhatsApp-style lists start with the phone: "phone, name, company", in any phone format
         if (detectPasteFirstColumn(manualText) === 'phone') {
-          for (const line of lines) {
-            const parts = line.split(/[,\t;|]/).map((p) => p.trim());
-            const phone = normalizeMessyPhone(parts[0], '+91');
-            if (!phone.ok || seen.has(phone.e164)) continue;
-            seen.add(phone.e164);
-            const name = splitFullName(parts[1]);
-            out.push({
-              phone: phone.e164,
-              first_name: name.first_name || undefined,
-              last_name: name.last_name || undefined,
-              company: parts[2] || undefined,
-            });
-          }
-          return out;
+          const table = tableFromPaste(manualText);
+          const home = countryOfTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? 'IN';
+          const built = buildLeadRows({ ...table, map: guessMapping(table.headers, table.rows), country: home, need: 'any' });
+          return out.concat(leadsToSave(built));
         }
         for (const line of lines) {
           const parts = line.split(/[,\t;|]/).map((p) => p.trim());
@@ -370,57 +366,10 @@ export function LeadImportModal({
       return out;
     }
 
-    const emailIdx = csvHeaders.findIndex((h) => csvColumnMap[h] === 'email');
-    const phoneIdx = csvHeaders.findIndex((h) => csvColumnMap[h] === 'phone');
-    if (emailIdx === -1 && phoneIdx === -1) return out;
-
-    for (const parts of parsedImportRows) {
-      const email = emailIdx === -1 ? '' : String(parts[emailIdx] || '').toLowerCase().trim();
-      const phone = phoneIdx === -1 ? '' : String(parts[phoneIdx] || '').trim();
-      const hasEmail = !!email && email.includes('@');
-      // WhatsApp-only lead: no email, but a phone number (the server checks the number)
-      const key = hasEmail ? email : phone.replace(/[^\d+]/g, '');
-      if (!key || (!hasEmail && key.replace(/\D/g, '').length < 8) || seen.has(key)) continue;
-      seen.add(key);
-
-      const leadObj: Record<string, any> = hasEmail ? { email } : {};
-      const customVars: Record<string, string> = {};
-
-      csvHeaders.forEach((h, idx) => {
-        const target = csvColumnMap[h] || 'skip';
-        const val = parts[idx] ?? '';
-        if (!val || target === 'skip' || target === 'email') return;
-        if (['first_name', 'last_name', 'company', 'job_title', 'phone', 'website', 'country', 'state', 'city', 'timezone'].includes(target)) {
-          leadObj[target] = val;
-        } else if (target === 'custom') {
-          const cleanKey = h
-            .toLowerCase()
-            .replace(/[^a-z0-9_]+/g, '_')
-            .replace(/^_+|_+$/g, '');
-          if (cleanKey) customVars[cleanKey] = val;
-        }
-      });
-
-      // a single "Name" / "Full name" column mapped to first name: split it when there's no last name column
-      const firstHeader = csvHeaders.find((h) => csvColumnMap[h] === 'first_name');
-      if (
-        firstHeader &&
-        !leadObj.last_name &&
-        /^(?:name|full_?name|contact_?name|lead_?name)$/.test(firstHeader.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')) &&
-        typeof leadObj.first_name === 'string'
-      ) {
-        const split = splitFullName(leadObj.first_name);
-        leadObj.first_name = split.first_name || undefined;
-        if (split.last_name) leadObj.last_name = split.last_name;
-      }
-      if (Object.keys(customVars).length > 0) {
-        leadObj.custom_variables = customVars;
-      }
-      out.push(leadObj);
-    }
-
-    return out;
-  }, [tab, singleEmail, singleFirstName, singleLastName, singleCompany, manualText, csvHeaders, csvColumnMap, parsedImportRows]);
+    // an email campaign can only take leads with an email
+    const rows = tableRows ? leadsToSave(tableRows) : [];
+    return mode === 'campaign' ? rows.filter((l) => l.email) : rows;
+  }, [mode, tab, singleEmail, singleFirstName, singleLastName, singleCompany, manualText, tableRows]);
 
   // Preview deduplicated net-new lead count vs remaining workspace quota
   useEffect(() => {
@@ -475,13 +424,13 @@ export function LeadImportModal({
         total: 0,
         error:
           tab === 'manual'
-            ? 'Please enter at least one valid email address.'
-            : 'Please upload a file and map a column to Email *.',
+            ? 'Please enter at least one valid email address or phone number.'
+            : mode === 'campaign' ? 'Please upload a file and map a column to Email.' : 'Please upload a file and map a column to Email or Phone.',
       });
       return;
     }
 
-    const customKeysCount = Object.values(csvColumnMap).filter((v) => v === 'custom').length;
+    const customKeysCount = countCustom(csvColumnMap);
     if (tab !== 'manual' && customKeysCount > MAX_CUSTOM_VARIABLES) {
       setUploadSummary({
         imported: 0,
@@ -1026,7 +975,7 @@ export function LeadImportModal({
 
           {/* Shared Smart Column Mapper for Upload / Google Sheets */}
           {(tab === 'csv' || tab === 'sheets') && csvHeaders.length > 0 && (() => {
-            const customCount = Object.values(csvColumnMap).filter((v) => v === 'custom').length;
+            const customCount = countCustom(csvColumnMap);
             return (
               <div className="space-y-3 pt-1">
                 <div className="flex items-center justify-between">
@@ -1070,12 +1019,16 @@ export function LeadImportModal({
                                 value={mapped}
                                 onValueChange={(val) => handleColumnMapChange(header, val)}
                                 options={[
-                                  { value: 'email', label: 'Email *' },
+                                  { value: 'email', label: 'Email' },
+                                  { value: 'full_name', label: 'Full Name' },
                                   { value: 'first_name', label: 'First Name' },
                                   { value: 'last_name', label: 'Last Name' },
                                   { value: 'company', label: 'Company' },
                                   { value: 'job_title', label: 'Job Title' },
                                   { value: 'phone', label: 'Phone' },
+                                  { value: 'phone_2', label: 'Phone 2 (backup)' },
+                                  { value: 'phone_3', label: 'Phone 3 (backup)' },
+                                  { value: 'dial_code', label: 'Phone Country Code' },
                                   { value: 'website', label: 'Website' },
                                   { value: 'country', label: 'Country' },
                                   { value: 'state', label: 'State / Region' },
@@ -1114,6 +1067,21 @@ export function LeadImportModal({
                     </tbody>
                   </table>
                 </div>
+
+                {(mappedTargets.includes('phone') || mappedTargets.includes('phone_2')) && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
+                    <span className="text-fg-3">Phone numbers without a country code are from</span>
+                    <div className="w-56">
+                      <Select value={phoneCountry} onValueChange={setPhoneCountry} options={phoneCountries} />
+                    </div>
+                    {unreadablePhones.length > 0 && (
+                      <span className="text-warning">
+                        {unreadablePhones.length.toLocaleString()} phone number{unreadablePhones.length === 1 ? '' : 's'} can&apos;t be read, like row{' '}
+                        {unreadablePhones[0].index + 1} ({unreadablePhones[0].rawPhone.slice(0, 24)}).
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })()}
@@ -1302,7 +1270,7 @@ export function LeadImportModal({
                 isCheckingQuota ||
                 isQuotaBlockedAll ||
                 candidateLeads.length === 0 ||
-                (tab !== 'manual' && !Object.values(csvColumnMap).includes('email'))
+                (tab !== 'manual' && !canImportTable)
               }
               className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >

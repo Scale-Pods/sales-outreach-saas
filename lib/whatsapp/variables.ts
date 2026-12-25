@@ -6,6 +6,8 @@
  *   "{{industry}}"              a column from the lead upload (kept in leads.custom_fields), any name
  *   "Acme team" / "Hi {{company}} team"   fixed text, with or without fields inside
  *   "ai:<instruction>"          a line the AI writes for each lead from its data and the knowledge base
+ *   "ai:<instruction>|like:<example>"  the same, following an example the person wrote, in which
+ *                               {invoice_amount} stands for that column of the lead
  */
 export const AI_PREFIX = "ai:";
 export const AI_VALUE_MAX = 250;
@@ -14,12 +16,16 @@ export const EMPTY_SKIP_MARKER = "|skip";
 /** A value the template doesn't need (a location's name, say), deliberately left empty. */
 export const OPTIONAL_BLANK = "|optional";
 
+export const AI_EXAMPLE_MARKER = "|like:";
+/** How long an example may be, and a line written from one (the whole message may have 1,024). */
+export const AI_EXAMPLE_MAX = 600;
+
 export type EmptyBehavior =
     | { mode: "default"; value: string }
     | { mode: "skip" }
     | { mode: "unset" };
 
-export type ParamSource = { kind: "ai"; instruction: string } | { kind: "text"; template: string };
+export type ParamSource = { kind: "ai"; instruction: string; example?: string } | { kind: "text"; template: string };
 
 /** Splits an encoded step parameter into its value source and explicit "If empty" behavior. */
 export function parseParamWithEmpty(p: string | null | undefined): { source: ParamSource; onEmpty: EmptyBehavior } {
@@ -35,9 +41,12 @@ export function parseParamWithEmpty(p: string | null | undefined): { source: Par
         s = s.slice(0, -EMPTY_SKIP_MARKER.length);
     }
 
-    const source: ParamSource = s.toLowerCase().startsWith(AI_PREFIX)
-        ? { kind: "ai", instruction: s.slice(AI_PREFIX.length).trim() }
-        : { kind: "text", template: s };
+    let source: ParamSource = { kind: "text", template: s };
+    if (s.toLowerCase().startsWith(AI_PREFIX)) {
+        const [instruction, ...rest] = s.slice(AI_PREFIX.length).split(AI_EXAMPLE_MARKER);
+        const example = rest.join(AI_EXAMPLE_MARKER).trim();
+        source = { kind: "ai", instruction: instruction.trim(), ...(example ? { example } : {}) };
+    }
     return { source, onEmpty };
 }
 
@@ -47,7 +56,8 @@ export function encodeParamWithEmpty(base: string, onEmpty: EmptyBehavior): stri
         .replace(/\|default:[\s\S]*$/, "")
         .replace(/\|skip$/, "");
     if (onEmpty.mode === "skip") return `${cleanBase}${EMPTY_SKIP_MARKER}`;
-    if (onEmpty.mode === "default" && onEmpty.value.trim()) {
+    // an empty one is kept, so "Use other text" stays chosen while its text is still to be typed
+    if (onEmpty.mode === "default") {
         return `${cleanBase}${EMPTY_DEFAULT_MARKER}${onEmpty.value.trim()}`;
     }
     return cleanBase;
@@ -56,7 +66,7 @@ export function encodeParamWithEmpty(base: string, onEmpty: EmptyBehavior): stri
 export function parseParam(p: string | null | undefined): ParamSource {
     return parseParamWithEmpty(p).source;
 }
-export const aiParam = (instruction: string) => `${AI_PREFIX}${instruction.trim()}`;
+export const aiParam = (instruction: string, example = "") => `${AI_PREFIX}${instruction.trim()}${example.trim() ? `${AI_EXAMPLE_MARKER}${example.trim()}` : ""}`;
 export const isAiParam = (p: string | null | undefined) => parseParam(p).kind === "ai";
 
 /** The same key the lead import uses for a column header: lowercase, words joined by _. */
@@ -116,6 +126,7 @@ export const LEAD_FIELDS = [
     { key: "email", label: "Email" },
     { key: "website", label: "Website" },
     { key: "city", label: "City" },
+    { key: "state", label: "State" },
     { key: "country", label: "Country" },
 ] as const;
 
@@ -132,9 +143,11 @@ export function leadValue(lead: LeadLike, key: string): string {
         email: lead.email || "",
         website: lead.website || "",
         city: lead.city || "",
+        state: lead.state || "",
         country: lead.country || "",
     };
-    if (k in builtIn && !/^(custom_fields|custom_variables)\./i.test(raw)) return builtIn[k];
+    // an empty built-in field falls through to an uploaded column of the same name
+    if (builtIn[k] && !/^(custom_fields|custom_variables)\./i.test(raw)) return builtIn[k];
     const cf = leadColumns(lead);
     const bare = raw.replace(/^(custom_fields|custom_variables)\./i, "");
     let v: unknown = cf[bare] ?? cf[bare.toLowerCase()] ?? cf[k];
@@ -150,6 +163,37 @@ export function renderText(template: string, lead: LeadLike): string {
     return String(template ?? "").replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_m, key: string) => leadValue(lead, key));
 }
 
+const TAG = /\{\{\s*([^{}]+?)\s*\}\}|\{\s*([^{}]+?)\s*\}/g;
+/** The columns an example names, as {invoice_amount} or {{invoice_amount}}. */
+export const exampleTags = (text: string): string[] => [...new Set([...String(text ?? "").matchAll(TAG)].map((m) => m[1] ?? m[2]))];
+
+/** An example with one lead's own details in it, and the columns this lead has nothing in. */
+export function fillExample(example: string, lead: LeadLike): { text: string; missing: string[]; facts: { tag: string; value: string }[] } {
+    const missing: string[] = [];
+    const facts: { tag: string; value: string }[] = [];
+    const text = String(example ?? "").replace(TAG, (_m, a?: string, b?: string) => {
+        const tag = (a ?? b)!;
+        const value = cleanValue(leadValue(lead, tag));
+        if (!value) missing.push(tag);
+        else if (!facts.some((f) => f.tag === tag)) facts.push({ tag, value });
+        return value;
+    });
+    return { text: cleanValue(text), missing: [...new Set(missing)], facts };
+}
+
+/** A default text for one lead. It may name columns too; without them it counts as no default. */
+export function defaultText(onEmpty: EmptyBehavior, lead: LeadLike): string {
+    if (onEmpty.mode !== "default") return "";
+    const { text, missing } = fillExample(onEmpty.value, lead);
+    return missing.length ? "" : text;
+}
+
+/** What an AI value can't be written without: the columns its example names that this lead lacks. */
+export function aiMissing(source: ParamSource, lead: LeadLike): string[] {
+    return source.kind === "ai" && source.example ? fillExample(source.example, lead).missing : [];
+}
+const spoken = (tags: string[]) => tags.map((t) => fieldKey(t).replace(/_/g, " ")).join(" or ");
+
 /**
  * Resolves a non-AI step parameter for one lead WITHOUT any hidden "there" fallback.
  * - If non-empty: returns { ok: true, value }.
@@ -162,14 +206,17 @@ export function resolveParamValue(
 ): { ok: true; value: string; usedDefault?: boolean } | { ok: false; reason: string } {
     if (param === OPTIONAL_BLANK) return { ok: true, value: "" };
     const { source, onEmpty } = parseParamWithEmpty(param);
-    if (source.kind === "ai") return { ok: true, value: "" };
+    const fallback = defaultText(onEmpty, lead);
+    if (source.kind === "ai") {
+        const missing = aiMissing(source, lead);
+        if (!missing.length) return { ok: true, value: "" };
+        return fallback ? { ok: true, value: fallback, usedDefault: true } : { ok: false, reason: `Skipped: no ${spoken(missing)} for the AI line` };
+    }
 
     const rendered = cleanValue(renderText(source.template, lead));
     if (rendered) return { ok: true, value: rendered };
 
-    if (onEmpty.mode === "default" && cleanValue(onEmpty.value)) {
-        return { ok: true, value: cleanValue(onEmpty.value), usedDefault: true };
-    }
+    if (fallback) return { ok: true, value: fallback, usedDefault: true };
     const labelMatch = /\{\{\s*([^{}]+?)\s*\}\}/.exec(source.template.trim());
     const fieldName = labelMatch ? labelMatch[1].replace(/_/g, " ") : "required variable";
     if (onEmpty.mode === "skip") {
@@ -194,18 +241,19 @@ export function checkMissingVariableCoverage(
         const params = step.whatsapp_params ?? [];
         params.forEach((param, idx) => {
             const { source, onEmpty } = parseParamWithEmpty(param);
-            if (source.kind === "ai" || param === OPTIONAL_BLANK) return;
-            const fieldMatch = /\{\{\s*([^{}]+?)\s*\}\}/.exec(source.template.trim());
-            const label = fieldMatch ? fieldMatch[1].replace(/_/g, " ") : `variable {{${idx + 1}}}`;
+            if (param === OPTIONAL_BLANK || (source.kind === "ai" && !source.example)) return;
+            const named = source.kind === "ai" ? spoken([...new Set(leads.flatMap((l) => aiMissing(source, l)))]) : /\{\{\s*([^{}]+?)\s*\}\}/.exec(source.template.trim())?.[1].replace(/_/g, " ");
+            const label = named || `variable {{${idx + 1}}}`;
             let missing = 0;
             for (const lead of leads) {
-                if (!cleanValue(renderText(source.template, lead))) missing++;
+                if (source.kind === "ai" ? aiMissing(source, lead).length : !cleanValue(renderText(source.template, lead))) missing++;
             }
             if (missing === 0) return;
             const msg = `${missing} of ${leads.length} lead${leads.length === 1 ? "" : "s"} have no ${label} (Step ${step.step_order} {{${idx + 1}}}).`;
-            if (missing === leads.length && onEmpty.mode === "unset") {
+            const covered = onEmpty.mode === "default" && onEmpty.value.trim() !== "";
+            if (missing === leads.length && onEmpty.mode !== "skip" && !covered) {
                 blocking.push(`${msg} Choose a default value or "skip this lead".`);
-            } else if (onEmpty.mode !== "default") {
+            } else if (!covered) {
                 warnings.push(msg);
             }
         });

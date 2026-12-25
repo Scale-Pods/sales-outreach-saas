@@ -14,6 +14,7 @@ import { isAiParam, resolveParamValue } from "./variables";
 import { nextPhoneToTry, orderedLeadPhones, shouldTryNextPhone, type AlternatePhone } from "./multi-phone";
 import { stepValuesForLead } from "./ai-variables";
 import { loadAiSetup } from "./ai-reply";
+import { applyCampaignAi, loadCampaignAi } from "./campaign-ai";
 import { db, eq } from "@/lib/supabase/admin";
 import { sendWhatsApp } from "./send";
 import { defaultOf, type WhatsAppConnectionRow } from "./connections";
@@ -220,7 +221,15 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                 .catch(() => []);
             for (const r of rows) if (r.body_text) bodies.set(`${r.name}|${r.language}`, r.body_text);
         }
-        const aiSetup = needsAi ? await loadAiSetup(campaign.workspace_id) : undefined;
+        let aiSetup: Awaited<ReturnType<typeof applyCampaignAi>> | undefined;
+        try {
+            if (needsAi) aiSetup = await applyCampaignAi(await loadAiSetup(campaign.workspace_id), await loadCampaignAi(campaign.workspace_id, campaign.id), campaign.workspace_id);
+        } catch (e: any) {
+            // nothing is claimed yet, so the next run picks this campaign up again
+            console.error("[whatsapp] campaign AI setup:", e?.message);
+            result.skipped.push(`${campaign.id}:ai_setup_unavailable`);
+            continue;
+        }
 
         for (const en of due) {
             if (Date.now() > deadline || budget <= 0 || left <= 0) break;
@@ -278,6 +287,12 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
             let bodyParams: string[];
             if (stepParams.some(isAiParam)) {
                 const vals = await stepValuesForLead({ workspaceId: campaign.workspace_id, lead, params: stepParams, templateBody: bodies.get(`${step.whatsapp_template}|${step.whatsapp_language || "en"}`) ?? null, setup: aiSetup });
+                if (!vals.ok && vals.skip) {
+                    // the lead lacks something the message needs: waiting won't bring it
+                    await updateEnrolment(`id=${eq(en.id)}`, { status: "failed", next_send_at: null, failure_category: "missing_field", last_error: vals.error, updated_at: now });
+                    result.failed++;
+                    continue;
+                }
                 if (!vals.ok) {
                     // nothing half-written goes out: try this lead again in an hour
                     await updateEnrolment(`id=${eq(en.id)}`, { status: en.status, next_send_at: new Date(Date.now() + 3600_000).toISOString(), last_error: vals.error, updated_at: now });
