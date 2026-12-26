@@ -487,7 +487,9 @@ function Shell({ children }: { children: ReactNode }) {
                             <span className="truncate font-semibold text-fg">{crumbs[1]}</span>
                         )}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                        {/* a full-screen page (the Unibox) puts its own controls here instead of a second bar */}
+                        <div id="sp-page-actions" className="contents" />
                         <Link
                             href="/dashboard/support"
                             title="Help & support"

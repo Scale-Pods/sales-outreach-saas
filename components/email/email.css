@@ -461,3 +461,30 @@
   .email-flow-view { background-image: radial-gradient(rgb(var(--tint) / 0.13) 1px, transparent 1px); background-size: 18px 18px; }
   .email-flow-view > div > div { border: 0; background-image: none !important; }
 }
+
+/* The Unibox is a full-screen workspace: the app's own page padding goes to the mail */
+@media (min-width: 1024px) {
+  .dashboard-main:has([data-unibox]) { padding: 0; }
+}
+
+/* The folder column as icons only: when asked for, and where the screen is too narrow for labels */
+.unibox-rail-slim .unibox-folders button { justify-content: center; }
+.unibox-rail-slim .unibox-folders button > div > span,
+.unibox-rail-slim .unibox-folders button > span,
+.unibox-rail-slim .unibox-rail-label { display: none; }
+@media (max-width: 1279px) and (min-width: 1024px) {
+  .unibox-rail .unibox-folders button { justify-content: center; }
+  .unibox-rail .unibox-folders button > div > span,
+  .unibox-rail .unibox-folders button > span,
+  .unibox-rail .unibox-rail-label { display: none; }
+}
+
+/* The mono class names typefaces most computers don't have, so numbers and labels fell back to the
+   computer's own monospace. They read in the app's typeface with even figures; code keeps one face. */
+.email-app .font-mono:not(code, pre, kbd, textarea, .break-all) {
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.email-app :is(code, pre, kbd, textarea, .break-all).font-mono {
+  font-family: var(--font-mono), ui-monospace, monospace;
+}

@@ -3,6 +3,7 @@
 import { useDateRange } from "@/components/ui/date-range-picker";
 import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import dynamic from 'next/dynamic';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { SecurityAuditLog } from '@/components/email/ActivityLog';
@@ -198,6 +199,20 @@ function DashboardContent() {
   const [sessionExpired, setSessionExpired] = useState(false);
 
   // Detect expired Supabase session (HTTP 401 with error === 'Unauthorized') without discarding unsaved form/modal state
+  // On a wide screen the Unibox's workspace, guide and account controls sit in the app's top bar.
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (activeTab !== 'unibox') {
+      setHeaderSlot(null);
+      return;
+    }
+    const wide = window.matchMedia('(min-width: 1280px)');
+    const place = () => setHeaderSlot(wide.matches ? document.getElementById('sp-page-actions') : null);
+    place();
+    wide.addEventListener('change', place);
+    return () => wide.removeEventListener('change', place);
+  }, [activeTab]);
+
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
     const origFetch = window.fetch.bind(window);
@@ -740,9 +755,97 @@ function DashboardContent() {
   // These sections print their own title, so the top bar doesn't repeat it.
   const hasOwnTitle = ['fleet', 'campaigns', 'unibox', 'ai-settings', 'settings'].includes(activeTab);
 
+  const headerContent = (
+    <>
+      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(true)}
+          className="hidden p-1.5 rounded-lg bg-surface border border-line text-fg-2 hover:text-fg"
+          aria-label="Open navigation menu"
+        >
+          <Menu className="w-4 h-4" />
+        </button>
+        {!hasOwnTitle && (
+          <>
+            <h1 className="text-sm font-semibold text-fg tracking-tight truncate max-w-[220px] sm:max-w-none">
+              {getSectionTitle()}
+            </h1>
+            <div className="hidden md:block h-4 w-px bg-surface-3" />
+          </>
+        )}
+        {workspaces.length > 1 ? (
+          <div className="hidden md:flex items-center gap-1.5 max-w-[230px]">
+            <Select
+              value={workspaceId}
+              onValueChange={handleSwitchWorkspace}
+              triggerClassName="h-8 px-2.5 py-1 rounded-md bg-surface border-line text-xs text-fg"
+              options={workspaces.map((w) => ({
+                value: w.id,
+                label: `${w.name} (${w.role})`,
+              }))}
+            />
+          </div>
+        ) : (
+          <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface border border-line text-xs text-fg-3 max-w-[190px]">
+            <Building2 className="w-3.5 h-3.5 text-brand shrink-0" />
+            <span className="font-medium text-fg truncate">{workspaceName}</span>
+          </div>
+        )}
+        {/* Only members need telling: some settings are closed to them. */}
+        {workspaceRole === 'member' && activeTab !== 'fleet' && activeTab !== 'settings' && (
+          <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface border border-line text-[11px] text-fg-2 shrink-0">
+            Member
+            <InfoTooltip content="Only the workspace owner or an admin can change workspace settings" />
+          </span>
+        )}
+      </div>
+
+      {/* Right Header Quick Controls */}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <EmailSetupGuideHeaderPill />
+        {process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === 'true' && (
+          <Link
+            href="/dashboard/leads/discover"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand/15 border border-transparent hover:border-brand text-xs font-medium text-brand transition-colors shrink-0"
+          >
+            <Search className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Discover Leads</span>
+          </Link>
+        )}
+        <button
+          type="button"
+          onClick={() => window.location.assign('/dashboard/settings#profile')}
+          className={`hidden sm:flex items-center gap-2 px-2 sm:px-2.5 py-1 rounded-lg border text-xs transition-colors ${
+            activeTab === 'settings'
+              ? 'bg-brand/15 border-transparent text-brand'
+              : 'bg-surface border-line hover:border-tint/[0.16] text-fg-3 hover:text-fg'
+          }`}
+          aria-label="Open Account Profile & Settings"
+          title="Open Settings & Workspace Preferences"
+        >
+          {userAvatarUrl ? (
+            <img
+              src={userAvatarUrl}
+              alt={userFullName || userEmail || 'Profile'}
+              className="w-4 h-4 rounded-full object-cover border border-tint/[0.14] shrink-0"
+            />
+          ) : (
+            <div className="w-4 h-4 rounded-full bg-surface-2 border border-tint/[0.12] flex items-center justify-center text-[9px] font-semibold text-fg shrink-0">
+              {(userFullName || userEmail || 'U')[0].toUpperCase()}
+            </div>
+          )}
+          <span className="hidden xl:inline text-fg-2 max-w-[180px] truncate">
+            {userFullName || userEmail || 'Account'}
+          </span>
+        </button>
+      </div>
+    </>
+  );
+
   return (
     <EmailGuideProvider onNavigateTab={navigateToTab}>
-      <div className={`email-app ${inter.variable} ${jetbrainsMono.variable} bg-canvas text-fg flex rounded-2xl border border-tint/[0.06] overflow-clip`}>
+      <div className={`email-app ${inter.variable} ${jetbrainsMono.variable} bg-canvas text-fg flex rounded-2xl border border-tint/[0.06] overflow-clip ${activeTab === 'unibox' ? 'lg:rounded-none lg:border-0' : ''}`}>
       {/* Navigation lives in the dashboard sidebar (Email group); see app/dashboard/layout.tsx */}
       {/* ======================================================== */}
       {/* 2. MAIN APP CONTENT CONTAINER                            */}
@@ -750,95 +853,17 @@ function DashboardContent() {
       <div
         className={`flex-1 flex flex-col min-w-0 bg-canvas ${
           // Unibox fills the screen and scrolls inside its own panes; other sections grow with their content
-          activeTab === 'unibox' ? 'h-[calc(100dvh-90px)] lg:h-[calc(100dvh-106px)] min-h-[520px]' : 'min-h-[calc(100vh-7rem)]'
+          activeTab === 'unibox' ? 'h-[calc(100dvh-90px)] lg:h-[calc(100dvh-56px)] min-h-[520px]' : 'min-h-[calc(100vh-7rem)]'
         }`}
       >
-        {/* Minimal Header */}
-        <header className={`${activeTab === 'unibox' ? 'h-12' : 'h-14'} border-b border-line bg-canvas px-4 sm:px-6 flex items-center justify-between shrink-0 relative z-30`}>
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen(true)}
-              className="hidden p-1.5 rounded-lg bg-surface border border-line text-fg-2 hover:text-fg"
-              aria-label="Open navigation menu"
-            >
-              <Menu className="w-4 h-4" />
-            </button>
-            {!hasOwnTitle && (
-              <>
-                <h1 className="text-sm font-semibold text-fg tracking-tight truncate max-w-[220px] sm:max-w-none">
-                  {getSectionTitle()}
-                </h1>
-                <div className="hidden md:block h-4 w-px bg-surface-3" />
-              </>
-            )}
-            {workspaces.length > 1 ? (
-              <div className="hidden md:flex items-center gap-1.5 max-w-[230px]">
-                <Select
-                  value={workspaceId}
-                  onValueChange={handleSwitchWorkspace}
-                  triggerClassName="h-8 px-2.5 py-1 rounded-md bg-surface border-line text-xs text-fg"
-                  options={workspaces.map((w) => ({
-                    value: w.id,
-                    label: `${w.name} (${w.role})`,
-                  }))}
-                />
-              </div>
-            ) : (
-              <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface border border-line text-xs text-fg-3 max-w-[190px]">
-                <Building2 className="w-3.5 h-3.5 text-brand shrink-0" />
-                <span className="font-medium text-fg truncate">{workspaceName}</span>
-              </div>
-            )}
-            {/* Only members need telling: some settings are closed to them. */}
-            {workspaceRole === 'member' && activeTab !== 'fleet' && activeTab !== 'settings' && (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface border border-line text-[11px] text-fg-2 shrink-0">
-                Member
-                <InfoTooltip content="Only the workspace owner or an admin can change workspace settings" />
-              </span>
-            )}
-          </div>
-
-          {/* Right Header Quick Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <EmailSetupGuideHeaderPill />
-            {process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === 'true' && (
-              <Link
-                href="/dashboard/leads/discover"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand/15 border border-transparent hover:border-brand text-xs font-medium text-brand transition-colors shrink-0"
-              >
-                <Search className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Discover Leads</span>
-              </Link>
-            )}
-            <button
-              type="button"
-              onClick={() => window.location.assign('/dashboard/settings#profile')}
-              className={`hidden sm:flex items-center gap-2 px-2 sm:px-2.5 py-1 rounded-lg border text-xs transition-colors ${
-                activeTab === 'settings'
-                  ? 'bg-brand/15 border-transparent text-brand'
-                  : 'bg-surface border-line hover:border-tint/[0.16] text-fg-3 hover:text-fg'
-              }`}
-              aria-label="Open Account Profile & Settings"
-              title="Open Settings & Workspace Preferences"
-            >
-              {userAvatarUrl ? (
-                <img
-                  src={userAvatarUrl}
-                  alt={userFullName || userEmail || 'Profile'}
-                  className="w-4 h-4 rounded-full object-cover border border-tint/[0.14] shrink-0"
-                />
-              ) : (
-                <div className="w-4 h-4 rounded-full bg-surface-2 border border-tint/[0.12] flex items-center justify-center text-[9px] font-semibold text-fg shrink-0">
-                  {(userFullName || userEmail || 'U')[0].toUpperCase()}
-                </div>
-              )}
-              <span className="hidden xl:inline text-fg-2 max-w-[180px] truncate">
-                {userFullName || userEmail || 'Account'}
-              </span>
-            </button>
-          </div>
-        </header>
+        {/* Minimal Header. On the Unibox it moves into the app's top bar, so the mail gets its height. */}
+        {headerSlot ? (
+          createPortal(headerContent, headerSlot)
+        ) : (
+          <header className={`${activeTab === 'unibox' ? 'h-12' : 'h-14'} border-b border-line bg-canvas px-4 sm:px-6 flex items-center justify-between shrink-0 relative z-30`}>
+            {headerContent}
+          </header>
+        )}
 
         {/* Expired Session Recovery Banner (z-[70] floats above open z-50 modals so Sign In Again stays clickable without discarding drafts) */}
         {sessionExpired && (
@@ -909,7 +934,7 @@ function DashboardContent() {
         )}
 
         {/* View Content Renderer with Tab Error Boundary & Smooth Page Transition */}
-        <main className={`flex-1 min-w-0 overflow-x-clip ${activeTab === 'unibox' ? 'min-h-0 p-2 sm:p-3' : 'p-4 sm:p-6 pb-24'}`}>
+        <main className={`flex-1 min-w-0 overflow-x-clip ${activeTab === 'unibox' ? 'min-h-0 p-2 sm:p-3 lg:p-0' : 'p-4 sm:p-6 pb-24'}`}>
           {deepLinkWorkspaceState === 'switching' ? (
             <div className="max-w-lg mx-auto my-12 rounded-xl border border-tint/[0.08] bg-surface p-6 text-center space-y-3">
               <Loader2 className="h-6 w-6 animate-spin text-primary mx-auto" />
