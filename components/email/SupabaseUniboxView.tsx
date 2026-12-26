@@ -241,6 +241,46 @@ function highlightMatch(text: string, query: string): React.ReactNode {
   );
 }
 
+/** Rows in the first page (enough to fill the list) and in each page after it. */
+const FIRST_PAGE = 15;
+const NEXT_PAGE = 10;
+
+/**
+ * Lists already loaded in this visit, by filter query. Coming back to the Unibox or to a tab shows
+ * the last list at once while it refreshes. Kept in memory only, so a reload (which switching
+ * workspace or signing out does) empties it.
+ */
+type CachedList = {
+  threads: ThreadSummary[];
+  hasMore: boolean;
+  nextCursor: string | null;
+  total: number;
+  folderCounts: Record<string, number> | null;
+  viewCounts: { needs_attention: number; replies: number; all: number; sent_no_reply: number };
+  otherConversations: number | null;
+};
+const listCache = new Map<string, CachedList>();
+
+function rememberList(key: string, value: CachedList) {
+  listCache.delete(key);
+  listCache.set(key, value);
+  if (listCache.size > 20) listCache.delete(listCache.keys().next().value as string);
+}
+
+async function requestThreadPage(key: string, limit: number, cursor: string | null, signal?: AbortSignal) {
+  const params = new URLSearchParams(key);
+  params.set('limit', String(limit));
+  if (cursor) params.set('cursor', cursor);
+  const res = await fetch(`/api/email/unibox/threads?${params.toString()}`, { signal, cache: 'no-store' });
+  return res.json();
+}
+
+/** Newest rows first, keeping the older pages already on screen. */
+function mergeThreads(fresh: ThreadSummary[], current: ThreadSummary[]): ThreadSummary[] {
+  const seen = new Set(fresh.map((t) => t.thread_key));
+  return [...fresh, ...current.filter((t) => !seen.has(t.thread_key))];
+}
+
 export function SupabaseUniboxView({
   onActiveThreadChange,
 }: {
@@ -252,6 +292,9 @@ export function SupabaseUniboxView({
   threadsRef.current = threads;
   const [isLoadingThreads, setIsLoadingThreads] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false);
+  const [listFailed, setListFailed] = useState(false);
+  const [otherConversations, setOtherConversations] = useState<number | null>(null);
   const [hasMoreThreads, setHasMoreThreads] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [totalThreadsCount, setTotalThreadsCount] = useState<number>(0);
@@ -419,7 +462,7 @@ export function SupabaseUniboxView({
     const handler = (e: Event) => {
       const detail = (e as CustomEvent).detail || {};
       if (detail.source === 'unibox') return;
-      fetchThreads(undefined, true);
+      fetchThreadsRef.current(undefined, true);
     };
     window.addEventListener('scalepods:data-mutated', handler);
     return () => window.removeEventListener('scalepods:data-mutated', handler);
@@ -553,7 +596,7 @@ export function SupabaseUniboxView({
                   const n = Number(sd.newMessages ?? (Number(sd.repliesFound || 0) + Number(sd.bouncesFound || 0)));
                   if (n > 0) {
                     setSyncNotice(`${n} new repl${n === 1 ? 'y' : 'ies'} synced`);
-                    fetchThreads(undefined, true);
+                    fetchThreadsRef.current(undefined, true);
                   }
                 }
               })
@@ -587,12 +630,10 @@ export function SupabaseUniboxView({
 
   const { query: dateQuery } = useDateRange();
   const buildThreadParams = useCallback(
-    (cursorVal?: string | null) => {
+    () => {
       const params = new URLSearchParams();
-      params.set('limit', '50');
       params.set('view', primaryView);
       params.set('range', dateRangeChoice);
-      if (cursorVal) params.set('cursor', cursorVal);
       if (selectedFolder === 'unread') {
         params.set('unread_only', 'true');
       } else if (selectedFolder === 'assigned_to_me') {
@@ -616,58 +657,162 @@ export function SupabaseUniboxView({
     [primaryView, dateRangeChoice, selectedFolder, scopeFilter, selectedCampaignId, selectedAccountId, espFilter, unreadOnlyToggle, hasAiDraftOnly, sortBy, searchQuery, dateQuery]
   );
 
-  // 1. Fetch thread summaries (paginated 50/page with server counts & AbortController cleanup)
+  // 1. Fetch thread summaries: a small first page, then small pages as the list is scrolled, each
+  // one already fetched before it is needed.
+  const listKey = buildThreadParams().toString();
+  const listKeyRef = useRef(listKey);
+  listKeyRef.current = listKey;
+  // The filter query whose rows are on screen (differs from listKey while a new one loads).
+  const shownKeyRef = useRef('');
+  const nextCursorRef = useRef<string | null>(null);
+  nextCursorRef.current = nextCursor;
+  const loadingMoreRef = useRef(false);
+  const prefetchRef = useRef<{ id: string; page: Promise<any> } | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+
+  const applyList = (key: string, list: CachedList) => {
+    shownKeyRef.current = key;
+    setThreads(list.threads);
+    setHasMoreThreads(list.hasMore);
+    setNextCursor(list.nextCursor);
+    setTotalThreadsCount(list.total);
+    if (list.folderCounts) setServerFolderCounts(list.folderCounts);
+    setViewCounts(list.viewCounts);
+    setOtherConversations(list.otherConversations);
+    // Auto-select first thread on desktop if none selected (via ref so thread clicks never re-trigger fetchThreads)
+    if (!selectedThreadKeyRef.current && list.threads.length > 0 && typeof window !== 'undefined' && window.innerWidth >= 1024) {
+      setSelectedThreadKey(list.threads[0].thread_key);
+    }
+  };
+
   const fetchThreads = useCallback(async (signal?: AbortSignal, silent = false) => {
+    const key = buildThreadParams().toString();
+    // A refresh of the list on screen keeps as many rows as were loaded.
+    const onScreen = shownKeyRef.current === key ? threadsRef.current : [];
+    const limit = Math.min(Math.max(onScreen.length, FIRST_PAGE), 100);
     try {
-      if (!silent) setIsLoadingThreads(true);
-      const params = buildThreadParams(null);
-      const res = await fetch(`/api/email/unibox/threads?${params.toString()}`, { signal });
-      const data = await res.json();
-      if (data.success) {
-        setThreads(data.threads || []);
-        setHasMoreThreads(Boolean(data.has_more));
-        setNextCursor(data.next_cursor || null);
-        setTotalThreadsCount(Number(data.total_threads ?? (data.threads || []).length));
-        if (data.folder_counts) setServerFolderCounts(data.folder_counts);
-        if (data.view_counts) setViewCounts(data.view_counts);
-        // Auto-select first thread on desktop if none selected (via ref so thread clicks never re-trigger fetchThreads)
-        if (!selectedThreadKeyRef.current && data.threads?.length > 0 && typeof window !== 'undefined' && window.innerWidth >= 1024) {
-          setSelectedThreadKey(data.threads[0].thread_key);
+      if (!silent) {
+        setListFailed(false);
+        setLoadMoreFailed(false);
+        setPendingPolledThreads(null);
+        const cached = listCache.get(key);
+        if (cached) {
+          applyList(key, cached);
+          if (listRef.current) listRef.current.scrollTop = 0;
         }
+        setIsLoadingThreads(!cached);
       }
+      prefetchRef.current = null;
+      const data = await requestThreadPage(key, limit, null, signal);
+      if (key !== listKeyRef.current) return;
+      if (!data.success) {
+        if (shownKeyRef.current !== key) setListFailed(true);
+        return;
+      }
+      const fresh: ThreadSummary[] = data.threads || [];
+      const current = shownKeyRef.current === key ? threadsRef.current : [];
+      // Rows past the 100 one request can return stay as they are.
+      const keepTail = current.length > 100;
+      setListFailed(false);
+      applyList(key, {
+        threads: keepTail ? mergeThreads(fresh, current.slice(100)) : fresh,
+        hasMore: keepTail ? true : Boolean(data.has_more),
+        nextCursor: keepTail ? nextCursorRef.current : data.next_cursor || null,
+        total: Number(data.total_threads ?? fresh.length),
+        folderCounts: data.folder_counts || null,
+        viewCounts: data.view_counts || { needs_attention: 0, replies: 0, all: 0, sent_no_reply: 0 },
+        otherConversations: data.other_conversations ?? null,
+      });
     } catch (err: any) {
       if (err?.name !== 'AbortError') {
         console.error('Failed to load threads:', err);
+        if (shownKeyRef.current !== key) setListFailed(true);
       }
     } finally {
-      setIsLoadingThreads(false);
+      if (!signal?.aborted && key === listKeyRef.current) setIsLoadingThreads(false);
     }
   }, [buildThreadParams]);
+  const fetchThreadsRef = useRef(fetchThreads);
+  fetchThreadsRef.current = fetchThreads;
+
+  // Keep the cache in step with what is on screen (more pages, read marks, status changes).
+  useEffect(() => {
+    if (!shownKeyRef.current) return;
+    rememberList(shownKeyRef.current, {
+      threads,
+      hasMore: hasMoreThreads,
+      nextCursor,
+      total: totalThreadsCount,
+      folderCounts: serverFolderCounts,
+      viewCounts,
+      otherConversations,
+    });
+  }, [threads, hasMoreThreads, nextCursor, totalThreadsCount, serverFolderCounts, viewCounts, otherConversations]);
+
+  // Fetch the next page ahead of the scroll.
+  useEffect(() => {
+    const key = shownKeyRef.current;
+    if (!key || key !== listKey || !hasMoreThreads || !nextCursor || isLoadingThreads) return;
+    const id = `${key}&cursor=${nextCursor}`;
+    if (prefetchRef.current?.id === id) return;
+    prefetchRef.current = { id, page: requestThreadPage(key, NEXT_PAGE, nextCursor).catch(() => null) };
+  }, [listKey, hasMoreThreads, nextCursor, isLoadingThreads, threads]);
 
   const loadMoreThreads = async () => {
-    if (isLoadingMore || !hasMoreThreads || !nextCursor) return;
+    const key = shownKeyRef.current;
+    if (loadingMoreRef.current || !hasMoreThreads || !nextCursor || key !== listKeyRef.current) return;
+    loadingMoreRef.current = true;
     try {
       setIsLoadingMore(true);
-      const params = buildThreadParams(nextCursor);
-      const res = await fetch(`/api/email/unibox/threads?${params.toString()}`);
-      const data = await res.json();
-      if (data.success) {
-        setThreads((prev) => {
-          const seen = new Set(prev.map((t) => t.thread_key));
-          const extra = (data.threads || []).filter((t: ThreadSummary) => !seen.has(t.thread_key));
-          return [...prev, ...extra];
-        });
-        setHasMoreThreads(Boolean(data.has_more));
-        setNextCursor(data.next_cursor || null);
-        setTotalThreadsCount(Number(data.total_threads ?? totalThreadsCount));
-        if (data.folder_counts) setServerFolderCounts(data.folder_counts);
+      setLoadMoreFailed(false);
+      const id = `${key}&cursor=${nextCursor}`;
+      const ahead = prefetchRef.current?.id === id ? await prefetchRef.current.page : null;
+      const data = ahead?.success ? ahead : await requestThreadPage(key, NEXT_PAGE, nextCursor);
+      if (key !== listKeyRef.current) return;
+      if (!data.success) {
+        setLoadMoreFailed(true);
+        return;
       }
+      prefetchRef.current = null;
+      setThreads((prev) => {
+        const seen = new Set(prev.map((t) => t.thread_key));
+        const extra = (data.threads || []).filter((t: ThreadSummary) => !seen.has(t.thread_key));
+        return [...prev, ...extra];
+      });
+      setHasMoreThreads(Boolean(data.has_more));
+      setNextCursor(data.next_cursor || null);
+      setTotalThreadsCount(Number(data.total_threads ?? totalThreadsCount));
     } catch (err) {
       console.error('Failed loading more threads:', err);
+      setLoadMoreFailed(true);
     } finally {
+      loadingMoreRef.current = false;
       setIsLoadingMore(false);
     }
   };
+  const loadMoreRef = useRef(loadMoreThreads);
+  loadMoreRef.current = loadMoreThreads;
+
+  // Load more when the end of the list is close. Re-armed after each page, so a tall screen fills up.
+  useEffect(() => {
+    if (!hasMoreThreads || isLoadingThreads || isLoadingMore || loadMoreFailed || starredOnly) return;
+    // Nothing to show yet although there is more (an older database filters after paging): keep going.
+    if (threads.length === 0) {
+      loadMoreRef.current();
+      return;
+    }
+    const end = moreRef.current;
+    if (!end || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) loadMoreRef.current();
+      },
+      { root: listRef.current, rootMargin: '0px 0px 500px 0px' }
+    );
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [hasMoreThreads, nextCursor, isLoadingThreads, isLoadingMore, loadMoreFailed, starredOnly, threads.length]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -970,9 +1115,7 @@ export function SupabaseUniboxView({
       if (inFlight) return;
       inFlight = true;
       try {
-        const params = buildThreadParams(null);
-        const res = await fetch(`/api/email/unibox/threads?${params.toString()}`, { cache: 'no-store' });
-        const data = await res.json().catch(() => null);
+        const data = await requestThreadPage(buildThreadParams().toString(), FIRST_PAGE, null).catch(() => null);
         if (cancelled || !data?.success || !Array.isArray(data.threads)) return;
         const incoming: ThreadSummary[] = data.threads;
         const existingMap = new Map(threadsRef.current.map((t) => [t.thread_key, t.latest_message?.id]));
@@ -2209,13 +2352,13 @@ export function SupabaseUniboxView({
           )}
 
           {/* Thread Cards List */}
-          <div className="flex-1 overflow-y-auto divide-y divide-line/60">
+          <div ref={listRef} className="flex-1 overflow-y-auto divide-y divide-line/60">
             {pendingPolledThreads && pendingPolledThreads.count > 0 && (
               <div className="sticky top-0 z-10 p-2 bg-surface border-b border-line flex justify-center">
                 <button
                   type="button"
                   onClick={() => {
-                    setThreads(pendingPolledThreads.threads);
+                    setThreads((prev) => mergeThreads(pendingPolledThreads.threads, prev));
                     setPendingPolledThreads(null);
                   }}
                   className="px-3 py-1 rounded-full bg-brand/20 border border-transparent text-[11px] font-semibold text-brand hover:bg-brand/30 transition-colors tabular-nums"
@@ -2224,7 +2367,7 @@ export function SupabaseUniboxView({
                 </button>
               </div>
             )}
-            {isLoadingThreads ? (
+            {isLoadingThreads || (threads.length === 0 && hasMoreThreads && !loadMoreFailed && !starredOnly) ? (
               <div className="p-3 space-y-2">
                 {Array.from({ length: 7 }).map((_, i) => (
                   <div key={i} className="p-3 rounded-lg bg-surface-2/60 border border-tint/[0.05] space-y-2">
@@ -2236,6 +2379,17 @@ export function SupabaseUniboxView({
                     <SkeletonBlock className="h-2.5 w-full" />
                   </div>
                 ))}
+              </div>
+            ) : listFailed ? (
+              <div className="p-8 text-center space-y-3">
+                <p className="text-xs text-fg font-medium">Couldn&apos;t load your conversations</p>
+                <button
+                  type="button"
+                  onClick={() => fetchThreads()}
+                  className="px-2.5 py-1 rounded-md bg-brand/20 border border-transparent text-[11px] font-medium text-brand hover:bg-brand/30"
+                >
+                  Try again
+                </button>
               </div>
             ) : displayedThreads.length === 0 ? (
               <div className="p-8 text-center space-y-3">
@@ -2257,10 +2411,14 @@ export function SupabaseUniboxView({
                       <p className="text-xs text-fg font-medium">
                         {filterBadgeCount > 0 || searchQuery || selectedFolder !== 'all'
                           ? 'No replies match these filters'
+                          : scopeFilter === 'campaign'
+                          ? 'No campaign replies yet'
                           : 'No replies yet'}
                       </p>
                       <p className="text-[11px] text-fg-3 leading-relaxed">
-                        Replies appear here automatically.{' '}
+                        {scopeFilter === 'campaign' && otherConversations
+                          ? `Replies to your email campaigns show here. Your inboxes also hold ${otherConversations.toLocaleString()} other conversation${otherConversations === 1 ? '' : 's'}. `
+                          : 'Replies appear here automatically. '}
                         {lastSyncedAt ? `Last synced ${formatRelativeTime(lastSyncedAt)}.` : 'Not synced yet.'}
                       </p>
                     </>
@@ -2275,6 +2433,18 @@ export function SupabaseUniboxView({
                   >
                     {isSyncing ? 'Syncing...' : 'Sync now'}
                   </button>
+                  {scopeFilter === 'campaign' && Boolean(otherConversations) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScopeFilter('all');
+                        setPrimaryView('all');
+                      }}
+                      className="px-2.5 py-1 rounded-md bg-surface-2 border border-line text-[11px] font-medium text-fg-2 hover:text-fg"
+                    >
+                      Show all mail
+                    </button>
+                  )}
                   {(filterBadgeCount > 0 || searchQuery || selectedFolder !== 'all') && (
                     <button
                       type="button"
@@ -2418,19 +2588,28 @@ export function SupabaseUniboxView({
                 );
               })
             )}
-            {hasMoreThreads && (
-              <div className="p-3 bg-surface border-t border-line text-center space-y-1.5">
+            {hasMoreThreads && !isLoadingThreads && (
+              <div ref={moreRef} className="p-3 bg-surface border-t border-line text-center space-y-2">
+                {isLoadingMore &&
+                  Array.from({ length: 2 }).map((_, i) => (
+                    <div key={i} className="p-3 rounded-lg bg-surface-2/60 border border-tint/[0.05] space-y-2">
+                      <SkeletonBlock className="h-3.5 w-32" />
+                      <SkeletonBlock className="h-3 w-48" />
+                    </div>
+                  ))}
                 <div className="text-[10px] text-fg-3 tabular-nums">
-                  Loaded {threads.length} of {totalThreadsCount.toLocaleString()} threads
+                  Loaded {threads.length.toLocaleString()} of {totalThreadsCount.toLocaleString()} conversations
                 </div>
-                <button
-                  type="button"
-                  onClick={loadMoreThreads}
-                  disabled={isLoadingMore}
-                  className="w-full py-1.5 px-3 rounded-lg bg-surface-2 hover:bg-surface-3 border border-line text-xs font-medium text-brand transition-colors disabled:opacity-50"
-                >
-                  {isLoadingMore ? 'Loading more threads...' : 'Load More Threads'}
-                </button>
+                {(loadMoreFailed || starredOnly) && (
+                  <button
+                    type="button"
+                    onClick={loadMoreThreads}
+                    disabled={isLoadingMore}
+                    className="w-full py-1.5 px-3 rounded-lg bg-surface-2 hover:bg-surface-3 border border-line text-xs font-medium text-brand transition-colors disabled:opacity-50"
+                  >
+                    {loadMoreFailed ? "Couldn't load more. Try again" : 'Load more'}
+                  </button>
+                )}
               </div>
             )}
           </div>
