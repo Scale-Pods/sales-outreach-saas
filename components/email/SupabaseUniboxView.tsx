@@ -44,6 +44,8 @@ import {
   MessageSquare,
   CornerUpLeft,
   CornerUpRight,
+  PanelLeftClose,
+  PanelLeftOpen,
   Info,
   Check,
   Copy,
@@ -361,6 +363,15 @@ export function SupabaseUniboxView({
     }
   });
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
+  // The folder column can shrink to its icons, so the mail gets the width.
+  const [slimRail, setSlimRail] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return JSON.parse(window.localStorage.getItem('scalepods:unibox:v2:prefs') || '{}').slimRail === true;
+    } catch {
+      return false;
+    }
+  });
   const [selectedThreadKeys, setSelectedThreadKeys] = useState<string[]>([]);
   const [showAllMessagesInThread, setShowAllMessagesInThread] = useState(false);
   const [confirmSuppressedSend, setConfirmSuppressedSend] = useState(false);
@@ -542,12 +553,12 @@ export function SupabaseUniboxView({
     try {
       window.localStorage.setItem(
         'scalepods:unibox:v2:prefs',
-        JSON.stringify({ primaryView, dateRangeChoice, scopeFilter, density, listPaneWidth })
+        JSON.stringify({ primaryView, dateRangeChoice, scopeFilter, density, listPaneWidth, slimRail })
       );
     } catch {
       // ignore storage errors
     }
-  }, [primaryView, dateRangeChoice, scopeFilter, density, listPaneWidth]);
+  }, [primaryView, dateRangeChoice, scopeFilter, density, listPaneWidth, slimRail]);
 
   useEffect(() => {
     setShowAllMessagesInThread(false);
@@ -1802,7 +1813,7 @@ export function SupabaseUniboxView({
   };
 
   return (
-    <div className="h-full min-h-[400px] flex flex-col bg-canvas rounded-xl border border-line overflow-hidden text-fg">
+    <div data-unibox="" className="h-full min-h-[400px] flex flex-col bg-canvas rounded-xl border border-line overflow-hidden text-fg lg:rounded-none lg:border-0">
       <div className="sr-only" aria-live="polite">
         {pendingPolledThreads ? `${pendingPolledThreads.count} new replies available` : syncNotice || ''}
       </div>
@@ -1827,18 +1838,18 @@ export function SupabaseUniboxView({
         {/* ========================================================= */}
         {/* PANE 1: LEFT STATUS & FOLDER FILTER RAIL (210px)          */}
         {/* ========================================================= */}
-        <aside className="hidden lg:flex w-[56px] xl:w-[204px] bg-surface border-r border-line flex-col shrink-0 transition-all">
+        <aside className={`hidden lg:flex w-[56px] bg-surface border-r border-line flex-col shrink-0 transition-all ${slimRail ? 'unibox-rail-slim' : 'unibox-rail xl:w-[184px]'}`}>
           {/* Top Bar: Title + Sync Action */}
           <div
             data-guide="email-unibox-ai"
             className="p-2.5 xl:p-3 border-b border-line space-y-1.5"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className={`flex items-center justify-between gap-2 ${slimRail ? 'flex-col' : ''}`}>
               <div className="flex items-center gap-2 min-w-0">
                 <Inbox className="w-4 h-4 text-brand shrink-0" />
-                <h2 className="hidden xl:block text-xs font-medium text-fg truncate">Unibox</h2>
+                <h2 className={`hidden text-xs font-medium text-fg truncate ${slimRail ? '' : 'xl:block'}`}>Unibox</h2>
               </div>
-              <div className="hidden xl:flex items-center gap-1 shrink-0">
+              <div className={`hidden items-center gap-1 shrink-0 xl:flex ${slimRail ? 'flex-col' : ''}`}>
                 <Popover>
                   <PopoverTrigger asChild>
                     <button
@@ -1898,7 +1909,7 @@ export function SupabaseUniboxView({
                 </ScalePodsTooltip>
               </div>
             </div>
-            <div className="hidden xl:flex items-center justify-between text-[10px] text-fg-3 tabular-nums">
+            <div className={`hidden items-center justify-between text-[10px] text-fg-3 tabular-nums ${slimRail ? '' : 'xl:flex'}`}>
               <span>
                 {lastSyncedAt
                   ? `Last synced ${formatRelativeTime(lastSyncedAt)}`
@@ -1909,9 +1920,10 @@ export function SupabaseUniboxView({
           </div>
 
           {/* Folder Filter Nav */}
-          <div className="flex-1 overflow-y-auto p-2 space-y-1">
+          <div className="unibox-folders flex-1 overflow-y-auto p-2 space-y-1">
             <button
               onClick={() => setSelectedFolder('all')}
+              title="All conversations"
               className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 selectedFolder === 'all'
                   ? 'bg-brand/10 text-brand'
@@ -1927,6 +1939,7 @@ export function SupabaseUniboxView({
 
             <button
               onClick={() => setSelectedFolder('unread')}
+              title="Unread"
               className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 selectedFolder === 'unread'
                   ? 'bg-brand/10 text-brand'
@@ -1942,6 +1955,7 @@ export function SupabaseUniboxView({
 
             <button
               onClick={() => setSelectedFolder('assigned_to_me')}
+              title="Assigned to me"
               className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 selectedFolder === 'assigned_to_me'
                   ? 'bg-brand/10 text-brand'
@@ -1954,7 +1968,7 @@ export function SupabaseUniboxView({
               </div>
             </button>
 
-            <div className="pt-3 pb-1 px-2.5 text-[11px] font-medium text-fg-3">
+            <div className="unibox-rail-label pt-3 pb-1 px-2.5 text-[11px] font-medium text-fg-3">
               Status
             </div>
 
@@ -1967,6 +1981,7 @@ export function SupabaseUniboxView({
                 <button
                   key={statusKey}
                   onClick={() => setSelectedFolder(statusKey)}
+                  title={config.label}
                   className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                     isSelected
                       ? 'bg-brand/10 text-brand'
@@ -1986,6 +2001,16 @@ export function SupabaseUniboxView({
               );
             })}
           </div>
+          <button
+            type="button"
+            onClick={() => setSlimRail((v) => !v)}
+            aria-pressed={slimRail}
+            aria-label={slimRail ? 'Show folder names' : 'Hide folder names'}
+            title={slimRail ? 'Show folder names' : 'Hide folder names'}
+            className="hidden h-9 shrink-0 items-center justify-center border-t border-line text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg xl:flex"
+          >
+            {slimRail ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+          </button>
         </aside>
 
         {/* ========================================================= */}
@@ -2646,7 +2671,7 @@ export function SupabaseUniboxView({
           {selectedThreadKey && threadContext ? (
             <>
               {/* Conversation header: who, where from, status, actions */}
-              <header className="px-4 py-2 bg-surface border-b border-line flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 shrink-0 min-w-0">
+              <header className="px-4 py-1.5 bg-surface border-b border-line flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 shrink-0 min-w-0">
                 <div className="flex items-center gap-3 min-w-0 flex-1 basis-full sm:basis-0">
                   <button
                     type="button"
@@ -2660,7 +2685,7 @@ export function SupabaseUniboxView({
                     const leadDisplayName = threadContext.lead?.name || threadContext.lead?.email || 'Prospect';
                     const avatarStyle = getAvatarColor(leadDisplayName);
                     return (
-                      <div className={`w-8 h-8 rounded-full flex items-center justify-center font-semibold text-[13px] shrink-0 ${avatarStyle.bg} ${avatarStyle.text}`}>
+                      <div className={`w-7 h-7 rounded-full flex items-center justify-center font-semibold text-xs shrink-0 ${avatarStyle.bg} ${avatarStyle.text}`}>
                         {leadDisplayName.charAt(0).toUpperCase()}
                       </div>
                     );
@@ -2923,7 +2948,7 @@ export function SupabaseUniboxView({
               )}
 
               {/* Message Thread History */}
-              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-7 space-y-3 min-w-0">
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden min-w-0 [&>*:not([data-message-id])]:mx-4 [&>*:not([data-message-id])]:my-3 sm:[&>*:not([data-message-id])]:mx-6">
                 {threadContext.is_suppressed && (
                   <div className="p-3 rounded-xl border border-transparent bg-danger/10 text-xs text-danger flex items-center justify-between gap-2">
                     <span>This lead unsubscribed{threadContext.suppression_reason ? ` (${threadContext.suppression_reason})` : ''}. Sending replies is blocked unless explicitly confirmed.</span>
@@ -2980,15 +3005,11 @@ export function SupabaseUniboxView({
                         <div
                           key={msg.id}
                           data-message-id={msg.id}
-                          className={`w-full max-w-4xl mx-auto rounded-xl px-5 py-4 sm:px-6 sm:py-5 border transition-all overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${
-                            isHighlighted
-                              ? 'ring-2 ring-brand/60 border-brand bg-brand/[0.05]'
-                              : isInbound
-                              ? 'bg-surface border-line'
-                              : 'bg-surface border-line border-l-[3px] border-l-brand/50'
+                          className={`w-full px-4 py-4 sm:px-6 border-b border-line transition-all overflow-hidden ${
+                            isHighlighted ? 'ring-2 ring-inset ring-brand/60 bg-brand/[0.05]' : ''
                           }`}
                         >
-                          <div className="flex items-start justify-between gap-3 mb-3 pb-3 border-b border-line min-w-0">
+                          <div className="flex items-start justify-between gap-3 mb-3 min-w-0">
                             <div className="flex items-start gap-2.5 min-w-0">
                               <div
                                 className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${
@@ -3071,7 +3092,7 @@ export function SupabaseUniboxView({
               </div>
 
               {/* Bottom Reply Composer */}
-              <div className="px-4 pt-2 sm:px-7 bg-canvas shrink-0 space-y-2">
+              <div className="bg-canvas shrink-0 space-y-2 border-t border-line [&>*:not(:last-child)]:mx-4 sm:[&>*:not(:last-child)]:mx-6 [&>*:first-child:not(:last-child)]:mt-2">
                 {replyCollision && (
                   <div
                     role="alert"
@@ -3131,7 +3152,7 @@ export function SupabaseUniboxView({
 
                 {/* AI Draft Banner in Composer: two short lines until opened, so the mail above keeps its room */}
                 {pendingDraft && (
-                  <div className="max-w-4xl mx-auto w-full px-3 py-2 rounded-lg border border-brand/30 bg-surface">
+                  <div className="px-3 py-2 rounded-lg border border-brand/30 bg-surface">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="p-1 rounded bg-brand/20 text-brand">
                         <AiMark className="w-3.5 h-3.5" />
@@ -3256,9 +3277,9 @@ export function SupabaseUniboxView({
                 )}
 
                 {/* below lg the floating AI button sits over this corner, so leave room for it there */}
-                <div className="max-w-4xl mx-auto w-full pb-12 lg:pb-3">
-                <div className="rounded-xl border border-line bg-canvas focus-within:border-brand/60 focus-within:ring-2 focus-within:ring-brand/10 transition-colors">
-                <div className="flex items-center justify-between gap-2 px-3 pt-2.5 text-[11.5px] text-fg-3 min-w-0">
+                <div className="w-full pb-12 lg:pb-0">
+                <div className="bg-canvas">
+                <div className="flex items-center justify-between gap-2 px-4 sm:px-6 pt-2.5 text-[11.5px] text-fg-3 min-w-0">
                   <span className="flex items-center gap-1.5 min-w-0">
                     <CornerUpLeft className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">
@@ -3280,7 +3301,7 @@ export function SupabaseUniboxView({
                 </div>
 
                 {(extras.showCc || extras.cc || extras.bcc) && (
-                  <div className="px-3 pt-2">
+                  <div className="px-4 sm:px-6 pt-2">
                     <CopyFields extras={extras} onChange={patchExtras} />
                   </div>
                 )}
@@ -3289,7 +3310,7 @@ export function SupabaseUniboxView({
                 <div className="grid max-h-[26vh] overflow-y-auto">
                   <div
                     aria-hidden="true"
-                    className="invisible col-start-1 row-start-1 min-w-0 min-h-[44px] whitespace-pre-wrap [overflow-wrap:anywhere] px-3 py-2.5 text-[13px] leading-relaxed font-sans"
+                    className="invisible col-start-1 row-start-1 min-w-0 min-h-[44px] whitespace-pre-wrap [overflow-wrap:anywhere] px-4 sm:px-6 py-2.5 text-[13px] leading-relaxed font-sans"
                   >
                     {replyBody + ' '}
                   </div>
@@ -3310,17 +3331,17 @@ export function SupabaseUniboxView({
                     }}
                     placeholder="Write your reply..."
                     aria-label="Reply"
-                    className="col-start-1 row-start-1 w-full min-w-0 overflow-hidden px-3 py-2.5 text-[13px] leading-relaxed bg-transparent border-0 text-fg placeholder-fg-3 focus:outline-none resize-none font-sans"
+                    className="col-start-1 row-start-1 w-full min-w-0 overflow-hidden px-4 sm:px-6 py-2.5 text-[13px] leading-relaxed bg-transparent border-0 text-fg placeholder-fg-3 focus:outline-none resize-none font-sans"
                   />
                 </div>
 
                 {extras.files.length > 0 && (
-                  <div className="px-3 pb-2">
+                  <div className="px-4 sm:px-6 pb-2">
                     <FileChips files={extras.files} onChange={(files) => patchExtras({ files })} />
                   </div>
                 )}
 
-                <div className="flex items-center justify-between gap-2 flex-wrap px-2.5 py-1.5 border-t border-line">
+                <div className="flex items-center justify-between gap-2 flex-wrap px-3 sm:px-5 py-2 lg:pr-24">
                   <div className="flex items-center gap-2 flex-wrap">
                     <AttachButton files={extras.files} onChange={(files) => patchExtras({ files })} />
                     {/* AI Quick Draft Selector */}

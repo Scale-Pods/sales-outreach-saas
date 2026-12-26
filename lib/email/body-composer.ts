@@ -699,18 +699,33 @@ export interface PreviewInlineSegment {
   url?: string;
 }
 
+/**
+ * The first option of {{RANDOM | a | b}} and {a|b}. Variables are set aside first, so double braces
+ * (and the | before a fallback) are never read as single-brace spintax.
+ */
 function resolveSpintaxFirstOption(text: string): string {
-  let out = String(text || '');
+  const held: string[] = [];
+  let out = String(text || '').replace(/\{\{(?!\s*RANDOM\s*\|)[^{}]*\}\}/gi, (variable) => `\u0000${held.push(variable) - 1}\u0000`);
+  const first = (_full: string, inner: string) => inner.split('|')[0].trim();
   for (let pass = 0; pass < 15; pass++) {
-    let changed = false;
-    out = out.replace(/\{([^{}|]+\|[^{}]+)\}/g, (_full, inner: string) => {
-      changed = true;
-      const firstOption = inner.split('|')[0];
-      return firstOption !== undefined ? firstOption.trim() : '';
-    });
-    if (!changed) break;
+    const next = out
+      .replace(/\{\{\s*RANDOM\s*\|([^{}]+?)\}\}/gi, first)
+      .replace(/\{([^{}|]+\|[^{}]+)\}/g, first);
+    if (next === out) break;
+    out = next;
   }
-  return out;
+  return out.replace(/\u0000(\d+)\u0000/g, (_full, i: string) => held[Number(i)]);
+}
+
+/** What the chosen inbox signs an email with, worked out the same way as at send time. */
+export function previewSenderVars(sender: Parameters<typeof renderEmailTemplate>[2]): Record<string, string> {
+  if (!sender) return {};
+  const value = (key: string) => renderEmailTemplate(`{{${key}}}`, {}, sender);
+  return {
+    sender_name: value('sender_name'),
+    sender_first_name: value('sender_first_name'),
+    signature: htmlToEditableText(value('signature')).replace(/<[^>]+>/g, ''),
+  };
 }
 
 function substituteVars(text: string, vars: Record<string, string>): string {
@@ -727,7 +742,8 @@ function substituteVars(text: string, vars: Record<string, string>): string {
     const cleanKey = rawKey.replace(/^(?:custom_variables|custom_fields)\./i, '').trim();
     const resolved = vars[rawKey] ?? vars[cleanKey];
     if (resolved !== undefined && resolved !== '') return resolved;
-    return fallback || full;
+    // an empty value given on purpose (an inbox with no name) stays empty, as it would when sent
+    return fallback || (resolved === '' ? '' : full);
   });
 }
 
