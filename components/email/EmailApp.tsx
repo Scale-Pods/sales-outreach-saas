@@ -754,7 +754,7 @@ function DashboardContent() {
         }`}
       >
         {/* Minimal Header */}
-        <header className="h-14 border-b border-line bg-canvas px-4 sm:px-6 flex items-center justify-between shrink-0 relative z-30">
+        <header className={`${activeTab === 'unibox' ? 'h-12' : 'h-14'} border-b border-line bg-canvas px-4 sm:px-6 flex items-center justify-between shrink-0 relative z-30`}>
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -909,7 +909,7 @@ function DashboardContent() {
         )}
 
         {/* View Content Renderer with Tab Error Boundary & Smooth Page Transition */}
-        <main className={`flex-1 min-w-0 overflow-x-clip ${activeTab === 'unibox' ? 'min-h-0 px-4 sm:px-6 pt-4 pb-10' : 'p-4 sm:p-6 pb-24'}`}>
+        <main className={`flex-1 min-w-0 overflow-x-clip ${activeTab === 'unibox' ? 'min-h-0 p-2 sm:p-3' : 'p-4 sm:p-6 pb-24'}`}>
           {deepLinkWorkspaceState === 'switching' ? (
             <div className="max-w-lg mx-auto my-12 rounded-xl border border-tint/[0.08] bg-surface p-6 text-center space-y-3">
               <Loader2 className="h-6 w-6 animate-spin text-primary mx-auto" />
