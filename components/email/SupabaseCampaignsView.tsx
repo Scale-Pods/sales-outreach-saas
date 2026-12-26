@@ -82,6 +82,11 @@ import {
   Plane,
   XCircle,
   Ban,
+  Maximize2,
+  Minimize2,
+  PanelLeft,
+  PenLine,
+  Smartphone,
 } from 'lucide-react';
 import { CampaignIcon } from '@/components/platform/campaign-icon';
 import {
@@ -110,6 +115,7 @@ import { TestEmailDialog } from './TestEmailDialog';
 import { SequenceFlow, type FlowFocus } from './sequence/SequenceFlow';
 import { InboxPanel, LeadsPanel, SchedulePanel, type ScheduleDraft } from './sequence/FlowPanels';
 import { ReadyBar } from './sequence/ReadyBar';
+import { FlowViewport } from './sequence/FlowViewport';
 import { InboxLine, WritingChecks } from './sequence/WritingAids';
 import { sequenceIssues, stepDays, type IssueTarget } from './sequence/sequence-model';
 import { SupabaseEmailAccount } from '@/lib/email/types';
@@ -383,6 +389,9 @@ export interface ActiveCampaignContextPayload {
   campaignSummary?: ActiveCampaignSummary | null;
 }
 
+/** A part of the sequence workspace that scrolls on its own; the space below clears the AI button. */
+const PANE = 'min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:pb-16';
+
 interface SupabaseCampaignsViewProps {
   onRefreshStats?: () => void;
   onActiveCampaignChange?: (campaignId: string | null) => void;
@@ -458,6 +467,12 @@ export function SupabaseCampaignsView({
   const [isSavingPanel, setIsSavingPanel] = useState(false);
   const [isRearranging, setIsRearranging] = useState(false);
   const flowPanelRef = useRef<HTMLDivElement | null>(null);
+  // The sequence workspace: what's open beside the writing, and whether the editor has the screen.
+  const [showFlow, setShowFlow] = useState(true);
+  const [showSidePreview, setShowSidePreview] = useState(true);
+  const [writeView, setWriteView] = useState<'write' | 'preview'>('write');
+  const [focused, setFocused] = useState(false);
+  const timingRef = useRef<HTMLDivElement | null>(null);
   // Counts edits, so a save that finishes late never throws away something typed after it began.
   const editCountRef = useRef(0);
   const stepEditsRef = useRef(new Map<string, number>());
@@ -1417,8 +1432,17 @@ export function SupabaseCampaignsView({
   };
 
   const goToIssue = (target: IssueTarget) => {
-    if (target.kind === 'step') selectStep(target.index, target.variant);
-    else openFlowPanel(target.kind);
+    if (target.kind === 'step') {
+      setWriteView('write');
+      selectStep(target.index, target.variant);
+    } else openFlowPanel(target.kind);
+  };
+
+  // The step's timing sits under the email; open it and bring it into view.
+  const openTiming = () => {
+    setWriteView('write');
+    setTimingOpen(true);
+    setTimeout(() => timingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 80);
   };
 
   // The wait between two emails, typed straight into the flow.
@@ -2281,6 +2305,22 @@ export function SupabaseCampaignsView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCampaignId, selectedStepIndex, activeVariantIndex, currentStep?.id, currentVariant?.id, bodyEditorMode]);
 
+  // Focus view: the app's menus step aside (see email.css) until Esc or the button.
+  useEffect(() => {
+    if (!focused || activeTab !== 'editor' || !selectedCampaignId) return;
+    document.body.setAttribute('data-editor-focus', '');
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if ((e.target as Element).closest?.('input, textarea, [contenteditable="true"], [role="dialog"], [role="listbox"]')) return;
+      setFocused(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.removeAttribute('data-editor-focus');
+    };
+  }, [focused, activeTab, selectedCampaignId]);
+
   // Both views below need it: Start, Delete step and Remove lead all ask from inside a campaign.
   const confirmDialog = (
     <ConfirmDialog
@@ -2302,8 +2342,87 @@ export function SupabaseCampaignsView({
   // RENDER: CAMPAIGN DETAIL VIEW (Editor, Settings, Leads, Analytics Tabs)
   // =========================================================================
   if (selectedCampaignId && currentCampaign) {
+    // Hide or show the flow, and give the editor the whole screen.
+    const viewTools = (
+      <div className="hidden items-center gap-1 lg:flex">
+        <button
+          type="button"
+          onClick={() => setShowFlow((v) => !v)}
+          aria-pressed={!showFlow}
+          aria-label={showFlow ? 'Hide the flow' : 'Show the flow'}
+          title={showFlow ? 'Hide the flow' : 'Show the flow'}
+          className={`flex h-7 w-7 items-center justify-center rounded-lg border border-line transition-colors hover:text-fg ${showFlow ? 'text-fg-3' : 'bg-surface-3 text-fg'}`}
+        >
+          <PanelLeft className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setFocused((v) => !v)}
+          aria-pressed={focused}
+          aria-label={focused ? 'Leave focus view' : 'Focus view'}
+          title={focused ? 'Leave focus view (Esc)' : 'Focus view: just the editor'}
+          className={`flex h-7 w-7 items-center justify-center rounded-lg border border-line transition-colors hover:text-fg ${focused ? 'bg-surface-3 text-fg' : 'text-fg-3'}`}
+        >
+          {focused ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+        </button>
+      </div>
+    );
+    const inboxPreview = currentVariant ? (
+      <InboxLine
+        from={sender?.display_name || sender?.sender_first_name || sender?.email || 'Your inbox'}
+        sender={sender}
+        subject={currentVariant.subject}
+        body={currentVariant.body}
+        replyTo={selectedStepIndex > 0 ? currentCampaign.steps?.[0]?.variants?.[0]?.subject : undefined}
+      />
+    ) : null;
+    const renderedPreview = currentVariant ? (
+      <div className="rounded-xl border border-line bg-canvas p-3.5 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-3">
+          <span className="font-medium text-fg-2">
+            Rendered Preview (sample lead: Alex Rivera, Acme Corp)
+          </span>
+          <div className="flex items-center gap-2">
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-medium border tabular-nums ${
+                currentCampaign.insert_unsubscribe_header !== false
+                  ? 'bg-success/10 border-transparent text-success'
+                  : 'bg-tint/[0.04] border-line text-fg-3'
+              }`}
+            >
+              One-click header:{' '}
+              {currentCampaign.insert_unsubscribe_header !== false ? 'On' : 'Off'}
+            </span>
+            <span>Spintax &amp; tags resolved</span>
+          </div>
+        </div>
+        <div className="space-y-2.5 text-sm text-fg leading-relaxed border-t border-line pt-2.5">
+          {renderNonClickablePreviewSegments(currentVariant.body)}
+          {currentCampaign.insert_unsubscribe_header !== false &&
+            currentCampaign.append_unsubscribe_footer !== false &&
+            !hasUnsubscribeLink(currentVariant.body) && (
+              <div className="mt-3 pt-2.5 border-t border-line text-[11px] text-fg-3">
+                {FALLBACK_UNSUBSCRIBE_FOOTER_PREFIX}
+                <span className="underline underline-offset-2 text-fg-2 cursor-default">
+                  {FALLBACK_UNSUBSCRIBE_FOOTER_LINK_TEXT}
+                </span>
+                .
+              </div>
+            )}
+        </div>
+      </div>
+    ) : null;
     return (
-      <div key={selectedCampaignId} className="space-y-6 animate-page-enter">
+      <div
+        key={selectedCampaignId}
+        data-campaign-editor={activeTab === 'editor' ? '' : undefined}
+        className={`animate-page-enter ${
+          activeTab === 'editor'
+            ? // the sequence tab fills the screen and scrolls inside its own panes
+              `space-y-3 lg:flex lg:flex-col lg:gap-2.5 lg:space-y-0 lg:min-h-[480px] lg:[&>*]:shrink-0 ${focused ? 'lg:h-[calc(100dvh-50px)]' : 'lg:h-[calc(100dvh-154px)]'}`
+            : 'space-y-6'
+        }`}
+      >
         {/* Floating Toast */}
         {toast && (
           <div
@@ -2329,7 +2448,7 @@ export function SupabaseCampaignsView({
         )}
 
         {/* Top Detail Navigation Header */}
-        <div className="pt-1 pb-2 flex flex-col md:flex-row md:items-center justify-between gap-4 min-w-0">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 min-w-0">
           <div className="flex items-start sm:items-center gap-3 min-w-0">
             <button
               onClick={() => {
@@ -2343,7 +2462,7 @@ export function SupabaseCampaignsView({
               <ArrowLeft className="w-4 h-4" />
             </button>
 
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 xl:flex xl:items-center xl:gap-3">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <input
                   type="text"
@@ -2395,7 +2514,7 @@ export function SupabaseCampaignsView({
                   <span>{currentCampaign.status}</span>
                 </span>
               </div>
-              <p className="text-xs text-fg-3 mt-1 tabular-nums">
+              <p className="text-xs text-fg-3 mt-1 xl:mt-0 tabular-nums">
                 {currentCampaign.steps?.length || 0} step{(currentCampaign.steps?.length || 0) === 1 ? '' : 's'} ·{' '}
                 {(currentCampaign.assigned_account_ids || []).length} inbox{(currentCampaign.assigned_account_ids || []).length === 1 ? '' : 'es'} ·{' '}
                 {(leadSummary?.total ?? campaignLeads.length).toLocaleString()} leads · {currentCampaign.timezone}
@@ -2450,11 +2569,12 @@ export function SupabaseCampaignsView({
           </div>
         )}
 
-        {/* Sub-Navigation Tabs */}
-        <div className="border-b border-line flex items-center gap-1 overflow-x-auto max-w-full">
+        {/* Sub-Navigation Tabs, with what still needs fixing beside them on the sequence tab */}
+        <div className="border-b border-line flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex items-center gap-1 overflow-x-auto max-w-full xl:shrink-0">
           <button
             onClick={() => setActiveTab('editor')}
-            className={`px-3 sm:px-4 py-2.5 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
+            className={`px-3 sm:px-4 py-2 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               activeTab === 'editor'
                 ? 'border-brand text-fg'
                 : 'border-transparent text-fg-3 hover:text-fg'
@@ -2466,7 +2586,7 @@ export function SupabaseCampaignsView({
 
           <button
             onClick={() => setActiveTab('leads')}
-            className={`px-3 sm:px-4 py-2.5 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
+            className={`px-3 sm:px-4 py-2 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               activeTab === 'leads'
                 ? 'border-brand text-fg'
                 : 'border-transparent text-fg-3 hover:text-fg'
@@ -2481,7 +2601,7 @@ export function SupabaseCampaignsView({
 
           <button
             onClick={() => setActiveTab('subsequences')}
-            className={`px-3 sm:px-4 py-2.5 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
+            className={`px-3 sm:px-4 py-2 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               activeTab === 'subsequences'
                 ? 'border-brand text-fg'
                 : 'border-transparent text-fg-3 hover:text-fg'
@@ -2496,7 +2616,7 @@ export function SupabaseCampaignsView({
 
           <button
             onClick={() => setActiveTab('settings')}
-            className={`px-3 sm:px-4 py-2.5 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
+            className={`px-3 sm:px-4 py-2 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               activeTab === 'settings'
                 ? 'border-brand text-fg'
                 : 'border-transparent text-fg-3 hover:text-fg'
@@ -2508,7 +2628,7 @@ export function SupabaseCampaignsView({
 
           <button
             onClick={() => setActiveTab('analytics')}
-            className={`px-3 sm:px-4 py-2.5 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
+            className={`px-3 sm:px-4 py-2 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               activeTab === 'analytics'
                 ? 'border-brand text-fg'
                 : 'border-transparent text-fg-3 hover:text-fg'
@@ -2518,24 +2638,34 @@ export function SupabaseCampaignsView({
             <span>Analytics</span>
           </button>
         </div>
+          {activeTab === 'editor' && (
+            <div className="min-w-0 pb-1.5 xl:pb-1">
+              <ReadyBar compact issues={issues} status={currentCampaign.status} onGo={goToIssue} />
+            </div>
+          )}
+        </div>
 
         {/* =================================================================== */}
         {/* TAB 1: SEQUENCE EDITOR (Master-Detail 2 Columns)                     */}
         {/* =================================================================== */}
         {activeTab === 'editor' && (
-          <div data-guide="email-campaign-sequence" className="space-y-4 animate-tab-enter">
-            <ReadyBar issues={issues} status={currentCampaign.status} onGo={goToIssue} />
-            {sequencePreview.some((p) => p.moved) && (
-              <p className="rounded-xl border border-line bg-surface px-3.5 py-2 text-[11px] leading-snug text-fg-3">
-                If you start today, some waits end on a day this campaign doesn&apos;t send. Those emails go out on the next sending day instead.
-              </p>
-            )}
-            <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]">
+          <div data-guide="email-campaign-sequence" className="animate-tab-enter lg:flex lg:min-h-0 lg:!shrink lg:flex-1 lg:flex-col">
+            <div
+              className={`grid grid-cols-1 gap-3 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)] ${
+                showFlow ? 'lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)]'
+              }`}
+            >
               {/* Left: the sequence as a flow */}
               <div
-                className="min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto"
+                className={`flex min-w-0 flex-col gap-2 lg:min-h-0 lg:[&>:last-child]:flex-1 ${showFlow ? '' : 'lg:hidden'}`}
                 onBlurCapture={() => void flushStep()}
               >
+                {sequencePreview.some((p) => p.moved) && (
+                  <p className="rounded-xl border border-line bg-surface px-3 py-1.5 text-[11px] leading-snug text-fg-3">
+                    If you start today, some waits end on a day this campaign doesn&apos;t send. Those emails go out on the next sending day instead.
+                  </p>
+                )}
+                <FlowViewport selected={`${flowFocus}:${selectedStepIndex}:${currentCampaign.steps?.length || 0}`}>
                 <SequenceFlow
                   steps={currentCampaign.steps || []}
                   timezone={currentCampaign.timezone}
@@ -2585,14 +2715,17 @@ export function SupabaseCampaignsView({
                   onWait={updateStepWait}
                   onOpenTiming={(index) => {
                     selectStep(index, 0);
-                    setTimingOpen(true);
+                    openTiming();
                   }}
                   onSubsequences={() => setActiveTab('subsequences')}
                 />
+                </FlowViewport>
               </div>
-              <div ref={flowPanelRef} className="min-w-0 scroll-mt-4">
+              <div ref={flowPanelRef} className="flex min-w-0 scroll-mt-4 flex-col gap-2 lg:min-h-0">
             {/* Right: whatever is open in the flow */}
+            {flowFocus !== 'step' && <div className="flex justify-end">{viewTools}</div>}
             {flowFocus === 'leads' ? (
+              <div className={PANE}>
               <LeadsPanel
                 total={leadTotal ?? 0}
                 reachedOut={reachedOut}
@@ -2600,7 +2733,9 @@ export function SupabaseCampaignsView({
                 onAdd={() => setIsAddLeadsModalOpen(true)}
                 onView={() => setActiveTab('leads')}
               />
+              </div>
             ) : flowFocus === 'inboxes' ? (
+              <div className={PANE}>
               <InboxPanel
                 accounts={availableAccounts}
                 selected={chosenInboxIds}
@@ -2609,16 +2744,19 @@ export function SupabaseCampaignsView({
                 onToggle={handleSetInboxes}
                 onSettings={() => setActiveTab('settings')}
               />
+              </div>
             ) : flowFocus === 'schedule' ? (
+              <div className={PANE}>
               <SchedulePanel
                 campaign={currentCampaign}
                 saving={isSavingPanel}
                 onSave={handleSaveSchedule}
                 onSettings={() => setActiveTab('settings')}
               />
+              </div>
             ) : currentStep ? (
               <div
-                className="space-y-4"
+                className="flex min-w-0 flex-col gap-2 lg:min-h-0 lg:flex-1"
                 onBlurCapture={() => {
                   if (isStepDirty && currentCampaign?.steps?.[selectedStepIndex]) {
                     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
@@ -2626,14 +2764,14 @@ export function SupabaseCampaignsView({
                   }
                 }}
               >
-                <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="bg-surface border border-tint/[0.08] rounded-xl px-3 py-2">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                     <div className="flex flex-wrap items-center gap-2.5">
                       <h3 className="text-sm font-semibold text-fg tabular-nums">
                         Step {selectedStepIndex + 1}
                         {currentDay !== null && <span className="ml-1.5 font-normal text-fg-3">· Day {currentDay}</span>}
                         {(currentStep.variants || []).length > 1 && (
-                          <span className="ml-1.5 font-normal text-fg-3">
+                          <span className="ml-1.5 hidden font-normal text-fg-3 min-[1440px]:inline">
                             · Variant {String.fromCharCode(65 + activeVariantIndex)}
                           </span>
                         )}
@@ -2657,17 +2795,38 @@ export function SupabaseCampaignsView({
                       })()}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex items-center gap-0.5 rounded-lg border border-line bg-canvas p-0.5" role="tablist" aria-label="Editor view">
+                      {([
+                        { value: 'write', label: 'Write', icon: PenLine },
+                        { value: 'preview', label: 'Preview & test', icon: Smartphone },
+                      ] as const).map((t) => (
+                        <button
+                          key={t.value}
+                          type="button"
+                          role="tab"
+                          aria-selected={writeView === t.value}
+                          onClick={() => setWriteView(t.value)}
+                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                            writeView === t.value ? 'bg-surface-3 text-fg shadow-sm' : 'text-fg-3 hover:text-fg'
+                          }`}
+                        >
+                          <t.icon className="h-3.5 w-3.5" />
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="ml-auto flex flex-wrap items-center gap-2">
                       {autoSaveStatus === 'saving' && (
                         <span className="text-[11px] text-fg-3 inline-flex items-center gap-1.5">
                           <ScalePodsMicroLoader variant="orbit" size={12} className="text-brand" />
-                          Saving...
+                          <span className="sr-only min-[1440px]:not-sr-only">Saving...</span>
                         </span>
                       )}
                       {autoSaveStatus === 'saved' && !isStepDirty && (
                         <span className="text-[11px] text-success inline-flex items-center gap-1">
                           <ScalePodsCheckDraw size={13} className="text-success" />
-                          Saved
+                          <span className="sr-only min-[1440px]:not-sr-only">Saved</span>
                         </span>
                       )}
                       {autoSaveStatus === 'error' && (
@@ -2699,14 +2858,6 @@ export function SupabaseCampaignsView({
                         />
                         <span>Plain text</span>
                       </div>
-                      {currentStep.step_order === 1 && currentCampaign.text_only_first_touch && !currentStep.text_only && (
-                        <span
-                          className="text-[11px] text-fg-3 whitespace-nowrap"
-                          title="Images and formatting are left out of the first email. You can change this in the campaign's Settings, under Basic Deliverability."
-                        >
-                          First email sends as plain text
-                        </span>
-                      )}
 
                       <button
                         type="button"
@@ -2722,8 +2873,23 @@ export function SupabaseCampaignsView({
                         )}
                         <span>Save</span>
                       </button>
+                      {viewTools}
                     </div>
                   </div>
+                </div>
+
+                {/* The writing itself, with a live preview beside it on wide screens */}
+                <div className={PANE}>
+                  <div
+                    className={
+                      writeView !== 'write'
+                        ? 'hidden'
+                        : showSidePreview
+                        ? 'grid grid-cols-1 gap-3 min-[1440px]:grid-cols-[minmax(0,1fr)_340px]'
+                        : 'grid grid-cols-1 gap-3'
+                    }
+                  >
+                    <div className="min-w-0 space-y-3">
                   {((copyAuditMeta?.warnings && copyAuditMeta.warnings.length > 0) ||
                     (Array.isArray(currentCampaign.copy_warnings) && currentCampaign.copy_warnings.length > 0)) && (
                     <div className="p-2.5 rounded-lg bg-warning/10 border border-transparent space-y-1">
@@ -2735,10 +2901,265 @@ export function SupabaseCampaignsView({
                       ))}
                     </div>
                   )}
+
+                {/* A/B Variant Email Editor */}
+                <div className="bg-surface border border-line rounded-xl p-3.5 space-y-3">
+                  {currentStep.step_order === 1 && currentCampaign.text_only_first_touch && !currentStep.text_only && (
+                    <p
+                      className="text-[11px] text-fg-3"
+                      title="Images and formatting are left out of the first email. You can change this in the campaign's Settings, under Basic Deliverability."
+                    >
+                      First email sends as plain text
+                    </p>
+                  )}
+                  {/* Variant Tabs */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {(currentStep.variants || []).map((variant, vIdx) => {
+                        const isVarActive = activeVariantIndex === vIdx;
+                        return (
+                          <button
+                            key={variant.id || vIdx}
+                            type="button"
+                            onClick={() => setActiveVariantIndex(vIdx)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-2 border ${
+                              isVarActive
+                                ? 'bg-surface-2 border-brand text-fg'
+                                : 'bg-canvas border-line text-fg-3 hover:text-fg'
+                            }`}
+                          >
+                            <span>{variant.name || (variant as any).label || `Variant ${String.fromCharCode(65 + vIdx)}`}</span>
+                            <span className="text-[10px] text-fg-3 font-mono">
+                              {variant.weight}%
+                            </span>
+                            {variant.auto_winner_at && (
+                              <span className="text-[10px] text-success" title={variant.auto_winner_note}>Winner</span>
+                            )}
+                          </button>
+                        );
+                      })}
+
+                      <button
+                        type="button"
+                        onClick={handleAddVariant}
+                        className="px-2.5 py-1.5 rounded-lg bg-canvas border border-dashed border-line hover:border-brand text-xs text-fg-3 hover:text-fg transition-colors flex items-center gap-1"
+                        title="Add Variant for A/B testing"
+                      >
+                        <Plus className="w-3 h-3 text-brand" />
+                        <span>Add variant</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {currentStep.variants && currentStep.variants.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveVariant(activeVariantIndex)}
+                          className="text-xs text-danger hover:text-danger flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Delete Variant</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={openTiming}
+                        title="When this step sends. Click to change it."
+                        className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs text-fg-2 transition-colors hover:border-tint/[0.16] hover:text-fg"
+                      >
+                        <Clock className="h-3.5 w-3.5 shrink-0 text-fg-3" />
+                        <span className="truncate">{formatStepScheduleBadge(currentStep, currentCampaign.timezone)}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Active Variant Fields */}
+                  {currentVariant && (
+                    <div className="space-y-4">
+                      {/* Subject Line */}
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <label htmlFor="campaign-subject-input" className="text-xs font-medium text-fg-3">
+                            Subject Line
+                          </label>
+                          <SubjectToolbar
+                            activePopover={
+                              activeEditorPopover?.target === 'subject'
+                                ? activeEditorPopover.kind
+                                : null
+                            }
+                            onPopoverChange={handleSubjectPopoverChange}
+                            customVariableKeys={customVariableKeys}
+                            capturedSelectionText={capturedSelection.text}
+                            onInsertToken={(snippet) => handleInsertIntoSubject(snippet)}
+                            onRestoreFocus={() => {
+                              subjectInputRef.current?.focus();
+                            }}
+                          />
+                        </div>
+                        <input
+                          id="campaign-subject-input"
+                          ref={subjectInputRef}
+                          type="text"
+                          value={currentVariant.subject} maxLength={MAX.subject}
+                          onChange={(e) => updateCurrentVariant({ subject: e.target.value })}
+                          placeholder={selectedStepIndex > 0 ? 'Leave empty to reply in the same thread' : 'e.g. Quick question for {{company}}'}
+                          className="w-full bg-canvas border border-line rounded-lg px-3 py-2.5 text-[15px] font-medium text-fg focus:outline-none focus:border-brand"
+                        />
+                      </div>
+
+                      {/* Body Content */}
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <label htmlFor="campaign-body-textarea" className="text-xs font-medium text-fg-3">
+                            Email Body Content
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setShowBodyPreview((prev) => !prev)}
+                            className="inline-flex items-center gap-1 text-[11px] text-fg-3 hover:text-fg transition-colors min-[1440px]:hidden"
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>{showBodyPreview ? 'Hide inline preview' : 'Show inline preview'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowSidePreview((prev) => !prev)}
+                            className="hidden items-center gap-1 text-[11px] text-fg-3 hover:text-fg transition-colors min-[1440px]:inline-flex"
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>{showSidePreview ? 'Hide live preview' : 'Show live preview'}</span>
+                          </button>
+                        </div>
+
+                        <div className="rounded-lg">
+                          <div className="rounded-t-lg bg-surface lg:sticky lg:top-0 lg:z-10">
+                          <StepEditorToolbar
+                            editorMode={bodyEditorMode}
+                            onModeChange={(nextMode) => {
+                              if (nextMode === 'visual' && bodyEditorMode !== 'visual') {
+                                setVisualBodyDraft(htmlToEditableText(currentVariant.body));
+                              }
+                              setBodyEditorMode(nextMode);
+                            }}
+                            editorRef={bodyEditorMode === 'visual' ? (visualEditorRef as unknown as React.RefObject<HTMLTextAreaElement | null>) : bodyTextareaRef}
+                            activePopover={
+                              activeEditorPopover?.target === 'body'
+                                ? activeEditorPopover.kind
+                                : null
+                            }
+                            onPopoverChange={handleBodyPopoverChange}
+                            capturedSelectionRange={capturedSelection.range}
+                            capturedSelectionText={capturedSelection.text}
+                            customVariableKeys={customVariableKeys}
+                            onInsertSnippet={handleInsertIntoBody}
+                            onOpenPreviewModal={() => {
+                              setActiveEditorPopover(null);
+                              setPreviewModalOpen(true);
+                            }}
+                            onRestoreFocus={() => {
+                              (bodyEditorMode === 'visual' ? visualEditorRef : bodyTextareaRef).current?.focus();
+                            }}
+                          />
+                          </div>
+
+                          {bodyEditorMode === 'visual' ? (
+                            <VisualBodyEditor
+                              // each step and version has its own undo history
+                              key={`${selectedCampaignId}:${selectedStepIndex}:${activeVariantIndex}`}
+                              id="campaign-body-textarea"
+                              ref={visualEditorRef}
+                              ariaLabel="Email body"
+                              value={visualBodyDraft}
+                              onChange={(next) => {
+                                setVisualBodyDraft(next);
+                                updateCurrentVariant({ body: editableTextToHtml(next) });
+                              }}
+                              className="rounded-b-lg lg:max-h-none"
+                              placeholder="Write your email in plain paragraphs. Blank lines create paragraphs; use {{first_name}}, {{company}}, and {Hi|Hello|Hey} for personalization."
+                            />
+                          ) : (
+                            <textarea
+                              id="campaign-body-textarea"
+                              ref={bodyTextareaRef}
+                              rows={13}
+                              value={currentVariant.body}
+                              onChange={(e) => updateCurrentVariant({ body: e.target.value })}
+                              className="w-full bg-canvas border border-line rounded-b-lg rounded-t-none p-3 text-xs text-fg focus:outline-none focus:border-brand font-mono leading-relaxed"
+                              placeholder="<p>Hi {{first_name}},</p>"
+                            />
+                          )}
+                        </div>
+
+                        <WritingChecks
+                          subject={currentVariant.subject}
+                          body={currentVariant.body}
+                          textOnly={!!currentStep.text_only || (selectedStepIndex === 0 && !!currentCampaign.text_only_first_touch)}
+                        />
+
+                        {showBodyPreview && <div className="mt-2.5 min-[1440px]:hidden">{renderedPreview}</div>}
+                      </div>
+
+                      <div className={showSidePreview ? 'min-[1440px]:hidden' : ''}>{inboxPreview}</div>
+
+                  {(currentStep.variants || []).length > 1 && currentCampaign.ab_auto_winner !== undefined && (
+                    <div className="flex items-center justify-between gap-2 flex-wrap text-xs text-fg-2">
+                      <label className="flex items-center gap-2 cursor-pointer select-none">
+                        <Checkbox
+                          checked={!!currentCampaign.ab_auto_winner}
+                          onCheckedChange={(checked) => handleToggleAutoWinner(checked)}
+                          ariaLabel="Pick the winning version automatically"
+                        />
+                        <span>Pick the winner automatically</span>
+                        <InfoTooltip
+                          label="Automatic A/B winner"
+                          content={`Once every version has gone to ${AB_MIN_SENDS} people, the one with clearly more replies (at least ${AB_MIN_REPLIES}, and a quarter more than the next) gets all further sends. Applies to every A/B step in this campaign.`}
+                        />
+                      </label>
+                      {(currentStep.variants || []).some((v) => v.auto_winner_at) && (
+                        <button type="button" onClick={handleRestartTest} className="text-brand hover:underline">
+                          Test again
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                      {(currentStep.variants || []).length > 1 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-3">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <label className="shrink-0 text-xs font-medium text-fg-3">
+                            Variant name
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="Variant A"
+                            value={currentVariant.name || (currentVariant as any).label || ''} maxLength={MAX.name}
+                            onChange={(e) => updateCurrentVariant({ name: e.target.value })}
+                            className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
+                          />
+                        </div>
+                        <div className="flex items-center gap-2 [&>*:last-child]:w-20">
+                          <label className="shrink-0 text-xs font-medium text-fg-3">
+                            Share of sends %
+                          </label>
+                          <NumericField
+                            placeholder="100"
+                            min={1}
+                            max={100}
+                            value={currentVariant.weight}
+                            onCommit={(val) => updateCurrentVariant({ weight: val })}
+                            className="w-full bg-surface-2 border border-tint/[0.08] rounded-lg px-3 py-2 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand tabular-nums"
+                          />
+                        </div>
+                      </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Step timing: a one-line summary; the full controls open on demand */}
-                <div className="bg-surface border border-line rounded-xl">
+                <div ref={timingRef} className="bg-surface border border-line rounded-xl">
                   <button
                     type="button"
                     onClick={() => setTimingOpen((v) => !v)}
@@ -3005,296 +3426,39 @@ export function SupabaseCampaignsView({
                   </div>
                   )}
                 </div>
-
-                {/* A/B Variant Email Editor */}
-                <div className="bg-surface border border-line rounded-xl p-4 space-y-4">
-                  {/* Variant Tabs */}
-                  <div className="flex items-center justify-between border-b border-line pb-3">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {(currentStep.variants || []).map((variant, vIdx) => {
-                        const isVarActive = activeVariantIndex === vIdx;
-                        return (
-                          <button
-                            key={variant.id || vIdx}
-                            type="button"
-                            onClick={() => setActiveVariantIndex(vIdx)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-2 border ${
-                              isVarActive
-                                ? 'bg-surface-2 border-brand text-fg'
-                                : 'bg-canvas border-line text-fg-3 hover:text-fg'
-                            }`}
-                          >
-                            <span>{variant.name || (variant as any).label || `Variant ${String.fromCharCode(65 + vIdx)}`}</span>
-                            <span className="text-[10px] text-fg-3 font-mono">
-                              {variant.weight}%
-                            </span>
-                            {variant.auto_winner_at && (
-                              <span className="text-[10px] text-success" title={variant.auto_winner_note}>Winner</span>
-                            )}
-                          </button>
-                        );
-                      })}
-
-                      <button
-                        type="button"
-                        onClick={handleAddVariant}
-                        className="px-2.5 py-1.5 rounded-lg bg-canvas border border-dashed border-line hover:border-brand text-xs text-fg-3 hover:text-fg transition-colors flex items-center gap-1"
-                        title="Add Variant for A/B testing"
-                      >
-                        <Plus className="w-3 h-3 text-brand" />
-                        <span>Add variant</span>
-                      </button>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      {currentStep.variants && currentStep.variants.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveVariant(activeVariantIndex)}
-                          className="text-xs text-danger hover:text-danger flex items-center gap-1"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          <span>Delete Variant</span>
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => setPreviewModalOpen(true)}
-                        className="px-2.5 py-1.5 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] text-xs text-brand hover:text-brand flex items-center gap-1.5 transition-colors"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        <span>Preview &amp; test</span>
-                      </button>
-                    </div>
+                    {showSidePreview && currentVariant && (
+                      <aside aria-label="Live preview" className="hidden min-w-0 space-y-3 self-start min-[1440px]:block lg:sticky lg:top-0">
+                        {inboxPreview}
+                        {renderedPreview}
+                      </aside>
+                    )}
                   </div>
 
-                  {(currentStep.variants || []).length > 1 && currentCampaign.ab_auto_winner !== undefined && (
-                    <div className="flex items-center justify-between gap-2 flex-wrap text-xs text-fg-2">
-                      <label className="flex items-center gap-2 cursor-pointer select-none">
-                        <Checkbox
-                          checked={!!currentCampaign.ab_auto_winner}
-                          onCheckedChange={(checked) => handleToggleAutoWinner(checked)}
-                          ariaLabel="Pick the winning version automatically"
-                        />
-                        <span>Pick the winner automatically</span>
-                        <InfoTooltip
-                          label="Automatic A/B winner"
-                          content={`Once every version has gone to ${AB_MIN_SENDS} people, the one with clearly more replies (at least ${AB_MIN_REPLIES}, and a quarter more than the next) gets all further sends. Applies to every A/B step in this campaign.`}
-                        />
-                      </label>
-                      {(currentStep.variants || []).some((v) => v.auto_winner_at) && (
-                        <button type="button" onClick={handleRestartTest} className="text-brand hover:underline">
-                          Test again
+                  {writeView === 'preview' && currentVariant && (
+                    <div className="mx-auto max-w-2xl space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5">
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-fg">Send a test to your inbox</p>
+                          <p className="text-[11.5px] text-fg-3">Choose the inbox, values and format, check the preview, then send.</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewModalOpen(true)}
+                          className="h-8 px-3 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-xs font-medium text-fg inline-flex items-center gap-1.5 transition-colors shrink-0"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          Preview &amp; send test
                         </button>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Active Variant Fields */}
-                  {currentVariant && (
-                    <div className="space-y-4">
-                      {(currentStep.variants || []).length > 1 && (
-                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                        <div className="sm:col-span-3">
-                          <label className="block text-xs font-medium text-fg-3 mb-1">
-                            Variant name
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="Variant A"
-                            value={currentVariant.name || (currentVariant as any).label || ''} maxLength={MAX.name}
-                            onChange={(e) => updateCurrentVariant({ name: e.target.value })}
-                            className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-fg-3 mb-1">
-                            Share of sends %
-                          </label>
-                          <NumericField
-                            placeholder="100"
-                            min={1}
-                            max={100}
-                            value={currentVariant.weight}
-                            onCommit={(val) => updateCurrentVariant({ weight: val })}
-                            className="w-full bg-surface-2 border border-tint/[0.08] rounded-lg px-3 py-2 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand tabular-nums"
-                          />
-                        </div>
                       </div>
-                      )}
-
-                      <InboxLine
-                        from={sender?.display_name || sender?.sender_first_name || sender?.email || 'Your inbox'}
-                        sender={sender}
+                      {inboxPreview}
+                      {renderedPreview}
+                      <WritingChecks
                         subject={currentVariant.subject}
                         body={currentVariant.body}
-                        replyTo={selectedStepIndex > 0 ? currentCampaign.steps?.[0]?.variants?.[0]?.subject : undefined}
+                        textOnly={!!currentStep.text_only || (selectedStepIndex === 0 && !!currentCampaign.text_only_first_touch)}
                       />
-
-                      {/* Subject Line */}
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <label htmlFor="campaign-subject-input" className="text-xs font-medium text-fg-3">
-                            Subject Line
-                          </label>
-                          <SubjectToolbar
-                            activePopover={
-                              activeEditorPopover?.target === 'subject'
-                                ? activeEditorPopover.kind
-                                : null
-                            }
-                            onPopoverChange={handleSubjectPopoverChange}
-                            customVariableKeys={customVariableKeys}
-                            capturedSelectionText={capturedSelection.text}
-                            onInsertToken={(snippet) => handleInsertIntoSubject(snippet)}
-                            onRestoreFocus={() => {
-                              subjectInputRef.current?.focus();
-                            }}
-                          />
-                        </div>
-                        <input
-                          id="campaign-subject-input"
-                          ref={subjectInputRef}
-                          type="text"
-                          value={currentVariant.subject} maxLength={MAX.subject}
-                          onChange={(e) => updateCurrentVariant({ subject: e.target.value })}
-                          placeholder={selectedStepIndex > 0 ? 'Leave empty to reply in the same thread' : 'e.g. Quick question for {{company}}'}
-                          className="w-full bg-canvas border border-line rounded-lg px-3 py-2.5 text-sm text-fg focus:outline-none focus:border-brand"
-                        />
-                      </div>
-
-                      {/* Body Content */}
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <label htmlFor="campaign-body-textarea" className="text-xs font-medium text-fg-3">
-                            Email Body Content
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => setShowBodyPreview((prev) => !prev)}
-                            className="inline-flex items-center gap-1 text-[11px] text-fg-3 hover:text-fg transition-colors"
-                          >
-                            <Eye className="w-3 h-3" />
-                            <span>{showBodyPreview ? 'Hide inline preview' : 'Show inline preview'}</span>
-                          </button>
-                        </div>
-
-                        <div className="rounded-lg">
-                          <StepEditorToolbar
-                            editorMode={bodyEditorMode}
-                            onModeChange={(nextMode) => {
-                              if (nextMode === 'visual' && bodyEditorMode !== 'visual') {
-                                setVisualBodyDraft(htmlToEditableText(currentVariant.body));
-                              }
-                              setBodyEditorMode(nextMode);
-                            }}
-                            editorRef={bodyEditorMode === 'visual' ? (visualEditorRef as unknown as React.RefObject<HTMLTextAreaElement | null>) : bodyTextareaRef}
-                            activePopover={
-                              activeEditorPopover?.target === 'body'
-                                ? activeEditorPopover.kind
-                                : null
-                            }
-                            onPopoverChange={handleBodyPopoverChange}
-                            capturedSelectionRange={capturedSelection.range}
-                            capturedSelectionText={capturedSelection.text}
-                            customVariableKeys={customVariableKeys}
-                            onInsertSnippet={handleInsertIntoBody}
-                            onOpenPreviewModal={() => {
-                              setActiveEditorPopover(null);
-                              setPreviewModalOpen(true);
-                            }}
-                            onRestoreFocus={() => {
-                              (bodyEditorMode === 'visual' ? visualEditorRef : bodyTextareaRef).current?.focus();
-                            }}
-                          />
-
-                          {bodyEditorMode === 'visual' ? (
-                            <VisualBodyEditor
-                              // each step and version has its own undo history
-                              key={`${selectedCampaignId}:${selectedStepIndex}:${activeVariantIndex}`}
-                              id="campaign-body-textarea"
-                              ref={visualEditorRef}
-                              ariaLabel="Email body"
-                              value={visualBodyDraft}
-                              onChange={(next) => {
-                                setVisualBodyDraft(next);
-                                updateCurrentVariant({ body: editableTextToHtml(next) });
-                              }}
-                              className="rounded-b-lg"
-                              placeholder="Write your email in plain paragraphs. Blank lines create paragraphs; use {{first_name}}, {{company}}, and {Hi|Hello|Hey} for personalization."
-                            />
-                          ) : (
-                            <textarea
-                              id="campaign-body-textarea"
-                              ref={bodyTextareaRef}
-                              rows={13}
-                              value={currentVariant.body}
-                              onChange={(e) => updateCurrentVariant({ body: e.target.value })}
-                              className="w-full bg-canvas border border-line rounded-b-lg rounded-t-none p-3 text-xs text-fg focus:outline-none focus:border-brand font-mono leading-relaxed"
-                              placeholder="<p>Hi {{first_name}},</p>"
-                            />
-                          )}
-                        </div>
-
-                        <WritingChecks
-                          subject={currentVariant.subject}
-                          body={currentVariant.body}
-                          textOnly={!!currentStep.text_only || (selectedStepIndex === 0 && !!currentCampaign.text_only_first_touch)}
-                        />
-
-                        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
-                          <div className="min-w-0">
-                            <p className="text-[13px] font-semibold text-fg">Send a test to your inbox</p>
-                            <p className="text-[11.5px] text-fg-3">Choose the inbox, values and format, check the preview, then send.</p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setPreviewModalOpen(true)}
-                            className="h-8 px-3 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-xs font-medium text-fg inline-flex items-center gap-1.5 transition-colors shrink-0"
-                          >
-                            <Send className="w-3.5 h-3.5" />
-                            Preview &amp; send test
-                          </button>
-                        </div>
-
-                        {showBodyPreview && (
-                          <div className="mt-2.5 rounded-lg border border-line bg-canvas p-3.5 space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-3">
-                              <span className="font-medium text-fg-2">
-                                Rendered Preview (sample lead: Alex Rivera, Acme Corp)
-                              </span>
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-medium border tabular-nums ${
-                                    currentCampaign.insert_unsubscribe_header !== false
-                                      ? 'bg-success/10 border-transparent text-success'
-                                      : 'bg-tint/[0.04] border-line text-fg-3'
-                                  }`}
-                                >
-                                  One-click header:{' '}
-                                  {currentCampaign.insert_unsubscribe_header !== false ? 'On' : 'Off'}
-                                </span>
-                                <span>Spintax &amp; tags resolved</span>
-                              </div>
-                            </div>
-                            <div className="space-y-2.5 text-sm text-fg leading-relaxed border-t border-line pt-2.5">
-                              {renderNonClickablePreviewSegments(currentVariant.body)}
-                              {currentCampaign.insert_unsubscribe_header !== false &&
-                                currentCampaign.append_unsubscribe_footer !== false &&
-                                !hasUnsubscribeLink(currentVariant.body) && (
-                                  <div className="mt-3 pt-2.5 border-t border-line text-[11px] text-fg-3">
-                                    {FALLBACK_UNSUBSCRIBE_FOOTER_PREFIX}
-                                    <span className="underline underline-offset-2 text-fg-2 cursor-default">
-                                      {FALLBACK_UNSUBSCRIBE_FOOTER_LINK_TEXT}
-                                    </span>
-                                    .
-                                  </div>
-                                )}
-                            </div>
-                          </div>
-                        )}
-                      </div>
                     </div>
                   )}
                 </div>
