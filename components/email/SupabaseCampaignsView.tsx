@@ -12,6 +12,7 @@ import {
   hasUnsubscribeLink,
   htmlToEditableText,
   renderPreviewLines,
+  previewSenderVars,
 } from '@/lib/email/body-composer';
 import { Switch } from '@/components/ui/switch';
 import { StepEditorToolbar, BodyPopoverKind } from '@/components/email/editor/StepEditorToolbar';
@@ -2397,7 +2398,7 @@ export function SupabaseCampaignsView({
           </div>
         </div>
         <div className="space-y-2.5 text-sm text-fg leading-relaxed border-t border-line pt-2.5">
-          {renderNonClickablePreviewSegments(currentVariant.body)}
+          {renderNonClickablePreviewSegments(currentVariant.body, previewSenderVars(sender))}
           {currentCampaign.insert_unsubscribe_header !== false &&
             currentCampaign.append_unsubscribe_footer !== false &&
             !hasUnsubscribeLink(currentVariant.body) && (
