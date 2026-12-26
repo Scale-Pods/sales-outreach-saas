@@ -48,7 +48,15 @@ const ALLOWED_DASHBOARD_EXACT_PATHS = new Set([
   '/dashboard/voice/logs',
   '/dashboard/voice/setup',
   '/dashboard/email',
+  '/dashboard/whatsapp',
+  '/dashboard/whatsapp/analytics',
+  '/dashboard/whatsapp/campaigns',
+  '/dashboard/whatsapp/messages',
+  '/dashboard/whatsapp/settings',
 ]);
+
+/** The WhatsApp settings tabs a link may open. */
+const ALLOWED_WHATSAPP_TABS = new Set(['#connection', '#templates', '#kb', '#ai', '#alerts']);
 
 function stripControlAndWhitespace(val: string): string {
   return String(val || '').replace(/[\x00-\x20\x7f]/g, '').trim();
@@ -154,7 +162,9 @@ export function sanitizeMarkdownHref(rawHref: string): SanitizedHrefResult {
     return {
       safe: true,
       kind: 'internal',
-      href: `${pathname}${parsed.search}`,
+      href: `${pathname}${parsed.search}${
+        pathname === '/dashboard/whatsapp/settings' && ALLOWED_WHATSAPP_TABS.has(parsed.hash) ? parsed.hash : ''
+      }`,
     };
   }
 

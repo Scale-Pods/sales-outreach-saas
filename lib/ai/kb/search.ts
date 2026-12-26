@@ -147,6 +147,28 @@ const PHRASE_EXPANSIONS: Array<{ pattern: RegExp; tokens: string[] }> = [
   },
 ];
 
+/**
+ * WhatsApp guides share many everyday words with the email and voice ones ("campaign", "template",
+ * "limit"), so they lead only when the question, or the screen it was asked from, is about WhatsApp.
+ */
+const WHATSAPP_SIGNAL = /whats\s?app|\bwaba\b|\bmeta\b|\b13[0-9]{4}\b|quality rating|messaging limit|24[\s-]?hour window|(marketing|utility|authentication) templates?/i;
+const OTHER_CHANNEL_SIGNAL = /e-?mail|gmail|outlook|smtp|imap|inbox|\bspf\b|dkim|voice|vapi|twilio|maqsam|dialnexa|\bcalls?\b|calling/i;
+const WHATSAPP_SYNONYMS: Record<string, string[]> = {
+  otp: ['code', 'verify'],
+  banned: ['restricted', 'disabled'],
+  ban: ['restricted', 'disabled'],
+  reject: ['rejected', 'rejection'],
+  rejected: ['rejection'],
+  approve: ['approval'],
+  approved: ['approval'],
+  fail: ['failed', 'error'],
+  failing: ['failed', 'error'],
+  price: ['cost', 'billing'],
+  cost: ['billing'],
+  chatbot: ['ai', 'reply'],
+  bot: ['ai', 'reply'],
+};
+
 export function stemToken(word: string): string {
   let w = word.toLowerCase().replace(/[^a-z0-9_]/g, '');
   if (w.length <= 3) return w;
@@ -168,7 +190,8 @@ export function tokenizeWithSynonyms(text: string, expandSynonyms = true): strin
   const tokens: string[] = [];
   const seen = new Set<string>();
   // a question about Dialnexa or Maqsam must not be pulled toward the Vapi / Twilio articles by their synonyms
-  const otherProvider = /dialnexa|maqsam/i.test(String(text || ''));
+  // nor a WhatsApp question ("number not verified" is not about Twilio)
+  const otherProvider = /dialnexa|maqsam|whats\s?app|\bmeta\b/i.test(String(text || ''));
   const VAPI_FAMILY = new Set(['vapi', 'voice', 'twilio', 'credentials']);
 
   const pushToken = (t: string) => {
@@ -302,6 +325,8 @@ export interface SearchKbOptions {
   supabase?: SupabaseClient;
   dbRowsOverride?: DbHelpArticleInput[];
   skipDb?: boolean;
+  /** where the person is asking from: that section's guides lead unless the question names another channel */
+  preferCategory?: 'whatsapp' | null;
 }
 
 export async function getAllPublishedHelpArticles(
@@ -359,7 +384,18 @@ export async function searchHelpCenterKb(
     return pool.slice(0, limit);
   }
 
-  const queryTerms = tokenizeWithSynonyms(trimmedQuery, true);
+  const otherChannel = OTHER_CHANNEL_SIGNAL.test(trimmedQuery);
+  const whatsApp = WHATSAPP_SIGNAL.test(trimmedQuery) || (opts?.preferCategory === 'whatsapp' && !otherChannel);
+  // the everyday-word list is about email and voice: on a WhatsApp-only question it pulls in their guides
+  const queryTerms = tokenizeWithSynonyms(trimmedQuery, !(whatsApp && !otherChannel));
+  if (whatsApp) {
+    for (const word of trimmedQuery.split(/[^a-z0-9_]+/)) {
+      for (const extra of WHATSAPP_SYNONYMS[word] || []) {
+        const t = stemToken(extra);
+        if (!queryTerms.includes(t)) queryTerms.push(t);
+      }
+    }
+  }
   if (queryTerms.length === 0) {
     return pool.slice(0, limit);
   }
@@ -380,18 +416,15 @@ export async function searchHelpCenterKb(
     return { art, titleTokens, tagTokens, summaryTokens, bodyTokens, catTokens, allDocTerms };
   });
 
-  const N = docTokenSets.length || 1;
-  const df = new Map<string, number>();
-  for (const term of queryTerms) {
-    let count = 0;
-    for (const d of docTokenSets) {
-      if (d.allDocTerms.has(term)) count++;
-    }
-    df.set(term, count);
-  }
-
-  const avgBodyLen =
-    docTokenSets.reduce((acc, d) => acc + Math.max(1, d.bodyTokens.length), 0) / N;
+  // how rare a word is, and how long a guide usually is, over a set of guides
+  const statsOf = (docs: typeof docTokenSets) => ({
+    N: docs.length || 1,
+    df: new Map(queryTerms.map((term) => [term, docs.filter((d) => d.allDocTerms.has(term)).length])),
+    avgBodyLen: docs.reduce((acc, d) => acc + Math.max(1, d.bodyTokens.length), 0) / (docs.length || 1),
+  });
+  const allStats = statsOf(docTokenSets);
+  // on an email or voice question those guides are ranked among themselves, as if there were no WhatsApp ones
+  const ownStats = whatsApp ? allStats : statsOf(docTokenSets.filter((d) => d.art.category !== 'whatsapp'));
   const k1 = 1.2;
   const b = 0.75;
 
@@ -413,6 +446,7 @@ export async function searchHelpCenterKb(
     if (summaryLower.includes(trimmedQuery)) score += 6;
 
     const dl = Math.max(1, d.bodyTokens.length);
+    const { N, df, avgBodyLen } = d.art.category === 'whatsapp' ? allStats : ownStats;
     for (const term of queryTerms) {
       const nqi = df.get(term) || 0;
       if (nqi === 0) continue;
@@ -430,6 +464,9 @@ export async function searchHelpCenterKb(
         score += idf * bm25Term;
       }
     }
+
+    if (d.art.category === 'whatsapp') score *= whatsApp ? 1.8 : 0.5;
+    else if (whatsApp && !otherChannel) score *= 0.6;
 
     return { article: d.art, score };
   });

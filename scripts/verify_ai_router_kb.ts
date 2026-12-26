@@ -16,6 +16,7 @@ import { classifyIntentTier } from '../lib/ai/core/classifier';
 import { runUnifiedAiTurn, type UnifiedSseEvent } from '../lib/ai/core/router';
 import { BUNDLED_HELP_ARTICLES } from '../lib/ai/kb/articles';
 import { VOICE_HELP_ARTICLES } from '../lib/ai/kb/voice-articles';
+import { WHATSAPP_HELP_ARTICLES } from '../lib/ai/kb/whatsapp-articles';
 import {
   getHelpArticleBySlug,
   mergeBundledAndDbArticles,
@@ -164,12 +165,12 @@ async function main() {
   // -------------------------------------------------------------------------
   // 4. KB Search, Synonym Expansion, Route Validation & DB Merge
   // -------------------------------------------------------------------------
-  // 11 general articles plus every voice article (the voice team adds to that list over time).
+  // 11 general articles plus every voice and WhatsApp article (both lists grow over time).
   assert.ok(VOICE_HELP_ARTICLES.length >= 27, 'Expected at least 27 voice Help Center articles');
   assert.equal(
     BUNDLED_HELP_ARTICLES.length,
-    11 + VOICE_HELP_ARTICLES.length,
-    'Expected 11 general articles plus all voice Help Center articles'
+    11 + VOICE_HELP_ARTICLES.length + WHATSAPP_HELP_ARTICLES.length,
+    'Expected 11 general articles plus all voice and WhatsApp Help Center articles'
   );
 
   const vapiHits = await searchHelpCenterKb('how to setup vapi', { skipDb: true });
