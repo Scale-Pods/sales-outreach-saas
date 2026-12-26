@@ -617,6 +617,8 @@ export function SupabaseUniboxView({
       .catch(() => {});
   }, []);
   const [pendingDraft, setPendingDraft] = useState<any>(null);
+  // the conversation whose AI draft card is opened out; it starts small so the mail stays in view
+  const [openDraftFor, setOpenDraftFor] = useState<string | null>(null);
   const [isLoadingDraft, setIsLoadingDraft] = useState(false);
   const [isGeneratingDraft, setIsGeneratingDraft] = useState(false);
   const [isTriagingThread, setIsTriagingThread] = useState(false);
@@ -1800,7 +1802,7 @@ export function SupabaseUniboxView({
   };
 
   return (
-    <div className="h-[calc(100dvh-11rem)] lg:h-[calc(100dvh-13rem)] min-h-[480px] flex flex-col bg-canvas rounded-xl border border-line overflow-hidden text-fg">
+    <div className="h-full min-h-[400px] flex flex-col bg-canvas rounded-xl border border-line overflow-hidden text-fg">
       <div className="sr-only" aria-live="polite">
         {pendingPolledThreads ? `${pendingPolledThreads.count} new replies available` : syncNotice || ''}
       </div>
@@ -2644,7 +2646,7 @@ export function SupabaseUniboxView({
           {selectedThreadKey && threadContext ? (
             <>
               {/* Conversation header: who, where from, status, actions */}
-              <header className="px-4 py-3 bg-surface border-b border-line flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 shrink-0 min-w-0">
+              <header className="px-4 py-2 bg-surface border-b border-line flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 shrink-0 min-w-0">
                 <div className="flex items-center gap-3 min-w-0 flex-1 basis-full sm:basis-0">
                   <button
                     type="button"
@@ -2658,7 +2660,7 @@ export function SupabaseUniboxView({
                     const leadDisplayName = threadContext.lead?.name || threadContext.lead?.email || 'Prospect';
                     const avatarStyle = getAvatarColor(leadDisplayName);
                     return (
-                      <div className={`w-9 h-9 rounded-full flex items-center justify-center font-semibold text-sm shrink-0 ${avatarStyle.bg} ${avatarStyle.text}`}>
+                      <div className={`w-8 h-8 rounded-full flex items-center justify-center font-semibold text-[13px] shrink-0 ${avatarStyle.bg} ${avatarStyle.text}`}>
                         {leadDisplayName.charAt(0).toUpperCase()}
                       </div>
                     );
@@ -2921,7 +2923,7 @@ export function SupabaseUniboxView({
               )}
 
               {/* Message Thread History */}
-              <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-8 space-y-3 min-w-0">
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-7 space-y-3 min-w-0">
                 {threadContext.is_suppressed && (
                   <div className="p-3 rounded-xl border border-transparent bg-danger/10 text-xs text-danger flex items-center justify-between gap-2">
                     <span>This lead unsubscribed{threadContext.suppression_reason ? ` (${threadContext.suppression_reason})` : ''}. Sending replies is blocked unless explicitly confirmed.</span>
@@ -2978,7 +2980,7 @@ export function SupabaseUniboxView({
                         <div
                           key={msg.id}
                           data-message-id={msg.id}
-                          className={`w-full max-w-3xl mx-auto rounded-xl px-5 py-4 border transition-all overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${
+                          className={`w-full max-w-4xl mx-auto rounded-xl px-5 py-4 sm:px-6 sm:py-5 border transition-all overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${
                             isHighlighted
                               ? 'ring-2 ring-brand/60 border-brand bg-brand/[0.05]'
                               : isInbound
@@ -2986,7 +2988,7 @@ export function SupabaseUniboxView({
                               : 'bg-surface border-line border-l-[3px] border-l-brand/50'
                           }`}
                         >
-                          <div className="flex items-start justify-between gap-3 mb-3 min-w-0">
+                          <div className="flex items-start justify-between gap-3 mb-3 pb-3 border-b border-line min-w-0">
                             <div className="flex items-start gap-2.5 min-w-0">
                               <div
                                 className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${
@@ -3022,7 +3024,7 @@ export function SupabaseUniboxView({
                           </div>
 
                           {msg.subject && (
-                            <div className="text-[13px] font-semibold text-fg mb-2">
+                            <div className="text-[15px] font-semibold leading-snug text-fg mb-2.5 break-words">
                               {msg.subject}
                             </div>
                           )}
@@ -3069,7 +3071,7 @@ export function SupabaseUniboxView({
               </div>
 
               {/* Bottom Reply Composer */}
-              <div className="px-4 pt-3 sm:px-8 bg-canvas shrink-0 space-y-3">
+              <div className="px-4 pt-2 sm:px-7 bg-canvas shrink-0 space-y-2">
                 {replyCollision && (
                   <div
                     role="alert"
@@ -3127,39 +3129,26 @@ export function SupabaseUniboxView({
                   </div>
                 )}
 
-                {/* AI Draft Banner in Composer */}
+                {/* AI Draft Banner in Composer: two short lines until opened, so the mail above keeps its room */}
                 {pendingDraft && (
-                  <div className="p-3 rounded-lg border border-brand/30 bg-surface flex flex-col gap-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="p-1 rounded bg-brand/20 text-brand">
-                          <AiMark className="w-3.5 h-3.5" />
+                  <div className="max-w-4xl mx-auto w-full px-3 py-2 rounded-lg border border-brand/30 bg-surface">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="p-1 rounded bg-brand/20 text-brand">
+                        <AiMark className="w-3.5 h-3.5" />
+                      </span>
+                      <span className="text-xs font-semibold text-fg whitespace-nowrap">AI Copilot Draft Ready</span>
+                      {pendingDraft.detected_intent && (
+                        <span className="px-1.5 py-0.5 rounded text-[11px] font-medium capitalize bg-success/10 text-success border border-transparent">
+                          {intentLabel(pendingDraft.detected_intent)}
+                          {typeof pendingDraft.confidence_score === 'number'
+                            ? ` · ${(pendingDraft.confidence_score * 100).toFixed(0)}% confidence`
+                            : ''}
                         </span>
-                        <span className="text-xs font-semibold text-fg">AI Copilot Draft Ready</span>
-                        {pendingDraft.detected_intent && (
-                          <span className="px-1.5 py-0.5 rounded text-[11px] font-medium capitalize bg-success/10 text-success border border-transparent">
-                            {intentLabel(pendingDraft.detected_intent)}
-                            {typeof pendingDraft.confidence_score === 'number'
-                              ? ` · ${(pendingDraft.confidence_score * 100).toFixed(0)}% confidence`
-                              : ''}
-                          </span>
-                        )}
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-brand/10 text-brand border border-transparent">
-                          {pendingDraft.classifier_model || 'AI'}
-                        </span>
-                        {pendingDraft.draft_model && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-surface text-fg-2 border border-tint/[0.08]">
-                            Draft: {pendingDraft.draft_model}
-                          </span>
-                        )}
-                        <span className="text-[10px] text-fg-3 font-mono">
-                          Tone: {pendingDraft.tone || selectedTone}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
+                      )}
+                      <div className="ml-auto flex items-center gap-1.5">
                         <button
                           onClick={handleInsertDraft}
-                          className="px-2.5 py-1 rounded bg-brand-solid hover:bg-brand-solid-hover text-white text-[11px] font-medium flex items-center gap-1 transition-colors shadow-sm"
+                          className="px-2.5 py-1 rounded bg-brand-solid hover:bg-brand-solid-hover text-white text-[11px] font-medium flex items-center gap-1 whitespace-nowrap transition-colors shadow-sm"
                         >
                           <CornerDownLeft className="w-3 h-3" />
                           <span>Insert Draft</span>
@@ -3187,9 +3176,41 @@ export function SupabaseUniboxView({
                         </button>
                       </div>
                     </div>
-                    <p className="text-xs text-fg-2 font-sans line-clamp-2 italic bg-canvas p-2 rounded border border-line">
-                      "{pendingDraft.suggested_body || pendingDraft.reply_body}"
-                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setOpenDraftFor((k) => (k === selectedThreadKey ? null : selectedThreadKey))}
+                      aria-expanded={openDraftFor === selectedThreadKey}
+                      className="mt-1 flex w-full items-center gap-2 text-left text-xs text-fg-2 hover:text-fg"
+                    >
+                      {openDraftFor !== selectedThreadKey && (
+                        <span className="min-w-0 flex-1 truncate italic">
+                          "{pendingDraft.suggested_body || pendingDraft.reply_body}"
+                        </span>
+                      )}
+                      <span className="ml-auto shrink-0 text-[11px] font-medium text-brand">
+                        {openDraftFor === selectedThreadKey ? 'Hide draft' : 'Show full draft'}
+                      </span>
+                    </button>
+                    {openDraftFor === selectedThreadKey && (
+                      <>
+                        <p className="mt-1.5 max-h-[18vh] overflow-y-auto whitespace-pre-wrap text-xs text-fg-2 font-sans italic bg-canvas p-2 rounded border border-line">
+                          "{pendingDraft.suggested_body || pendingDraft.reply_body}"
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-brand/10 text-brand border border-transparent">
+                            {pendingDraft.classifier_model || 'AI'}
+                          </span>
+                          {pendingDraft.draft_model && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-surface text-fg-2 border border-tint/[0.08]">
+                              Draft: {pendingDraft.draft_model}
+                            </span>
+                          )}
+                          <span className="text-[10px] text-fg-3 font-mono">
+                            Tone: {pendingDraft.tone || selectedTone}
+                          </span>
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -3234,7 +3255,8 @@ export function SupabaseUniboxView({
                   </div>
                 )}
 
-                <div className={`max-w-3xl mx-auto w-full ${aiPanelOpen ? 'pb-20 xl:pb-0' : 'pb-20'}`}>
+                {/* below lg the floating AI button sits over this corner, so leave room for it there */}
+                <div className="max-w-4xl mx-auto w-full pb-12 lg:pb-3">
                 <div className="rounded-xl border border-line bg-canvas focus-within:border-brand/60 focus-within:ring-2 focus-within:ring-brand/10 transition-colors">
                 <div className="flex items-center justify-between gap-2 px-3 pt-2.5 text-[11.5px] text-fg-3 min-w-0">
                   <span className="flex items-center gap-1.5 min-w-0">
@@ -3263,10 +3285,17 @@ export function SupabaseUniboxView({
                   </div>
                 )}
 
-                <div className="relative">
+                {/* the hidden copy of the text sets the height, so the box grows as you type and then scrolls */}
+                <div className="grid max-h-[26vh] overflow-y-auto">
+                  <div
+                    aria-hidden="true"
+                    className="invisible col-start-1 row-start-1 min-w-0 min-h-[44px] whitespace-pre-wrap [overflow-wrap:anywhere] px-3 py-2.5 text-[13px] leading-relaxed font-sans"
+                  >
+                    {replyBody + ' '}
+                  </div>
                   <textarea
                     ref={composerRef}
-                    rows={4}
+                    rows={1}
                     value={replyBody}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -3281,7 +3310,7 @@ export function SupabaseUniboxView({
                     }}
                     placeholder="Write your reply..."
                     aria-label="Reply"
-                    className="w-full px-3 py-2.5 text-[13px] leading-relaxed bg-transparent border-0 text-fg placeholder-fg-3 focus:outline-none resize-none font-sans"
+                    className="col-start-1 row-start-1 w-full min-w-0 overflow-hidden px-3 py-2.5 text-[13px] leading-relaxed bg-transparent border-0 text-fg placeholder-fg-3 focus:outline-none resize-none font-sans"
                   />
                 </div>
 
@@ -3291,7 +3320,7 @@ export function SupabaseUniboxView({
                   </div>
                 )}
 
-                <div className="flex items-center justify-between gap-2 flex-wrap px-2.5 py-2 border-t border-line">
+                <div className="flex items-center justify-between gap-2 flex-wrap px-2.5 py-1.5 border-t border-line">
                   <div className="flex items-center gap-2 flex-wrap">
                     <AttachButton files={extras.files} onChange={(files) => patchExtras({ files })} />
                     {/* AI Quick Draft Selector */}
@@ -3506,7 +3535,7 @@ export function SupabaseUniboxView({
             </div>
 
             {/* Scrollable Copilot Body */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+            <div className="flex-1 overflow-y-auto p-4 pb-16 space-y-4 text-xs">
               {/* Section 1: Lead Triage & Intelligence */}
               <div className="p-3 rounded-xl bg-surface border border-line space-y-2">
                 <div className="flex items-center justify-between">

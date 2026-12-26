@@ -133,8 +133,8 @@ export function FlowCanvas({
         <>
             {!locked && <Palette templates={templates} full={full} onAdd={(key) => onInsert(steps.length, key)} onDragStart={(e, key) => begin(e, { kind: "template", key })} onDragEnd={finish} />}
             <div
-                className={cx("min-w-0 rounded-2xl border px-3 py-6 sm:px-6", locked && "xl:col-span-2")}
-                style={{ borderColor: "var(--line)", backgroundImage: "radial-gradient(var(--line-strong) 1px, transparent 1px)", backgroundSize: "18px 18px" }}
+                className={cx("min-w-0 rounded-2xl border px-3 py-6 sm:px-6 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain", locked && "xl:col-span-2")}
+                style={{ borderColor: "var(--line)", backgroundImage: "radial-gradient(var(--line-strong) 1px, transparent 1px)", backgroundSize: "18px 18px", backgroundAttachment: "local" }}
             >
                 <p className="sr-only" role="status" aria-live="polite">
                     {said}
@@ -319,7 +319,7 @@ function Palette({ templates, full, onAdd, onDragStart, onDragEnd }: { templates
         return templates.filter((t) => !words || `${t.name.replace(/_/g, " ")} ${t.name} ${t.body_text ?? ""}`.toLowerCase().includes(words)).sort((a, b) => Number(b.status === "APPROVED") - Number(a.status === "APPROVED"));
     }, [templates, q]);
     return (
-        <aside className="hidden min-w-0 space-y-2.5 xl:sticky xl:top-4 xl:block xl:self-start" aria-label="Templates">
+        <aside className="hidden min-h-0 min-w-0 flex-col gap-2.5 xl:flex" aria-label="Templates">
             <div>
                 <p className="text-[13px] font-semibold text-fg">Templates</p>
                 <p className="text-[12px] text-fg-3">Drag one into the flow.</p>
@@ -330,7 +330,7 @@ function Palette({ templates, full, onAdd, onDragStart, onDragEnd }: { templates
                     <Input className="!pl-8" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search templates" />
                 </div>
             )}
-            <div className="max-h-[calc(100vh-220px)] space-y-2 overflow-y-auto pr-1">
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-1">
                 {list.map((t) => (
                     // not a <button>: Firefox doesn't drag those
                     <div

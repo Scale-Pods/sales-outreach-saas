@@ -198,7 +198,7 @@ export function WhatsAppConversations() {
                 }
             />
             {error && <Callout tone="red" title="Couldn't load your chats">{error}</Callout>}
-            <div className="grid h-[calc(100dvh-262px)] min-h-[520px] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border bg-surface lg:grid-cols-[320px_minmax(0,1fr)]" style={{ borderColor: "var(--line)" }}>
+            <div className="grid h-[calc(100dvh-262px)] min-h-[400px] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border bg-surface lg:grid-cols-[320px_minmax(0,1fr)]" style={{ borderColor: "var(--line)" }}>
                 <div className={cx("min-h-0 flex-col lg:flex lg:border-r", active ? "hidden" : "flex")} style={{ borderColor: "var(--line)" }}>
                     <div className="relative border-b p-3" style={{ borderColor: "var(--line)" }}>
                         <Search size={14} className="pointer-events-none absolute left-6 top-1/2 -translate-y-1/2 text-fg-3" />

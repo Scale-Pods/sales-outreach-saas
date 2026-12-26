@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CalendarClock, Database, Play, Save, TriangleAlert, UploadCloud, Workflow } from "lucide-react";
-import { Badge, Button, Callout, Field, Input, Select, Tabs, toast } from "@/components/saas/ui";
+import { Badge, Button, Callout, Field, Input, Select, Tabs, cx, toast } from "@/components/saas/ui";
 import { FlowCanvas, templateKey, type FlowSelection, type StepView } from "@/components/whatsapp/flow-canvas";
 import { StepInspector } from "@/components/whatsapp/step-inspector";
 import { CampaignRules } from "@/components/whatsapp/campaign-rules";
@@ -551,7 +551,8 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
     const startDetail = inCampaign ? "In this campaign" : audience === "upload" && !d.id ? "Your upload, added when you create it" : d.id ? "Not added yet" : (audienceOptions.find((o) => o.value === audience)?.label ?? "");
 
     return (
-        <div className="space-y-4">
+        // The flow view fills the screen on a wide display, so the page stays put and each column scrolls by itself
+        <div className={cx("space-y-4", tab === "flow" ? "lg:flex lg:h-[calc(100dvh-104px)] lg:flex-col lg:[&>*]:shrink-0" : "pb-12")}>
             {/* header */}
             <div className="glass flex flex-col gap-3 rounded-2xl p-4 md:flex-row md:items-center md:justify-between">
                 <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -608,7 +609,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
             )}
 
             {tab === "flow" && (
-                <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[190px_minmax(0,1fr)_390px]">
+                <div className="grid items-start gap-4 lg:min-h-[400px] lg:flex-1 lg:basis-0 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)] lg:items-stretch xl:grid-cols-[190px_minmax(0,1fr)_390px]">
                     <FlowCanvas
                         steps={d.steps}
                         views={views}
@@ -630,7 +631,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                         onRemove={remove}
                         onWait={(i, w) => setSteps((steps) => steps.map((s, j) => (j === i ? { ...s, ...w } : s)))}
                     />
-                    <div ref={panel} className="glass min-w-0 scroll-mt-20 rounded-2xl p-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-56px-3rem)] lg:scroll-mt-4 lg:overflow-y-auto">
+                    <div ref={panel} className="glass min-w-0 scroll-mt-20 rounded-2xl p-4 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain">
                         {selected === "start" ? (
                             <div className="space-y-4">
                                 <div>
