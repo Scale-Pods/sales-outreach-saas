@@ -2533,7 +2533,7 @@ export function SupabaseCampaignsView({
             <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]">
               {/* Left: the sequence as a flow */}
               <div
-                className="min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto"
+                className="min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto"
                 onBlurCapture={() => void flushStep()}
               >
                 <SequenceFlow

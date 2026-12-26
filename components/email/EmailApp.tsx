@@ -742,16 +742,19 @@ function DashboardContent() {
 
   return (
     <EmailGuideProvider onNavigateTab={navigateToTab}>
-      <div className={`email-app ${inter.variable} ${jetbrainsMono.variable} bg-canvas text-fg flex rounded-2xl border border-tint/[0.06] overflow-hidden`}>
+      <div className={`email-app ${inter.variable} ${jetbrainsMono.variable} bg-canvas text-fg flex rounded-2xl border border-tint/[0.06] overflow-clip`}>
       {/* Navigation lives in the dashboard sidebar (Email group); see app/dashboard/layout.tsx */}
       {/* ======================================================== */}
       {/* 2. MAIN APP CONTENT CONTAINER                            */}
       {/* ======================================================== */}
       <div
-        className="flex-1 flex flex-col min-h-[calc(100vh-7rem)] min-w-0 bg-canvas"
+        className={`flex-1 flex flex-col min-w-0 bg-canvas ${
+          // Unibox fills the screen and scrolls inside its own panes; other sections grow with their content
+          activeTab === 'unibox' ? 'h-[calc(100dvh-90px)] lg:h-[calc(100dvh-106px)] min-h-[520px]' : 'min-h-[calc(100vh-7rem)]'
+        }`}
       >
         {/* Minimal Header */}
-        <header className="h-14 border-b border-line bg-canvas px-4 sm:px-6 flex items-center justify-between shrink-0 sticky top-0 z-30">
+        <header className="h-14 border-b border-line bg-canvas px-4 sm:px-6 flex items-center justify-between shrink-0 relative z-30">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -906,7 +909,7 @@ function DashboardContent() {
         )}
 
         {/* View Content Renderer with Tab Error Boundary & Smooth Page Transition */}
-        <main className="flex-1 p-4 sm:p-6 pb-24 overflow-y-auto overflow-x-hidden min-w-0">
+        <main className={`flex-1 min-w-0 overflow-x-clip ${activeTab === 'unibox' ? 'min-h-0 px-4 sm:px-6 pt-4 pb-10' : 'p-4 sm:p-6 pb-24'}`}>
           {deepLinkWorkspaceState === 'switching' ? (
             <div className="max-w-lg mx-auto my-12 rounded-xl border border-tint/[0.08] bg-surface p-6 text-center space-y-3">
               <Loader2 className="h-6 w-6 animate-spin text-primary mx-auto" />
@@ -934,7 +937,7 @@ function DashboardContent() {
               </button>
             </div>
           ) : (
-          <div key={activeTab} className="animate-page-enter min-w-0">
+          <div key={activeTab} className={`animate-page-enter min-w-0 ${activeTab === 'unibox' ? 'h-full' : ''}`}>
             <TabErrorBoundary tabName={activeTab}>
               {activeTab === 'fleet' && (
                 <SupabaseEmailAccountsView

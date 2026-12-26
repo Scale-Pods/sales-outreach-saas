@@ -1800,7 +1800,7 @@ export function SupabaseUniboxView({
   };
 
   return (
-    <div className="h-[calc(100dvh-11rem)] lg:h-[calc(100dvh-13rem)] min-h-[480px] flex flex-col bg-canvas rounded-xl border border-line overflow-hidden text-fg">
+    <div className="h-full min-h-[400px] flex flex-col bg-canvas rounded-xl border border-line overflow-hidden text-fg">
       <div className="sr-only" aria-live="polite">
         {pendingPolledThreads ? `${pendingPolledThreads.count} new replies available` : syncNotice || ''}
       </div>
