@@ -1,4 +1,4 @@
-import type { NormalizedLead } from '@/lib/lead-gen/types';
+import type { NormalizedLead, ProviderRunTelemetry } from '@/lib/lead-gen/types';
 
 function leadKeys(lead: NormalizedLead): string[] {
   const keys: string[] = [];
@@ -41,4 +41,46 @@ export function mergeLeadBatches(
     added.push(lead);
   }
   return { leads: [...existing, ...added], added, duplicates };
+}
+
+/** What a later batch sends so these people aren't returned, or paid for, again. */
+export function seenKeysOf(leads: NormalizedLead[]): { emails: string[]; linkedin: string[]; nameDomain: string[] } {
+  const out = { emails: [] as string[], linkedin: [] as string[], nameDomain: [] as string[] };
+  for (const lead of leads.slice(-2000)) {
+    for (const key of leadKeys(lead)) {
+      const value = key.slice(2);
+      if (key.startsWith('e:')) out.emails.push(value);
+      else if (key.startsWith('l:')) out.linkedin.push(value);
+      // The server keys a name and company as "name|domain".
+      else out.nameDomain.push(value.replace(/@([^@]*)$/, '|$1').replace(/\s+/g, ' '));
+    }
+  }
+  return out;
+}
+
+/** One line per provider across the batches of a run. */
+export function mergeProviderRuns(
+  earlier: ProviderRunTelemetry[],
+  latest: ProviderRunTelemetry[]
+): ProviderRunTelemetry[] {
+  const byId = new Map(earlier.map((r) => [r.provider_id, r]));
+  for (const run of latest) {
+    const prev = byId.get(run.provider_id);
+    if (!prev) {
+      byId.set(run.provider_id, run);
+      continue;
+    }
+    const accepted = prev.accepted_count + run.accepted_count;
+    byId.set(run.provider_id, {
+      ...run,
+      accepted_count: accepted,
+      returned_count: prev.returned_count + run.returned_count,
+      duplicates_skipped: prev.duplicates_skipped + run.duplicates_skipped,
+      // A later batch with nothing left doesn't make the provider a failure.
+      status: accepted > 0 && run.status !== 'rate_limited' ? 'success' : run.status,
+      total_available: run.total_available ?? prev.total_available,
+      error_message: run.error_message || prev.error_message,
+    });
+  }
+  return Array.from(byId.values());
 }

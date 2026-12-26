@@ -120,6 +120,7 @@ export async function GET(request: NextRequest) {
           hunter: creditsPerLead('hunter'),
           pdl: creditsPerLead('pdl'),
           prospeo: creditsPerLead('prospeo'),
+          forager: creditsPerLead('forager'),
         },
       },
       transactions,

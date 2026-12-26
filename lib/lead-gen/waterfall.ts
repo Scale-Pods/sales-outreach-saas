@@ -12,11 +12,12 @@ import {
 import { expandHunterDomainContacts, hunterLeadGenProvider } from '@/lib/lead-gen/adapters/hunter';
 import { mockLeadGenProvider } from '@/lib/lead-gen/adapters/mock';
 import { mapProspeoResultToLead, prospeoLeadGenProvider } from '@/lib/lead-gen/adapters/prospeo';
+import { foragerLeadGenProvider, revealForagerContact } from '@/lib/lead-gen/adapters/forager';
 import { mapPdlRecordToLead, pdlLeadGenProvider } from '@/lib/lead-gen/adapters/pdl';
 import { sanitizeIcpFilters } from '@/lib/lead-gen/filter-resolver';
 import { postFilterRejection } from '@/lib/lead-gen/post-filters';
 import { mappedVariablesForLead, sanitizeFieldMap } from '@/lib/lead-gen/field-mapping';
-import { resolveLeadGenApiKey } from '@/lib/lead-gen/keys';
+import { resolveForagerAccountId, resolveLeadGenApiKey } from '@/lib/lead-gen/keys';
 import { buildPreviewLinks } from '@/lib/lead-gen/preview-links';
 import { asCleanString } from '@/lib/lead-gen/taxonomy';
 import type {
@@ -75,6 +76,7 @@ const PROVIDER_REGISTRY: Record<LeadGenProviderId, LeadGenProvider> = {
   hunter: hunterLeadGenProvider,
   pdl: pdlLeadGenProvider,
   prospeo: prospeoLeadGenProvider,
+  forager: foragerLeadGenProvider,
 };
 
 export interface LeadGenStore {
@@ -299,7 +301,25 @@ export interface RunLeadGenWaterfallOptions {
   existingJobId?: string;
   /** Resuming: leads found before. They count toward the target and are never returned twice. */
   seedLeads?: NormalizedLead[];
+  /**
+   * People the screen already has from earlier batches. They are skipped before any reveal,
+   * so a later batch never pays for them again. They don't count toward the target.
+   */
+  exclude?: SeenPeople;
+  /**
+   * Large runs: how many to ask a page-numbered provider for. Keeping it the same on every
+   * batch keeps their pages lined up, even when the last batch needs fewer.
+   */
+  batchSize?: number;
 }
+
+export interface SeenPeople {
+  emails?: string[];
+  linkedin?: string[];
+  nameDomain?: string[];
+}
+
+const PAGE_NUMBERED = new Set<string>(['apollo', 'prospeo', 'forager']);
 
 export async function runLeadGenWaterfall(
   options: RunLeadGenWaterfallOptions
@@ -330,6 +350,10 @@ export async function runLeadGenWaterfall(
   let totalDuplicatesSkipped = 0;
   const nextCursors: { pdl?: string | null } = {};
   let stopped = false;
+
+  for (const e of options.exclude?.emails || []) seenEmails.add(e.trim().toLowerCase());
+  for (const li of options.exclude?.linkedin || []) seenLinkedIn.add(normalizeLinkedIn(li));
+  for (const nd of options.exclude?.nameDomain || []) seenNameDomain.add(nd);
 
   for (const seed of options.seedLeads || []) {
     if (seed.email) seenEmails.add(seed.email.trim().toLowerCase());
@@ -386,7 +410,8 @@ export async function runLeadGenWaterfall(
 
       const apiKey = resolveLeadGenApiKey(provider.id, options.byokOverrides);
       const startedAt = Date.now();
-      const res = await provider.searchLeads({ ...canonicalFilters, limit: needed }, apiKey);
+      const asked = options.batchSize && PAGE_NUMBERED.has(provider.id) ? Math.max(needed, options.batchSize) : needed;
+      const res = await provider.searchLeads({ ...canonicalFilters, limit: asked }, apiKey);
       const latencyMs = Date.now() - startedAt;
 
       if (res.rawStatus === 429 || res.rateLimited || res.rawStatus === 402 || res.quotaExceeded) {
@@ -953,6 +978,9 @@ export async function enrichPreviewLeads(params: {
   const hunterKey = resolveLeadGenApiKey('hunter', byokOverrides);
   const pdlKey = resolveLeadGenApiKey('pdl', byokOverrides);
   const prospeoKey = resolveLeadGenApiKey('prospeo', byokOverrides);
+  const foragerKey = resolveLeadGenApiKey('forager', byokOverrides);
+  const foragerAccount = resolveForagerAccountId();
+  let foragerStopped: string | null = null;
   // Set once Prospeo says the key is bad, credits are gone or it is rate limiting, so the
   // rest of the batch doesn't keep calling it.
   let prospeoStopped: string | null = null;
@@ -1216,9 +1244,7 @@ export async function enrichPreviewLeads(params: {
             enrichedLeads.push(lead);
           } else {
             enrichedCount += expanded.leads.length;
-            notes.push(
-              `Pulled ${expanded.leads.length} contact(s) from ${lead.domain} (${expanded.creditsUsed} Hunter credit${expanded.creditsUsed === 1 ? '' : 's'} used)`
-            );
+            notes.push(`Pulled ${expanded.leads.length} contact(s) from ${lead.domain}`);
             enrichedLeads.push(...expanded.leads);
           }
         } catch (err: any) {
@@ -1352,6 +1378,53 @@ export async function enrichPreviewLeads(params: {
           error: 'No unlocked contact returned by Hunter or Apollo (PDL Starter masks values cleanly)',
         });
       }
+      enrichedLeads.push(current);
+      continue;
+    }
+
+    // Forager people are looked up only at Forager: no other provider is charged for them.
+    if (provider === 'forager') {
+      let current = lead;
+      let error: string | undefined = foragerStopped || undefined;
+      if (!foragerKey) error = 'Missing FORAGER_API_KEY';
+      else if (!foragerAccount) error = 'Missing FORAGER_ACCOUNT_ID';
+      else if (!foragerStopped) {
+        try {
+          const r = await revealForagerContact({
+            lead,
+            wantEmail: stillNeedsEmail,
+            wantPhone: stillNeedsPhone,
+            apiKey: foragerKey,
+            accountId: foragerAccount,
+            fetchFn,
+            pollDelayMs,
+          });
+          creditsUsed += r.credits;
+          error = r.error;
+          if (r.stop) foragerStopped = r.error || 'Forager stopped';
+          if (r.email || r.phone) {
+            enrichedCount += 1;
+            current = {
+              ...lead,
+              email: r.email || lead.email,
+              email_status: r.email ? 'verified' : lead.email_status,
+              phone: r.phone || lead.phone || null,
+              phone_status: r.phone ? 'revealed' : lead.phone_status,
+              preview_only: false,
+              is_obfuscated_contact: false,
+              enriched: true,
+              enriched_by: 'forager',
+              access_tier: 'enriched',
+              enriched_at: new Date().toISOString(),
+            };
+          } else if (!error) {
+            error = 'Forager found no contact';
+          }
+        } catch (err: any) {
+          error = err?.message || 'Forager lookup failed';
+        }
+      }
+      if (error) errors.push({ lead: lead.full_name, provider: 'forager', error });
       enrichedLeads.push(current);
       continue;
     }
