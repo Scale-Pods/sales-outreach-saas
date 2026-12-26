@@ -14,7 +14,7 @@ export const runtime = 'nodejs';
 const ParseNlSchema = z.object({
   prompt: z.string().trim().min(3).max(1200),
   platform: z.enum(['all', 'apollo', 'hunter', 'pdl']).default('all'),
-  limit: z.number().int().min(1).max(200).optional(),
+  limit: z.number().int().min(1).max(2000).optional(),
 });
 
 const NL_SYSTEM_PROMPT = `You convert B2B ICP descriptions into strict JSON matching this schema. Never output URLs or prose.
@@ -41,12 +41,18 @@ Return ONLY valid JSON:
   "emailStatus": ("verified"|"likely_to_engage"|"unverified")[],
   "hasPhone": boolean|null,
   "revealMode": "preview"|"email_only"|"phone_only"|"email_and_phone",
-  "limit": number
+  "limit": number,
+  "unsupported": string[]
 }
 Rules:
 - Split joined titles like "founders and CEOs" into ["founder", "ceo"].
 - Normalize typos like "realestate" into "real estate".
-- Default revealMode to "preview" and limit to 5 unless user asks otherwise.`;
+- Default revealMode to "preview" and limit to 5 unless user asks otherwise.
+- "unsupported": every requirement in the description that none of the fields above can express
+  (for example "recently hired a CMO", "uses a competitor's product", "speaks Spanish"), each in
+  a few of the user's own words. Do not force them into keywords. [] when there are none.
+- companySize holds one bucket. If the description spans several, pick the closest and add the
+  full wording to "unsupported".`;
 
 export async function POST(request: NextRequest) {
   if (process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL !== 'true') {
@@ -133,6 +139,13 @@ export async function POST(request: NextRequest) {
     }
 
     const filters = sanitizeIcpFilters(rawCandidate);
+    // sanitize caps one request at 200; a large run keeps the number asked for.
+    const askedLimit = Math.min(2000, Math.max(0, Math.floor(Number(rawCandidate.limit) || 0)));
+    if (askedLimit > filters.limit) filters.limit = askedLimit;
+    const unsupported: string[] = (Array.isArray((rawCandidate as any).unsupported) ? (rawCandidate as any).unsupported : [])
+      .filter((x: unknown): x is string => typeof x === 'string' && x.trim().length > 0)
+      .slice(0, 8)
+      .map((x: string) => x.trim().slice(0, 120));
     const links = buildPreviewLinks(filters, platform);
 
     if (filters.companyType === 'private' && links.hunter) {
@@ -145,6 +158,7 @@ export async function POST(request: NextRequest) {
       filters,
       links,
       warnings,
+      unsupported,
     });
   } catch (err) {
     const wsRes = handleWorkspaceError(err);

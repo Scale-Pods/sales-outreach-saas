@@ -39,6 +39,9 @@ export interface JobProgress {
     target_count: number;
     page: number;
     reveal_mode: string;
+    /** Large runs: the page size used on every batch, and who earlier batches already found. */
+    batch_size?: number;
+    exclude?: { emails?: string[]; linkedin?: string[]; nameDomain?: string[] };
   };
   updated_at: string;
   created_at?: string;
@@ -61,6 +64,24 @@ export function needsReveal(lead: NormalizedLead, revealMode: string): boolean {
 }
 
 /**
+ * Flags revealed emails the workspace already has (saved or blocklisted), so they aren't
+ * charged. Only emails not charged yet are looked up.
+ */
+export async function markOwnedContacts(
+  leads: NormalizedLead[],
+  lookup: ((emails: string[]) => Promise<Set<string>>) | undefined,
+  alreadyCharged: (lead: NormalizedLead) => boolean = () => false
+): Promise<NormalizedLead[]> {
+  if (!lookup) return leads;
+  const emailOf = (l: NormalizedLead) => String(l.email || '').trim().toLowerCase();
+  const due = leads.filter((l) => hasRealEmail(l) && !l.already_owned && !alreadyCharged(l));
+  if (!due.length) return leads;
+  const owned = await lookup(Array.from(new Set(due.map(emailOf))));
+  const flagged = new Set(due.filter((l) => owned.has(emailOf(l))));
+  return flagged.size ? leads.map((l) => (flagged.has(l) ? { ...l, already_owned: true } : l)) : leads;
+}
+
+/**
  * What to charge now: each lead against what the ledger says was already charged.
  * Returns the afters/befores for chargeLeadGenCredits and the ledger after this charge.
  */
@@ -72,12 +93,19 @@ export function ledgerCharge(
   const afters: NormalizedLead[] = [];
   const befores: Array<Partial<NormalizedLead>> = [];
   let credits = 0;
+  // The same address can arrive on two rows (two providers, two spellings of a name): once only.
+  const paidEmails = new Set(
+    leads.filter((l) => ledger[String(l.id || '')]?.e).map((l) => String(l.email || '').trim().toLowerCase())
+  );
   for (const lead of leads) {
     const id = String(lead.id || '');
     if (!id) continue;
     const had = ledger[id] || {};
+    const email = String(lead.email || '').trim().toLowerCase();
+    const repeat = !had.e && hasRealEmail(lead) && paidEmails.has(email);
+    if (hasRealEmail(lead)) paidEmails.add(email);
     const before: Partial<NormalizedLead> = {
-      email: had.e ? 'charged@ledger.invalid' : '',
+      email: had.e || repeat ? 'charged@ledger.invalid' : '',
       phone: had.p ? '+10000000000' : '',
     };
     const c = leadRevealCredits(lead, before);
@@ -175,17 +203,47 @@ export function createProgressStore(admin: any, workspaceId: string) {
      * Takes a stopped or interrupted search to run it again. Only one request can take it:
      * the update matches the state and time it was read with.
      */
-    async claimForResume(p: JobProgress, now = Date.now()): Promise<boolean> {
+    async claimForResume(p: JobProgress, now = Date.now(), clientRef?: string | null): Promise<boolean> {
       if (!isResumable(p, now)) return false;
       const { data } = await admin
         .from(PROGRESS_TABLE)
-        .update({ state: 'running', stop_requested_at: null, updated_at: new Date(now).toISOString() })
+        .update({
+          state: 'running',
+          stop_requested_at: null,
+          updated_at: new Date(now).toISOString(),
+          // So Stop finds the run that is carrying on, not the one that ended.
+          ...(clientRef ? { client_ref: clientRef } : {}),
+        })
         .eq('workspace_id', workspaceId)
         .eq('job_id', p.job_id)
         .eq('state', p.state)
         .eq('updated_at', p.updated_at)
         .select('job_id');
       return Array.isArray(data) && data.length > 0;
+    },
+
+    /** True when this user's same search is already running (a second click, a second tab). */
+    async hasRunning(userId: string, search: JobProgress['search'], now = Date.now()): Promise<boolean> {
+      const { data } = await admin
+        .from(PROGRESS_TABLE)
+        .select('search, state, updated_at')
+        .eq('workspace_id', workspaceId)
+        .eq('created_by', userId)
+        .eq('state', 'running')
+        .limit(20);
+      // Compared as the database returns it: empty fields are dropped and key order isn't kept.
+      const key = (s: any) =>
+        JSON.stringify([
+          s?.reveal_mode,
+          s?.target_count,
+          s?.page,
+          s?.provider_order,
+          Object.entries(JSON.parse(JSON.stringify(s?.filters || {}))).sort(([a], [b]) => a.localeCompare(b)),
+        ]);
+      const wanted = key(search);
+      return (Array.isArray(data) ? data : []).some(
+        (r: any) => now - Date.parse(r.updated_at) <= STALE_RUNNING_MS && key(r.search) === wanted
+      );
     },
 
     /** Stop offering this user's stopped search again. Its leads stay on screen if open. */

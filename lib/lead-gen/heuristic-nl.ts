@@ -90,9 +90,9 @@ export function heuristicParseNl(prompt: string, fallbackLimit = 5) {
         : undefined;
   const emailStatus = /\bverified\b/.test(lower) ? ['verified'] : undefined;
   const limitMatch =
-    lower.match(/\b(\d{1,3})\s+(?:leads|contacts|people|prospects)\b/) ||
-    lower.match(/\b(?:find|get|pull|show|give me)\s+(?:me\s+)?(\d{1,3})\b/);
-  const limit = limitMatch ? Math.min(200, Math.max(1, Number(limitMatch[1]))) : fallbackLimit;
+    lower.match(/\b(\d{1,5})\s+(?:leads|contacts|people|prospects)\b/) ||
+    lower.match(/\b(?:find|get|pull|show|give me)\s+(?:me\s+)?(\d{1,5})\b/);
+  const limit = limitMatch ? Math.min(2000, Math.max(1, Number(limitMatch[1]))) : fallbackLimit;
 
   return {
     titles: dedupedTitles,

@@ -13,6 +13,10 @@ const fns = {
   hunter: (f)=>JSON.stringify([fr.toHunterDiscoverPayload(f), fr.toHunterMultiDomainPayload(f,['x.com'])]),
   pdl: (f)=>fr.toPdlSqlQuery(f),
   prospeo: (f)=>JSON.stringify(fr.toProspeoSearchFilters(f, { personLocations: f.personLocations, companyLocations: f.companyLocations })),
+  // Forager takes ids looked up from the names, so a set filter stands in as a non-empty list.
+  forager: (f)=>JSON.stringify(fr.toForagerSearchBody(f, Object.fromEntries(
+    [['personLocations','personLocations'],['companyLocations','companyLocations'],['industries','industries'],['keywords','keywords'],['technologies','technologies'],['organizations','companyNames']]
+      .map(([id, key]) => [id, (f[key] || []).map((_, i) => i + 1)])))),
 };
 let pass = 0;
 const base = fr.sanitizeIcpFilters({ titles: [] });
@@ -35,4 +39,4 @@ assert.deepStrictEqual(cov.filtersIgnoredByAll(g, ['apollo', 'prospeo']), ['reve
 assert.strictEqual(cov.unreadableFilterText(g).length, 1); pass++;
 assert.deepStrictEqual(cov.describeProviderCoverage(fr.sanitizeIcpFilters({ titles: ['ceo'] }), ['apollo', 'pdl']), []); pass++;
 assert.deepStrictEqual(cov.filtersIgnoredByAll(f, ['mock']), []); pass++;
-console.log(`${pass}/12 passed`);
+console.log(`${pass}/13 passed`);
