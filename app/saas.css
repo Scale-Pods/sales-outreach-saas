@@ -190,3 +190,10 @@ select.sp-input option { background: rgb(var(--surface)); color: rgb(var(--fg));
     }
     .sp-sidebar.is-open { transform: translateX(0); box-shadow: var(--shadow-xl); }
 }
+
+/* Campaign editor focus view: the app's own menus step aside and the editor takes the screen */
+@media (min-width: 1024px) {
+    body[data-editor-focus] .sp-sidebar,
+    body[data-editor-focus] .sp-chrome { display: none; }
+    body[data-editor-focus] .wa-editor-frame { max-width: none; }
+}

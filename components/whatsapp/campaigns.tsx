@@ -190,7 +190,7 @@ export function WhatsAppCampaigns() {
     if (editing)
         return (
             // not <Page>: its bottom padding would let the fitted editor scroll into empty space
-            <div className="mx-auto w-full max-w-7xl sp-rise">
+            <div className="wa-editor-frame mx-auto w-full max-w-7xl sp-rise">
                 <CampaignEditor draft={editing} templates={templates} openUpload={openUpload} initialList={followUpList} onClose={() => (setEditing(null), setOpenUpload(false), setFollowUpList(null), load())} onSaved={() => load()} />
             </div>
         );

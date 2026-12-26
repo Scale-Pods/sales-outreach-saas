@@ -70,6 +70,7 @@ export function StepInspector({
     onParam,
     onKnowledge,
     onUpload,
+    view,
 }: {
     step: EditorStep;
     /** "Day 3", or its date */
@@ -97,6 +98,8 @@ export function StepInspector({
     onParam: (slot: number, value: string) => void;
     onKnowledge: () => void;
     onUpload: () => void;
+    /** one half of the panel; without it both show, one under the other */
+    view?: "message" | "preview";
 }) {
     const chips = step.params.map((p, k) => chipFor(p, cols, coverage[k]));
     const [open, setOpen] = useState<number | null>(0);
@@ -120,13 +123,14 @@ export function StepInspector({
     const known = !step.template || templates.some((t) => templateKey(t) === templateKey({ name: step.template, language: step.language }));
     return (
         <div className="space-y-4">
-            <div className="min-w-0 space-y-4">
-                <div>
-                    <p className="text-[12px] font-medium text-fg-3">
-                        {place} · Step {index + 1}
-                    </p>
-                    <p className="truncate text-[15px] font-semibold text-fg">{step.template ? templateTitle(step.template) : "New message"}</p>
-                </div>
+            <div>
+                <p className="text-[12px] font-medium text-fg-3">
+                    {place} · Step {index + 1}
+                </p>
+                <p className="truncate text-[15px] font-semibold text-fg">{step.template ? templateTitle(step.template) : "New message"}</p>
+            </div>
+            {/* hidden, not removed, so what's open and what the AI wrote stays when switching */}
+            <div className="min-w-0 space-y-4" hidden={view === "preview"}>
                 <Field label="Template" hint={tpl && tpl.status !== "APPROVED" ? "Meta is still reviewing this one. The step waits until it's approved." : undefined}>
                     <Select
                         value={step.template ? templateKey({ name: step.template, language: step.language }) : ""}
@@ -176,7 +180,9 @@ export function StepInspector({
                     </div>
                 )}
             </div>
-            <LeadPreview list={list} pos={pos} onIndex={onLead} onlySkipped={onlySkipped} onOnlySkipped={onOnlySkipped} whenFor={whenFor} step={step} tpl={tpl} slots={slots} ai={ai} campaignId={campaignId} />
+            <div hidden={view === "message"}>
+                <LeadPreview list={list} pos={pos} onIndex={onLead} onlySkipped={onlySkipped} onOnlySkipped={onOnlySkipped} whenFor={whenFor} step={step} tpl={tpl} slots={slots} ai={ai} campaignId={campaignId} />
+            </div>
         </div>
     );
 }
