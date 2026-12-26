@@ -72,6 +72,20 @@ export const PROVIDER_PRICING: Record<LeadGenProviderId, ProviderPricingConfig> 
     notes:
       'No free preview: People Search costs 1 Prospeo credit per page of up to 25 people, even in Preview mode (a search that finds no one, or repeats one from the last 30 days, is free). Emails and mobiles are masked until enriched.',
   },
+  forager: {
+    id: 'forager',
+    name: 'Forager',
+    freePreviewSupported: false,
+    previewCostPerLead: null,
+    emailCostPerLead: 5,
+    phoneCostPerLead: 15,
+    emailAndPhoneCostPerLead: 20,
+    previewCostLabel: 'No free preview (1 cr / 10 people)',
+    emailCostLabel: '5 cr / work email',
+    phoneCostLabel: '15 cr / phone',
+    notes:
+      'No free preview: role search costs 1 Forager credit per page of 10, even in Preview (a page with no results is free). Work emails (5) and phones (15) are charged by Forager only when found.',
+  },
   mock: {
     id: 'mock',
     name: 'Mock Sandbox',
@@ -119,7 +133,7 @@ export interface RunCreditEstimate {
   used: LeadGenProviderId[];
 }
 
-const CHARGEABLE_LEAD_PROVIDERS = new Set<LeadProvider>(['apollo', 'hunter', 'pdl', 'prospeo']);
+const CHARGEABLE_LEAD_PROVIDERS = new Set<LeadProvider>(['apollo', 'hunter', 'pdl', 'prospeo', 'forager']);
 
 /**
  * Providers whose phone reveal already includes the email at no extra provider cost.
@@ -220,10 +234,45 @@ export function estimateRunCredits(
   };
 }
 
+/**
+ * Providers a reveal can fall back to when the lead's own provider has no contact (see
+ * enrichPreviewLeads). The fallback is charged at its own rate, so the worst case includes it.
+ */
+export const REVEAL_FALLBACKS: Partial<Record<LeadGenProviderId, LeadGenProviderId[]>> = {
+  prospeo: ['apollo'],
+  pdl: ['hunter', 'apollo'],
+};
+
+/**
+ * The most app credits revealing `count` leads can cost with these providers, fallbacks
+ * included. This is what a run holds before it starts.
+ */
+export function maxRunCredits(
+  providers: LeadGenProviderId[],
+  mode: RevealMode,
+  count: number,
+  rateOverrides?: Partial<Record<LeadProvider, number>>,
+  /** Leaves out providers that have no key, after fallbacks are added. */
+  isSetUp: (id: LeadGenProviderId) => boolean = () => true
+): number {
+  if (mode === 'preview') return 0;
+  const all = new Set<LeadGenProviderId>();
+  for (const id of providers) {
+    // A provider that can't serve this mode is never asked, so neither is its fallback.
+    if (estimateAppCreditsPerLead(id, mode, rateOverrides) === null) continue;
+    all.add(id);
+    for (const f of REVEAL_FALLBACKS[id] || []) all.add(f);
+  }
+  return estimateRunCredits(Array.from(all).filter(isSetUp), mode, count, rateOverrides).max;
+}
+
 /** Prospeo /search-person returns up to 25 people per page and bills 1 credit per page that finds anyone. */
 const PROSPEO_PAGE_SIZE = 25;
 /** The Prospeo adapter's own ceiling (8 pages, 200 people). */
 const PROSPEO_MAX_PAGES = 8;
+/** Forager role search returns 10 people per page; the adapter stops at 20 pages. */
+const FORAGER_PAGE_SIZE = 10;
+const FORAGER_MAX_PAGES = 20;
 
 export interface ProviderSearchFee {
   provider: LeadGenProviderId;
@@ -250,18 +299,13 @@ export function providerSearchFees(
     if (!cfg || cfg.freePreviewSupported) continue;
     if (id === 'prospeo') {
       const pages = Math.min(PROSPEO_MAX_PAGES, Math.ceil(Math.min(n, PROSPEO_PAGE_SIZE * PROSPEO_MAX_PAGES) / PROSPEO_PAGE_SIZE));
-      fees.push({
-        provider: id,
-        maxProviderCredits: pages,
-        note: `Prospeo has no free preview, so this search uses up to ${pages} Prospeo credit${pages === 1 ? '' : 's'} (1 per page of 25 people) from your Prospeo account, even in Preview. Repeating a search within 30 days is free.`,
-      });
+      fees.push({ provider: id, maxProviderCredits: pages, note: 'Prospeo has no free preview.' });
     } else if (id === 'pdl') {
       if (mode === 'preview') continue; // skipped by the waterfall's 0-credit preview guard
-      fees.push({
-        provider: id,
-        maxProviderCredits: n,
-        note: `People Data Labs has no free preview, so this search uses up to ${n} PDL credit${n === 1 ? '' : 's'} (1 per person returned) from your PDL account.`,
-      });
+      fees.push({ provider: id, maxProviderCredits: n, note: 'People Data Labs has no free preview.' });
+    } else if (id === 'forager') {
+      const pages = Math.min(FORAGER_MAX_PAGES, Math.ceil(n / FORAGER_PAGE_SIZE));
+      fees.push({ provider: id, maxProviderCredits: pages, note: 'Forager has no free preview.' });
     }
   }
   return fees;

@@ -6,6 +6,7 @@ const ENV_KEY_CANDIDATES: Record<LeadGenProviderId, string[]> = {
   hunter: ['HUNTER_API_KEY'],
   pdl: ['PEOPLE_DATALAB_API_KEY', 'PDL_API_KEY'],
   prospeo: ['PROSPEO_API_KEY'],
+  forager: ['FORAGER_API_KEY'],
   mock: ['MOCK_LEAD_GEN_KEY'],
 };
 
@@ -33,4 +34,21 @@ export function resolveLeadGenApiKey(
     if (val) return val;
   }
   return '';
+}
+
+/** Forager's account id goes in every request path, so a key without it can't be used. */
+export function resolveForagerAccountId(): string {
+  const id = process.env.FORAGER_ACCOUNT_ID?.trim() || '';
+  return /^\d+$/.test(id) ? id : '';
+}
+
+/** Which providers have what they need to be asked. Booleans only; no key leaves the server. */
+export function configuredProviders(): Record<Exclude<LeadGenProviderId, 'mock'>, boolean> {
+  return {
+    apollo: Boolean(resolveLeadGenApiKey('apollo')),
+    hunter: Boolean(resolveLeadGenApiKey('hunter')),
+    pdl: Boolean(resolveLeadGenApiKey('pdl')),
+    prospeo: Boolean(resolveLeadGenApiKey('prospeo')),
+    forager: Boolean(resolveLeadGenApiKey('forager') && resolveForagerAccountId()),
+  };
 }

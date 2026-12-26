@@ -1,4 +1,4 @@
-export type LeadGenProviderId = 'mock' | 'apollo' | 'hunter' | 'pdl' | 'prospeo';
+export type LeadGenProviderId = 'mock' | 'apollo' | 'hunter' | 'pdl' | 'prospeo' | 'forager';
 
 export type EnrichPreference = 'preview_only' | 'email_only' | 'phone_only' | 'email_and_phone';
 export type RevealMode = 'preview' | 'email_only' | 'phone_only' | 'email_and_phone';
@@ -109,6 +109,7 @@ export type LeadAccessTier =
   | 'pdl_starter_masked'
   | 'pdl_unlocked'
   | 'prospeo_preview'
+  | 'forager_preview'
   | 'enriched';
 
 export interface LeadPhoneEntry {
@@ -207,6 +208,8 @@ export interface NormalizedLead {
   credits_used?: number | null;
   access_tier?: LeadAccessTier;
   is_obfuscated_contact?: boolean;
+  /** The revealed email is already in this workspace (saved or blocklisted), so it isn't charged. */
+  already_owned?: boolean;
   has_email_available?: boolean;
   has_phone_available?: boolean;
   last_refreshed_at?: string | null;

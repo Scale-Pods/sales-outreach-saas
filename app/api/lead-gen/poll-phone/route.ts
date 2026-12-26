@@ -5,6 +5,8 @@ import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace'
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { pollApolloPhoneResult } from '@/lib/lead-gen/adapters/apollo';
 import { resolveLeadGenApiKey } from '@/lib/lead-gen/keys';
+import { chargeWorkspaceCredits } from '@/lib/credits/charge';
+import { leadRevealCredits } from '@/lib/lead-gen/credit-charge';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -24,7 +26,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    await getActiveWorkspace(supabase, user, request);
+    const workspace = await getActiveWorkspace(supabase, user, request);
     const parsedJson = await readBoundedJson<Record<string, any>>(request, { input: {}, maxBytes: 16 * 1024 });
     if (!parsedJson.ok) return parsedJson.response;
 
@@ -45,8 +47,25 @@ export async function POST(request: NextRequest) {
       pollDelayMs: 0,
     });
 
+    // A phone that arrives late is still a reveal. Keyed by Apollo's request, so checking
+    // again never charges twice.
+    let creditsCharged = 0;
+    if (res.status === 'completed' && res.phone) {
+      const credits = leadRevealCredits({ source_provider: 'apollo', enriched_by: 'apollo', phone: res.phone });
+      const charge = await chargeWorkspaceCredits({
+        workspaceId: workspace.id,
+        userId: user.id,
+        feature: 'leads.enrich',
+        credits,
+        idempotencyKey: `leads.phone:${parsed.data.requestId}`,
+        allowPartial: true,
+      });
+      creditsCharged = charge.charged;
+    }
+
     return NextResponse.json({
       ok: true,
+      creditsCharged,
       status: res.status,
       phone: res.phone,
       phone_numbers: res.phoneNumbers,

@@ -181,6 +181,19 @@ export function createProspeoLeadGenProvider(fetchImpl: FetchLike = fetch): Lead
       const unresolved = [...personLocs.unresolved, ...companyLocs.unresolved];
       if (unresolved.length) notes.push(`Prospeo did not recognise location(s): ${unresolved.join(', ')}`);
 
+      // A location the customer set that matched nothing: searching without it would bill
+      // for people from anywhere.
+      if (
+        (canonical.personLocations?.length && !personLocs.resolved.length) ||
+        (canonical.companyLocations?.length && !companyLocs.resolved.length)
+      ) {
+        return {
+          leads: [],
+          rawStatus: 400,
+          error: `Prospeo did not recognise location(s): ${unresolved.join(', ')}, so it was not searched`,
+        };
+      }
+
       let prospeoFilters = toProspeoSearchFilters(canonical, {
         personLocations: personLocs.resolved,
         companyLocations: companyLocs.resolved,

@@ -7,6 +7,7 @@ import type { LeadGenProvider, LeadGenProviderId, NormalizedLead, WaterfallDisco
 import {
   ENRICH_BATCH,
   ledgerCharge,
+  markOwnedContacts,
   mergeById,
   needsReveal,
   type ChargeLedger,
@@ -25,6 +26,10 @@ export interface PaidSearchParams {
   providerOrder: LeadGenProviderId[];
   page: number;
   revealMode: 'email_only' | 'phone_only' | 'email_and_phone';
+  batchSize?: number;
+  exclude?: JobProgress['search']['exclude'];
+  /** Past this time the run pauses between reveal batches, so the request isn't cut off. */
+  deadline?: number;
 }
 
 export interface PaidSearchDeps {
@@ -35,7 +40,13 @@ export interface PaidSearchDeps {
     leads: NormalizedLead[],
     preference: PaidSearchParams['revealMode']
   ) => Promise<{ leads: NormalizedLead[]; errors: Array<{ lead: string; provider: string; error: string }> }>;
-  charge: (p: { afters: NormalizedLead[]; befores: Array<Partial<NormalizedLead>>; jobKey: string }) => Promise<{ charged: number }>;
+  charge: (p: {
+    afters: NormalizedLead[];
+    befores: Array<Partial<NormalizedLead>>;
+    jobKey: string;
+  }) => Promise<{ charged: number; insufficient?: boolean }>;
+  /** Which of these addresses the workspace already has; those aren't charged. */
+  owned?: (emails: string[]) => Promise<Set<string>>;
   providers?: LeadGenProvider[];
 }
 
@@ -46,6 +57,8 @@ export interface PaidSearchOutcome {
   stopped: boolean;
   /** True when a stopped search still has work left that Resume would do. */
   resumable: boolean;
+  /** Why it stopped early: the Stop button, no credits left, or a pause to be carried on. */
+  stopReason: 'user' | 'credits' | 'time' | null;
 }
 
 function withIds(leads: NormalizedLead[], jobId: string): NormalizedLead[] {
@@ -61,6 +74,8 @@ export async function runPaidSearch(params: PaidSearchParams, deps: PaidSearchDe
     target_count: params.targetCount,
     page: params.page,
     reveal_mode: params.revealMode,
+    ...(params.batchSize ? { batch_size: params.batchSize } : {}),
+    ...(params.exclude ? { exclude: params.exclude } : {}),
   };
   const revealMode = search.reveal_mode as PaidSearchParams['revealMode'];
   const target = search.target_count;
@@ -97,9 +112,13 @@ export async function runPaidSearch(params: PaidSearchParams, deps: PaidSearchDe
   }
 
   let creditsCharged = 0;
+  let outOfCredits = false;
   const shouldStop = async () => (tracked ? progress.stopRequested(jobId) : false);
 
-  const checkpoint = async (leads: NormalizedLead[]) => {
+  const checkpoint = async (found: NormalizedLead[]) => {
+    const leads = await markOwnedContacts(found, deps.owned, (l) => Boolean(ledger[String(l.id)]?.e));
+    // The flags have to reach the caller's copy too, which is what is returned and saved.
+    leads.forEach((l, i) => (found[i] = l));
     const due = ledgerCharge(leads, ledger);
     if (due.credits <= 0) {
       if (tracked) await progress.save(jobId, { results: leads, providers_done: [...providersDone], enrich_done: [...enrichDone] });
@@ -119,6 +138,7 @@ export async function runPaidSearch(params: PaidSearchParams, deps: PaidSearchDe
     }
     const res = await deps.charge({ afters: due.afters, befores: due.befores, jobKey: `${jobId}:cp${seq}` });
     creditsCharged += Number(res.charged || 0);
+    if (res.insufficient) outOfCredits = true;
   };
 
   try {
@@ -137,6 +157,8 @@ export async function runPaidSearch(params: PaidSearchParams, deps: PaidSearchDe
         store,
         existingJobId: jobId,
         seedLeads: seed,
+        exclude: search.exclude,
+        batchSize: search.batch_size,
         shouldStop,
         onProgress: async ({ leads, providerId }) => {
           providersDone.add(providerId);
@@ -160,15 +182,31 @@ export async function runPaidSearch(params: PaidSearchParams, deps: PaidSearchDe
 
     let leads = withIds(result.leads, jobId);
     let stopped = result.status === 'stopped';
+    let stopReason: PaidSearchOutcome['stopReason'] = stopped ? 'user' : null;
     await checkpoint(leads);
 
     const enrichErrors: PaidSearchOutcome['enrichErrors'] = [];
     let queue = stopped ? [] : leads.filter((l) => needsReveal(l, revealMode) && !enrichDone.has(String(l.id)));
+    let batches = 0;
     while (queue.length > 0) {
       if (await shouldStop()) {
         stopped = true;
+        stopReason = 'user';
         break;
       }
+      // Never ask a provider for a contact the workspace can't pay for.
+      if (outOfCredits) {
+        stopped = true;
+        stopReason = 'credits';
+        break;
+      }
+      // At least one batch per request, so a paused run always moves forward.
+      if (params.deadline && batches > 0 && Date.now() >= params.deadline) {
+        stopped = true;
+        stopReason = 'time';
+        break;
+      }
+      batches += 1;
       const batch = queue.slice(0, ENRICH_BATCH);
       queue = queue.slice(ENRICH_BATCH);
       const out = await deps.enrich(batch, revealMode);
@@ -209,6 +247,7 @@ export async function runPaidSearch(params: PaidSearchParams, deps: PaidSearchDe
       enrichErrors,
       stopped,
       resumable,
+      stopReason: stopped ? stopReason : outOfCredits ? 'credits' : null,
     };
   } catch (err) {
     // Whatever was saved stays, and the search can be resumed straight away.

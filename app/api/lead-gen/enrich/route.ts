@@ -1,11 +1,18 @@
+import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { recordWorkspaceAuditLog } from '@/lib/email/workspace-audit';
-import { enrichPreviewLeads } from '@/lib/lead-gen';
-import { chargeLeadGenCredits, leadGenOutOfCredits } from '@/lib/lead-gen/credit-charge';
+import { createAdminClient } from '@/lib/email/supabase/admin';
+import { createSupabaseLeadGenStore, enrichPreviewLeads, type LeadGenProviderId } from '@/lib/lead-gen';
+import { leadGenOutOfCredits, leadRevealCredits } from '@/lib/lead-gen/credit-charge';
+import { freshAvailableCredits, openCreditHold } from '@/lib/lead-gen/credit-hold';
+import { markOwnedContacts, needsReveal } from '@/lib/lead-gen/job-progress';
+import { configuredProviders } from '@/lib/lead-gen/keys';
+import { friendlyProviderError } from '@/lib/lead-gen/messages';
+import { maxRunCredits } from '@/lib/lead-gen/pricing';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -13,6 +20,8 @@ export const runtime = 'nodejs';
 const EnrichSchema = z.object({
   preference: z.enum(['email_only', 'phone_only', 'email_and_phone']).default('email_only'),
   domainContactLimit: z.number().int().min(1).max(10).optional(),
+  /** One per click, so the same reveal sent twice runs once. */
+  requestRef: z.string().uuid().optional(),
   icpFilterContext: z
     .object({
       titles: z.array(z.string()).optional(),
@@ -83,7 +92,7 @@ const EnrichSchema = z.object({
         enriched: z.boolean().optional(),
         enriched_by: z.string().nullable().optional(),
         credits_used: z.number().nullable().optional(),
-        access_tier: z.enum(['apollo_preview', 'hunter_preview', 'pdl_starter_masked', 'pdl_unlocked', 'prospeo_preview', 'enriched']).optional(),
+        access_tier: z.enum(['apollo_preview', 'hunter_preview', 'pdl_starter_masked', 'pdl_unlocked', 'prospeo_preview', 'forager_preview', 'enriched']).optional(),
         is_obfuscated_contact: z.boolean().optional(),
         has_email_available: z.boolean().optional(),
         has_phone_available: z.boolean().optional(),
@@ -128,23 +137,94 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const result = await enrichPreviewLeads({
-      leads: parsed.data.leads,
-      preference: parsed.data.preference,
-      domainContactLimit: parsed.data.domainContactLimit,
-      icpFilterContext: parsed.data.icpFilterContext,
+    // The most these reveals can cost, checked and held before any provider is paid.
+    const { preference, domainContactLimit = 5 } = parsed.data;
+    const configured = configuredProviders();
+    let needed = 0;
+    let people = 0;
+    let dearest = 0;
+    for (const lead of parsed.data.leads) {
+      if (!needsReveal(lead as any, preference)) continue;
+      const own = lead.source_provider.toLowerCase();
+      // Anything that isn't Hunter, PDL, Prospeo or Forager is revealed through Apollo.
+      const via = (['hunter', 'pdl', 'prospeo', 'forager'].includes(own) ? own : 'apollo') as LeadGenProviderId;
+      // A fallback can serve the reveal even when the lead's own provider has lost its key.
+      const perLead = maxRunCredits([via], preference, 1, undefined, (id) => Boolean(configured[id as keyof typeof configured]));
+      const count = lead.record_kind === 'company' ? domainContactLimit : 1;
+      needed += perLead * count;
+      people += count;
+      dearest = Math.max(dearest, perLead);
+    }
+    needed = Math.round(needed * 100) / 100;
+
+    const adminDb = createAdminClient();
+    const notEnough = (available: number) => {
+      const affordable = dearest > 0 ? Math.min(people, Math.floor(available / dearest)) : 0;
+      return NextResponse.json(
+        {
+          ok: false,
+          code: 'not_enough_credits',
+          needed,
+          available,
+          affordable,
+          error:
+            `Revealing these can cost up to ${needed.toLocaleString('en-US')} credits and you have ${available.toLocaleString('en-US')}. ` +
+            (affordable > 0 ? `Select ${affordable} or fewer, or top up.` : 'Top up or upgrade to reveal contacts.'),
+        },
+        { status: 402 }
+      );
+    };
+    const available = await freshAvailableCredits(workspace.id, adminDb);
+    if (available !== null && available + 0.005 < needed) return notEnough(available);
+    const held = await openCreditHold({
+      workspaceId: workspace.id,
+      userId: user.id,
+      feature: 'leads.enrich',
+      runRef: parsed.data.requestRef || null,
+      amount: needed,
+      admin: adminDb,
     });
+    if (!held.ok) {
+      if (held.reason === 'duplicate') {
+        return NextResponse.json({ ok: false, code: 'already_running', error: 'This reveal was already sent.' }, { status: 409 });
+      }
+      return notEnough(held.available);
+    }
 
     // Match each returned lead to what was submitted, so only new reveals are charged.
     const keyOf = (l: any) => String(l?.id || l?.provider_person_id || l?.linkedin_url || `${l?.full_name}|${l?.domain}`);
     const submitted = new Map(parsed.data.leads.map((l) => [keyOf(l), l]));
-    const creditCharge = await chargeLeadGenCredits({
-      workspaceId: workspace.id,
-      userId: user.id,
-      feature: 'leads.enrich',
-      afters: result.leads || [],
-      befores: (result.leads || []).map((l) => submitted.get(keyOf(l)) || null),
-    });
+    let result;
+    let charged = 0;
+    try {
+      result = await enrichPreviewLeads({
+        leads: parsed.data.leads,
+        preference,
+        domainContactLimit,
+        icpFilterContext: parsed.data.icpFilterContext,
+      });
+      const store = createSupabaseLeadGenStore(adminDb, workspace.id, true);
+      result.leads = await markOwnedContacts(
+        result.leads || [],
+        async (emails) => {
+          const hits = await store.checkCandidates!(emails, []);
+          return new Set([...hits.existingEmails, ...hits.blocklistedEmails]);
+        },
+        (lead) => Boolean(submitted.get(keyOf(lead))?.email)
+      );
+      // The same address on two rows is charged once.
+      const paid = new Set<string>();
+      const due = result.leads.reduce((sum, lead) => {
+        const before = submitted.get(keyOf(lead)) || null;
+        const email = String(lead.email || '').trim().toLowerCase();
+        const repeat = Boolean(email) && paid.has(email);
+        if (email) paid.add(email);
+        return sum + leadRevealCredits(repeat ? { ...lead, already_owned: true } : lead, before);
+      }, 0);
+      charged = (await held.hold.charge(due, parsed.data.requestRef || crypto.randomUUID())).charged;
+    } finally {
+      await held.hold.close();
+    }
 
     void recordWorkspaceAuditLog({
       workspaceId: workspace.id,
@@ -156,12 +236,17 @@ export async function POST(request: NextRequest) {
         preference: parsed.data.preference,
         submitted: parsed.data.leads.length,
         enriched: result.enrichedCount,
-        credits_charged: creditCharge.charged,
+        credits_charged: charged,
       },
       affectedCount: result.enrichedCount,
     });
 
-    return NextResponse.json({ ok: true, ...result, creditsCharged: creditCharge.charged });
+    return NextResponse.json({
+      ok: true,
+      ...result,
+      errors: result.errors.map((x) => ({ ...x, error: friendlyProviderError(x.provider, x.error) })),
+      creditsCharged: charged,
+    });
   } catch (err) {
     const wsRes = handleWorkspaceError(err);
     if (wsRes) return wsRes;

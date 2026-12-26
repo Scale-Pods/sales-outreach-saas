@@ -1,4 +1,5 @@
 import type { CanonicalIcpFilters, LeadGenProviderId } from '@/lib/lead-gen/types';
+import { mapLocationToCountryCode } from '@/lib/lead-gen/taxonomy';
 import { parseFundingStages, parseRevenueRange, toHunterFundingSeries } from '@/lib/lead-gen/revenue-funding';
 
 /** Filters a user can set in Lead Discovery, with the name shown in the UI. */
@@ -35,7 +36,7 @@ export type CoverageFilterKey = keyof typeof FILTER_LABELS;
  * Filters in POST_FILTERED_KEYS are applied to returned leads (post-filters.ts), so
  * they count as used for every provider.
  */
-export const POST_FILTERED_KEYS: CoverageFilterKey[] = ['excludeKeywords', 'hasPhone'];
+export const POST_FILTERED_KEYS: CoverageFilterKey[] = ['excludeTitles', 'excludeKeywords', 'hasPhone'];
 
 export const PROVIDER_IGNORED_FILTERS: Record<
   Exclude<LeadGenProviderId, 'mock'>,
@@ -49,7 +50,7 @@ export const PROVIDER_IGNORED_FILTERS: Record<
     'yearFoundedMin',
     'yearFoundedMax',
   ],
-  hunter: ['excludeTitles', 'revenueRange'],
+  hunter: ['revenueRange'],
   pdl: [
     'departments',
     'technologies',
@@ -59,6 +60,7 @@ export const PROVIDER_IGNORED_FILTERS: Record<
     'emailStatus',
   ],
   prospeo: ['departments', 'emailStatus'],
+  forager: ['seniorities', 'departments', 'companyType', 'emailStatus'],
 };
 
 /**
@@ -66,6 +68,12 @@ export const PROVIDER_IGNORED_FILTERS: Record<
  * so other funding stages are left out there.
  */
 function unreadForProvider(filters: CanonicalIcpFilters, provider: string, key: CoverageFilterKey): boolean {
+  // Prospeo has no value for these company types.
+  if (key === 'companyType' && provider === 'prospeo') {
+    return !['private', 'public', 'non_profit'].includes(String(filters.companyType));
+  }
+  // Hunter can only ask for verified emails.
+  if (key === 'emailStatus' && provider === 'hunter') return !filters.emailStatus?.includes('verified');
   if (key === 'revenueRange') return parseRevenueRange(filters.revenueRange) === null;
   if (key === 'fundingStage') {
     const { stages } = parseFundingStages(filters.fundingStage);
@@ -93,7 +101,19 @@ const PROVIDER_NAMES: Record<string, string> = {
   hunter: 'Hunter',
   pdl: 'People Data Labs',
   prospeo: 'Prospeo',
+  forager: 'Forager',
 };
+
+/**
+ * Locations Hunter can't use: it filters by country, so a city it doesn't know would
+ * otherwise search everywhere without saying so.
+ */
+export function unmappedHunterLocations(filters: CanonicalIcpFilters, providers: string[]): string[] {
+  if (!providers.includes('hunter')) return [];
+  return [...(filters.personLocations || []), ...(filters.companyLocations || [])].filter(
+    (l) => !mapLocationToCountryCode(l)
+  );
+}
 
 function isSet(filters: CanonicalIcpFilters, key: CoverageFilterKey): boolean {
   const v = (filters as any)[key];

@@ -102,7 +102,30 @@ export function normalizePhrase(value: string): string {
   return out;
 }
 
-export function splitAndNormalizeList(input?: string[] | string | null): string[] {
+/** Names that can contain "and", "&" or "/" ("Johnson & Johnson") split on list punctuation only. */
+const PUNCTUATION_SPLIT = /\s*[,;|]\s*/;
+const PHRASE_SPLIT = /\s*(?:[,;|/]|\s+&\s+|\s+(?:and|or)\s+)\s*/i;
+
+const COUNTRY_ALIASES: Record<string, string> = {
+  us: 'United States',
+  'u.s.': 'United States',
+  usa: 'United States',
+  'u.s.a.': 'United States',
+  america: 'United States',
+  uk: 'United Kingdom',
+  'u.k.': 'United Kingdom',
+  uae: 'United Arab Emirates',
+};
+
+/** "US" matched as text also matches "Austria" and "Russia", so short country names are written out. */
+function normalizeLocations(values: string[]): string[] {
+  return Array.from(new Set(values.map((v) => COUNTRY_ALIASES[v.toLowerCase()] || v)));
+}
+
+export function splitAndNormalizeList(
+  input?: string[] | string | null,
+  separator: RegExp = PHRASE_SPLIT
+): string[] {
   if (!input) return [];
   const rawItems = Array.isArray(input) ? input : [input];
   const seen = new Set<string>();
@@ -111,7 +134,7 @@ export function splitAndNormalizeList(input?: string[] | string | null): string[
   for (const raw of rawItems) {
     if (typeof raw !== 'string') continue;
     // Split cleanly on commas, semicolons, pipes, slashes, &, and natural conjunctions ("and", "or")
-    const parts = raw.split(/\s*(?:[,;|/]|\s+&\s+|\s+(?:and|or)\s+)\s*/i);
+    const parts = raw.split(separator);
     for (const part of parts) {
       const cleaned = normalizePhrase(part);
       if (!cleaned) continue;
@@ -170,7 +193,11 @@ export function normalizeRevealMode(raw?: LeadGenFilters): RevealMode {
 /** Highest "Find more" batch we allow, to keep spend bounded. */
 export const MAX_SEARCH_PAGE = 50;
 /** Providers whose search can skip ahead to a later batch. */
-export const PAGEABLE_PROVIDERS: readonly string[] = ['apollo', 'prospeo', 'mock'];
+export const PAGEABLE_PROVIDERS: readonly string[] = ['apollo', 'prospeo', 'forager', 'mock'];
+/** Leads asked for in one request of a large run. */
+export const RUN_BATCH_SIZE = 100;
+/** The most one Search can bring back; it runs in batches while the page stays open. */
+export const MAX_RUN_LEADS = 2000;
 
 export function sanitizeIcpFilters(raw: Partial<LeadGenFilters>): CanonicalIcpFilters {
   const titles = splitAndNormalizeList(raw.titles);
@@ -186,12 +213,14 @@ export function sanitizeIcpFilters(raw: Partial<LeadGenFilters>): CanonicalIcpFi
   );
 
   const departments = splitAndNormalizeList(raw.departments);
-  const personLocations = splitAndNormalizeList(raw.personLocations ?? raw.locations ?? raw.location);
-  const companyLocations = splitAndNormalizeList(raw.companyLocations);
-  const industries = splitAndNormalizeList(raw.industries ?? raw.industry);
+  const personLocations = normalizeLocations(
+    splitAndNormalizeList(raw.personLocations ?? raw.locations ?? raw.location, PUNCTUATION_SPLIT)
+  );
+  const companyLocations = normalizeLocations(splitAndNormalizeList(raw.companyLocations, PUNCTUATION_SPLIT));
+  const industries = splitAndNormalizeList(raw.industries ?? raw.industry, PUNCTUATION_SPLIT);
   const keywords = splitAndNormalizeList(raw.keywords);
   const excludeKeywords = splitAndNormalizeList(raw.excludeKeywords);
-  const companyNames = splitAndNormalizeList(raw.companyNames ?? raw.companyName);
+  const companyNames = splitAndNormalizeList(raw.companyNames ?? raw.companyName, PUNCTUATION_SPLIT);
   const companyDomains = splitAndNormalizeList(raw.companyDomains).map((d) =>
     d.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0].toLowerCase()
   );
@@ -415,7 +444,6 @@ function escapeSqlString(val: string): string {
 
 function mapSizeToPdlSize(size?: string): string | undefined {
   if (!size) return undefined;
-  if (size === '5001+') return '10001+';
   return size;
 }
 
@@ -484,7 +512,9 @@ export function toPdlSqlQuery(filters: CanonicalIcpFilters): string {
   }
 
   const pdlSize = mapSizeToPdlSize(filters.companySize);
-  if (pdlSize) {
+  if (filters.companySize === '5001+') {
+    conditions.push(`job_company_size IN ('5001-10000', '10001+')`);
+  } else if (pdlSize) {
     conditions.push(`job_company_size = '${escapeSqlString(pdlSize)}'`);
   }
 
@@ -652,4 +682,77 @@ export function prospeoFiltersHaveInclude(filters: Record<string, any>): boolean
       (inner: any) => inner && typeof inner === 'object' && Array.isArray(inner.include) && inner.include.length > 0
     );
   });
+}
+
+// ─── Forager ──────────────────────────────────────────────────────────────────
+// Docs: https://www.forager.ai/docs/api-reference/people/person-role-search.md
+
+export interface ForagerIds {
+  /** Numeric ids from Forager's free autocomplete endpoints. */
+  personLocations?: number[];
+  companyLocations?: number[];
+  industries?: number[];
+  keywords?: number[];
+  technologies?: number[];
+  organizations?: number[];
+}
+
+const FORAGER_FUNDING: Record<string, string[]> = {
+  pre_seed: ['pre_seed'],
+  seed: ['seed'],
+  angel: ['angel'],
+  series_a: ['series_a'],
+  series_b: ['series_b'],
+  series_c: ['series_c'],
+  series_d: ['series_d'],
+  series_e_plus: ['series_e', 'series_f', 'series_g', 'series_h', 'series_i', 'series_j'],
+  post_ipo: ['post_ipo_equity', 'post_ipo_debt', 'post_ipo_secondary'],
+  private_equity: ['private_equity'],
+  debt_financing: ['debt_financing'],
+  grant: ['grant'],
+  equity_crowdfunding: ['equity_crowdfunding'],
+  convertible_note: ['convertible_note'],
+  corporate_round: ['corporate_round'],
+  undisclosed: ['undisclosed'],
+};
+
+const SIZE_BOUNDS: Record<string, [number, number?]> = {
+  '1-10': [1, 10],
+  '11-50': [11, 50],
+  '51-200': [51, 200],
+  '201-500': [201, 500],
+  '501-1000': [501, 1000],
+  '1001-5000': [1001, 5000],
+  '5001+': [5001],
+};
+
+/**
+ * Body for Forager's role search (without the page number). Seniority, departments, company
+ * type and email status have no Forager filter; excluded titles are applied to the results.
+ */
+export function toForagerSearchBody(filters: CanonicalIcpFilters, ids: ForagerIds = {}): Record<string, any> {
+  const body: Record<string, any> = { role_is_current: true };
+  if (filters.titles.length) {
+    body.role_title = filters.titles.map((t) => `"${t.replace(/"/g, '')}"`).join(' OR ');
+  }
+  if (ids.personLocations?.length) body.person_locations = ids.personLocations;
+  if (ids.companyLocations?.length) body.organization_locations = ids.companyLocations;
+  if (ids.industries?.length) body.organization_industries = ids.industries;
+  if (ids.keywords?.length) body.organization_keywords = ids.keywords;
+  if (ids.technologies?.length) body.organization_web_technologies = ids.technologies;
+  if (ids.organizations?.length) body.organizations = ids.organizations;
+  if (filters.companyDomains?.length) body.organization_domains = filters.companyDomains;
+  const size = filters.companySize ? SIZE_BOUNDS[filters.companySize] : undefined;
+  if (size) {
+    body.organization_employees_start = size[0];
+    if (size[1]) body.organization_employees_end = size[1];
+  }
+  const revenue = parseRevenueRange(filters.revenueRange);
+  if (revenue?.minUsd !== undefined) body.organization_revenue_start = Math.floor(revenue.minUsd);
+  if (revenue?.maxUsd !== undefined) body.organization_revenue_end = Math.ceil(revenue.maxUsd);
+  const funding = parseFundingStages(filters.fundingStage).stages.flatMap((s) => FORAGER_FUNDING[s] || []);
+  if (funding.length) body.funding_types = Array.from(new Set(funding));
+  if (filters.yearFoundedMin) body.organization_founded_date_start = `${filters.yearFoundedMin}-01-01`;
+  if (filters.yearFoundedMax) body.organization_founded_date_end = `${filters.yearFoundedMax}-12-31`;
+  return body;
 }

@@ -11,8 +11,8 @@ import { chargeWorkspaceCredits, isOutOfCredits } from '@/lib/credits/charge';
 import { EMAIL_INCLUDED_WITH_PHONE, PROVIDER_PRICING } from './pricing';
 import type { NormalizedLead } from './types';
 
-type ChargeableProvider = 'hunter' | 'pdl' | 'apollo' | 'prospeo';
-const CHARGEABLE: ChargeableProvider[] = ['hunter', 'pdl', 'apollo', 'prospeo'];
+type ChargeableProvider = 'hunter' | 'pdl' | 'apollo' | 'prospeo' | 'forager';
+const CHARGEABLE: ChargeableProvider[] = ['hunter', 'pdl', 'apollo', 'prospeo', 'forager'];
 const EMAIL = /^[^\s@*]+@[^\s@*]+\.[^\s@*]+$/;
 
 function providerOf(lead: Partial<NormalizedLead>): ChargeableProvider | null {
@@ -45,7 +45,7 @@ export function leadRevealCredits(after: Partial<NormalizedLead>, before?: Parti
   const provider = providerOf(after);
   if (!provider) return 0;
   const per = creditsPerLead(provider);
-  const newEmail = hasRealEmail(after) && !hasRealEmail(before);
+  const newEmail = !after.already_owned && hasRealEmail(after) && !hasRealEmail(before);
   const newPhone = hasRealPhone(after) && !hasRealPhone(before);
   let credits = 0;
   // Prospeo and PDL return the email with the phone at the phone price, so the email isn't charged on top.
