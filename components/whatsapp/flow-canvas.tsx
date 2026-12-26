@@ -133,7 +133,7 @@ export function FlowCanvas({
         <>
             {!locked && <Palette templates={templates} full={full} onAdd={(key) => onInsert(steps.length, key)} onDragStart={(e, key) => begin(e, { kind: "template", key })} onDragEnd={finish} />}
             <div
-                className={cx("min-w-0 rounded-2xl border px-3 py-6 sm:px-6 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain", locked && "xl:col-span-2")}
+                className={cx("min-w-0 rounded-2xl border px-3 py-4 sm:px-6 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain", locked && "xl:col-span-2")}
                 style={{ borderColor: "var(--line)", backgroundImage: "radial-gradient(var(--line-strong) 1px, transparent 1px)", backgroundSize: "18px 18px", backgroundAttachment: "local" }}
             >
                 <p className="sr-only" role="status" aria-live="polite">

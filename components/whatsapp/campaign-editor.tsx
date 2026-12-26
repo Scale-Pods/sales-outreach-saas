@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, CalendarClock, Database, Play, Save, TriangleAlert, UploadCloud, Workflow } from "lucide-react";
+import { ArrowLeft, CalendarClock, Database, Info, Play, Save, TriangleAlert, UploadCloud, Workflow } from "lucide-react";
 import { Badge, Button, Callout, Field, Input, Select, Tabs, cx, toast } from "@/components/saas/ui";
 import { FlowCanvas, templateKey, type FlowSelection, type StepView } from "@/components/whatsapp/flow-canvas";
 import { StepInspector } from "@/components/whatsapp/step-inspector";
@@ -552,9 +552,9 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
 
     return (
         // The flow view fills the screen on a wide display, so the page stays put and each column scrolls by itself
-        <div className={cx("space-y-4", tab === "flow" ? "lg:flex lg:h-[calc(100dvh-104px)] lg:flex-col lg:[&>*]:shrink-0" : "pb-12")}>
+        <div className={cx("space-y-2", tab === "flow" ? "lg:-my-3 lg:flex lg:h-[calc(100dvh-80px)] lg:flex-col lg:[&>*]:shrink-0" : "pb-12")}>
             {/* header */}
-            <div className="glass flex flex-col gap-3 rounded-2xl p-4 md:flex-row md:items-center md:justify-between">
+            <div className="glass flex flex-col gap-2 rounded-xl px-3 py-2 md:flex-row md:items-center md:justify-between">
                 <div className="flex min-w-0 flex-1 items-center gap-3">
                     <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={async () => {
                             if (!dirty || (await confirmDialog({ title: "Leave without saving?", description: "Your changes to this campaign will be lost.", confirmLabel: "Leave", cancelLabel: "Keep editing", danger: true }))) onClose();
@@ -562,7 +562,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                         <span className="hidden sm:inline">Campaigns</span>
                     </Button>
                     <div className="min-w-0 flex-1">
-                        <Input value={d.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} placeholder="Campaign name, like December payment reminders" aria-label="Campaign name" />
+                        <Input className="!h-8" value={d.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} placeholder="Campaign name, like December payment reminders" aria-label="Campaign name" />
                     </div>
                     <Badge tone={statusTone} dot>
                         {d.status ? d.status[0].toUpperCase() + d.status.slice(1) : "New"}
@@ -571,42 +571,44 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                 <div className="flex flex-wrap items-center gap-2">
                     {dirty && <span className="text-[12px] text-fg-3">Unsaved changes</span>}
                     {d.id && d.status === "paused" && (
-                        <Button variant="secondary" icon={Play} loading={busy === "resume"} disabled={!!busy} onClick={() => save(true)}>
+                        <Button variant="secondary" size="sm" icon={Play} loading={busy === "resume"} disabled={!!busy} onClick={() => save(true)}>
                             Save &amp; resume
                         </Button>
                     )}
-                    <Button variant="primary" icon={Save} loading={busy === "save"} disabled={!!busy || locked} title={locked ? "Pause the campaign to change it" : undefined} onClick={() => save(false)}>
+                    <Button variant="primary" size="sm" icon={Save} loading={busy === "save"} disabled={!!busy || locked} title={locked ? "Pause the campaign to change it" : undefined} onClick={() => save(false)}>
                         {d.id ? "Save" : "Create campaign"}
                     </Button>
                 </div>
             </div>
 
-            {locked && (
-                <Callout tone="amber" title="This campaign is running">
-                    You can look around, but pause it from the campaign list to change it.
-                </Callout>
-            )}
-            {d.hasProgress && !locked && (
-                <Callout tone="blue" title="Leads are already in this campaign">
-                    A changed step applies to leads who haven&apos;t reached it yet. Messages already sent stay as they were.
-                </Callout>
-            )}
-
-            <Tabs
-                value={tab}
-                onChange={(t) => setTab(t as Tab)}
-                tabs={[
-                    { value: "flow", label: "Flow", icon: Workflow },
-                    { value: "leads", label: "Leads & data", icon: Database },
-                ]}
-            />
+            {/* one row for the tabs and the notices, so the editor keeps the height */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <Tabs
+                    className="shrink-0"
+                    value={tab}
+                    onChange={(t) => setTab(t as Tab)}
+                    tabs={[
+                        { value: "flow", label: "Flow", icon: Workflow },
+                        { value: "leads", label: "Leads & data", icon: Database },
+                    ]}
+                />
+                {(locked || d.hasProgress) && (
+                    <p role="note" className="flex min-w-0 flex-1 basis-[320px] items-center gap-1.5 text-[12px] leading-snug text-fg-2">
+                        {locked ? <TriangleAlert size={13} className="shrink-0 text-warning" /> : <Info size={13} className="shrink-0 text-brand" />}
+                        <span>
+                            <span className="font-semibold text-fg">{locked ? "This campaign is running." : "Leads are already in this campaign."}</span>{" "}
+                            {locked ? "You can look around, but pause it from the campaign list to change it." : "A changed step applies to leads who haven't reached it yet. Messages already sent stay as they were."}
+                        </span>
+                    </p>
+                )}
+                {problems.length > 0 && dirty && (
+                    <p className="flex items-start gap-1.5 text-[12px] text-warning">
+                        <TriangleAlert size={13} className="mt-[1px] shrink-0" />
+                        {plural(problems.length, "thing")} to finish before saving. {problems[0]}
+                    </p>
+                )}
+            </div>
             {sampleError && <Callout tone="red" title="Couldn't load your leads">{sampleError}</Callout>}
-            {problems.length > 0 && dirty && (
-                <p className="flex items-start gap-1.5 text-[12px] text-warning">
-                    <TriangleAlert size={13} className="mt-[1px] shrink-0" />
-                    {plural(problems.length, "thing")} to finish before saving. {problems[0]}
-                </p>
-            )}
 
             {tab === "flow" && (
                 <div className="grid items-start gap-4 lg:min-h-[400px] lg:flex-1 lg:basis-0 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)] lg:items-stretch xl:grid-cols-[190px_minmax(0,1fr)_390px]">
@@ -631,7 +633,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                         onRemove={remove}
                         onWait={(i, w) => setSteps((steps) => steps.map((s, j) => (j === i ? { ...s, ...w } : s)))}
                     />
-                    <div ref={panel} className="glass min-w-0 scroll-mt-20 rounded-2xl p-4 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain">
+                    <div ref={panel} className="glass min-w-0 scroll-mt-20 rounded-2xl p-4 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pb-16">
                         {selected === "start" ? (
                             <div className="space-y-4">
                                 <div>
