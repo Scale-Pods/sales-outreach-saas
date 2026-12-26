@@ -1,7 +1,7 @@
 "use client";
 
-import { Fragment, useMemo, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, CalendarClock, CircleCheck, Clock, Copy, Settings2, GripVertical, MessageSquareText, Plus, Search, Trash2, TriangleAlert, Users } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, CalendarClock, CircleCheck, Clock, Copy, Settings2, GripVertical, MessageSquareText, Plus, Scan, Search, Trash2, TriangleAlert, Users, ZoomIn, ZoomOut } from "lucide-react";
 import { Badge, Input, cx } from "@/components/saas/ui";
 import { Tip } from "@/components/whatsapp/hint";
 import { stepWhen } from "@/components/whatsapp/schedule-text";
@@ -18,6 +18,11 @@ export type StepView = { sends: number; skips: number; total: number; text: stri
 type Drag = { kind: "step"; from: number } | { kind: "template"; key: string };
 
 const ACCENT = "#10B981";
+const MIN_ZOOM = 0.4;
+const MAX_ZOOM = 1.5;
+const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(z * 100) / 100));
+/** The words on a template's buttons, shown under its message like on the phone. */
+const buttonTexts = (t?: EditorTemplate) => (t?.components ?? []).flatMap((c: any) => (String(c?.type).toUpperCase() === "BUTTONS" ? (c.buttons ?? []).map((b: any) => String(b?.text ?? "")) : [])).filter(Boolean) as string[];
 export const templateKey = (t: { name: string; language?: string | null }) => `${t.name}|${t.language || "en"}`;
 /** "sales_payment_reminder" → "Payment reminder" */
 export const templateTitle = (name: string) => {
@@ -42,6 +47,8 @@ export function FlowCanvas({
     onDuplicate,
     onRemove,
     onWait,
+    showTemplates = true,
+    tools,
 }: {
     steps: EditorStep[];
     views: StepView[];
@@ -62,7 +69,64 @@ export function FlowCanvas({
     onDuplicate: (at: number) => void;
     onRemove: (at: number) => void;
     onWait: (at: number, wait: { delay_days?: number; delay_hours?: number }) => void;
+    showTemplates?: boolean;
+    /** more buttons for the canvas toolbar */
+    tools?: ReactNode;
 }) {
+    const [zoom, setZoom] = useState(1);
+    const view = useRef<HTMLDivElement>(null);
+    const content = useRef<HTMLDivElement>(null);
+    const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+    const [panning, setPanning] = useState(false);
+    // ctrl or command with the wheel (and a trackpad pinch) zooms the flow, not the whole page
+    useEffect(() => {
+        const el = view.current;
+        if (!el) return;
+        const wheel = (e: WheelEvent) => {
+            if (!e.ctrlKey && !e.metaKey) return;
+            e.preventDefault();
+            setZoom((z) => clampZoom(z * (e.deltaY < 0 ? 1.08 : 1 / 1.08)));
+        };
+        el.addEventListener("wheel", wheel, { passive: false });
+        return () => el.removeEventListener("wheel", wheel);
+    }, []);
+    // dragging the empty canvas moves around it; nodes and controls keep their own drag and click
+    const startPan = (e: PointerEvent<HTMLDivElement>) => {
+        const el = e.currentTarget;
+        if (e.button !== 0 || e.pointerType !== "mouse" || (e.target as Element).closest('button, input, select, textarea, a, [role="button"]')) return;
+        pan.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop };
+        el.setPointerCapture(e.pointerId);
+        setPanning(true);
+    };
+    const movePan = (e: PointerEvent<HTMLDivElement>) => {
+        const from = pan.current;
+        if (!from) return;
+        e.currentTarget.scrollLeft = from.left - (e.clientX - from.x);
+        e.currentTarget.scrollTop = from.top - (e.clientY - from.y);
+    };
+    const endPan = () => {
+        pan.current = null;
+        setPanning(false);
+    };
+    /** the whole flow in view, never bigger than life */
+    const fit = () => {
+        const v = view.current;
+        const c = content.current;
+        if (!v || !c) return;
+        const natural = c.getBoundingClientRect().height / zoom;
+        setZoom(clampZoom(Math.min(1, (v.clientHeight - 88) / natural)));
+        v.scrollTo({ top: 0, left: 0 });
+    };
+    // the picked node, or a message just added, is brought into view
+    useEffect(() => {
+        const v = view.current;
+        const node = v?.querySelector<HTMLElement>(`[data-node="${selected}"]`);
+        if (!v || !node || v.scrollHeight <= v.clientHeight) return;
+        const a = v.getBoundingClientRect();
+        const b = node.getBoundingClientRect();
+        if (b.top < a.top + 8) v.scrollBy({ top: b.top - a.top - 16, behavior: "smooth" });
+        else if (b.bottom > a.bottom - 56) v.scrollBy({ top: Math.min(b.bottom - a.bottom + 64, b.top - a.top - 16), behavior: "smooth" });
+    }, [selected, steps.length]);
     const [drag, setDrag] = useState<Drag | null>(null);
     const [overGap, setOverGap] = useState<number | null>(null);
     const [overNode, setOverNode] = useState<number | null>(null);
@@ -131,18 +195,24 @@ export function FlowCanvas({
 
     return (
         <>
-            {!locked && <Palette templates={templates} full={full} onAdd={(key) => onInsert(steps.length, key)} onDragStart={(e, key) => begin(e, { kind: "template", key })} onDragEnd={finish} />}
+            {!locked && showTemplates && <Palette templates={templates} full={full} onAdd={(key) => onInsert(steps.length, key)} onDragStart={(e, key) => begin(e, { kind: "template", key })} onDragEnd={finish} />}
+            <div className="relative min-w-0 lg:min-h-0">
             <div
-                className={cx("min-w-0 rounded-2xl border px-3 py-4 sm:px-6 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain", locked && "xl:col-span-2")}
-                style={{ borderColor: "var(--line)", backgroundImage: "radial-gradient(var(--line-strong) 1px, transparent 1px)", backgroundSize: "18px 18px", backgroundAttachment: "local" }}
+                ref={view}
+                onPointerDown={startPan}
+                onPointerMove={movePan}
+                onPointerUp={endPan}
+                onPointerCancel={endPan}
+                className={cx("rounded-2xl border px-3 py-4 sm:px-6 lg:h-full lg:overflow-auto lg:overscroll-contain lg:pb-16", panning ? "cursor-grabbing select-none" : "lg:cursor-grab")}
+                style={{ borderColor: "var(--line)", backgroundImage: "radial-gradient(var(--line-strong) 1px, transparent 1px)", backgroundSize: `${18 * zoom}px ${18 * zoom}px`, backgroundAttachment: "local" }}
             >
                 <p className="sr-only" role="status" aria-live="polite">
                     {said}
                 </p>
-                <div className="mx-auto flex w-full max-w-[400px] flex-col items-stretch">
-                    <SmallNode icon={Users} title={start.title} detail={start.detail} warn={start.warn} active={selected === "start"} onClick={() => onSelect("start")} />
+                <div ref={content} className="mx-auto flex w-full max-w-[400px] cursor-auto flex-col items-stretch" style={{ zoom }}>
+                    <SmallNode id="start" icon={Users} title={start.title} detail={start.detail} warn={start.warn} active={selected === "start"} onClick={() => onSelect("start")} />
                     <Connector />
-                    <SmallNode icon={CalendarClock} title={rules.title} detail={rules.detail} active={selected === "rules"} onClick={() => onSelect("rules")} />
+                    <SmallNode id="rules" icon={CalendarClock} title={rules.title} detail={rules.detail} active={selected === "rules"} onClick={() => onSelect("rules")} />
                     {steps.map((s, i) => {
                         const v = views[i];
                         const isOver = overNode === i && drag?.kind === "template";
@@ -158,6 +228,7 @@ export function FlowCanvas({
                                 <div
                                     role="button"
                                     tabIndex={0}
+                                    data-node={s.uid}
                                     aria-pressed={selected === s.uid}
                                     aria-label={`Step ${i + 1}, ${placeText(steps, i, zone)}: ${s.template ? templateTitle(s.template) : "no template yet"}. Alt and arrow keys move it`}
                                     draggable={!locked}
@@ -194,7 +265,19 @@ export function FlowCanvas({
                                         </div>
                                         {!locked && <GripVertical size={16} className="mt-1 shrink-0 cursor-grab text-fg-3 opacity-50 transition-opacity group-hover:opacity-100" aria-hidden />}
                                     </div>
-                                    {v?.text && <p className="mt-2 line-clamp-2 text-[12.5px] leading-[18px] text-fg-3">{v.text}</p>}
+                                    {v?.text && (
+                                        // the message the way it reads on the phone, since that's what gets checked
+                                        <div className="mt-2.5 rounded-xl rounded-tl-sm border px-3 py-2" style={{ background: `${ACCENT}12`, borderColor: `${ACCENT}33` }}>
+                                            <p className="line-clamp-2 text-[12.5px] leading-[18px] text-fg-2">{v.text}</p>
+                                            {buttonTexts(tpl).length > 0 && (
+                                                <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 border-t pt-1.5 text-[11.5px] font-medium" style={{ borderColor: `${ACCENT}33`, color: ACCENT }}>
+                                                    {buttonTexts(tpl).map((t, k) => (
+                                                        <span key={k}>{t}</span>
+                                                    ))}
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
                                     <div className="mt-2.5 flex min-h-[28px] flex-wrap items-center gap-1.5">
                                         {tpl && tpl.status !== "APPROVED" && <Badge tone="amber">In review at Meta</Badge>}
                                         {v?.problem ? (
@@ -230,6 +313,18 @@ export function FlowCanvas({
                     </div>
                 </div>
             </div>
+            <div role="toolbar" aria-label="Canvas tools" className="absolute bottom-3 left-3 z-10 hidden items-center gap-0.5 rounded-xl border p-1 shadow-lg lg:flex" style={{ borderColor: "var(--line-strong)", background: "rgb(var(--surface))" }}>
+                <ToolButton icon={ZoomOut} label="Zoom out" disabled={zoom <= MIN_ZOOM} onClick={() => setZoom((z) => clampZoom(z - 0.1))} />
+                <Tip text="Back to full size. Ctrl and scroll zooms, dragging the empty canvas moves it">
+                    <button type="button" onClick={() => setZoom(1)} aria-label="Reset zoom" className="h-8 min-w-[46px] rounded-lg text-[12px] tabular-nums text-fg-2 hover:bg-tint/[0.07] hover:text-fg">
+                        {Math.round(zoom * 100)}%
+                    </button>
+                </Tip>
+                <ToolButton icon={ZoomIn} label="Zoom in" disabled={zoom >= MAX_ZOOM} onClick={() => setZoom((z) => clampZoom(z + 0.1))} />
+                <ToolButton icon={Scan} label="Fit the whole flow" onClick={fit} />
+                {tools}
+            </div>
+            </div>
         </>
     );
 }
@@ -240,6 +335,17 @@ const Connector = () => (
         <Line />
     </span>
 );
+
+/** A square button on the canvas toolbar; `on` shows a switch that is turned on. */
+export function ToolButton({ icon: Icon, label, on, disabled, onClick }: { icon: typeof Copy; label: string; on?: boolean; disabled?: boolean; onClick: () => void }) {
+    return (
+        <Tip text={label}>
+            <button type="button" aria-label={label} aria-pressed={on} disabled={disabled} onClick={onClick} className={cx("flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-tint/[0.07] hover:text-fg disabled:pointer-events-none disabled:opacity-30", on ? "bg-tint/[0.08] text-fg" : "text-fg-3")}>
+                <Icon size={15} />
+            </button>
+        </Tip>
+    );
+}
 
 function NodeAction({ icon: Icon, label, disabled, onClick }: { icon: typeof Copy; label: string; disabled?: boolean; onClick: () => void }) {
     return (
@@ -260,10 +366,11 @@ function NodeAction({ icon: Icon, label, disabled, onClick }: { icon: typeof Cop
     );
 }
 
-function SmallNode({ icon: Icon, title, detail, warn, active, onClick }: { icon: typeof Users; title: string; detail: string; warn?: boolean; active: boolean; onClick: () => void }) {
+function SmallNode({ id, icon: Icon, title, detail, warn, active, onClick }: { id: string; icon: typeof Users; title: string; detail: string; warn?: boolean; active: boolean; onClick: () => void }) {
     return (
         <button
             type="button"
+            data-node={id}
             aria-pressed={active}
             onClick={onClick}
             className="flex w-full items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left shadow-sm transition-all duration-200 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
