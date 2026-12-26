@@ -7,6 +7,7 @@
  */
 
 import { VOICE_HELP_ARTICLES } from '@/lib/ai/kb/voice-articles';
+import { WHATSAPP_HELP_ARTICLES } from '@/lib/ai/kb/whatsapp-articles';
 
 export interface HelpKbArticle {
   slug: string;
@@ -368,6 +369,7 @@ Configure workspace AI Reply Agents under **AI Agents** (\`/dashboard/email?tab=
 When Lead Discovery Waterfall is enabled in your workspace (\`NEXT_PUBLIC_ENABLE_LEAD_WATERFALL=true\`), external provider reveals (Apollo, Hunter, People Data Labs) remain strictly separate from **ScalePods AI Credits**. The AI Copilot will never trigger paid external provider reveals automatically without your explicit confirmation.`,
   },
   ...VOICE_HELP_ARTICLES,
+  ...WHATSAPP_HELP_ARTICLES,
   {
     slug: 'ai-credits-audit-logs-and-security',
     title: 'ScalePods AI Credits, Free Chat Tier, Billing & Security Audit Logs',

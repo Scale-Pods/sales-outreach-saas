@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { HELP_ARTICLES } from '@/lib/email/help-center';
 import { ArrowLeft, BookOpen } from 'lucide-react';
 import { getHelpArticleBySlug } from '@/lib/ai/kb/search';
+import { WHATSAPP_HELP_COLLECTIONS } from '@/lib/ai/kb/whatsapp-articles';
 import { SafeAiMarkdown } from '@/components/email/SafeAiMarkdown';
 
 export default async function HelpArticlePage(context: { params: Promise<{ slug: string }> }) {
@@ -13,6 +14,7 @@ export default async function HelpArticlePage(context: { params: Promise<{ slug:
   if (!article) {
     const kb = await getHelpArticleBySlug(params.slug);
     if (!kb) notFound();
+    const topic = WHATSAPP_HELP_COLLECTIONS.find((c) => c.articles.some((a) => a.slug === kb.slug));
     return (
       <div className="min-h-screen bg-canvas text-fg">
         <header className="border-b border-line bg-surface">
@@ -26,6 +28,12 @@ export default async function HelpArticlePage(context: { params: Promise<{ slug:
         <main className="max-w-3xl mx-auto px-6 py-10">
           <div className="rounded-xl border border-line bg-surface p-6 sm:p-8 space-y-5">
             <div className="space-y-2 border-b border-line pb-5">
+              {topic && (
+                <Link href={`/help#${topic.id}`} className="inline-flex items-center gap-1.5 text-xs text-brand font-medium">
+                  <BookOpen className="w-3.5 h-3.5" />
+                  {topic.title}
+                </Link>
+              )}
               <h1 className="text-xl font-semibold text-fg tracking-tight">{kb.title}</h1>
               <p className="text-sm text-fg-3">{kb.summary}</p>
             </div>

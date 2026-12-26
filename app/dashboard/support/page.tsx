@@ -33,7 +33,7 @@ const QUICK_LINKS: { title: string; description: string; href: string; icon: Luc
     { title: "Settings", description: "Profile, team, notifications, webhooks", href: "/dashboard/settings", icon: Settings, tone: "bg-success/10 text-success" },
 ];
 
-const POPULAR = ["spam", "Gmail", "campaign not sending", "replies", "Twilio"];
+const POPULAR = ["spam", "Gmail", "campaign not sending", "replies", "WhatsApp template", "Twilio"];
 
 export default function SupportPage() {
     const [query, setQuery] = useState("");

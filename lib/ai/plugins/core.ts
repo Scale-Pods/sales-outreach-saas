@@ -55,7 +55,7 @@ export const corePlugin: AgentDomainPlugin = {
     {
       name: 'search_help_center',
       description:
-        'Search verified ScalePods Help Center articles (setup, deliverability, DNS, campaigns, Vapi/Twilio/Maqsam/Dialnexa, AI credits, billing) and return grounded citations.',
+        'Search verified ScalePods Help Center articles (setup, deliverability, DNS, campaigns, WhatsApp and Meta, Vapi/Twilio/Maqsam/Dialnexa, AI credits, billing) and return grounded citations.',
       parameters: {
         type: 'object',
         properties: {
@@ -68,10 +68,12 @@ export const corePlugin: AgentDomainPlugin = {
       creditWeight: 0,
       stepLabelStart: 'Searching ScalePods Help Center...',
       stepLabelDone: 'Searched ScalePods Help Center',
-      async execute(args) {
+      async execute(args, ctx) {
         const query = String(args.query || '').trim();
         const category = typeof args.category === 'string' && args.category.trim() ? args.category.trim() : null;
-        const hits = await searchHelpCenterKb(query, { category, limit: 4 });
+        // asked from a WhatsApp screen, "template rejected" means a WhatsApp template
+        const onWhatsApp = String(ctx.pageContext?.pathname || '').startsWith('/dashboard/whatsapp');
+        const hits = await searchHelpCenterKb(query, { category, limit: 4, preferCategory: onWhatsApp ? 'whatsapp' : null });
         return {
           ok: true,
           sources: hits.map((h) => ({
