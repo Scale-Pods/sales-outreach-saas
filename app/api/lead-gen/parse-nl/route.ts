@@ -13,7 +13,7 @@ export const runtime = 'nodejs';
 
 const ParseNlSchema = z.object({
   prompt: z.string().trim().min(3).max(1200),
-  platform: z.enum(['all', 'apollo', 'hunter', 'pdl']).default('all'),
+  platform: z.enum(['all', 'apollo', 'hunter', 'pdl', 'prospeo', 'forager']).default('all'),
   limit: z.number().int().min(1).max(2000).optional(),
 });
 
