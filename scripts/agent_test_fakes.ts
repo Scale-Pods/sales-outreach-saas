@@ -145,6 +145,12 @@ function model(init: RequestInit) {
         const intent = fake.sorter(text);
         return answer(JSON.stringify({ crm_intent: intent, confidence: intent === "lead" ? 0.4 : 0.92, is_auto_reply_prob: 0, needs_escalation_prob: 0, urgency_score: 1, reasoning: "test" }));
     }
+    // the Unibox sorter, which asks for named answers
+    if (body.response_format?.type === "json_object" && !String(body.messages[0]?.content).includes('"reply_body"')) {
+        const all = String(body.messages.at(-1)?.content || "");
+        const text = all.split("<untrusted_prospect_email>").pop()!.split("</untrusted_prospect_email>")[0].trim();
+        return answer(JSON.stringify({ answers: { crm_intent: { choice: fake.sorter(text), confidence: fake.sorter(text) === "unsubscribe" ? 0.99 : 0.92 }, is_auto_reply: { noul: 0 }, needs_escalation: { noul: 0 }, urgency: { score: 1 } } }));
+    }
     fake.prompts.push({ system: String(body.messages[0]?.content || ""), body });
     if (fake.fail.model) return json(fake.fail.model, { error: { message: "model is down" } });
     return answer(fake.answer);

@@ -1,0 +1,148 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+
+/**
+ * Chat with a Reply Agent before customers do. Write as the customer and see what the agent would write
+ * and whether it would send it, using the settings on screen. Nothing is sent or saved.
+ */
+type Result = {
+  outcome: 'send' | 'later' | 'review' | 'none' | 'stop';
+  note: string;
+  reply: string | null;
+  intent: string | null;
+  sources: string[];
+  alerts: boolean;
+  warnings: string[];
+};
+type Line = { from: 'customer' | 'agent'; text: string } | { from: 'note'; result: Result };
+
+const HEADLINE: Record<Result['outcome'], string> = {
+  send: 'Sends by itself',
+  later: 'Sends after a wait',
+  review: 'Waits for you',
+  none: 'No reply',
+  stop: 'Stops',
+};
+
+export default function AgentTestPanel({ agentId, settings }: { agentId: string; settings: Record<string, unknown> }) {
+  const [lines, setLines] = useState<Line[]>([]);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  // "Start over" or another agent while an answer is on its way: that answer is dropped
+  const round = useRef(0);
+
+  const restart = () => {
+    round.current++;
+    setLines([]);
+    setError('');
+    setBusy(false);
+  };
+  useEffect(restart, [agentId]);
+
+  const send = async () => {
+    const message = text.trim();
+    if (!message || busy) return;
+    const at = round.current;
+    const next: Line[] = [...lines, { from: 'customer', text: message }];
+    setLines(next);
+    setText('');
+    setError('');
+    setBusy(true);
+    try {
+      const messages = next.flatMap((l) => (l.from === 'note' ? [] : [{ from: l.from, text: l.text }])).slice(-12);
+      const res = await fetch(`/api/email/agents/${agentId}/test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages, settings }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (round.current !== at) return;
+      if (!res.ok || !data.success) throw new Error(data.error || 'The test did not run.');
+      setLines([...next, ...(data.reply ? [{ from: 'agent' as const, text: data.reply }] : []), { from: 'note', result: data }]);
+    } catch (e: any) {
+      if (round.current !== at) return;
+      setLines(lines);
+      setText(message);
+      setError(e?.message || 'The test did not run.');
+    } finally {
+      if (round.current === at) setBusy(false);
+    }
+  };
+
+  return (
+    <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="text-xs font-semibold text-fg">Test your agent</div>
+          <div className="text-[11px] text-fg-3">
+            Write as a customer. It uses the settings on this page, saved or not, and your saved knowledge. Nothing is sent. Each reply uses AI credits.
+          </div>
+        </div>
+        <button type="button" onClick={restart} disabled={!lines.length} className="shrink-0 text-[11px] text-brand disabled:opacity-40">
+          Start over
+        </button>
+      </div>
+
+      <div className="max-h-96 min-h-24 overflow-y-auto space-y-2 rounded-lg bg-canvas border border-tint/[0.06] p-2.5" aria-live="polite">
+        {!lines.length && <p className="py-6 text-center text-[11px] text-fg-3">Try “How much does it cost?” or “Please stop emailing me”.</p>}
+        {lines.map((l, i) =>
+          l.from === 'note' ? (
+            <div key={i} className="text-[11px] leading-relaxed text-fg-3">
+              <p>
+                <span className="font-semibold text-fg-2">{HEADLINE[l.result.outcome]}.</span> {l.result.note}
+                {l.result.alerts ? ' Your escalation email would be told.' : ''}
+              </p>
+              {(l.result.sources.length > 0 || l.result.intent) && (
+                <details>
+                  <summary className="cursor-pointer text-brand">Why</summary>
+                  {l.result.intent && <p>Read as: {l.result.intent.replace(/_/g, ' ')}</p>}
+                  {l.result.sources.length > 0 && <p>Knowledge used: {l.result.sources.join(', ')}</p>}
+                </details>
+              )}
+              {l.result.warnings.map((w) => (
+                <p key={w} className="text-amber-500">{w}</p>
+              ))}
+            </div>
+          ) : (
+            <p
+              key={i}
+              className={`w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-lg px-2.5 py-1.5 text-xs text-fg ${l.from === 'customer' ? 'bg-tint/[0.07]' : 'ml-auto bg-brand/10'}`}
+            >
+              {l.text}
+            </p>
+          ),
+        )}
+        {busy && <p className="text-[11px] text-fg-3">The agent is thinking…</p>}
+      </div>
+
+      {error && <p className="text-[11px] text-danger">{error}</p>}
+      <div className="flex gap-2">
+        <textarea
+          value={text}
+          maxLength={4000}
+          rows={2}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+          placeholder="Write as the customer"
+          aria-label="Write as the customer"
+          className="flex-1 min-w-0 resize-none px-2.5 py-1.5 rounded-lg bg-canvas border border-tint/[0.08] focus:border-brand/50 outline-none text-xs text-fg placeholder:text-fg-3"
+        />
+        <button
+          type="button"
+          onClick={() => void send()}
+          disabled={busy || !text.trim()}
+          className="self-end px-3 py-1.5 rounded-lg bg-brand-solid text-white text-[11px] font-medium disabled:opacity-40"
+        >
+          {busy ? 'Testing...' : 'Send'}
+        </button>
+      </div>
+    </section>
+  );
+}

@@ -2,6 +2,7 @@ import { escapeLikePattern } from './postgrest-filter';
 import { createAdminClient } from './supabase/admin';
 import { getAppUrl } from './config';
 import { sendUniboxReply, ThreadConflictError } from './supabase-unibox';
+import { getWorkspaceAiSettings } from './supabase-ai-copilot';
 import {
   defaultSupabasePipelineDeps,
   runNotificationDeliveryPipeline,
@@ -138,6 +139,13 @@ export interface ReplyAgentInboundInput {
   leadBaseRecord?: AudienceLeadBaseRecord | null;
   threadHasWorkspaceOutbound?: boolean;
   audienceGateStats?: AudienceGateStats;
+  /**
+   * "Test your agent": the same decisions, knowledge and model as a real reply, but nothing is sent,
+   * saved, logged, suppressed or alerted. The conversation comes from `testThread`, not the database.
+   */
+  dryRun?: boolean;
+  /** Oldest first, ending with the customer's message being answered. Only with dryRun. */
+  testThread?: { direction: 'inbound' | 'outbound'; body_text: string }[];
 }
 
 export interface ReplyAgentExecutionResult {
@@ -168,6 +176,35 @@ export interface ReplyAgentExecutionResult {
   tokensUsed?: number;
   modelUsed?: string;
   triage?: InboundTriageResult;
+  /** what happens to the written reply: sent now, sent at sendAt, or waiting for a person */
+  delivery?: 'send' | 'later' | 'review';
+  sendAt?: string | null;
+  /** why it waits or why nothing was written */
+  heldBecause?: 'person_needed' | 'unreadable_answer' | 'low_confidence' | 'too_old' | 'review_mode' | 'send_failed';
+  /** an alert goes (or in a test, would go) to the agent's escalation e-mail */
+  wouldAlert?: boolean;
+  /** knowledge sections the reply was written from */
+  sources?: string[];
+}
+
+/** The model's JSON answer. Anything else is never sent by itself. */
+export function readAgentAnswer(raw: string): { body: string; handoff: boolean; reason: string; readable: boolean } {
+  const cleaned = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+  try {
+    const parsed = JSON.parse(cleaned);
+    if (parsed && typeof parsed === 'object') {
+      return {
+        body: String(parsed.reply_body || '').trim(),
+        handoff: parsed.needs_human_handoff === true || String(parsed.needs_human_handoff).toLowerCase() === 'true',
+        reason: String(parsed.handoff_reason || '').trim(),
+        readable: true,
+      };
+    }
+  } catch {
+    // below
+  }
+  // plain words can be offered to a person; broken JSON is not an e-mail at all
+  return { body: /^[{[]|"reply_body"/.test(cleaned) ? '' : cleaned, handoff: false, reason: '', readable: false };
 }
 
 function escapeHtml(input: string): string {
@@ -657,8 +694,25 @@ export async function executeReplyAgentForInbound(
   const admin = createAdminClient();
   const inboundMsgKey = (input.messageKey || '').trim();
 
+  // every write and alert below goes through these, so a test run changes nothing
+  const dry = input.dryRun === true;
+  const log: typeof logAgentRun = async (row) => {
+    if (!dry) await logAgentRun(row);
+  };
+  let wouldAlert = false;
+  const alert: typeof sendEscalationAlert = async (params) => {
+    wouldAlert ||= Boolean(params.agent.escalation_email);
+    return dry ? false : sendEscalationAlert(params);
+  };
+  const markMessage = async (status: string, reason: string) => {
+    if (dry || !inboundMsgKey) return;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(inboundMsgKey);
+    const update = admin.from('messages').update({ ai_triage_status: status, ai_triage_reason: reason });
+    await (isUuid ? update.eq('id', inboundMsgKey) : update.eq('workspace_id', input.workspaceId).eq('message_id', inboundMsgKey));
+  };
+
   // 0. Strict per-message deduplication before spending any AI tokens
-  if (inboundMsgKey) {
+  if (inboundMsgKey && !dry) {
     const { data: existingRun } = await admin
       .from('ai_agent_runs')
       .select('id, outcome')
@@ -688,7 +742,7 @@ export async function executeReplyAgentForInbound(
   }
 
   // Remember where the thread stands before the AI starts writing (#22).
-  const threadLatestAtStart = await readThreadLatestMessageId(admin, input.workspaceId, input.threadKey);
+  const threadLatestAtStart = dry ? null : await readThreadLatestMessageId(admin, input.workspaceId, input.threadKey);
 
   // 0b. Single canonical audience gate BEFORE any LLM call ($0 when blocked)
   const matchedLeadForGate = input.campaignLeadId
@@ -737,7 +791,7 @@ export async function executeReplyAgentForInbound(
   if (!audienceGate.allowed) {
     const isUuidMsg = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(inboundMsgKey);
     if (audienceGate.reason === 'outside_audience:daily_cap_reached') {
-      await recordDailyCapReachedOnce({
+      if (!dry) await recordDailyCapReachedOnce({
         workspaceId: input.workspaceId,
         agent,
         messageId: isUuidMsg ? inboundMsgKey : null,
@@ -753,15 +807,7 @@ export async function executeReplyAgentForInbound(
       };
     }
 
-    if (inboundMsgKey) {
-      const upd = admin.from('messages').update({
-        ai_triage_status: 'outside_audience',
-        ai_triage_reason: audienceGate.reason,
-      });
-      await (isUuidMsg
-        ? upd.eq('id', inboundMsgKey)
-        : upd.eq('workspace_id', input.workspaceId).eq('message_id', inboundMsgKey));
-    }
+    await markMessage('outside_audience', audienceGate.reason);
     return {
       handled: false,
       agentId: agent.id,
@@ -794,14 +840,13 @@ export async function executeReplyAgentForInbound(
     runCapQ = runCapQ.eq('campaign_id', input.campaignId);
   }
 
-  const [{ count: draftSentOrScheduledCount }, { count: runSentOrScheduledCount }] = await Promise.all([
-    draftCapQ,
-    runCapQ,
-  ]);
+  const [{ count: draftSentOrScheduledCount }, { count: runSentOrScheduledCount }] = dry
+    ? [{ count: (input.testThread || []).filter((m) => m.direction === 'outbound').length }, { count: 0 }]
+    : await Promise.all([draftCapQ, runCapQ]);
   const priorAutoCount = Math.max(draftSentOrScheduledCount || 0, runSentOrScheduledCount || 0);
 
   if ((priorAutoCount || 0) >= agent.max_auto_replies_per_lead) {
-    await logAgentRun({
+    await log({
       workspaceId: input.workspaceId,
       agentId: agent.id,
       campaignId: input.campaignId,
@@ -816,7 +861,7 @@ export async function executeReplyAgentForInbound(
       confidence: null,
       summary: `Reached max replies cap (${agent.max_auto_replies_per_lead}) for ${input.prospectEmail}`,
     });
-    const escalated = await sendEscalationAlert({
+    const escalated = await alert({
       agent,
       input,
       dedupKeyOverride: `agent-esc-cap:${agent.id}:${input.threadKey}`,
@@ -848,7 +893,7 @@ export async function executeReplyAgentForInbound(
     bodyText: input.inboundBody,
   });
   if (dsnCheck.isBounce) {
-    await logAgentRun({
+    await log({
       workspaceId: input.workspaceId,
       agentId: agent.id,
       campaignId: input.campaignId,
@@ -885,7 +930,7 @@ export async function executeReplyAgentForInbound(
     priorCrmLower === 'unsubscribe' ||
     priorCrmLower === 'not_interested'
   ) {
-    await logAgentRun({
+    await log({
       workspaceId: input.workspaceId,
       agentId: agent.id,
       campaignId: input.campaignId,
@@ -917,18 +962,9 @@ export async function executeReplyAgentForInbound(
   // 1c. Deterministic prompt-injection & abuse guard on NEW prospect text ($0 LLM cost)
   const injectionCheck = detectPromptInjectionAttempt(input.inboundBody);
   if (injectionCheck.detected) {
-    if (inboundMsgKey) {
-      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(inboundMsgKey);
-      const msgUpdate = admin
-        .from('messages')
-        .update({
-          ai_triage_status: 'needs_review',
-          ai_triage_reason: 'possible_prompt_injection',
-        });
-      await (isUuid ? msgUpdate.eq('id', inboundMsgKey) : msgUpdate.eq('workspace_id', input.workspaceId).eq('message_id', inboundMsgKey));
-    }
+    await markMessage('needs_review', 'possible_prompt_injection');
 
-    const escalated = await sendEscalationAlert({
+    const escalated = await alert({
       agent,
       input,
       dedupKeyOverride: `agent-esc-injection:${agent.id}:${inboundMsgKey || input.threadKey}`,
@@ -939,7 +975,7 @@ export async function executeReplyAgentForInbound(
       aiActionSummary: 'Blocked auto-draft and auto-send; flagged needs_review',
     });
 
-    await logAgentRun({
+    await log({
       workspaceId: input.workspaceId,
       agentId: agent.id,
       campaignId: input.campaignId,
@@ -992,7 +1028,19 @@ export async function executeReplyAgentForInbound(
     companyStoppedCount: 0,
   };
 
-  if (input.campaignId && input.campaignLeadId) {
+  if (dry) {
+    if (triage.crm_intent === 'unsubscribe' || triage.is_unsubscribe_intent) {
+      const gate = evaluateOptOutSuppressionGate({
+        crmIntent: triage.crm_intent,
+        isUnsubscribeIntent: triage.is_unsubscribe_intent,
+        confidence: triage.confidence,
+        inboundBody: input.inboundBody,
+      });
+      suppressionRes = gate.allowed
+        ? { ...suppressionRes, suppressed: true }
+        : { ...suppressionRes, needsReview: true, reviewReason: gate.reason || 'unsubscribe_needs_review' };
+    }
+  } else if (input.campaignId && input.campaignLeadId) {
     suppressionRes = await enforceCampaignAutoSuppression({
       workspaceId: input.workspaceId,
       campaignId: input.campaignId,
@@ -1047,14 +1095,7 @@ export async function executeReplyAgentForInbound(
         matchedStatus: 'unsubscribe',
       };
     } else {
-      if (inboundMsgKey) {
-        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(inboundMsgKey);
-        const upd = admin.from('messages').update({
-          ai_triage_status: 'needs_review',
-          ai_triage_reason: gate.reason || 'unsubscribe_needs_review',
-        });
-        await (isUuid ? upd.eq('id', inboundMsgKey) : upd.eq('workspace_id', input.workspaceId).eq('message_id', inboundMsgKey));
-      }
+      await markMessage('needs_review', gate.reason || 'unsubscribe_needs_review');
       suppressionRes = {
         suppressed: false,
         blocklisted: false,
@@ -1076,7 +1117,7 @@ export async function executeReplyAgentForInbound(
     });
     const escalated = machineGenerated
       ? false
-      : await sendEscalationAlert({
+      : await alert({
           agent,
           input,
           dedupKeyOverride: `agent-esc-unsub-review:${agent.id}:${inboundMsgKey || input.threadKey}`,
@@ -1086,7 +1127,7 @@ export async function executeReplyAgentForInbound(
           reason: `Ambiguous opt-out requires human review (${suppressionRes.reviewReason || 'low_confidence_or_no_phrase'})`,
           aiActionSummary: 'Held without auto-suppressing or auto-replying; flagged needs_review',
         });
-    await logAgentRun({
+    await log({
       workspaceId: input.workspaceId,
       agentId: agent.id,
       campaignId: input.campaignId,
@@ -1149,7 +1190,9 @@ export async function executeReplyAgentForInbound(
     const nowIso = new Date().toISOString();
     const mappedCrm = mapTriageIntentToCrmStatus(triage.crm_intent);
 
-    if (
+    if (dry) {
+      // a test changes no lead
+    } else if (
       (intentLower === 'unsubscribe' || triage.is_unsubscribe_intent || input.isUnsubscribeIntent) &&
       suppressionRes.suppressed
     ) {
@@ -1198,7 +1241,7 @@ export async function executeReplyAgentForInbound(
 
     let escalated = false;
     if (triage.needs_escalation_prob >= 0.8 && Boolean(agent.escalation_email)) {
-      escalated = await sendEscalationAlert({
+      escalated = await alert({
         agent,
         input,
         classifierModel: triage.classifier_model,
@@ -1209,7 +1252,7 @@ export async function executeReplyAgentForInbound(
       });
     }
 
-    await logAgentRun({
+    await log({
       workspaceId: input.workspaceId,
       agentId: agent.id,
       campaignId: input.campaignId,
@@ -1252,16 +1295,20 @@ export async function executeReplyAgentForInbound(
         .eq('workspace_id', input.workspaceId)
         .eq('agent_id', agent.id)
         .order('created_at', { ascending: true }),
-      admin
-        .from('messages')
-        .select('direction, from_email, body_text, received_at')
-        .eq('workspace_id', input.workspaceId)
-        .eq('thread_key', input.threadKey)
-        // Newest 8 (reversed below); ascending + limit returned the OLDEST messages of long threads.
-        .order('created_at', { ascending: false })
-        .limit(8),
+      dry
+        ? Promise.resolve({ data: [...(input.testThread || [])].reverse().slice(0, 8) })
+        : admin
+            .from('messages')
+            .select('direction, from_email, body_text, received_at')
+            .eq('workspace_id', input.workspaceId)
+            .eq('thread_key', input.threadKey)
+            // Newest 8 (reversed below); ascending + limit returned the OLDEST messages of long threads.
+            .order('created_at', { ascending: false })
+            .limit(8),
       admin.from('workspaces').select('name').eq('id', input.workspaceId).maybeSingle(),
-      admin.from('leads').select('first_name').eq('id', input.leadId).maybeSingle(),
+      input.leadId
+        ? admin.from('leads').select('first_name').eq('id', input.leadId).eq('workspace_id', input.workspaceId).maybeSingle()
+        : Promise.resolve({ data: null }),
       input.preferredAccountId
         ? admin.from('email_accounts').select('display_name, sender_first_name, sender_last_name').eq('id', input.preferredAccountId).maybeSingle()
         : Promise.resolve({ data: null }),
@@ -1291,17 +1338,8 @@ export async function executeReplyAgentForInbound(
   if (isLowInformationReply(input.inboundBody)) {
     const lowInfoPolicy = agent.low_info_replies || 'review';
     if (lowInfoPolicy === 'skip') {
-      if (inboundMsgKey) {
-        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(inboundMsgKey);
-        const msgUpdate = admin
-          .from('messages')
-          .update({
-            ai_triage_status: 'needs_review',
-            ai_triage_reason: 'low_information_reply',
-          });
-        await (isUuid ? msgUpdate.eq('id', inboundMsgKey) : msgUpdate.eq('workspace_id', input.workspaceId).eq('message_id', inboundMsgKey));
-      }
-      await logAgentRun({
+      await markMessage('needs_review', 'low_information_reply');
+      await log({
         workspaceId: input.workspaceId,
         agentId: agent.id,
         campaignId: input.campaignId,
@@ -1333,7 +1371,7 @@ export async function executeReplyAgentForInbound(
 
     // Default 'review': stage a 1-line clarifying draft WITHOUT calendar link; never auto-send
     const lowInfoDraftBody = `${greeting}\n\nHappy to help. Would a short intro call be useful?\n\nBest,\n${signOff}`;
-    const savedLowInfoDraft = await insertAiDraftSafe({
+    const savedLowInfoDraft = dry ? null : await insertAiDraftSafe({
       workspace_id: input.workspaceId,
       thread_key: input.threadKey,
       campaign_lead_id: input.campaignLeadId,
@@ -1351,7 +1389,7 @@ export async function executeReplyAgentForInbound(
       prompt_tokens: classifierTokens,
       completion_tokens: 0,
     });
-    await logAgentRun({
+    await log({
       workspaceId: input.workspaceId,
       agentId: agent.id,
       campaignId: input.campaignId,
@@ -1371,6 +1409,8 @@ export async function executeReplyAgentForInbound(
       agentId: agent.id,
       outcome: 'drafted',
       draftId: savedLowInfoDraft?.id,
+      draftBody: lowInfoDraftBody,
+      delivery: 'review',
       classifierModel: triage.classifier_model,
       draftModel: 'low_info_guard',
       confidence: triage.confidence,
@@ -1406,19 +1446,30 @@ export async function executeReplyAgentForInbound(
     totalBudget: 4000,
   });
 
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) {
-    await logAgentRun({
+  // nothing could be written: it shows as needing a person, and the agent's escalation e-mail hears of it
+  const couldNotWrite = async (summary: string, reason: string): Promise<ReplyAgentExecutionResult> => {
+    await log({
       workspaceId: input.workspaceId,
       agentId: agent.id,
       campaignId: input.campaignId,
       leadId: input.leadId,
       threadKey: input.threadKey,
       outcome: 'error',
-      summary: 'OPENAI_API_KEY missing',
+      summary,
     });
-    return { handled: true, agentId: agent.id, outcome: 'error' };
-  }
+    await markMessage('needs_review', reason);
+    const escalated = await alert({
+      agent,
+      input,
+      dedupKeyOverride: `agent-esc-error:${agent.id}:${inboundMsgKey || input.threadKey}`,
+      reason: 'The AI could not write a reply to this message',
+      aiActionSummary: 'Nothing was drafted or sent',
+    });
+    return { handled: true, agentId: agent.id, outcome: 'error', needsReview: true, escalated, wouldAlert, triage };
+  };
+
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return couldNotWrite('OPENAI_API_KEY missing', 'ai_not_available');
 
   const systemPrompt = `You are "${agent.name}", a B2B Sales AI Reply Agent representing ${workspaceName || signOff}.
 Your job is to draft a concise, accurate, human-sounding email reply grounded STRICTLY in the Knowledge Base below.
@@ -1467,6 +1518,7 @@ ${promptInbound}
   let replyBody = '';
   let needsHumanHandoff = false;
   let handoffReason = '';
+  let unreadable = false;
   let totalTokens = 0;
   let promptTokens = 0;
   let completionTokens = 0;
@@ -1482,6 +1534,7 @@ ${promptInbound}
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
       ],
+      response_format: { type: 'json_object' },
     };
     if (isGpt6) {
       payload.reasoning_effort = 'none';
@@ -1506,47 +1559,23 @@ ${promptInbound}
       promptTokens = Number(json.usage?.prompt_tokens || 0);
       completionTokens = Number(json.usage?.completion_tokens || 0);
       totalTokens = Number(json.usage?.total_tokens || promptTokens + completionTokens);
-      const raw = String(json.choices?.[0]?.message?.content || '').trim();
-      try {
-        const cleaned = raw.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-        const parsed = JSON.parse(cleaned);
-        replyBody = String(parsed.reply_body || '').trim();
-        needsHumanHandoff = Boolean(parsed.needs_human_handoff);
-        handoffReason = String(parsed.handoff_reason || '').trim();
-      } catch {
-        replyBody = raw;
-      }
+      const answer = readAgentAnswer(json.choices?.[0]?.message?.content || '');
+      replyBody = answer.body;
+      needsHumanHandoff = answer.handoff;
+      handoffReason = answer.reason;
+      // an answer cut off at the length limit is not sent by itself either
+      unreadable = !answer.readable || json.choices?.[0]?.finish_reason === 'length';
       break;
     }
 
     const errText = await res.text();
     const isMissing = res.status === 404 || /model_not_found|does not exist|not found/i.test(errText);
     if (!isMissing || i === candidates.length - 1) {
-      await logAgentRun({
-        workspaceId: input.workspaceId,
-        agentId: agent.id,
-        campaignId: input.campaignId,
-        leadId: input.leadId,
-        threadKey: input.threadKey,
-        outcome: 'error',
-        summary: `OpenAI error (${res.status}): ${errText.slice(0, 140)}`,
-      });
-      return { handled: true, agentId: agent.id, outcome: 'error' };
+      return couldNotWrite(`OpenAI error (${res.status}): ${errText.slice(0, 140)}`, 'ai_draft_failed');
     }
   }
 
-  if (!replyBody) {
-    await logAgentRun({
-      workspaceId: input.workspaceId,
-      agentId: agent.id,
-      campaignId: input.campaignId,
-      leadId: input.leadId,
-      threadKey: input.threadKey,
-      outcome: 'error',
-      summary: 'AI returned empty reply body',
-    });
-    return { handled: true, agentId: agent.id, outcome: 'error' };
-  }
+  if (!replyBody) return couldNotWrite(unreadable ? 'AI answer could not be read' : 'AI returned empty reply body', 'ai_draft_failed');
 
   // 4. Review vs. Autopilot Execution (Calibrated Confidence Safety Gate >= 0.80)
   const combinedTokens = classifierTokens + totalTokens;
@@ -1565,8 +1594,10 @@ ${promptInbound}
     replyAgeMs(inboundTs, Date.now(), { businessDaysOnly, timeZone: businessTz }) >
       agentMaxAgeHours * 3_600_000;
   const lowConfidenceDowngrade = agent.mode === 'autopilot' && triage.confidence < 0.8;
+  // autopilot never sends over the AI's own "a person should answer", or an answer it could not read
+  const personNeeded = needsHumanHandoff || unreadable;
   const canAutoSend =
-    agent.mode === 'autopilot' && triage.confidence >= 0.8 && !exceededAgeGate;
+    agent.mode === 'autopilot' && triage.confidence >= 0.8 && !exceededAgeGate && !personNeeded;
   const delayMins = Math.max(0, Number(agent.reply_delay_minutes || 0));
   // "Business days only": a send that would land on a Saturday or Sunday waits for Monday morning.
   const plannedSend = businessDaySendTime(new Date(Date.now() + delayMins * 60_000), {
@@ -1577,7 +1608,7 @@ ${promptInbound}
   const shouldScheduleLater = canAutoSend && (delayMins > 0 || plannedSend.moved);
   const scheduledSendAt = shouldScheduleLater ? plannedSend.at.toISOString() : null;
 
-  const savedDraft = await insertAiDraftSafe({
+  const savedDraft = dry ? null : await insertAiDraftSafe({
     workspace_id: input.workspaceId,
     thread_key: input.threadKey,
     campaign_lead_id: input.campaignLeadId,
@@ -1596,8 +1627,13 @@ ${promptInbound}
     completion_tokens: completionTokens,
   });
 
+  if (personNeeded && agent.mode === 'autopilot') {
+    await markMessage('needs_review', needsHumanHandoff ? 'ai_asked_for_person' : 'ai_answer_unreadable');
+  }
+
   let outcome: 'drafted' | 'auto_replied' = 'drafted';
-  if (canAutoSend && !shouldScheduleLater) {
+  let sendFailed = false;
+  if (canAutoSend && !shouldScheduleLater && !dry) {
     let sendRes: Awaited<ReturnType<typeof sendUniboxReply>> | { success: false } = { success: false };
     try {
       sendRes = await sendUniboxReply({
@@ -1619,10 +1655,12 @@ ${promptInbound}
           .update({ status: 'auto_sent' })
           .eq('id', savedDraft.id);
       }
+    } else {
+      sendFailed = true;
     }
   }
 
-  await logAgentRun({
+  await log({
     workspaceId: input.workspaceId,
     agentId: agent.id,
     campaignId: input.campaignId,
@@ -1642,6 +1680,8 @@ ${promptInbound}
         ? `Scheduled autopilot reply for the next business day (${scheduledSendAt}, ${businessTz})`
         : shouldScheduleLater
         ? `Scheduled autopilot reply in ${delayMins}m (${scheduledSendAt})`
+        : personNeeded && agent.mode === 'autopilot'
+        ? `Held for a person (${needsHumanHandoff ? handoffReason || 'AI asked for one' : 'answer could not be read'}) for ${input.prospectEmail}`
         : exceededAgeGate
         ? `Downgraded autopilot -> review (exceeded_agent_max_reply_age:${agentMaxAgeHours}h) for ${input.prospectEmail}`
         : lowConfidenceDowngrade
@@ -1660,7 +1700,7 @@ ${promptInbound}
 
   let escalated = false;
   if (shouldEscalate) {
-    escalated = await sendEscalationAlert({
+    escalated = await alert({
       agent,
       input,
       classifierModel: triage.classifier_model,
@@ -1674,17 +1714,44 @@ ${promptInbound}
       aiActionSummary:
         outcome === 'auto_replied'
           ? 'Sent KB-grounded reply via Autopilot'
+          : needsHumanHandoff
+          ? 'Held as a draft: the AI asked for a person'
           : lowConfidenceDowngrade
           ? 'Saved pending Unibox draft (confidence < 0.80 autopilot safety gate)'
           : 'Saved KB-grounded draft in Unibox for review',
     });
   }
 
+  const delivery: 'send' | 'later' | 'review' = shouldScheduleLater
+    ? 'later'
+    : canAutoSend && !sendFailed
+    ? 'send'
+    : 'review';
+  const heldBecause = delivery !== 'review'
+    ? undefined
+    : needsHumanHandoff
+    ? 'person_needed'
+    : unreadable
+    ? 'unreadable_answer'
+    : agent.mode !== 'autopilot'
+    ? 'review_mode'
+    : lowConfidenceDowngrade
+    ? 'low_confidence'
+    : exceededAgeGate
+    ? 'too_old'
+    : 'send_failed';
+
   return {
     handled: true,
     agentId: agent.id,
     outcome,
     escalated,
+    delivery,
+    sendAt: scheduledSendAt,
+    heldBecause,
+    needsReview: personNeeded,
+    wouldAlert,
+    sources: kbSelection.mode === 'retrieved' ? kbSelection.chunks.map((c) => c.heading) : (kbRows || []).map((f: any) => f.filename),
     downgradedToReview: lowConfidenceDowngrade,
     draftBody: replyBody,
     classifierModel: triage.classifier_model,
@@ -1846,6 +1913,16 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
         .eq('id', draft.id)
         .eq('status', 'approved');
       stats.processed--;
+      continue;
+    }
+
+    // the agent was paused, switched to review or deleted since this was queued: a person decides now
+    const stoodDown = draft.agent_id
+      ? !agentRow || (agentRow as any).status !== 'active' || (agentRow as any).mode !== 'autopilot'
+      : (await getWorkspaceAiSettings(draft.workspace_id).catch(() => null))?.auto_reply_mode !== 'autopilot';
+    if (stoodDown) {
+      await admin.from('ai_reply_drafts').update({ status: 'pending' }).eq('id', draft.id);
+      stats.cancelled++;
       continue;
     }
 

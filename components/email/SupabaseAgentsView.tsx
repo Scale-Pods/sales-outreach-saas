@@ -1,5 +1,6 @@
 'use client';
 
+import AgentTestPanel from './AgentTestPanel';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { setUrlParams } from '@/lib/email/url-state';
@@ -1971,6 +1972,30 @@ export function SupabaseAgentsView() {
                     </div>
                   )}
                 </section>
+
+                <AgentTestPanel
+                  agentId={editingAgent.id}
+                  settings={{
+                    mode: editingAgent.mode,
+                    skip_ooo: editingAgent.skip_ooo,
+                    skip_auto_replies: editingAgent.skip_auto_replies,
+                    skip_not_interested: editingAgent.skip_not_interested,
+                    max_auto_replies_per_lead: editingAgent.max_auto_replies_per_lead,
+                    reply_delay_minutes: editingAgent.reply_delay_minutes,
+                    calendar_link: editingAgent.calendar_link,
+                    tone_instructions: editingAgent.tone_instructions,
+                    custom_constraints: editingAgent.custom_constraints,
+                    escalation_email: editingAgent.escalation_email,
+                    escalation_triggers: editingAgent.escalation_triggers || [],
+                    ...(editingAgent.tone_preset ? { tone_preset: editingAgent.tone_preset } : {}),
+                    ...(editingAgent.reply_length ? { reply_length: editingAgent.reply_length } : {}),
+                    clarification_guidance: editingAgent.clarification_guidance ?? null,
+                    handover_guidance: editingAgent.handover_guidance ?? null,
+                    business_days_only: editingAgent.business_days_only ?? null,
+                    business_timezone: editingAgent.business_timezone ?? null,
+                    ...(editingAgent.excluded_domains ? { excluded_domains: editingAgent.excluded_domains } : {}),
+                  }}
+                />
               </div>
 
               {/* RIGHT COLUMN: Safety Constraints, Escalation & Activity Log */}

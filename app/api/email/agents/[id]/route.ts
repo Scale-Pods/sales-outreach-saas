@@ -191,7 +191,7 @@ export async function PATCH(
       updates.max_auto_replies_per_lead = Math.max(1, Math.min(20, Number(body.max_auto_replies_per_lead) || 2));
     }
     if (body.reply_delay_minutes !== undefined) {
-      updates.reply_delay_minutes = Math.max(0, Math.min(120, Number(body.reply_delay_minutes) || 2));
+      updates.reply_delay_minutes = Math.max(0, Math.min(120, Number.isFinite(Number(body.reply_delay_minutes ?? undefined)) ? Number(body.reply_delay_minutes) : 2));
     }
     if (body.calendar_link !== undefined) {
       updates.calendar_link = typeof body.calendar_link === 'string' ? body.calendar_link.trim() || null : null;

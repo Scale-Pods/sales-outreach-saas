@@ -61,6 +61,7 @@ import { noteContactEvent } from '@/lib/outreach/contact';
 import { dealFromReply } from '@/lib/crm/auto-deal';
 import { clientStore } from '@/lib/outreach/store';
 import { classifyUniboxMessage } from './decision-engine';
+import { agentTriageFrom } from './triage-map';
 import { detectSystemMail } from './system-mail';
 import { assertSafeMailServerHost } from './ssrf';
 import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
@@ -1345,24 +1346,7 @@ export async function processIncomingSupabaseMessage(params: {
           : null;
 
         const classification = preSyncTriage
-          ? {
-              crm_intent: (preSyncTriage.crm_intent === 'newsletter_or_system'
-                ? 'lead'
-                : preSyncTriage.crm_intent) as any,
-              confidence: preSyncTriage.confidence,
-              probabilities: preSyncTriage.probabilities,
-              is_auto_reply_prob: preSyncTriage.is_auto_reply_prob,
-              needs_escalation_prob: preSyncTriage.needs_escalation_prob,
-              urgency_score: preSyncTriage.urgency_score,
-              classifier_model: preSyncTriage.classifier_model as any,
-              input_tokens: preSyncTriage.input_tokens,
-              detected_intent: (preSyncTriage.legacy_crm_status === 'unsubscribe'
-                ? 'not_interested'
-                : preSyncTriage.legacy_crm_status) as any,
-              confidence_score: preSyncTriage.confidence,
-              is_unsubscribe_intent: preSyncTriage.is_unsubscribe_intent,
-              reasoning: `Pre-synced via ${preSyncTriage.classifier_model} (intent=${preSyncTriage.crm_intent}, conf=${preSyncTriage.confidence.toFixed(2)})`,
-            }
+          ? agentTriageFrom(preSyncTriage)
           : await classifyInboundReply({
               workspaceId: account.workspace_id,
               inboundBody: bodyText || snippet || subject || '',
@@ -1576,7 +1560,10 @@ export async function processIncomingSupabaseMessage(params: {
         }
 
         // Stage 2 Conditional Gate for Workspace AI Copilot fallback:
+        // a Reply Agent whose own rules leave this message out (excluded domain, skipped status, its
+        // daily cap) has decided: the general assistant doesn't answer in its place
         const isActionableForDraft =
+          !customAgentRes.blockedReason &&
           ['interested', 'meeting_booked', 'question', 'objection', 'lead'].includes(
             classification.crm_intent
           ) &&

@@ -140,10 +140,11 @@ export async function sendDueDrafts(limit = 25): Promise<{ sent: number; expired
             expired++;
             continue;
         }
-        // office hours were switched on or changed since it was scheduled: it waits for a person
+        // "approve first" switched on, the rule switched off, or outside office hours: a person decides
         const { loadAiSetup, withinHours } = await import("./ai-reply");
         const setup = await loadAiSetup(d.workspace_id).catch(() => null);
-        if (setup && !withinHours(setup.config)) {
+        const ruleOff = setup && d.trigger_id && !setup.config.triggers.some((t) => t.id === d.trigger_id && t.enabled);
+        if (setup && (setup.config.requireApprovalFirst || ruleOff || !withinHours(setup.config))) {
             await db.update(`whatsapp_ai_drafts?id=${eq(d.id)}`, { status: "pending", send_at: null, decided_at: null });
             continue;
         }
