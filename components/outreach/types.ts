@@ -14,7 +14,7 @@ export type Lead = {
     channels: Partial<Record<Channel, Enrolment>>;
 };
 export type StepSummary = { delay_days: number; delay_hours: number; /** the email's subject, or the WhatsApp template */ title: string };
-export type Campaign = { id: string; channel: Channel; status: string; total: number; waiting: number; replied: number; unsubscribed: number; failed: number; no_address: number; /** what still has to be written before it can start */ missing: string | null; steps: StepSummary[] };
+export type Campaign = { id: string; name: string; channel: Channel; status: string; total: number; waiting: number; replied: number; unsubscribed: number; failed: number; no_address: number; /** what still has to be written before it can start */ missing: string | null; steps: StepSummary[] };
 export type Rules = { daily_limit?: number; whatsapp_if_email_unopened?: boolean; start_day?: Partial<Record<Channel, number>> };
 export type Detail = { outreach: OutreachRow & { rules: Rules }; campaigns: Campaign[]; total: number; page: number; page_size: number; leads: Lead[] };
 export type StudioTab = "overview" | "email" | "whatsapp" | "leads";

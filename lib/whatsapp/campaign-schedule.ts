@@ -80,12 +80,14 @@ export async function removeCampaignSchedule(workspaceId: string, campaignId: st
  * New hours apply to people already waiting. Those who haven't had a message yet are looked at again on
  * the next run, which sends to them or gives them their next time by the new hours.
  */
-export async function reconsiderWaiting(campaignId: string, steps: (StepTiming & { step_order: number })[] = []) {
+export async function reconsiderWaiting(campaignId: string, steps: (StepTiming & { step_order: number })[] = [], opts: { keepFirstStep?: boolean } = {}) {
     const now = new Date().toISOString();
     // people waiting for a step that goes out at one moment follow a changed moment
     for (const s of steps) {
         if (s.schedule_mode !== "exact" || !s.exact_send_at || s.step_order < 2) continue;
         await db.update(`campaign_leads?campaign_id=${eq(campaignId)}&status=eq.sent&current_step_order=eq.${s.step_order}&retry_count=eq.0&next_send_at=not.is.null`, { next_send_at: new Date(Math.max(Date.now(), Date.parse(s.exact_send_at))).toISOString() }).catch(() => undefined);
     }
-    await db.update(`campaign_leads?campaign_id=${eq(campaignId)}&status=eq.pending&retry_count=eq.0&last_error=is.null&next_send_at=gt.${encodeURIComponent(now)}`, { next_send_at: now }).catch(() => undefined);
+    // keepFirstStep: a first message waiting for a later start day keeps its date
+    const first = opts.keepFirstStep ? "&current_step_order=gt.1" : "";
+    await db.update(`campaign_leads?campaign_id=${eq(campaignId)}&status=eq.pending${first}&retry_count=eq.0&last_error=is.null&next_send_at=gt.${encodeURIComponent(now)}`, { next_send_at: now }).catch(() => undefined);
 }

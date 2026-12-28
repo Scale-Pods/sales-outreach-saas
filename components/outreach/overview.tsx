@@ -77,7 +77,7 @@ function ChannelCard({ c, total, running, busy, onOpen, onPause, onResume }: { c
     return (
         <Card
             title={CHANNEL_LABEL[c.channel]}
-            description={status}
+            description={`${status} · ${c.name}`}
             actions={
                 <>
                     {running && c.status === "active" && (

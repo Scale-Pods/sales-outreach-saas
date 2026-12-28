@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, ChevronLeft, ChevronRight, LayoutDashboard, Mail, MessageSquareText, Pause, Pencil, Play, Plus, Trash2, Upload, Users } from "lucide-react";
-import { Badge, Button, EmptyState, Modal, Page, Tabs, fmtDate, toast } from "@/components/saas/ui";
+import { Badge, Button, EmptyState, Input, Modal, Page, Tabs, fmtDate, toast } from "@/components/saas/ui";
 import { confirmDialog } from "@/components/platform/dialogs";
 import { LeadImportModal } from "@/components/email/LeadImportModal";
 import { PICKED_KEY, call } from "./add-to-campaign";
@@ -55,6 +55,8 @@ export function OutreachDetail() {
     const [busy, setBusy] = useState(false);
     const [openLead, setOpenLead] = useState<string | null>(null);
     const [editing, setEditing] = useState<string | null>(null);
+    /** the name being typed; null while it isn't being changed */
+    const [naming, setNaming] = useState<string | null>(null);
     const [timeline, setTimeline] = useState<Timeline | null>(null);
     const [importing, setImporting] = useState(false);
     const [tab, setTab] = useState<StudioTab>("overview");
@@ -159,6 +161,18 @@ export function OutreachDetail() {
         }
     };
 
+    const rename = () => {
+        const name = naming?.trim();
+        setNaming(null);
+        if (!name || name === data?.outreach.name) return;
+        act(async () => {
+            await call(`/api/outreach/${id}`, { method: "PATCH", body: JSON.stringify({ action: "rename", name }) });
+            toast("Renamed");
+            // the editors show the campaigns' names, so they open again with the new ones
+            reopen();
+        }, "Couldn't rename it");
+    };
+
     const addLeads = (leadIds: string[]) =>
         act(async () => {
             const out = await call<{ added: { channel: Channel; added: number; message: string }[] }>(`/api/outreach/${id}/leads`, { method: "POST", body: JSON.stringify({ lead_ids: leadIds.slice(0, 5000) }) });
@@ -205,7 +219,26 @@ export function OutreachDetail() {
                     All
                 </Button>
                 <div className="flex min-w-0 items-center gap-2">
-                    <h1 className="truncate text-[16px] font-semibold text-fg">{o.name}</h1>
+                    {naming === null ? (
+                        <button type="button" className="group flex min-w-0 items-center gap-1.5" onClick={() => setNaming(o.name)} title="Rename this outreach">
+                            <h1 className="truncate text-[16px] font-semibold text-fg">{o.name}</h1>
+                            <Pencil size={13} className="shrink-0 text-fg-3 group-hover:text-fg" />
+                        </button>
+                    ) : (
+                        <Input
+                            className="!h-8 w-64"
+                            autoFocus
+                            value={naming}
+                            maxLength={120}
+                            aria-label="Outreach name"
+                            onChange={(e) => setNaming(e.target.value)}
+                            onBlur={rename}
+                            onKeyDown={(e) => {
+                                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                                if (e.key === "Escape") setNaming(null);
+                            }}
+                        />
+                    )}
                     <Badge tone={STATUS[o.status][0]} dot>
                         {STATUS[o.status][1]}
                     </Badge>

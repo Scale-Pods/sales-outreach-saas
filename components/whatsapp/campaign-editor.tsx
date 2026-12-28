@@ -147,6 +147,21 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
         edits.current++;
         setDirty(true);
     };
+    // the name is saved on its own while the campaign runs, since the rest is locked then
+    const savedName = useRef(draft.name);
+    const renameRunning = async () => {
+        const name = d.name.trim();
+        if (!locked || !d.id || !name || name === savedName.current) return;
+        try {
+            await api(`/api/whatsapp/campaigns/${d.id}`, { method: "PATCH", body: JSON.stringify({ name }) });
+            savedName.current = name;
+            setDirty(false);
+            toast("Name saved");
+            onSaved(d.id);
+        } catch (e: any) {
+            toast("Couldn't save the name", { description: e.message, tone: "error" });
+        }
+    };
     const set = (p: Partial<EditorDraft>) => {
         setD((x) => ({ ...x, ...p }));
         changed();
@@ -583,7 +598,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                         <span className="hidden sm:inline">{embedded ? "Outreach" : "Campaigns"}</span>
                     </Button>
                     <div className="min-w-0 flex-1">
-                        <Input className="!h-8" value={d.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} placeholder="Campaign name, like December payment reminders" aria-label="Campaign name" />
+                        <Input className="!h-8" value={d.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} onBlur={renameRunning} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} placeholder="Campaign name, like December payment reminders" aria-label="Campaign name" />
                     </div>
                     <Badge tone={statusTone} dot>
                         {d.status ? d.status[0].toUpperCase() + d.status.slice(1) : "New"}
