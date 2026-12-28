@@ -23,7 +23,7 @@ export function crmStatusFor(sort: Pick<ReplySort, "sorted"> | null): string | n
 /** Pipeline stages a reply may move a deal between. A deal is never moved back, won or closed by a message. */
 const DEAL_ORDER = ["lead", "interested", "meeting_booked"];
 
-async function advanceDeals(workspaceId: string, leadId: string, status: string) {
+export async function advanceDeals(workspaceId: string, leadId: string, status: string) {
     const to = DEAL_ORDER.indexOf(status);
     if (to <= 0) return;
     const behind = DEAL_ORDER.slice(0, to);

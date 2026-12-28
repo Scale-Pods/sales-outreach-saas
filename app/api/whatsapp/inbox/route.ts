@@ -4,13 +4,15 @@ import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { toE164 } from "@/lib/whatsapp/meta";
 import { cleanLabels, inboxReady, saveChatMeta, savedReplies, teamMembers } from "@/lib/whatsapp/inbox";
+import { PICKABLE_TAGS } from "@/lib/whatsapp/reply-tags";
+import { setReplyTag } from "@/lib/whatsapp/reply-tags-save";
 import { readInput } from '@/lib/validation/input';
 import { plainIssue } from '@/lib/validation/limits';
 
 /**
  * The team inbox.
  *   GET  → whether it's set up, the teammates, the saved replies and the labels in use
- *   POST → one change: give a chat to someone, set its labels, add or remove a note or a saved reply
+ *   POST → one change: give a chat to someone, set its labels or reply tag, add or remove a note or a saved reply
  */
 export const dynamic = "force-dynamic";
 
@@ -30,6 +32,8 @@ const Body = z.discriminatedUnion("action", [
     z.object({ action: z.literal("assign"), contact, user_id: z.string().uuid().nullable() }),
     z.object({ action: z.literal("labels"), contact, labels: z.array(z.string().max(30)).max(8) }),
     z.object({ action: z.literal("note"), contact, body: z.string().trim().min(1).max(2000) }),
+    /** tag null: back to what their replies say */
+    z.object({ action: z.literal("tag"), contact, tag: z.enum(PICKABLE_TAGS).nullable() }),
     z.object({ action: z.literal("delete_note"), id: z.string().uuid() }),
     z.object({ action: z.literal("save_reply"), title: z.string().trim().min(1).max(60), body: z.string().trim().min(1).max(4096) }),
     z.object({ action: z.literal("delete_reply"), id: z.string().uuid() }),
@@ -47,7 +51,8 @@ export const POST = handle(async (req) => {
     else {
         const to = toE164(d.contact);
         if (!to) throw new HttpError(400, "That isn't a valid WhatsApp number.");
-        if (d.action === "note") await db.insert("whatsapp_notes", { workspace_id: s.workspaceId, contact: to, body: d.body, author_email: s.email });
+        if (d.action === "tag") return { ok: true, ...(await setReplyTag({ workspaceId: s.workspaceId, contact: to, tag: d.tag, byEmail: s.email ?? null })) };
+        else if (d.action === "note") await db.insert("whatsapp_notes", { workspace_id: s.workspaceId, contact: to, body: d.body, author_email: s.email });
         else if (d.action === "labels") await saveChatMeta(s.workspaceId, to, { labels: cleanLabels(d.labels) });
         else {
             let email: string | null = null;

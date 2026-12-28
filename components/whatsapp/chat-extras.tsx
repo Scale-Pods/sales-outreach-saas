@@ -5,6 +5,7 @@ import { BookmarkPlus, FileText, Paperclip, StickyNote, Tag, Trash2, X } from "l
 import { Button, Field, Input, Modal, Select, Textarea, cx, toast } from "@/components/saas/ui";
 import { OPT_IN_SOURCES, type OptInSource } from "@/lib/whatsapp/opt-in-sources";
 import { ATTACH_ACCEPT, mediaProblem } from "@/lib/whatsapp/media-rules";
+import { ReplyTagPicker, type OpenChatTag } from "@/components/whatsapp/reply-tag";
 
 /** The team tools around a WhatsApp chat: files, notes, labels, who has it, saved replies and consent. */
 
@@ -58,10 +59,11 @@ export function NoteBubble({ note, onDeleted }: { note: ChatNote; onDeleted: () 
     );
 }
 
-/** The row under a chat's name: who has it, its labels, and whether they agreed to messages. */
+/** The row under a chat's name: its reply tag, who has it, its labels, and whether they agreed to messages. */
 export function ChatBar({
     contact,
     inbox,
+    replyTag,
     assignedTo,
     labels,
     optIn,
@@ -70,6 +72,8 @@ export function ChatBar({
 }: {
     contact: string;
     inbox: Inbox;
+    /** null: nothing to tag (they haven't written) */
+    replyTag: OpenChatTag | null;
     assignedTo: string | null;
     labels: string[];
     optIn: OptInInfo | false | null;
@@ -77,9 +81,10 @@ export function ChatBar({
     onChanged: () => void;
 }) {
     const [dialog, setDialog] = useState<"labels" | "consent" | null>(null);
-    if (!inbox.ready && optIn === null && !clickedAt) return null;
+    if (!inbox.ready && optIn === null && !clickedAt && !replyTag?.tag) return null;
     return (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2 text-[12px] text-fg-3" style={{ borderColor: "var(--line)" }}>
+            {replyTag && <ReplyTagPicker contact={contact} value={replyTag} onChanged={onChanged} />}
             {inbox.ready && (
                 <>
                     <div className="w-[190px] max-w-full">

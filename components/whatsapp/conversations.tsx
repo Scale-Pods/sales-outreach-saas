@@ -8,6 +8,8 @@ import { rowSlots, type RawMetaComponent } from "@/lib/whatsapp/meta-template";
 import { fillVariables } from "@/lib/whatsapp/template-rules";
 import { composerState } from "@/lib/whatsapp/chat";
 import { AttachButton, ChatBar, FileView, NoteBubble, SavedReplies, inboxAction, type ChatFile, type ChatNote, type Inbox, type OptInInfo } from "@/components/whatsapp/chat-extras";
+import { ReplyTagBadge, type OpenChatTag } from "@/components/whatsapp/reply-tag";
+import { REPLY_TAGS, TAG_LABEL, type ChatTag, type ReplyTag } from "@/lib/whatsapp/reply-tags";
 import { AiMark } from '@/components/platform/ai-mark';
 
 /**
@@ -36,6 +38,9 @@ type Conversation = {
     assigned_to?: string | null;
     assigned_email?: string | null;
     labels?: string[];
+    /** what their replies say, or what a teammate chose */
+    tag?: ReplyTag | null;
+    tag_by?: ChatTag["by"];
 };
 type Message = {
     id: string;
@@ -64,6 +69,7 @@ type Thread = {
     messages: Message[];
     assigned_to: string | null;
     labels: string[];
+    reply_tag: OpenChatTag;
     notes: ChatNote[];
     /** null: not recorded here yet; false: no record */
     opt_in: OptInInfo | false | null;
@@ -125,6 +131,7 @@ export function WhatsAppConversations() {
     const [error, setError] = useState<string | null>(null);
     const [inbox, setInbox] = useState<Inbox>(NO_INBOX);
     const [filter, setFilter] = useState("all");
+    const [tagFilter, setTagFilter] = useState<ReplyTag | "all" | "none">("all");
 
     const loadInbox = useCallback(() => {
         api<Inbox>("/api/whatsapp/inbox")
@@ -139,11 +146,22 @@ export function WhatsAppConversations() {
 
     const shown = useMemo(
         () =>
-            list?.filter((c) =>
-                filter === "waiting" ? c.unanswered > 0 : filter === "mine" ? c.assigned_to === inbox.me : filter === "unassigned" ? !c.assigned_to : filter.startsWith("label:") ? c.labels?.includes(filter.slice(6)) : true,
-            ) ?? null,
-        [list, filter, inbox.me],
+            list
+                ?.filter((c) =>
+                    filter === "waiting" ? c.unanswered > 0 : filter === "mine" ? c.assigned_to === inbox.me : filter === "unassigned" ? !c.assigned_to : filter.startsWith("label:") ? c.labels?.includes(filter.slice(6)) : true,
+                )
+                .filter((c) => (tagFilter === "all" ? true : tagFilter === "none" ? !c.tag : c.tag === tagFilter)) ?? null,
+        [list, filter, tagFilter, inbox.me],
     );
+    // only the tags some chat has, with how many; the picked one stays listed when its last chat changes
+    const tagOptions = useMemo(() => {
+        const count = (t: ReplyTag | null) => list?.filter((c) => (c.tag ?? null) === t).length ?? 0;
+        return [
+            { value: "all", label: "All reply tags" },
+            ...REPLY_TAGS.filter((t) => count(t) > 0 || tagFilter === t).map((t) => ({ value: t, label: `${TAG_LABEL[t]} (${count(t)})` })),
+            { value: "none", label: `No tag (${count(null)})` },
+        ];
+    }, [list, tagFilter]);
 
     useEffect(() => {
         const t = setTimeout(() => setQuery(q), 300);
@@ -204,7 +222,7 @@ export function WhatsAppConversations() {
                         <Search size={14} className="pointer-events-none absolute left-6 top-1/2 -translate-y-1/2 text-fg-3" />
                         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or number" aria-label="Search chats" className="!pl-8" />
                     </div>
-                    <div className="border-b px-3 py-2" style={{ borderColor: "var(--line)" }}>
+                    <div className="grid grid-cols-2 gap-2 border-b px-3 py-2" style={{ borderColor: "var(--line)" }}>
                         <Select
                             aria-label="Which chats to show"
                             className="!min-h-[30px] !py-1 !text-[12px]"
@@ -218,6 +236,7 @@ export function WhatsAppConversations() {
                                     : []),
                             ]}
                         />
+                        <Select aria-label="Which reply tag to show" className="!min-h-[30px] !py-1 !text-[12px]" value={tagFilter} onChange={(e) => setTagFilter(e.target.value)} options={tagOptions} />
                     </div>
                     <div className="sp-scroll min-h-0 flex-1 overflow-y-auto">
                         {shown === null ? (
@@ -233,7 +252,7 @@ export function WhatsAppConversations() {
                                 ))}
                             </div>
                         ) : shown.length === 0 ? (
-                            <p className="px-4 py-10 text-center text-[13px] text-fg-3">{query ? "No chat matches that search." : filter !== "all" ? "No chat matches that filter." : "Messages you send and replies you get show here."}</p>
+                            <p className="px-4 py-10 text-center text-[13px] text-fg-3">{query ? "No chat matches that search." : filter !== "all" || tagFilter !== "all" ? "No chat matches that filter." : "Messages you send and replies you get show here."}</p>
                         ) : (
                             shown.map((c) => (
                                 <button
@@ -261,9 +280,12 @@ export function WhatsAppConversations() {
                                                 </span>
                                             )}
                                         </span>
-                                        {Boolean(c.drafts || c.paused || c.number || c.assigned_email || c.labels?.length) && (
-                                            <span className="block truncate text-[11px] text-fg-3">
-                                                {[c.drafts ? "Suggested reply ready" : "", c.paused ? "Your team is replying" : "", c.assigned_email ? (c.assigned_to === inbox.me ? "Yours" : c.assigned_email.split("@")[0]) : "", ...(c.labels ?? []), c.number ? `on ${c.number}` : ""].filter(Boolean).join(" · ")}
+                                        {Boolean(c.tag || c.drafts || c.paused || c.number || c.assigned_email || c.labels?.length) && (
+                                            <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
+                                                {c.tag && <ReplyTagBadge tag={c.tag} by={c.tag_by} />}
+                                                <span className="min-w-0 truncate text-[11px] text-fg-3">
+                                                    {[c.drafts ? "Suggested reply ready" : "", c.paused ? "Your team is replying" : "", c.assigned_email ? (c.assigned_to === inbox.me ? "Yours" : c.assigned_email.split("@")[0]) : "", ...(c.labels ?? []), c.number ? `on ${c.number}` : ""].filter(Boolean).join(" · ")}
+                                                </span>
                                             </span>
                                         )}
                                     </span>
@@ -359,7 +381,7 @@ function ThreadView({ contact, takeOver, inbox, onBack, onChanged }: { contact: 
                     </div>
                 )}
             </div>
-            {t && <ChatBar contact={contact} inbox={inbox} assignedTo={t.assigned_to} labels={t.labels ?? []} optIn={t.opted_out ? null : t.opt_in} clickedAt={t.clicked_at} onChanged={changed} />}
+            {t && <ChatBar contact={contact} inbox={inbox} replyTag={t.reply_tag.tag || t.stats.inbound > 0 ? t.reply_tag : null} assignedTo={t.assigned_to} labels={t.labels ?? []} optIn={t.opted_out ? null : t.opt_in} clickedAt={t.clicked_at} onChanged={changed} />}
             {t?.hold && (
                 <p className="border-b px-4 py-2 text-[12px] text-fg-3" style={{ borderColor: "var(--line)" }}>
                     {t.ai.mode === "off" ? "Campaign messages are paused for this person" : "The AI and campaign messages are paused for this person"}

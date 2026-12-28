@@ -11,13 +11,14 @@ import { readableBody } from "@/lib/whatsapp/chat";
 import { templateTexts } from "@/lib/whatsapp/template-texts";
 import { chatMetas, notesFor } from "@/lib/whatsapp/inbox";
 import { optInsFor } from "@/lib/whatsapp/opt-in";
+import { replyTags } from "@/lib/whatsapp/reply-tags-data";
 
 /**
  * WhatsApp conversations, one per contact.
- *   GET ?q=            → the latest conversations (who, last message, whether the 24-hour reply window is open)
+ *   GET ?q=            → the latest conversations (who, last message, reply tag, whether the 24-hour reply window is open)
  *   GET ?contact=+91…  → one conversation's messages, oldest first, plus the lead, window and opt-out state,
  *                        whether the AI or a person is handling it, AI replies waiting for approval and counts,
- *                        who it's assigned to, the team's notes, their agreement to messages and files
+ *                        who it's assigned to, the team's notes, their agreement to messages, files and reply tag
  */
 export const dynamic = "force-dynamic";
 
@@ -76,7 +77,7 @@ export const GET = handle(async (req) => {
             db.get<{ last_clicked_at: string }[]>(`whatsapp_links?workspace_id=${eq(s.workspaceId)}&contact=${eq(contact)}&clicks=gt.0&select=last_clicked_at&order=last_clicked_at.desc&limit=1`).catch(() => [] as { last_clicked_at: string }[]),
         ]);
         const lastIn = rows.find((r) => r.direction === "inbound")?.sent_at ?? null;
-        const texts = await templateTexts(s.workspaceId, rows.map((r) => r.body));
+        const [texts, tags] = await Promise.all([templateTexts(s.workspaceId, rows.map((r) => r.body)), replyTags(s.workspaceId, [contact])]);
         return {
             contact,
             lead: lead[0]
@@ -87,6 +88,7 @@ export const GET = handle(async (req) => {
             ai: { mode, paused: Boolean(hold) },
             drafts,
             stats: { inbound: counts[0], outbound: counts[1], total: counts[0] + counts[1] },
+            reply_tag: { ...tags.of(contact), ready: tags.ready },
             assigned_to: metas.get(contact)?.assigned_to ?? null,
             assigned_email: metas.get(contact)?.assigned_email ?? null,
             labels: metas.get(contact)?.labels ?? [],
@@ -147,7 +149,8 @@ export const GET = handle(async (req) => {
         else byContact.get(r.contact).unanswered++;
     }
     const list = [...byContact.values()].slice(0, 200);
-    const [holds, drafts, metas] = await Promise.all([activeHolds(s.workspaceId, list.map((c) => c.contact)), openDraftCounts(s.workspaceId), chatMetas(s.workspaceId, list.map((c) => c.contact))]);
+    const contacts = list.map((c) => c.contact);
+    const [holds, drafts, metas, tags] = await Promise.all([activeHolds(s.workspaceId, contacts), openDraftCounts(s.workspaceId), chatMetas(s.workspaceId, contacts), replyTags(s.workspaceId, contacts)]);
     const texts = await templateTexts(s.workspaceId, list.map((c) => c.last_body));
     for (const c of list) {
         c.last_body = readableBody(c.last_body, texts);
@@ -157,6 +160,9 @@ export const GET = handle(async (req) => {
         c.assigned_to = metas.get(c.contact)?.assigned_to ?? null;
         c.assigned_email = metas.get(c.contact)?.assigned_email ?? null;
         c.labels = metas.get(c.contact)?.labels ?? [];
+        const reply = tags.of(c.contact);
+        c.tag = reply.tag;
+        c.tag_by = reply.by;
     }
     return { conversations: list };
 });
