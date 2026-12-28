@@ -140,6 +140,13 @@ export async function sendDueDrafts(limit = 25): Promise<{ sent: number; expired
             expired++;
             continue;
         }
+        // office hours were switched on or changed since it was scheduled: it waits for a person
+        const { loadAiSetup, withinHours } = await import("./ai-reply");
+        const setup = await loadAiSetup(d.workspace_id).catch(() => null);
+        if (setup && !withinHours(setup.config)) {
+            await db.update(`whatsapp_ai_drafts?id=${eq(d.id)}`, { status: "pending", send_at: null, decided_at: null });
+            continue;
+        }
         const res = await sendWhatsApp({ workspaceId: d.workspace_id, to: d.contact, text: d.body, leadId: d.lead_id, meta: { ai: true, trigger: d.trigger_id, scheduled: true } });
         if (res.ok) sent++;
         else await db.update(`whatsapp_ai_drafts?id=${eq(d.id)}`, { status: res.code === "whatsapp_window_closed" ? "expired" : "failed", error: res.error.slice(0, 300) });

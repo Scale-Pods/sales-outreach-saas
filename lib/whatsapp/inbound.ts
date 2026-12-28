@@ -2,12 +2,14 @@
  * Inbound WhatsApp parsing and Meta's 24-hour customer service window.
  * Ported from the HR app (scalepods-hr-saas apps/web/src/lib/whatsapp-inbound.ts), pure functions only.
  */
-const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
-/** Replies that opt the contact out: the HR app's keywords plus Meta's marketing opt-out button text. */
-const OPT_OUT_KEYWORDS = new Set(["stop", "unsubscribe", "opt out", "optout", "cancel", "stop promotions"]);
+import { asksToStop } from "../agents/phrases";
 
-/** "STOP." and "Stop!" count too. */
-export const isOptOutText = (text: string) => OPT_OUT_KEYWORDS.has(text.trim().toLowerCase().replace(/[\s.!]+$/, "").replace(/\s+/g, " "));
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+/**
+ * Replies that opt the contact out: a bare "stop" (or Meta's marketing opt-out button), or a sentence
+ * that clearly asks us to stop, like "please stop messaging me".
+ */
+export const isOptOutText = asksToStop;
 
 export interface WhatsAppWindowStatus {
   windowOpen: boolean;
@@ -62,6 +64,8 @@ export interface ParsedInboundMessage {
   mediaId: string | null;
   mediaFilename: string | null;
   mediaMimeType: string | null;
+  /** the words typed with a photo, video or file; empty when it came on its own */
+  caption: string;
   isOptOut: boolean;
 }
 
@@ -94,6 +98,7 @@ export function parseInboundWhatsAppMessage(
   let mediaId: string | null = null;
   let mediaFilename: string | null = null;
   let mediaMimeType: string | null = null;
+  let caption = "";
 
   if (rawType === "text") {
     const textObj = msg.text as Record<string, unknown> | undefined;
@@ -132,7 +137,7 @@ export function parseInboundWhatsAppMessage(
     mediaId = mediaObj?.id ? String(mediaObj.id) : null;
     mediaFilename = mediaObj?.filename ? String(mediaObj.filename) : null;
     mediaMimeType = mediaObj?.mime_type ? String(mediaObj.mime_type) : null;
-    const caption = mediaObj?.caption ? String(mediaObj.caption).trim() : "";
+    caption = mediaObj?.caption ? String(mediaObj.caption).trim() : "";
     bodyText =
       caption ||
       (mediaFilename ? `Sent ${rawType}: ${mediaFilename}` : `Sent ${rawType} attachment`);
@@ -151,7 +156,9 @@ export function parseInboundWhatsAppMessage(
     bodyText = `[${rawType} message]`;
   }
 
-  const isOptOut = isOptOutText(bodyText);
+  // only what they typed: a file name such as "unsubscribe.pdf" is not a request
+  const media = rawType === "document" || rawType === "image" || rawType === "audio" || rawType === "video" || rawType === "sticker";
+  const isOptOut = isOptOutText(media ? caption : bodyText);
 
   return {
     wamid,
@@ -164,6 +171,7 @@ export function parseInboundWhatsAppMessage(
     mediaId,
     mediaFilename,
     mediaMimeType,
+    caption,
     isOptOut,
   };
 }

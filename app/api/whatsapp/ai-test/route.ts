@@ -4,7 +4,7 @@ import { getAvailableCredits } from "@/lib/credits/charge";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
 import { DAILY_LIMIT_MESSAGE, aiLimits, takeAiTurn } from "@/lib/whatsapp/ai-limits";
-import { runTestChat } from "@/lib/whatsapp/test-chat";
+import { TEST_ATTACHMENTS, runTestChat } from "@/lib/whatsapp/test-chat";
 import { readInput } from '@/lib/validation/input';
 
 /**
@@ -46,6 +46,7 @@ const Config = z
 const Body = z.object({
     messages: z.array(z.object({ from: z.enum(["customer", "business"]), text: z.string().trim().min(1).max(4096) })).min(1).max(20),
     lead_id: z.string().uuid().nullable().optional(),
+    attachment: z.enum(TEST_ATTACHMENTS).nullable().optional(),
     config: Config.optional(),
 });
 
@@ -63,8 +64,8 @@ export const POST = handle(async (req) => {
     if (!parsed.success) throw new HttpError(400, "That test chat is too long. Start over.");
     const turn = await takeAiTurn(s.workspaceId, "test");
     if (!turn.ok) throw new HttpError(429, DAILY_LIMIT_MESSAGE);
-    const { messages, lead_id, config } = parsed.data;
-    const res = await runTestChat({ workspaceId: s.workspaceId, transcript: messages, leadId: lead_id, config });
+    const { messages, lead_id, config, attachment } = parsed.data;
+    const res = await runTestChat({ workspaceId: s.workspaceId, transcript: messages, leadId: lead_id, config, attachment });
     if (!res.ok) throw new HttpError(409, res.error);
     return { ...res, tests_left: turn.remaining, credits_left: await getAvailableCredits(s.workspaceId) };
 });

@@ -2,10 +2,12 @@
  * Picks the reply trigger for an inbound message. Used by the AI replies screen (to test the
  * triggers) and by the server when a WhatsApp message comes in, so both always agree.
  */
+import { asksToStop, hasAnyPhrase } from "../agents/phrases";
 import type { ReplyTrigger } from "./channels";
 
 export const INTENT_HINTS: Record<string, string[]> = {
-    unsubscribe: ["unsubscribe", "stop", "remove me", "opt out", "don't contact"],
+    // asking to stop is read by asksToStop() below, not by single words
+    unsubscribe: [],
     ooo: ["out of office", "on leave", "vacation", "auto-reply", "back on"],
     meeting: ["call", "meeting", "demo", "schedule", "calendar", "slot", "available"],
     pricing: ["price", "pricing", "cost", "quote", "how much", "budget", "plan"],
@@ -17,6 +19,10 @@ export const INTENT_HINTS: Record<string, string[]> = {
     interested: ["interested", "sounds good", "tell me more", "yes", "great"],
 };
 
+/** Whether this message carries the words of an intent. */
+export const saysIntent = (text: string, intent: string, words: string[] = INTENT_HINTS[intent] ?? []) =>
+    intent === "unsubscribe" ? asksToStop(text) : hasAnyPhrase(text, words);
+
 /** First enabled trigger, in the workspace's order, whose intent or keywords match the text. */
 export function matchReplyTrigger(text: string, triggers: ReplyTrigger[] | undefined | null): ReplyTrigger | null {
     const lower = String(text || "").toLowerCase();
@@ -25,10 +31,10 @@ export function matchReplyTrigger(text: string, triggers: ReplyTrigger[] | undef
         if (t.intent === "any") return t;
         if (t.intent === "keyword") {
             const kws = String(t.keywords || "").split(",").map((k) => k.trim().toLowerCase()).filter(Boolean);
-            if (kws.some((k) => lower.includes(k))) return t;
+            if (hasAnyPhrase(lower, kws)) return t;
             continue;
         }
-        if ((INTENT_HINTS[t.intent] ?? []).some((k) => lower.includes(k))) return t;
+        if (saysIntent(lower, t.intent)) return t;
     }
     return null;
 }

@@ -8,7 +8,8 @@
  * no model key is set). Its intent picks the first enabled trigger for that intent. If it isn't sure,
  * the weak match from step 1 still counts, so behaviour never gets worse than keyword matching alone.
  */
-import { INTENT_HINTS } from "@/lib/saas/reply-triggers";
+import { INTENT_HINTS, saysIntent } from "@/lib/saas/reply-triggers";
+import { asksToStop, hasAnyPhrase as has } from "@/lib/agents/phrases";
 import type { ReplyTrigger } from "@/lib/saas/channels";
 import { classifyInboundReply, type InboundTriageResult, type TriageIntent } from "@/lib/email/reply-classifier";
 
@@ -28,8 +29,6 @@ const TRIAGE_TO_TRIGGER: Record<TriageIntent, string | null> = {
 /** Hint words too common to decide on alone. */
 const WEAK_HINTS = new Set(["?", "yes", "great", "plan", "available", "call", "later", "can you", "does it", "what is", "how does", "concern", "not sure", "budget", "schedule"]);
 
-const has = (lower: string, words: string[]) => words.some((k) => lower.includes(k));
-
 export type TriggerPick = {
     trigger: ReplyTrigger | null;
     via: "keyword" | "any" | "hint" | "classifier" | "weak_hint" | "none";
@@ -40,6 +39,9 @@ export type TriggerPick = {
 export async function pickTrigger(text: string, triggers: ReplyTrigger[] | null | undefined, opts: { workspaceId?: string; useClassifier?: boolean; /** the message was sorted already: don't ask the model twice */ triage?: InboundTriageResult | null } = {}): Promise<TriggerPick> {
     const lower = String(text || "").toLowerCase();
     const enabled = (triggers ?? []).filter((t) => t?.enabled);
+    // asking to stop wins over everything else in the list, a catch-all rule included
+    const stop = asksToStop(text) ? enabled.find((t) => t.intent === "unsubscribe") : undefined;
+    if (stop) return { trigger: stop, via: "hint", intent: "unsubscribe", classifierTokens: 0 };
     // "not interested" contains "interested": a decline never counts as interest
     const declined = has(lower, INTENT_HINTS.not_interested ?? []);
     let weak: ReplyTrigger | null = null;
@@ -57,7 +59,7 @@ export async function pickTrigger(text: string, triggers: ReplyTrigger[] | null 
         }
         if (declined && t.intent === "interested") continue;
         const hints = INTENT_HINTS[t.intent] ?? [];
-        if (has(lower, hints.filter((h) => !WEAK_HINTS.has(h)))) return { trigger: t, via: "hint", intent: t.intent, classifierTokens: 0 };
+        if (saysIntent(lower, t.intent, hints.filter((h) => !WEAK_HINTS.has(h)))) return { trigger: t, via: "hint", intent: t.intent, classifierTokens: 0 };
         if (!weak && has(lower, hints.filter((h) => WEAK_HINTS.has(h)))) weak = t;
     }
 

@@ -6,6 +6,7 @@
  * person is needed (the AI handed off, or a reply waits for approval): that alert always goes.
  * The link opens that conversation, where the reader can take over from the AI or hand it back.
  */
+import type { NeedsPersonWhy } from "./ai-reply";
 import { db, eq } from "@/lib/supabase/admin";
 import { sendMail } from "@/lib/platform/mailer";
 import { getWorkspaceNotificationSettings } from "@/lib/email/reply-notifications";
@@ -67,6 +68,17 @@ export function conversationLink(contact: string, appUrl?: string) {
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
+/** What an alert says when the reason is more exact than "the AI couldn't answer". */
+const BECAUSE: Record<NeedsPersonWhy, { label: string; text: string }> = {
+    no_rule: { label: "wrote and got no reply", text: "No rule in your AI replies answers this message, so nothing was sent. Reply yourself, or add a “Write anything else” rule." },
+    attachment: { label: "sent a voice note or file", text: "The AI can't read voice notes or files, so nothing was sent. Open the conversation and reply yourself." },
+    paused: { label: "wrote while the AI is paused for them", text: "The AI is paused for this chat, so nothing was sent. Reply yourself, or hand it back to the AI." },
+    limit: { label: "wrote and the AI couldn't answer", text: "The AI didn't reply: your AI credits or today's AI limit are used up. Open the conversation and reply yourself." },
+    failed: { label: "wrote and the AI couldn't answer", text: "The AI couldn't write or send a reply. Open the conversation and reply yourself." },
+    unsure: { label: "got an AI reply that waits for you", text: "The AI wasn't sure of the answer, or they seem to want a person, so nothing was sent. Check its reply, edit it and send it, or answer yourself." },
+    stopped: { label: "was stopped by your AI rules", text: "The AI and campaigns stopped messaging them. If that's wrong, open the conversation and resume it." },
+};
+
 export async function notifyWhatsAppReply(input: {
     workspaceId: string;
     messageId: string;
@@ -77,6 +89,8 @@ export async function notifyWhatsAppReply(input: {
     appUrl?: string;
     /** the AI handed the chat to a person, wrote a draft that waits for approval, or couldn't answer */
     needsPerson?: "handoff" | "draft" | "unanswered" | null;
+    /** why, so the alert says what happened */
+    why?: NeedsPersonWhy | null;
     trigger?: string | null;
     /** how the AI sorted the message */
     sorted?: SortedReply | null;
@@ -120,8 +134,10 @@ export async function notifyWhatsAppReply(input: {
     if (!to.length) return { sent: 0, category, reason: "no_recipients" };
 
     const who = input.name ? `${input.name} (${input.contact})` : input.contact;
-    const label =
-        needs === "unanswered"
+    const said = input.why ? BECAUSE[input.why] : null;
+    const label = said
+        ? said.label
+        : needs === "unanswered"
             ? "wrote and the AI couldn't answer"
             : needs === "handoff"
             ? "needs a person"
@@ -144,8 +160,9 @@ export async function notifyWhatsAppReply(input: {
                           : "replied";
     const link = conversationLink(input.contact, input.appUrl);
     const takeOver = `${link}&take_over=1`;
-    const why =
-        needs === "unanswered"
+    const why = said
+        ? `${said.text}${input.why === "stopped" && input.trigger ? ` (rule: ${input.trigger})` : ""}`
+        : needs === "unanswered"
             ? "The AI didn't reply: your AI credits or today's AI limit are used up. Open the conversation and reply yourself."
             : needs === "handoff"
             ? `The AI stopped replying to this chat${input.trigger ? ` (trigger: ${input.trigger})` : ""} and paused for 7 days. Reply yourself, or hand it back to the AI.`

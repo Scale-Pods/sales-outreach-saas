@@ -50,6 +50,9 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Verification failed" }, { status: 403 });
 }
 
+/** Kinds of message the AI can't read; a sticker or a reaction needs no answer. */
+const ATTACHMENTS: Record<string, string> = { image: "photo", video: "video", audio: "voice note", document: "file", location: "location", contacts: "contact card", flow_reply: "form answer" };
+
 const STATUS_MAP: Record<string, string> = { sent: "sent", delivered: "delivered", read: "read", failed: "failed" };
 /** An incoming message the database didn't take: answered with a 500 so Meta sends it again. */
 class InboundNotSavedError extends Error {}
@@ -310,21 +313,24 @@ async function handleInbound(
         const text = msg.bodyText;
         const name = profileName || [lead?.first_name, lead?.last_name].filter(Boolean).join(" ") || null;
         const written = msg.messageType === "text" || Boolean(msg.quickReplyPayload);
+        // a voice note, photo or file: the AI reads only what was typed with it, if anything
+        const attachment = written ? undefined : ATTACHMENTS[msg.messageType];
+        const words = written ? text : msg.caption;
         defer(async () => {
             // sorted once, by the same model as email replies; the AI, the alert and the analytics page use it
             // past the daily count for one person (a bot, a flood), words are matched without a model
-            const classify = written && (await takeAiTurn(workspaceId, "sorts", contact)).ok;
-            const sort = classify ? await sortReply({ workspaceId, messageId, contact, text, receivedAt: msg.sentAt }).catch(() => null) : null;
+            const classify = Boolean(words) && (await takeAiTurn(workspaceId, "sorts", contact)).ok;
+            const sort = classify ? await sortReply({ workspaceId, messageId, contact, text: words, receivedAt: msg.sentAt }).catch(() => null) : null;
             await tellCrm({ sort });
             // a tap on a reply button is an answer too, not only typed words
-            const ai = written
-                ? await maybeAutoReply(workspaceId, contact, text, lead?.id ?? null, messageId, sort, { classify, typing: { wamid: msg.wamid, connectionId } }).catch((e) => {
+            const ai = written || attachment
+                ? await maybeAutoReply(workspaceId, contact, words, lead?.id ?? null, messageId, sort, { classify, typing: { wamid: msg.wamid, connectionId }, attachment }).catch((e) => {
                       console.error("[webhooks/whatsapp] AI reply failed:", redactSecrets(e?.message));
                       void recordWhatsAppError({ workspaceId, source: "worker", route: "/api/webhooks/whatsapp#ai_reply", error: e, metadata: { message_id: messageId } });
-                      return { needsPerson: "unanswered" as const, trigger: null };
+                      return { needsPerson: "unanswered" as const, why: "failed" as const, trigger: null };
                   })
                 : null;
-            await notifyWhatsAppReply({ workspaceId, messageId, contact, name, text, campaignId, needsPerson: ai?.needsPerson ?? null, trigger: ai?.trigger ?? null, sorted: sort?.sorted ?? null }).catch((e) => {
+            await notifyWhatsAppReply({ workspaceId, messageId, contact, name, text, campaignId, needsPerson: ai?.needsPerson ?? null, why: ai?.why ?? null, trigger: ai?.trigger ?? null, sorted: sort?.sorted ?? null }).catch((e) => {
                 console.error("[webhooks/whatsapp] reply alert failed:", redactSecrets(e?.message));
                 void recordWhatsAppError({ workspaceId, source: "worker", route: "/api/webhooks/whatsapp#reply_alert", error: e, metadata: { message_id: messageId } });
             });
