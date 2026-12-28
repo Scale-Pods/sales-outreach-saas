@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import { SupabaseError, db, ensureWorkspace, eq, supabaseConfigured } from "@/lib/supabase/admin";
 import { getJwtSecretKey, getJwtSecretString } from '@/lib/auth/jwt-secret';
 import { sessionAllowed } from '@/lib/auth/sessions';
+import { refusedCrossSite } from '@/lib/auth/same-origin';
 
 const SIGNED_OUT = "You were signed out. Sign in again.";
 
@@ -121,6 +122,7 @@ export function handle(fn: (req: Request, ctx: any) => Promise<unknown>) {
         const soft = req.headers.get("x-sp-soft") === "1";
         const fail = (body: Record<string, unknown>, status: number) =>
             soft ? NextResponse.json(body, { status: 200, headers: { "x-sp-status": String(status) } }) : NextResponse.json(body, { status });
+        if (refusedCrossSite(req)) return fail({ error: "This request did not come from the app." }, 403);
         try {
             const out = await fn(req, ctx);
             return out instanceof Response ? out : NextResponse.json(out ?? { ok: true });
